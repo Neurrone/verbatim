@@ -207,6 +207,6 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 - Core loads third-party native code through its GUI thread and its message-pumping threads (section 2).
 - The containment scan reads syntax.
 
-## Open
+## Decided
 
-For Dickson, since it adds to a reply in Core's protocol (CLAUDE.md, "Who decides", item 4): the outcome a panicked job answers, in a reader's worker or a synthesizer host's utterance. Proposed: `Ended(EndReason::Panicked)`, one of the five outcomes with a new reason, so a job matches it as it matches any end. Until he rules, the skeleton builds the rest of this design.
+- A panicked job, in a reader's worker or a synthesizer host's utterance, answers `Ended(EndReason::Panicked)`, a reason on the existing ended outcome (Dickson, 2026-12-04).

@@ -208,11 +208,7 @@ Measured before and after: the longest legitimate step of Core's thread (a termi
 
 Accepted risks (Dickson): the guardian's dumps of Core contain user text, as trace dumps do; the Core page is shared, unnamed, between Core and its guardian only.
 
-## Open
+## Decided
 
-For Dickson, since it is which process runs which work (CLAUDE.md, "Who decides", item 3), and the rewrite's design does not place it:
-
-- Which process launches the supervisor and the speech and audio process: Core or the guardian. This design needs only that both run in the generation job, that Core asks for their end at its own exit, and that the supervisor inherits the two old-children events, which hold under either choice.
-- Which process judges the supervisor's and the speech process's liveness, and so whether each keeps busy stamps as a reader does ([containment](containment.md), section 5): the process that launches it, Core from their messages, or the guardian from stamps in a page of their own.
-
-Until he rules, the skeleton builds the rest of this design.
+- The guardian launches the supervisor and the speech and audio process, as it launches Core, so restarting everything when either ends lives in one place (Dickson, 2026-12-04).
+- Core judges the supervisor's and the speech process's liveness from their messages, as it judges the readers: any message counts as alive, and a pong reports a stalled thread; the guardian judges only Core (Dickson, 2026-12-04).
