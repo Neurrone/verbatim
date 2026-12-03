@@ -285,15 +285,16 @@ class World:
 		self.add("step", n=self.steps, part="body", action=action, target=target, until="")
 
 	def press(self, *keys: tuple, passed: bool = True) -> None:
-		"""Keys held down in order and released in reverse, which the recorded reader passed or kept.
+		"""Keys held down in order and released in reverse, the last of which the recorded reader passed or kept.
 
 		Each is its virtual key, its scan code, its hook flags and its character.
 		"""
-		for vk, scan, flags, chars in keys:
-			self._key(vk, scan, flags, chars, passed)
+		for key in keys:
+			self._key(*key, passed or key != keys[-1])
 			self.t += 10_000
-		for vk, scan, flags, _ in reversed(keys):
-			self._key(vk, scan, flags | 0x80, "", passed)
+		for key in reversed(keys):
+			vk, scan, flags, _ = key
+			self._key(vk, scan, flags | 0x80, "", passed or key != keys[-1])
 
 	def _key(self, vk: int, scan: int, flags: int, chars: str, passed: bool) -> None:
 		self.add(

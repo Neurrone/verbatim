@@ -172,18 +172,20 @@ def run_dialog() -> World:
 
 
 FRAME, EDITOR = 0x50B00, 0x50B02
-FRUIT = "Fruit\tColor\tPrice\rApple\tred\t1.20\r"
+#: With the mark that ends every text of Notepad's.
+FRUIT = "Fruit   Color   Price\rApple   red 1.20\rFig     purple\rBanana  yellow  0.50\r\r"
 #: The keys' virtual key, scan code and hook flags.
 KEYS = {
-	"numpad1": (0x23, 0x4F, 0), "numpad4": (0x25, 0x4B, 0), "numpad5": (0x0C, 0x4C, 0), "numpad6": (0x27, 0x4D, 0),
-	"control": (0xA2, 0x1D, 0), "shift": (0xA0, 0x2A, 0), "home": (0x24, 0x47, 1), "downarrow": (0x28, 0x50, 1),
+	"numpad1": (0x23, 0x4F, 0), "numpad7": (0x24, 0x47, 0), "numpad9": (0x21, 0x49, 0), "numpad4": (0x25, 0x4B, 0), "numpad5": (0x0C, 0x4C, 0), "numpad6": (0x27, 0x4D, 0),
+	"control": (0xA2, 0x1D, 0), "shift": (0xA0, 0x2A, 0), "home": (0x24, 0x47, 1), "end": (0x23, 0x4F, 1),
+	"downarrow": (0x28, 0x50, 1),
 }
 
 
 def notepad() -> World:
 	"""Caret and review keys in Notepad, as `s10-review-words-notepad.jsonl` recorded NVDA doing.
 
-	The file's text is the capture's. Notepad's caret moves 10 ms after the key.
+	The file's text is the capture's, but for its third line, which nothing reads. Notepad's caret moves 10 ms after the key.
 	"""
 	world = desktop()
 	title = "verbatim-e2e-review-words.txt - Notepad"
@@ -215,7 +217,12 @@ def notepad() -> World:
 	for name in ["numpad5", *["numpad6"] * 5, *["numpad4"] * 7]:
 		key(name)
 	key("control+home", 0)
+	key("shift+numpad1")
 	key("downarrow", FRUIT.index("Apple"))
+	for name in [*["numpad4"] * 3, "shift+numpad9", "numpad7"]:
+		key(name)
+	key("control+end", len(FRUIT) - 1)
+	key("numpad6")
 	return world
 
 

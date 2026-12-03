@@ -1,6 +1,8 @@
 """Starts NVDA's own code headless, over the world that is open, in the order `core.main` starts it."""
 
 import os
+import platform
+import socket
 import sys
 import tempfile
 import types
@@ -23,8 +25,13 @@ def prepare() -> None:
 	os.add_dll_directory(str(INSTALLED))
 	# py2exe's own change, for a file it moves out of the library.
 	sys.modules["certifi"] = types.SimpleNamespace(where=lambda: str(INSTALLED / "cacert.pem"))
+	# Both would ask this machine: NVDA for its processor, and urllib3 whether it has the protocol.
+	platform.machine = lambda: "AMD64"
+	socket.has_ipv6 = False
 	import gate
+	import leaks
 
+	leaks.install([NVDA, INSTALLED, Path(folder.name)])
 	gate.install()
 	import clock
 
