@@ -68,7 +68,7 @@ cx.ask(stage!("click.act", ends_on: [LaterKey]), outpost, step::Activate { .. })
 let copied = cx.blocking(stage!("clipboard.copy"), Clipboard::Write(text)).await;
 cx.apply(|core| core.say(match copied {
     Ok(Ok(())) => msg!("copied", "Copied to clipboard"),
-    Ok(Err(_)) | Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, or Core's due passed
+    Ok(Err(_)) | Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, the work had not started by its not_after, or it was abandoned at a foreground change
 })).await;
 ```
 
@@ -158,14 +158,14 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)).await {
 ### One-shot delayed call
 
 - NVDA: `core.callLater` or `wx.CallLater` runs a function later on the main thread: a continuation after an act, a toggle-key report, a fake focus, a settle delay. `core.py:1206`; `browseMode.py:1806` and 2049; `IAccessibleHandler/__init__.py:988` and 796; `globalCommands.py:2561`; `keyboardHandler.py:742`; `NVDAObjects/behaviors.py:279`; `NVDAObjects/window/winConsole.py:90`; `ui.py:46`; `appModules/excel.py:100`.
-- Verbatim: a `Due` in the variant of the record that owns the behaviour; at its wake, a due in a decided lifecycle queues a job, which at its turn matches on the record's current variant and acts only if that variant holds a due whose time has come ([the state plan](state.md)). A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
+- Verbatim: a `Due` in the variant of the record that owns the behaviour; at its wake, a due in a decided lifecycle queues a job carrying the timer's number, which at its turn matches on the record's current variant and acts only if that variant holds the due with that number, consuming it ([the state plan](state.md)). The job is never dropped or ended before its turn. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
 - Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue.
 
 ```rust
 /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
 enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: Named<NodeId>, due: Due } }
-// the dialog's answer, in turn: Open -> Activating { item, due: core.due_in(Duration::from_millis(100), ActivateChosen) }
-// ActivateChosen, at its turn: if still Activating with its due passed, -> Closed, then report and move to the item
+// the dialog's answer, in turn: Open -> Activating { item, due: core.due_in(Duration::from_millis(100), ActivateChosen::fired) }
+// ActivateChosen { fired }, at its turn: if still Activating and due.fired(fired) is Ok, -> Closed, then report and move to the item
 ```
 
 ### Restartable or cancellable one-shot timer

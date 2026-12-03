@@ -138,11 +138,12 @@ captures and troubleshooting.
     Dickson has vetted it.
   - [containment.md](design/containment.md) — the skeleton phase: what a panic or a
     native crash ends in each process and thread, the GUI thread's
-    rules, the hook's pass-through and watcher, children's liveness and
+    rules, the hook's pass-through and watcher, a reader's stalled threads and
     the containment scan.
   - [guardian.md](design/guardian.md) — the skeleton phase: the guardian process that
     restarts Core, Core's one panic path, the single instance, hang
-    detection, dumps, the restart breaker and the timeouts.
+    detection, dumps, the generations and old children, the restart
+    breaker and the timeouts.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal

@@ -165,7 +165,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | a walk up `obj.parent` to the root, `api.getFocusAncestors()` | an `Ancestors` step, or the committed focus's line |
 | `obj.doAction()` | an `Activate` step, skipped by the outpost if Core's `Cancel` reached it first |
 | `obj.setFocus()` | no step yet: `TODO(port): needs a step that sets the focus` |
-| `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `TextPlan` ([Text operations](#text-operations)) |
+| `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `Plan` ([Text operations](#text-operations)) |
 | a key passed with `gesture.send()`, then a poll for the caret | `WaitForCaret` in one request to the outpost ([idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)) |
 | `api.copyToClip(..)` | `cx.blocking(stage!(..), Clipboard::Write(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
 | `config.conf[..]` | the `Settings` record read at the job's turn; the settings a read needs travel in its request |

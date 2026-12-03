@@ -1,6 +1,6 @@
 # Product
 
-The product phase rebuilds today's Verbatim on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core; keys, with the outpost sending the held caret key; the speech and audio pipeline as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own. At its end Verbatim does everything today's product does, with every NVDA behaviour in these areas ported or ruled. It depends on the [skeleton](skeleton.md).
+The product phase rebuilds today's Verbatim on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core; keys, on the caret key the skeleton's prototype builds with the outpost sending it; the speech and audio pipeline as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own. At its end Verbatim does everything today's product does, with every NVDA behaviour in these areas ported or ruled. It depends on the [skeleton](skeleton.md).
 
 ## Rules that apply
 
@@ -18,7 +18,7 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 A design comes first only for complex work beyond NVDA; a straight port follows the porting guide with no design (design.md, "How the port is run"). The text interface's design is the skeleton's. This phase's designs:
 
 - Terminals: the rebuild on NVDA's loop, starting from [the terminal rebuild study](../design/terminal-rebuild.md) and [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), with its state table, one adversarial review and Dickson's approval. It must decide the `owed` field's shape (Claude's).
-- Keys: the caret key with the outpost sending the held key, reading the caret, sending and polling as one request.
+- Keys: every caret and editing key beyond the prototype's one, on the prototype's form, where the outpost sends the held key, reading the caret, sending and polling as one request (skeleton phase, "The prototype").
 - The speech process as one root: one record per utterance, one form of cancel, the interrupt-and-resume priority, and say-all's resumption.
 - Outpost retirement: the supervisor root's states for retirement on evidence, backoff and the listener's restart.
 

@@ -12,7 +12,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 
 ```rust
 /// IAccessibleHandler/__init__.py 773: judged against the last queued focus
-let duplicate = cx.read(|core| core.queue.last_queued_focus(&core.versions).same_as(&self.tell)).await;
+let duplicate = cx.read(|core| core.queue_view().last_queued_focus().same_as(&self.tell)).await;
 ```
 
 ### Focus redirect property before the commit
@@ -76,7 +76,10 @@ cx.apply(|core| core.push(FocusJob::retake())).await;
 
 ```rust
 /// UIAHandler/__init__.py 911: the live check rides in the walk
-let line = cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, (step::Ancestors { .. }, step::Test { .. })).await?;
+let mut p = Plan::new();
+let line = p.add(step::Ancestors { .. });
+let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
+let got = cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, p).await?;
 ```
 
 ### Live system read at judgement time
@@ -192,7 +195,10 @@ fn find_overlay_classes(read: &FocusRead) -> FocusKind { /* NVDA's predicates, i
 - Trap: a lazy read per property access is a round trip each.
 
 ```rust
-let (read, target): (FocusRead, Related) = cx.ask(stage!("focus.walk"), outpost, (step::Read::of(node), step::Related { .. })).await?;
+let mut p = Plan::new();
+let read = p.add(step::Read::<FocusRead>::of(node));
+let target = p.add(step::Related { .. });
+let got = cx.ask(stage!("focus.walk"), outpost, p).await?;   // got.get(read) and got.get(target), each a Result<_, StepMiss>
 ```
 
 ### Object that rewrites another's presentation
@@ -351,7 +357,7 @@ cx.apply(|core| { let overtaken = core.focus_speech.overtaken_by(&line, &core.fo
 - Trap: a closure sent to the speech process runs Core's logic outside Core.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, cursor: Cursor, caret: Follows, trigger: Trigger, read: Observed<Ahead>, spoken: Observed<BTreeMap<UtteranceId, Cursor>> }, Finishing { last_run: LastRun, spoken: Observed<BTreeMap<UtteranceId, Cursor>> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: Observed<BTreeMap<UtteranceId, Units>> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: Observed<BTreeMap<UtteranceId, Units>> } }
 ```
 
 ### Composition that reads the output device

@@ -206,12 +206,19 @@ Each process turns a message into a sealed record once, in its intake.
 - A message that does not parse is refused and logged, never defaulted.
 - An answer is matched to its request by the peer it came from first, then by number. An answer for a number its peer's record does not hold is late: it is logged, its content is dropped, and Core answers it once with `Cancel(Late)`, so the reader ends any standing request under that number. The reader stops sending under a number at the first `Cancel(Late)`, so Core keeps no table of cancelled numbers.
 - Typed answers (Dickson, 2026-11-28): one crate, shared by Core and the readers, defines each step kind with its answer type. The readers' executors are typed, a step in and its answer out, and Core's parser is derived from the same definition, so a batch and the parse of its answer cannot disagree. Only a corrupted or hostile message is a run-time error, refused at the boundary; an example is a meeting point that names no ancestor Core sent.
-- A job builds a batch from typed steps (Claude, 2026-12-03). The shared step list defines each step as a type in its `step` module, named after today's `Op` variant (`step::Read<S>`, `step::Related`, `step::Ancestors<S>`, `step::Activate` and the rest), implementing `Step`, whose associated `Answer` is the step's answer type. A batch is one step or a tuple of up to eight; `Batch` is implemented for each, by one macro inside the model crate that porters never write, and `cx.ask` returns the tuple of the steps' answers. A read step is generic over its per-read type ("Properties"), so `step::Read::of(node)` sends that type's properties and answers that type. Reason: the answer's shape follows the batch's by construction, so a job destructures it with no check that only a logic bug could fail, which an array of `Op` values cannot give.
+- A job builds a batch from typed steps, in one form, the plan (Claude, 2026-12-04). The shared step list defines each step as a type in its `step` module, named after today's `Op` variant (`step::Read<S>`, `step::Related`, `step::Ancestors<S>`, `step::Activate` and the rest), implementing `Step`, whose associated `Answer` is the step's answer type. A read step is generic over its per-read type ("Properties"), so `step::Read::of(node)` sends that type's properties and answers that type.
+  - A batch is a `Plan`: `plan.add(step)` returns a `Handle<S>`, typed by its step, and a later step may name an earlier step's points through its handle. The text interface's `TextInfo` methods add their steps to the same `Plan` ([text-interface.md](text-interface.md)); there is no second batch type. A lone step is a plan of one, so `cx.ask(stage, peer, step)` is the same mechanism with its one answer handed back directly.
+  - One miss rule, at two levels. The request's ending is `Unanswered`, for the whole plan: `cx.ask` returns `Result<Answers, Unanswered>`. Each step's own outcome is `got.get(handle) -> Result<S::Answer, StepMiss>`, with `StepMiss` today's per-step outcomes besides a result (`Refused(StepRefusal)`, `NotThere(Missing)`, `Failed`, `Skipped`). A lone step answers `Result<Result<S::Answer, StepMiss>, Unanswered>`. So a step that missed loses no other step's answer, and NVDA's `try` around one read is a match on that step's outcome.
+  - A handle carries its plan's number, so reading it from another plan's answers is not a wrong answer: `got.get` passes it up as `StepMiss::OtherPlan`, which the driver logs as a defect and the simulator fails the run on.
+  - Reason: one form serves both the steps that name each other's points, which a tuple fixed at compile time cannot write as NVDA's code changes ranges in place, and the ones that do not; and the per-step outcome is the one the readers already answer.
 
   ```rust
   /// eventHandler.py 330 to 332, with the focus's own read: one request, two typed answers
-  let (read, target): (FocusRead, Related) =
-      cx.ask(stage!("focus.redirect", ends_on: [PendingFocus]), outpost, (step::Read::of(node), step::Related { .. })).await?;
+  let mut p = Plan::new();
+  let read = p.add(step::Read::<FocusRead>::of(node));
+  let target = p.add(step::Related { .. });
+  let got = cx.ask(stage!("focus.redirect", ends_on: [PendingFocus]), outpost, p).await?;
+  let (read, target) = (got.get(read), got.get(target));   // each a Result<_, StepMiss>: a gone redirect target keeps the focus read
   ```
 
 - Position accounting is stated once per message kind, in a table both ends read, with a generated fault test over coalesced, credit-held, refused and late messages.
@@ -288,7 +295,7 @@ Each process has one root, and one record per owner. An owner's end drops its re
 - The view's type (Claude, 2026-12-03). Every out-of-turn handler (an owner's `answered`, a timer's `due`, and the driver's transitions for a tell, a peer's end and an owner's end) receives `&mut OutOfTurn<'_>`, which dereferences to `CoreObserved<'_>` and adds `push(job)`, `now()`, `due_in(..)`, `call(..)` and `front() -> &FrontView`, and has no `say`. `CoreObserved` is Core's observed projection, generated by `#[derive(Halves)]`, which every record derives beside `NamesIds`, hand-written implementations refused as they are for `NamesIds`:
   - For a record `R` the derive generates `RObserved<'a>`, holding `&'a mut` to each `Observed<T>` field and the projection of each field whose type derives `Halves`. A map or list of such records projects to a borrowed view whose `get_mut`, `iter_mut` and `remove` give each entry's projection; `remove` is an owner's end, which out-of-turn input may make.
   - Every other field is left out: `Decided<T>`, and every unmarked field of a decided lifecycle. A field left unmarked is therefore decided, so a mistake fails closed: a handler that tries to write it does not compile.
-  - An enum's projection keeps its variant names with only their observed fields, so a handler finds the field in the variant that holds it, as say-all's read answer finds `Running { read, .. }`.
+  - An enum's projection keeps its variant names with only their observed fields, so a handler finds the field in the variant that holds it, as say-all's speech-mark handler finds `Running { spoken, .. }`.
 
   Reason: the type, not a review, keeps every out-of-turn write off `decided`, at the cost of one derive beside the one that already walks every record.
 
@@ -304,18 +311,20 @@ Each process has one root, and one record per owner. An owner's end drops its re
   ```
 - Each owner's record (for example `Application`, keyed by process) holds its own `decided` and `observed` state inside it: one map, one removal at the owner's end, so the halves cannot fall out of step.
 - Within a record the lifecycle is outermost, one enum, with the decided and observed fields inside each variant; a request in flight lives in the variant that awaits it, so leaving the variant drops its ticket and the drop cancels the request; and a due timer's job matches on the record's current variant at its turn, so no run id stamps it (Claude, 2026-12-03). The rules and every record's shape are [the state plan](../../porting/state.md)'s.
-- A due is a ticket on Core's clock (Claude, 2026-12-03). `due_in(delay, fires) -> Due`, on `Turn` and on `OutOfTurn`, enters `now() + delay` and what fires in the driver's timer table, in `machinery/` beside the `Out` records, and the `Due` keeps that time and its timer's number. `now()` is the time the step was given (`step(input, now)`: the shell's clock in the product, the simulator's in a run), so Core never reads a clock. `fires` is a job, placed through its `arrive` at the wake, or a `Timer` key, whose `due(self, cx: &mut OutOfTurn<'_>) -> Result<(), OwnerGone>` runs out of turn; a due in a decided lifecycle fires a job, since out of turn nothing can reach its variant.
-  - Dropping the `Due`, as leaving its variant does, cancels its timer through the tickets' drop channel, so `WakeAt` is always the table's earliest entry and no wake is timed that nothing acts on. A fired timer leaves the table, so it fires once.
-  - The job it pushed matches, at its turn, on the record's current variant and acts only if that variant holds a `Due` whose time has come (`due.at() <= core.now()`); a variant left or replaced meanwhile holds none, or a later one.
-  - Reason: a timer is the same mechanism as a request, a ticket whose drop ends it, with no walk over the records per step; the time the `Due` keeps is copied once, when both are made, and only the job's check reads it.
+- A due is a ticket on Core's clock (Claude, 2026-12-03). `due_in(delay, fires) -> Due`, on `Turn` and on `OutOfTurn`, enters `now() + delay` and what fires in the driver's timer table, in `machinery/` beside the `Out` records, and the `Due` keeps that time and its timer's number. `now()` is the time the step was given (`step(input, now)`: the shell's clock in the product, the simulator's in a run), so Core never reads a clock. `fires` is a job, or a `Timer` key, whose `due(self, cx: &mut OutOfTurn<'_>) -> Result<(), OwnerGone>` runs out of turn; a due in a decided lifecycle fires a job, since out of turn nothing can reach its variant.
+  - The driver is the one judge of firing: it fires a timer in the step whose `now` is at or past the timer's time, and the shell rounds its wait up, so a wake is never early and no wake is timed that nothing acts on. A fired timer leaves the table, so it fires once.
+  - What fires carries its timer's number (Claude, 2026-12-04). A job is built at the wake with the number, `ActivateChosen { fired }`, and its variant's transition acts only if that variant holds the `Due` with that number, consuming it: `due.fired(n) -> Result<Fired, Due>`, the `Due` handed back unchanged when it is another timer's. A variant left or replaced meanwhile holds no `Due`, or another number, so the job changes nothing; the job never compares times.
+  - A fired job is never dropped before its turn: it joins the back of the waiting line with no `arrive` and no `foreground_changed`, so a `Due` whose timer has left the table is always met by its job, and a record never stays in a waiting variant for good. It names no ids, so no peer's end ends it.
+  - Dropping the `Due`, as leaving its variant does, cancels its timer through the tickets' drop channel, so `WakeAt` is always the table's earliest entry; a drop of a `Due` whose timer has fired is ignored.
+  - Reason: a timer is the same mechanism as a request, a ticket whose drop ends it, with no walk over the records per step, and one judge, the driver, decides that it fired, which the number carries to the variant.
 
   ```rust
   /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
   cx.apply(|core| {
-      let due = core.due_in(Duration::from_millis(100), ActivateChosen);
+      let due = core.due_in(Duration::from_millis(100), ActivateChosen::fired);
       core.elements_list.activating(item, due)   // Open -> Activating { item, due }
   }).await;
-  // ActivateChosen's run, at its turn: Activating with its due passed -> Closed, then report and move to the item; anything else, nothing
+  // ActivateChosen { fired }'s run: Activating whose due.fired(fired) is Ok -> Closed, then report and move to the item; anything else, nothing
   ```
 - Behaviour that outlives one job (say-all, terminals, progress bars, browse documents) lives in records.
 - Invalid states are unrepresentable across every record: 43 of about 65 inventoried records change shape for it (Claude, 2026-12-03), including one output value in the speech process, a single front of the queue, lifecycle enums for the outpost and supervisor roots, and the four valid-looking values standing for "missing" found at the readers' boundary.
@@ -435,7 +444,12 @@ enum Unanswered { Refused(Refusal), NotThere, NotResponding, Ended(EndReason) } 
 ```
 
 - `run_pending` names its stage, for dumps, and declares no end cause, since it holds no request. It returns when the paused job's turn comes again, at once if nothing was waiting. The job holds no obligation across it, checked as `Done` checks it.
-- `blocking` sends `work` as a shell step; Core's shell runs it on a worker off Core's thread through `Io` and answers it as a shell input, and the simulator's `Io` answers it from the world (its `clipboard` lines). It ends as `cx.ask` does, through one ticket: the answer, Core's due (`NotResponding`), a declared end cause or the entry's end (`Ended`), a late completion dropped by its number. `Blocking` is implemented by a closed list of work types in `machinery/` (`Clipboard::Read`, `Clipboard::Write(text)`, `Shell::Open(target)`), each with its `Done` type, which carries the work's own failure; a new kind adds its `Io` implementation in the product and in the simulator.
+- `blocking` sends `work` as a shell step; Core's shell runs it on a worker off Core's thread through `Io` and answers it as a shell input, and the simulator's `Io` answers it from the world (its `clipboard` lines). It ends through one ticket, as `cx.ask` does, but its endings follow the work, since a worker cannot be stopped once it acts (Claude, 2026-12-04):
+  - The work carries a `not_after`, Core's due for it, as an outpost's act steps do ("An outpost"). The worker checks it before acting; work not started by then is not done and answers `NotStarted`, which resolves the ticket `NotResponding`. So Core's due ends only work that has not begun, and Core never resolves the ticket by its own clock.
+  - Once started, the wait ends only by the work's completion, so the job speaks the true result, as NVDA's synchronous `copyToClip` reports it (`api.py` 399 to 425). A stage of blocking work may declare only `ForegroundLeft`: a foreground change abandons the worker, as an outpost's foreground stop does, and resolves the ticket `NotResponding`; a completion after that is logged and dropped by its number.
+  - Limit: work abandoned after it started may still land, so "Unable to copy" can be said of a copy that a hung clipboard owner later let through.
+
+  `Blocking` is implemented by a closed list of work types in `machinery/` (`Clipboard::Read`, `Clipboard::Write(text)`, `Shell::Open(target)`), each with its `Done` type, which carries the work's own failure; a new kind adds its `Io` implementation in the product and in the simulator.
 - Reason: one ticket mechanism ends every wait, and NVDA's `api.processPendingEvents()` and `api.copyToClip()` each stay one line in their place.
 
 ```rust
@@ -500,17 +514,18 @@ The rules:
    - A waiting entry that names an ended peer generation's ids is ended. When a peer's generation ends, the driver ends each waiting entry naming one of its ids, with `ended_waiting(PeerEnded)`, before any of them can reach the front. Because ids carry their generation, a new listener can never resolve an old listener's token to another element.
    - The readers' endings, re-takes, starts and recoveries are the peer and `Application` records' transitions that push entries; say-all's joining is the say-all record's transition at a speech-mark input; ticks are a `Due` in the record that owns the timer; and the driver stamps each `Say` with its entry's fence, which is the entry's own data.
 
-   `QueueView`'s reads (Claude, 2026-12-03): `arrive` sees the waiting line and the front view, and nothing else of Core.
+   `QueueView`'s reads (Claude, 2026-12-03): `arrive` sees the waiting line, the front view and NVDA's last queued focus, and nothing else of Core. `QueueView` borrows `Queue` and `Versions`, since NVDA's last queued focus outlives its entry (`eventHandler.py` 173 to 183) and the cap's exemption judges it at placement (`IAccessibleHandler/__init__.py` 1025 to 1035), after the focus has run and committed (Claude, 2026-12-04).
 
    ```rust
    impl QueueView<'_> {
        fn waiting(&self) -> impl DoubleEndedIterator<Item = (EntryId, &Place, &Job)>;  // arrived entries, oldest first
        fn menu(&self) -> Option<(EntryId, &Place, &Job)>;                             // the menu slot's entry
        fn front(&self) -> &FrontView;
+       fn last_queued_focus(&self) -> LastQueuedFocus<'_>;  // the newest waiting focus, else the front's, else Versions' committed focus
    }
    ```
 
-   The caps are `Queue`'s constants (`FOCUS_CAP`, `THREAD_CAP`, `PUMP_WINDOW_US`). A count against a cap, the entry to merge with and the place to join are each an iterator expression over `waiting()`, and a predicate that both an `arrive` and an end cause use is one function taking `&QueueView`, which `core.queue.view()` also gives a job. A paused job is not listed, as NVDA's running script is not in its queue. Reason: `Queue` stays the line's one representation, read through a borrow, with no count or slot kept beside it.
+   The caps are `Queue`'s constants (`FOCUS_CAP`, `THREAD_CAP`, `PUMP_WINDOW_US`). A count against a cap, the entry to merge with and the place to join are each an iterator expression over `waiting()`, and a predicate that both an `arrive` and an end cause use is one function taking `&QueueView`, which `core.queue_view()` also gives a job; `last_queued_focus` is that one function for every rule that judges NVDA's last queued focus, the cap's exemption and the duplicate test among them. A paused job is not listed, as NVDA's running script is not in its queue. Reason: `Queue` stays the line's one representation, read through a borrow, with no count or slot kept beside it.
 
    ```rust
    /// mouseHandler.py 109 and 277: one waiting move, the newest
@@ -527,7 +542,7 @@ The rules:
    - the background setting at arrival, since NVDA's `shouldAcceptEvent` takes it on UI Automation's thread as the event arrives (`eventHandler.py` 445 to 599);
    - whether the element is on the focus line as it arrives, for stale changes after a report of the focus.
 
-   Not stamped, and judged live at placement, as NVDA does: the cap's exemption, which NVDA computes from `lastQueuedFocusObject` at the pump (`IAccessibleHandler/__init__.py` 1025 to 1035), and the entry's place. A stamp is a value, never an id, so it names nothing the held view must keep. The world-change check treats a stamp as a read at arrival, changes the stamped fact between arrival and the decision, and the comparison with NVDA, which judges at its own point, decides whether the stamp was allowed (Claude, 2026-11-28).
+   Not stamped, and judged live at placement, as NVDA does: the cap's exemption, which NVDA computes from `lastQueuedFocusObject` at the pump (`IAccessibleHandler/__init__.py` 1025 to 1035) and `arrive` reads as `QueueView::last_queued_focus`, and the entry's place. A stamp is a value, never an id, so it names nothing the held view must keep. The world-change check treats a stamp as a read at arrival, changes the stamped fact between arrival and the decision, and the comparison with NVDA, which judges at its own point, decides whether the stamp was allowed (Claude, 2026-11-28).
 9. Obligations as types, for the known cross-record pairs only (Dickson, 2026-11-28). Where a first transition must be followed by a second in another record (a held key passed to a terminal must tell the terminal's model; the list is closed), the first returns an obligation token, a `#[must_use]` value neither `Clone` nor `Copy`, and only the second consumes it. An entry can return `Done` only with no obligation held, so a two-step change cannot stop after its first step, an early `?` included. The tokens sit in the entry's ids record beside its ids.
 10. What a job carries across a wait is not sealed to a list of carriable types (Dickson, 2026-12-03): the decided/observed split removes the one harmful case found.
 
@@ -603,7 +618,7 @@ An end cause is a condition over Core's state, not an event. NVDA's caret watch 
 - The driver evaluates the front's declared causes when the stage asks, and again at the end of every step while that stage waits. A cause that holds ends the wait: Core sends `Cancel(reason)` and resolves the front's ticket `Ended(Withdrawn(cause))` in the same step. A cause that held before the stage began therefore ends it at once, as NVDA's first poll would.
 - The front entry is not killed: its `run` continues with that outcome and decides, for example passing the held key silently or speaking the unit it has.
 - Only the front's request is ended through its ticket by a cause; a record request is ended by a cause only where its awaiting variant declares `ForegroundLeft`. The cost is the declared predicates evaluated once per step while such a stage or variant waits, reads of Core's own records with no call or wake.
-- Users of it: caret keys (`caret.start` and `caret.watch` end on `LaterKey`, `PendingFocus` and `KeySent`), the confirmation of an unconfirmed MSAA focus, Enter, Backspace and Delete in a text field, say-all's read when a key's fence cuts it, a desktop switch's queued focus, and every read of an application that may hang, through `ForegroundLeft`.
+- Users of it: caret keys (`caret.key`, one request since the outpost sends the key, ends on `LaterKey`, `PendingFocus` and `KeySent`), the confirmation of an unconfirmed MSAA focus, Enter, Backspace and Delete in a text field, say-all's read when a key's fence cuts it, a desktop switch's queued focus, and every read of an application that may hang, through `ForegroundLeft`.
 
 ## Reader reducers and workers
 
@@ -678,12 +693,12 @@ The same shape in the listener, each outpost, the supervisor and the hosts:
 
 - Each scenario is one file that drives NVDA's two recording runs, each with world capture, and the live end-to-end run, with video, as separate runs. Its format, the recording's markers, named fixtures and the files it produces are in [scenarios.md](scenarios.md) (Claude, 2026-12-03).
 - Only one screen reader runs at a time: Verbatim is not running while NVDA records, and NVDA is not running while Verbatim runs live. The recorder runs beside NVDA as a recording-only process, with no Core, no speech and no keyboard hook, and is not a screen reader. NVDA's recordings are made twice, always, to learn their noise. NVDA is never recorded on a terminal flood scenario, since a flood crashes it.
-- One recording serves both screen readers: the recorder captures the world in both of NVDA's runs, and Verbatim is replayed headless over both worlds, its snapshot holding on each. Verbatim has no recording run of its own. A world captured in Verbatim's live run, which has capture on, is used only for steps where Verbatim still misses after the capture widens, for behaviour NVDA lacks, and for each family's replay-honesty check ("Three kinds of test"). Only this machine can run NVDA, so a batch's NVDA runs are made first, serially, on the desktop, and all headless work (porting, replay, the simulator, unit tests) runs concurrently with them and after them.
-- A recording is the whole run, setup included. Speech is compared from the first step of the scenario's body, marked in the recording. A step ends on the application's state plus the screen reader going quiet, and the end is saved as a marker. Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
+- One recording serves both screen readers: the recorder captures the world in both of NVDA's runs, and Verbatim is replayed headless over both worlds, each world with its own exact snapshot, compared with NVDA's run of that world, since the application can behave differently between NVDA's two runs (Claude, 2026-12-04). Verbatim has no recording run of its own. A world captured in Verbatim's live run, which has capture on, is used only for steps where Verbatim still misses after the capture widens, for behaviour NVDA lacks, and for each family's replay-honesty check ("Three kinds of test"). Only this machine can run NVDA, so a batch's NVDA runs are made first, serially, on the desktop, and all headless work (porting, replay, the simulator, unit tests) runs concurrently with them and after them.
+- A recording is the whole run, setup included. Speech is compared from the first step of the scenario's body, marked in the recording. A step ends on the application's state plus the screen reader's speech having settled, and the end is saved as a marker. Settling is judged from the reader's own report that it handled the step, with any settle time measured, never a guessed timer ([scenarios.md](scenarios.md), "How a step ends") (Claude, 2026-12-04). Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
 - Each recording stores Verbatim's own expected speech (its snapshot) beside live NVDA's speech. CI checks Verbatim against its snapshot exactly. Each difference between the snapshot and NVDA's speech is explained by a parity ledger entry. NVDA's speech is a reference, never Verbatim's expectation.
 - Live runs of the same scenario compare with the same snapshot. A live run whose speech differs, where the replay of the run's own captured world reproduces it, has met a new world: a rare situation becomes a new recording with a reviewed expectation, and drift is re-recorded. Ordering differences with the same speech are ignored.
 - A live failure the replay does not reproduce is triaged, never rerun on chance (Claude, 2026-12-03). The failed run's world is captured and compared with the scenario's recording:
-  - A different world (another window, a late event, a changed property) becomes a variant recording of the scenario, replayed headless with its own reviewed snapshot.
+  - A different world is first checked against `books/dev/src/reference/uia-bugs.md`: a differing fact that matches an entry's signature, such as a window read through its MSAA proxy after a probe answered "no" in about 3 s, is that known fault, handled as the entry says and never kept as a variant (Claude, 2026-12-04). Any other different world (another window, a late event, a changed property) becomes a variant recording of the scenario, replayed headless with its own reviewed snapshot.
   - The same world, with the replay's speech correct, points at timing between processes: the failure is investigated from the run's traces to its root cause, and the cause is fixed, or becomes a generated-world rule citing the run.
   - A run that failed in its setup (an application that did not start, a window that never appeared) is reported apart, as the harness's failure, and fixed there.
 - The detail only NVDA needs is captured behind a setting passed to Verbatim, always on in development and on the runner.
@@ -758,7 +773,7 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
   - `message { t, hwnd, msg, wparam, lparam, answer, buffer }`: window messages a reader sends with their answers, including those that need cross-process memory (`EM_*`, `TVM_*`, the list view's `LVM_*` fallback).
   - `event { t, kind, sender, cached }`, with each event's arrival time and sender runtime id. The kind is the UI Automation event id, or a property id and its value, or the WinEvent with its window, object, child, thread and time. The recorder registers for every event globally, so a world holds the events of unregistered elements too, and replay filters delivery by each reader's own registrations.
   - `key { t, vk, scan, flags, injected, chars, toggled }`. `chars` is what `ToUnicodeEx` gives under the recorded layout, and `toggled` the lock key's state after it. Key injection times are recorded, with the caret's change time and its caret event's time separately.
-  - `step { t, n, part, action, target, until }`, `end { t, n, evidence_t, quiet_t }` and `reader { t, reader, event }`: the scenario's markers ([scenarios.md](scenarios.md), "The recording's markers"). An application key is delivered to the application in the recording, and the world changes that follow it until the next step are its recorded reaction. A reader gesture is not sent to the application, since both screen readers consume it.
+  - `step { t, n, part, action, target, until }`, `end { t, n, evidence_t, handled_t }` and `reader { t, reader, event }`: the scenario's markers ([scenarios.md](scenarios.md), "The recording's markers"). An application key is delivered to the application in the recording, and the world changes that follow it until the next step are its recorded reaction. A reader gesture is not sent to the application, since both screen readers consume it.
   - `clipboard { t, text }` at each change.
   - The application's UI thread stopping and resuming, calls that blocked, and `GetGUIThreadInfo` answers.
 - The test corpus (world captures, trace dumps kept as permanent replay tests, and NVDA captures) stays readable: every format change ships a one-way converter, run once over the stored corpus, and the upgraded files are committed. A CI check loads every stored recording with the current format. The code reads only the current format; ad-hoc dumps carry no compatibility (Dickson, 2026-11-28).
@@ -1000,7 +1015,7 @@ Core's `features.rs` is one `features!` call with one line per feature, in NVDA'
 
 ```rust
 features! {
-    editable_text { focus_kind: Edit(EditFacts), jobs: [CaretKey, CaretEvent], commands, stages: ["caret.start", "caret.watch"] },
+    editable_text { focus_kind: Edit(EditFacts), jobs: [CaretKey, CaretEvent], commands, stages: ["caret.key"] },
     say_all { record: SayAll, jobs: [SayAllRead, SayAllNext], commands, stages: ["say_all.read"] },
     terminal { owners: [OutputRead, BaselineRead], timers: [TypingHeld], jobs: [TerminalSpeak], stages: ["terminal.review"] },
 }
@@ -1020,14 +1035,19 @@ The macro, with `#[derive(NamesIds)]` and `#[derive(Halves)]`, is in Core's one 
 - The table, `PropertyId` in `crates/verbatim-model/src/property.rs`, is the one declaration of every property, and reads are driven by it, with no hand-written read shapes.
 - Each feature's read type holds only the fields it asked for, generated from the table (Dickson, 2026-11-28). Each field is given or absent, two states of one type, so no field has a valid-looking default and no field can be read that was not asked.
 - Tests build each read type through one generated constructor, never field by field, because a fact added to a hand-built shared struct once touched 29 files, 9 of them tests that only added the new field (commit 8ce48d3e).
-- The form is the model crate's `property_set!` (Claude, 2026-12-03), which already generates such a type from the table's `props` markers: a field per property, `None` where the object has no value, the set's `PROPERTIES` sent by the step and its `parse` the one parse of the answer. The skeleton makes its fields private, read through one accessor each, and adds its one constructor, `new`, taking each field in order, so a test cannot build one field by field. A read type is declared in the feature folder that reads it and used as the type of `step::Read<S>` ("Parsing at the boundary"). Reason: the existing macro already holds the rule, so no second way is added.
+- The form is the model crate's `property_set!` (Claude, 2026-12-03), which already generates such a type from the table's `props` markers: a field per property, `None` where the object has no value, the set's `PROPERTIES` sent by the step and its `parse` the one parse of the answer. The skeleton changes the macro in three ways (Claude, 2026-12-04):
+  - Its fields are private, read through one accessor each, and its one constructor, `new`, takes a generated struct of named fields with no default, `FocusRead::new(FocusReadFields { name, role, states, value })`, so a test cannot build one field by field and two fields of one type cannot be swapped by position.
+  - It derives no `Clone`, and `PartialEq` only under `cfg(feature = "sim")`, as rule 4's read results do, since a read type is an entry type ("Core's queue and its async rules", rule 3) and today's derive would make a read holding reader ids a copyable value.
+  - A property whose value is a reader's id, such as `props::MsaaAddress`, answers an `IdRef`, registered in the running entry's ids record by `cx.ask` as every returned id is ("Release by held views"), never the id itself.
+
+  A read type is declared in the feature folder that reads it and used as the type of `step::Read<S>` ("Parsing at the boundary"). Reason: the existing macro already holds the rule, so no second way is added.
 
   ```rust
   property_set! {
       /// What the focus read asks of the new focus.
       pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
   }
-  let read: FocusRead = cx.ask(stage!("focus.read"), outpost, step::Read::of(node)).await?;
+  let read: Result<FocusRead, StepMiss> = cx.ask(stage!("focus.read"), outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
   ```
 - So adding a property is a table line, its parse in each backend's one parse at the boundary, and its matrix cells, plus its rule and its test.
 
@@ -1155,11 +1175,11 @@ The skeleton with the focus slice, all estimates:
 | Outpost: root, workers, executor generic over `Platform`, `Withdrawn` | 2,400 |
 | Listener: root, `ListenedApp`, pending foreground, executor | 1,950 |
 | Supervisor, with spares kept apart | 2,000 |
-| Code generators: the per-read types from the property table, the typed-answer derive both ends share, `#[derive(NamesIds)]`, `msg!` with its generated English file, `stage!` with its per-feature lists, and the `features.rs` macro (Claude, 2026-12-03) | 1,600 |
-| Product total | about 14,150 |
+| Code generators: the per-read types from the property table, the typed-answer derive both ends share, `#[derive(NamesIds)]`, `#[derive(Halves)]` with its record, variant and map projections, `msg!` with its generated English file, `stage!` with its per-feature lists, the `features.rs` macro, and the model's `Plan` with its handles (Claude, 2026-12-04) | 2,300 |
+| Product total | about 14,850 |
 | Unit and record tests | 4,000 |
 
-Today's event queue alone is 4,036 lines without tests (at 671aa993), and today's supervisor 4,047, of which launching, job objects, backoff and spares remain, which sets Core's machinery and the supervisor's figures. The process machinery has no counterpart in NVDA. Core's rules for the slice are about 2 times NVDA's lines, meeting the goal; the whole is about 14 times, against about 15 times for today's slice, because of the process split, which is ruled, and the generators, built once.
+Today's event queue alone is 4,036 lines without tests (at 671aa993), and today's supervisor 4,047, of which launching, job objects, backoff and spares remain, which sets Core's machinery and the supervisor's figures. The process machinery has no counterpart in NVDA. Core's rules for the slice are about 2 times NVDA's lines, meeting the goal; the whole is about 14.4 times, against about 15 times for today's slice, because of the process split, which is ruled, and the generators, built once.
 
 Verification tooling, all estimates:
 
@@ -1193,7 +1213,7 @@ The experiments' own code is the start of the harness line: 11,379 lines of Pyth
 ## Open
 
 - The prototype's slice, and the order of work within each phase. The phases and their order are decided (`docs/roadmap.md`).
-- The text interface ([text-interface.md](text-interface.md)): where NVDA's formatting memory lives, decided in the product phase; and whether `ReadText`'s `movement` field stays, decided by the terminal design.
+- The text interface ([text-interface.md](text-interface.md)): where NVDA's formatting memory lives, decided in the product phase; and whether `ReadText`'s `movement` and `whole` fields stay, decided by the terminal design.
 - The scenario format, the recording's markers, named fixtures, the runner's walk of feature folders and the real-API matrix's file are designed in [scenarios.md](scenarios.md) (Claude, 2026-12-03); the scenario and recording formats become public contracts in the extensions phase, with Dickson's approval then.
 - Extension API additions, decided at their phases.
 - Scope questions: vision provider modules and speech observers.

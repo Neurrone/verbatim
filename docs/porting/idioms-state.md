@@ -150,7 +150,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 - Trap: an end that depends on references dropping in another process arrives at an unknown time, or never.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, cursor: Cursor, caret: Follows, trigger: Trigger, read: Observed<Ahead>, spoken: Observed<BTreeMap<UtteranceId, Cursor>> }, Finishing { last_run: LastRun, spoken: Observed<BTreeMap<UtteranceId, Cursor>> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: Observed<BTreeMap<UtteranceId, Units>> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: Observed<BTreeMap<UtteranceId, Units>> } }
 ```
 
 ### Reference count with a lock and an event wait
@@ -192,7 +192,9 @@ cx.ask(stage!("focus.follow"), outpost, step::Follow::of(target)).await;   // th
 - Trap: a liveness poll from Core is a call per focus on the event path.
 
 ```rust
-cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, (step::Ancestors { .. }, step::Test { .. })).await;
+let mut p = Plan::new();
+let (line, live) = (p.add(step::Ancestors { .. }), p.add(step::Test { .. }));
+cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, p).await;
 ```
 
 ### Liveness override
@@ -315,7 +317,7 @@ let found = cx.ask(stage!("review.find", ends_on: [LaterKey]), outpost, step::De
 property_set! {
     pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
 }
-let read: FocusRead = cx.ask(stage!("focus.read"), outpost, step::Read::of(node)).await?;
+let read: Result<FocusRead, StepMiss> = cx.ask(stage!("focus.read"), outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
 ```
 
 ### Remote program that resumes after the instruction limit
