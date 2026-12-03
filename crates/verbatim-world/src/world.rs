@@ -1,0 +1,324 @@
+//! A recording, parsed once into what the server looks up.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::clock::{Deed, Gate};
+use crate::format::{
+    Clipboard, Desktop, Element, ElementId, Event, FORMAT, Foreground, Header, Hwnd, Line,
+    MessageLine, Msaa, ObjectId, Process, Step, Subject, Thread, Window, WorldTime,
+};
+use crate::reads::Why;
+use crate::server::What;
+use crate::text::Text;
+
+/// One of the recorder's reads of a thing: when it began and when it ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadTimes(pub WorldTime, pub WorldTime);
+
+/// What was recorded of one thing, by when each read began.
+#[derive(Debug)]
+pub(crate) struct Timeline<T>(Vec<(ReadTimes, T)>);
+
+impl<T> Timeline<T> {
+    fn put(&mut self, times: ReadTimes, fact: T) {
+        let place = self.0.partition_point(|entry| entry.0.0 <= times.0);
+        self.0.insert(place, (times, fact));
+    }
+
+    /// What held at `at`, of something recorded at single times.
+    pub(crate) fn at(&self, at: WorldTime) -> Result<&T, Why> {
+        self.read(at, None, |_| false)
+    }
+
+    /// Of the reads begun by `at`, the one that ended last. A read that
+    /// spans `untaken`, when the recorded reader did what this one has still
+    /// to do, does not count yet; the answer before it is stale when the
+    /// thing `raised` an event after that read began.
+    pub(crate) fn read(
+        &self,
+        at: WorldTime,
+        untaken: Option<WorldTime>,
+        raised: impl Fn(WorldTime) -> bool,
+    ) -> Result<&T, Why> {
+        if self.0.is_empty() {
+            return Err(Why::NeverRecorded);
+        }
+        let begun = &self.0[..self.0.partition_point(|entry| entry.0.0 <= at)];
+        let counts = |times: ReadTimes| untaken.is_none_or(|untaken| times.1 <= untaken);
+        let counted = begun.iter().filter(|entry| counts(entry.0));
+        let last = counted.max_by_key(|entry| entry.0.1);
+        let (times, fact) = last.ok_or(Why::NotYetRecorded)?;
+        if begun.iter().any(|entry| !counts(entry.0)) && raised(times.0) {
+            return Err(Why::Stale);
+        }
+        Ok(fact)
+    }
+}
+
+impl<T> Default for Timeline<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+/// Timelines by what they are of.
+#[derive(Debug)]
+pub(crate) struct Timelines<K, T>(BTreeMap<K, Timeline<T>>);
+
+impl<K: Ord, T> Timelines<K, T> {
+    fn put(&mut self, key: K, times: ReadTimes, fact: T) {
+        self.0.entry(key).or_default().put(times, fact);
+    }
+
+    fn of(&self, key: &K) -> Result<&Timeline<T>, Why> {
+        self.0.get(key).ok_or(Why::NeverRecorded)
+    }
+
+    pub(crate) fn at(&self, key: &K, at: WorldTime) -> Result<&T, Why> {
+        self.of(key)?.at(at)
+    }
+
+    pub(crate) fn read(
+        &self,
+        key: &K,
+        at: WorldTime,
+        untaken: Option<WorldTime>,
+        raised: impl Fn(WorldTime) -> bool,
+    ) -> Result<&T, Why> {
+        self.of(key)?.read(at, untaken, raised)
+    }
+
+    /// What one read found, whatever was read since.
+    pub(crate) fn kept(&self, key: &K, times: ReadTimes) -> Result<&T, Why> {
+        let mut entries = self.of(key)?.0.iter().rev();
+        let kept = entries.find(|entry| entry.0 == times);
+        Ok(&kept.ok_or(Why::NeverRecorded)?.1)
+    }
+
+    /// Everything's answer at `at`, to search: what is found is read with
+    /// [`Self::read`] before it answers.
+    pub(crate) fn all(
+        &self,
+        at: WorldTime,
+        untaken: Option<WorldTime>,
+    ) -> impl Iterator<Item = &T> {
+        let lines = self.0.values();
+        lines.filter_map(move |line| line.read(at, untaken, |_| false).ok())
+    }
+}
+
+impl<K, T> Default for Timelines<K, T> {
+    fn default() -> Self {
+        Self(BTreeMap::new())
+    }
+}
+
+/// A window message as its sender writes it, with the structure it names.
+pub(crate) type MessageKey = (Hwnd, u32, u64, i64, Option<Vec<u8>>);
+
+/// A loaded recording. `None` in a timeline is something that went.
+#[derive(Debug)]
+pub struct World {
+    pub(crate) header: Header,
+    pub(crate) processes: Timelines<u32, Process>,
+    pub(crate) windows: Timelines<Hwnd, Option<Window>>,
+    pub(crate) foreground: Timeline<Foreground>,
+    pub(crate) threads: Timelines<u32, Thread>,
+    pub(crate) desktop: Timeline<Desktop>,
+    pub(crate) elements: Timelines<ElementId, Option<Element>>,
+    pub(crate) focus: Timeline<ElementId>,
+    pub(crate) objects: Timelines<ObjectId, Option<Msaa>>,
+    pub(crate) texts: Timelines<ElementId, Text>,
+    pub(crate) messages: Timelines<MessageKey, MessageLine>,
+    pub(crate) clipboard: Timeline<Clipboard>,
+    /// The events, by time.
+    pub(crate) events: Vec<Event>,
+    /// The inputs and markers, by time, which nothing a reader does moves.
+    pub(crate) script: Vec<(WorldTime, What)>,
+    /// What the recorded reader did to an application, by time, until the
+    /// replay's clock takes it.
+    pub(crate) gates: Vec<Gate>,
+}
+
+/// Why a recording did not load.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadError {
+    /// The first line is not a header.
+    NoHeader,
+    /// The header names another format version.
+    Version(u32),
+    /// A line, counted from 1, is not one the format allows.
+    Line(usize, String),
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoHeader => write!(f, "the first line is not a header"),
+            Self::Version(found) => write!(f, "format version {found}, where {FORMAT} is read"),
+            Self::Line(number, why) => write!(f, "line {number}: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+/// As much of a header as every version has.
+#[derive(Deserialize)]
+struct AnyHeader {
+    header: AnyVersion,
+}
+
+#[derive(Deserialize)]
+struct AnyVersion {
+    format: u32,
+}
+
+impl World {
+    /// Parses a recording.
+    ///
+    /// # Errors
+    ///
+    /// When it is not a recording in the current format.
+    pub fn load(text: &str) -> Result<Self, LoadError> {
+        let mut lines = text.lines().enumerate();
+        let first = lines.next().map_or("", |line| line.1);
+        let any: AnyHeader = serde_json::from_str(first).map_err(|_| LoadError::NoHeader)?;
+        if any.header.format != FORMAT {
+            return Err(LoadError::Version(any.header.format));
+        }
+        let Line::Header(header) = parse(0, first)? else {
+            return Err(LoadError::NoHeader);
+        };
+        let mut world = Self {
+            header: *header,
+            processes: Timelines::default(),
+            windows: Timelines::default(),
+            foreground: Timeline::default(),
+            threads: Timelines::default(),
+            desktop: Timeline::default(),
+            elements: Timelines::default(),
+            focus: Timeline::default(),
+            objects: Timelines::default(),
+            texts: Timelines::default(),
+            messages: Timelines::default(),
+            clipboard: Timeline::default(),
+            events: Vec::new(),
+            script: Vec::new(),
+            gates: Vec::new(),
+        };
+        for (i, line) in lines {
+            world
+                .add(parse(i, line)?)
+                .map_err(|why| LoadError::Line(i + 1, why))?;
+        }
+        world.events.sort_by_key(|event| event.t);
+        world.script.sort_by_key(|entry| entry.0);
+        world.gates.sort_by_key(|gate| gate.at);
+        Ok(world)
+    }
+
+    fn add(&mut self, line: Line) -> Result<(), String> {
+        match line {
+            Line::Header(_) => return Err("a second header".to_owned()),
+            Line::Process(line) => self.processes.put(line.pid, once(line.t), line),
+            Line::Window(line) => self.windows.put(line.hwnd, once(line.t), Some(line)),
+            Line::Foreground(line) => self.foreground.put(once(line.t), line),
+            Line::Thread(line) => self.threads.put(line.tid, once(line.t), line),
+            Line::Desktop(line) => self.desktop.put(once(line.t), line),
+            Line::Element(line) => {
+                read_in_order(line.t0, line.t1)?;
+                self.elements
+                    .put(line.id.clone(), ReadTimes(line.t0, line.t1), Some(*line));
+            }
+            Line::Focus(line) => self.focus.put(once(line.t), line.id),
+            Line::Gone(line) => match line.what {
+                Subject::Element(id) => self.elements.put(id, once(line.t), None),
+                Subject::Object(id) => self.objects.put(id, once(line.t), None),
+                Subject::Window(id) => self.windows.put(id, once(line.t), None),
+            },
+            Line::Msaa(line) => {
+                read_in_order(line.t0, line.t1)?;
+                self.objects
+                    .put(line.id, ReadTimes(line.t0, line.t1), Some(*line));
+            }
+            Line::Text(line) => {
+                read_in_order(line.t0, line.t1)?;
+                let (element, times) = (line.element.clone(), ReadTimes(line.t0, line.t1));
+                self.texts.put(element, times, Text::parse(*line)?);
+            }
+            Line::Message(line) => {
+                let sent = line.sent.clone();
+                let key = (line.hwnd, line.msg, line.wparam, line.lparam, sent);
+                self.messages.put(key, once(line.t), line);
+            }
+            Line::Event(line) => self.events.push(line),
+            Line::Key(line) => {
+                if let Some(passed) = line.passed {
+                    read_in_order(line.t, passed)?;
+                    let deed = Deed::Pass {
+                        vk: line.vk,
+                        extended: line.flags & 1 != 0,
+                        released: line.flags & 0x80 != 0,
+                    };
+                    self.gate(passed, deed, None);
+                }
+                self.script.push((line.t, What::Key(line)));
+            }
+            Line::Act(line) => {
+                if let Some(event) = line.event {
+                    read_in_order(line.t, event)?;
+                }
+                self.gate(line.t, Deed::Act(line.action), line.event);
+            }
+            Line::Step(line) => self.script.push((line.t, What::Step(line))),
+            Line::End(line) => self.script.push((line.t, What::End(line))),
+            Line::Reader(line) => self.script.push((line.t, What::Reader(line))),
+            Line::Clipboard(line) => self.clipboard.put(once(line.t), line),
+        }
+        Ok(())
+    }
+
+    fn gate(&mut self, at: WorldTime, deed: Deed, event: Option<WorldTime>) {
+        self.gates.push(Gate {
+            at,
+            deed,
+            event,
+            done: None,
+        });
+    }
+
+    /// The recording machine's facts.
+    #[must_use]
+    pub fn header(&self) -> &Header {
+        &self.header
+    }
+
+    /// The scenario's steps, in order.
+    pub fn steps(&self) -> impl Iterator<Item = &Step> {
+        self.script.iter().filter_map(|(_, what)| match what {
+            What::Step(step) => Some(step),
+            _ => None,
+        })
+    }
+}
+
+fn parse(index: usize, line: &str) -> Result<Line, LoadError> {
+    serde_json::from_str(line).map_err(|error| LoadError::Line(index + 1, error.to_string()))
+}
+
+/// The times of a fact recorded at a single one.
+fn once(t: WorldTime) -> ReadTimes {
+    ReadTimes(t, t)
+}
+
+fn read_in_order(from: WorldTime, to: WorldTime) -> Result<(), String> {
+    if from > to {
+        return Err(format!("it ends at {} before it began, {}", to.0, from.0));
+    }
+    Ok(())
+}

@@ -1,0 +1,56 @@
+# verbatim-world
+
+The world server: it answers accessibility reads from a recorded world at a simulated time. The rewrite's simulator links it, and a harness that runs NVDA headless loads it through its C interface, so both readers meet one implementation of Windows' semantics. It is platform-neutral, holds only original code, and depends on no other Verbatim crate. What it is for is in the rewrite's design ([The replayed Windows](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#the-replayed-windows)).
+
+## The world
+
+A world is JSON Lines. `crates/verbatim-world/src/format.rs` defines it, one type per line kind, and is the reference for a recorder. `World::load` refuses a line it does not know, a field left out, an unknown field, another format version, and a text whose offsets do not fit it.
+
+What a recorder must get right, since the server's answers rest on it:
+
+- A read or a text sample that an event caused begins at the event's arrival (`t0`). Of the reads begun by now, the server serves the one that ended last, and `element_read_ends` and `object_read_ends` say when that snapshot was complete, so a reader that reacts to an event reads what the recorder read for it, and never the state before it (Claude, 2026-12-04).
+- A read that spans a key press or an action this reader has still to take does not count yet, and the read before it answers. That answer is a `stale` miss when the thing raised an event after that earlier read began.
+- The snapshot served answers alone: a fact it leaves out is a miss, even where an older snapshot had it.
+- A key line's `passed` is when the reader that ran let the key reach the application, and an `act` line is anything else that reader did to it. Its `event` is when the action's target first raised an event after it, which ends the time a reader has to do the same.
+- What arrived with a UI Automation event is written on the event. The recorder's later read never stands in for it.
+- A message's `sent` is the structure its pointer names, with the pointers inside it written as 0, and a reader's call passes the same.
+
+## Reads
+
+Each read is a method of `Server` that takes the simulated time and answers, or refuses: `Gone` is Windows' own "not available", and `Miss` is a fact the world does not hold. Every miss is logged with the read and its arguments. The one list in `crates/verbatim-world/src/reads.rs` defines each read's name, its method, its logging and its call through C.
+
+- A property has a value for each access path: an ordinary read, one that ignores the default, and a remote program.
+- A cache is a value the caller keeps and passes back. It answers from the recorder's read that answered when it was built, and one that came with an event holds only what arrived with it. Reading what its request did not ask for is a miss.
+- A tree walk looks no further than it must, so an unread part of the tree that cannot change the answer is no miss.
+- A recorded fact that names something gone since, or a list of children that a later read contradicts, is stale, and reading it is a miss.
+- A range is offsets into the text it was made on. When the text has changed before the range's end, what becomes of the range is the provider's own, so using it is a miss.
+
+## Events, keys and the reader's own actions
+
+`next` releases events, keys and the scenario's markers one at a time, in order, and `next_due` says when to come back. The caller delivers an event only where its reader registered for it.
+
+The caller reports with `did` everything its reader does to an application: each key press or release it passes, each focus set, invocation, selection, click and foreground change. One rule covers them all: a recorded change comes its recorded delay after each press and action recorded before it in the step, so the latest of them counts, and it waits while one of them is undone (Claude, 2026-12-04).
+
+- A reader may do them in any order. It must pass each key's release too, but nothing waits for a release.
+- A step ending `until next` and the step after it count as one.
+- An action is too late once its target's first event after it would have come.
+- An action the recording does not have, a late one, or none is a miss. What waits for it is never released, its events are dropped, and the next step begins at its recorded time with the state recorded there. A key's miss fails every later step too.
+
+`finish` logs what was never done by the end.
+
+## The C interface
+
+Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verbatim_world_call`, `verbatim_world_free` and `verbatim_world_close`. A call is JSON, such as `{"read": [1010000, {"property": {"element": "details", "name": "Name", "access": "plain"}}]}`, and so is its answer, so a new read needs no new function. A build makes `verbatim_world.dll` beside the other outputs. The library takes its own lock, so threads may share a server.
+
+`crates/verbatim-world/tests/conformance.rs` makes every read through Rust and through C over one world and requires equal answers, and fails when a read is missing from it.
+
+## Limits
+
+- Text is UI Automation's only. Text through IAccessibleText, an edit control or the text object model has no line yet; a window's recorded messages are served.
+- Finding text, a point's range, a range's rectangles, and finding elements by condition are not served.
+- A foreground change the recording does not hold is a miss: the design's model of forcing the foreground after a popup waits for the recording its rule must name.
+- `GetParent`'s documentation says it fails for a window whose owner is a pop-up; the server gives the owner.
+- A reaction to a key's release, as a button pressed with Space has, comes at its recorded delay from the press, whenever the reader passes the release.
+- Every change after an action waits for it, unrelated ones included, since a recording cannot tell them apart.
+- An action whose target raises no event, as a menu item that closes its menu may not, has until its step's end.
+- What a recording can lose between two actions is in the design's limits of [world capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture).

@@ -780,7 +780,7 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
   - A miss by NVDA, or by both, is a world failure: the world is not admitted to the corpus until the policy widens and it is re-recorded.
   - On a world from NVDA's run, the first case is the main check. A Verbatim miss that remains after one widening and re-recording keeps a world from Verbatim's live run for that step (Dickson, 2026-12-03).
   - A miss on a new recording blocks the commit of the feature it records until the world is admitted (Claude, 2026-12-03).
-- Format: JSON Lines with a versioned header. Line kinds:
+- Format: JSON Lines with a versioned header. `crates/verbatim-world/src/format.rs` defines each line kind, with the details this list leaves open (Claude, 2026-12-04). Line kinds:
   - `header`: the format version, Windows build, display version and update build revision, UI Automation core version, recorder commit, the high-resolution clock's frequency, the DPI and monitor rectangles, the keyboard layout and sticky-keys setting, the locale with its time and date formats, and the recording machine's ids for custom UI Automation properties and annotation types by GUID.
   - `process { t, pid, created, image, identity, event: start | exit }`, with `helper: registered | absent` (whether NVDA's in-process helper loaded and registered there, which decides typed-character source and UI Automation against object model in Word, Excel and Chromium; declared per world from the live NVDA capture's log, since a recorder with no screen reader cannot observe it), the product name and version and the architecture.
   - `window { t, hwnd, class, text, style, exstyle, parent, owner, pid, tid, visible, enabled, rect, hung, uia_server_side, ghost }`, emitted at creation and at each change WinEvents report.
@@ -798,9 +798,9 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
   - The application's UI thread stopping and resuming, calls that blocked, and `GetGUIThreadInfo` answers.
 - The test corpus (world captures, trace dumps kept as permanent replay tests, and NVDA captures) stays readable: every format change ships a one-way converter, run once over the stored corpus, and the upgraded files are committed. A CI check loads every stored recording with the current format. The code reads only the current format; ad-hoc dumps carry no compatibility (Dickson, 2026-11-28).
 - Limits:
-  - A value that holds for less time than one read is lost. Generated worlds cover those races, judged by NVDA's own code.
+  - A value that holds for less time than one read is lost. So when a reader takes a second action before the first one's event, as in fast typing, a read between the two can get the value from before the first, with no miss logged (Claude, 2026-12-04). Generated worlds cover those races, judged by NVDA's own code.
   - An application can behave differently with a UI Automation client present. In Verbatim's live run its readers are the capture's client, as they are in use; beside NVDA the recorder is a second client, so NVDA's reference runs under a load users do not have. The skeleton's disturbance experiment measures whether NVDA's speech changes with it.
-  - Reads come after the event by the capture's latency, and the world serves, at simulated time t, the newest snapshot that ended by t.
+  - Reads come after the event by the capture's latency, and the world serves, of the reads begun by simulated time t, the one that ended last, so that a reader reacting to an event reads what the recorder read for it and an overlapping read never brings an older value back. A read that spans an action this reader has not taken may hold the action's result, so it does not count yet and the read before it answers, unless the thing read raised an event after that earlier read began, which makes it a miss (Claude, 2026-12-04).
 
 ### The replayed Windows
 

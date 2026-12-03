@@ -82,3 +82,6 @@ crates/verbatim-win32/src/held_locks.rs 1
 crates/verbatim-win32/src/integrity.rs 1
 crates/verbatim-win32/src/window.rs 3
 crates/verbatim-win32/src/window_facts.rs 2
+# reason: the threads of the one NVDA process a replay runs call the server
+# through the C interface, so the lock is the hand-off between them.
+crates/verbatim-world/src/c.rs 1
