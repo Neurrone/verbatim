@@ -307,7 +307,7 @@ kind = "speech-text-stage"   # module.toml
 - Trap: a fake focus that replaces the real one loses the real focus for the return.
 
 ```rust
-enum Recognition { Idle, Recognizing { run: RunId }, Showing { run: RunId, result: RecogResult, refresh: Due } }
+enum Recognition { Idle, Recognizing { call: Observed<Call<RecogResult>> }, Showing { result: RecogResult, refresh: Due } }
 // Showing commits the result's pseudo-node; leaving it restores the focus the record kept
 ```
 
@@ -347,11 +347,11 @@ cx.apply(|core| { let overtaken = core.focus_speech.overtaken_by(&line, &core.fo
 ### Callback at a speech position
 
 - NVDA: a callback command becomes an index whose callback runs when reached. `speech/manager.py:332` and 699.
-- Verbatim: a mark in the utterance; the speech process reports the mark and the utterance's one ending as inputs; the emitting record holds the utterance's `Call`, and its `observed` transition queues the job that acts.
+- Verbatim: a mark in the utterance; the speech process reports the mark and the utterance's one ending as observed inputs, since it is not a peer; the emitting record's variant holds the utterance's id, an input naming no utterance of the current variant changes nothing, and its transition queues the job that acts.
 - Trap: a closure sent to the speech process runs Core's logic outside Core.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { run: RunId, mode: Mode, cursor: Cursor, caret: Follows, trigger: Trigger }, Finishing { run: RunId, last_run: LastRun } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, cursor: Cursor, caret: Follows, trigger: Trigger, read: Observed<Ahead>, spoken: Observed<BTreeMap<UtteranceId, Cursor>> }, Finishing { last_run: LastRun, spoken: Observed<BTreeMap<UtteranceId, Cursor>> } }
 ```
 
 ### Composition that reads the output device

@@ -126,7 +126,7 @@ let moved = match cx.ask(stage!("word.move.remote"), outpost, [/* remote program
 ### Nested pump inside a handler
 
 - NVDA: calls `api.processPendingEvents` inside a script or handler so queued events run first, then continues, often checking the focus again. `api.py:381`; `NVDAObjects/IAccessible/__init__.py:2035`; `browseMode.py:768`; `editableText.py:96`; `NVDAObjects/window/edit.py:1076`; `NVDAObjects/window/excel.py:1222`; `appModules/msimn.py:92`; `appModules/winamp.py:77`.
-- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate or an end cause is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). The job holds no request and no obligation at the wait, and reads every fact after it, not before.
+- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate or an end cause is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). The wait moves the job to the back of the queue, behind the entries waiting then, which run first, so decided values may change across it as NVDA's do ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, and reads every fact after it, not before; the world-change check catches a read carried across it.
 - Trap: re-entering Core's step from inside a job breaks the one-job-at-a-time order; a "pump" in a reader cannot run Core's queue at all, so a literal port becomes a sleep and a re-read.
 
 ```rust
@@ -142,7 +142,7 @@ if cx.read(|core| core.versions.line_has(self.node)).await {
 ### Is anything of this kind pending
 
 - NVDA: asks whether an event of a kind is queued (`isPendingEvents`) or a script is waiting (`isScriptWaiting`), and returns, skips an act or waits. `eventHandler.py:90`; `scriptHandler.py:333`; `cursorManager.py:253`; `documentBase.py:424`; `virtualBuffers/__init__.py:687`; `browseMode.py:1979`; `NVDAObjects/IAccessible/__init__.py:2723`; `NVDAObjects/JAB/__init__.py:689`; `UIAHandler/__init__.py:772`; `appModules/explorer.py:434` and 506; `appModules/spotify.py:26`.
-- Verbatim: in Core, a predicate over `Queue` read through `cx.read` at the decision when no request is out, and the matching end cause when the check sits inside a wait; both use one predicate function. The running job is not "pending", as NVDA's running script is not in its queue. A guest gets `ctx.pending`, a snapshot taken when its call is sent, paired with `ends-on` for whatever must be current (Claude, 2026-12-03: Core reads live; a guest cannot without a crossing per check).
+- Verbatim: in Core, a predicate over `Queue` read through `cx.read` at the decision when no request is out, and the matching end cause when the check sits inside a wait; both use one predicate function. The running job is not "pending", as NVDA's running script is not in its queue. A guest reads the context's pending facts, which Core reads again at each `Resume`, so a check made after a read, where NVDA makes it, is live as of that read's answer.
 - Trap: a counter or flag beside the queue is a second representation of it and drifts; a reader that answers "is a focus pending" needs Core's queue copied to it.
 
 ```rust
@@ -157,14 +157,14 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)).await {
 ### One-shot delayed call
 
 - NVDA: `core.callLater` or `wx.CallLater` runs a function later on the main thread: a continuation after an act, a toggle-key report, a fake focus, a settle delay. `core.py:1206`; `browseMode.py:1806` and 2049; `IAccessibleHandler/__init__.py:988` and 796; `globalCommands.py:2561`; `keyboardHandler.py:742`; `NVDAObjects/behaviors.py:279`; `NVDAObjects/window/winConsole.py:90`; `ui.py:46`; `appModules/excel.py:100`.
-- Verbatim: a `Due` in the variant of the record that owns the behaviour; at its wake, a decided record's due queues a job stamped with the record's run id. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
+- Verbatim: a `Due` in the variant of the record that owns the behaviour; at its wake, a due in a decided lifecycle queues a job, which at its turn matches on the record's current variant and acts only if that variant holds a due whose time has come ([the state plan](state.md)). A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
 - Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue.
 
 ```rust
 /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
 enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: Named<NodeId>, due: Due } }
-// the dialog's answer: Open -> Activating { item, due: now + 100 ms }
-// the due's job: Activating -> Closed, then report and move to the item
+// the dialog's answer: Open -> Activating { item, due 100 ms after the answer's time }
+// the due's job, at its turn: if still Activating with its due passed, -> Closed, then report and move to the item
 ```
 
 ### Restartable or cancellable one-shot timer
@@ -185,7 +185,7 @@ enum Progress { Quiet { due: Due }, Announced }   // the document load's "Loadin
 
 ```rust
 /// recogUi.py 228: refresh while the result is shown
-enum Recognition { Idle, Recognizing { run: RunId }, Showing { run: RunId, result: RecogResult, refresh: Due } }
+enum Recognition { Idle, Recognizing { call: Observed<Call<RecogResult>> }, Showing { result: RecogResult, refresh: Due } }
 ```
 
 ### Debounce or stabilise delay
@@ -233,7 +233,7 @@ enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id
 ### Background work with its result posted to the main thread
 
 - NVDA: a thread does slow work and posts completion with `wx.CallAfter`, `callLater` or `queueFunction`. `updateCheck.py:377` and 428; `addonStore/network.py:118`; `virtualBuffers/__init__.py:556` and 590; `speech/manager.py:590`.
-- Verbatim: a job on a worker, or a request a record owns as a `Call`; the completion is an input stamped with the worker's generation, with one ending, and it advances the owning record.
+- Verbatim: a job on a worker, or a request a record's variant owns as a `Call`; the completion is an input stamped with the worker's generation, with one ending, and it advances the owning record.
 - Trap: a worker writing into shared state or speaking runs outside Core's order; without a generation, a late completion is applied to its successor.
 
 ```rust
@@ -280,7 +280,7 @@ enum SayAllAtPress { Running, NotRunning }   // inputCore.py 574 to 581, wasInSa
 - Trap: a listener-side copy of the focus is the readers' ancestry-cache failure CLAUDE.md cites.
 
 ```rust
-fn arrive(&self, q: &QueueView) -> Arrival { q.place_focus(&self.tell) }   // caps and newest-same-element merge
+fn arrive(&self, q: &QueueView) -> Arrival { /* the caps and the newest-same-element merge, read from q: QueueView's reads undecided */ }
 ```
 
 ### Map shared between two threads with no owner
@@ -360,7 +360,7 @@ action = "accept"
 - Trap: limiting in the listener by its own cycle and again in Core gives two coalescers with different windows.
 
 ```rust
-struct Queue { waiting: VecDeque<Job>, front: Front, parked: Vec<Job>, menu: MenuSlot }
+struct Queue { waiting: VecDeque<Waiting>, front: Front, menu: MenuSlot }
 ```
 
 ### Coalesce to the newest and act at the next cycle
@@ -370,7 +370,7 @@ struct Queue { waiting: VecDeque<Job>, front: Front, parked: Vec<Job>, menu: Men
 - Trap: a shared "latest position" written by the hook and read by Core is a flag with no owner.
 
 ```rust
-fn arrive(&self, q: &QueueView) -> Arrival { q.merge_into_waiting(JobKind::MouseMove).unwrap_or(Arrival::Join(Place::Back)) }
+fn arrive(&self, q: &QueueView) -> Arrival { /* Merge(the waiting MouseMove's EntryId) if q holds one, else Join at the back: QueueView's reads undecided */ }
 ```
 
 ### Latest-wins slot with acknowledgement

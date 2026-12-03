@@ -5,6 +5,7 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
+- [The state plan](../porting/state.md): the planned records this phase builds (the committed focus and its `FocusKind` variants, the navigator, the start marker, say-all, menus, the typed word, `Application` with its hung windows, terminals and progress bars, `Foreground`, `Keys`' strokes, the speech process and the settings); a record the plan lacks is shaped there first.
 - [The rewrite's design](../design/rewrite/design.md), above all "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions" and "Source organization".
 - [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where state lives", "Input handled out of turn", "The speech process", "How the source is organized" and "Verification".
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md): Core stays the one judge of keys and focus.
@@ -14,10 +15,8 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 
 ## Designs needed before building
 
-Each area changes what users hear, so each has a design first, as CLAUDE.md's "How work is done" gives:
+A design comes first only for complex work beyond NVDA; a straight port follows the porting guide with no design (design.md, "How the port is run"). The text interface's design is the skeleton's. This phase's designs:
 
-- The text interface's design, if the skeleton has not finished it: ranges, units, the caret and selection, and formatting over the batch's text steps, for Core's features and extensions alike.
-- Focus and announcements: the `FocusKind` variants and the records for menus, dialogs, progress bars, toasts, selection and table cells.
 - Terminals: the rebuild on NVDA's loop, starting from [the terminal rebuild study](../design/terminal-rebuild.md) and [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), with its state table, one adversarial review and Dickson's approval. It must decide the `owed` field's shape (Claude's).
 - Keys: the caret key with the outpost sending the held key, reading the caret, sending and polling as one request.
 - The speech process as one root: one record per utterance, one form of cancel, the interrupt-and-resume priority, and say-all's resumption.
@@ -483,7 +482,6 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 
 Features today's product has that NVDA lacks, rebuilt with their current speech.
 
-- [ ] The system tray list and taskbar list (Verbatim+F11): a first press lists the tray icons, a second the taskbar buttons, Enter clicks the chosen one. Windows 11's `TrayNotifyWnd` exposes an empty UI Automation subtree unless the overflow flyout is open, so the tray list reads where the icons are; a double press opens the taskbar list; a shell item is found again by its runtime id and its name, never by a runtime id alone.
 - [ ] Previous and next command in a terminal (Verbatim+Alt+Up, Verbatim+Alt+Down).
 - [ ] Report status bar on a terminal's status rows (Verbatim+End).
 - [ ] The terminal's own reading features: keys owning the changes they cause, lists and colours (fzf, tig, Microsoft Edit), holding reads while speech waits during a flood, an unfinished word held, volatile rows (Dickson, 2026-11-19).
@@ -639,7 +637,7 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 ## Verification
 
 - Scenarios, each one file recorded with NVDA and with Verbatim and run live: focus and announcements in File Explorer, the Settings app, System Information's tree, a Windows Forms dialog and the Alt+Tab switcher; menus, dialogs, toasts, progress bars, state and value changes, selection and table cells; Notepad and the Windows Forms text box for every caret key, selection, typed echo, review command and say-all; the console host and Windows Terminal for the terminal list above; key holding with a busy Core; speech cancel, pause and say-all with an interrupting notification; a hung application, a flood and an outpost failure; the settings dialog.
-- Recordings: each area's NVDA captures before its expectations change, made once, twice if the first was disturbed.
+- Recordings: each area's NVDA recordings before its expectations change, made twice, always (design.md, "Scenarios and recordings").
 - Matrix cells: every batch step, read, event and action this phase uses, by UI Automation plain and remote, MSAA and window messages (Edit, RichEdit with `ITextDocument`, Scintilla, the list view and tree view messages), and the console host's and Windows Terminal's providers; the WASAPI device by loopback capture, with one local audible scenario family.
 - Live applications that need end-to-end scenarios before they count as supported: File Explorer, Notepad, the Settings app, System Information, the console host, Windows Terminal and mockapp's dialogs.
 
@@ -648,7 +646,7 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 - Every item above is checked or ruled.
 - Each area's NVDA recordings are retired once every NVDA item in that area is implemented; mockapp's tests that drive Core in that area are removed once its recordings pass and the matrix covers its calls.
 - Wake-ups and processor time are measured before and after each build against `pre-rewrite`, within today's budgets.
-- Parity with today's Verbatim (Dickson, 2026-12-03): each re-recorded scenario starts from today's scenario's asserted speech as its snapshot; the parity ledger's rulings carry over; and every row of [the test coverage table](../../books/dev/src/reference/test-coverage.md) is covered again, a row dropped only with Dickson's yes. Nothing runs today's product live; the `pre-rewrite` branch is reference only.
+- Parity with today's Verbatim (Dickson, 2026-12-03): each re-recorded scenario starts from today's scenario's asserted speech as its snapshot; the parity ledger's rulings carry over; and every row of [the test coverage table](../../books/dev/src/reference/test-coverage.md) is covered again, a row dropped only with Dickson's yes, except the rows whose features move to built-in extensions and are covered in [the extensions phase](extensions.md): Report focus, Speak time and date, and the system tray list and taskbar. Nothing runs today's product live; the `pre-rewrite` branch is reference only.
 
 ## Progress
 

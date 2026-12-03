@@ -7,6 +7,7 @@ It depends on the skeleton and product phases: Core's queue and jobs, the reader
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
+- [The state plan](../porting/state.md): the planned records this phase builds (`Extensions`, the extension instances in `Application`, and the hosts' lanes); a record the plan lacks is shaped there first.
 - [The rewrite's design](../design/rewrite/design.md): "What lives in Core and what in extensions", "What Core may ask", "Verifying extensions", "How the port is run" and "The extensions phase: extensions".
 - [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), sections "What lives in Core and what in extensions", "How Core asks the readers", "How the source is organized" and "Verification".
 - The design: [extensions-design.md](../design/rewrite/extensions-design.md), with its open questions on their recommended defaults until Dickson rules (its section "Open questions"). [extension-api-additions.md](../design/rewrite/extension-api-additions.md) holds the interfaces it summarises, and [extensions-first.md](../design/rewrite/extensions-first.md) the line between Core and built-ins.

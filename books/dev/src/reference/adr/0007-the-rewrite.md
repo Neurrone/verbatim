@@ -41,7 +41,7 @@ Three options were weighed:
 
 - New crates beside today's, in the same tree. Rejected (Dickson, 2026-11-28): today's Core and readers are to be gone from the line agents work on.
 - A long-lived branch for the rewrite, with main frozen. This was ruled on 2026-11-28 and replaced on 2026-12-03. Every workflow, check and rule in the repository assumes main, so a branch would have to work around each of them for its whole life. Keeping main untouched in case the rewrite is abandoned buys nothing once no gate stops the rewrite. No release depends on main.
-- The rewrite on main, with today's product moved to a `legacy` branch and a `pre-rewrite` tag, kept for checking against. This was taken.
+- The rewrite on main, with today's product moved to a `legacy` branch and a `pre-rewrite` tag, kept for checking against. This was taken. Today's Core and readers are deleted in the commit where the last crate the rewrite keeps has moved off them, so main builds at every commit (Claude, 2026-12-03).
 
 All of the roadmap's outstanding milestones are absorbed into the rewrite, and the roadmap is rewritten as the rewrite's phases.
 
@@ -95,7 +95,7 @@ While a job waits for an answer, other inputs arrive, and a value the job read b
   - `observed` holds Core's latest picture of the outside world, and Core's own requests in flight.
   - An input handled out of turn may change `observed`, queue a job or end an owner, and never changes `decided`. The compiler enforces this: an out-of-turn handler, an answer to a request included, receives a view that reaches only the `observed` halves, so anything it wants decided becomes a queued job.
 
-So a decided value read before a wait still holds after it. An observed value may change during the wait, as the world changes under NVDA between two of its calls.
+So a decided value read before a wait still holds after it, except across "run what's pending": that wait moves the job to the back of the queue, behind the entries waiting then, and those jobs may change decided values, as NVDA's nested pump does (Dickson, 2026-12-03). An observed value may change during any wait, as the world changes under NVDA between two of its calls. The simulator's world-change check runs each read a job made before a wait again at its next decision and reports a changed result the job did not read again.
 
 Goals served: correctness, readable feature code (nothing changes at the waits), and one way per pattern.
 
@@ -104,7 +104,12 @@ Goals served: correctness, readable feature code (nothing changes at the waits),
 Halves inside each owner, or separate top-level halves:
 
 - Separate top-level `decided` and `observed` roots, each keyed by owner. Rejected: an owner's two halves sit in two maps that must be removed together, which is a copied lifecycle.
-- Each owner's record, such as `Application` keyed by process, holds its own `decided` and `observed` halves. Taken. There is one map and one removal at the owner's end, so the halves cannot fall out of step. Sleep mode is a `decided` field of the application's record.
+- Each owner's record, such as `Application` keyed by process, holds its own `decided` and `observed` state. Taken. There is one map and one removal at the owner's end, so the halves cannot fall out of step. Sleep mode is a `decided` field of the application's record.
+
+Inside a record, two nestings were weighed (Claude, 2026-12-03):
+
+- The halves outermost, each holding per-feature maps. Rejected: a feature's decided and observed facts then sit in two maps of the same owner, and a request in flight was paired with the decided state awaiting it by a number stamped on both, which each job had to check; a forgotten check applies a stale answer.
+- The lifecycle outermost, as one enum, with the decided and observed fields inside each variant. Taken. A request in flight lives in the variant that awaits it, so leaving the variant drops its ticket and the drop cancels the request; a timer's job matches on the record's variant at its turn, so nothing is stamped. Three pairs stay, each one fact in a committed and an in-flight version: the input method's state, the navigator saved at the lock, and Remote's leader beside its link.
 
 Facts about the focused control:
 
@@ -248,7 +253,7 @@ Live API tests, or the matrix:
 
 Scenarios:
 
-- Each scenario is one file that drives NVDA's recording, Verbatim's recording and the live end-to-end run, with video.
+- Each scenario is one file that drives NVDA's recording, Verbatim's recording and the live end-to-end run, with video, as separate runs: only one screen reader runs at a time.
 - A recording is the whole run, setup included.
   - Speech is compared from the first step of the scenario's body, which is marked in the recording.
   - A step ends on the application's state plus the screen reader going quiet, and the end is saved as a marker.
@@ -266,12 +271,14 @@ How the port is run, from a study of large rewrites:
 - The port list is generated mechanically from NVDA's source as a superset: every script, event handler, app module, overlay class, gesture binding and setting. Each item is then ported, placed in an extension, or ruled out with a reason. Parity is tracked as one number per phase.
 - GPL-tier feature code matches NVDA's structure (names, order and control flow), so it can be reviewed side by side.
 - Porters flag rather than guess. `TODO(port)` and `PERF(port)` markers are counted in CI, and the translation guide lists the NVDA mechanisms that are replaced rather than ported.
-- Each scenario is recorded twice when first recorded, to learn its noise.
+- NVDA's recordings are made twice, always, to learn their noise. Only one machine runs NVDA, so a batch's NVDA runs come first, serially, and the headless work runs concurrently.
 - Recorded facts nobody used are reported.
 - Failures are grouped by where speech first differs, with one agent per group.
 - A script regenerates the known-differences list.
 - A failing generated world is shrunk automatically, and its seed is stored with the commit.
-- Reviewers see only the diff, which is a change to `REVIEW.md`. A wrong output is fixed in the brief or guide that produced it as well.
+- The reviewer gets the diff and the item, not the porter's reasoning, which is a change to `REVIEW.md`, and checks the diff against the item's scope. A wrong output is fixed in the brief or guide that produced it as well.
+- Porters run on Sonnet only for a straight transcription of NVDA's source; everything else, and every review, runs on Opus. An item's third attempt starts a fresh agent.
+- A design comes first only for complex work beyond NVDA, such as the terminal; a straight port needs none.
 - A workaround that needs a paragraph of justification is wrong code, and no git command may let parallel agents destroy each other's work. These are changes to CLAUDE.md.
 - Work is batched around review, which is the bottleneck.
 
@@ -281,7 +288,7 @@ Goals served: correctness against NVDA, least verification, real API calls teste
 
 The goals pull against each other in three places:
 
-- Readable feature code against compiler guarantees. Async functions read like NVDA, but a paused job is not data. A dump is therefore an input log and a replay, not a saved state. The compiler guards decided values, but a value derived from the observed world and carried across a wait is caught only by the simulator comparing with NVDA. Explicit state machines would close both gaps, at the readability cost recorded above.
+- Readable feature code against compiler guarantees. Async functions read like NVDA, but a paused job is not data. A dump is therefore an input log and a replay, not a saved state. The compiler guards decided values, but a value derived from the observed world and carried across a wait, or read before "run what's pending", is caught only by the simulator's world-change check. Explicit state machines would close both gaps, at the readability cost recorded above.
 - Full world capture against speed. Capturing everything NVDA needs, in every live run, costs time on the event path that has not been measured.
 - A small Core against crossings on the hot path. Every built-in extension's hook is a crossing to a host and back, and each read it makes is two more. The hot-path ruling keeps such crossings off the hot path. No Wasm call has been measured yet, so how much of NVDA can move to extensions within the budget is still an estimate.
 
@@ -295,13 +302,14 @@ These goals rest on measurements not yet made:
 ## Limits
 
 - Open as of 2026-12-03:
-  - the prototype's slice, the port order and the phases;
+  - the prototype's slice and the order of work within each phase;
   - the extension API's additions, decided at their phases;
   - when the rewrite is ready for daily use;
-  - the scope questions of an add-on store, vision provider modules, speech observers, and Remote across the secure desktop;
+  - the scope questions of vision provider modules and speech observers;
   - the shape of the terminal model's `owed` field, which is Claude's to decide.
-- From the deletion of today's crates until the rewrite's shells exist, no end-to-end scenario runs. The simulator, the replays and headless NVDA are the coverage in that period.
-- A value derived from the observed world and carried across a wait is not rejected by the compiler.
-- Records and lifecycles that span several records keep some invariants at run time, checked by owner ends, ids and simulator invariants.
+- Until the rewrite's shells exist, the new code has no end-to-end coverage. The simulator, the replays and headless NVDA cover it in that period.
+- A value derived from the observed world, or read before "run what's pending", and carried across a wait is not rejected by the compiler.
+- Records and lifecycles that span several records keep some invariants at run time, checked by owner ends, ids and simulator invariants; [the state plan](https://github.com/Neurrone/verbatim/blob/main/docs/porting/state.md) lists each with why it stays.
+- NVDA and Verbatim are recorded in separate runs, so the world NVDA's live speech came from is not the world Verbatim's recording holds; headless NVDA over Verbatim's world must give NVDA's live speech, or the world is not trusted.
 - A recording replays only the application's reaction it recorded. Where a key is blocked that the recording delivered, the rest of that world diverges, and only a live run shows the difference.
 - The real-API matrix's cells against real applications need a desktop session, as the end-to-end jobs do.

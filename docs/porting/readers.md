@@ -32,9 +32,10 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 ## Who owns a request
 
-- The running job owns the requests it awaits; only the front job has one out.
-- A record owns a request only where a ruling keeps the read out of the queue. The list is closed and a new owner is Dickson's: the focused terminal's reading (output, baseline and follow reads), a classic progress bar's read, the shell list's walk, position and click, the control plane's tree dump, an `Application`'s `Destroyed` and follow cancel at a window's destruction, and an extension instance's calls. A record's request is an `observed` `Call`; its answer is handled out of turn, may change only `observed`, and queues the job that acts on it, so a record's answer reaches speech only through the queue ([the state plan](state.md)).
+- The rule, and the records that ask today, are stated once, in [the design's "Who owns a request"](../design/rewrite/design.md#who-owns-a-request): a request is owned by what asked it, while it is pending.
+- Only the front job has a job's request out. A record's request is a `Call` in the variant that awaits it; its answer is handled out of turn, may change only `observed` state, and queues the job that acts on it, so a record's answer reaches speech only through the queue. Leaving the variant drops the ticket, which cancels the request ([the state plan](state.md)).
 - A standing request (`Follow`, `Watch`) is owned by the record whose fact it keeps current, usually the committed focus, and is replaced, and so cancelled, by that record's transition.
+- Never write a request's lifecycle yourself: the ask, the ticket and its endings are Core's one mechanism.
 
 ## The held caret key
 

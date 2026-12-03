@@ -10,7 +10,9 @@ Flag rather than guess: a flagged gap is found and fixed, a guess becomes a bug 
 - `// PERF(port): <NVDA's idiom> left plain; measure` where NVDA used a performance idiom (a cache, a time-bounded memo, a batched prefetch beyond one batch) and the port uses the plain form. A `PERF(port)` stays until a measurement either shows a budget missed, and the idiom is added as its idiom entry says, or shows it not needed, and the marker goes.
 - `// PORT NOTE: <why>` where the model forces a reshape that a side-by-side reviewer would otherwise read as a mistake. It is not counted.
 
-An item with a `TODO(port)` in its home is not checked off; the marker and its reason go in the item's report.
+An item with a `TODO(port)` in its home is not checked off; the marker and its reason go in the item's report, and its open question goes in the phase file's questions. The porter goes on with its other items ([the design](../design/rewrite/design.md#how-the-port-is-run), "How the port is run").
+
+The porter's report ends with one line naming what in its brief or this guide was missing or wrong.
 
 ## The per-item record
 
@@ -20,7 +22,7 @@ When an item of a phase's port list is checked off, its line in the phase file u
 
 - Start and end: when the porter began reading the item's NVDA source, and when the item's last review finding was resolved, in UTC.
 - Lines: Verbatim's product code lines in the item's homes, without blank lines, comments and doc comments, against NVDA's code lines for the behaviour in the ranges the code cites, counted the same way. Test lines are counted apart; recordings and snapshots are data and are not counted.
-- Outside touches and spread, as [Where NVDA's code goes](map.md#measuring-a-change) defines them.
+- Outside touches and spread, as [Where NVDA's code goes](map.md#measuring-a-change) defines them; the allowed touches are listed apart.
 - Review rounds: the reviews until one returned no must-fix finding.
 
 These feed the size goal of about two times NVDA's lines once the infrastructure exists, the speed of the port, and the parity number each phase tracks.

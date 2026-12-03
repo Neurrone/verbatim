@@ -7,6 +7,7 @@ It depends on the skeleton and product phases (the processes, key holding, the G
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
+- [The state plan](../porting/state.md): the planned records this phase builds (the updater and the committed focus's sleeping state on the secure desktop); a record the plan lacks is shaped there first.
 - [The rewrite's design](../design/rewrite/design.md): ["What Core may ask"](../design/rewrite/design.md#what-core-may-ask) (sending held keys to higher-privilege windows relies on UIAccess), ["Verification, end to end"](../design/rewrite/design.md#verification-end-to-end), ["How the port is run"](../design/rewrite/design.md#how-the-port-is-run) and ["The installation phase"](../design/rewrite/design.md#the-installation-phase-the-secure-desktop).
 - [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md): ["The processes"](../../books/dev/src/reference/adr/0007-the-rewrite.md#the-processes), ["How Core asks the readers"](../../books/dev/src/reference/adr/0007-the-rewrite.md#how-core-asks-the-readers) and ["Verification"](../../books/dev/src/reference/adr/0007-the-rewrite.md#verification).
 - [The security model](../design/security-model.md) for the installed copy's folders, and [holding caret keys](../../books/dev/src/explanation/design/key-holding.md), "Elevated windows".

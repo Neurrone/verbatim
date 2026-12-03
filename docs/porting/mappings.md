@@ -1,0 +1,187 @@
+# Mappings
+
+Part of [the porting guide](readme.md). The mechanical mappings from NVDA's names to Verbatim's, as tables, so a porter looks a name up rather than working it out (Claude, 2026-12-03). A name with no row has no Verbatim counterpart yet: a new role, state or event kind is a change to the model crate's table, a shared declaration, and a missing step is Dickson's ([Asking the readers](readers.md)); write `TODO(port)` and port the rest. The model crate is platform-neutral, so its code names none of NVDA's names; these tables are the porter's, not the code's.
+
+## Roles
+
+NVDA's `controlTypes.Role` against `Role` in `crates/verbatim-model/src/tree.rs`.
+
+| NVDA | Verbatim |
+|---|---|
+| `WINDOW` | `Window` |
+| `DIALOG` | `Dialog` |
+| `PANE` | `Pane` |
+| `PROPERTYPAGE` | `PropertyPage` |
+| `GROUPING` | `Group` |
+| `MENUBAR` | `MenuBar` |
+| `POPUPMENU` | `Menu` |
+| `MENUITEM` | `MenuItem` |
+| `BUTTON` | `Button` |
+| `TOGGLEBUTTON` | `ToggleButton` |
+| `CHECKBOX` | `CheckBox` |
+| `RADIOBUTTON` | `RadioButton` |
+| `COMBOBOX` | `ComboBox` |
+| `LIST` | `List` |
+| `LISTITEM` | `ListItem` |
+| `SLIDER` | `Slider` |
+| `SPINBUTTON` | `SpinButton` |
+| `TABCONTROL` | `TabControl` |
+| `TAB` | `Tab` |
+| `STATICTEXT` | `StaticText` |
+| `EDITABLETEXT` | `EditableText` |
+| `LINK` | `Link` |
+| `TOOLBAR` | `ToolBar` |
+| `STATUSBAR` | `StatusBar` |
+| `TREEVIEW` | `Tree` |
+| `TREEVIEWITEM` | `TreeItem` |
+| `TREEVIEWBUTTON` | `TreeViewButton` |
+| `SPLITBUTTON` | `SplitButton` |
+| `DROPDOWNBUTTON` | `DropDownButton` |
+| `DROPDOWNBUTTONGRID` | `DropDownButtonGrid` |
+| `MENUBUTTON` | `MenuButton` |
+| `GRAPHIC` | `Graphic` |
+| `PROGRESSBAR` | `ProgressBar` |
+| `SCROLLBAR` | `ScrollBar` |
+| `TABLE` | `Table` |
+| `TABLEROW` | `Row` |
+| `TABLECOLUMN` | `Column` |
+| `TABLECELL` | `Cell` |
+| `TABLECOLUMNHEADER` | `ColumnHeader` |
+| `TABLEROWHEADER` | `RowHeader` |
+| `HEADER` | `Header` |
+| `HEADERITEM` | `HeaderItem` |
+| `DATAGRID` | `DataGrid` |
+| `DATAITEM` | `DataItem` |
+| `CALENDAR` | `Calendar` |
+| `TOOLTIP` | `ToolTip` |
+| `HELPBALLOON` | `HelpBalloon` |
+| `TITLEBAR` | `TitleBar` |
+| `SEPARATOR` | `Separator` |
+| `DOCUMENT` | `Document` |
+| `APPLICATION` | `Application` |
+| `ALERT` | `Alert` |
+| `HOTKEYFIELD` | `HotkeyField` |
+| `THUMB` | `Thumb` |
+| `TERMINAL` | `Terminal` |
+| `IPADDRESS` | `IpAddress` |
+| `ANIMATION` | `Animation` |
+| `CLOCK` | `Clock` |
+| `DROPLIST` | `DropList` |
+| `DIAL` | `Dial` |
+| `GRIP` | `Grip` |
+| `INDICATOR` | `Indicator` |
+| `BORDER` | `Border` |
+| `WHITESPACE` | `Whitespace` |
+| `MATH` | `Math` |
+| `CHART` | `Chart` |
+| `DIAGRAM` | `Diagram` |
+| `CHARACTER` | `Character` |
+| `SOUND` | `Sound` |
+| `CARET` | `Caret` |
+| `CURSOR` | `Cursor` |
+| `BUSY_INDICATOR` | `BusyIndicator` |
+| `UNKNOWN` | `Unknown` |
+
+## States
+
+NVDA's `controlTypes.State` against `State` in `crates/verbatim-model/src/tree.rs`. The check and expansion states are kept as independent facts ([the state plan](state.md#shared-shapes)).
+
+| NVDA | Verbatim |
+|---|---|
+| `FOCUSED` | `Focused` |
+| `FOCUSABLE` | `Focusable` |
+| `SELECTED` | `Selected` |
+| `SELECTABLE` | `Selectable` |
+| `CHECKED` | `Checked` |
+| `HALFCHECKED` | `Mixed` |
+| `CHECKABLE` | `Checkable` |
+| `UNAVAILABLE` | `Disabled` |
+| `READONLY` | `ReadOnly` |
+| `EXPANDED` | `Expanded` |
+| `COLLAPSED` | `Collapsed` |
+| `PRESSED` | `Pressed` |
+| `HASPOPUP` | `HasPopup` |
+| `OFFSCREEN` | `Offscreen` |
+| `INVISIBLE` | `Invisible` |
+| `BUSY` | `Busy` |
+| `PROTECTED` | `Protected` |
+| `REQUIRED` | `Required` |
+| `INVALID_ENTRY` | `InvalidEntry` |
+| `MULTILINE` | `Multiline` |
+| `VISITED` | `Visited` |
+| `LINKED` | `Linked` |
+
+## Events
+
+NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winEventIDsToNVDAEventNames` and `UIAHandler/__init__.py`'s two tables, against the kinds a tell carries, `EventKind` in `crates/verbatim-model/src/event_kind.rs`. A kind is judged in Core by the job built from its tell.
+
+| NVDA event | Verbatim's kinds |
+|---|---|
+| `gainFocus` | `MsaaFocus`, `UiaFocus`, `Foreground` (the foreground's win event), `UiaMenuOpened` |
+| `desktopSwitch` | `DesktopSwitch` |
+| `alert` | `Alert` |
+| `menuStart` | `MenuStart`, `PopupStart` |
+| `menuEnd` | `MenuEnd`, `PopupEnd` |
+| `switchEnd` | `SwitchEnd` |
+| `nameChange` | `NameChange`; `UiaPropertyChanged` with the name property |
+| `descriptionChange` | `DescriptionChange`; `UiaPropertyChanged` with the help text property |
+| `stateChange` | `StateChange`; `UiaPropertyChanged` with the expand-collapse, toggle or enabled property |
+| `valueChange` | `ValueChange`; `UiaPropertyChanged` with the value or range value property; `UiaProgress` for a progress bar's range value anywhere on the desktop |
+| `selection` | `Selection` |
+| `selectionAdd` | `SelectionAdd` |
+| `selectionRemove` | `SelectionRemove` |
+| `selectionWithIn` | `SelectionWithin` |
+| `show` | `Show` |
+| `hide` | `Hide` |
+| `destroy` | `Destroy` |
+| `caret` | `SystemCaret`, `UiaTextSelectionChanged`, `ConsoleCaret` |
+| `textChange` | `UiaTextChanged`; the console's `ConsoleUpdateRegion`, `ConsoleUpdateSimple` and `ConsoleUpdateScroll`; `TerminalChanged` |
+| `UIA_elementSelected` | `UiaElementSelected` |
+| `UIA_window_windowOpen` | `UiaWindowOpened` |
+| `UIA_notification` | `UiaNotification` |
+
+Verbatim's own kinds with no NVDA event: `ShellForeground` and `ConsoleLayout`. NVDA's events with no kind yet include `liveRegionChange`, `locationChange`, `scrollingStart`, `documentLoadComplete`, `IA2AttributeChange`, `pageChange`, `UIA_toolTipOpened`, `UIA_systemAlert`, `UIA_layoutInvalidated`, `UIA_itemStatus`, `UIA_controllerFor`, `UIA_dragDropEffect` and `UIA_dropTargetEffect`; each joins the table when the phase that ports it adds its kind.
+
+## API calls
+
+NVDA's calls against the form Verbatim writes them in. Every form is a design name or a stand-in from [the guide's sketch conventions](readme.md#sketch-conventions); the idiom linked gives the trap.
+
+| NVDA | Verbatim |
+|---|---|
+| `api.getFocusObject()` | the committed focus in `Versions`, read through `cx.read` |
+| `eventHandler.lastQueuedFocusObject` | computed over `Queue` and the committed focus at the decision, never stored ([idioms](idioms-focus.md)) |
+| `api.getForegroundObject()`, `winUser.getForegroundWindow()` | `Foreground`, read through `cx.read` |
+| `api.getNavigatorObject()`, `api.setNavigatorObject()` | the navigator record, read through `cx.read`, changed through its transition in `cx.apply` |
+| `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or `PendingFocus` on the stage when the check sits inside a wait ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
+| `scriptHandler.isScriptWaiting()` | the end cause `LaterKey` on the stage |
+| `api.processPendingEvents()` | `run_pending(cx)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
+| `queueHandler.queueFunction(..)` | `push(core, job)` from a transition |
+| `core.callLater(..)`, `wx.CallLater(..)` | a `Due` inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |
+| `ui.message(..)`, `speech.speakMessage(..)` | `say(core, msg!(..))` inside `cx.apply` |
+| `speech.cancelSpeech()` on a key | the key's speech cut, a queued job in `features/keys/` |
+| `speech.speakObject(..)`, `speakObjectProperties(..)` | the announcement feature's functions, in `features/announcement/` |
+| `obj.name`, `obj.role`, `obj.states`, `obj.value` and other property reads | a `Read` step for the properties of the feature's per-read type, every read a decision needs gathered into one batch |
+| `obj.parent`, `obj.firstChild`, `obj.lastChild`, `obj.next`, `obj.previous` | a `Related` step (`Parent`, `FirstChild`, `LastChild`, `NextSibling`, `PreviousSibling`) in the same batch |
+| a walk up `obj.parent` to the root, `api.getFocusAncestors()` | an `Ancestors` step, or the committed focus's line |
+| `obj.doAction()` | an `Activate` step, skipped by the outpost if Core's `Cancel` reached it first |
+| `obj.setFocus()` | no step yet: `TODO(port): needs a step that sets the focus` |
+| `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text steps below, until the text interface is designed ([Text](text.md)) |
+| a key passed with `gesture.send()`, then a poll for the caret | `WaitForCaret` in one request to the outpost ([idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)) |
+| `api.copyToClip(..)` | `blocking(cx, ..)` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
+| `config.conf[..]` | the `Settings` record read at the job's turn; the settings a read needs travel in its request |
+
+## Text operations
+
+NVDA's `TextInfo` operations against the batch's text steps, as the extensions design's section 12 maps them.
+
+| NVDA | Verbatim's step |
+|---|---|
+| `makeTextInfo(POSITION_CARET)` | `Caret` |
+| `expand(unit)` | `ReadText` |
+| a range's `text` | `ReadRange` |
+| `move(unit, n)` | `Move` |
+| `find(text)` | `FindText` |
+| `updateCaret()`, `updateSelection()` | `Select` |
+| `makeTextInfo(point)` | `Locate` |
+| `makeTextInfo(POSITION_ALL)` bounded to the screen, the visible range | `Visible` |
+| `collapse`, `copy`, `setEndPoint` | no step: points and anchors make a range a local value |

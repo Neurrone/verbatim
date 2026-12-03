@@ -65,7 +65,7 @@ enum TypedWord { Empty, Word(NonEmptyString) }
 - Trap: a global map outlives its owner, and its stale key matches a reused id.
 
 ```rust
-struct AppDecided { sleep: Sleep, /* .. */ }   // sleep mode, a decided field of the application
+struct Application { sleep: Decided<Sleep>, /* .. */ }   // sleep mode, a decided field of the application
 ```
 
 ### Global written by one module and read by another
@@ -105,7 +105,7 @@ enum Maths { Inactive, Interacting { source: Source, document: MathDocument } }
 - Trap: each process resolving the identity itself can reach different answers during an update.
 
 ```rust
-struct Application { identity: Identity, serving: Serving, decided: AppDecided, observed: AppObserved }
+struct Application { identity: Identity, serving: Observed<Serving>, /* .. */ }   // created with its identity
 ```
 
 ## State encoding
@@ -150,7 +150,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 - Trap: an end that depends on references dropping in another process arrives at an unknown time, or never.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { run: RunId, mode: Mode, cursor: Cursor, caret: Follows, trigger: Trigger }, Finishing { run: RunId, last_run: LastRun } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, cursor: Cursor, caret: Follows, trigger: Trigger, read: Observed<Ahead>, spoken: Observed<BTreeMap<UtteranceId, Cursor>> }, Finishing { last_run: LastRun, spoken: Observed<BTreeMap<UtteranceId, Cursor>> } }
 ```
 
 ### Reference count with a lock and an event wait

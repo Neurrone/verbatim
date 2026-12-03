@@ -7,6 +7,7 @@ It depends on the `extensions` phase (the host, the API and its first set) and o
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
+- [The state plan](../porting/state.md): the planned records this phase builds (`DocumentFacts` for classic Word, cell memory and Excel's formatting memory); a record the plan lacks is shaped there first.
 - [The rewrite's design](../design/rewrite/design.md): "What lives in Core and what in extensions", "What Core may ask", "Verification, end to end" and "The office phase: applications' object models".
 - [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), sections "What lives in Core and what in extensions", "How Core asks the readers" and "Verification", whose real-API matrix includes Office's object models.
 - The extension design: [extensions-design.md](../design/rewrite/extensions-design.md); the boundary rules of [security-model.md](../design/security-model.md).
