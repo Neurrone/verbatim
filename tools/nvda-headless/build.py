@@ -68,6 +68,8 @@ DEFAULTS = {
 	"AnnotationTypes": Unsupported(()),
 	"DragIsGrabbed": Unsupported(False),
 	"RangeValueValue": Unsupported(0.0),
+	"RangeValueMinimum": Unsupported(0.0),
+	"RangeValueMaximum": Unsupported(0.0),
 	"GridItemRow": Unsupported(0),
 	"GridItemColumn": Unsupported(0),
 	"GridItemRowSpan": Unsupported(1),
@@ -296,8 +298,14 @@ class World:
 			vk, scan, flags, _ = key
 			self._key(vk, scan, flags | 0x80, "", passed or key != keys[-1])
 
-	def _key(self, vk: int, scan: int, flags: int, chars: str, passed: bool) -> None:
+	def lock(self, vk: int, scan: int, on: bool) -> None:
+		"""A lock key pressed and released."""
+		self._key(vk, scan, 0, "", True, on)
+		self.t += 10_000
+		self._key(vk, scan, 0x80, "", True)
+
+	def _key(self, vk: int, scan: int, flags: int, chars: str, passed: bool, toggled: bool | None = None) -> None:
 		self.add(
-			"key", vk=vk, scan=scan, flags=flags | 0x10, injected=True, chars=chars, toggled=None,
+			"key", vk=vk, scan=scan, flags=flags | 0x10, injected=True, chars=chars, toggled=toggled,
 			passed=self.t if passed else None,
 		)

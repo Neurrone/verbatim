@@ -182,13 +182,9 @@ KEYS = {
 }
 
 
-def notepad() -> World:
-	"""Caret and review keys in Notepad, as `s10-review-words-notepad.jsonl` recorded NVDA doing.
-
-	The file's text is the capture's, but for its third line, which nothing reads. Notepad's caret moves 10 ms after the key.
-	"""
+def editor(title: str, text: str) -> World:
+	"""Notepad in front with a text, its caret at the start."""
 	world = desktop()
-	title = "verbatim-e2e-review-words.txt - Notepad"
 	pid, tid = 8120, 8124
 	world.process(pid, r"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad\Notepad\Notepad.exe", product="Notepad")
 	world.window(FRAME, "Notepad", title, DESKTOP, pid, tid)
@@ -200,9 +196,18 @@ def notepad() -> World:
 		"editor", "notepad", "Document", "Text editor", ["Text", "Text2"], NativeWindowHandle=EDITOR,
 		ClassName="RichEditD2DPT", IsTextPatternAvailable=True,
 	)
-	world.document("editor", FRUIT, 0)
+	world.document("editor", text, 0)
 	front(world, FRAME, EDITOR)
 	world.focus("editor")
+	return world
+
+
+def notepad() -> World:
+	"""Caret and review keys in Notepad, as `s10-review-words-notepad.jsonl` recorded NVDA doing.
+
+	The file's text is the capture's, but for its third line, which nothing reads. The caret moves 10 ms after the key.
+	"""
+	world = editor("verbatim-e2e-review-words.txt - Notepad", FRUIT)
 
 	def key(name: str, caret: int | None = None) -> None:
 		"""A key the application answers by moving its caret, or one the reader keeps."""
@@ -223,6 +228,64 @@ def notepad() -> World:
 		key(name)
 	key("control+end", len(FRUIT) - 1)
 	key("numpad6")
+	return world
+
+
+def typing() -> World:
+	"""A capital letter, a lock key, and a command that NVDA's menu answers."""
+	world = editor("typing - Notepad", "\r")
+	world.step("key", "shift+a")
+	world.press((*KEYS["shift"], ""), (0x41, 0x1E, 0, "A"))
+	world.t += 10_000
+	world.document("editor", "A\r", 1)
+	world.event("Text_TextSelectionChanged", "editor")
+	world.step("key", "capslock")
+	world.lock(0x14, 0x3A, True)
+	return world
+
+
+def late_caret() -> World:
+	"""Two lines down, the caret moving first late, and then too late for NVDA to wait for it."""
+	lines = "one\rtwo\rthree\r"
+	world = editor("late - Notepad", lines)
+	for delay, caret in ((70_000, 4), (900_000, 8)):
+		world.step("key", "downarrow")
+		world.press((*KEYS["downarrow"], ""))
+		world.t += delay
+		world.document("editor", lines, caret)
+		world.event("Text_TextSelectionChanged", "editor")
+	return world
+
+
+def events() -> World:
+	"""Live regions and a progress bar changing in Notepad, which keeps the focus."""
+	world = editor("events - Notepad", "\r")
+	for name in ("first", "second"):
+		world.element(name, "notepad", "Text", name, LiveSetting=1, IsKeyboardFocusable=False)
+	world.element(
+		"progress", "notepad", "ProgressBar", "", IsKeyboardFocusable=False, RangeValueValue=0.0,
+		RangeValueMinimum=0.0, RangeValueMaximum=100.0, ValueValue="0",
+	)
+	world.step("change", "live regions, the first again at once")
+	for name in ("first", "second", "first"):
+		world.event("LiveRegionChanged", name)
+	for name, value in (("ValueValue", "20"), ("RangeValueValue", 40.0)):
+		world.step("change", name)
+		world.change("progress", **{name: value})
+		held = {"text": value} if isinstance(value, str) else {"r8": value}
+		world.uia({"property": {"name": name, "value": held}}, "progress")
+	return world
+
+
+def quick_focus() -> World:
+	"""The focus passing through a button, and gone from it before NVDA can read it."""
+	world = editor("focus - Notepad", "\r")
+	for name in ("passed", "reached"):
+		world.element(name, "notepad", "Button", name)
+	world.step("change", "focus")
+	world.focus("passed")
+	world.t += 1_000
+	world.focus("reached")
 	return world
 
 
