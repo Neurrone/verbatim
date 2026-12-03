@@ -59,7 +59,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         Tier::PlatformNeutral,
         &[
             "verbatim-model",
-            "verbatim-core",
             "verbatim-speech",
             "verbatim-config",
             "verbatim-i18n",
@@ -77,6 +76,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
     (
         Tier::Logic,
         &[
+            // GPL so that NVDA-core behaviour may be ported into it
+            // (Dickson, 2026-11-28).
+            "verbatim-core",
             "verbatim-reader-rules",
             "verbatim-outpost-logic",
             "verbatim-listener-logic",
