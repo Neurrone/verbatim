@@ -92,6 +92,17 @@ From the study of large rewrites, all approved:
 - Each scenario is recorded twice when first recorded, to learn its noise. Recorded facts nobody used are reported. Failures are grouped by where speech first differs, one agent per group. A script regenerates the known-differences list. A failing generated world is shrunk automatically and its seed stored with the commit.
 - Reviewers see only the diff (a `REVIEW.md` change). A wrong output is fixed in the brief or guide that produced it as well. A workaround needing a paragraph of justification is wrong code; no git command lets parallel agents destroy each other's work (CLAUDE.md changes). Work is batched around review as the bottleneck.
 
+## Verifying extensions
+
+- Built-in extensions are verified as Core's features are: scenarios, recordings and snapshot in the module's folder, the real module run in the simulator, NVDA's own app module or command as the reference, live end-to-end scenarios for an application, the synthesizer contract suite, and the guest test helper for unit tests.
+- Extension authors get the guest test helper, the same scenario format, a published headless replay tool that runs their recordings with their module on any operating system, contract checks (declared capabilities, no element held past its instance, each hook's cost on the path to speech) and live runs. No NVDA comparison is offered to authors.
+- The scenario and recording formats become public contracts, versioned like the extension API. Authors may opt their recordings and snapshots into a compatibility corpus replayed before each Verbatim release.
+- The built-ins' verification is in the extensions phase; the author tools come later in that phase, once the extension API is stable (all Dickson, 2026-12-03).
+
+## Replaced tools
+
+- One recorder in the readers, at two levels (the trace and world capture), replaces the flight recorder and the separate event recorder tool, whose hooks it reuses (Dickson, 2026-11-28). Recording with live NVDA replaces `cargo xtask nvda compare`. Scenarios found in feature folders replace the central scenario registry. The skeleton phase lists every replaced tool, crate and command with when it is removed.
+
 ## Functionality added to scope
 
 - MSAA live-region change events.
