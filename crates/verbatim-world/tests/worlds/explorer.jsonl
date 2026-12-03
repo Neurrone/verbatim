@@ -1,7 +1,7 @@
 {"header":{"format":1,"windows_build":26100,"display_version":"24H2","revision":1,"uia_core":"10.0.26100.1","recorder":"by hand","clock_frequency":10000000,"dpi":96,"monitors":[[0,0,1920,1080]],"keyboard_layout":"00000809","sticky_keys":false,"locale":"en-GB","time_format":"HH:mm","date_format":"dd/MM/yyyy","custom_properties":{},"custom_annotations":{}}}
 {"window":{"t":0,"hwnd":10,"class":"#32769","text":"","style":2516582400,"exstyle":0,"control_id":0,"parent":null,"owner":null,"pid":600,"tid":604,"visible":true,"enabled":true,"rect":[0,0,1920,1080],"hung":false,"uia_server_side":false,"ghost":null}}
 {"window":{"t":0,"hwnd":20,"class":"CabinetWClass","text":"files - File Explorer","style":349110272,"exstyle":256,"control_id":0,"parent":10,"owner":null,"pid":4321,"tid":4400,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":true,"ghost":null}}
-{"foreground":{"t":0,"hwnd":20,"gui_thread":{"active":20,"focus":20,"capture":null,"caret":null,"menu_owner":null,"flags":0}}}
+{"foreground":{"t":0,"hwnd":20,"tid":4400,"gui_thread":{"active":20,"focus":20,"capture":null,"caret":null,"menu_owner":null,"flags":0}}}
 {"element":{"t0":0,"t1":0,"id":"desktop","runtime_id":[42,10],"view":{"control":true,"content":true},"raw_parent":"none","raw_children":{"complete":false,"items":["cabinet"]},"props":{"NativeWindowHandle":{"plain":{"i4":10},"ex":{"i4":10}}},"patterns":{}}}
 {"element":{"t0":0,"t1":0,"id":"cabinet","runtime_id":[42,20],"view":{"control":true,"content":true},"raw_parent":{"is":"desktop"},"raw_children":{"complete":true,"items":["layout","status"]},"props":{"NativeWindowHandle":{"plain":{"i4":20},"ex":{"i4":20}}},"patterns":{}}}
 {"element":{"t0":0,"t1":0,"id":"layout","runtime_id":[42,20,1],"view":{"control":false,"content":true},"raw_parent":{"is":"cabinet"},"raw_children":{"complete":true,"items":["more","details"]},"props":{"NativeWindowHandle":{"plain":{"i4":0},"ex":"not_supported"}},"patterns":{}}}
@@ -12,7 +12,7 @@
 {"step":{"t":1000000,"n":1,"part":"body","action":"press","target":"tab","until":"focus Details"}}
 {"key":{"t":1000000,"vk":9,"scan":15,"flags":16,"injected":true,"chars":"\t","toggled":null,"passed":1000100}}
 {"focus":{"t":1009000,"id":"details"}}
-{"event":{"t":1010000,"kind":{"uia":{"signal":{"event":"AutomationFocusChanged"},"sender":"details","cached":{"Name":{"plain":{"text":"Details (arriving)"},"ex":{"text":"Details (arriving)"}}}}}}}
+{"event":{"t":1010000,"kind":{"uia":{"signal":{"event":"AutomationFocusChanged"},"sender":"details","cached":{"Name":{"plain":{"text":"Details (arriving)"},"ex":{"text":"Details (arriving)"}}},"patterns":{"Text":false}}}}}
 {"element":{"t0":1010000,"t1":1012000,"id":"details","runtime_id":[42,20,3],"view":{"control":true,"content":true},"raw_parent":{"is":"layout"},"raw_children":{"complete":true,"items":[]},"props":{"Name":{"plain":{"text":"Details"},"ex":{"text":"Details"}},"HasKeyboardFocus":{"plain":{"bool":true},"ex":{"bool":true}},"NativeWindowHandle":{"plain":{"i4":0},"ex":"not_supported"}},"patterns":{"Text":false}}}
 {"end":{"t":1500000,"n":1,"evidence_t":1010000,"handled_t":1020000}}
 {"step":{"t":2000000,"n":2,"part":"teardown","action":"close","target":"files","until":null}}

@@ -93,9 +93,9 @@ fn focus_in_explorer_is_read_as_the_event_found_it() {
     let sender = server.event_sender(now, number, request).expect("a sender");
     let mut cached =
         |name: &str| server.cached_property(now, sender.clone(), name.to_owned(), Access::Plain);
-    // The value that came with the event, then the recorder's read of it.
+    // Only what came with the event, never the recorder's later read.
     assert_eq!(cached("Name"), Ok(text("Details (arriving)")));
-    assert_eq!(cached("HasKeyboardFocus"), Ok(Value::Bool(true)));
+    assert_eq!(cached("HasKeyboardFocus"), miss(Why::PropertyNotRecorded));
     assert_eq!(cached("ToggleToggleState"), miss(Why::NotCached));
     assert_eq!(
         server.cached_pattern(now, sender.clone(), "Text".to_owned()),
@@ -116,7 +116,8 @@ fn focus_in_explorer_is_read_as_the_event_found_it() {
     let name = server.property(now, id("details"), "Name".to_owned(), Access::Plain);
     assert_eq!(name, Err(Refusal::Gone));
     assert_eq!(server.is_window(now, Hwnd(20)), Ok(false));
-    assert_eq!(misses(&server), [(Some(1), Why::NotCached)]);
+    let expected = [Why::PropertyNotRecorded, Why::NotCached];
+    assert_eq!(misses(&server), expected.map(|why| (Some(1), why)));
 }
 
 #[test]
@@ -276,11 +277,11 @@ fn say_all_moves_the_caret_where_the_reader_does() {
     press_down(&mut server, 1_000_400);
     released(&mut server, 3_000_000);
     // Earlier and later than recorded, each before its first event was due,
-    // which keeps its recorded time.
+    // which comes its recorded 2 ms after.
     assert_eq!(server.did(SimTime(3_050_000), caret_to(0)), Ok(()));
-    assert_eq!(released(&mut server, 3_999_999), [(3_102_000, "event")]);
+    assert_eq!(released(&mut server, 3_999_999), [(3_052_000, "event")]);
     assert_eq!(server.did(SimTime(4_001_999), caret_to(8)), Ok(()));
-    assert_eq!(released(&mut server, 4_002_000), [(4_002_000, "event")]);
+    assert_eq!(released(&mut server, 4_999_999), [(4_003_999, "event")]);
     server.finish(SimTime(6_000_000));
     assert_eq!(misses(&server), []);
 }

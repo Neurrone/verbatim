@@ -2,7 +2,7 @@
 //! [`View`], and its name, its method on [`Server`] and its call through
 //! the C interface from the one list in `reads!`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -50,6 +50,11 @@ pub enum Why {
     NotCached,
     /// More than one element answers for the window.
     Ambiguous,
+    /// The recorder's read of it began before something this reader has
+    /// still to do and ended after, so it may hold the result.
+    SpansAction,
+    /// What was recorded names something that went or moved since.
+    Stale,
     /// The element's parent does not list it.
     NotInParent,
     /// The text changed before the end of a range made earlier, and what
@@ -61,8 +66,8 @@ pub enum Why {
     ProviderDecides,
     /// The offsets cut a character outside the basic plane in two.
     SplitsCharacter,
-    /// The reader did something other than what the recording expects next
-    /// in the step, if anything.
+    /// The recorded reader did no such thing in this step, or no more of it;
+    /// the first thing it did that is still to do, if any.
     NotExpected(Option<Deed>),
     /// The reader acted after the recorded reaction's first event was due.
     TooLate,
@@ -179,11 +184,16 @@ pub struct MessageAnswer {
     pub buffer: Option<Vec<u8>>,
 }
 
+/// The properties and patterns that arrived with an event.
+type Arrived<'a> = (&'a BTreeMap<String, Property>, &'a BTreeMap<String, bool>);
+
 /// The world as one read sees it.
 pub(crate) struct View<'a> {
     pub(crate) world: &'a World,
     pub(crate) now: SimTime,
     pub(crate) at: WorldTime,
+    /// When the recorded reader did what this one has still to do.
+    pub(crate) untaken: Option<WorldTime>,
 }
 
 macro_rules! reads {
@@ -304,8 +314,9 @@ reads! {
     window_ancestor(hwnd: Hwnd, which: Ancestor) -> Option<Hwnd>;
     /// `IsChild`.
     is_child(parent: Hwnd, hwnd: Hwnd) -> bool;
-    /// A window message's answer, a pointer passed as 0.
-    message(hwnd: Hwnd, msg: u32, wparam: u64, lparam: i64) -> MessageAnswer;
+    /// A window message's answer, a pointer passed as 0, and the structure
+    /// it names in `sent`, with its own pointers 0.
+    message(hwnd: Hwnd, msg: u32, wparam: u64, lparam: i64, sent: Option<Vec<u8>>) -> MessageAnswer;
     /// A process's facts.
     process(pid: u32) -> Process;
     /// The input desktop.
@@ -324,6 +335,15 @@ reads! {
     object_children(object: ObjectId) -> Vec<ObjectId>;
     /// An MSAA object's focused object, itself when it has the focus.
     object_focus(object: ObjectId) -> Option<ObjectId>;
+}
+
+/// Checks what a recorded fact names, which is stale once that has gone.
+/// What was never read shows nothing.
+fn still<T>(named: &Answer<T>) -> Answer<()> {
+    match named {
+        Err(Refusal::Gone) => Err(Why::Stale.into()),
+        Ok(_) | Err(Refusal::Miss(_)) => Ok(()),
+    }
 }
 
 const WS_CHILD: u32 = 0x4000_0000;
@@ -375,7 +395,7 @@ impl<'a> View<'a> {
     }
 
     fn element(&self, id: &ElementId, at: WorldTime) -> Answer<&'a Element> {
-        let element = self.world.elements.at(id, at)?;
+        let element = self.world.elements.at(id, at, self.untaken)?;
         element.as_ref().ok_or(Refusal::Gone)
     }
 
@@ -386,6 +406,7 @@ impl<'a> View<'a> {
         if found.next().is_some() {
             return Err(Why::Ambiguous.into());
         }
+        self.element(&first.id, self.at)?;
         Ok(first.id.clone())
     }
 
@@ -394,7 +415,9 @@ impl<'a> View<'a> {
     }
 
     fn focused(&self) -> Answer<ElementId> {
-        Ok(self.world.focus.at(self.at)?.clone())
+        let focused = self.world.focus.at(self.at, self.untaken)?;
+        still(&self.element(focused, self.at))?;
+        Ok(focused.clone())
     }
 
     fn element_from_window(&self, hwnd: &Hwnd) -> Answer<ElementId> {
@@ -474,21 +497,36 @@ impl<'a> View<'a> {
         if !cached.request.properties.contains(name) {
             return Err(Why::NotCached.into());
         }
-        let event = cached.event.and_then(|event| self.world.events.get(event));
-        // What arrived with the event is the value it had then.
-        if let Some(EventKind::Uia { cached: with, .. }) = event.map(|event| &event.kind)
-            && let Some(property) = with.get(name)
-        {
-            return Ok(property.read(*access));
+        match self.arrived(cached)? {
+            Some((with, _)) => Ok(with
+                .get(name)
+                .ok_or(Why::PropertyNotRecorded)?
+                .read(*access)),
+            None => self.property_at(&cached.element, name, *access, cached.at),
         }
-        self.property_at(&cached.element, name, *access, cached.at)
     }
 
     fn cached_pattern(&self, cached: &Cached, name: &str) -> Answer<bool> {
         if !cached.request.patterns.contains(name) {
             return Err(Why::NotCached.into());
         }
-        self.pattern_at(&cached.element, name, cached.at)
+        match self.arrived(cached)? {
+            Some((_, with)) => Ok(*with.get(name).ok_or(Why::PatternNotRecorded)?),
+            None => self.pattern_at(&cached.element, name, cached.at),
+        }
+    }
+
+    /// What arrived with the event a cache came with, which is all it holds.
+    fn arrived(&self, cached: &Cached) -> Answer<Option<Arrived<'a>>> {
+        let Some(event) = cached.event else {
+            return Ok(None);
+        };
+        match self.world.events.get(event).map(|event| &event.kind) {
+            Some(EventKind::Uia {
+                cached, patterns, ..
+            }) => Ok(Some((cached, patterns))),
+            _ => Err(Why::NeverRecorded.into()),
+        }
     }
 
     fn matches(&self, id: &ElementId, view: &Condition) -> Answer<bool> {
@@ -523,7 +561,40 @@ impl<'a> View<'a> {
     }
 
     fn parent(&self, id: &ElementId) -> Answer<Option<ElementId>> {
-        self.element(id, self.at)?.raw_parent.read()
+        let parent = self.element(id, self.at)?.raw_parent.read()?;
+        if let Some(parent) = &parent {
+            still(&self.element(parent, self.at))?;
+        }
+        Ok(parent)
+    }
+
+    /// An element's children, unless one was read after the list that the
+    /// list lacks.
+    fn children(&self, id: &ElementId) -> Answer<&'a [ElementId]> {
+        let element = self.element(id, self.at)?;
+        let children = element.raw_children.read()?;
+        let mut read = self.world.elements.all(self.at).flatten();
+        let added = read.any(|child| {
+            child.t0 > element.t1
+                && matches!(&child.raw_parent, Link::Is(parent) if parent == id)
+                && !children.contains(&child.id)
+        });
+        if added {
+            return Err(Why::Stale.into());
+        }
+        Ok(children)
+    }
+
+    /// Checks that a child its parent lists is still there.
+    fn listed(&self, child: &ElementId, parent: &ElementId) -> Answer<()> {
+        let child = self.element(child, self.at);
+        if let Ok(child) = &child
+            && let Link::Is(other) = &child.raw_parent
+            && other != parent
+        {
+            return Err(Why::Stale.into());
+        }
+        still(&child)
     }
 
     fn above(&self, id: &ElementId, view: &Condition) -> Answer<Option<ElementId>> {
@@ -537,16 +608,18 @@ impl<'a> View<'a> {
         Ok(next)
     }
 
-    /// The first of `elements`, or the last for `back`, that the view holds;
+    /// The first of `parent`'s children `elements`, or the last for `back`, that the view holds;
     /// an element outside the view stands for its children.
     fn first_of(
         &self,
         elements: &[ElementId],
+        parent: &ElementId,
         view: &Condition,
         back: bool,
     ) -> Answer<Option<ElementId>> {
         for i in 0..elements.len() {
             let id = &elements[if back { elements.len() - 1 - i } else { i }];
+            self.listed(id, parent)?;
             if self.matches(id, view)? {
                 return Ok(Some(id.clone()));
             }
@@ -564,14 +637,13 @@ impl<'a> View<'a> {
         view: &Condition,
         back: bool,
     ) -> Answer<Option<ElementId>> {
-        let children = self.element(id, self.at)?.raw_children.read()?;
-        self.first_of(children, view, back)
+        self.first_of(self.children(id)?, id, view, back)
     }
 
     fn beside(&self, id: &ElementId, view: &Condition, back: bool) -> Answer<Option<ElementId>> {
         let mut from = id.clone();
         while let Some(parent) = self.parent(&from)? {
-            let siblings = self.element(&parent, self.at)?.raw_children.read()?;
+            let siblings = self.children(&parent)?;
             let place = siblings.iter().position(|sibling| *sibling == from);
             let place = place.ok_or(Why::NotInParent)?;
             let rest = if back {
@@ -579,7 +651,7 @@ impl<'a> View<'a> {
             } else {
                 &siblings[place + 1..]
             };
-            let found = self.first_of(rest, view, back)?;
+            let found = self.first_of(rest, &parent, view, back)?;
             if found.is_some() || self.matches(&parent, view)? {
                 return Ok(found);
             }
@@ -613,13 +685,16 @@ impl<'a> View<'a> {
 impl<'a> View<'a> {
     fn text_of(&self, element: &ElementId) -> Answer<&'a Text> {
         self.element(element, self.at)?;
-        Ok(self.world.texts.at(element, self.at)?)
+        Ok(self.world.texts.at(element, self.at, self.untaken)?)
     }
 
     /// The text a held range is in now, with its place in it.
     fn held(&self, range: &Range) -> Answer<(&'a Text, Span)> {
         let text = self.text_of(&range.element)?;
-        let old = self.world.texts.at(&range.element, range.text)?;
+        let old = self
+            .world
+            .texts
+            .at(&range.element, range.text, self.untaken)?;
         if !text.keeps(range.span, old) {
             return Err(Why::TextChanged.into());
         }
@@ -629,7 +704,7 @@ impl<'a> View<'a> {
     fn range(text: &Text, span: Span) -> Range {
         Range {
             element: text.line.element.clone(),
-            text: text.line.t,
+            text: text.line.t0,
             span,
         }
     }
@@ -645,16 +720,16 @@ impl<'a> View<'a> {
 
     fn selection(&self, element: &ElementId) -> Answer<Vec<Range>> {
         let text = self.text_of(element)?;
-        Ok(Self::ranges(text, &text.line.selection))
+        Ok(Self::ranges(text, text.line.selection.read()?))
     }
 
     fn visible_ranges(&self, element: &ElementId) -> Answer<Vec<Range>> {
         let text = self.text_of(element)?;
-        Ok(Self::ranges(text, &text.line.visible))
+        Ok(Self::ranges(text, text.line.visible.read()?))
     }
 
     fn caret(&self, element: &ElementId) -> Answer<Option<Caret>> {
-        Ok(self.text_of(element)?.line.caret)
+        self.text_of(element)?.line.caret.read()
     }
 
     fn text(&self, range: &Range, most: &Option<u32>) -> Answer<String> {
@@ -749,11 +824,12 @@ impl<'a> View<'a> {
 /// Windows, processes and MSAA.
 #[expect(
     clippy::trivially_copy_pass_by_ref,
+    clippy::ref_option,
     reason = "`reads!` passes every argument alike"
 )]
 impl<'a> View<'a> {
     fn window_line(&self, hwnd: &Hwnd) -> Answer<&'a Window> {
-        let window = self.world.windows.at(hwnd, self.at)?;
+        let window = self.world.windows.at(hwnd, self.at, self.untaken)?;
         window.as_ref().ok_or(Refusal::Gone)
     }
 
@@ -777,29 +853,37 @@ impl<'a> View<'a> {
     }
 
     fn foreground(&self) -> Answer<&'a Foreground> {
-        Ok(self.world.foreground.at(self.at)?)
+        Ok(self.world.foreground.at(self.at, self.untaken)?)
     }
 
     fn foreground_window(&self) -> Answer<Option<Hwnd>> {
-        Ok(self.foreground()?.hwnd)
+        self.existing(self.foreground()?.hwnd)
+    }
+
+    /// A window that a recorded fact names.
+    fn existing(&self, hwnd: Option<Hwnd>) -> Answer<Option<Hwnd>> {
+        if let Some(hwnd) = &hwnd {
+            still(&self.window_line(hwnd))?;
+        }
+        Ok(hwnd)
     }
 
     fn gui_thread(&self, tid: &u32) -> Answer<GuiThread> {
         let foreground = self.foreground()?;
-        let in_front = match &foreground.hwnd {
-            _ if *tid == 0 => true,
-            Some(hwnd) => self.window_line(hwnd)?.tid == *tid,
-            None => false,
-        };
-        if in_front {
+        if *tid == 0 || foreground.tid == Some(*tid) {
+            self.existing(foreground.hwnd)?;
             return Ok(foreground.gui_thread);
         }
-        Ok(self.world.threads.at(tid, self.at)?.gui_thread)
+        Ok(self
+            .world
+            .threads
+            .at(tid, self.at, self.untaken)?
+            .gui_thread)
     }
 
     fn window_parent(&self, hwnd: &Hwnd) -> Answer<Option<Hwnd>> {
         let window = self.window_line(hwnd)?;
-        Ok(if window.style & WS_CHILD != 0 {
+        self.existing(if window.style & WS_CHILD != 0 {
             window.parent
         } else if window.style & WS_POPUP != 0 {
             window.owner
@@ -810,13 +894,13 @@ impl<'a> View<'a> {
 
     fn window_ancestor(&self, hwnd: &Hwnd, which: &Ancestor) -> Answer<Option<Hwnd>> {
         let mut at = *hwnd;
-        let Some(mut parent) = self.window_line(hwnd)?.parent else {
+        let Some(mut parent) = self.existing(self.window_line(hwnd)?.parent)? else {
             return Ok(None);
         };
         match which {
             Ancestor::Parent => return Ok(Some(parent)),
             Ancestor::Root => {
-                while let Some(above) = self.window_line(&parent)?.parent {
+                while let Some(above) = self.existing(self.window_line(&parent)?.parent)? {
                     (at, parent) = (parent, above);
                 }
             }
@@ -832,7 +916,7 @@ impl<'a> View<'a> {
     fn is_child(&self, parent: &Hwnd, hwnd: &Hwnd) -> Answer<bool> {
         let mut window = self.window_line(hwnd)?;
         while window.style & WS_CHILD != 0
-            && let Some(above) = &window.parent
+            && let Some(above) = &self.existing(window.parent)?
         {
             if above == parent {
                 return Ok(true);
@@ -842,9 +926,16 @@ impl<'a> View<'a> {
         Ok(false)
     }
 
-    fn message(&self, hwnd: &Hwnd, msg: &u32, wparam: &u64, lparam: &i64) -> Answer<MessageAnswer> {
-        let key = (*hwnd, *msg, *wparam, *lparam);
-        let line = self.world.messages.at(&key, self.at)?;
+    fn message(
+        &self,
+        hwnd: &Hwnd,
+        msg: &u32,
+        wparam: &u64,
+        lparam: &i64,
+        sent: &Option<Vec<u8>>,
+    ) -> Answer<MessageAnswer> {
+        let key = (*hwnd, *msg, *wparam, *lparam, sent.clone());
+        let line = self.world.messages.at(&key, self.at, self.untaken)?;
         Ok(MessageAnswer {
             answer: line.answer,
             buffer: line.buffer.clone(),
@@ -852,19 +943,19 @@ impl<'a> View<'a> {
     }
 
     fn process(&self, pid: &u32) -> Answer<Process> {
-        Ok(self.world.processes.at(pid, self.at)?.clone())
+        Ok(self.world.processes.at(pid, self.at, self.untaken)?.clone())
     }
 
     fn input_desktop(&self) -> Answer<Desktop> {
-        Ok(self.world.desktop.at(self.at)?.clone())
+        Ok(self.world.desktop.at(self.at, self.untaken)?.clone())
     }
 
     fn clipboard(&self) -> Answer<Clipboard> {
-        Ok(self.world.clipboard.at(self.at)?.clone())
+        Ok(self.world.clipboard.at(self.at, self.untaken)?.clone())
     }
 
     fn msaa(&self, object: &ObjectId) -> Answer<&'a Msaa> {
-        let line = self.world.objects.at(object, self.at)?;
+        let line = self.world.objects.at(object, self.at, self.untaken)?;
         line.as_ref().ok_or(Refusal::Gone)
     }
 
@@ -877,14 +968,26 @@ impl<'a> View<'a> {
     }
 
     fn object_parent(&self, object: &ObjectId) -> Answer<Option<ObjectId>> {
-        self.msaa(object)?.parent.read()
+        self.existing_object(self.msaa(object)?.parent.read()?)
     }
 
     fn object_children(&self, object: &ObjectId) -> Answer<Vec<ObjectId>> {
-        Ok(self.msaa(object)?.children.read()?.to_vec())
+        let children = self.msaa(object)?.children.read()?;
+        for child in children {
+            still(&self.msaa(child))?;
+        }
+        Ok(children.to_vec())
+    }
+
+    /// An object that a recorded fact names.
+    fn existing_object(&self, object: Option<ObjectId>) -> Answer<Option<ObjectId>> {
+        if let Some(object) = &object {
+            still(&self.msaa(object))?;
+        }
+        Ok(object)
     }
 
     fn object_focus(&self, object: &ObjectId) -> Answer<Option<ObjectId>> {
-        self.msaa(object)?.focus.read()
+        self.existing_object(self.msaa(object)?.focus.read()?)
     }
 }

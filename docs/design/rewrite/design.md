@@ -800,7 +800,7 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
 - Limits:
   - A value that holds for less time than one read is lost. Generated worlds cover those races, judged by NVDA's own code.
   - An application can behave differently with a UI Automation client present. In Verbatim's live run its readers are the capture's client, as they are in use; beside NVDA the recorder is a second client, so NVDA's reference runs under a load users do not have. The skeleton's disturbance experiment measures whether NVDA's speech changes with it.
-  - Reads come after the event by the capture's latency, and the world serves, at simulated time t, the newest snapshot that ended by t.
+  - Reads come after the event by the capture's latency, and the world serves, of the reads begun by simulated time t, the one that ended last, so that a reader reacting to an event reads what the recorder read for it and an overlapping read never brings an older value back. While a read spans an action this reader has not taken, it is a miss, since it may hold the action's result (Claude, 2026-12-04).
 
 ### The replayed Windows
 

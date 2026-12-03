@@ -163,7 +163,7 @@ fn read_everything(both: &mut Both, now: u64) {
         window_parent(hwnd: Hwnd(32));
         window_ancestor(hwnd: Hwnd(32), which: Ancestor::RootOwner);
         is_child(parent: Hwnd(30), hwnd: Hwnd(31));
-        message(hwnd: Hwnd(31), msg: 176, wparam: 0, lparam: 0);
+        message(hwnd: Hwnd(31), msg: 176, wparam: 0, lparam: 0, sent: None::<Vec<u8>>);
         process(pid: 8120);
         input_desktop();
         clipboard();

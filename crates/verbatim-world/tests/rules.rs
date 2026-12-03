@@ -1,0 +1,330 @@
+//! The server's rules for overlapping reads, a reader's own actions and
+//! facts that went stale, each over a world of a few lines. Times are in
+//! microseconds.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value as Json, json};
+use verbatim_world::format::{Action, ElementId, Hwnd, ObjectId, Subject};
+use verbatim_world::{
+    Access, Ancestor, CacheRequest, Condition, Deed, Server, SimTime, Walk, What, World,
+};
+
+const EXPLORER: &str = include_str!("worlds/explorer.jsonl");
+
+/// A replay of these lines after a header.
+fn open(lines: &[Json]) -> Server {
+    let mut world = EXPLORER.lines().next().expect("a header").to_owned();
+    for line in lines {
+        world.push('\n');
+        world.push_str(&line.to_string());
+    }
+    Server::new(World::load(&world).expect("the world loads"))
+}
+
+/// A read of `box` that found `value`.
+fn element(t0: u64, t1: u64, value: &str) -> Json {
+    json!({"element": {"t0": t0, "t1": t1, "id": "box", "runtime_id": [1],
+        "view": {"control": true, "content": true}, "raw_parent": "none",
+        "raw_children": {"complete": true, "items": []}, "patterns": {},
+        "props": {"Name": {"plain": {"text": value}, "ex": {"text": value}}}}})
+}
+
+fn text(t0: u64, t1: u64, content: &str) -> Json {
+    json!({"text": {"t0": t0, "t1": t1, "element": "box", "model": "uia",
+        "content": content, "runs": [], "selection": {"complete": false, "items": []},
+        "caret": "unrecorded", "visible": {"complete": false, "items": []},
+        "boundaries": {}, "end": "reachable", "embedded": {"complete": true, "items": []}}})
+}
+
+fn step(t: u64, n: u32, until: &str) -> Json {
+    json!({"step": {"t": t, "n": n, "part": "body", "action": "press", "target": "x",
+        "until": until}})
+}
+
+/// A key's press, or its release for flags 0x80.
+fn key(t: u64, passed: u64, vk: u16, flags: u32) -> Json {
+    json!({"key": {"t": t, "vk": vk, "scan": 0, "flags": flags, "injected": true, "chars": "",
+        "toggled": null, "passed": passed}})
+}
+
+/// The recorded reader set the focus to `box`, which reported it at `event`.
+fn set_focus(t: u64, event: u64) -> Json {
+    json!({"act": {"t": t, "action": {"set_focus": {"element": "box"}}, "event": event}})
+}
+
+fn event(t: u64, sender: &str) -> Json {
+    json!({"event": {"t": t, "kind": {"uia": {"signal": {"event": "AutomationFocusChanged"},
+        "sender": sender, "cached": {}, "patterns": {}}}}})
+}
+
+fn pass(server: &mut Server, now: u64, vk: u16, released: bool) -> Json {
+    let deed = Deed::Pass {
+        vk,
+        extended: false,
+        released,
+    };
+    json!(server.did(SimTime(now), deed))
+}
+
+fn focus(server: &mut Server, now: u64) -> Json {
+    let subject = Subject::Element(ElementId("box".to_owned()));
+    json!(server.did(SimTime(now), Deed::Act(Action::SetFocus(subject))))
+}
+
+fn name(server: &mut Server, now: u64) -> Json {
+    let id = ElementId("box".to_owned());
+    json!(server.property(SimTime(now), id, "Name".to_owned(), Access::Plain))
+}
+
+/// When each event by `now` was due.
+fn events(server: &mut Server, now: u64) -> Vec<u64> {
+    std::iter::from_fn(|| server.next(SimTime(now)))
+        .filter(|due| matches!(due.what, What::Event(..)))
+        .map(|due| due.at.0)
+        .collect()
+}
+
+fn ok() -> Json {
+    json!({"Ok": null})
+}
+
+#[test]
+fn of_overlapping_reads_the_one_that_ended_last_answers() {
+    let mut server = open(&[
+        element(100, 200, "new"),
+        element(110, 120, "old"),
+        text(110, 120, "old"),
+        text(100, 200, "new"),
+    ]);
+    for now in [105, 110, 115, 120, 200, 500] {
+        assert_eq!(
+            name(&mut server, now),
+            json!({"Ok": {"text": "new"}}),
+            "{now}"
+        );
+        let id = ElementId("box".to_owned());
+        let range = server.document_range(SimTime(now), id).expect("a text");
+        let text = server.text(SimTime(now), range, None);
+        assert_eq!(json!(text), json!({"Ok": "new"}), "{now}");
+    }
+}
+
+#[test]
+fn a_read_that_spans_an_action_not_taken_yet_is_a_miss() {
+    let mut server = open(&[
+        element(0, 0, ""),
+        key(90, 100, 72, 0),
+        key(190, 200, 69, 0),
+        element(150, 300, "he"),
+    ]);
+    assert_eq!(pass(&mut server, 100, 72, false), ok());
+    assert_eq!(name(&mut server, 149), json!({"Ok": {"text": ""}}));
+    assert_eq!(
+        name(&mut server, 180),
+        json!({"Err": {"miss": "spans_action"}})
+    );
+    let root = json!(server.root(SimTime(180)));
+    assert_eq!(root, json!({"Err": {"miss": "spans_action"}}));
+    assert_eq!(pass(&mut server, 200, 69, false), ok());
+    assert_eq!(name(&mut server, 200), json!({"Ok": {"text": "he"}}));
+}
+
+#[test]
+fn a_press_has_its_reaction_whenever_its_release_comes() {
+    let mut server = open(&[
+        key(1000, 1000, 40, 0),
+        key(1500, 1500, 40, 0x80),
+        event(5000, "box"),
+    ]);
+    assert_eq!(pass(&mut server, 1000, 40, false), ok());
+    assert_eq!(events(&mut server, 59_999), [5000]);
+    assert_eq!(pass(&mut server, 60_000, 40, true), ok());
+    server.finish(SimTime(60_000));
+    assert_eq!(server.misses(), []);
+}
+
+#[test]
+fn an_action_and_a_key_may_come_in_either_order() {
+    let mut server = open(&[
+        key(1000, 1000, 40, 0),
+        set_focus(1400, 5000),
+        key(1500, 1500, 40, 0x80),
+        event(5000, "box"),
+    ]);
+    assert_eq!(pass(&mut server, 1000, 40, false), ok());
+    assert_eq!(pass(&mut server, 1500, 40, true), ok());
+    assert_eq!(focus(&mut server, 1600), ok());
+    assert_eq!(events(&mut server, 9999), [5200]);
+}
+
+#[test]
+fn a_key_passed_after_the_next_step_began_may_be_passed_before() {
+    let mut server = open(&[
+        step(1000, 1, "next"),
+        key(1000, 1400, 65, 0),
+        step(1200, 2, "handled"),
+        key(1200, 1600, 66, 0),
+        event(2000, "box"),
+    ]);
+    assert_eq!(pass(&mut server, 1100, 65, false), ok());
+    assert_eq!(pass(&mut server, 1250, 66, false), ok());
+    // 400 after the second key as recorded, and 600 after the first.
+    assert_eq!(events(&mut server, 9999), [1700]);
+}
+
+#[test]
+fn only_its_own_event_makes_an_action_late() {
+    let lines = [
+        set_focus(1000, 5000),
+        event(1050, "other"),
+        event(5000, "box"),
+    ];
+    let mut server = open(&lines);
+    assert_eq!(focus(&mut server, 1060), ok());
+    assert_eq!(events(&mut server, 9999), [1110, 5060]);
+
+    let mut server = open(&lines);
+    assert_eq!(focus(&mut server, 5000), json!({"Err": "too_late"}));
+}
+
+#[test]
+fn a_second_key_leaves_the_first_ones_reaction_its_delay() {
+    let mut server = open(&[
+        key(1000, 1000, 65, 0),
+        event(5000, "box"),
+        key(6000, 6000, 66, 0),
+        event(7000, "box"),
+    ]);
+    assert_eq!(pass(&mut server, 19_990, 65, false), ok());
+    assert_eq!(pass(&mut server, 20_000, 66, false), ok());
+    assert_eq!(events(&mut server, 99_999), [23_990, 25_990]);
+}
+
+#[test]
+fn a_child_list_older_than_a_childs_going_is_a_miss() {
+    let mut server = Server::new(World::load(EXPLORER).expect("the world loads"));
+    for view in [Condition::All, Condition::Control] {
+        let more = ElementId("more".to_owned());
+        let next = server.walk(SimTime(2_001_500), more, Walk::Next, view);
+        assert_eq!(json!(next), json!({"Err": {"miss": "stale"}}));
+    }
+}
+
+#[test]
+fn whatever_names_something_that_went_or_moved_is_a_miss() {
+    let child = |t: u64, id: &str, parent: &str| {
+        let mut line = element(t, t, "");
+        line["element"]["id"] = json!(id);
+        line["element"]["raw_parent"] = json!({"is": parent});
+        line
+    };
+    let mut list = element(1, 1, "");
+    list["element"]["raw_children"]["items"] = json!(["one"]);
+    let mut server = open(&[
+        list,
+        child(1, "one", "box"),
+        // Read after the list, which lacks it.
+        child(10, "two", "box"),
+        json!({"gone": {"t": 20, "what": {"element": "two"}}}),
+        child(30, "one", "elsewhere"),
+        json!({"focus": {"t": 40, "id": "one"}}),
+        json!({"gone": {"t": 50, "what": {"element": "one"}}}),
+        child(60, "one", "box"),
+        json!({"gone": {"t": 70, "what": {"element": "box"}}}),
+    ]);
+    let stale = json!({"Err": {"miss": "stale"}});
+    let mut walk = |now, from: &str, to| {
+        let from = ElementId(from.to_owned());
+        json!(server.walk(SimTime(now), from, to, Condition::All))
+    };
+    assert_eq!(walk(9, "box", Walk::FirstChild), json!({"Ok": "one"}));
+    assert_eq!(walk(10, "box", Walk::FirstChild), stale);
+    assert_eq!(walk(20, "box", Walk::FirstChild), json!({"Ok": "one"}));
+    assert_eq!(walk(30, "box", Walk::FirstChild), stale);
+    assert_eq!(walk(69, "one", Walk::Parent), json!({"Ok": "box"}));
+    assert_eq!(walk(70, "one", Walk::Parent), stale);
+    assert_eq!(json!(server.focused(SimTime(49))), json!({"Ok": "one"}));
+    assert_eq!(json!(server.focused(SimTime(50))), stale);
+
+    let dialog = |object| ObjectId {
+        hwnd: Hwnd(32),
+        object,
+        child: 0,
+    };
+    let button = ObjectId {
+        child: 1,
+        ..dialog(-4)
+    };
+    let button = json!({"gone": {"t": 5, "what": {"object": button}}});
+    let gone = json!({"gone": {"t": 5, "what": {"object": dialog(0)}}});
+    let window = json!({"gone": {"t": 5, "what": {"window": 30}}});
+    let world = format!(
+        "{}{gone}\n{button}\n{window}\n",
+        include_str!("worlds/notepad.jsonl")
+    );
+    let mut server = Server::new(World::load(&world).expect("the world loads"));
+    let now = SimTime(5);
+    assert_eq!(json!(server.object_parent(now, dialog(-4))), stale);
+    assert_eq!(json!(server.object_children(now, dialog(-4))), stale);
+    assert_eq!(json!(server.window_parent(now, Hwnd(31))), stale);
+    let root = server.window_ancestor(now, Hwnd(31), Ancestor::Root);
+    assert_eq!(json!(root), stale);
+    assert_eq!(json!(server.is_child(now, Hwnd(10), Hwnd(31))), stale);
+    assert_eq!(json!(server.foreground_window(now)), stale);
+}
+
+#[test]
+fn a_thread_is_judged_by_itself_once_the_foreground_window_went() {
+    let mut server = Server::new(World::load(EXPLORER).expect("the world loads"));
+    let mut thread = |tid| json!(server.gui_thread(SimTime(2_001_500), tid));
+    assert_eq!(thread(604), json!({"Err": {"miss": "never_recorded"}}));
+    assert_eq!(thread(4400), json!({"Err": {"miss": "stale"}}));
+}
+
+#[test]
+fn a_message_is_told_apart_by_the_structure_it_sends() {
+    let message = |t, item: u8, text: u8| {
+        json!({"message": {"t": t, "hwnd": 1, "msg": 4414, "wparam": 0, "lparam": 0,
+            "sent": [item], "answer": 1, "buffer": [text]}})
+    };
+    let mut server = open(&[message(0, 1, 65), message(1, 2, 66)]);
+    let mut read = |item: u8| {
+        let answer = server.message(SimTime(9), Hwnd(1), 4414, 0, 0, Some(vec![item]));
+        answer.map(|answer| answer.buffer)
+    };
+    assert_eq!(read(1), Ok(Some(vec![65])));
+    assert_eq!(read(2), Ok(Some(vec![66])));
+}
+
+#[test]
+fn an_events_cache_holds_only_what_arrived_with_it() {
+    let mut server = open(&[element(100, 200, "later"), event(100, "box")]);
+    let request = CacheRequest {
+        properties: BTreeSet::from(["Name".to_owned()]),
+        patterns: BTreeSet::from(["Text".to_owned()]),
+    };
+    let now = SimTime(100);
+    let sender = server.event_sender(now, 0, request).expect("a sender");
+    let text = server.cached_pattern(now, sender.clone(), "Text".to_owned());
+    assert_eq!(
+        json!(text),
+        json!({"Err": {"miss": "pattern_not_recorded"}})
+    );
+    let name = server.cached_property(now, sender, "Name".to_owned(), Access::Plain);
+    assert_eq!(
+        json!(name),
+        json!({"Err": {"miss": "property_not_recorded"}})
+    );
+}
+
+#[test]
+fn a_text_read_without_its_ranges_misses_them() {
+    let mut server = open(&[element(0, 0, ""), text(0, 0, "words")]);
+    let id = || ElementId("box".to_owned());
+    let unread = json!({"Err": {"miss": "list_incomplete"}});
+    assert_eq!(json!(server.visible_ranges(SimTime(0), id())), unread);
+    assert_eq!(json!(server.selection(SimTime(0), id())), unread);
+    let caret = server.caret(SimTime(0), id());
+    assert_eq!(json!(caret), json!({"Err": {"miss": "link_not_recorded"}}));
+}
