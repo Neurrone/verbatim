@@ -15,7 +15,7 @@ The requested scope is:
 
 $ARGUMENTS
 
-This is a redesign migration, not a source-to-source translation. NVDA is a behavioral and implementation reference; Verbatim deliberately has different architecture. Preserve behavior that Verbatim has chosen to match, and do not preserve NVDA implementation structure merely because it exists, since it answers constraints Verbatim does not have.
+This is a redesign migration, not a source-to-source translation. NVDA is a behavioral and implementation reference; Verbatim deliberately has different architecture.In GPL-tier code, match NVDA's structure (names, order and control flow) so the port can be reviewed side by side with NVDA's source, except where the porting guide gives Verbatim's own expression. In the platform-neutral crates, write from the parity ledger and never from NVDA's code.
 
 A session runs the scope from research through design, judge, implementation, review, and documentation to a commit. The files under `references/` hold the checklists and templates; each phase says when to read one.
 

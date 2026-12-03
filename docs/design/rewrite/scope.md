@@ -14,6 +14,18 @@ Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03
 - The rewrite goes ahead; no gate stops it. Gates decide how far its verification is trusted or grown.
 - The simplification work is part of the rewrite.
 
+## Measures of success
+
+All Dickson's, 2026-12-03. Sizes are NVDA's lines for the behaviour.
+
+- Time to build a feature, from starting its item to its change committed with its local checks passing, including writing and recording its scenario and reviewing its snapshot: under 50 lines, 10 minutes; 50 to 300, 30 minutes; 300 to 1,500, 30 minutes to 2.5 hours, scaling with size; larger behaviours are split along NVDA's module boundaries into parts held to those figures.
+- Edits outside the feature's own folder, shared declarations (a batch step, a property, an extension import) counted apart: none for a small feature, at most 1 for a medium one, at most 3 for a large one.
+- Product code within about twice NVDA's lines; tests in proportion.
+- A one-feature change's local checks finish in under 5 minutes.
+- No defect from a copied fact, a race or bookkeeping beside a lifecycle; defects found after an item is checked off are counted per phase; at most one review round per feature.
+- Today's performance budgets, measured at each phase's end.
+- Each item records its start and end time, its lines against NVDA's and its review rounds; a feature over its target is reported with where the time went, and the cause is fixed in the tooling or the guide.
+
 ## Placement
 
 - The rewrite happens on main. Today's product moves to a `legacy` branch, with a `pre-rewrite` tag, kept for checking against.
