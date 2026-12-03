@@ -1,0 +1,7 @@
+{"header":{"format":1,"windows_build":26100,"display_version":"24H2","revision":1,"uia_core":"10.0.26100.1","recorder":"by hand","clock_frequency":10000000,"dpi":96,"monitors":[[0,0,1920,1080]],"keyboard_layout":"00000809","sticky_keys":false,"locale":"en-GB","time_format":"HH:mm","date_format":"dd/MM/yyyy","custom_properties":{},"custom_annotations":{}}}
+{"element":{"t0":0,"t1":0,"id":"buffer","runtime_id":[42,40],"view":{"control":true,"content":true},"raw_parent":"unrecorded","raw_children":{"complete":true,"items":[]},"props":{},"patterns":{"Text":true}}}
+{"text":{"t":0,"element":"buffer","model":"uia","content":"C:\\>dir\r\n","runs":[],"selection":[[7,7]],"caret":{"at":7,"active":true},"visible":[[0,9]],"boundaries":{"line":{"starts":[0]}},"end":"reachable","embedded":{"complete":true,"items":[]}}}
+{"text":{"t":100000,"element":"buffer","model":"uia","content":"C:\\>dir\r\na.txt\r\nb.txt\r\n","runs":[],"selection":[[23,23]],"caret":{"at":23,"active":true},"visible":[[9,23]],"boundaries":{"line":{"starts":[0,9,16]}},"end":"reachable","embedded":{"complete":false,"items":[]}}}
+{"event":{"t":100000,"kind":{"uia":{"signal":{"event":"Text_TextChanged"},"sender":"buffer","cached":{}}}}}
+{"text":{"t":200000,"element":"buffer","model":"uia","content":"C:\\>","runs":[],"selection":[[4,4]],"caret":{"at":4,"active":true},"visible":[[0,4]],"boundaries":{"line":{"starts":[0]}},"end":"reachable","embedded":{"complete":true,"items":[]}}}
+{"event":{"t":200000,"kind":{"uia":{"signal":{"event":"Text_TextChanged"},"sender":"buffer","cached":{}}}}}

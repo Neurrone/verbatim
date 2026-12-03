@@ -60,6 +60,8 @@ changed crate's own guide leaves those claims stale.
   and dump format.
 - [verbatim-replay](verbatim-replay.md) — a dump replayed through the
   reducer, each input and its effects on one line (`cargo xtask replay`).
+- [verbatim-world](verbatim-world.md) — the world server: accessibility
+  reads answered from a recorded world, to Rust and through C.
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
   apply before reading: NVDA's class verdict and acceptance test, and the
   waits they share.

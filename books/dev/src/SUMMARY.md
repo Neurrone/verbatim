@@ -56,6 +56,7 @@
   - [verbatim-synth-host](reference/crates/verbatim-synth-host.md)
   - [verbatim-core](reference/crates/verbatim-core.md)
   - [verbatim-replay](reference/crates/verbatim-replay.md)
+  - [verbatim-world](reference/crates/verbatim-world.md)
   - [verbatim-reader-rules](reference/crates/verbatim-reader-rules.md)
   - [verbatim-outpost-logic](reference/crates/verbatim-outpost-logic.md)
   - [verbatim-listener-logic](reference/crates/verbatim-listener-logic.md)

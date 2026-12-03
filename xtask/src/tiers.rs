@@ -65,6 +65,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-input",
             "verbatim-audio",
             "verbatim-text",
+            "verbatim-world",
             // An extension's SDK never carries the GPL tier (Dickson,
             // 2026-10-31).
             "verbatim-ext-api",
