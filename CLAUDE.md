@@ -65,6 +65,7 @@ Running work:
 - Locally, run one to three scenarios, never a family or the full suite, and at most 20 runs of one scenario when judging a fix, because GitHub runs the suite on every push.
 - A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the phase that removes the cause; local-only is the last resort, with its reason.
 - Models: reviewers always run on Opus; a porter may run on Sonnet only for a straight transcription of NVDA's source through the porting guide, and all other work, Verbatim's own code and the terminal included, runs on Opus. An item's third attempt starts a fresh agent with a note of the approaches that failed (Dickson, 2026-12-03).
+- No git command may let parallel agents destroy each other's work: no `reset --hard`, `checkout --`, `clean` or `stash` in a tree another agent uses (Dickson, 2026-12-03).
 - One builder works in the main tree at a time, with incremental builds on; other agents only read, or work in their own worktree with `CARGO_INCREMENTAL=0` and delete its target directory when done. Keep the C: drive above 15 GB free.
 - A brief points at documents rather than restating them, names its output and limits, and asks for a short report; a subagent whose brief cannot work stops and reports rather than improvising.
 - Recurring traps of the desktop, PowerShell and the harness are written once in `books/dev/src/how-to/troubleshooting.md`, and briefs point there.
@@ -73,7 +74,7 @@ Running work:
 
 Stopping: a build stops and reports when its mechanism needs a third fix to its design (a fix to tooling or tests does not count), when a review's must-fix contradicts a ruling of Dickson's, or when one of his decisions above comes up. It never stops for a budget, a missing capture or a count of review rounds.
 
-Fix root causes: never hide a race or failure with a retry, a sleep or a mechanism added for that one failure; a workaround needs evidence that the proper fix is not enough and is documented as one.
+Fix root causes: never hide a race or failure with a retry, a sleep or a mechanism added for that one failure; a workaround needs evidence that the proper fix is not enough and is documented as one. A workaround that needs a paragraph of justification is wrong code (Dickson, 2026-12-03).
 
 Judge every change on wake-ups, calls into other processes, locks and processor time on the event and speech path as well as latency; an allocation, a copy or a local call is no cost to design around unless a measurement shows it matters.
 
