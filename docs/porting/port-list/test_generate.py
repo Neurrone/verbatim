@@ -1,0 +1,186 @@
+"""Tests of generate.py on small sources, one for each kind of item.
+
+generate.py runs them before it writes anything.
+"""
+import sys, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+from generate import extract  # noqa: E402
+
+OBJECTS = {'NVDAObjects/__init__.py': 'class NVDAObject(Base):\n\tpass\n'}
+
+
+class Fixtures(unittest.TestCase):
+    maxDiff = None
+
+    def check(self, kind, source, expected, path='example.py', others=None):
+        """The items of one kind in `path`: each one's name, lines, form and detail."""
+        rows = extract({path: source, **(others or {})})
+        self.assertEqual([row[2:] for row in rows if row[:2] == (kind, path)], expected)
+
+    def test_script(self):
+        self.check('script', '''class Commands:
+	@script(description=_("Reports the title"), gesture="kb:NVDA+t")
+	def script_title(self, gesture):
+		pass
+	script_again = script_title
+''', [('Commands.script_again', '5', '', 'the same as script_title'),
+      ('Commands.script_title', '3', '', 'Reports the title')])
+
+    def test_script_made_at_run_time(self):
+        self.check('script', '''class Commands:
+	@classmethod
+	def add(cls, name):
+		setattr(cls, "script_%s" % name, lambda self, gesture: None)
+''', [('Commands.add: setattr(cls, "script_%s" % name, lambda self, gesture: None)', '4', 'run time', '')])
+
+    def test_quick_navigation(self):
+        source = '''qn = Browse.addQuickNav
+qn("table", key="t", nextDoc=_("next table"), nextError="", prevDoc=_("previous table"), prevError="")
+qn(f"heading{i}", key=None, nextDoc="", nextError="", prevDoc="", prevError="")
+'''
+        self.check('script', source, [
+            ('Browse.script_next f"heading{i}"', '3', 'computed', '""'),
+            ('Browse.script_nextTable', '2', '', 'next table'),
+            ('Browse.script_previous f"heading{i}"', '3', 'computed', '""'),
+            ('Browse.script_previousTable', '2', '', 'previous table')])
+        self.check('gesture', source, [
+            ('Browse.script_nextTable: kb:t', '2', '', ''),
+            ('Browse.script_previousTable: kb:shift+t', '2', '', '')])
+
+    def test_maths_navigation_command(self):
+        source = 'COMMANDS = [NavCommand(("kb:leftArrow",), "MovePrevious", "Move back")]\n'
+        self.check('script', source, [('module.script_movePrevious', '1', '', 'Move back')])
+        self.check('gesture', source, [('module.script_movePrevious: kb:leftArrow', '1', '', '')])
+
+    def test_event_handler(self):
+        self.check('event handler', '''class Edit:
+	def event_caret(self):
+		event_windowHandle = 1
+	event_show = event_caret
+def event_enterJavaWindow(hwnd):
+	pass
+''', [('Edit.event_caret', '2', '', ''), ('Edit.event_show', '4', '', 'the same as event_caret'),
+      ('event_enterJavaWindow', '5', '', '')])
+
+    def test_event_source(self):
+        self.check('event source', '''idsToNVDAEventNames = {EVENT_SHOW: "show"}
+idsToNVDAEventNames.update({EVENT_HIDE: hideName})
+''', [('idsToNVDAEventNames: EVENT_HIDE', '2', 'computed', 'raises event_hideName'),
+      ('idsToNVDAEventNames: EVENT_SHOW', '1', '', 'raises event_show')])
+
+    def test_app_module(self):
+        rows = extract({'appModules/__init__.py': 'EXECUTABLE_NAMES_TO_APP_MODS: dict[str, str] = {"calc-2": "calc"}\n',
+                        'appModules/calc.py': 'pass\n'})
+        self.assertEqual(rows, [
+            ('app module', 'appModules/__init__.py', 'executable calc-2', '1', '', 'uses calc'),
+            ('app module', 'appModules/calc.py', 'calc', '1', '', '')])
+
+    def test_class(self):
+        # `List` is an object through an imported class of its own name, `Mixin` through its use as a base.
+        others = {**OBJECTS, 'NVDAObjects/native.py': 'from . import NVDAObject\nclass List(NVDAObject):\n\tpass\n'}
+        self.check('class', '''from NVDAObjects.native import List
+class Mixin:
+	pass
+class List(Mixin, List):
+	pass
+class Other:
+	pass
+Made = type("Made", (List,), {})
+''', [('List', '4', '', 'bases: Mixin, List'), ('Mixin', '2', '', ''),
+      ('module: type("Made", (List,), {})', '8', 'run time', '')], others=others)
+
+    def test_class_of_text(self):
+        self.check('class', '''import textInfos
+class EditText(textInfos.TextInfo):
+	pass
+''', [('EditText', '2', '', 'bases: textInfos.TextInfo')], others={'textInfos/__init__.py': 'class TextInfo: pass'})
+
+    def test_class_choice(self):
+        self.check('class choice', '''class Edit:
+	pass
+def findOverlayClasses(self, clsList):
+	clsList.insert(0, Edit)
+	clsList.remove(Edit)
+	clsList[0:0] = (Edit, found)
+''', [('findOverlayClasses: insert Edit', '4 6', '', 'example.Edit'),
+      ('findOverlayClasses: insert found', '6', 'computed', ''),
+      ('findOverlayClasses: remove Edit', '5', '', 'example.Edit')])
+
+    def test_class_map(self):
+        self.check('class choice', '''from .. import NVDAObject
+class Edit(NVDAObject):
+	pass
+byRole = {ROLE_EDIT: "Edit", ROLE_LIST: "native.List", ROLE_OTHER: "gone.Missing"}
+''', [('byRole: ROLE_EDIT', '4', '', 'NVDAObjects.api.Edit'),
+      ('byRole: ROLE_LIST', '4', '', 'NVDAObjects.api.native.List'),
+      ('byRole: ROLE_OTHER', '4', 'computed', '"gone.Missing"')], path='NVDAObjects/api/__init__.py',
+            others={'NVDAObjects/api/native.py': 'class List:\n\tpass\n', **OBJECTS})
+
+    def test_gesture_of_the_decorator(self):
+        self.check('gesture', '''class Commands:
+	@script(gestures=["kb:a", "br(x):b"] + [f"kb:{i}" for i in range(2)])
+	def script_title(self, gesture):
+		pass
+''', [('Commands.script_title: [f"kb:{i}" for i in range(2)]', '2', 'computed', ''),
+      ('Commands.script_title: br(x):b', '2', '', ''), ('Commands.script_title: kb:a', '2', '', '')])
+
+    def test_gesture_of_the_class(self):
+        self.check('gesture', '''class Edit:
+	__gestures = {"kb:a": "title", "kb:b": None, **Other.gestures}
+''', [('Edit.nothing: kb:b', '2', '', ''), ('Edit.script_title: kb:a', '2', '', ''),
+      ('Edit: the bindings of Other.gestures', '2', 'computed', '')])
+
+    def test_gesture_of_a_braille_display(self):
+        self.check('gesture', '''entries = {"globalCommands.GlobalCommands": {"title": ("br(x):a", "br(x):b"), "kb:tab": "br(x):c"}}
+class Display:
+	gestureMap = GlobalGestureMap(entries)
+''', [('globalCommands.GlobalCommands.kb:tab: br(x):c', '1', '', ''),
+      ('globalCommands.GlobalCommands.title: br(x):a', '1', '', ''),
+      ('globalCommands.GlobalCommands.title: br(x):b', '1', '', '')])
+
+    def test_gesture_bound_at_run_time(self):
+        self.check('gesture', '''class Edit:
+	moves = ("kb:upArrow",)
+	def initOverlayClass(self):
+		for gesture in self.moves:
+			self.bindGesture(gesture, "move")
+	def getScript(self, gesture):
+		return f"kb({self.layout}):{gesture}"
+''', [('Edit.getScript chooses the script', '6', 'run time', ''),
+      ('Edit.getScript: f"kb({self.layout}):{gesture}"', '7', 'computed', ''),
+      ('Edit.initOverlayClass: self.bindGesture(gesture, "move")', '5', 'run time', ''),
+      ('Edit: kb:upArrow', '2', 'literal', '')])
+
+    def test_gesture_of_a_locale(self):
+        self.check('gesture', '[globalCommands.GlobalCommands]\n# none = kb:b\n\ttitle = kb:a\n',
+                   [('gestures.ini', '1', 'data file', '1 lines of bindings')], path='locale/de/gestures.ini')
+
+    def test_setting(self):
+        self.check('setting', '''configSpecString = f"""# Settings
+schema = integer(default={latest})
+[audio]
+	volumeFollows = boolean(default=true)
+	volume = option(\\
+		"a", "b")
+	[[__many__]]
+		# a comment
+		pitch = integer(default=1)
+[mouse]
+	on = boolean()
+"""
+''', [('audio.__many__.pitch', '9', '', 'integer(default=1)'), ('audio.volume', '5', '', 'option( "a", "b")'),
+      ('audio.volumeFollows', '4', '', 'boolean(default=true)'), ('mouse.on', '11', '', 'boolean()'),
+      ('schema', '2', '', 'integer(default={latest})')])
+
+    def test_setting_of_a_driver(self):
+        self.check('setting', '''class Driver:
+	supportedSettings = (Synth.RateSetting(), DriverSetting("mode", "Mode"), DriverSetting(**given))
+''', [('Driver: DriverSetting', '2', 'computed', 'a DriverSetting'), ('Driver: RateSetting', '2', '', 'a RateSetting'),
+      ('Driver: mode', '2', '', 'a DriverSetting')])
+
+
+if __name__ == '__main__':
+    unittest.main()

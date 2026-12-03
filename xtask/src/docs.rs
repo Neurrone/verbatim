@@ -39,6 +39,9 @@
 //!    page is a file other than the summary, since mdBook publishes neither
 //!    a folder nor `SUMMARY.md`.
 //!
+//! The command also runs the port list's check (`port_list.rs`), which reads
+//! the files under `docs/` the list is kept in.
+//!
 //! Names are compared exactly, letter case included, as GitHub compares
 //! them, although Windows' own file system would accept another case.
 //!
@@ -125,7 +128,11 @@ pub fn run() -> ExitCode {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("xtask lives in the workspace root");
-    match check(root) {
+    let found = check(root).and_then(|mut violations| {
+        violations.extend(crate::port_list::check(root)?);
+        Ok(violations)
+    });
+    match found {
         Ok(violations) if violations.is_empty() => {
             println!("xtask docs: no violations");
             ExitCode::SUCCESS

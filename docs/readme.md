@@ -87,7 +87,9 @@ captures and troubleshooting.
   [extensions and built-ins](porting/extensions.md),
   [tests, scenarios and recordings](porting/verification.md),
   [don't translate](porting/dont-translate.md),
-  [markers and the per-item record](porting/markers.md) and
+  [markers and the per-item record](porting/markers.md),
+  [the port list](porting/port-list/readme.md), every item of NVDA's source
+  with its ruling, and
   [the regression cases to carry](porting/regressions/readme.md).
 - [Completed milestones](roadmap-done.md) — what each finished milestone
   delivered.

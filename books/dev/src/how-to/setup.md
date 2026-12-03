@@ -277,6 +277,9 @@ fails if there is any:
   folder, because the published site carries nothing else; a page names
   an agent-only document, a source file or another book by its full
   address.
+- The port list is the one its generator makes from the pinned NVDA
+  source, and each of its rulings names an item
+  ([the port list](https://github.com/Neurrone/verbatim/blob/main/docs/porting/port-list/readme.md)).
 
 Names are compared with their letter case, as GitHub compares them.
 
