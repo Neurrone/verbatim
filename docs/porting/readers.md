@@ -1,6 +1,6 @@
 # Asking the readers
 
-Part of [the porting guide](readme.md). How a ported behaviour asks the listener, an outpost or a host for anything, and how the answer comes back. The decisions are the scope's "How Core asks the readers" and ADR 0007's section of the same name.
+Part of [the porting guide](readme.md). How a ported behaviour asks the listener, an outpost or a host for anything, and how the answer comes back. The decisions are [the rewrite's design](../design/rewrite/design.md)'s "What Core may ask", and their reasons ADR 0007's "How Core asks the readers".
 
 ## One way to ask
 

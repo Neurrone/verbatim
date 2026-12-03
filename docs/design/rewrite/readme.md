@@ -1,11 +1,10 @@
 # The rewrite's design records
 
-The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, written from 2026-11-28. The scope and the two designs are the records; the rest is the evidence behind them.
+The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, written from 2026-11-28. The two designs are the records; the rest is the evidence behind them. Why each decision was taken is in [ADR 0007](../../../books/dev/src/reference/adr/0007-the-rewrite.md).
 
 ## The designs
 
-- [scope.md](scope.md): everything Dickson has agreed for the rewrite as of 2026-12-03; it wins over design.md until design.md is revised around it.
-- [design.md](design.md): the rewrite's skeleton: the protocol, the records in each process, Core's queue and async rules, the readers as reducers, held views, the simulator, the recorder and the verification against NVDA, with Dickson's decisions and what is provisional.
+- [design.md](design.md): the rewrite's design, holding every decision made for it: its goals and measures of success, its scope and placement, the skeleton (the protocol, the records in each process, Core's queue and async rules, the readers as reducers, held views), the simulator, the recorder and the verification against NVDA, and the questions still open.
 - [extensions-design.md](extensions-design.md): the extensions design, rewritten for the rewrite, the extensions phase's design.
 
 ## What they rest on
@@ -18,6 +17,6 @@ The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, w
 
 ## The pre-mortem
 
-- [premortem.md](premortem.md): the bug classes the design's own mechanisms invite, with their evidence and mitigations, which design.md's adopted table carries.
+- [premortem.md](premortem.md): the bug classes the design's own mechanisms invite, with their evidence and mitigations; design.md's "Guards from the pre-mortem" says which were adopted.
 
-The feature walks, the pattern audit and the adversarial reviews, each folded into design.md, the scope or the skeleton phase, are in git at commit be4abe82f.
+The feature walks, the pattern audit and the adversarial reviews, each folded into design.md or the skeleton phase, are in git at commit be4abe82f.

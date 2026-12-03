@@ -7,14 +7,14 @@ NVDA's behaviour is described in [Braille](../nvda/braille.md); the parity entry
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
-- [The rewrite's agreed scope](../design/rewrite/scope.md): "Core's state and control flow", "How Core asks the readers", "Verification", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
+- [The rewrite's design](../design/rewrite/design.md): "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
 - [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
 - CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.
 
 ## Designs needed before building
 
 - The braille design. It must decide:
-  - braille output as a Core effect, `Show(region)`, to the driver's host, a peer the supervisor serves; the display's state (what is shown and its anchors) as a Core record, its anchors held while shown ([the rewrite's design](../design/rewrite/design.md), "M18, braille");
+  - braille output as a Core effect, `Show(region)`, to the driver's host, a peer the supervisor serves; the display's state (what is shown and its anchors) as a Core record, its anchors held while shown ([the rewrite's design](../design/rewrite/design.md), "The braille phase");
   - display gestures as items of a standing request Core opens on the driver's host, so the driver tells nothing unasked;
   - the driver's channel as the extension API's contract, not a reader protocol;
   - drivers in their own hosts, with Core opening the devices their manifests name or the port the user picks ([the security model](../design/security-model.md), section 6.11); vendor libraries that open the device themselves, Bluetooth LE and BRLTTY's pipe made to work under those mechanisms where they can;
@@ -225,7 +225,7 @@ One item per driver: its display's keys bound to NVDA's global commands, carried
 
 ## Verification
 
-- The headless harness replaces NVDA's braille stub with its braille handler and its no-display driver, and compares regions and cursor position per step, as speech is compared ([the rewrite's design](../design/rewrite/design.md), "M18, braille").
+- The headless harness replaces NVDA's braille stub with its braille handler and its no-display driver, and compares regions and cursor position per step, as speech is compared ([the rewrite's design](../design/rewrite/design.md), "The braille phase").
 - Recordings carry braille regions: a display stand-in with a fixed cell count, captured at `braille.extensions.pre_writeCells`, with braille off in speech-only runs.
 - Each driver's contract suite: a stand-in device sending its protocol's frames, malformed reports included.
 - Live end-to-end: the braille viewer in Notepad, a dialog and a browser document.

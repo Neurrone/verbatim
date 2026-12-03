@@ -1,6 +1,6 @@
 # Extensions and built-ins
 
-Part of [the porting guide](readme.md). How to decide that an NVDA behaviour is an extension, and how a built-in module is laid out and written. The model is [the rewrite's extensions design](../design/rewrite/extensions-design.md), with its open questions on their recommended defaults until Dickson rules; the scope wins where they differ.
+Part of [the porting guide](readme.md). How to decide that an NVDA behaviour is an extension, and how a built-in module is laid out and written. The model is [the rewrite's extensions design](../design/rewrite/extensions-design.md), with its open questions on their recommended defaults until Dickson rules; [the rewrite's design](../design/rewrite/design.md) wins where they differ.
 
 ## Core or extension
 

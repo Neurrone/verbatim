@@ -7,7 +7,7 @@ It depends on the skeleton and product phases: Core's queue and jobs, the reader
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
-- The agreed scope: [scope.md](../design/rewrite/scope.md), sections "What lives in Core and what in extensions", "How Core asks the readers", "Verification" and "How the port is run".
+- [The rewrite's design](../design/rewrite/design.md): "What lives in Core and what in extensions", "What Core may ask", "Verifying extensions", "How the port is run" and "The extensions phase: extensions".
 - [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), sections "What lives in Core and what in extensions", "How Core asks the readers", "How the source is organized" and "Verification".
 - The design: [extensions-design.md](../design/rewrite/extensions-design.md), with its open questions on their recommended defaults until Dickson rules (its section "Open questions"). [extension-api-additions.md](../design/rewrite/extension-api-additions.md) holds the interfaces it summarises, and [extensions-first.md](../design/rewrite/extensions-first.md) the line between Core and built-ins.
 - Containment and capabilities: [security-model.md](../design/security-model.md); the synthesizer host: [m6-native-synth-work.md](../design/m6-native-synth-work.md), as material to restate against the speech root.
@@ -15,7 +15,7 @@ It depends on the skeleton and product phases: Core's queue and jobs, the reader
 
 ## Designs needed before building
 
-- The extension design restated against the rewrite's skeleton as built, then audited item by item against what each built-in in this file needs. Every gap named below ("Gap:") goes to Dickson as one list of interface additions, each with the built-ins that need it and whether it serves third-party extensions. It must also settle which borderline commands leave Core (scope.md, "What lives in Core and what in extensions"), which waits on that list.
+- The extension design restated against the rewrite's skeleton as built, then audited item by item against what each built-in in this file needs. Every gap named below ("Gap:") goes to Dickson as one list of interface additions, each with the built-ins that need it and whether it serves third-party extensions. It must also settle which borderline commands leave Core (design.md, "What lives in Core and what in extensions"), which waits on that list.
 - The synthesizer contract suite and host, restated against the speech root: what every synthesizer must pass (speak, stop, marks in order, PCM length exact, settings applied and refused, a cancelled utterance never heard, a hung host judged hung), how native and Wasm synthesizers share one host, and how SAPI 4 and 32-bit SAPI 5 voices reach the reduced x86 host.
 - A reader text variant chosen by a rule: TeamTalk's text needs a text provider the reader runs (window messages into the application), which a Wasm module cannot reach. The design decides between a rule action naming a reader-side text variant and the office phase's text provider hook.
 

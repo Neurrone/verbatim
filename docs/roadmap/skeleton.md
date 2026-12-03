@@ -5,7 +5,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
-- [The rewrite's agreed scope](../design/rewrite/scope.md): every section. It wins over [the rewrite's design](../design/rewrite/design.md) where they differ.
+- [The rewrite's design](../design/rewrite/design.md): every section.
 - [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where the work happens", "The processes", "How a feature's control flow is written", "Values that go stale across a wait", "Where state lives", "Input handled out of turn", "How Core asks the readers", "How the source is organized" and "Verification".
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md): Core stays the one judge of keys and focus.
 - [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md) and [ADR 0006](../../books/dev/src/reference/adr/0006-one-owner-per-fact.md), as amended by ADR 0007.
@@ -13,7 +13,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 
 ## Designs needed before building
 
-- The design revised around the scope: [design.md](../design/rewrite/design.md) has had its lines that contradicted the scope corrected, but its verification sections are still framed around headless comparison with two expectation files and an outcome rule per step, and its rules on the two files stand only until this design replaces them. It must decide the scenario file format, the recording's markers (the body's first step and each step's end), named fixtures, and how the scenario runner walks feature folders.
+- The scenario format, open in [design.md](../design/rewrite/design.md) ("Scenarios and recordings", "Open"): the scenario file's format, the recording's markers (the body's first step and each step's end), named fixtures, and how the scenario runner walks feature folders.
 - The translation guide: GPL-tier feature code mirrors NVDA's names, order and control flow; the "don't translate" list names the NVDA mechanisms replaced rather than ported (Python's dynamic overlay classes, `wx` helpers, the event pump, ctypes structures read across processes, the add-on loader); the `TODO(port)` and `PERF(port)` markers and their CI count.
 - The real-API matrix's file and its build check: one cell per batch step, read, event and action by UI Automation (plain and remote), MSAA, window messages, IAccessible2, the Java bridge and Office's object models, each supported, planned or not applicable.
 - The text interface's design (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting, over the batch's text steps), needed before the prototype grows past the focus slice; its building is the product phase's.
@@ -21,19 +21,19 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 
 Decisions waiting for Dickson:
 
-- The prototype's slice, and the order of work within each phase (scope, "Open").
-- Every new batch step (scope, "How Core asks the readers").
-- The names "trace" and "world capture" (design.md, "All decisions for Dickson").
+- The prototype's slice, and the order of work within each phase (design.md, "Open").
+- Every new batch step (design.md, "What Core may ask").
+- The names "trace" and "world capture" (design.md, "Open").
 - The outcome-rule form for points where NVDA's outcomes depend on thread order, revisited with worked examples during the build.
 - The control protocol's version 5, a public contract: `FocusReport` naming the committed focus, the pending entries, the asked request with its due time and the held ids; a latency stage for the event queue and a "no longer awaited" end; the event stream carrying executed entries, with dropped, merged, given-up and refused tells on a separate subscription so a flood does not disconnect a subscriber; `DumpTree` outside the event queue.
-- The changes to `CLAUDE.md` and `REVIEW.md` the scope lists: local end-to-end runs only for shells, the hook, audio, the GUI, timing, threads and event subscriptions; the compare-mode evidence line in its approved wording; no git command that lets parallel agents destroy each other's work; a workaround needing a paragraph of justification is wrong code; reviewers see only the diff.
+- The changes to `CLAUDE.md` and `REVIEW.md` design.md names: local end-to-end runs only for shells, the hook, audio, the GUI, timing, threads and event subscriptions; the compare-mode evidence line in its approved wording; no git command that lets parallel agents destroy each other's work; a workaround needing a paragraph of justification is wrong code; reviewers see only the diff.
 - The real-use loop, an option not decided.
 
 ## The work
 
 ### Placement and machinery
 
-- [ ] Today's product moved to a `legacy` branch with a `pre-rewrite` tag; today's Core and reader crates deleted from main, leaf crates kept only after a check against the design (scope, "Placement").
+- [ ] Today's product moved to a `legacy` branch with a `pre-rewrite` tag; today's Core and reader crates deleted from main, leaf crates kept only after a check against the design (design.md, "Placement").
 - [ ] The model's messages: the three message kinds, held views, positions, the five outcomes, parsing at the boundary with typed answers per step kind from one shared crate (design.md, "The protocol").
 - [ ] Transport: first in, first out pipes with no merge, priority or drop; the listener's coalescing under Core's filters and credit granted on every message Core sends, foreground and focus tells exempt; liveness judged by any message from the peer.
 - [ ] Core's queue and async driver: jobs run one at a time, waits only through `cx.ask` and the approved waits ("run what's pending" and a wait for blocking work on Core's side); the step-runner one small module; stages named in dumps.
@@ -126,7 +126,7 @@ Decisions waiting for Dickson:
 
 ### Replaced and removed
 
-Each tool, crate, command or harness the rewrite replaces, with its replacement and when it goes (Claude, 2026-12-03, from design.md and the scope).
+Each tool, crate, command or harness the rewrite replaces, with its replacement and when it goes (Claude, 2026-12-03, from design.md).
 
 - [ ] `crates/verbatim-core` (today's Core, its event queue and its flight recorder): replaced by Core's `machinery/` and `features/<area>/`, the flight recorder by the trace; deleted from main when the rewrite starts.
 - [ ] `crates/verbatim-replay` and `cargo xtask replay` (a Core-only flight dump through the reducer): replaced by a trace dump replayed across every process in the simulator; deleted with Core.

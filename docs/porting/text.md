@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). How NVDA's `TextInfo` work is ported whi
 
 ## The state of the design
 
-The text interface (how Core's features and extensions read and move through text: ranges, units, the caret and selection, formatting, over the batch's text steps) is not yet designed, and is needed before the prototype grows past the focus slice (scope, "Open"). Until it is:
+The text interface (how Core's features and extensions read and move through text: ranges, units, the caret and selection, formatting, over the batch's text steps) is not yet designed, and is needed before the prototype grows past the focus slice ([the rewrite's design](../design/rewrite/design.md), "Open"). Until it is:
 
 - A port of text behaviour beyond the slice's caret key and review key waits for it. Where a sketch or a port needs it, write `TODO(port): text interface` and stop that part.
 - Do not invent a range type, a unit enum or a movement API in a feature folder; two features doing so would be the two representations the design exists to prevent.

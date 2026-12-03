@@ -1,6 +1,6 @@
 # Tests, scenarios and recordings
 
-Part of [the porting guide](readme.md). What a ported behaviour carries to prove it. [The testing standard](../../books/dev/src/reference/testing.md) governs every test; the decisions are the scope's "Verification" and ADR 0007's section of the same name.
+Part of [the porting guide](readme.md). What a ported behaviour carries to prove it. [The testing standard](../../books/dev/src/reference/testing.md) governs every test; the decisions are [the rewrite's design](../design/rewrite/design.md)'s "Verification, end to end", and their reasons ADR 0007's "Verification".
 
 ## Each layer covers one kind of fact
 

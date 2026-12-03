@@ -5,7 +5,7 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
-- [The rewrite's agreed scope](../design/rewrite/scope.md), above all "Core's state and control flow", "How Core asks the readers", "Verification", "What lives in Core and what in extensions" and "Source organization".
+- [The rewrite's design](../design/rewrite/design.md), above all "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions" and "Source organization".
 - [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where state lives", "Input handled out of turn", "The speech process", "How the source is organized" and "Verification".
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md): Core stays the one judge of keys and focus.
 - The borderline commands (review, navigation, status bar, say-all, caret report) stay in Core, their placement decided later (Dickson, 2026-12-03).
@@ -345,14 +345,14 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 
 #### Speech and audio
 
-- [ ] `firstValueSynthRing`: Set the first value of the current setting in the synth settings ring. `nvda/source/globalCommands.py:511`. Core: the speech settings ring is the speech process's (scope.md). Not in Verbatim yet.
-- [ ] `lastValueSynthRing`: Set the last value of the current setting in the synth settings ring. `nvda/source/globalCommands.py:524`. Core: the speech settings ring is the speech process's (scope.md). Not in Verbatim yet.
-- [ ] `increaseSynthSetting`: Increases the currently active setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+upArrow`, `kb(laptop):NVDA+shift+control+upArrow`. `nvda/source/globalCommands.py:538`. Core: the speech settings ring is the speech process's (scope.md). Not in Verbatim yet.
-- [ ] `increaseLargeSynthSetting`: Increases the currently active setting in the synth settings ring in a larger step. Keys: `kb(desktop):NVDA+control+pageUp`, `kb(laptop):NVDA+shift+control+pageUp`. `nvda/source/globalCommands.py:552`. Core: the speech settings ring is the speech process's (scope.md). Not in Verbatim yet.
-- [ ] `decreaseSynthSetting`: Decreases the currently active setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+downArrow`, `kb(laptop):NVDA+control+shift+downArrow`. `nvda/source/globalCommands.py:566`. Core: the speech settings ring is the speech process's (scope.md). Not in Verbatim yet.
-- [ ] `decreaseLargeSynthSetting`: Decreases the currently active setting in the synth settings ring in a larger step. Keys: `kb(desktop):NVDA+control+pageDown`, `kb(laptop):NVDA+control+shift+pageDown`. `nvda/source/globalCommands.py:580`. Core: the speech settings ring is the speech process's (scope.md). Not in Verbatim yet.
-- [ ] `nextSynthSetting`: Moves to the next available setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+rightArrow`, `kb(laptop):NVDA+shift+control+rightArrow`. `nvda/source/globalCommands.py:594`. Core: the speech settings ring is the speech process's (scope.md). Not in Verbatim yet.
-- [ ] `previousSynthSetting`: Moves to the previous available setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+leftArrow`, `kb(laptop):NVDA+shift+control+leftArrow`. `nvda/source/globalCommands.py:608`. Core: the speech settings ring is the speech process's (scope.md). Not in Verbatim yet.
+- [ ] `firstValueSynthRing`: Set the first value of the current setting in the synth settings ring. `nvda/source/globalCommands.py:511`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `lastValueSynthRing`: Set the last value of the current setting in the synth settings ring. `nvda/source/globalCommands.py:524`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `increaseSynthSetting`: Increases the currently active setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+upArrow`, `kb(laptop):NVDA+shift+control+upArrow`. `nvda/source/globalCommands.py:538`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `increaseLargeSynthSetting`: Increases the currently active setting in the synth settings ring in a larger step. Keys: `kb(desktop):NVDA+control+pageUp`, `kb(laptop):NVDA+shift+control+pageUp`. `nvda/source/globalCommands.py:552`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `decreaseSynthSetting`: Decreases the currently active setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+downArrow`, `kb(laptop):NVDA+control+shift+downArrow`. `nvda/source/globalCommands.py:566`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `decreaseLargeSynthSetting`: Decreases the currently active setting in the synth settings ring in a larger step. Keys: `kb(desktop):NVDA+control+pageDown`, `kb(laptop):NVDA+control+shift+pageDown`. `nvda/source/globalCommands.py:580`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `nextSynthSetting`: Moves to the next available setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+rightArrow`, `kb(laptop):NVDA+shift+control+rightArrow`. `nvda/source/globalCommands.py:594`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `previousSynthSetting`: Moves to the previous available setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+leftArrow`, `kb(laptop):NVDA+shift+control+leftArrow`. `nvda/source/globalCommands.py:608`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
 - [ ] `toggleDelayedCharacterDescriptions`: Toggles on and off delayed descriptions for characters on cursor movement. `nvda/source/globalCommands.py:1368`. Core: toggle of the settings package's delayed character descriptions. Not in Verbatim yet.
 - [ ] Setting `speech.synth`, `string(default=auto)`. `nvda/source/config/configSpec.py:36`. port: synthesizer choice. Verbatim has it: test-coverage "Synthesizer switching".
 - [ ] Setting `speech.delayedCharacterDescriptions`, `boolean(default=false)`. `nvda/source/config/configSpec.py:49`. port: the settings package (M4.3's, Dickson, 2026-10-08): delayed character descriptions. Not in Verbatim yet.
@@ -421,7 +421,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 
 #### Applications and sleep mode
 
-- [ ] `toggleCurrentAppSleepMode`: Toggles sleep mode on and off for the active application. Keys: `kb(desktop):NVDA+shift+s`, `kb(laptop):NVDA+shift+z`. `nvda/source/globalCommands.py:283`. Core: sleep mode is a decided field of the application's record (scope.md). Not in Verbatim yet.
+- [ ] `toggleCurrentAppSleepMode`: Toggles sleep mode on and off for the active application. Keys: `kb(desktop):NVDA+shift+s`, `kb(laptop):NVDA+shift+z`. `nvda/source/globalCommands.py:283`. Core: sleep mode is a decided field of the application's record (design.md, "Core's state"). Not in Verbatim yet.
 
 #### Verbatim's own windows: menu, settings and exit
 
@@ -507,7 +507,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] Toasts read from UI Automation's window-opened event, and NVDA's rule dropping MSAA alert and show events from native UI Automation windows. The `toast` scenario turns Do Not Disturb off for its run and restores what it found (Dickson, 2026-11-03).
 - [ ] Selection in a list the focus controls, checked against live NVDA: a stale selection after a second replacement of the list, a selection in a second controlled element, and one raised on the controlled list itself ([changes and selection](../parity/changes-and-selection.md), "Selection in a list the focus controls").
 - [ ] Table cells: header texts, spans and a cell's coordinates text, with an unchanged row or column within one table left out ([focus announcement](../parity/focus-announcement.md), "Table cell coordinates").
-- [ ] MSAA live-region change events (scope, "Functionality added to scope").
+- [ ] MSAA live-region change events (design.md, "Functionality in scope").
 - [ ] A window's ghost taking the foreground is silent then and on release, as NVDA's capture of 2026-11-07 shows; the ghost is world data a recording captures.
 - [ ] File Explorer's checks in its recordings: the listener's first nearest-window lookup on a busy File Explorer measured on GitHub's runner (Dickson, 2026-10-21); an item's window title lagging its folder; a late focus on the `DirectUIHWND` pane, captured with NVDA first if heard.
 - [ ] [Focus context](../parity/focus-context.md) corrected: on the secure desktop's return NVDA says the window's title and the focus, as Verbatim does.

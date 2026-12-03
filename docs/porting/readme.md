@@ -1,8 +1,8 @@
 # The porting guide
 
-How each NVDA pattern is written in Verbatim's rewrite, so that every agent porting NVDA behaviour writes it the same way. Read this page and the parts your item touches before writing any code. The decisions behind the rules are in [the rewrite's agreed scope](../design/rewrite/scope.md) and [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md); the names used in the code sketches are [the rewrite's design](../design/rewrite/design.md)'s, and where the two differ the scope wins. Each rule is Dickson's (2026-12-03) unless marked "(Claude, 2026-12-03)" or dated otherwise.
+How each NVDA pattern is written in Verbatim's rewrite, so that every agent porting NVDA behaviour writes it the same way. Read this page and the parts your item touches before writing any code. The decisions behind the rules, and the names used in the code sketches, are [the rewrite's design](../design/rewrite/design.md)'s; the reasons for them are in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md). Each rule is Dickson's (2026-12-03) unless marked "(Claude, 2026-12-03)" or dated otherwise.
 
-The guide is the rewrite's translation guide, which [the skeleton phase](../roadmap/skeleton.md) names among its designs. A wrong output that a rule here produced is fixed here as well as in the code (scope, "How the port is run").
+The guide is the rewrite's translation guide, which [the skeleton phase](../roadmap/skeleton.md) names among its designs. A wrong output that a rule here produced is fixed here as well as in the code (design.md, "How the port is run").
 
 ## Ground rules
 

@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 
 ## The layout
 
-- Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are (scope, "Source organization").
+- Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([the rewrite's design](../design/rewrite/design.md), "Source organization").
 - Core is a small `machinery/` part (the driver, the queue, tickets, end causes, the peer and application records, held views) and one `features/<area>/` folder per feature, named after the NVDA module it ports. Machinery holds no feature logic.
 - A built-in extension lives in `extensions/builtin/<extension>/`, named after its application or its theme ([Extensions and built-ins](extensions.md)).
 - One central `features.rs` list names the feature modules in order, a line each, and declares the enums features extend: `FocusKind`, the queue's job enum, the command table and the `Features` record. A new feature's one edit outside its folder is its line there.
@@ -14,7 +14,7 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 
 ## The map
 
-The homes the scope and the source organization study name, and the ones that follow from the same rule (Claude, 2026-12-03, marked "rule" in the last column). An area whose phase design is still open says so; the port list places every remaining item.
+The homes the rewrite's design and the source organization study name, and the ones that follow from the same rule (Claude, 2026-12-03, marked "rule" in the last column). An area whose phase design is still open says so; the port list places every remaining item.
 
 | NVDA module | Verbatim's home | Source |
 |---|---|---|

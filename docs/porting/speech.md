@@ -18,7 +18,7 @@ Part of [the porting guide](readme.md). How a ported behaviour composes what is 
 - A phrase is defined where it is spoken, with `msg!` and its key and English text: `msg!("no-title", "No title")`. Its placeholders are checked at compile time, and the English Fluent file is generated from every `msg!`.
 - A key is kebab case, names the phrase rather than its place, and is unique across Verbatim; two `msg!` calls with one key and different text are an error (Claude, 2026-12-03).
 - A ported phrase uses NVDA's English text word for word, so the comparison with NVDA's speech matches and users hear familiar words. NVDA's non-English translations are never imported (CLAUDE.md, "NVDA provenance"); other languages are Verbatim's own Fluent files, kept by translators and checked against the English keys by the build.
-- A built-in extension keeps its strings in its own `locale/` folder, as an installed extension does (scope, "What lives in Core and what in extensions"), not in `crates/verbatim-i18n`.
+- A built-in extension keeps its strings in its own `locale/` folder, as an installed extension does ([the rewrite's design](../design/rewrite/design.md), "What lives in Core and what in extensions"), not in `crates/verbatim-i18n`.
 - Text read from the application is spoken as read, never passed through `msg!`.
 
 ## What the speech process owns

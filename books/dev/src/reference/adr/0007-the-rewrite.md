@@ -2,7 +2,7 @@
 
 ## Status
 
-Decided on 2026-12-03 by Dickson. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's agreed scope](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scope.md) holds every decision as it stands. Where it and [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md) differ, the scope wins until the design is revised around it. The mechanisms are described in those two documents, and in the design pages and crate guides once they are built.
+Decided on 2026-12-03 by Dickson. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and crate guides describe them.
 
 This record keeps why Verbatim is rewritten and how. It covers the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions with their dates, and the limits accepted. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: a desktop switch and a key's speech cut are no longer edits made at once in Core's inbox (see "Input handled out of turn"). Every other decision of ADRs 0001 to 0006 stands until a later record replaces it.
 
@@ -232,7 +232,7 @@ NVDA's speech, as expectation or as reference:
   - Each recording stores Verbatim's expected speech, its snapshot, beside live NVDA's speech.
   - CI checks Verbatim against its snapshot exactly.
   - Each difference between the snapshot and NVDA's speech is explained by an entry in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
-  - `cargo xtask nvda compare` is superseded by recording with live NVDA. When that lands, CLAUDE.md's line on compare mode takes the wording given in the scope (approved 2026-12-03).
+  - `cargo xtask nvda compare` is superseded by recording with live NVDA. When that lands, CLAUDE.md's line on compare mode takes the wording given in the rewrite's design, "Scenarios and recordings" (approved 2026-12-03).
 
 A drift job, or NVDA as a scaffold:
 
