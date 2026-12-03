@@ -259,11 +259,11 @@ fn step(&mut self, input: Input) -> Effects { /* Callback(transit) -> coalesce, 
 ### Background monitor thread with an event flag and a sleep
 
 - NVDA: a thread waits on an event, sleeps to stabilise, reads text and queues speech. `NVDAObjects/behaviors.py:468` (`LiveText._monitor`).
-- Verbatim: a read the terminal's reading state owns, with "told, not yet read" as its variants and the stabilise delay a `Due`. The reading state is one of Core's two monitors: its handler takes the change tells, the answers and the due out of turn, as NVDA's monitor thread reads as changes come, and queues only the speech job. No thread holds state. A port never adds a monitor of its own.
+- Verbatim: a read the terminal monitor owns, with "told, not yet read" as its variants and the stabilise delay a `Due`. It is one of Core's two monitors: its handler takes the change tells, the answers and the due out of turn, as NVDA's monitor thread reads as changes come, and queues only the speech job. No thread holds state. A port never adds a monitor of its own.
 - Trap: the thread's last-read text is a copy of the record's; a flag with no owner is hand-written concurrency.
 
 ```rust
-enum Reading { Idle { follow: FollowState }, Reading { read: Call<Output>, since: Instant, told: Told }, /* .. */ }
+enum Reading { Idle { follow: Call<FollowEnd> }, Reading { read: Call<Output>, since: Instant, told: Told }, /* .. */ }
 ```
 
 ### Hook-thread read of main-thread state at the press

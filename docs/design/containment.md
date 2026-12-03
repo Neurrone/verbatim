@@ -103,7 +103,7 @@ The hook procedure reads Core's thread's busy stamp ([the guardian](guardian.md)
 
 Bypass ends on the first key after the stamp is fresh. After a sleep the age is huge for one key at most, because the step's own end sets the stamp to 0. Bypass adds no lifecycle state.
 
-One limit judges Core's thread, Core's step limit, written once in [the guardian](guardian.md), section 6, and read by the hook and the guardian from the one stamp (Claude, 2026-12-04): a step longer than it is a defect, so the bypass starts only where the guardian has begun judging a hang, and the guardian alone decides the restart, after its confirmations. A legitimate step, a terminal flood's diff among them, is held under the limit; one measured over it is reported as a budget overrun rather than given a longer limit. Reason: two limits on one stamp let a legitimate 1.5-second step pass keys ahead of a held key while the guardian judged Core alive.
+One limit judges Core's thread, Core's step limit, written once in [the guardian](guardian.md), section 6, and read by the hook and the guardian from the one stamp (Claude, 2026-12-04): a step longer than it is a defect, so the bypass starts only where the guardian has begun judging a hang, and the guardian alone decides the restart, after its confirmations. A legitimate step, a terminal flood's diff among them, is held under the limit; one measured over it is reported as a budget overrun rather than given a longer limit (Dickson, 2026-12-04). Reason: two limits on one stamp let a legitimate 1.5-second step pass keys ahead of a held key while the guardian judged Core alive.
 
 ## 4. The hook watcher
 

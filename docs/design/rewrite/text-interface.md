@@ -183,7 +183,7 @@ Requests are messages to a reader and back; calls are UI Automation calls in the
 
 - A job's text work costs no wake and no call beyond its requests: every local operation runs in Core on values.
 - Inside a remote program each step costs calls in the application's process only, so a batch of three steps is one crossing; by plain calls (a program failed, or an edit control's messages), each call is a crossing, as in NVDA.
-- These counts are from source; the prototype's live step measures calls, wakes and latency per review key, caret key and say-all unit against `pre-rewrite` (design.md, "Cost per focus").
+- These counts are from source.
 
 ## Records, lifecycles and states
 
@@ -208,7 +208,7 @@ Removed:
 - Today's review-text states beside the range (`ReviewText::Caret`, `Point`, `Flat` and `Unknown`, `crates/verbatim-core/src/state.rs` 190 to 214): `Point::Object` and `Point::Text` replace them, with the column in `Column`.
 - The callers of the wire's caret and selection points, each mapped to the plan: the caret's location (`caret_location.rs`), report current object's line at the caret (`navigator.rs`), say-all's start (`say_all.rs`) and the review presses (`review_text.rs`) become `Position::Caret`; the selection's text (`editing.rs`) becomes `Position::Selection`; the terminal model's (`terminal_model/review.rs`) goes with the model's review, which the provider's steps replace (the backends table).
 
-The design adds no lifecycle, no waiting state, no message, no timer and no fact held twice: a range in a job is a value read for one decision, a range in a record is that record's own, and the column and the rebuild offset live only in the navigator's point: the anchor is the reader's handle to the review position, the offset Core's own value for the same place, read in the same answer and replaced with it, and used only once the anchor is gone. It adds one state with rules, the navigator's point, in the table above.
+The design adds no lifecycle, no waiting state, no message, no timer and one copied fact: a range in a job is a value read for one decision, a range in a record is that record's own, and the column and the rebuild offset live only in the navigator's point: the anchor is the reader's handle to the review position, and the offset is a copy of that position taken at the press, replaced with the anchor and used only once the anchor is gone, when text edited above it may have moved it. It adds one state with rules, the navigator's point, in the table above.
 
 Decisions made outside Core: the reader resolves each point and orders two points by the provider's own answer, and chooses the source from the element's interfaces, as above; neither judges a fact Core owns.
 

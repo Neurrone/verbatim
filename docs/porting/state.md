@@ -8,7 +8,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 
 - A job reads and changes Core's state only through `cx.read` and `cx.apply`. Only the running job writes Core's records; out of turn only the driver writes, and only its own records: tickets, timers, peer links and generations and their ends, and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
 - An answer to a request a record owns, a due a record holds, and an item of an utterance a record awaits each queue one wake naming the record and carrying what woke it: the request with its outcome, the timer, or the utterance with its item. At its turn the record's `wake` job matches the record on its current variant and takes the outcome from the wake when the variant still holds that request or timer, `call.take(wake)` or `due.take_fired(wake)`; a variant left meanwhile dropped its ticket or due, so the wake finds nothing (Claude, 2026-12-04). A tell, a key, a foreground or lock change, a speech mark and an utterance's ending are entries, applied in turn.
-- Two monitors are the exception: the focused terminal's reading state and, from the extensions phase, an extension instance's call lane. Each is the only writer of its own state, out of turn, through its handler; jobs read it, and tell it something only with `core.tell(monitor, input)`. A port never adds a monitor: a new one is a ruling of Dickson's.
+- Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extensions phase, an extension instance's call lane, which only carries its calls. Each is the only writer of its own state, out of turn, through its handler; jobs read it, and tell it something only with `core.tell(monitor, input)`. A port never adds a monitor: a new one is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, as one enum, and each variant holds the fields valid in it. A record with no lifecycle is one struct. Leaving a variant drops everything in it, so no owner has a second map, a second record or a pair of entries to keep in step (Claude, 2026-12-03).
 - A request in flight lives in the variant that awaits it, as a `Call` holding its ticket. Leaving the variant drops the ticket, and the drop cancels the request at its peer and resolves its `Out` half, so nothing pairs a variant with its call. Who may own a request is stated once, in the design's ["Who owns a request"](../design/rewrite/design.md#who-owns-a-request). The request's lifecycle (the ask, the ticket and its endings) is Core's one shared mechanism, in `machinery/`; a feature never writes its own.
 - A `Due` lives inside the variant that waits for it. In Core it is made by `due_in(delay, key)` from the step's `now()`, `key` being the record's `RecordKey`, and dropping it cancels its timer. The driver alone judges that it fired, and its wake takes it with `due.take_fired(wake)`; the wake is never dropped or ended before its turn.
@@ -144,34 +144,31 @@ struct Application {
     sleep: Sleep,                                // enum Sleep { Awake, Asleep }
     accepted: AcceptedEvents,
     hung: Hung,
-    terminals: Terminals,                        // the mirror, plus the focused terminal's reading, a monitor
     backends: BTreeMap<WindowHandle, Backend>,
     bars: BTreeMap<RuntimeId, Bar>,
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
 enum Serving<Extra> { Served(Extra), WaitingOut { until: Due } }   // the listener's, an application's and a host's one serving lifecycle, moved in turn
-// the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Started, Ready and the peer's end
-enum Link { Starting { pid: Started, waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready
+// the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Started, Ready, a Serve's Final before Ready, and the peer's end
+enum Link { Starting { pid: Started, waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each Ended and queues PeerEnded
 enum Started { NotYet, Pid(Pid) }
 ```
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Due, sound: Sound } }` with `enum Sound { Owed, Played }`.
 - A window's backend verdict: `enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }`; a window not probed has no entry. The verdict rides on the tell its probe was made for and is written by that tell's job, in turn; the listener's `probes` record only which probes it has begun.
-- The terminal's reading state, a request owner and a monitor, written only by its handler (the design's "Core's state"). The monitor holds the focused terminal's model with it, moved to it by the commit with `core.tell` and given back by a job it pushes; every other model is its `Application`'s, inserted and evicted in turn:
+- The terminal monitor, a record of `Core`'s beside the applications' and a request owner, written only by its handler (the design's "Core's state"). It owns every terminal's model until that terminal ends, and the focused terminal's reading state (Dickson, 2026-12-04):
   ```rust
   enum Reading {
-      Baselining { read: Call<Baseline>, follow: FollowState },
-      Idle { follow: FollowState },
+      Baselining { read: Call<Baseline>, follow: Call<FollowEnd> },
+      Idle { follow: Call<FollowEnd> },
       Reading { read: Call<Output>, since: Instant, told: Told },
       Holding { group_last: Instant, told: Told, typing: Due },
       Released { read: Call<Output>, owed: Owed },
   }
   enum Told { Nothing, Since(Position) }
-  enum FollowState { Asking(Ticket<..>), Following { token: Named<Token>, resent: Resent } }
-  enum Resent { Not, Once }
   ```
-  The shape of `Owed` is open (Claude's, ADR 0007, "Limits"); write it as `TODO(port)` until it is decided. The terminal models' cap of 16 across applications is a count at insertion, not a stored counter.
+  The shape of `Owed` is open (Claude's, ADR 0007, "Limits"); write it as `TODO(port)` until it is decided.
 - A classic progress bar, one entry per bar: `struct Bar { reported: LastReported<Percent> }`; its value change is a queued tell whose job reads the bar at its turn (Dickson, 2026-12-04).
 - The browse document, one entry per document, its lifecycle nested so its variants do not multiply:
   ```rust
@@ -190,7 +187,7 @@ enum Started { NotYet, Pid(Pid) }
   struct Memory { entering: Entering, last_move: LastMove }
   ```
   Provisional until the browse document's design.
-- The extension instance, one entry per layer, its call lane a monitor and its calls' tickets inside its variants, as the extensions design's section 6 gives it: `Closed | Pending { due: NonEmpty<Due> } | Open { .. } | Draining { .. }`, with `enum Lane { Free, Running(CallState) }`, `enum CallState { Live(Address), Cancelled }`, and the list dialog's `None | Held | Open`. A choice kept per layer, such as which module claims it, is a field of the entry, never a second map.
+- The extension instance, one entry per layer, its call lane a monitor and its calls' tickets inside its variants, as the extensions design's section 6 gives it: `Closed | Pending { due: NonEmpty<DueCall> } | Open { .. } | Draining { .. }`, with `enum Lane { Free, Running(CallState) }`, `enum CallState { Live(Address), Cancelled }`, and the list dialog's `None | Held | Open`. A choice kept per layer, such as which module claims it, is a field of the entry, never a second map.
 
 ## Core: records outside `Application`
 
@@ -202,9 +199,7 @@ enum Integrity { Level(u32), Unreadable(QueryError) }
 enum InputDesktop { User, Other { return_check: Due } }
 enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 
-enum Stroke { Held { passing: Passing }, Deferred { state: Pressed } }
-enum Passing { Kept { release: Due }, Passed { to: PassedTo } }   // Kept: its 150 ms release, from the press, fired by the driver whatever the front
-enum PassedTo { App, Terminal(TerminalKey) }
+enum Stroke { Held { release: Due }, Deferred { state: Pressed } }   // release: 150 ms from the press, fired by the driver whatever the front; a passed stroke leaves the line
 
 enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 enum Role { Leader { control: Control, muted: Muted }, Follower }
@@ -235,14 +230,14 @@ The caps are constants and the pending counts are predicates over `waiting`; eac
 
 ## Core's process: its other roots
 
-- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`; the number of the newest key it reported. It keeps no line of held keys: whether a held stroke is unsent is `Keys`', which the published view carries with the newest key number Core has taken ([the design](../design/rewrite/design.md#core)).
+- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`; and its line of the places it held or deferred, cleared as each sent stroke comes back through the hook, so it defers only behind a key it holds (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)).
 - The GUI: `enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }`; the box count is `boxes.len()`. `shell_list` is the list dialog's own state, its window and the row chosen, told to Core when the user chooses; the walk, its items and the click are the shell list's record in `Features` ([the design](../design/rewrite/design.md#who-owns-a-request)).
 - The overlay: a rectangle per context.
 - The updater: `enum Updater { Waiting { next: Due }, Checking { job: JobId }, Downloading { job: JobId, version: Version }, Ready { file: PathBuf }, Failed { error: UpdateError, next: Due } }`.
 
 ## The listener
 
-- The desktop follow: a `Following { number, filters, next_item }` among the listener's requests, one per listener generation, its `filters` and registration updated in place by a later `Follow` of the desktop, whose own request is answered at once.
+- The desktop follow: a `Following { number, filters, next_item }` among the listener's requests, one per listener generation, its `filters` and registration updated in place by a later `Follow` of the desktop, whose own request is one-shot.
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
 - `PendingForeground: Idle | Holding { window: WindowHandle, until: Due, held: NonEmpty<Tell> }`.
 - `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; `coalesce` as a `Debounce`, which also coalesces hung-window reports by window; the console thread map; identity.
@@ -306,7 +301,6 @@ Each is kept by an owner's end, an id checked on arrival, one in-turn transition
 - `Preempted` resumes only priorities below the current one, an order between values no variant can state.
 - `Protection` moves only from `Plain` to `Protected` within one committed focus, a rule on transitions rather than on states.
 - A `Pending` extension instance exists only while its extension is `RulesReady`. It stays because the extension and the application are different owners.
-- The terminal-model cap of 16, by a count at insertion, since the models belong to several applications.
 
 ## Where variants would multiply
 

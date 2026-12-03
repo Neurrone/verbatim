@@ -17,7 +17,7 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 
 A design comes first only for complex work beyond NVDA; a straight port follows the porting guide with no design (design.md, "How the port is run"). The text interface's design is the skeleton's. This phase's designs:
 
-- Terminals: the rebuild on NVDA's loop, starting from [the terminal rebuild study](../design/terminal-rebuild.md) and [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), with its state table, one adversarial review and Dickson's approval. It must decide the `owed` field's shape (Claude's).
+- Terminals: the rebuild on NVDA's loop, starting from [the terminal rebuild study](../design/terminal-rebuild.md) and [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), with its state table, one adversarial review and Dickson's approval. It must decide the `owed` field's shape (Claude's), and how the monitor learns that one Windows Terminal tab has ended, since a terminal's model is dropped when its terminal ends (Dickson, 2026-12-04) and no message says a tab closed.
 - Keys: every caret and editing key beyond the prototype's one, on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core's key line sends the key and Core asks the watch, with the hook's 150 ms release covering every case (Dickson, 2026-12-04; skeleton phase, "The prototype").
 - The speech process as one root: one record per utterance, one form of cancel, the interrupt-and-resume priority, and say-all's resumption.
 - Outpost retirement: the supervisor root's states for retirement on evidence, backoff and the listener's restart.
@@ -553,7 +553,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] A stuck flood console is cleaned up when its scenario ends.
 - [ ] End-to-end scenarios: cargo's build bar below its output; the landing rule's keys; Control+W, Control+U and Control+K; tab completion; suggestions; a completion list; menu completion; history search; output while typing; pasting; slow echo; a spinner with a message; several progress lines; resizing; a list shown by colour; a checkbox list; a refreshing full-screen script; fzf-like filtering; the review cursor kept through a footer redraw and moved with its text through a scroll; output just after the focus with an interactive shell; the console host's real password prompt; and Pi in both modes. Then Verbatim's streaming program (`verbatim-stream-test`) at up to 60 frames a second in each way programs stream, with a footer, a header and a middle status row, speaking the streamed text once, in order, with no word split, whatever the reads' timing.
 - [ ] Pi's regular mode in the moving-by-command and status bar scenarios once Pi is installed; an fzf recording once Dickson installs it; Pi resized once a recording can capture a resize (Dickson, 2026-10-25); htop dropped (Dickson, 2026-10-25).
-- [ ] The measurements in [performance](../../books/dev/src/reference/performance.md) for typing, a 20,000-line flood, a Pi stream at its recorded pace, a clock ticking once a second and a full-screen program refreshing rows, against `pre-rewrite`'s processor time, wake-ups, change-to-speech time and memory.
+- [ ] The measurements in [performance](../../books/dev/src/reference/performance.md) for typing, a 20,000-line flood, a Pi stream at its recorded pace, a clock ticking once a second and a full-screen program refreshing rows: processor time, wake-ups, change-to-speech time and memory.
 - [ ] [The terminals parity entry](../parity/terminals.md) and the terminal model's explanation brought in line.
 
 ### Keys and typing
@@ -645,7 +645,6 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 
 - Every item above is checked or ruled.
 - Each area's NVDA recordings are retired once every NVDA item in that area is implemented; mockapp's tests that drive Core in that area are removed once its recordings pass and the matrix covers its calls.
-- Wake-ups and processor time are measured before and after each build against `pre-rewrite`, within today's budgets.
 - Parity with today's Verbatim (Dickson, 2026-12-03): each re-recorded scenario starts from today's scenario's asserted speech as its snapshot; the parity ledger's rulings carry over; and every row of [the test coverage table](../../books/dev/src/reference/test-coverage.md) is covered again, a row dropped only with Dickson's yes, except the rows whose features move to built-in extensions and are covered in [the extensions phase](extensions.md): Report focus, Speak time and date, and the system tray list and taskbar. Nothing runs today's product live; the `pre-rewrite` branch is reference only.
 
 ## Progress

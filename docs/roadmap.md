@@ -11,7 +11,7 @@ The published site's homepage, `books/index.html`, carries one line of status fo
 The rewrite's foundation: the processes and their transport, Core's queue first, with its async driver, records and monitors, the trace and world capture, the simulator, the scenario format with recordings of live NVDA beside Verbatim's own snapshot, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It carries containment, the guardian, and the lints and unsafe rules from its first commit, and lists every tool and crate the rewrite replaces with when it goes. It is proved on the prototype slice: a focus, a caret key, a review key, say-all and terminal output.
 
 - Depends on: the decisions of record.
-- Exit: every item checked or ruled and the questions about replaced tools answered; the slice's scenarios pass live on every push, with calls, wakes and latency per focus within today's budgets.
+- Exit: every item checked or ruled and the questions about replaced tools answered; the slice's scenarios pass live on every push.
 - [The skeleton phase](roadmap/skeleton.md).
 
 ## Product
@@ -19,7 +19,7 @@ The rewrite's foundation: the processes and their transport, Core's queue first,
 Today's Verbatim rebuilt on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core on NVDA's loop; keys, with the outpost sending the held caret key; the speech and audio process as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own.
 
 - Depends on: the skeleton, and the text interface's design.
-- Exit: every item checked or ruled, so that Verbatim does everything today's product does; each area's NVDA recordings retired once every NVDA item in it is implemented, and mockapp's tests that drive Core in it removed; wake-ups and processor time within today's budgets.
+- Exit: every item checked or ruled, so that Verbatim does everything today's product does; each area's NVDA recordings retired once every NVDA item in it is implemented, and mockapp's tests that drive Core in it removed.
 - [The product phase](roadmap/product.md).
 
 ## Extensions
