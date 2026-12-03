@@ -66,7 +66,28 @@ Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03
 
 - Core is kept as small as possible: deciding exactly what lives in extensions and what in Core is part of the rewrite (Dickson, 2026-12-03).
 - Anything an NVDA add-on could implement through Verbatim's extension API is an extension; what add-ons build on stays in Core; anything on the hot path stays in Core (Dickson, 2026-11-28, [extensions-first.md](extensions-first.md)). Commands such as Report title (Verbatim+T) are extensions.
-- The port list classes every piece of functionality as Core or extension, with the reason.
+- The port list classes every piece of functionality as Core or extension, with the reason. Once it exists, the extension design is audited item by item against what each built-in needs, and additions to the extension interface go to Dickson.
+- Whether Core shrinks further (the review and navigation commands, say-all's commands, the status bar, previous and next command, toasts, help balloons) is decided later, once the extension interface's needed additions are known and whether they serve other extensions.
+- Built-in extensions are GPL tier, and each keeps its strings in its own `locale/` folder as an installed extension does (Claude, 2026-12-03). Running extensions under wasmtime in the simulator is intended.
+
+## Source organization
+
+- Crates stay split by process and tier; readers by accessibility API.
+- Core is a small `machinery/` part plus one `features/<area>/` folder per feature, named after the NVDA module it ports. Built-in extensions are in `extensions/builtin/<module>/`.
+- Each feature or module folder holds its code, record, phrases, tests, scenarios, recordings, snapshot and description; the scenario runner finds scenarios by walking folders. One central `features.rs` list, a line per feature, declares the enums features extend.
+- Terminal reading moves from `verbatim-text` into Core's `features/terminal/`, so the terminal has one home.
+- A change is measured by its outside touches (files edited outside the homes of the behaviours it changes, shared declarations counted apart) and its spread against the files NVDA touches for the same behaviour.
+- Per-read types stay: a feature declares the properties a read asks for, and a generated type holds exactly those, so an answer is parsed once and a property not asked for does not compile.
+
+## How the port is run
+
+From the study of large rewrites, all approved:
+
+- The port list is generated mechanically from NVDA's source as a superset (every script, event handler, app module, overlay class, gesture binding and setting), then each item is ported, placed in an extension or ruled out with a reason. Parity is tracked as one number per phase.
+- GPL-tier feature code matches NVDA's structure (names, order, control flow), so it can be reviewed side by side.
+- Porters flag rather than guess: `TODO(port)` and `PERF(port)` markers, counted in CI. The translation guide has a "don't translate" list of the NVDA mechanisms replaced rather than ported.
+- Each scenario is recorded twice when first recorded, to learn its noise. Recorded facts nobody used are reported. Failures are grouped by where speech first differs, one agent per group. A script regenerates the known-differences list. A failing generated world is shrunk automatically and its seed stored with the commit.
+- Reviewers see only the diff (a `REVIEW.md` change). A wrong output is fixed in the brief or guide that produced it as well. A workaround needing a paragraph of justification is wrong code; no git command lets parallel agents destroy each other's work (CLAUDE.md changes). Work is batched around review as the bottleneck.
 
 ## Functionality added to scope
 
@@ -76,7 +97,7 @@ Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03
 
 ## Open
 
-- The ADR for the rewrite: its table of contents awaits Dickson's approval.
+- The ADR for the rewrite (0007): table of contents approved, with a section on what lives in Core and what in extensions; being written.
 - The prototype's slice, the port order and the phases.
 - Extension API additions, decided at their phases.
 - Scope questions: an add-on store, vision provider modules, speech observers, Remote across the secure desktop.
