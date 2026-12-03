@@ -50,6 +50,7 @@ def start() -> None:
 	import events
 	import globalVars
 	import msaa  # noqa: F401
+	import text  # noqa: F401
 	import NVDAState
 	from argsParsing import getParser
 

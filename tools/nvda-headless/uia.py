@@ -23,6 +23,7 @@ def _names(ending: str) -> dict[int, str]:
 
 PROPERTIES = _names("PropertyId")
 PATTERNS = _names("PatternId")
+ATTRIBUTES = _names("AttributeId")
 EVENTS = {name: value for value, name in _names("EventId").items()}
 
 
@@ -45,11 +46,16 @@ def native(value):
 	if kind == "element":
 		return Element(held).pointer()
 	if kind == "elements":
-		return Elements([Element(id) for id in held]).pointer()
+		return Elements([found(id) for id in held]).pointer()
 	return array.array("i" if kind == "i4s" else "d", held) if kind in ("i4s", "r8s") else held
 
 
 def name_of(names: dict[int, str], id: int) -> str:
+	"""What a world calls an id. A custom property is called by its GUID (Claude, 2026-12-04)."""
+	custom = world.peek("header")["custom_properties"] if names is PROPERTIES else {}
+	for guid, known in custom.items():
+		if known == id:
+			return guid
 	if id not in names:
 		raise miss(f"UI Automation: no name for id {id}")
 	return names[id]
@@ -121,21 +127,21 @@ class Element(Com):
 class Elements(Com):
 	_com_interfaces_ = [UIA.IUIAutomationElementArray]
 
-	def __init__(self, elements: list[Element]):
+	def __init__(self, elements: list):
 		super().__init__()
 		self.elements = elements
 		self.Length = len(elements)
 
 	def GetElement(self, index):
-		return self.elements[index].pointer()
+		return self.elements[index]
 
 
-_patterns: dict[str, type] = {}
+patterns: dict[str, type] = {}
 
 
 def pattern(element: Element, name: str) -> Com:
 	"""A pattern, whose properties are its element's, such as `ToggleToggleState`."""
-	if name not in _patterns:
+	if name not in patterns:
 
 		def read(self, member):
 			for how in ("Current", "Cached"):
@@ -144,8 +150,8 @@ def pattern(element: Element, name: str) -> Com:
 			raise AttributeError(member)
 
 		interface = getattr(UIA, f"IUIAutomation{name}Pattern")
-		_patterns[name] = type(f"{name}Pattern", (Com,), {"_com_interfaces_": [interface], "__getattr__": read})
-	answer = _patterns[name]()
+		patterns[name] = type(f"{name}Pattern", (Com,), {"_com_interfaces_": [interface], "__getattr__": read})
+	answer = patterns[name]()
 	answer.element = element
 	return answer
 

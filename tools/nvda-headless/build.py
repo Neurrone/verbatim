@@ -19,6 +19,15 @@ class Unsupported:
 		self.default = default
 
 
+#: Custom properties File Explorer's items have, by GUID.
+ITEM_INDEX, ITEM_COUNT = "{92A053DA-2969-4021-BF27-514CFC2E4A69}", "{ABBF5C45-5CCC-47B7-BB4E-87CB87BBD162}"
+class Other:
+	"""A property that is another element."""
+
+	def __init__(self, id: str):
+		self.id = id
+
+
 #: What UI Automation answers for an element that sets none of these.
 DEFAULTS = {
 	"AutomationId": "",
@@ -67,6 +76,8 @@ DEFAULTS = {
 	"GridColumnCount": Unsupported(0),
 	"TableItemRowHeaderItems": Unsupported(None),
 	"TableItemColumnHeaderItems": Unsupported(None),
+	ITEM_INDEX: Unsupported(0),
+	ITEM_COUNT: Unsupported(0),
 }
 
 
@@ -74,6 +85,8 @@ def value(held) -> dict | str:
 	"""A value of the world format."""
 	if held is None:
 		return "empty"
+	if isinstance(held, Other):
+		return {"element": held.id}
 	kinds = {bool: "bool", int: "i4", float: "r8", str: "text"}
 	if type(held) in kinds:
 		return {kinds[type(held)]: held}
@@ -101,8 +114,19 @@ HEADER = {
 	"locale": "en-GB",
 	"time_format": "HH:mm",
 	"date_format": "dd/MM/yyyy",
-	"custom_properties": {},
-	"custom_annotations": {},
+	"custom_properties": {ITEM_INDEX: 30300, ITEM_COUNT: 30301},
+	"custom_annotations": {
+		"{A015030C-5B44-4EAC-B0CC-21BA35DE6D07}": 60100,
+		"{26BAEBC6-591E-4116-BBCF-E9A7996CD169}": 60101,
+		"{25330951-A372-4DB9-A88A-85137AD008D2}": 60102,
+	},
+}
+#: What a text has throughout.
+ATTRIBUTES = {
+	"AnnotationTypes": {"i4s": []}, "Culture": {"i4": 2057}, "IsReadOnly": {"bool": False},
+	"StyleId": {"i4": 0}, "StyleName": {"text": ""}, "FontName": {"text": "Consolas"}, "FontSize": {"r8": 11.0},
+	"FontWeight": {"i4": 400}, "IsItalic": {"bool": False}, "Link": "not_supported",
+	"StrikethroughStyle": {"i4": 0}, "UnderlineStyle": {"i4": 0},
 }
 DESKTOP = 0x10010
 IDLE = {"active": None, "focus": None, "capture": None, "caret": None, "menu_owner": None, "flags": 0}
@@ -144,7 +168,7 @@ class World:
 		self.add("window", **self.windows[hwnd])
 
 	def foreground(self, hwnd: int, focus: int) -> None:
-		self.add("foreground", hwnd=hwnd, gui_thread=IDLE | {"active": hwnd, "focus": focus})
+		self.add("foreground", hwnd=hwnd, tid=self.windows[hwnd]["tid"], gui_thread=IDLE | {"active": hwnd, "focus": focus})
 
 	def element(self, id: str, parent: str | None, control: str, name: str, patterns=(), **props) -> None:
 		facts = DEFAULTS | {
@@ -166,18 +190,43 @@ class World:
 			self.write(parent)
 
 	def write(self, id: str) -> None:
+		self.lines.append({"element": self.reading(id)})
+
+	def reading(self, id: str) -> dict:
 		"""A read of an element, as it is now."""
 		held = self.elements[id]
 		props = held["props"]
 		patterns = ("Text", "Text2", "TextEdit", "Value", "SelectionItem", "Selection2", "Toggle", "Invoke", "Window")
+		return {
+			"t0": self.t, "t1": self.t, "id": id, "runtime_id": [42, held["number"]],
+			"view": {"control": props["IsControlElement"], "content": props["IsContentElement"]},
+			"raw_parent": {"is": held["parent"]} if held["parent"] else "none",
+			"raw_children": {"complete": True, "items": list(held["children"])},
+			"props": {name: prop(value) for name, value in props.items()},
+			"patterns": {name: name in held["patterns"] for name in patterns},
+		}
+
+	def document(self, id: str, content: str, caret: int, selected: int | None = None) -> None:
+		"""An element's text, with the caret, or a selection that ends at it."""
+		lines = [at for at in range(len(content)) if not at or content[at - 1] == "\r"]
+		words = [
+			at for at in range(len(content))
+			if not at or content[at - 1] == "\r" or content[at] == "\r"
+			or (content[at - 1].isspace() and not content[at].isspace())
+		]
 		self.lines.append({
-			"element": {
-				"t0": self.t, "t1": self.t, "id": id, "runtime_id": [42, held["number"]],
-				"view": {"control": props["IsControlElement"], "content": props["IsContentElement"]},
-				"raw_parent": {"is": held["parent"]} if held["parent"] else "none",
-				"raw_children": {"complete": True, "items": held["children"]},
-				"props": {name: prop(value) for name, value in props.items()},
-				"patterns": {name: name in held["patterns"] for name in patterns},
+			"text": {
+				"t0": self.t, "t1": self.t, "element": id, "model": "uia", "content": content,
+				"runs": [{"span": [0, len(content)], "attributes": ATTRIBUTES}],
+				"selection": {"complete": True, "items": [[caret if selected is None else selected, caret]]},
+				"caret": {"is": {"at": caret, "active": True}},
+				"visible": {"complete": True, "items": [[0, len(content)]]},
+				"boundaries": {
+					"character": "code_points", "word": {"starts": words}, "line": {"starts": lines},
+					"paragraph": {"starts": lines}, "document": "whole",
+				},
+				"end": "final_mark" if content.endswith("\r") else "reachable",
+				"embedded": {"complete": True, "items": []},
 			},
 		})
 
@@ -198,14 +247,16 @@ class World:
 		self.uia({"event": name}, sender)
 
 	def uia(self, signal: dict, sender: str) -> None:
-		self.add("event", kind={"uia": {"signal": signal, "sender": sender, "cached": {}}})
+		held = self.reading(sender)
+		what = {"signal": signal, "sender": sender, "cached": held["props"], "patterns": held["patterns"]}
+		self.add("event", kind={"uia": what})
 
 	def win(self, event: int, hwnd: int, object: int = 0, child: int = 0) -> None:
 		id = {"hwnd": hwnd, "object": object, "child": child}
 		thread = self.windows[hwnd]["tid"]
 		self.add("event", kind={"win": {"event": event, "object": id, "thread": thread, "time": self.t // 1000}})
 
-	def object(self, hwnd: int, object: int, role: int, name: str, parent: tuple | None, children=(), **facts) -> None:
+	def object(self, hwnd: int, object: int, role: int, name: str, parent: tuple | None, children=(), focus=None, **facts) -> None:
 		"""An MSAA object of a window, its parent and children given as window and object id."""
 		ids = [{"hwnd": at[0], "object": at[1], "child": 0} for at in children]
 		props = {
@@ -218,7 +269,7 @@ class World:
 				"props": {name: value(held) for name, held in (props | facts).items()},
 				"parent": {"is": {"hwnd": parent[0], "object": parent[1], "child": 0}} if parent else "none",
 				"children": {"complete": True, "items": ids},
-				"focus": "none",
+				"focus": {"is": {"hwnd": focus[0], "object": focus[1], "child": 0}} if focus else "none",
 			},
 		})
 

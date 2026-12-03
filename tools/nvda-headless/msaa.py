@@ -6,8 +6,9 @@ import world
 from com import Com, behind
 from comInterfaces import IAccessible2Lib as IA2
 from comInterfaces.Accessibility import CAccPropServices, IAccessible, IAccIdentity, IAccPropServices
-from comtypes import IServiceProvider
+from comtypes import IServiceProvider, IUnknown
 from comtypes.automation import VARIANT
+from comtypes.typeinfo import IProvideClassInfo, IProvideClassInfo2
 from gate import allow, standin
 from misses import miss
 from uia import CLASSES, native
@@ -19,8 +20,11 @@ allow("oleacc", "GetRoleTextW GetStateTextW")
 
 class Accessible(Com):
 	_com_interfaces_ = [IAccessible]
-	# The world's objects have no IAccessible2 and no identity string.
-	without = (IServiceProvider, IAccIdentity, IA2.IAccessible2)
+	# The world's objects have no IAccessible2, no identity string and no type information.
+	without = (
+		IServiceProvider, IAccIdentity, IProvideClassInfo, IProvideClassInfo2,
+		*(each for each in vars(IA2).values() if isinstance(each, type) and issubclass(each, IUnknown)),
+	)
 
 	def __init__(self, hwnd: int, object: int):
 		super().__init__()
