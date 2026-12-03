@@ -20,6 +20,16 @@ The reviewer gets the diff and the item it implements, not the author's reasonin
 - A default (`unwrap_or`, `unwrap_or_default`, 0, the first index, an empty string) on a value that can be missing for a reason outside Verbatim's code: another process, the system, a file or the user.
 - A rule that decides a fact another function already decides. The change calls that function or replaces both.
 
+## Reviewing a design
+
+A design carries three tables, and a design without them is returned unreviewed: every fact it adds or changes, in every process, with its one owner, its writers and its readers; every decision made outside Core's running job, with each fact it depends on and whether the deciding process sees that fact, in order; and every mechanism added to save calls, round trips, wake-ups or time, with the measurement that justifies it. The reviewer checks each row by grep against the design and the code, then looks for:
+
+- A fact with two owners or two writers, or a decision made by a process that does not see a fact it depends on, in order. Each is a must-fix whatever sequences pass, because the caret key sent by an outpost passed its named sequences while Core and the outpost each decided the order of keys, and failed three review rounds (2026-12-04).
+- A mechanism added for speed with no measurement showing the simpler design misses a budget. The fix is its removal.
+- A cross-process split justified by resemblance to NVDA's code: NVDA does on one thread what the split puts in two processes, so the resemblance is no evidence.
+
+Each finding names its mechanism and is classed: a gap (detail missing or wrong), a machinery defect (a mechanism beyond one queue whose jobs change state in turn fails or invites a defect class), or a model contradiction (the core model cannot give NVDA's behaviour or a ruled one, by a concrete sequence). The review carries each mechanism's fix count from earlier rounds. At a mechanism's second fix, the finding asks whether it should exist, and the fix is its removal or a simpler mechanism unless the design shows why it must stay. A model contradiction stops the work for Dickson; more than two machinery defects in one round remove that machinery rather than fix it (Dickson, 2026-12-04).
+
 ## What a finding carries
 
 Each finding gives:
