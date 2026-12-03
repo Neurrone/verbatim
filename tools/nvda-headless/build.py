@@ -1,0 +1,238 @@
+"""Builds a hand-written world, in the format of `crates/verbatim-world/src/format.rs`.
+
+The builder keeps each element's state, so a change names only what changes.
+"""
+
+import json
+
+CONTROLS = (
+	"Button Calendar CheckBox ComboBox Edit Hyperlink Image ListItem List Menu MenuBar MenuItem ProgressBar "
+	"RadioButton ScrollBar Slider Spinner StatusBar Tab TabItem Text ToolBar ToolTip Tree TreeItem Custom Group "
+	"Thumb DataGrid DataItem Document SplitButton Window Pane Header HeaderItem Table TitleBar Separator"
+).split()
+
+
+class Unsupported:
+	"""A property the element does not support, with the default UI Automation gives an ordinary read."""
+
+	def __init__(self, default):
+		self.default = default
+
+
+#: What UI Automation answers for an element that sets none of these.
+DEFAULTS = {
+	"AutomationId": "",
+	"LocalizedControlType": "",
+	"ProviderDescription": "",
+	"IsTextPatternAvailable": False,
+	"IsKeyboardFocusable": True,
+	"HasKeyboardFocus": False,
+	"IsPassword": False,
+	"IsSelectionItemPatternAvailable": False,
+	"IsValuePatternAvailable": False,
+	"IsEnabled": True,
+	"IsOffscreen": False,
+	"IsDataValidForForm": True,
+	"IsRequiredForForm": False,
+	"IsDialog": False,
+	"FullDescription": "",
+	"HelpText": "",
+	"AccessKey": "",
+	"AcceleratorKey": "",
+	"ItemStatus": "",
+	"PositionInSet": 0,
+	"SizeOfSet": 0,
+	"Level": 0,
+	"LiveSetting": 0,
+	"LandmarkType": 0,
+	"AriaRole": "",
+	"AriaProperties": "",
+	"BoundingRectangle": (100.0, 100.0, 40.0, 30.0),
+	"SelectionCanSelectMultiple": Unsupported(False),
+	"SelectionItemIsSelected": Unsupported(False),
+	"SelectionItemSelectionContainer": Unsupported(None),
+	"ValueIsReadOnly": Unsupported(True),
+	"ValueValue": Unsupported(""),
+	"ExpandCollapseExpandCollapseState": Unsupported(3),
+	"ToggleToggleState": Unsupported(0),
+	"AnnotationTypes": Unsupported(()),
+	"DragIsGrabbed": Unsupported(False),
+	"RangeValueValue": Unsupported(0.0),
+	"GridItemRow": Unsupported(0),
+	"GridItemColumn": Unsupported(0),
+	"GridItemRowSpan": Unsupported(1),
+	"GridItemColumnSpan": Unsupported(1),
+	"GridItemContainingGrid": Unsupported(None),
+	"GridRowCount": Unsupported(0),
+	"GridColumnCount": Unsupported(0),
+	"TableItemRowHeaderItems": Unsupported(None),
+	"TableItemColumnHeaderItems": Unsupported(None),
+}
+
+
+def value(held) -> dict | str:
+	"""A value of the world format."""
+	if held is None:
+		return "empty"
+	kinds = {bool: "bool", int: "i4", float: "r8", str: "text"}
+	if type(held) in kinds:
+		return {kinds[type(held)]: held}
+	return {"r8s" if held and isinstance(held[0], float) else "i4s": list(held)}
+
+
+def prop(held) -> dict:
+	if isinstance(held, Unsupported):
+		return {"plain": value(held.default), "ex": "not_supported"}
+	return {"plain": value(held), "ex": value(held)}
+
+
+HEADER = {
+	"format": 1,
+	"windows_build": 26300,
+	"display_version": "26H2",
+	"revision": 0,
+	"uia_core": "",
+	"recorder": "hand-written",
+	"clock_frequency": 10_000_000,
+	"dpi": 96,
+	"monitors": [[0, 0, 1920, 1080]],
+	"keyboard_layout": "00000809",
+	"sticky_keys": False,
+	"locale": "en-GB",
+	"time_format": "HH:mm",
+	"date_format": "dd/MM/yyyy",
+	"custom_properties": {},
+	"custom_annotations": {},
+}
+DESKTOP = 0x10010
+IDLE = {"active": None, "focus": None, "capture": None, "caret": None, "menu_owner": None, "flags": 0}
+
+
+class World:
+	"""The lines so far, and the time the next one has, in microseconds."""
+
+	def __init__(self, **header):
+		self.lines: list[dict] = [{"header": HEADER | header}]
+		self.t = 0
+		self.elements: dict[str, dict] = {}
+		self.steps = 0
+		self.focused = None
+		self.windows: dict[int, dict] = {}
+		self.add("desktop", input_desktop="Default", locked=False)
+		self.process(600, r"C:\Windows\System32\csrss.exe")
+		self.window(DESKTOP, "#32769", "", None, 600, 604)
+		self.add("thread", tid=604, gui_thread=IDLE)
+		self.element("root", None, "Pane", "Desktop 1", NativeWindowHandle=DESKTOP, ProcessId=600, ClassName="#32769")
+
+	def add(self, line: str, **fields) -> None:
+		self.lines.append({line: {"t": self.t, **fields}})
+
+	def text(self) -> str:
+		return "\n".join(map(json.dumps, self.lines)) + "\n"
+
+	def process(self, pid: int, image: str, **facts) -> None:
+		facts = {"event": "start", "helper": "absent", "product": None, "version": None} | facts
+		self.add("process", pid=pid, created=pid, image=image, identity="", architecture="x64", **facts)
+
+	def window(self, hwnd: int, name: str, text: str, parent: int | None, pid: int, tid: int, **facts) -> None:
+		defaults = {
+			"class": name, "text": text, "style": 0x16CF0000, "exstyle": 0, "control_id": 0, "owner": None,
+			"visible": True, "enabled": True, "rect": [0, 0, 800, 600], "hung": False, "uia_server_side": False,
+			"ghost": None,
+		}
+		self.windows[hwnd] = {"hwnd": hwnd, "parent": parent, "pid": pid, "tid": tid} | defaults | facts
+		self.add("window", **self.windows[hwnd])
+
+	def foreground(self, hwnd: int, focus: int) -> None:
+		self.add("foreground", hwnd=hwnd, gui_thread=IDLE | {"active": hwnd, "focus": focus})
+
+	def element(self, id: str, parent: str | None, control: str, name: str, patterns=(), **props) -> None:
+		facts = DEFAULTS | {
+			"ControlType": 50000 + CONTROLS.index(control), "Name": name, "ClassName": "", "FrameworkId": "Win32",
+			"NativeWindowHandle": 0, "IsControlElement": True, "IsContentElement": True,
+		}
+		if parent:
+			facts["ProcessId"] = self.elements[parent]["props"]["ProcessId"]
+			self.elements[parent]["children"].append(id)
+		unknown = set(props) - set(facts) - {"ProcessId"}
+		if unknown:
+			raise ValueError(f"not a property the builder knows: {unknown}")
+		number = len(self.elements) + 1
+		self.elements[id] = {
+			"parent": parent, "children": [], "props": facts | props, "patterns": set(patterns), "number": number,
+		}
+		self.write(id)
+		if parent:
+			self.write(parent)
+
+	def write(self, id: str) -> None:
+		"""A read of an element, as it is now."""
+		held = self.elements[id]
+		props = held["props"]
+		patterns = ("Text", "Text2", "TextEdit", "Value", "SelectionItem", "Selection2", "Toggle", "Invoke", "Window")
+		self.lines.append({
+			"element": {
+				"t0": self.t, "t1": self.t, "id": id, "runtime_id": [42, held["number"]],
+				"view": {"control": props["IsControlElement"], "content": props["IsContentElement"]},
+				"raw_parent": {"is": held["parent"]} if held["parent"] else "none",
+				"raw_children": {"complete": True, "items": held["children"]},
+				"props": {name: prop(value) for name, value in props.items()},
+				"patterns": {name: name in held["patterns"] for name in patterns},
+			},
+		})
+
+	def change(self, id: str, **props) -> None:
+		self.elements[id]["props"].update(props)
+		self.write(id)
+
+	def focus(self, id: str) -> None:
+		"""The application moves the focus, and UI Automation says so."""
+		if self.focused:
+			self.change(self.focused, HasKeyboardFocus=False)
+		self.focused = id
+		self.change(id, HasKeyboardFocus=True)
+		self.add("focus", id=id)
+		self.event("AutomationFocusChanged", id)
+
+	def event(self, name: str, sender: str) -> None:
+		self.uia({"event": name}, sender)
+
+	def uia(self, signal: dict, sender: str) -> None:
+		self.add("event", kind={"uia": {"signal": signal, "sender": sender, "cached": {}}})
+
+	def win(self, event: int, hwnd: int, object: int = 0, child: int = 0) -> None:
+		id = {"hwnd": hwnd, "object": object, "child": child}
+		thread = self.windows[hwnd]["tid"]
+		self.add("event", kind={"win": {"event": event, "object": id, "thread": thread, "time": self.t // 1000}})
+
+	def object(self, hwnd: int, object: int, role: int, name: str, parent: tuple | None, children=(), **facts) -> None:
+		"""An MSAA object of a window, its parent and children given as window and object id."""
+		ids = [{"hwnd": at[0], "object": at[1], "child": 0} for at in children]
+		props = {
+			"role": role, "states": 0x100000, "name": name, "value": None, "description": None, "help": None,
+			"shortcut": None, "default_action": None, "location": (0, 0, 800, 600),
+		}
+		self.lines.append({
+			"msaa": {
+				"t0": self.t, "t1": self.t, "id": {"hwnd": hwnd, "object": object, "child": 0},
+				"props": {name: value(held) for name, held in (props | facts).items()},
+				"parent": {"is": {"hwnd": parent[0], "object": parent[1], "child": 0}} if parent else "none",
+				"children": {"complete": True, "items": ids},
+				"focus": "none",
+			},
+		})
+
+	def step(self, action: str, target: str) -> None:
+		"""A step two seconds after the last."""
+		self.t += 2_000_000
+		self.steps += 1
+		self.add("step", n=self.steps, part="body", action=action, target=target, until="")
+
+	def key(self, vk: int, scan: int, flags: int = 0, chars: str = "", passed: bool = True) -> None:
+		"""A key pressed and released, which the recorded reader passed or kept."""
+		for released in (0, 0x80):
+			self.add(
+				"key", vk=vk, scan=scan, flags=flags | released | 0x10, injected=True,
+				chars="" if released else chars, toggled=None, passed=self.t if passed else None,
+			)
+			self.t += 10_000 if not released else 0
