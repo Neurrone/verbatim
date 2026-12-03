@@ -41,7 +41,7 @@ The homes the rewrite's design and the source organization study name, and the o
 | Overlay classes chosen by predicates (`findOverlayClasses`) | a pure classification in the Core feature that owns the class; an app module's overlays become node rules | rule |
 | `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech process | scope |
 | `gui/` | the GUI shell (`crates/verbatim-gui`) | rule |
-| `textInfos/` and each API's `TextInfo` | the text interface, not yet designed ([Text](text.md)) | scope |
+| `textInfos/` and each API's `TextInfo` | the text interface in Core's `machinery/text/`, and each API's text source in its reader ([the design](../design/rewrite/text-interface.md), [Text](text.md)) | scope |
 | `browseMode.py`, `cursorManager.py`, `virtualBuffers/`, `nvdaHelper/vbufBase/` | decided by the browse document's design ([the browse phase](../roadmap/browse.md)) | scope |
 | `JABHandler.py`, `NVDAObjects/JAB/` | the Java reader ([the Java phase](../roadmap/java.md)) | rule |
 | `braille/`, `brailleDisplayDrivers/` | [the braille phase](../roadmap/braille.md) | rule |

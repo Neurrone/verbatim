@@ -29,7 +29,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
   - [Focus, output and extension points](idioms-focus.md): 34 patterns.
   - [State, caches, lifecycles and reads](idioms-state.md): 34 patterns.
 - [Asking the readers](readers.md): the batch, per-read types, named misses, record-owned requests, and the held caret key.
-- [Text](text.md): NVDA's `TextInfo` against the batch's text steps, until the text interface is designed.
+- [Text](text.md): how NVDA's `TextInfo` code is ported over [the text interface](../design/rewrite/text-interface.md).
 - [Speech and phrases](speech.md): composing speech in Core, `msg!`, and what the speech process owns.
 - [Extensions and built-ins](extensions.md): what is an extension, how a built-in module is laid out and written.
 - [Tests, scenarios and recordings](verification.md): what a ported behaviour carries to prove it.
@@ -38,13 +38,16 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 
 ## Sketch conventions
 
-The code sketches use only names the design defines: `cx.ask`, `cx.read`, `cx.apply`, `cx.let_go`, `stage!` with its `ends_on` causes, the end causes `LaterKey`, `PendingFocus`, `KeySent` and `Committed`, `Op` steps by their names in `crates/verbatim-model/src/batch.rs`, `Due`, `Ticket`, `Call`, `Decided`, `Observed`, `IdRef`, `Named<Id>`, `#[derive(NamesIds)]`, `msg!`, `FrontView`, `QueueView` as a type (its reads are undecided), and the records of [the state plan](state.md). Where a sketch needs an operation the design has not named, it writes one of the stand-ins below, each listed under "Undecided" until the design names it:
+The code sketches use only names the design defines, each where [the design](../design/rewrite/design.md) gives its form:
 
-- `say(core, ..)`: emit a `Say` effect from inside `cx.apply`.
-- `push(core, job)`: queue a job from a transition.
-- `run_pending(cx)`: the "run what's pending" wait.
-- `blocking(cx, work)`: the wait for blocking work on Core's own side.
-- `read_type!(..)`: declare a feature's per-read type.
+- The waits, in "Core's queue and its async rules": `cx.ask(stage, peer, batch)`, `cx.run_pending(stage)` and `cx.blocking(stage, work)`, each but `run_pending` answering `Result<_, Unanswered>`; `cx.read(|core| ..)`, given `&Core`; `cx.apply(|core| ..)`, given `&mut Turn`, whose `core.say(..)`, `core.push(job)`, `core.now()`, `core.due_in(delay, fires)` and `core.call(peer, batch, owner)` are the only ways a job speaks, queues, reads the time, sets a due or makes a record's request; `cx.let_go`; `stage!` with its `ends_on` causes, and the end causes `LaterKey`, `PendingFocus`, `KeySent` and `Committed`; `Entry`, `Arrival`, `QueueView`'s `waiting()`, `menu()` and `front()`, and `FrontView`.
+- Out of turn, in "Core's state" and "Who owns a request": `OutOfTurn`, `#[derive(Halves)]` and its `<Record>Observed` projections, the `Owner` and `Timer` traits, and `OwnerGone`.
+- Batches, in "Parsing at the boundary" and "Properties": steps as `step::<Name>` types named after today's `Op` variants in `crates/verbatim-model/src/batch.rs`, a batch being one step or a tuple of them, and per-read types declared with `property_set!`.
+- `features!`, in "The features list", and the `Job`, `Owners`, `Timers` and `FocusKind` enums it generates.
+- The text interface's `TextInfo`, its operations, `TextPlan`, `HeldRange` and `cx.hold` ([its design](../design/rewrite/text-interface.md)).
+- `Due`, `Ticket`, `Call`, `Decided`, `Observed`, `IdRef`, `Named<Id>`, `#[derive(NamesIds)]`, `msg!`, and the records of [the state plan](state.md).
+
+Where a sketch needs an operation the design has not named, it writes a stand-in or describes the gap, listed under "Undecided" until the design names it.
 
 A record's methods in a sketch (`core.queue.pending_focus()`, `core.versions.line_has(node)`) are the feature's own reads and transitions, written by the porter and named after what NVDA's code asks; they are not design names. A manifest sketch uses the rule grammar of [the extensions guide's rules page](../../books/extensions/src/reference/rules.md), which the rewrite's extensions design carries over.
 
@@ -54,15 +57,6 @@ Citations of NVDA are to the pinned commit `732d1ce2f`; a path is under `nvda/so
 
 APIs and shapes a sketch needs that the design has not yet decided. Each is written in the guide as a stand-in or a described gap, never invented; when the design decides one, the stand-in is replaced here and in every sketch. Each names the phase whose "Designs needed before building" decides it.
 
-- How a job emits `Say` and queues a job from inside `cx.apply` (the `say` and `push` stand-ins): the skeleton.
-- The call forms of the two approved waits, "run what's pending" and the wait for blocking work on Core's own side, the clipboard and slow shell calls included (the `run_pending` and `blocking` stand-ins); what "run what's pending" does is decided ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)): the skeleton.
-- The view an out-of-turn handler receives, which reaches only `observed` state: its type's name, and how a record's `answered` transition receives it: the skeleton.
-- How a due in a decided lifecycle becomes a queued job at its wake, and how a transition reads the current time to set a due: the skeleton.
-- The `QueueView`'s reads that `arrive` uses (the caps, a waiting entry to merge with, a place to join): the skeleton.
-- How a feature declares its per-read type from the property table (the `read_type!` stand-in), and how a batch is built for `cx.ask`: the skeleton.
-- The text interface: how features and extensions read and move through text over the batch's text steps ([Text](text.md)): the skeleton, its first design.
-- The `features.rs` list's macro: what each feature module exports under which fixed names: the skeleton.
-- The scenario file's format, the recording's markers, and named fixtures: the skeleton.
 - How the held caret key rides in the outpost's one request: a field of `WaitForCaret` or a new step (Dickson's), and how the driver's stop tells the outpost its reason, so a later key ends the watch as "not moved": the product phase's keys design.
 - How a probe other than the caret (a value, a window's existence, an object-model program) is watched after the outpost sends a key: a new step, Dickson's, in the product phase's keys design.
 - Extension API additions that several patterns need: `retake-focus`, `report-and-navigate`, `reads-settings` and `when` on rules, the listener's unwaitable target, a focus veto with a live read before the commit (extensions design question 8), and the node reference for a synthetic child. Each is Dickson's, in the extensions phase, or the office phase for the interface's second set.

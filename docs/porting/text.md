@@ -1,30 +1,29 @@
 # Text
 
-Part of [the porting guide](readme.md). How NVDA's `TextInfo` work is ported while the text interface is still to be designed.
+Part of [the porting guide](readme.md). How NVDA's `TextInfo` code is ported. The interface itself, its types, its operations table and its rules, is [the text interface's design](../design/rewrite/text-interface.md); this page says how a porter uses it.
 
-## The state of the design
+## Porting a `TextInfo` script
 
-The text interface (how Core's features and extensions read and move through text: ranges, units, the caret and selection, formatting, over the batch's text steps) is not yet designed; it is the skeleton's first design, done before the prototype's caret key, review key and say-all ([the skeleton phase](../roadmap/skeleton.md)). Until it is:
+- Write each `TextInfo` call as the method of the same name, in the same place: `info.expand(t, unit)`, `info.move_(t, unit, n)`, `info.collapse(end)`, `info.copy()`, `info.set_end_point(&other, which)`, `info.compare_end_points(t, &other, which)`. The design's operations table gives each method's step.
+- Gather every read one decision needs into one `TextPlan`, send it with one `cx.ask`, then make NVDA's decisions in NVDA's order from the answers. A `try` around a read becomes a match on that step's answer.
+- A range a record keeps (the review position, say-all's position, the start marker) comes into a job with `cx.hold`, and goes back through the record's transition inside `cx.apply`; never copy an anchor's value out of a record.
+- Do not invent a range type, a unit enum or a movement API in a feature folder: the interface is the one representation.
+- An operation the design has no method for (`unitIndex`, `getTextInChunks`, `NVDAObjectAtStart`, a range from a screen point, a move of an uncollapsed range) is `TODO(port): <the operation>`; its step is the phase's that needs it, and Dickson's.
 
-- A port of text behaviour beyond the slice's caret key and review key waits for it. Where a sketch or a port needs it, write `TODO(port): text interface` and stop that part.
-- Do not invent a range type, a unit enum or a movement API in a feature folder; two features doing so would be the two representations the design exists to prevent.
+## What stays Core's
 
-## What is already decided
-
-- Text is read and moved through the batch's text steps; [Mappings](mappings.md#text-operations) gives the step for each of NVDA's operations, from the extensions design's section 12.
 - `MoveBySentence`, `WaitForCaret`, `CompareSelection` and `ReadColours` serve the hot path and stay Core's; extensions do not get them.
-- Known gaps, each a field or kind of an existing step and so Dickson's: formatting on `ReadRange`, a case-insensitive `FindText` (NVDA's `find` defaults to case-insensitive, `textInfos/__init__.py` 582), and a comparison of two points that answers rather than skips.
-- A read of text carries its formatting and language runs; the text a feature speaks is compared with the last reported formatting in Core, as NVDA's `speakTextInfo` does.
+- A read of text carries its formatting and language runs; the text a feature speaks is compared with the last reported formatting in Core, as NVDA's `speakTextInfo` does. Where that memory lives is open in the design.
 - The edit control's messages (`EM_*`, `WM_GETTEXT`), the tree view's messages and Uniscribe's word breaks are calls of the readers' platform layer, never feature code.
 - Terminal reading moves into Core's `features/terminal/`; its segmentation stays in `crates/verbatim-text`.
-- Ranges and anchors held across jobs are ids named by a record (`Point::Text { anchor, .. }` in the navigator, the start marker's anchors); a range captured for a delay becomes such an anchor.
 
 ## Where NVDA's text code goes
 
 | NVDA | Verbatim |
 |---|---|
-| `textInfos/__init__.py`: units, positions, `TextInfo`'s operations | the text interface, once designed |
-| `editableText.py`: caret and selection scripts | `features/editable_text/`, through the steps above |
-| `NVDAObjects/UIA/__init__.py`'s `UIATextInfo`, `NVDAObjects/window/edit.py`'s `EditTextInfo`, `NVDAObjects/IAccessible/__init__.py`'s IAccessible2 text | the backends' executors for the text steps |
+| `textInfos/__init__.py`: units, positions, `TextInfo`'s operations | the text interface, in Core's `machinery/text/` |
+| `editableText.py`: caret and selection scripts | `features/editable_text/`, over the text interface |
+| `NVDAObjects/UIA/__init__.py`'s `UIATextInfo`, `NVDAObjects/window/edit.py`'s `EditTextInfo`, `NVDAObjects/IAccessible/__init__.py`'s IAccessible2 text, `NVDAObjects/__init__.py`'s `NVDAObjectTextInfo` | the readers' text sources (the design's "Backends") |
 | `speech/speech.py`'s `speakTextInfo` and `getTextInfoSpeech` | the announcement of text, with its formatting memory |
+| `speech/sayAll.py`'s `_TextReader` | `features/say_all/`, its positions held ranges in the say-all record |
 | `NVDAObjects/behaviors.py`'s `Terminal` and `LiveText` | `features/terminal/` |

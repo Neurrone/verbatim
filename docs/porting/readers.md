@@ -7,7 +7,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 - Every question goes through the generic batch of steps, `Op` in `crates/verbatim-model/src/batch.rs`, which the skeleton splits into the shared step list with a typed answer per step. Today's steps are `Read`, `Test`, `Related`, `Ancestors`, `Descendants`, `IsOneOf`, `Activate`, `Follow`, `FocusRead`, `Caret`, `ReadText`, `ReadRange`, `CompareSelection`, `Select`, `Locate`, `MoveBySentence`, `WaitForCaret`, `Visible`, `Move`, `FindText` and `ReadColours`.
 - Use a step that exists. A new step, or a new field on one, is Dickson's: write `TODO(port): needs a step that <does what>`, port the rest, and report it. Never add a message for one feature's question.
 - A named request is the exception, only for what cannot be a step, and each is available to extensions too; it is Dickson's as a step is.
-- A job asks with `cx.ask(stage!(..), peer, batch).await`. Every wait names its stage and the end causes that may withdraw it; a cause is a level over Core's records, judged when the stage begins and again after every step, so a cause that already holds ends the wait at once, as NVDA's first poll would. The job is not killed: it continues with the ended outcome and decides what to do, for example saying the unit it has.
+- A job asks with `cx.ask(stage!(..), peer, batch).await`, the batch one `step::<Name>` value or a tuple of them, and gets the tuple of their typed answers, or `Unanswered` ([the design](../design/rewrite/design.md#parsing-at-the-boundary)). Every wait names its stage and the end causes that may withdraw it; a cause is a level over Core's records, judged when the stage begins and again after every step, so a cause that already holds ends the wait at once, as NVDA's first poll would. The job is not killed: it continues with the ended outcome and decides what to do, for example saying the unit it has.
 - One request per decision point. Gather every read the decision needs into one batch, a relative's property included, because each request is two crossings (the walk pattern in [the state idioms](idioms-state.md#walk-whose-next-call-depends-on-the-last-answer) says when a loop of asks is allowed).
 - An act step (`Activate`, `Select`, a sent key) is skipped by the outpost, with every later step, when Core's `Cancel` reached it first.
 - The settings a read needs travel in its request; a reader never asks Core for anything.
@@ -15,12 +15,12 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 ## Reading properties
 
 - Each property is declared once in the property table, `PropertyId` in `crates/verbatim-model/src/property.rs`. A new property is a table line, its parse in each backend's one parse at the boundary, and its matrix cells.
-- A feature declares the properties a read asks for, and a generated type holds exactly those (the `read_type!` stand-in until the design names the form). A property not asked for does not compile; tests build the type through its one generated constructor.
+- A feature declares the properties a read asks for, and a generated type holds exactly those with `property_set!`, used as the type of `step::Read<S>` ([the design](../design/rewrite/design.md#properties)). A property not asked for does not compile; tests build the type through its one generated constructor.
 - Each field of a read type is given or absent; "not asked" has no value, and nothing defaults.
 
 ## Answers name their misses
 
-- Every request ends in one of five outcomes: a result, refused, not there, not responding, or ended. A job matches them exhaustively.
+- Every request ends in one of five outcomes: a result, refused, not there, not responding, or ended, the last four `Unanswered`'s variants. A job matches them exhaustively.
 - Inside a result, a value a backend cannot give is a named variant, never an empty list, a zero handle or an empty string. The planned shapes: `enum Related { Found(Vec<Node>), NoneThere, NotSupported(Backend) }`; `enum Chain { Walked(Vec<Node>), NoWindow, Failed(WalkError) }`, with `enum Hwnd { Window(WindowHandle), None }` parsed from a raw 0; `enum StrRead { Null, Text(Vec<u16>) }`.
 - An answer is parsed once, at Core's intake, into the step's answer type; a message that does not parse is refused and logged, never defaulted.
 
@@ -33,7 +33,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 ## Who owns a request
 
 - The rule, and the records that ask today, are stated once, in [the design's "Who owns a request"](../design/rewrite/design.md#who-owns-a-request): a request is owned by what asked it, while it is pending.
-- Only the front job has a job's request out. A record's request is a `Call` in the variant that awaits it; its answer is handled out of turn, may change only `observed` state, and queues the job that acts on it, so a record's answer reaches speech only through the queue. Leaving the variant drops the ticket, which cancels the request ([the state plan](state.md)).
+- Only the front job has a job's request out. A record's request is a `Call` in the variant that awaits it, made with `core.call(peer, batch, owner)`; its answer reaches its `Owner` key's `answered`, out of turn, may change only `observed` state, and queues the job that acts on it, so a record's answer reaches speech only through the queue. Leaving the variant drops the ticket, which cancels the request ([the state plan](state.md)).
 - A standing request (`Follow`, `Watch`) is owned by the record whose fact it keeps current, usually the committed focus, and is replaced, and so cancelled, by that record's transition.
 - Never write a request's lifecycle yourself: the ask, the ticket and its endings are Core's one mechanism.
 

@@ -144,7 +144,7 @@ Verbatim's own kinds with no NVDA event: `ShellForeground` and `ConsoleLayout`. 
 
 ## API calls
 
-NVDA's calls against the form Verbatim writes them in. Every form is a design name or a stand-in from [the guide's sketch conventions](readme.md#sketch-conventions); the idiom linked gives the trap.
+NVDA's calls against the form Verbatim writes them in. Every form is a design name from [the guide's sketch conventions](readme.md#sketch-conventions); the idiom linked gives the trap.
 
 | NVDA | Verbatim |
 |---|---|
@@ -154,10 +154,10 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `api.getNavigatorObject()`, `api.setNavigatorObject()` | the navigator record, read through `cx.read`, changed through its transition in `cx.apply` |
 | `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or `PendingFocus` on the stage when the check sits inside a wait ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | `scriptHandler.isScriptWaiting()` | the end cause `LaterKey` on the stage |
-| `api.processPendingEvents()` | `run_pending(cx)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
-| `queueHandler.queueFunction(..)` | `push(core, job)` from a transition |
+| `api.processPendingEvents()` | `cx.run_pending(stage!(..))` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
+| `queueHandler.queueFunction(..)` | `core.push(job)` inside `cx.apply`, or `cx.push(job)` out of turn |
 | `core.callLater(..)`, `wx.CallLater(..)` | a `Due` inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |
-| `ui.message(..)`, `speech.speakMessage(..)` | `say(core, msg!(..))` inside `cx.apply` |
+| `ui.message(..)`, `speech.speakMessage(..)` | `core.say(msg!(..))` inside `cx.apply` |
 | `speech.cancelSpeech()` on a key | the key's speech cut, a queued job in `features/keys/` |
 | `speech.speakObject(..)`, `speakObjectProperties(..)` | the announcement feature's functions, in `features/announcement/` |
 | `obj.name`, `obj.role`, `obj.states`, `obj.value` and other property reads | a `Read` step for the properties of the feature's per-read type, every read a decision needs gathered into one batch |
@@ -165,23 +165,11 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | a walk up `obj.parent` to the root, `api.getFocusAncestors()` | an `Ancestors` step, or the committed focus's line |
 | `obj.doAction()` | an `Activate` step, skipped by the outpost if Core's `Cancel` reached it first |
 | `obj.setFocus()` | no step yet: `TODO(port): needs a step that sets the focus` |
-| `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text steps below, until the text interface is designed ([Text](text.md)) |
+| `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `TextPlan` ([Text operations](#text-operations)) |
 | a key passed with `gesture.send()`, then a poll for the caret | `WaitForCaret` in one request to the outpost ([idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)) |
-| `api.copyToClip(..)` | `blocking(cx, ..)` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
+| `api.copyToClip(..)` | `cx.blocking(stage!(..), Clipboard::Write(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
 | `config.conf[..]` | the `Settings` record read at the job's turn; the settings a read needs travel in its request |
 
 ## Text operations
 
-NVDA's `TextInfo` operations against the batch's text steps, as the extensions design's section 12 maps them.
-
-| NVDA | Verbatim's step |
-|---|---|
-| `makeTextInfo(POSITION_CARET)` | `Caret` |
-| `expand(unit)` | `ReadText` |
-| a range's `text` | `ReadRange` |
-| `move(unit, n)` | `Move` |
-| `find(text)` | `FindText` |
-| `updateCaret()`, `updateSelection()` | `Select` |
-| `makeTextInfo(point)` | `Locate` |
-| `makeTextInfo(POSITION_ALL)` bounded to the screen, the visible range | `Visible` |
-| `collapse`, `copy`, `setEndPoint` | no step: points and anchors make a range a local value |
+NVDA's `TextInfo` operations, each with its method and the step it sends, are one table, the text interface's "The operations" ([the design](../design/rewrite/text-interface.md#the-operations)); [Text](text.md) says how a porter uses it.

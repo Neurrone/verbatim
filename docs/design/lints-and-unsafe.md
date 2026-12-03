@@ -31,8 +31,8 @@ Behaviour must not change for inputs that don't overflow or miss.
 
 Code a planned rework rewrites wholesale is not fixed first. Each item takes an item-level `#[expect(..., reason = "rewritten by <rework>")]`, removed by that rework:
 
-- whole modules: `crates/verbatim-supervisor/src/owner.rs` (outpost retirement) and the speech manager's `QueueThread` in `crates/verbatim-speech/src/manager.rs` (the speech and audio process);
-- items: the `ReducerThread` decision functions in `crates/verbatim-app/src/main.rs` (outpost retirement); the `caret_history` family in `crates/verbatim-core/src/editing.rs` and the outpost's text caret items (the caret and selection rework); the synthesizer host's `Host` and `Commands` and `verbatim-synth-hosted`'s `HostedSynth` state (the native synthesizer host).
+- whole modules: `crates/verbatim-supervisor/src/owner.rs` and the speech manager's `QueueThread` in `crates/verbatim-speech/src/manager.rs` (the rewrite, which deletes the first with today's supervisor and replaces the second with the speech process's one root);
+- items: the `ReducerThread` decision functions in `crates/verbatim-app/src/main.rs` (the rewrite's shells); the `caret_history` family in `crates/verbatim-core/src/editing.rs` and the outpost's text caret items (deleted with today's Core and outpost in the rewrite's deletion order); the synthesizer host's `Host` and `Commands` and `verbatim-synth-hosted`'s `HostedSynth` state (the native synthesizer host).
 
 Everything else is fixed.
 
@@ -54,7 +54,7 @@ A rewrite with `skip` or `take` counts as removal only where the index provably 
 Three sites cannot be removed in safe Rust, and each gets a mechanism instead:
 
 - **`Text`** (`crates/verbatim-text/src/terminal_rows.rs`), an `Arc<str>` with a range into it, which is self-referential: it keeps one checked slice in `as_str`, and `prefix` enforces character boundaries, so `Text`'s invariant is enforced where it is made.
-- **`Intake::push`** (`crates/verbatim-outpost-logic/src/intake.rs`), whose stored index survives two moving mutations: it gets stable handles, a slot collection plus an order list, in the focus pipeline rework's third build, which rewrites that code. Re-finding by identity is not enough, since "not found" would fall silently into `push_back`.
+- **`Intake::push`** (`crates/verbatim-outpost-logic/src/intake.rs`), whose stored index survives two moving mutations: it gets stable handles, a slot collection plus an order list, or is deleted with today's outpost in the rewrite's deletion order, whichever comes first. Re-finding by identity is not enough, since "not found" would fall silently into `push_back`.
 - **The alignment's `put`** (`crates/verbatim-text/src/terminal_rows.rs`), whose callers write indexes from `align::pair` into two tables: the alignment returns pair decisions that `put` walks, so no index crosses a function.
 
 ## 4. Latent bugs to fix

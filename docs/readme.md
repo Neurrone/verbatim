@@ -105,7 +105,11 @@ captures and troubleshooting.
     readers as reducers, held views, the simulator, the verification
     against NVDA, and the questions still open; with
     [rewrite/extensions-design.md](design/rewrite/extensions-design.md),
-    the extensions design rewritten for it, and what they rest on,
+    the extensions design rewritten for it,
+    [rewrite/scenarios.md](design/rewrite/scenarios.md), the scenario
+    format and the real-API matrix,
+    [rewrite/text-interface.md](design/rewrite/text-interface.md), the
+    text interface over the batch's text steps, and what they rest on,
     described in [rewrite/readme.md](design/rewrite/readme.md):
     [options](design/rewrite/options.md),
     [extensions first](design/rewrite/extensions-first.md),

@@ -23,7 +23,7 @@ let duplicate = cx.read(|core| core.queue.last_queued_focus(&core.versions).same
 
 ```rust
 /// eventHandler.py 330 to 332: follow focusRedirect before the commit
-let target = cx.ask(stage!("focus.redirect", ends_on: [PendingFocus]), outpost, [Op::Related { .. }]).await?;
+let target = cx.ask(stage!("focus.redirect", ends_on: [PendingFocus]), outpost, step::Related { .. }).await?;
 ```
 
 ### Focus bounce: a focus handler hands focus to another object
@@ -34,7 +34,7 @@ let target = cx.ask(stage!("focus.redirect", ends_on: [PendingFocus]), outpost, 
 
 ```rust
 /// NVDAObjects/IAccessible/sysListView32.py 254: hand focus to the focused item
-cx.apply(|core| push(core, FocusJob::from_child(child))).await;
+cx.apply(|core| core.push(FocusJob::from_child(child))).await;
 ```
 
 ### Event re-raised or promoted to another event
@@ -45,7 +45,7 @@ cx.apply(|core| push(core, FocusJob::from_child(child))).await;
 
 ```rust
 /// NVDAObjects/UIA/__init__.py 2786: a text change queues a caret event unless one is pending
-cx.apply(|core| push(core, CaretEvent { node: self.node })).await;   // CaretEvent::arrive merges with a waiting one
+cx.apply(|core| core.push(CaretEvent { node: self.node })).await;   // CaretEvent::arrive merges with a waiting one
 ```
 
 ### Redirect an event to the existing focus object
@@ -65,7 +65,7 @@ let is_focus = cx.read(|core| core.versions.committed_runtime_id() == self.tell.
 - Trap: an extension that reads the system focus and acts on it is a second focus judge.
 
 ```rust
-cx.apply(|core| push(core, FocusJob::retake())).await;
+cx.apply(|core| core.push(FocusJob::retake())).await;
 ```
 
 ### Focus acceptance override and duplicate test
@@ -76,7 +76,7 @@ cx.apply(|core| push(core, FocusJob::retake())).await;
 
 ```rust
 /// UIAHandler/__init__.py 911: the live check rides in the walk
-let line = cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, [Op::Ancestors { .. }, Op::Test { .. }]).await?;
+let line = cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, (step::Ancestors { .. }, step::Test { .. })).await?;
 ```
 
 ### Live system read at judgement time
@@ -117,7 +117,7 @@ enum Navigator { FollowingFocus, At(Review) }   // written only by Core's jobs
 ### Time-window suppression
 
 - NVDA: compares `time.time()` with a remembered time to drop a repeat or treat an event as caused by NVDA's own action. `browseMode.py:2373`; `NVDAObjects/UIA/__init__.py:1641` and 2823; `NVDAObjects/UIA/VisualStudio.py:64` to 72; `appModules/soffice.py:455` and 466; `speech/speech.py:1420`; `braille/input/inputHandler.py:434`; `braille/brailleHandler.py:905`.
-- Verbatim: judge against the time NVDA takes: the tell's arrival stamp where NVDA judges on its event thread (async rule 8), `now` at the job's run where NVDA judges on its main thread, and the `clock()` import in a guest. The window is a `decided` `Window<T>`, written in turn at the job's run (Claude, 2026-12-03, choosing by NVDA's thread for each check).
+- Verbatim: judge against the time NVDA takes: the tell's arrival stamp where NVDA judges on its event thread (async rule 8), `core.now()` at the job's run where NVDA judges on its main thread, and the `clock()` import in a guest. The window is a `decided` `Window<T>`, written in turn at the job's run (Claude, 2026-12-03, choosing by NVDA's thread for each check).
 - Trap: judging by run time where NVDA judges at arrival changes the outcome under load; a window kept in a reader and in Core is two copies.
 
 ```rust
@@ -154,7 +154,7 @@ cx.apply(|core| core.say_all.commit_line_reached(mark)).await;
 - Trap: a global speech-off flag silences unrelated speech queued meanwhile, and a restore lost on an error leaves speech off.
 
 ```rust
-cx.apply(|core| core.versions.commit(line)).await;   // no say(..): nothing is spoken
+cx.apply(|core| core.versions.commit(line)).await;   // no core.say(..): nothing is spoken
 ```
 
 ## Overlays and class choice
@@ -192,7 +192,7 @@ fn find_overlay_classes(read: &FocusRead) -> FocusKind { /* NVDA's predicates, i
 - Trap: a lazy read per property access is a round trip each.
 
 ```rust
-let read = cx.ask(stage!("focus.walk"), outpost, [Op::Read { .. }, Op::Related { .. }]).await?;
+let (read, target): (FocusRead, Related) = cx.ask(stage!("focus.walk"), outpost, (step::Read::of(node), step::Related { .. })).await?;
 ```
 
 ### Object that rewrites another's presentation
@@ -212,7 +212,7 @@ fn announce_line(line: &Line) -> Words { /* the worksheet rule reads the parent 
 - Trap: the outpost caching the flag holds a copy of an extension's rule.
 
 ```rust
-cx.ask(stage!("text.read"), outpost, [Op::ReadText { .. }]).await;   // the rule's field travels in the step
+cx.ask(stage!("text.read"), outpost, step::ReadText { .. }).await;   // the rule's field travels in the step
 ```
 
 ### Gestures bound per object class
@@ -361,7 +361,7 @@ enum SayAll { Never, Idle(LastRun), Running { mode: Mode, cursor: Cursor, caret:
 - Trap: Core reading the synthesizer's capabilities holds a copy of the speech process's state.
 
 ```rust
-// say(core, ..) carries segments (text, spelling, language marks), never synthesizer commands
+// core.say(..) carries segments (text, spelling, language marks), never synthesizer commands
 ```
 
 ### Queuing speech to the event queue from a handler

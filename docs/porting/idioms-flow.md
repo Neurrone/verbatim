@@ -15,10 +15,10 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 let watched = cx.ask(
     stage!("caret.watch", ends_on: [LaterKey, PendingFocus, KeySent]),
     outpost,
-    [Op::WaitForCaret { .. }], // the stroke, the unit and the after-reads: form undecided
+    step::WaitForCaret { .. }, // the stroke, the unit and the after-reads: form undecided
 ).await;
 let Ok(found) = watched else { return };
-cx.apply(|core| { core.review.caret_moved(found.caret); say(core, found.text) }).await;
+cx.apply(|core| { core.review.caret_moved(found.caret); core.say(found.text) }).await;
 ```
 
 ### Send a key, then read at once
@@ -53,8 +53,8 @@ pass-through = true   # the call is due before the key's events
 
 ```rust
 /// globalCommands.py 333, script_leftMouseClick: speak, then act
-cx.apply(|core| say(core, msg!("left-click", "Left click"))).await;
-cx.ask(stage!("click.act", ends_on: [LaterKey]), outpost, [Op::Activate { .. }]).await;
+cx.apply(|core| core.say(msg!("left-click", "Left click"))).await;
+cx.ask(stage!("click.act", ends_on: [LaterKey]), outpost, step::Activate { .. }).await;
 ```
 
 ### Synchronous action, then speech by its result
@@ -65,10 +65,11 @@ cx.ask(stage!("click.act", ends_on: [LaterKey]), outpost, [Op::Activate { .. }])
 
 ```rust
 /// api.py 399, copyToClip
-match blocking(cx, Clipboard::Write(text)).await {
-    Ok(()) => cx.apply(|core| say(core, msg!("copied", "Copied to clipboard"))).await,
-    Err(_) => cx.apply(|core| say(core, msg!("copy-failed", "Unable to copy"))).await,
-}
+let copied = cx.blocking(stage!("clipboard.copy"), Clipboard::Write(text)).await;
+cx.apply(|core| core.say(match copied {
+    Ok(Ok(())) => msg!("copied", "Copied to clipboard"),
+    Ok(Err(_)) | Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, or Core's due passed
+})).await;
 ```
 
 ### Wait loop on NVDA's own state
@@ -132,7 +133,7 @@ let moved = match cx.ask(stage!("word.move.remote"), outpost, [/* remote program
 ```rust
 /// NVDAObjects/IAccessible/__init__.py 2025 to 2040, event_alert
 if cx.read(|core| core.queue.pending_focus()).await {
-    run_pending(cx).await;
+    cx.run_pending(stage!("alert.pump")).await;
 }
 if cx.read(|core| core.versions.line_has(self.node)).await {
     return;
@@ -163,8 +164,8 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)).await {
 ```rust
 /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
 enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: Named<NodeId>, due: Due } }
-// the dialog's answer: Open -> Activating { item, due 100 ms after the answer's time }
-// the due's job, at its turn: if still Activating with its due passed, -> Closed, then report and move to the item
+// the dialog's answer, in turn: Open -> Activating { item, due: core.due_in(Duration::from_millis(100), ActivateChosen) }
+// ActivateChosen, at its turn: if still Activating with its due passed, -> Closed, then report and move to the item
 ```
 
 ### Restartable or cancellable one-shot timer
@@ -280,7 +281,7 @@ enum SayAllAtPress { Running, NotRunning }   // inputCore.py 574 to 581, wasInSa
 - Trap: a listener-side copy of the focus is the readers' ancestry-cache failure CLAUDE.md cites.
 
 ```rust
-fn arrive(&self, q: &QueueView) -> Arrival { /* the caps and the newest-same-element merge, read from q: QueueView's reads undecided */ }
+fn arrive(&self, q: &QueueView) -> Arrival { /* each cap a count over q.waiting(); the merge the newest entry of the same key in q.waiting().rev() */ }
 ```
 
 ### Map shared between two threads with no owner
@@ -300,7 +301,7 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 - Trap: the worker's "still the focus" check needs Core's focus copied to it.
 
 ```rust
-cx.ask(stage!("focus.follow"), outpost, [Op::Follow(Some(target))]).await;   // opened at the commit, cancelled at the next
+cx.ask(stage!("focus.follow"), outpost, step::Follow::of(target)).await;   // opened at the commit, cancelled at the next
 ```
 
 ### Bounded callback queue that drops the oldest
@@ -370,7 +371,13 @@ struct Queue { waiting: VecDeque<Waiting>, front: Front, menu: MenuSlot }
 - Trap: a shared "latest position" written by the hook and read by Core is a flag with no owner.
 
 ```rust
-fn arrive(&self, q: &QueueView) -> Arrival { /* Merge(the waiting MouseMove's EntryId) if q holds one, else Join at the back: QueueView's reads undecided */ }
+/// mouseHandler.py 109 and 277: one waiting move, the newest
+fn arrive(&self, q: &QueueView) -> Arrival {
+    match q.waiting().rev().find(|(_, _, job)| matches!(job, Job::MouseMove(_))) {
+        Some((id, _, _)) => Arrival::Merge(id),
+        None => Arrival::Join(self.place()),
+    }
+}
 ```
 
 ### Latest-wins slot with acknowledgement

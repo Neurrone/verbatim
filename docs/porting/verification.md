@@ -16,7 +16,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 ## What a ported item carries
 
 - Record tests beside the code, built from the record's one `fixture`, never a struct literal, covering each branch of NVDA's rule that the item ports. Tests drive whole jobs, not their stages.
-- At least one scenario in the folder's `scenarios/` for each sequence the item changes, as one file that drives NVDA's recording, Verbatim's recording and the live run. Common setups are named fixtures; speech is compared from the first step of the scenario's body.
+- At least one scenario in the folder's `scenarios/` for each sequence the item changes, as one file that drives NVDA's two recording runs, with the recorder beside NVDA capturing the world Verbatim replays, and the live run, in [the scenario format](../design/rewrite/scenarios.md). Common setups are named fixtures; speech is compared from the first step of the scenario's body.
 - NVDA's speech recorded live before the expectation is written, twice, always, in the batch's NVDA runs, with Verbatim not running ([the design](../design/rewrite/design.md#scenarios-and-recordings)).
 - Verbatim's snapshot, its own expected speech, stored beside NVDA's. CI checks Verbatim against its snapshot exactly. Each difference between the snapshot and NVDA's speech is explained by a parity ledger entry; NVDA's speech is a reference, never Verbatim's expectation. A difference users hear is recorded as pending until Dickson approves it (CLAUDE.md, "Who decides").
 - A real-API matrix cell, supported, planned or not applicable, for every step, read, event and action the item adds, for each backend; a remote-program kind it adds gets a contract-suite case.
@@ -31,6 +31,6 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 - A live failure the replay does not reproduce follows the triage path in [the design's "Scenarios and recordings"](../design/rewrite/design.md#scenarios-and-recordings); it is never rerun on chance.
 - A failure is grouped by where speech first differs; a failing generated world is shrunk and its seed stored with the commit.
 
-## Not yet decided
+## The scenario format
 
-The scenario file's format, the recording's markers and how fixtures are named are the skeleton phase's design (index, "Undecided"). Until it lands, a port's scenarios are written as that design gives them, or the item waits.
+The scenario file, the recording's markers, named fixtures, the speech files and the real-API matrix's file are in [the scenario format's design](../design/rewrite/scenarios.md).

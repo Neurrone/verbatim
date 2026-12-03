@@ -14,21 +14,24 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 
 ## Designs needed before building
 
-- The text interface's design (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting, over the batch's text steps), the first design, done before the prototype's caret key, review key and say-all. It lists the batch steps it needs, each for Dickson's approval. The parts the prototype uses are built with them, the rest in the product phase (Claude, 2026-12-03).
-- The forms [the porting guide](../porting/readme.md) lists as undecided for this phase: `say` and `push`, the call forms of the two approved waits, the out-of-turn view's type, a decided due's job and how a transition reads the time, `QueueView`'s reads, `read_type!` and the `features.rs` macro (Claude's).
-- The scenario format, open in [design.md](../design/rewrite/design.md) ("Scenarios and recordings", "Open"): the scenario file's format, the recording's markers (the body's first step and each step's end), named fixtures, and how the scenario runner walks feature folders.
+- The text interface's design (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting, over the batch's text steps), the first design, done before the prototype's caret key, review key and say-all: written, [text-interface.md](../design/rewrite/text-interface.md), its new step and point waiting for Dickson's approval. The parts the prototype uses are built with them, the rest in the product phase (Claude, 2026-12-03).
+- The code forms the porting guide's sketches need, decided in [design.md](../design/rewrite/design.md) (Claude, 2026-12-03): `Turn`'s `say`, `push`, `now`, `due_in` and `call` inside `cx.apply`; `cx.run_pending` and `cx.blocking`; the out-of-turn context `OutOfTurn` over the `#[derive(Halves)]` projection, with the `Owner` and `Timer` keys; dues as tickets on Core's clock; `QueueView`'s `waiting()`, `menu()` and `front()`; typed steps in tuples, per-read types by `property_set!`; and the `features!` list.
+- The scenario format, designed in [scenarios.md](../design/rewrite/scenarios.md): the scenario file's format, the recording's markers (the body's first step and each step's end), named fixtures, the files a scenario produces, how the scenario runner walks feature folders, and how today's scenarios convert.
 - The translation guide: GPL-tier feature code mirrors NVDA's names, order and control flow; the "don't translate" list names the NVDA mechanisms replaced rather than ported (Python's dynamic overlay classes, `wx` helpers, the event pump, ctypes structures read across processes, the add-on loader); the `TODO(port)` and `PERF(port)` markers and their CI count.
-- The real-API matrix's file and its build check: one cell per batch step, read, event and action by UI Automation (plain and remote), MSAA, window messages, IAccessible2, the Java bridge and Office's object models, each supported, planned or not applicable.
+- The real-API matrix's file and its build check, designed in [scenarios.md](../design/rewrite/scenarios.md) ("The real-API matrix"): one cell per batch step, read, event and action by UI Automation (plain and remote), MSAA, window messages, IAccessible2, the Java bridge and Office's object models, each supported, planned or not applicable.
 - Containment, the guardian and the lints are already designed ([containment](../design/containment.md), [the guardian](../design/guardian.md), [lints and unsafe](../design/lints-and-unsafe.md)); each is checked against the new roots before it is built, since all three were written for today's threads.
+
+Decided:
+
+- The prototype's slice: the text interface's design, focus, a caret key sent by the outpost, "run what's pending", terminal output with a review key, say-all, and Core's side of an extension call; Report title is an extension in the extensions phase (Dickson, 2026-12-03).
+- The names "trace" and "world capture" are kept (Dickson, 2026-12-03).
+- The control protocol's version 5, a public contract, approved (Dickson, 2026-12-04): `FocusReport` naming the committed focus, the pending entries, the asked request with its due time and the held ids; a latency stage for the event queue and a "no longer awaited" end; the event stream carrying executed entries, with dropped, merged, given-up and refused tells on a separate subscription so a flood does not disconnect a subscriber; `DumpTree` outside the event queue.
+- The changes to `CLAUDE.md` and `REVIEW.md` the design named are made (Dickson, 2026-12-03 and 2026-12-04).
 
 Decisions waiting for Dickson:
 
-- The prototype's slice, and the order of work within each phase (design.md, "Open").
 - Every new batch step (design.md, "What Core may ask").
-- The names "trace" and "world capture" (design.md, "Open").
 - The outcome-rule form for points where NVDA's outcomes depend on thread order, revisited with worked examples during the build.
-- The control protocol's version 5, a public contract: `FocusReport` naming the committed focus, the pending entries, the asked request with its due time and the held ids; a latency stage for the event queue and a "no longer awaited" end; the event stream carrying executed entries, with dropped, merged, given-up and refused tells on a separate subscription so a flood does not disconnect a subscriber; `DumpTree` outside the event queue.
-- The changes to `CLAUDE.md` and `REVIEW.md` design.md names: local end-to-end runs only for shells, the hook, audio, the GUI, timing, threads and event subscriptions; the compare-mode evidence line in its approved wording; no git command that lets parallel agents destroy each other's work; a workaround needing a paragraph of justification is wrong code; the reviewer gets the diff and the item, not the porter's reasoning, and checks the diff against the item's scope.
 - The real-use loop, an option not decided.
 
 ## The work
@@ -87,7 +90,7 @@ Decisions waiting for Dickson:
 
 ### Verification tooling
 
-- [ ] The scenario file: one file drives NVDA's recording, Verbatim's recording and the live run with video; the recording is the whole run with setup; speech compared from the body's first step; a step ends on the application's state plus quiet, saved as a marker; common setups as named fixtures.
+- [ ] The scenario file: one file drives NVDA's two recording runs, each with the recorder beside NVDA capturing the world, and the live run with video, with Verbatim replayed headless over both worlds; the recording is the whole run with setup; speech compared from the body's first step; a step ends on the application's state plus quiet, saved as a marker; common setups as named fixtures.
 - [ ] A scenario expecting silence after a key waits for evidence that the key's effects have all been raised.
 - [ ] Each recording stores Verbatim's snapshot beside live NVDA's speech; CI checks Verbatim against its snapshot exactly; every difference from NVDA's speech cites a parity ledger entry; a script regenerates the known-differences list.
 - [ ] NVDA's recordings made twice, always, in a batch's serial NVDA runs with Verbatim not running, while headless work runs concurrently; recorded facts nobody used are reported.
@@ -95,6 +98,7 @@ Decisions waiting for Dickson:
 - [ ] The detail only NVDA needs captured behind a setting passed to Verbatim, always on in development and on the runner.
 - [ ] Headless NVDA under the harness rules (strict stand-ins, simulated clock, full pump, the stand-in synthesizer, both capture streams, the limiter on), checked against live NVDA's logged calls, its native in-process code included.
 - [ ] The real-API matrix with its build check, and the remote-program contract suite: every kind of program the builder produces runs against the real UI Automation core and real providers, checked against the same reads by ordinary calls; a kind with no case fails the build. The suite runs on the ARM64 runner too, which settles the architecture's risk R3 (remote operations on ARM64).
+- [ ] The disturbance experiment, before NVDA's worlds are trusted and needing no new code: NVDA alone four times, and four times with `verbatim-event-record` beside it, on File Explorer's focus steps, a Notepad caret key and review key, and console output; per step, the speech, NVDA's time to first speech, and the caret watch's timeouts compared. It passes when the speech is equal across all eight runs and the time to first speech differs by less than the spread between NVDA's own runs; otherwise the result goes to Dickson (Dickson, 2026-12-03).
 - [ ] Every scenario moved into the one-file format is checked for timing races, each fixed by waiting for evidence, never by a longer bound.
 - [ ] Every scenario runs live on every push, recordings and scenarios kept short enough to afford it.
 - [ ] CI's jobs changed for the rewrite (Claude, 2026-12-03): a Windows x64 job for headless NVDA, with Python 3.13, comtypes and an NVDA build's `lib`; a Linux job that replays the corpus; the real-API matrix's job on Windows runners with a desktop; the `e2e` job kept green through the deletion's order and moved onto the new shells; `e2e-plan` sizing its groups from scenarios found by walking feature folders.
@@ -141,7 +145,7 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] `crates/verbatim-listener` and `crates/verbatim-listener-logic`: replaced by the listener's root and executor; deleted in the deletion's order.
 - [ ] `crates/verbatim-supervisor`: replaced by the supervisor's pure root; deleted in the deletion's order.
 - [ ] `crates/verbatim-app`'s idle query (`crates/verbatim-app/src/idle.rs`), flight dump (`crates/verbatim-app/src/flight_dump.rs`) and the decisions in `main.rs`: replaced by the `Barrier` step, the trace's dump and the shells over the new roots; rewritten with the shells.
-- [ ] `crates/verbatim-event-record`: its hooks and writer move into the readers' one recorder, and its command line becomes the recorder's; deleted once world capture records the prototype's worlds.
+- [ ] `crates/verbatim-event-record`: its hooks and writer move into the readers' one recorder, and its command line becomes the recorder's recording-only process, which runs beside NVDA (Dickson, 2026-12-03); the crate is deleted once that process records the prototype's worlds.
 - [ ] The flight recorder (`crates/verbatim-core/src/flight_recorder.rs`): replaced by the trace; deleted with Core.
 - [ ] `cargo xtask nvda compare`: superseded by recording each scenario with live NVDA; deleted once the scenario format records NVDA.
 - [ ] No end-to-end scenario, local-only or not, is deleted as scenarios move to the new format without Dickson's explicit approval, each proposed deletion naming what still covers it, and never the only end-to-end test of a feature or a protected scenario (the quit scenarios, `controlled_list_selections`) (Dickson, 2026-11-21).
@@ -168,7 +172,7 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/dev/src/reference/crates/verbatim-listener.md` and `verbatim-listener-logic.md`: deleted with their crates; the listener's new root gets its own guide.
 - [ ] `books/dev/src/reference/crates/verbatim-supervisor.md`: deleted with `crates/verbatim-supervisor`.
 - [ ] `books/dev/src/reference/crates/verbatim-reader-rules.md`: deleted with `crates/verbatim-reader-rules`.
-- [ ] `books/dev/src/reference/crates/verbatim-event-record.md`: deleted with `crates/verbatim-event-record`.
+- [ ] `books/dev/src/reference/crates/verbatim-event-record.md`: replaced by the recording-only process's guide when the crate is deleted.
 - [ ] `books/dev/src/reference/crates/verbatim-app.md`: rewritten with the shells over the new roots.
 - [ ] `books/dev/src/reference/crates/verbatim-model.md`: rewritten with the shared step list and its typed answers.
 - [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech process's one root replaces the priority lanes and shared locks.
@@ -263,7 +267,7 @@ Generated from the port list; each is built in the slice and its NVDA recording 
 
 ## Verification
 
-- Scenarios: the slice's three sequences live (a focus change, an outpost generation ending, an application exiting), three runs each; the startup and exit scenario; a caret key, a review key, say-all and terminal output in Notepad and a console, each recorded with NVDA and with Verbatim.
+- Scenarios: the slice's three sequences live (a focus change, an outpost generation ending, an application exiting), three runs each; the startup and exit scenario; a caret key, a review key, say-all and terminal output in Notepad and a console, each recorded in NVDA's two runs with the recorder beside it and replayed onto Verbatim.
 - Recordings: mockapp's UI Automation dialog and File Explorer's steps, checked against live NVDA captures.
 - Matrix cells: the focus slice's steps (focus read, ancestors, the foreground, follow) for UI Automation plain and remote and MSAA, and every remote-program kind in the contract suite.
 - Live applications: File Explorer, Notepad and the console host.

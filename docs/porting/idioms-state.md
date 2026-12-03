@@ -182,7 +182,7 @@ enum Output { Silent, Speaking { current: Current, preempted: BTreeMap<Priority,
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-cx.ask(stage!("focus.follow"), outpost, [Op::Follow(Some(target))]).await;   // the commit replaces the old ticket, which cancels it
+cx.ask(stage!("focus.follow"), outpost, step::Follow::of(target)).await;   // the commit replaces the old ticket, which cancels it
 ```
 
 ### Liveness polled at every focus
@@ -192,7 +192,7 @@ cx.ask(stage!("focus.follow"), outpost, [Op::Follow(Some(target))]).await;   // 
 - Trap: a liveness poll from Core is a call per focus on the event path.
 
 ```rust
-cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, [Op::Ancestors { .. }, Op::Test { .. }]).await;
+cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, (step::Ancestors { .. }, step::Test { .. })).await;
 ```
 
 ### Liveness override
@@ -245,7 +245,7 @@ enum Expecting { Nothing, TableMove { from: Cell, due: Due } }
 
 ```rust
 /// globalCommands.py 3210 to 3230, script_title
-let count = cx.apply(|core| core.tally.script_started(Script::Title, now)).await;
+let count = cx.apply(|core| { let now = core.now(); core.tally.script_started(Script::Title, now) }).await;
 ```
 
 ## Modes, profiles, settings and gating
@@ -277,7 +277,10 @@ fn may_run(command: &Command, core: &Core) -> bool { /* the lock screen and moda
 - Trap: a process that keeps its own copy and toggles it locally disagrees with Core.
 
 ```rust
-cx.apply(|core| { let on = core.settings.toggle(Setting::ReportTooltips); say(core, /* on or off phrase */) }).await;
+cx.apply(|core| {
+    let on = core.settings.toggle(Setting::ReportLinkType);
+    core.say(if on { msg!("link-type-on", "Report link type on") } else { msg!("link-type-off", "Report link type off") })
+}).await;
 ```
 
 ### Setting-gated behaviour
@@ -299,7 +302,7 @@ let mode = cx.read(|core| core.settings.get(Setting::ParagraphStyle)).await;
 - Trap: a crossing per call multiplies latency by the walk's length.
 
 ```rust
-let found = cx.ask(stage!("review.find", ends_on: [LaterKey]), outpost, [Op::Descendants { .. }]).await?;
+let found = cx.ask(stage!("review.find", ends_on: [LaterKey]), outpost, step::Descendants { .. }).await?;
 ```
 
 ### Fetch in one request
@@ -309,8 +312,10 @@ let found = cx.ask(stage!("review.find", ends_on: [LaterKey]), outpost, [Op::Des
 - Trap: a request per property costs a crossing each.
 
 ```rust
-read_type!(FocusRead: Name, Role, States, Value);
-let read: FocusRead = cx.ask(stage!("focus.read"), outpost, [Op::Read { .. }]).await?;
+property_set! {
+    pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
+}
+let read: FocusRead = cx.ask(stage!("focus.read"), outpost, step::Read::of(node)).await?;
 ```
 
 ### Remote program that resumes after the instruction limit

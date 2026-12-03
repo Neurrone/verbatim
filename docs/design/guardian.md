@@ -28,7 +28,7 @@ Nothing outside Core can restart it. A panic on the reducer leaves Core running 
 
 ### 2.1 The busy stamp
 
-The reducer writes `reducer_busy` in the Core page: the raw `QueryPerformanceCounter` value when it takes a command off its port or runs `expire`, and 0 when it goes back to waiting. Two relaxed stores per pass suffice, because no other data is published through it. The hook reads it to judge age ([containment](containment.md), section 3); the guardian reads only whether it changes (section 6). It replaces the relay's `ReducerWatch`, so one owner judges the reducer's liveness.
+The reducer writes `reducer_busy` in the Core page: the raw `QueryPerformanceCounter` value when it takes a command off its port or runs `expire`, and 0 when it goes back to waiting. In the rewrite the reducer is the thread that runs `Core::step`, which writes the stamp when a step begins and clears it when the step's effects are handed to the shell. Two relaxed stores per pass suffice, because no other data is published through it. The hook reads it to judge age ([containment](containment.md), section 3); the guardian reads only whether it changes (section 6). It replaces the relay's `ReducerWatch`, so one owner judges the reducer's liveness.
 
 ### 2.2 Ending Core
 
