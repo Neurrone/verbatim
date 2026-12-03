@@ -100,6 +100,8 @@ From the study of large rewrites, all approved:
 - Out of scope (Dickson, 2026-12-03): application modules for discontinued applications, the add-on store, and usage statistics sent to NV Access.
 - NVDA's magnifier is a phase after braille (Dickson, 2026-12-03).
 - SAPI 4 voices are planned (Dickson, 2026-12-03), as a synthesizer extension.
+- Speech Platform voices are a variant of the SAPI 5 synthesizer extension (Dickson, 2026-12-03).
+- EdgeHTML stays in the browse mode phase, which first checks whether any Windows 11 screen still renders with it; it is ported if one does and dropped, with the evidence, if none does (Dickson, 2026-12-03).
 
 ## Open
 
