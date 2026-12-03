@@ -19,7 +19,7 @@ Each fix added state that the next sequence broke. Development was slow too: a b
 The two paths weighed were these:
 
 - Simplify today's code in place: remove what no ruling needs, then finish the generic crossing ADR 0003 decided. [The simplification review](https://github.com/Neurrone/verbatim/blob/main/docs/simplification-review/REPORT.md) recommended this, and Dickson first ruled for it. It was rejected. By the review's own assessment, the removal it found makes the code more honest but does not make the next behaviour cheap. Its warning that another re-architecture would leave the remains of the old design, as each rebuild in place had, is met by deleting today's crates on the line the rewrite is built on (see "Where the work happens").
-- Rewrite, keeping the process split and porting each area against NVDA. This was taken. The simplification work is part of the rewrite, and the rewrite goes ahead with no gate that stops it. A gate decides only how far its verification is trusted or grown.
+- Rewrite, keeping the process split and porting each area against NVDA. This was taken (Dickson, 2026-12-03), because the defects kept arriving by the hundred and development stayed slow under the simplification's plan. The simplification work is part of the rewrite, and the rewrite goes ahead with no gate that stops it. A gate decides only how far its verification is trusted or grown.
 
 ## The goals
 
@@ -79,7 +79,7 @@ Decided:
 - Two new waits are approved: "run what's pending", NVDA's nested event pump; and a wait for blocking work on Core's own side, such as the clipboard or slow shell calls.
 - Behaviour that outlives one job, such as say-all, terminals, progress bars and browse documents, lives in records.
 
-Extensions use data for what data can state: rules and declarations that Core and the listener apply with no crossing. A simple extension is data alone, and code is written only for what a rule cannot say, as [the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md) gives.
+Extensions use data for what data can state: rules and declarations that Core and the listener apply with no crossing. A simple extension is data alone, since data is the right level of abstraction for it (Dickson, 2026-12-03), and code is written only for what a rule cannot say, as [the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md) gives.
 
 Goals served: readable feature code, size, development speed and extensions.
 
