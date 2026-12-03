@@ -9,7 +9,7 @@ A world is JSON Lines. `crates/verbatim-world/src/format.rs` defines it, one typ
 What a recorder must get right, since the server's answers rest on it:
 
 - A read or a text sample that an event caused begins at the event's arrival (`t0`). Of the reads begun by now, the server serves the one that ended last, and `element_read_ends` and `object_read_ends` say when that snapshot was complete, so a reader that reacts to an event reads what the recorder read for it, and never the state before it (Claude, 2026-12-04).
-- While a read spans a key press or an action that this reader has still to take, it is a miss, since it may hold the result.
+- A read that spans a key press or an action this reader has still to take does not count yet, and the read before it answers. That answer is a `stale` miss when the thing raised an event after that earlier read began.
 - The snapshot served answers alone: a fact it leaves out is a miss, even where an older snapshot had it.
 - A key line's `passed` is when the reader that ran let the key reach the application, and an `act` line is anything else that reader did to it. Its `event` is when the action's target first raised an event after it, which ends the time a reader has to do the same.
 - What arrived with a UI Automation event is written on the event. The recorder's later read never stands in for it.
@@ -20,7 +20,7 @@ What a recorder must get right, since the server's answers rest on it:
 Each read is a method of `Server` that takes the simulated time and answers, or refuses: `Gone` is Windows' own "not available", and `Miss` is a fact the world does not hold. Every miss is logged with the read and its arguments. The one list in `crates/verbatim-world/src/reads.rs` defines each read's name, its method, its logging and its call through C.
 
 - A property has a value for each access path: an ordinary read, one that ignores the default, and a remote program.
-- A cache is a value the caller keeps and passes back. It answers from the time it was built, and one that came with an event holds only what arrived with it. Reading what its request did not ask for is a miss.
+- A cache is a value the caller keeps and passes back. It answers from the recorder's read that answered when it was built, and one that came with an event holds only what arrived with it. Reading what its request did not ask for is a miss.
 - A tree walk looks no further than it must, so an unread part of the tree that cannot change the answer is no miss.
 - A recorded fact that names something gone since, or a list of children that a later read contradicts, is stale, and reading it is a miss.
 - A range is offsets into the text it was made on. When the text has changed before the range's end, what becomes of the range is the provider's own, so using it is a miss.
@@ -53,3 +53,4 @@ Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verba
 - A reaction to a key's release, as a button pressed with Space has, comes at its recorded delay from the press, whenever the reader passes the release.
 - Every change after an action waits for it, unrelated ones included, since a recording cannot tell them apart.
 - An action whose target raises no event, as a menu item that closes its menu may not, has until its step's end.
+- What a recording can lose between two actions is in the design's limits of [world capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture).

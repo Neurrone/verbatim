@@ -18,8 +18,9 @@ mod world;
 
 pub use clock::{Deed, SimTime};
 pub use reads::{
-    Access, Ancestor, CacheRequest, Cached, Condition, MessageAnswer, Read, Refusal, Walk, Why,
+    Access, Ancestor, CacheRequest, Cached, CachedFrom, Condition, MessageAnswer, Read, Refusal,
+    Walk, Why,
 };
 pub use server::{Due, Miss, Missed, Server, What};
 pub use text::{Endpoint, Moved, Range};
-pub use world::{LoadError, World};
+pub use world::{LoadError, ReadTimes, World};

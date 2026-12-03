@@ -12,8 +12,8 @@ use verbatim_world::format::{
     Action, ElementId, Hwnd, ObjectId, Span, Subject, Unit, Value, WorldTime,
 };
 use verbatim_world::{
-    Access, Ancestor, CacheRequest, Cached, Condition, Deed, Endpoint, Range, Read, Server,
-    SimTime, Walk, World,
+    Access, Ancestor, CacheRequest, Cached, CachedFrom, Condition, Deed, Endpoint, Range, Read,
+    ReadTimes, Server, SimTime, Walk, World,
 };
 
 const WORLD: &str = include_str!("worlds/notepad.jsonl");
@@ -99,7 +99,7 @@ fn text(text: &str) -> String {
 fn read_everything(both: &mut Both, now: u64) {
     let range = |from, to| Range {
         element: id("document"),
-        text: WorldTime(0),
+        text: ReadTimes(WorldTime(0), WorldTime(0)),
         span: Span(from, to),
     };
     let request = || CacheRequest {
@@ -108,8 +108,7 @@ fn read_everything(both: &mut Both, now: u64) {
     };
     let cached = || Cached {
         element: id("document"),
-        at: WorldTime(0),
-        event: None,
+        from: CachedFrom::Read(ReadTimes(WorldTime(0), WorldTime(0))),
         request: request(),
     };
     let dialog = || ObjectId {

@@ -3,9 +3,10 @@
 //! microseconds.
 
 use std::collections::BTreeSet;
+use std::fmt::Write;
 
 use serde_json::{Value as Json, json};
-use verbatim_world::format::{Action, ElementId, Hwnd, ObjectId, Subject};
+use verbatim_world::format::{Action, ElementId, Hwnd, ObjectId, Span, Subject};
 use verbatim_world::{
     Access, Ancestor, CacheRequest, Condition, Deed, Server, SimTime, Walk, What, World,
 };
@@ -110,22 +111,92 @@ fn of_overlapping_reads_the_one_that_ended_last_answers() {
     }
 }
 
+/// Notepad's world with another read of the document over this time, which
+/// found the caret at 8.
+fn notepad(t0: u64, t1: u64) -> Server {
+    let notepad = include_str!("worlds/notepad.jsonl");
+    let mut world = notepad.to_owned();
+    for line in notepad.lines() {
+        let mut line: Json = serde_json::from_str(line).expect("a line");
+        for kind in ["element", "text"] {
+            let of = if kind == "text" { "element" } else { "id" };
+            if line[kind][of] == "document" && line[kind]["t0"] == 0 {
+                line[kind]["t0"] = json!(t0);
+                line[kind]["t1"] = json!(t1);
+                // What the recorder read at say-all's first event.
+                let mut first = line.clone();
+                first[kind]["t0"] = json!(3_102_000);
+                first[kind]["t1"] = json!(3_102_000);
+                writeln!(world, "{first}").expect("a string takes it");
+                if kind == "text" {
+                    line[kind]["caret"]["is"]["at"] = json!(8);
+                }
+                writeln!(world, "{line}").expect("a string takes it");
+            }
+        }
+    }
+    Server::new(World::load(&world).expect("the world loads"))
+}
+
+fn caret(server: &mut Server, now: u64) -> Json {
+    let caret = server.caret(SimTime(now), ElementId("document".to_owned()));
+    json!(caret.map(|caret| caret.map(|caret| caret.at)))
+}
+
 #[test]
-fn a_read_that_spans_an_action_not_taken_yet_is_a_miss() {
+fn a_caret_read_before_its_key_is_passed_has_the_caret_before_it() {
+    let mut server = notepad(1_000_000, 1_000_500);
+    assert_eq!(caret(&mut server, 1_000_100), json!({"Ok": 0}));
+    let down = Deed::Pass {
+        vk: 40,
+        extended: true,
+        released: false,
+    };
+    assert_eq!(server.did(SimTime(1_000_400), down), Ok(()));
+    assert_eq!(caret(&mut server, 1_000_400), json!({"Ok": 8}));
+    assert_eq!(server.misses(), []);
+}
+
+#[test]
+fn another_windows_event_before_a_key_hides_nothing() {
+    let mut server = notepad(999_500, 1_001_000);
+    let document = ElementId("document".to_owned());
+    let name = server.property(
+        SimTime(1_000_100),
+        document,
+        "Name".to_owned(),
+        Access::Plain,
+    );
+    assert_eq!(json!(name), json!({"Ok": {"text": "Text editor"}}));
+    assert_eq!(caret(&mut server, 1_000_100), json!({"Ok": 0}));
+}
+
+#[test]
+fn a_read_before_say_all_moves_the_caret_has_the_caret_before_it() {
+    let mut server = notepad(3_999_800, 4_000_300);
+    let first = Action::SelectText {
+        element: ElementId("document".to_owned()),
+        span: Span(0, 0),
+    };
+    assert_eq!(server.did(SimTime(3_100_000), Deed::Act(first)), Ok(()));
+    assert_eq!(caret(&mut server, 3_999_900), json!({"Ok": 0}));
+}
+
+/// Typing "he": the read that found "he" began before the second key.
+#[test]
+fn a_value_older_than_its_elements_event_is_a_miss() {
     let mut server = open(&[
         element(0, 0, ""),
         key(90, 100, 72, 0),
+        event(150, "box"),
         key(190, 200, 69, 0),
         element(150, 300, "he"),
     ]);
     assert_eq!(pass(&mut server, 100, 72, false), ok());
     assert_eq!(name(&mut server, 149), json!({"Ok": {"text": ""}}));
-    assert_eq!(
-        name(&mut server, 180),
-        json!({"Err": {"miss": "spans_action"}})
-    );
+    assert_eq!(name(&mut server, 180), json!({"Err": {"miss": "stale"}}));
     let root = json!(server.root(SimTime(180)));
-    assert_eq!(root, json!({"Err": {"miss": "spans_action"}}));
+    assert_eq!(root, json!({"Err": {"miss": "stale"}}));
     assert_eq!(pass(&mut server, 200, 69, false), ok());
     assert_eq!(name(&mut server, 200), json!({"Ok": {"text": "he"}}));
 }
@@ -327,4 +398,51 @@ fn a_text_read_without_its_ranges_misses_them() {
     assert_eq!(json!(server.selection(SimTime(0), id())), unread);
     let caret = server.caret(SimTime(0), id());
     assert_eq!(json!(caret), json!({"Err": {"miss": "link_not_recorded"}}));
+}
+
+#[test]
+fn caches_and_ranges_keep_the_read_they_were_made_from() {
+    let mut server = open(&[
+        element(0, 0, "old"),
+        text(20, 20, "old"),
+        element(10, 300, "new"),
+        text(10, 300, "new"),
+        key(190, 200, 69, 0),
+    ]);
+    let id = || ElementId("box".to_owned());
+    let request = CacheRequest {
+        properties: BTreeSet::from(["Name".to_owned()]),
+        patterns: BTreeSet::new(),
+    };
+    let now = SimTime(100);
+    let cached = server.build_cache(now, id(), request).expect("a cache");
+    let range = server.document_range(now, id()).expect("a text");
+    assert_eq!(pass(&mut server, 200, 69, false), ok());
+    assert_eq!(name(&mut server, 200), json!({"Ok": {"text": "new"}}));
+    let now = SimTime(200);
+    let name = server.cached_property(now, cached, "Name".to_owned(), Access::Plain);
+    assert_eq!(json!(name), json!({"Ok": {"text": "old"}}));
+    let text = server.text(now, range, None);
+    assert_eq!(json!(text), json!({"Err": {"miss": "text_changed"}}));
+}
+
+#[test]
+fn an_objects_own_event_makes_its_earlier_read_stale() {
+    let notepad = include_str!("worlds/notepad.jsonl");
+    let dialog = ObjectId {
+        hwnd: Hwnd(32),
+        object: 0,
+        child: 0,
+    };
+    let old = notepad.lines().find(|line| line.starts_with(r#"{"msaa""#));
+    let spanning = old
+        .expect("the dialog")
+        .replace(r#""t1":0"#, r#""t1":1000500"#);
+    let event = json!({"event": {"t": 500, "kind": {"win": {"event": 32780, "object": dialog,
+        "thread": 1, "time": 0}}}});
+    let world = format!("{notepad}{spanning}\n{event}\n");
+    let mut server = Server::new(World::load(&world).expect("the world loads"));
+    assert!(server.object(SimTime(499), dialog).is_ok());
+    let object = json!(server.object(SimTime(500), dialog));
+    assert_eq!(object, json!({"Err": {"miss": "stale"}}));
 }
