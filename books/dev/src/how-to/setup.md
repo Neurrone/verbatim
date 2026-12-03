@@ -98,7 +98,7 @@ the end-to-end suite's own build relinks. On Linux, where the `ci-linux` job run
 `ubuntu-latest`, it runs the tier check, the scans and the
 documentation check, then Clippy and unit tests only for the crates in
 `LINUX_CRATES` (`xtask/src/main.rs`): the platform-neutral tier, the
-logic crates (`verbatim-reader-rules`, `verbatim-outpost-logic` and
+logic crates (`verbatim-core`, `verbatim-core-rewrite`, `verbatim-reader-rules`, `verbatim-outpost-logic` and
 `verbatim-listener-logic`) and xtask, the tests instrumented as the
 unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level's
 gate"), so the Linux job also installs cargo-llvm-cov.
@@ -224,7 +224,7 @@ finding:
   terminal reader and memory, the outpost's `Context` and reducer, the
   listener, the supervisor's owner, the GUI, the speech manager, the
   audio device's notices and the hosted synthesizer), and lists every
-  field of every struct and enum each root reaches in its own crate, as
+  field of every struct and enum each root reaches in its own crate and in the folders its `into` lines name, as
   `Type.field: type -- category`. A field missing from it, a changed
   type, a line for a field no longer reached, and a line with no category
   fail it; the categories are listed in `xtask/src/ledger.rs`. A
@@ -237,6 +237,9 @@ finding:
   ownership --update-baseline` rewrites the counts and the ledger from the
   code, keeping each category, writing a new field's line with none, and
   deleting the known copies that are gone.
+- Sealed records (`xtask/src/sealing.rs`), which holds the rewrite's Core to
+  private fields, to private enums for what carries data, and to the marker
+  that stops a job keeping a record across a wait.
 - Documents' links and paths (`xtask/src/docs.rs`): the documentation
   check below.
 

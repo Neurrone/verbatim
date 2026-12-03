@@ -952,7 +952,7 @@ mod tests {
             .filter(|name| !LINUX_CRATES.contains(name))
             .collect();
         assert_eq!(missing, Vec::<&str>::new());
-        assert_eq!(gate_crates().len(), 12);
+        assert_eq!(gate_crates().len(), 14);
     }
 
     #[test]

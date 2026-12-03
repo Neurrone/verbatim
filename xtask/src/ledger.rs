@@ -13,6 +13,10 @@
 //! a `## <file>` heading, an enum variant's field as `Enum::Variant.field`
 //! and a tuple's as its index.
 //!
+//! An `into <crate> <folder>` line has the walk go on from `<crate>` into
+//! another crate's folder: a type its own crate does not define is looked
+//! up there.
+//!
 //! The run fails on a field the ledger does not list, a field whose type
 //! changed, a line for a field the roots no longer reach, and a line with
 //! no category or an unknown one; [`CATEGORIES`] says what each means. A
@@ -76,11 +80,13 @@ struct Line {
 }
 
 /// A parsed ledger: the header (its lines before the first root), the
-/// roots, and each file's lines by key.
+/// roots, the folders the walk goes on into, and each file's lines by key.
 #[derive(Debug, Default)]
 pub(crate) struct Ledger {
     header: Vec<String>,
     roots: Vec<(String, String)>,
+    /// The folders each crate's types are looked up in after its own.
+    into: Vec<(String, String)>,
     lines: BTreeMap<(String, String), Line>,
 }
 
@@ -106,6 +112,16 @@ pub(crate) fn parse(text: &str) -> Result<Ledger, String> {
                 ));
             };
             ledger.roots.push((path.to_owned(), name.trim().to_owned()));
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("into ") {
+            let Some((krate, folder)) = rest.trim().split_once(' ') else {
+                return Err(format!(
+                    "{LEDGER}:{number}: `{line}` is not `into <crate> <folder>`"
+                ));
+            };
+            let folder = folder.trim().to_owned();
+            ledger.into.push((krate.to_owned(), folder));
             continue;
         }
         if let Some(path) = line.strip_prefix("## ") {
@@ -157,9 +173,11 @@ fn crate_of(path: &str) -> Option<&str> {
 
 /// The fields of the state the roots reach, by file and key, each with its
 /// declaration, read from `sources`, every file of the roots' crates by
-/// path; and a finding for each root not defined where it says.
+/// path, and the folders `into` names; and a finding for each root not
+/// defined where it says.
 pub(crate) fn reached(
     roots: &[(String, String)],
+    into: &[(String, String)],
     sources: &BTreeMap<String, String>,
 ) -> (BTreeMap<(String, String), Declaration>, Vec<String>) {
     let mut definitions: BTreeMap<&str, Definitions> = BTreeMap::new();
@@ -207,7 +225,17 @@ pub(crate) fn reached(
         for field in &item.fields {
             found.insert((path.clone(), field.key()), field.clone());
             for word in words(&field.ty) {
-                let Some(candidates) = crate_items.get(word) else {
+                let further = || {
+                    let mut folders = into
+                        .iter()
+                        .filter(|(from, _)| crate_of(&path) == Some(from.as_str()));
+                    folders.find_map(|(_, folder)| {
+                        definitions
+                            .get(crate_of(folder)?)
+                            .and_then(|it| it.get(word))
+                    })
+                };
+                let Some(candidates) = crate_items.get(word).or_else(further) else {
                     continue;
                 };
                 let local: Vec<&(String, Item)> = candidates
@@ -328,6 +356,9 @@ pub(crate) fn rewrite(ledger: &Ledger, fields: &BTreeMap<(String, String), Decla
     for (path, name) in &ledger.roots {
         let _ = writeln!(text, "root {path} {name}");
     }
+    for (krate, folder) in &ledger.into {
+        let _ = writeln!(text, "into {krate} {folder}");
+    }
     let mut by_file: BTreeMap<&str, Vec<&Declaration>> = BTreeMap::new();
     for ((file, _), declaration) in fields {
         by_file.entry(file).or_default().push(declaration);
@@ -351,7 +382,8 @@ pub(crate) fn rewrite(ledger: &Ledger, fields: &BTreeMap<(String, String), Decla
     text
 }
 
-/// The sources of the roots' crates under `root`.
+/// The sources of the roots' crates and of the folders the walk goes on
+/// into, under `root`.
 fn root_sources(root: &Path, ledger: &Ledger) -> Result<BTreeMap<String, String>, String> {
     let crates: BTreeSet<&str> = ledger
         .roots
@@ -361,6 +393,14 @@ fn root_sources(root: &Path, ledger: &Ledger) -> Result<BTreeMap<String, String>
     let mut sources = BTreeMap::new();
     for name in crates {
         sources.extend(crate_sources(root, name)?);
+    }
+    for (_, folder) in &ledger.into {
+        let Some(name) = crate_of(folder) else {
+            return Err(format!("{LEDGER}: {folder} is in no crate"));
+        };
+        let mut found = crate_sources(root, name)?;
+        found.retain(|path, _| path.starts_with(folder.as_str()));
+        sources.extend(found);
     }
     Ok(sources)
 }
@@ -375,7 +415,7 @@ fn read(root: &Path, path: &str) -> Result<String, String> {
 pub fn check(root: &Path) -> Result<(), String> {
     let ledger = parse(&read(root, LEDGER)?)?;
     let known = parse_known(&read(root, KNOWN_COPIES)?);
-    let (fields, mut found) = reached(&ledger.roots, &root_sources(root, &ledger)?);
+    let (fields, mut found) = reached(&ledger.roots, &ledger.into, &root_sources(root, &ledger)?);
     found.extend(findings(&ledger, &known, &fields));
     if found.is_empty() {
         return Ok(());
@@ -392,7 +432,7 @@ pub fn check(root: &Path) -> Result<(), String> {
 /// copies that are no longer known copies in it.
 pub fn update(root: &Path) -> Result<(), String> {
     let ledger = parse(&read(root, LEDGER)?)?;
-    let (fields, problems) = reached(&ledger.roots, &root_sources(root, &ledger)?);
+    let (fields, problems) = reached(&ledger.roots, &ledger.into, &root_sources(root, &ledger)?);
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
@@ -444,7 +484,7 @@ mod tests {
 
     #[test]
     fn the_walk_reaches_the_roots_fields_and_what_their_types_name_in_the_same_file_first() {
-        let (fields, problems) = reached(&roots(), &sources());
+        let (fields, problems) = reached(&roots(), &[], &sources());
         assert_eq!(problems, Vec::<String>::new());
         let keys: Vec<String> = fields
             .keys()
@@ -465,7 +505,7 @@ mod tests {
 
     #[test]
     fn a_ledger_matching_the_code_with_its_known_copy_listed_passes() {
-        let (fields, _) = reached(&roots(), &sources());
+        let (fields, _) = reached(&roots(), &[], &sources());
         let ledger = parse(LEDGER_TEXT).unwrap();
         let known = parse_known("# Only shrinks.\ncrates/core/src/state.rs State.asked\n");
         assert_eq!(findings(&ledger, &known, &fields), Vec::<String>::new());
@@ -482,7 +522,7 @@ mod tests {
             .replace("since: u64", "since: u32");
         let mut sources = sources();
         sources.insert("crates/core/src/state.rs".to_owned(), changed);
-        let (fields, _) = reached(&roots(), &sources);
+        let (fields, _) = reached(&roots(), &[], &sources);
         let ledger = parse(&format!(
             "{LEDGER_TEXT}Gone.field: u8 -- owner\nState.focus2: Focus --\n"
         ))
@@ -519,7 +559,7 @@ mod tests {
 
     #[test]
     fn a_new_known_copy_fails_and_a_known_copy_that_is_gone_must_leave_the_list() {
-        let (fields, _) = reached(&roots(), &sources());
+        let (fields, _) = reached(&roots(), &[], &sources());
         let ledger = parse(&LEDGER_TEXT.replace(
             "Focus.node: Node -- cache-of-application-data",
             "Focus.node: Node -- known-copy the listener owns it",
@@ -540,7 +580,7 @@ mod tests {
 
     #[test]
     fn a_known_copy_or_an_ordered_snapshot_needs_a_reason_and_a_category_must_be_known() {
-        let (fields, _) = reached(&roots(), &sources());
+        let (fields, _) = reached(&roots(), &[], &sources());
         let ledger = parse(
             &LEDGER_TEXT
                 .replace("known-copy the stage owns it", "known-copy")
@@ -564,9 +604,34 @@ mod tests {
     }
 
     #[test]
+    fn the_walk_goes_on_into_the_folders_named() {
+        let state = "struct State {
+    asked: Asked,
+}
+"
+        .to_owned();
+        let model = "struct Asked {
+    number: u8,
+}
+"
+        .to_owned();
+        let sources = BTreeMap::from([
+            ("crates/core/src/state.rs".to_owned(), state),
+            ("crates/model/src/peer/asked.rs".to_owned(), model),
+        ]);
+        let into = [("core".to_owned(), "crates/model/src/peer".to_owned())];
+        let keys = |into: &[(String, String)]| -> Vec<String> {
+            let (fields, _) = reached(&roots(), into, &sources);
+            fields.into_keys().map(|(_, key)| key).collect()
+        };
+        assert_eq!(keys(&[]), ["State.asked"]);
+        assert_eq!(keys(&into), ["State.asked", "Asked.number"]);
+    }
+
+    #[test]
     fn a_root_not_defined_in_its_file_is_a_finding() {
         let roots = vec![("crates/core/src/other.rs".to_owned(), "State".to_owned())];
-        let (_, problems) = reached(&roots, &sources());
+        let (_, problems) = reached(&roots, &[], &sources());
         assert_eq!(
             problems,
             [

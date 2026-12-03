@@ -1,0 +1,87 @@
+# verbatim-core-rewrite
+
+The rewrite's Core, built beside [verbatim-core](verbatim-core.md), whose
+name it takes when that one is deleted (Claude, 2026-12-04). It holds the
+machinery every feature stands on, and no feature yet: `features/probe.rs`
+holds the job and the record the tests use, and goes with the first feature.
+The rules and their reasons are in
+[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+"Core's state" and "Core's queue and its async rules"; this guide says where
+each is kept.
+
+## One step
+
+`Driver::step` takes one `Input` and returns the `Effect`s for Core's shell,
+in order. It does four things:
+
+1. It takes the input, on the driver's own records alone. A key, a tell or a
+   probe becomes a queue entry; a record's answer, time or speech item
+   becomes a wake; the front job's answer is handed to it.
+2. It fires the timers that are due.
+3. It runs jobs until the front one waits for something outside Core, or none
+   is left.
+4. It sends each peer one `Cancel` for the requests Core stopped awaiting, an
+   `Ack` where the peer's window is full, and says when Core must be woken.
+
+A job is an async function that holds a `Cx`. Every wait sends the driver
+what is wanted over a channel and leaves the function pending, so a job that
+waits on anything else is found by its having sent nothing, and is ended as a
+defect. `Cx::read` and `Cx::apply` run a closure over Core's records between
+two polls. What the closure says, queues or asks is collected in `Turn` and
+done in order once it returns, so a held view sent with a request sees the
+records as the whole change left them.
+
+## The queue
+
+`Queue` holds the waiting line, the front entry and the jobs paused under
+it. An entry carries the number of the newest key when it arrived, which
+fences its speech, and the ids its message brought. "Run what's pending"
+moves the front onto the paused jobs and lets as many entries run as waited,
+and one more.
+
+## Requests and wakes
+
+`Links` holds one link for each generation of a peer, with the requests out
+to it. A request leaves that table once, by its answer, its time running out,
+a cause its stage declares, its window hanging, its owner dropping it or its
+peer ending, and each of those hands its owner the one ending.
+
+A record holds a `Call` for a request and a `Due` for a time. Dropping either
+sends its number on a channel the driver reads, which ends the request or the
+timer. A follow's `Call` ends with the follow, not with the batch that opened
+it.
+
+A change asks first and stores the ticket in a second statement, since the
+ask borrows all of Core:
+
+```rust,ignore
+let call = core.call(peer, step, RecordKey::Focus, Ends::Never);
+core.focus.follow(call);
+```
+
+## Held views
+
+Each message to a peer carries the ids of that peer's that Core's records
+name, computed from the records as it is sent. An id a job reads is named by
+the job's entry until the job moves it into a record (`Turn::name`), lets go
+of it (`Cx::let_go`) or ends. An id belongs to the generation that minted it,
+so one kept past its peer's end is answered "not there", unsent.
+
+## Peers
+
+A peer silent for 3 seconds is sent a `Barrier`, and one silent for 6 more,
+stalled, or with too many abandoned workers is ended. `Peers`, which only jobs
+change, says which peers Core wants: one that ends is run again at once after
+its first failure, then after a wait that doubles from 1 second to 30.
+
+## The key line
+
+`KeyLine` keeps the keys the hook held or deferred, in order. A held key goes
+when a job passes it, or 150 milliseconds after its press whatever job is
+running, with the keys behind it up to the next held one.
+
+## Tests
+
+`src/tests.rs` stands in for the shell and for every peer. It keeps each
+peer's side of the protocol: a batch naming an id the peer has released fails
+whichever test sent it.

@@ -1,0 +1,263 @@
+//! The `cargo xtask ci` check that the rewrite's records are sealed
+//! (`docs/design/rewrite/design.md`, "Checks from the first commit"), in
+//! the sources of each crate [`SEALED`] names, tests left out:
+//!
+//! - A struct's fields are private. The fields of Core's two roots are
+//!   their records, which features name ([`ROOTS`]), and the driver is one
+//!   module in several files, so a field may be `pub(super)` in
+//!   [`MACHINERY`]. So no struct literal of a record compiles outside its
+//!   module, and no flag is set from outside.
+//! - An enum that carries data is private to its module, or in
+//!   [`MACHINERY`] to the driver, unless it is one [`OPEN`] lists.
+//! - Each record of the roots carries the `NotSend` marker.
+//! - A module has at most one `fixture`.
+//! - Core mints no id, and only [`MACHINERY`] says by hand what ids a type
+//!   names.
+//!
+//! The model's messages are exempt: each is parsed into a record at the
+//! boundary.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+
+use crate::items::{crate_sources, items, product_code, words};
+
+/// The crates checked.
+const SEALED: &[&str] = &["verbatim-core-rewrite"];
+
+/// The folder of the driver's own files.
+const MACHINERY: &str = "/src/machinery/";
+
+/// The structs whose fields are Core's records.
+const ROOTS: &[&str] = &["Core", "Features"];
+
+/// The enums that carry data and are open, by file name and name: the
+/// features' closed lists, each feature's own job and stage, and the values
+/// that pass between Core, its shell and its features.
+const OPEN: &[(&str, &[&str])] = &[
+    ("features.rs", &["Job", "Stage", "RecordKey"]),
+    ("probe.rs", &["Woke"]),
+    ("driver.rs", &["Input", "Effect", "Decision", "Defect"]),
+    ("links.rs", &["Peer"]),
+    ("peers.rs", &["Job"]),
+    ("queue.rs", &["Arrival", "EndedWaiting", "Stay"]),
+    ("speech.rs", &["SpeechItem"]),
+    ("work.rs", &["ShellWork", "WorkDone"]),
+];
+
+/// Runs the check from the workspace root `root`, returning its findings as
+/// the error.
+pub fn check(root: &Path) -> Result<(), String> {
+    let mut report = String::new();
+    for krate in SEALED {
+        for finding in findings(&crate_sources(root, krate)?) {
+            let _ = writeln!(report, "sealing: {finding}");
+        }
+    }
+    if report.is_empty() {
+        Ok(())
+    } else {
+        Err(report)
+    }
+}
+
+/// A line's visibility and the rest of it.
+fn visibility(line: &str) -> (&str, &str) {
+    let line = line.trim_start();
+    let restricted = line.strip_prefix("pub(").and_then(|rest| rest.find(')'));
+    let end = match restricted {
+        Some(close) => "pub(".len() + close + 1,
+        None if line.starts_with("pub ") => "pub".len(),
+        None => 0,
+    };
+    let (visibility, rest) = line.split_at(end);
+    (visibility, rest.trim_start())
+}
+
+/// The findings in `sources`, a crate's files by path, each starting with
+/// its file and line.
+fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut records = Vec::new();
+    let mut marked = Vec::new();
+    for (path, source) in sources {
+        let code = product_code(source);
+        let machinery = path.contains(MACHINERY);
+        let sealed =
+            |visibility: &str| visibility.is_empty() || (machinery && visibility == "pub(super)");
+        for item in items(&code) {
+            let declared = code.iter().enumerate().find_map(|(line, text)| {
+                let (visibility, rest) = visibility(text);
+                let mut named = words(rest);
+                let kind = named
+                    .next()
+                    .filter(|kind| ["struct", "enum"].contains(kind))?;
+                (named.next() == Some(item.name.as_str())).then_some((line, visibility, kind))
+            });
+            let Some((line, visible, kind)) = declared else {
+                continue;
+            };
+            if item.fields.iter().any(|field| field.ty == "NotSend") {
+                marked.push(item.name.clone());
+            }
+            if ROOTS.contains(&item.name.as_str()) {
+                let fields = item.fields.iter().filter(|field| field.ty != "NotSend");
+                records.extend(fields.map(|field| (path.clone(), field.clone())));
+                continue;
+            }
+            if kind == "enum" {
+                let open = OPEN.iter().any(|(file, names)| {
+                    path.ends_with(&format!("/{file}")) && names.contains(&item.name.as_str())
+                });
+                let carries = !item.fields.is_empty();
+                let private = sealed(visible) || (machinery && visible == "pub(crate)");
+                if carries && !private && !open {
+                    found.push(format!(
+                        "{path}:{}: `{}` carries data and is open: make it private and wrap it in a sealed struct",
+                        line + 1,
+                        item.name
+                    ));
+                }
+                continue;
+            }
+            for field in &item.fields {
+                let text = &code[field.line - 1];
+                let (visible, rest) = visibility(text);
+                // A tuple struct's fields stand on its own line.
+                let visible = match text.split_once('(') {
+                    Some((_, fields)) if rest.starts_with("struct ") => visibility(fields).0,
+                    _ => visible,
+                };
+                if !sealed(visible) {
+                    found.push(format!(
+                        "{path}:{}: `{}` is open: make it private and change it by a method of its own",
+                        field.line,
+                        field.key()
+                    ));
+                }
+            }
+        }
+        let mut fixtures = 0;
+        for (line, text) in code.iter().enumerate() {
+            let line = line + 1;
+            if text.contains("fn fixture") {
+                fixtures += 1;
+                if fixtures > 1 {
+                    found.push(format!(
+                        "{path}:{line}: a second `fixture`: a module's record has one"
+                    ));
+                }
+            }
+            if text.contains("Id::mint(") {
+                found.push(format!(
+                    "{path}:{line}: Core mints no id: it takes each from the message that brings it"
+                ));
+            }
+            let by_hand = text.contains("NamesIds for ") || text.contains("names_no_ids!");
+            if by_hand && !machinery {
+                found.push(format!(
+                    "{path}:{line}: derive `NamesIds`, so that the held views miss no id"
+                ));
+            }
+        }
+    }
+    for (path, field) in records {
+        // The driver's own values beside the records are no type of Core's.
+        let name = words(&field.ty).last().unwrap_or_default().to_owned();
+        let own = sources.values().any(|source| {
+            let items = items(&product_code(source));
+            items.iter().any(|item| item.name == name)
+        });
+        if own && !ROOTS.contains(&name.as_str()) && !marked.contains(&name) {
+            found.push(format!(
+                "{path}:{}: the record `{name}` has no `NotSend` marker, so a job could keep it across a wait",
+                field.line
+            ));
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ROOT: &str = "pub struct Core {\n    pub(crate) focus: Focus,\n    now: Time,\n}\n";
+    const FOCUS: &str = "pub struct Focus {\n    stage: Stage,\n    not_send: NotSend,\n}\nenum Stage {\n    Waiting(u8),\n}\n";
+
+    fn found(focus: &str) -> Vec<String> {
+        let sources = [
+            ("crates/core/src/core.rs", ROOT),
+            ("crates/core/src/features/focus.rs", focus),
+        ];
+        findings(
+            &sources
+                .map(|(path, text)| (path.to_owned(), text.to_owned()))
+                .into(),
+        )
+    }
+
+    #[test]
+    fn a_sealed_record_passes() {
+        assert_eq!(found(FOCUS), Vec::<String>::new());
+    }
+
+    #[test]
+    fn each_rule_fails_on_the_line_that_breaks_it() {
+        let file = "crates/core/src/features/focus.rs";
+        for (from, to, line, says) in [
+            ("    stage", "    pub stage", 2, "`Focus.stage` is open"),
+            (
+                "    stage",
+                "    pub(super) stage",
+                2,
+                "`Focus.stage` is open",
+            ),
+            (
+                "enum Stage",
+                "pub(crate) enum Stage",
+                5,
+                "`Stage` carries data",
+            ),
+            (
+                "enum Stage",
+                "pub struct Key(pub u8);\nenum Stage",
+                5,
+                "`Key.0` is open",
+            ),
+            (
+                "enum Stage",
+                "fn fixture() {}\nfn fixture_of() {}\nenum Stage",
+                6,
+                "a second",
+            ),
+            (
+                "enum Stage",
+                "const ID: Id = Id::mint(1);\nenum Stage",
+                5,
+                "Core mints",
+            ),
+            (
+                "enum Stage",
+                "impl NamesIds for Focus {}\nenum Stage",
+                5,
+                "derive",
+            ),
+        ] {
+            let found = found(&FOCUS.replacen(from, to, 1));
+            assert_eq!(found.len(), 1, "{found:#?}");
+            assert!(
+                found[0].starts_with(&format!("{file}:{line}: {says}")),
+                "{found:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_record_without_the_marker_fails() {
+        let found = found(&FOCUS.replace("    not_send: NotSend,\n", ""));
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].starts_with("crates/core/src/core.rs:2: the record `Focus` has no"));
+    }
+}

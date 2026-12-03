@@ -43,9 +43,9 @@ Decisions waiting for Dickson:
 - [x] Today's product moved to a `legacy` branch with a `pre-rewrite` tag.
 - [ ] The regression cases in today's Core and mockapp tests carried into scenarios, record tests or simulator runs before the tests that hold them are deleted: each test listed mechanically with what it asserts, and each re-expressed or ruled obsolete with a reason, in whichever phase deletes it (Claude, 2026-12-03). The list is [the regression cases to carry](../porting/regressions/readme.md).
 - [ ] Today's Core and reader crates deleted from main in the deletion's order (design.md, "Placement"): the new Core and readers built beside them, mockapp, `xtask/src/conformance.rs`, `verbatim-e2e` and `verbatim-app` each moved onto the new ones, and today's deleted in the commit where the last one moves; leaf crates kept only after a check against the design.
-- [ ] The model's messages: the three message kinds, held views, positions, the five outcomes, parsing at the boundary with typed answers per step kind from one shared crate (design.md, "The protocol").
+- [x] The model's messages: the three message kinds, held views, positions, the five outcomes, parsing at the boundary with typed answers per step kind from one shared crate (design.md, "The protocol").
 - [ ] Transport: first in, first out pipes with no merge, priority or drop; the listener's coalescing under Core's filters and a window over the held view's `handled`, moved by every message Core sends and by a bare `Ack`, every message obeying the window (Claude, 2026-12-04); liveness judged by any message from the peer, a silent peer probed by a `Barrier` with a due (Dickson, 2026-12-04); a peer's end at its pipe's end of file, after every message before it (Claude, 2026-12-04).
-- [ ] Core's queue and async driver: jobs run one at a time, waits only through `cx.ask` and the approved waits ("run what's pending", which runs the entries waiting then, and at most one more as NVDA's `flushQueue` does, inside the wait and resumes the paused job before anything else, as NVDA's pump nests, and a wait for blocking work on Core's side); the step-runner one small module; stages named in dumps.
+- [x] Core's queue and async driver: jobs run one at a time, waits only through `cx.ask` and the approved waits ("run what's pending", which runs the entries waiting then, and at most one more as NVDA's `flushQueue` does, inside the wait and resumes the paused job before anything else, as NVDA's pump nests, and a wait for blocking work on Core's side); the step-runner one small module; stages named in dumps.
 - [ ] Records as [the state plan](../porting/state.md) shapes them: each owner's lifecycle outermost, each variant holding the fields valid in it; queue first, only the running job writing Core's records and the driver only its own out of turn (Dickson, 2026-12-04); a request or due in the variant that awaits it, its answer or firing queuing the record's wake, which carries the outcome and names its request or timer, taken at its turn only while the current variant still holds that request or timer (Claude, 2026-12-04); the terminal monitor, owner of every terminal's model, the one monitor this phase builds; one map and one removal per owner; `FocusKind` on the committed focus; sleep mode a field of the application's record.
 - [ ] Out-of-turn input as NVDA: a key's speech cut a queued job, say-all stopping inside it; a desktop switch a queued focus ending the running job's wait through the pending-focus end cause.
 - [ ] Tickets, end causes and the front view: every request has exactly one answer path, Core's one request mechanism; dropping the owner's ticket cancels the request; `ForegroundLeft` among the end causes.
@@ -54,7 +54,7 @@ Decisions waiting for Dickson:
 - [ ] Reader roots and workers: threads hold no state, a worker's arena holds its COM objects, a completion carries its worker generation; executors generic over `Platform` so the simulator runs them.
 - [ ] The supervisor's root as a pure state machine, with the clock and I/O completions as inputs. Readiness is Core's decision, announced once its keyboard hook is installed, the listener's desktop follow is registered and its first focus commits (Claude, 2026-12-04; design.md, "Core").
 - [ ] `features.rs`, the one central list declaring the enums features extend; `machinery/` and `features/<area>/` folders; built-in extensions under `extensions/builtin/<module>/` with their own `locale/` folders.
-- [ ] Per-read types generated from the property table, so a property not asked for does not compile.
+- [x] Per-read types generated from the property table, so a property not asked for does not compile.
 - [ ] Phrases defined where spoken with `msg!`, the English file generated and other languages checked against its keys.
 
 ### Checks from the first commit
@@ -62,8 +62,8 @@ Decisions waiting for Dickson:
 - [ ] The ledger (`xtask/src/ledger.rs`) over every root, following field types into other workspace crates, with no known copy for new roots.
 - [ ] The shared-state ratchet (`xtask/src/shared_state.rs`) at zero for the logic crates and Core.
 - [ ] Sealing: private fields, data-carrying enums private to their module, one fixture per record module, no struct literal of a ledger type outside its module.
-- [ ] The `!Send` rule for Core's fact types, with a `compile_fail` doctest holding a fact across a wait.
-- [ ] `#[derive(NamesIds)]`, id values made only where a reader's message is parsed.
+- [x] The `!Send` rule for Core's fact types, with a `compile_fail` doctest holding a fact across a wait.
+- [x] `#[derive(NamesIds)]`, id values made only where a reader's message is parsed.
 - [ ] Tiers: the model crate and Core platform-neutral in their tiers, the reader logic crates GPL logic with no Windows crate, the world server platform-neutral, the NVDA harness test tooling.
 - [ ] The existing checks kept: no sleeps in tests (`xtask/src/waits.rs`), the documentation check, Clippy pedantic, and the determinism `clippy.toml` extended to the logic crates.
 
@@ -126,8 +126,8 @@ Decisions waiting for Dickson:
 The prototype is the model's real test. A third change to the design of the queue or the protocol while building it stops the build, and the model is reconsidered with Dickson before anything is built on it; a contradiction of the model found in review or while building stops it the same way (Dickson, 2026-12-04).
 
 - [ ] The checks and empty roots; the `compile_fail` doctests fail as they must.
-- [ ] The model's messages and their parse, with fixtures.
-- [ ] Core's driver, queue, `Out` records and held views against scripted fake peers.
+- [x] The model's messages and their parse, with fixtures.
+- [x] Core's driver, queue, `Out` records and held views against scripted fake peers.
 - [ ] The simulator over Core with fake peers.
 - [ ] The world server and `Platform`, the listener's and outpost's roots and executors under the simulator, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
 - [ ] Headless NVDA on the same world, compared step by step.

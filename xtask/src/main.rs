@@ -105,6 +105,7 @@ mod ledger;
 mod ownership;
 mod plan;
 mod replay;
+mod sealing;
 mod shapes;
 mod shared_state;
 mod tiers;
@@ -146,7 +147,9 @@ mod trace;
 /// must build on Linux, which GitHub's `ci-linux` job proves.
 const LINUX_CRATES: &[&str] = &[
     "verbatim-model",
+    "verbatim-names-ids",
     "verbatim-core",
+    "verbatim-core-rewrite",
     "verbatim-speech",
     "verbatim-config",
     "verbatim-i18n",
@@ -469,6 +472,8 @@ fn ci() -> ExitCode {
     );
     println!("xtask ci: long-lived state against its ledger");
     check("long-lived state against its ledger", ledger::check(root));
+    println!("xtask ci: sealed records");
+    check("sealed records", sealing::check(root));
     // The determinism rule needs the covered crates, which only the graph
     // the tier step read names.
     if let Some(covered) = covered {

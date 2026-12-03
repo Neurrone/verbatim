@@ -68,6 +68,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // An extension's SDK never carries the GPL tier (Dickson,
             // 2026-10-31).
             "verbatim-ext-api",
+            // The model's derive.
+            "verbatim-names-ids",
             // Every crate depends on it; its `windows-sys` is covered by
             // the exception for it.
             WORKSPACE_HACK,
@@ -79,6 +81,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // GPL so that NVDA-core behaviour may be ported into it
             // (Dickson, 2026-11-28).
             "verbatim-core",
+            "verbatim-core-rewrite",
             "verbatim-reader-rules",
             "verbatim-outpost-logic",
             "verbatim-listener-logic",
@@ -160,6 +163,7 @@ pub fn is_raw_windows_binding(name: &str) -> bool {
 /// determinism rule covers ([`covered`]).
 pub const REDUCERS: &[&str] = &[
     "verbatim-core",
+    "verbatim-core-rewrite",
     "verbatim-outpost-logic",
     "verbatim-listener-logic",
     "verbatim-input",
@@ -523,7 +527,42 @@ pub fn check(root: &Path) -> Result<(BTreeSet<String>, Vec<String>), String> {
         &covered,
         DETERMINISTIC_THIRD_PARTY,
     ));
+    offences.extend(test_feature_offences(&metadata, TIERS));
     Ok((covered, offences))
+}
+
+/// The features only tests and the simulator turn on.
+const TEST_FEATURES: &[&str] = &["sim", "fixtures"];
+
+/// Each product crate of `metadata` that turns a test feature on for the
+/// product, by a dependency or by default
+/// (`docs/design/rewrite/design.md`, "Checks from the first commit").
+fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<String> {
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let test = |value: &Value| {
+        value
+            .as_str()
+            .is_some_and(|name| TEST_FEATURES.contains(&name))
+    };
+    let mut found = Vec::new();
+    for package in list(&metadata["packages"]) {
+        let name = package["name"].as_str().unwrap_or_default();
+        if tier_of(tiers, name).is_none_or(|tier| tier == Tier::Tool) {
+            continue;
+        }
+        if list(&package["features"]["default"]).iter().any(test) {
+            found.push(format!("{name} turns a test feature on by default"));
+        }
+        for dependency in list(&package["dependencies"]) {
+            if dependency["kind"] != "dev" && list(&dependency["features"]).iter().any(test) {
+                found.push(format!(
+                    "{name} turns a test feature of {} on for the product",
+                    dependency["name"].as_str().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -576,6 +615,28 @@ mod tests {
         "win32",
         "xtask",
     ];
+
+    #[test]
+    fn a_test_feature_is_turned_on_only_for_tests() {
+        let on = |name: &str, kind: &str, default: &str| {
+            let metadata = serde_json::json!({ "packages": [{
+                "name": name,
+                "features": { "default": [default] },
+                "dependencies": [{ "name": "model", "kind": kind, "features": ["fixtures"] }],
+            }]});
+            test_feature_offences(&metadata, TEST_TIERS)
+        };
+        assert_eq!(on("core", "dev", "other"), Vec::<String>::new());
+        assert_eq!(on("xtask", "normal", "sim"), Vec::<String>::new());
+        assert_eq!(
+            on("core", "normal", "other"),
+            ["core turns a test feature of model on for the product"]
+        );
+        assert_eq!(
+            on("core", "dev", "sim"),
+            ["core turns a test feature on by default"]
+        );
+    }
 
     #[test]
     fn a_member_in_no_tier_is_an_offence() {

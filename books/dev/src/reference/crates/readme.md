@@ -19,6 +19,8 @@ changed crate's own guide leaves those claims stale.
 
 ## The crates, in dependency order
 
+- [verbatim-names-ids](verbatim-names-ids.md) — the derive by which a type
+  says which reader objects it names.
 - [verbatim-model](verbatim-model.md) — the normalized tree, event, and
   identity vocabulary every other crate speaks.
 - [verbatim-i18n](verbatim-i18n.md) — Fluent localization (D10).
@@ -58,6 +60,8 @@ changed crate's own guide leaves those claims stale.
   one synthesizer in its own process.
 - [verbatim-core](verbatim-core.md) — the pure reducer, flight recorder,
   and dump format.
+- [verbatim-core-rewrite](verbatim-core-rewrite.md) — the rewrite's Core: one
+  queue of async jobs, its driver, and the peers it asks.
 - [verbatim-replay](verbatim-replay.md) — a dump replayed through the
   reducer, each input and its effects on one line (`cargo xtask replay`).
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
