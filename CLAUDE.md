@@ -5,7 +5,7 @@
 Verbatim: a screen reader for Windows 11 (x64 and ARM64), written in Rust.
 
 - `books/dev/src/explanation/architecture.md` — decisions of record, read this before proposing any design or implementation work.
-- `docs/roadmap.md` — the milestones ahead, completed milestones are archived in `docs/roadmap-done.md`.
+- `docs/roadmap.md` — the rewrite's phases in order, each summarised with a link to its file in `docs/roadmap/`, which lists every NVDA item and piece of work in that phase as checklists. Completed milestones are archived in `docs/roadmap-done.md`.
 - `books/` — the documentation published to GitHub Pages, one mdBook per book, each arranged after Diataxis (tutorials, how-to guides, reference, explanation): `books/dev/` the Development guide, `books/extensions/` the Extensions guide, `books/user/` the User guide. A page joins its book's `SUMMARY.md`, and names anything outside its book, an agent-only document included, by its full GitHub address, because the site carries nothing else (`cargo xtask docs` checks both).
 - `docs/` — the working documents only agents read, never published: the roadmap, the design records of work not yet built, the parity ledger, `docs/nvda/` and the flaky-test list. `docs/readme.md` is the index of both, with reading paths; `books/dev/src/reference/glossary.md` defines Verbatim's invented vocabulary.
 - `books/dev/src/reference/crates/` — the reviewer's guide to the implemented crates, one file per crate (`books/dev/src/reference/crates/readme.md` is the index): what each does, its public API, and how the intricate parts work. Keep the file for a crate current when its public API changes.
@@ -33,7 +33,7 @@ Claude decides everything except the items below. It records each decision where
 2. Trust boundaries: what is sandboxed, what extensions may do, UIAccess and secure screens.
 3. Which process or thread runs which work.
 4. A new kind of request, reply, text operation, waiting request or queue hook in Core's protocol (ADR 0003, "A new command adds no kind of request").
-5. Scope and order: what each milestone includes, and any entry added to `docs/roadmap.md`.
+5. Scope and order: what each phase includes, the phases' order, and any new scope added to the roadmap or a phase file.
 6. Adopting or replacing a major dependency, and licensing.
 7. This file, `REVIEW.md` and `books/dev/src/reference/testing.md`.
 
