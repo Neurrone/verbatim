@@ -309,6 +309,43 @@ class Rules(unittest.TestCase):
 		# 3 characters at 60 ms each, and 500 ms of pause.
 		self.assertEqual((answer, misses), ([[680_000, "index"]], []))
 
+	def test_09_what_nvda_does_as_an_index_is_due_comes_first(self):
+		"""NVDA's main thread acts at the time the first utterance's index is due, before the synthesizer's thread runs."""
+		for name, act, expected in (
+			("cancel and speak", "synth.cancel(), synth.speak(['twelve', IndexCommand(2)])", [[540_000, 2]]),
+			("cancel", "synth.cancel(), wx.CallLater(120, synth.speak, ['ten', IndexCommand(2)])", [[480_000, 2]]),
+			("pause", "synth.pause(True), wx.CallLater(500, synth.pause, False)", [[680_000, 1]]),
+		):
+			with self.subTest(name):
+				answer, misses = probe(
+					"import synthDriverHandler, wx\n"
+					"from speech.commands import IndexCommand\n"
+					"synth = synthDriverHandler.getSynth()\n"
+					"synth.cancel()\n"
+					"speaker.said.clear()\n"
+					"start = clock.now\n"
+					"synth.speak(['ten', IndexCommand(1)])\n"
+					f"wx.CallLater(180, lambda: ({act}))\n"
+					"mainloop.run(start + 1_000_000)\n"
+					"answer = [[one['t'] - start, one['index']] for one in speaker.said if one['kind'] == 'index']",
+				)
+				self.assertEqual((answer, misses), (expected, []))
+
+	def test_09_nvda_can_switch_synthesizer(self):
+		answer, misses = probe(
+			"import synthDriverHandler\n"
+			"from speech.commands import IndexCommand\n"
+			"for name in ('silence', 'espeak'):\n"
+			"	answer.append([synthDriverHandler.setSynth(name), synthDriverHandler.getSynth().name])\n"
+			"	mainloop.run(clock.now + 100_000)\n"
+			"speaker.said.clear()\n"
+			"start = clock.now\n"
+			"synthDriverHandler.getSynth().speak(['ten', IndexCommand(1)])\n"
+			"mainloop.run(start + 1_000_000)\n"
+			"answer += [[one['t'] - start, one['kind']] for one in speaker.said]",
+		)
+		self.assertEqual((answer, misses), ([[True, "silence"], [True, "espeak"], [180_000, "index"]], []))
+
 	def test_10_nvdas_data_is_the_installed(self):
 		answer, misses = probe(
 			"import characterProcessing as c\n"

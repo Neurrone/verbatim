@@ -14,7 +14,7 @@ import gate
 gate.allow(
 	"espeak",
 	"espeak_Info espeak_Initialize espeak_SetSynthCallback espeak_ListVoices espeak_GetCurrentVoice"
-	" espeak_SetVoiceByName espeak_SetVoiceByProperties espeak_SetParameter espeak_GetParameter",
+	" espeak_SetVoiceByName espeak_SetVoiceByProperties espeak_SetParameter espeak_GetParameter espeak_Terminate",
 )
 
 #: How long a character takes to say, in microseconds (Claude, 2026-12-04).
@@ -65,7 +65,8 @@ def install() -> None:
 	from synthDrivers import _espeak, espeak
 
 	# No audio device is opened.
-	_espeak.nvwave = types.SimpleNamespace(WavePlayer=lambda **_: None)
+	player = types.SimpleNamespace(stop=lambda: None, close=lambda: None)
+	_espeak.nvwave = types.SimpleNamespace(WavePlayer=lambda **_: player)
 
 	class Synthesizer(espeak.SynthDriver):
 		def __init__(self):
@@ -73,6 +74,7 @@ def install() -> None:
 			#: When each mark of the utterance being said is reached, `None` for its end.
 			self.marks: list[tuple[int, int | None]] = []
 			self.paused: int | None = None
+			clock.dues.append(self.due)
 			threading.Thread(target=self._report, name="synthesizer", daemon=True).start()
 
 		def speak(self, speechSequence):
@@ -100,9 +102,16 @@ def install() -> None:
 		def due(self) -> int | None:
 			return self.marks[0][0] if self.marks and self.paused is None else None
 
+		def reached(self) -> bool:
+			due = self.due()
+			return due is not None and due <= clock.now
+
 		def _report(self):
 			while True:
-				clock.wait(lambda: (due := self.due()) is not None and due <= clock.now)
+				clock.wait(self.reached)
+				# Another thread may have run since, and cancelled, spoken or paused.
+				if not self.reached():
+					continue
 				_, index = self.marks.pop(0)
 				if index is None:
 					synthDoneSpeaking.notify(synth=self)
@@ -110,13 +119,6 @@ def install() -> None:
 					_note("index", index=index)
 					synthIndexReached.notify(synth=self, index=index)
 
-	def due():
-		import synthDriverHandler
-
-		synthesizer = synthDriverHandler.getSynth()
-		return synthesizer and synthesizer.due()
-
-	clock.dues.append(due)
 	espeak.SynthDriver = Synthesizer
 
 	import nvwave
