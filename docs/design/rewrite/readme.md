@@ -4,6 +4,8 @@ The design of Verbatim's rewrite (`docs/roadmap.md`, "The rewrite") and the work
 
 ## The designs
 
+- [scope.md](scope.md): everything Dickson has agreed for the rewrite as of 2026-12-03; it wins over design.md until design.md is revised around it.
+
 - [design.md](design.md): the rewrite's skeleton: the protocol, the records in each process, Core's queue and async rules, the readers as reducers, held views, the simulator, the recorder and the verification against NVDA, with Dickson's decisions and what is provisional.
 - [extensions-design.md](extensions-design.md): the extensions design, rewritten for the rewrite, with M5 in it from the start.
 

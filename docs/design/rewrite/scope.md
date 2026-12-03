@@ -1,0 +1,83 @@
+# The rewrite's agreed scope
+
+Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03. Where this page and [design.md](design.md) differ, this page wins until design.md is revised around it. Each decision is Dickson's unless marked "(Claude, 2026-12-03)". The evidence behind each is in the session studies named at the end; the ones a standing decision cites move into this folder when the design is revised.
+
+## Goals
+
+- Development speed and correctness against NVDA are both critical.
+- Feature code reads as plainly as NVDA's Python, so that a behaviour can be checked against NVDA's source line by line.
+- Once the per-process infrastructure exists, a behaviour costs about 1.3 times NVDA's source lines for it. A behaviour touching fewer than 5 files is reasonable; 8 or more is excessive. A new message type per feature is acceptable when it is cheap, since it buys compiler checks.
+- One way of doing each thing: where two mechanisms could express a pattern, one is removed or a rule says which applies.
+- Extensions, built-in and third-party, can be written against the same model; this is tested against real NVDA add-ons.
+- A change is verified in as few test lines and as little time as possible without losing coverage, and real accessibility API calls are tested, since many bugs lie there.
+- Performance budgets are today's.
+- The rewrite goes ahead; no gate stops it. Gates decide how far its verification is trusted or grown.
+- The simplification work is part of the rewrite.
+
+## Placement
+
+- The rewrite happens on main. Today's product moves to a `legacy` branch, with a `pre-rewrite` tag, kept for checking against.
+- The process split stays: Core, the listener, one outpost per application, the hosts, the speech and audio process, the supervisor (ADR 0003).
+- `verbatim-core` is in the GPL logic tier (commit 7fa902e17).
+- All of the roadmap's outstanding milestones are absorbed into the rewrite, and the roadmap is rewritten as its phases.
+
+## Core's state and control flow
+
+- Core's jobs are async functions run one at a time from its queue; the compiler splits them at each wait. Features wait only through `cx.ask` and Core's approved waits, tests drive whole jobs, and the driver's step-runner is one small module, so a later switch to explicit state machines stays cheap.
+- Behaviour that outlives one job (say-all, terminals, progress bars, browse documents) lives in records.
+- State is in two parts:
+  - `decided`: values Core chose by running a job, changed only by the running job.
+  - `observed`: Core's latest picture of the outside world, and Core's own requests in flight.
+- Rule: an input handled out of turn may change `observed`, queue a job or end an owner, and never changes `decided`. The compiler enforces it: an out-of-turn handler, a request's answer included, receives a view that reaches only the `observed` halves, so anything it wants decided becomes a queued job.
+- Each owner's record (for example `Application`, keyed by process) holds its own `decided` and `observed` halves inside it: one map, one removal at the owner's end, so the halves cannot fall out of step.
+- The committed focus keeps the focus, its line of ancestors and its ids, plus a `FocusKind` whose variants carry only the facts that kind of control has (an edit field's selection and IME composition, a tree item's announced states). The whole value is replaced at the next commit, so those facts end with it by containment.
+- Make invalid states unrepresentable across every record: 43 of about 65 inventoried records change shape for it (Claude, 2026-12-03), including one output value in the speech process, a single front of the queue, lifecycle enums for the outpost and supervisor roots, and the four valid-looking values standing for "missing" that the matrix and the shapes study found.
+- Sleep mode is a `decided` field of the application's record.
+- Out-of-turn edits follow NVDA: a key's speech cut is a queued job (NVDA `inputCore.py` 594 to 603), and say-all stops inside it; a desktop switch becomes a queued focus, and it ends the running job's wait through the existing pending-focus end cause, with no new hook.
+- New waits approved: "run what's pending" (NVDA's nested event pump) and a wait for blocking work on Core's own side (the clipboard, slow shell calls).
+- The speech process becomes one root in the rewrite, with no shared locks. It holds the speech settings ring and the per-profile speech values.
+
+## How Core asks the readers
+
+- Every question goes through the generic batch of steps (`Op` in `verbatim-model`); it already covers the caret watch (`WaitForCaret`) and UI Automation remote programs, which are an execution strategy for batch steps.
+- Named requests are the exception, only for what cannot be a step, and each is available to extensions too.
+- Dickson approves every new batch step.
+- The listener walks a kept element's ancestors by plain calls, never by a remote program, to avoid UI Automation's hang when two processes run remote operations at once.
+
+## Verification
+
+- Each scenario is one file that drives NVDA's recording, Verbatim's recording and the live end-to-end run, with video.
+- A recording is the whole run, setup included. Speech is compared from the first step of the scenario's body, marked in the recording. A step ends on the application's state plus the screen reader going quiet, and the end is saved as a marker. Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
+- Each recording stores Verbatim's own expected speech (its snapshot) beside live NVDA's speech. CI checks Verbatim against its snapshot exactly. Each difference between the snapshot and NVDA's speech is explained by a parity ledger entry. NVDA's speech is a reference, never Verbatim's expectation.
+- Live runs of the same scenario compare with the same snapshot. A live run whose speech differs, where the replay of the run's own captured world reproduces it, has met a new world: a rare situation becomes a new recording with a reviewed expectation, and drift is re-recorded. Ordering differences with the same speech are ignored.
+- The detail only NVDA needs is captured behind a setting passed to Verbatim, always on in development and on the runner.
+- Headless NVDA runs when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps. A recording is checked against live NVDA's logged calls, including those its native in-process code makes.
+- Generated worlds follow four rules: cited evidence, measured timing, failures count only when reproduced live, headless NVDA judges. Further investment depends on how many real bugs they find.
+- NVDA is a scaffold: an area's NVDA recordings come down once Verbatim implements all of NVDA's functionality in that area, from the port list. No drift job.
+- The real-API matrix (every batch step, read, event and action by UI Automation plain and remote, MSAA, window messages, IAccessible2, the Java bridge and Office's object models) has every cell supported, planned or not applicable, with a build check. It replaces the design's live API tests.
+- An application counts as supported only once it has live end-to-end scenarios.
+- Every scenario runs live on every push, kept affordable by keeping recordings and scenarios short.
+- Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions (a change to CLAUDE.md, to be made with the rewrite).
+- mockapp's tests that drive Core are removed area by area, once that area's recordings pass and the matrix covers its calls.
+- Synthesizers, built-in ones included, are extensions; one contract suite every synthesizer passes. WASAPI is tested on this machine with loopback capture. One local audible scenario family.
+- `cargo xtask nvda compare` is superseded by recording with live NVDA. When that lands, CLAUDE.md's "Evidence" line on compare mode becomes: "NVDA's speech is a reference, never Verbatim's expectation: each recording stores live NVDA's speech beside Verbatim's own snapshot, Verbatim is checked only against its snapshot, and every difference from NVDA's speech is explained by a parity ledger entry, because pinning NVDA's speech as what Verbatim must say failed across 80 scenarios (2026-11-21)." (wording approved 2026-12-03).
+
+## Functionality added to scope
+
+- MSAA live-region change events.
+- NVDA's handling of particular kinds of window, as extensions where that fits: the month calendar, Delphi, Qt, wxWidgets web views, the HTML Help keyword list, the Internet Explorer engine in HTML Help and other hosts, Adobe Acrobat and AkelPad.
+- The full list of NVDA functionality to port, divided into phases, is the next document.
+
+## Open
+
+- The ADR for the rewrite: its table of contents awaits Dickson's approval.
+- The prototype's slice, the port order and the phases.
+- Extension API additions, decided at their phases.
+- Scope questions: an add-on store, vision provider modules, speech observers, Remote across the secure desktop.
+- When the rewrite is ready for daily use.
+- The terminal model's `owed` field shape (Claude).
+- The cost of full world capture in live runs, to be measured.
+
+## Studies behind this page
+
+In the session scratchpad of 2026-12-03, to move here when the design is revised: `research/rust-state-machines.md`, `research/rust-state-machine-forms.md`, `model/stale-state-options.md`, `model/caret-key-simplest.md`, `model/state-inventory.md`, `model/state-shapes.md`, `studies/verification-strategy.md`, `studies/api-matrix.md`.
