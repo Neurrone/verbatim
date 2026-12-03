@@ -212,14 +212,12 @@ impl Disk {
         let mut directory = String::new();
         for part in path.split('/').filter(|part| !part.is_empty()) {
             let names = self.listings.entry(directory.clone()).or_insert_with(|| {
-                fs::read_dir(self.root.join(&directory))
-                    .map(|entries| {
-                        entries
-                            .filter_map(Result::ok)
-                            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                            .collect()
-                    })
-                    .unwrap_or_default()
+                fs::read_dir(self.root.join(&directory)).map_or_default(|entries| {
+                    entries
+                        .filter_map(Result::ok)
+                        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                        .collect()
+                })
             });
             if !names.contains(part) {
                 return false;
@@ -302,7 +300,7 @@ fn links_of(documents: &[(String, String)], file: &str) -> BTreeSet<String> {
     documents
         .iter()
         .find(|(path, _)| path == file)
-        .map(|(path, text)| {
+        .map_or_default(|(path, text)| {
             scan(text)
                 .into_iter()
                 .filter_map(|item| match item {
@@ -315,7 +313,6 @@ fn links_of(documents: &[(String, String)], file: &str) -> BTreeSet<String> {
                 .filter_map(|relative| resolve(path, &relative))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Rule 4: a violation for each page of a book that the book's

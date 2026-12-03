@@ -1531,12 +1531,10 @@ impl ReducerThread<'_> {
             let now = live::Held {
                 nodes: held
                     .get(outpost)
-                    .map(|nodes| nodes.iter().map(|id| id.number()).collect())
-                    .unwrap_or_default(),
+                    .map_or_default(|nodes| nodes.iter().map(|id| id.number()).collect()),
                 anchors: anchors
                     .get(outpost)
-                    .map(|anchors| anchors.iter().map(|anchor| anchor.0).collect())
-                    .unwrap_or_default(),
+                    .map_or_default(|anchors| anchors.iter().map(|anchor| anchor.0).collect()),
                 told: told.remove(outpost).unwrap_or_default(),
                 acknowledged: live.position,
             };

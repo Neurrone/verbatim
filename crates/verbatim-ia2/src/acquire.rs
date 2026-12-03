@@ -2380,9 +2380,7 @@ pub(crate) fn role_and_states(
     role: Role,
     state: Option<i32>,
 ) -> (Role, verbatim_model::StateSet, Option<isize>) {
-    let states = state
-        .map(|s| states_from_msaa(s.cast_unsigned()))
-        .unwrap_or_default();
+    let states = state.map_or_default(|s| states_from_msaa(s.cast_unsigned()));
     let (role, mut states) = adjust_role_and_states(role, states);
     if role == Role::EditableText
         && key.1 == OBJID_CLIENT.0

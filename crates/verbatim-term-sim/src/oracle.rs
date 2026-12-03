@@ -1191,6 +1191,7 @@ fn check_read(check: &mut Check, index: usize) {
             (None, Some(last)) => reads[last + 1..=index].iter().map(|read| read.erased).sum(),
             _ => 0,
         };
+        #[expect(clippy::map_unwrap_or, reason = "this crate is due for deletion")]
         let left: Vec<String> = check
             .last_lines()
             .map(|last| {

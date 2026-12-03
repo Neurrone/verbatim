@@ -340,8 +340,7 @@ pub(crate) fn rewrite(ledger: &Ledger, fields: &BTreeMap<(String, String), Decla
             let category = ledger
                 .lines
                 .get(&(file.to_owned(), key.clone()))
-                .map(|line| line.category.as_str())
-                .unwrap_or_default();
+                .map_or_default(|line| line.category.as_str());
             if category.is_empty() {
                 let _ = writeln!(text, "{key}: {} --", declaration.ty);
             } else {

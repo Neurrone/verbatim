@@ -2144,8 +2144,7 @@ impl TerminalReader {
         self.segmenter
             .word_at(text, offset, WordRules::for_text(text, None))
             .and_then(|word| text.get(word))
-            .map(str::to_owned)
-            .unwrap_or_default()
+            .map_or_default(str::to_owned)
     }
 
     /// The landing rule ("The caret's line"): one character moved, that
@@ -2223,8 +2222,7 @@ impl TerminalReader {
         let typed: String = self
             .keys
             .open()
-            .map(|keys| keys.typed.iter().map(|(text, _)| text.as_str()).collect())
-            .unwrap_or_default();
+            .map_or_default(|keys| keys.typed.iter().map(|(text, _)| text.as_str()).collect());
         let with_typing = {
             let mut line = old.text.clone();
             line.extend(std::iter::repeat_n(
@@ -2595,8 +2593,7 @@ fn character_at(text: &str, column: usize) -> String {
     byte_offset(text, column)
         .and_then(|at| crate::grapheme_at(text, at))
         .and_then(|range| text.get(range))
-        .map(str::to_owned)
-        .unwrap_or_default()
+        .map_or_default(str::to_owned)
 }
 
 /// The suggestion on the caret's row: its text after the caret in colours

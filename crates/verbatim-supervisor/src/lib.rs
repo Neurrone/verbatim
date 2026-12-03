@@ -44,6 +44,11 @@
 //! come in the order the supervisor ended and started them: an outpost's
 //! `Ended` before its replacement's `Started`.
 
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
+)]
+
 mod frames;
 mod owner;
 mod process;

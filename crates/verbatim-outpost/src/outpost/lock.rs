@@ -6,10 +6,6 @@
 //! `Lock` is the mutex and its guard, with nothing recorded.
 
 use std::ops::{Deref, DerefMut};
-#[expect(
-    clippy::disallowed_types,
-    reason = "the one place the outpost's mutex is declared"
-)]
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use verbatim_win32::held_locks::{self, Held};

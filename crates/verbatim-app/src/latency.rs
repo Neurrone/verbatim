@@ -233,14 +233,13 @@ impl Stages {
         let last_key = self
             .last_key
             .filter(|(at, _)| *at <= queued)
-            .map(|(at, typed)| {
+            .map_or_default(|(at, typed)| {
                 let kind = if typed { "typed text" } else { "typed nothing" };
                 format!(
                     " From the last key to speech {:.1}, a key that {kind}.",
                     ms(at, queued)
                 )
-            })
-            .unwrap_or_default();
+            });
         Some(format!(
             "{:.1} ms for {:?}: {event_side:.1} ms to speech and {speech_side:.1} ms to sound, \
              not counting {waited:.1} ms waiting behind earlier speech. Event: {}. Speech: {}.\

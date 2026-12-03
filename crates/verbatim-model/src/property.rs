@@ -1257,107 +1257,159 @@ pub mod props {
 
     marker!(
         /// [`PropertyId::Name`].
-        Name, String, Text
+        Name,
+        String,
+        Text
     );
     marker!(
         /// [`PropertyId::Role`].
-        Role, crate::Role, Role
+        Role,
+        crate::Role,
+        Role
     );
     marker!(
         /// [`PropertyId::Value`].
-        Value, String, Text
+        Value,
+        String,
+        Text
     );
     marker!(
         /// [`PropertyId::States`].
-        States, StateSet, States
+        States,
+        StateSet,
+        States
     );
     marker!(
         /// [`PropertyId::Description`].
-        Description, String, Text
+        Description,
+        String,
+        Text
     );
     marker!(
         /// [`PropertyId::KeyboardShortcut`].
-        KeyboardShortcut, String, Text
+        KeyboardShortcut,
+        String,
+        Text
     );
     marker!(
         /// [`PropertyId::PositionInSet`].
-        PositionInSet, u32, Count
+        PositionInSet,
+        u32,
+        Count
     );
     marker!(
         /// [`PropertyId::SetSize`].
-        SetSize, u32, Count
+        SetSize,
+        u32,
+        Count
     );
     marker!(
         /// [`PropertyId::Level`].
-        Level, u32, Count
+        Level,
+        u32,
+        Count
     );
     marker!(
         /// [`PropertyId::Rect`].
-        Rect, crate::Rect, Rect
+        Rect,
+        crate::Rect,
+        Rect
     );
     marker!(
         /// [`PropertyId::ClassName`].
-        ClassName, String, Text
+        ClassName,
+        String,
+        Text
     );
     marker!(
         /// [`PropertyId::AutomationId`].
-        AutomationId, String, Text
+        AutomationId,
+        String,
+        Text
     );
     marker!(
         /// [`PropertyId::NativeWindow`].
-        NativeWindow, WindowHandle, Window
+        NativeWindow,
+        WindowHandle,
+        Window
     );
     marker!(
         /// [`PropertyId::Process`].
-        Process, Pid, Process
+        Process,
+        Pid,
+        Process
     );
     marker!(
         /// [`PropertyId::RuntimeId`].
-        RuntimeId, super::RuntimeId, RuntimeId
+        RuntimeId,
+        super::RuntimeId,
+        RuntimeId
     );
     marker!(
         /// [`PropertyId::HasKeyboardFocus`].
-        HasKeyboardFocus, bool, Flag
+        HasKeyboardFocus,
+        bool,
+        Flag
     );
     marker!(
         /// [`PropertyId::HasTextPattern`].
-        HasTextPattern, bool, Flag
+        HasTextPattern,
+        bool,
+        Flag
     );
     marker!(
         /// [`PropertyId::RangeValue`].
-        RangeValue, Number, Number
+        RangeValue,
+        Number,
+        Number
     );
     marker!(
         /// [`PropertyId::Cell`].
-        Cell, CellPosition, Cell
+        Cell,
+        CellPosition,
+        Cell
     );
     marker!(
         /// [`PropertyId::TableCounts`].
-        TableCounts, crate::TableCounts, TableCounts
+        TableCounts,
+        crate::TableCounts,
+        TableCounts
     );
     marker!(
         /// [`PropertyId::TextSummary`].
-        TextSummary, super::TextSummary, TextSummary
+        TextSummary,
+        super::TextSummary,
+        TextSummary
     );
     marker!(
         /// [`PropertyId::ValueFromSelection`].
-        ValueFromSelection, bool, Flag
+        ValueFromSelection,
+        bool,
+        Flag
     );
     marker!(
         /// [`PropertyId::FocusedWithin`].
-        FocusedWithin, bool, Flag
+        FocusedWithin,
+        bool,
+        Flag
     );
     marker!(
         /// [`PropertyId::MsaaAddress`].
-        MsaaAddress, crate::request::HeldIds, MsaaAddress
+        MsaaAddress,
+        crate::request::HeldIds,
+        MsaaAddress
     );
     marker!(
         /// [`PropertyId::WindowShown`].
-        WindowShown, bool, Flag
+        WindowShown,
+        bool,
+        Flag
     );
     marker!(
         /// [`PropertyId::IsContent`].
-        IsContent, bool, Flag
+        IsContent,
+        bool,
+        Flag
     );
 }
 

@@ -32,6 +32,11 @@
 //! outpost hears Notepad's events here, for the watch, and tells Core
 //! nothing of them).
 
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
+)]
+
 #[path = "caret_watch/model.rs"]
 mod model;
 #[path = "caret_watch/seam.rs"]

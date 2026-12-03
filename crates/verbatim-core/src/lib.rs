@@ -11,6 +11,10 @@
 //! [`dump`], the on-disk format that turns a live flight-recorder ring into
 //! a committed replay fixture.
 
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
+)]
 #![forbid(unsafe_code)]
 // Non-test code never panics, overflows or truncates silently: arithmetic
 // is checked or saturating, indexing goes through `get`, and casts through

@@ -36,7 +36,7 @@ Decisions waiting for Dickson:
 
 ## The work
 
-- [ ] First, before any other work: `cargo xtask ci` passing on the pinned Rust toolchain, 1.100.1 (`rust-toolchain.toml`; Dickson, 2026-12-04).
+- [x] First, before any other work: `cargo xtask ci` passing on the pinned Rust toolchain, 1.100.1 (`rust-toolchain.toml`; Dickson, 2026-12-04).
 
 ### Placement and machinery
 

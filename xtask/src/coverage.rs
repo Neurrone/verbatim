@@ -425,8 +425,7 @@ fn product_lines(root: &Path, name: &str, lines: &Lines) -> Result<Lines, String
         }
         let test_lines = sources
             .get(path)
-            .map(|source| crate::waits::cfg_test_lines(source))
-            .unwrap_or_default();
+            .map_or_default(|source| crate::waits::cfg_test_lines(source));
         let kept = counts
             .iter()
             .filter(|(line, _)| {
@@ -501,9 +500,8 @@ fn write_reports(name: &str, ignore: Option<&str>) -> Result<String, String> {
     std::fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let lcov = out.join(format!("{name}.lcov"));
     let html = out.join(name);
-    let ignored: Vec<String> = ignore
-        .map(|pattern| args(&["--ignore-filename-regex", pattern]))
-        .unwrap_or_default();
+    let ignored: Vec<String> =
+        ignore.map_or_default(|pattern| args(&["--ignore-filename-regex", pattern]));
     let mut lcov_args = args(&["llvm-cov", "report", "--lcov", "--output-path"]);
     lcov_args.push(lcov.display().to_string());
     lcov_args.extend(ignored.iter().cloned());

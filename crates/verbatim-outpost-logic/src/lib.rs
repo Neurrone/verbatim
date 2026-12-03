@@ -26,6 +26,10 @@
 //! keep an object. Time is the shell's: a [`Now`] given with each input,
 //! and [`Reducer::next_timer`] for the shell's timed wait.
 
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
+)]
 // Non-test code never panics, overflows or truncates silently: arithmetic
 // is checked or saturating, indexing goes through `get`, and casts through
 // `From` or `TryFrom`. Tests are exempt, since a panic is how a test fails.

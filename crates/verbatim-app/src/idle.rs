@@ -143,10 +143,7 @@ impl<W> IdleBarrier<W> {
             }
             return Vec::new();
         }
-        self.round
-            .take()
-            .map(|current| current.waiters)
-            .unwrap_or_default()
+        self.round.take().map_or_default(|current| current.waiters)
     }
 
     /// Starts a round when one is due, returning its number for the relay:

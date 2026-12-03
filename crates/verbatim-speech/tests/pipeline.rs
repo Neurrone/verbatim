@@ -329,8 +329,7 @@ impl SpeechSettingsStore for TestStore {
             .unwrap()
             .iter()
             .find(|(id, _)| id == synth)
-            .map(|(_, values)| values.clone())
-            .unwrap_or_default()
+            .map_or_default(|(_, values)| values.clone())
     }
 
     fn persist(&mut self, synth: &SynthId, chosen: bool, values: &[(SettingId, SettingValue)]) {

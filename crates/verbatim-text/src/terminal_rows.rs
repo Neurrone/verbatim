@@ -1088,8 +1088,7 @@ impl TerminalMemory {
     pub fn lingering_ids(&self) -> Vec<LingerId> {
         self.screen
             .as_ref()
-            .map(|screen| screen.lingering.iter().map(|row| row.id).collect())
-            .unwrap_or_default()
+            .map_or_default(|screen| screen.lingering.iter().map(|row| row.id).collect())
     }
 
     /// The command mark [`TerminalMemory::add_mark`] set or returned last,

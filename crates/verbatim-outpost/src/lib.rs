@@ -11,6 +11,11 @@
 //! runs: the attach mode and mockapp's harness. The message layer every end shares is
 //! `verbatim_process::message`.
 
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
+)]
+
 pub mod arbitration;
 pub mod driver;
 mod gates;

@@ -18,6 +18,10 @@
 //!   Core of it: NVDA's local drops, the window a tell names and its
 //!   facts.
 
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
+)]
 // Non-test code never panics, overflows or truncates silently: arithmetic
 // is checked or saturating, indexing goes through `get`, and casts through
 // `From` or `TryFrom`. Tests are exempt, since a panic is how a test fails.
