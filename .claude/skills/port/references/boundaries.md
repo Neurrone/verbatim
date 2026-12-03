@@ -1,7 +1,8 @@
 # Where responsibilities go, and what crosses a boundary
 
-Read during phase 4. Map responsibilities onto the architecture that exists
-(`books/dev/src/explanation/architecture.md`), rather than inventing an NVDA-shaped one.
+Read during phase 4. Place responsibilities in Verbatim's processes and Core's queue
+(`books/dev/src/explanation/architecture.md`); within that, GPL-tier feature
+code keeps NVDA's structure (names, order and control flow).
 
 ## Which part owns each responsibility
 

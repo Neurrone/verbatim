@@ -57,13 +57,13 @@ Evidence:
 - Speech a change alters is captured from NVDA before its expectation is written: one attempt, two if the first was disturbed, and then NVDA's source decides and the test says so.
 - `cargo xtask nvda compare` is an exploration tool for drafting expectations against NVDA; it is never run in CI and its output is never committed or checked (`books/dev/src/how-to/nvda.md`, "Comparing a scenario").
 - A recording of the real application is made when a stand-in's event order is in doubt, not by default.
-- Measurements are made where a change could pass a performance budget, and at a milestone's end.
+- Measurements are made where a change could pass a performance budget, and at a phase's end.
 - The agent that writes a desktop script runs it; one agent at a time holds the desktop, named in its brief, until it reports.
 
 Running work:
 
 - Locally, run one to three scenarios, never a family or the full suite, and at most 20 runs of one scenario when judging a fix, because GitHub runs the suite on every push.
-- A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the build that removes the cause; local-only is the last resort, with its reason.
+- A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the phase that removes the cause; local-only is the last resort, with its reason.
 - One builder works in the main tree at a time, with incremental builds on; other agents only read, or work in their own worktree with `CARGO_INCREMENTAL=0` and delete its target directory when done. Keep the C: drive above 15 GB free.
 - A brief points at documents rather than restating them, names its output and limits, and asks for a short report; a subagent whose brief cannot work stops and reports rather than improvising.
 - Recurring traps of the desktop, PowerShell and the harness are written once in `books/dev/src/how-to/troubleshooting.md`, and briefs point there.

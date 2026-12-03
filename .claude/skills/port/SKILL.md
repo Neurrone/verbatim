@@ -79,7 +79,7 @@ Do not assume that an NVDA implementation detail is a Verbatim requirement, nor 
 
 ## Phase 4: Map the behavioral contract onto Verbatim
 
-Design the implementation against the architecture that exists, rather than an NVDA-shaped one. Read `references/boundaries.md` to decide which part owns each responsibility and, for work across a process or thread boundary, what crosses it and who may block.
+Design the implementation by placing responsibilities in Verbatim's processes and Core's queue; within that, GPL-tier feature code keeps NVDA's structure (names, order and control flow). Read `references/boundaries.md` to decide which part owns each responsibility and, for work across a process or thread boundary, what crosses it and who may block.
 
 Cost the design before it is built, because the number of cross-process calls an operation makes is the cost Verbatim controls and the one CI pins (`books/dev/src/reference/performance.md`, "What counts as a call" and "The ledger"). For each operation the change adds or touches, state which process makes each call into the application, which calls a UIA remote operation batches into one, what the operation reads from the event's cache rather than fetching, and what it adds to the wake-ups and locks of the listener, the outpost, or Core, and to per-event work that grows with the application. For new event support, that includes the registration itself and what every occurrence costs whether or not it is spoken. Write the expected counts into the design, for the call-count test to pin, and beside them NVDA's lines for the behaviour and the design's budget.
 
@@ -107,7 +107,7 @@ If implementation shows the agreed specification is wrong, stop the loop, return
 
 Brief implementation subagents in dependency order. Fix root causes rather than adding a mechanism for each failure, because the outpost code once became a pile of independent mechanisms each added for one live failure and had to be redesigned.
 
-Ported code in the Windows-tier (GPL) crates cites, in a comment, the NVDA source path and function it comes from; platform-neutral crates cite `docs/parity/` entries, as `docs/parity/readme.md` says, or `docs/nvda/` sections instead, per `CLAUDE.md`. Writing the citation forces the implementer to trace the logic rather than approximate it; a port of libinjection found that demanding source-line citations was what exposed omitted logic.
+Ported code in the GPL-tier crates (the logic crates and the Windows-specific crates) cites, in a comment, the NVDA source path and function it comes from; platform-neutral crates cite `docs/parity/` entries, as `docs/parity/readme.md` says, or `docs/nvda/` sections instead, per `CLAUDE.md`. Writing the citation forces the implementer to trace the logic rather than approximate it; a port of libinjection found that demanding source-line citations was what exposed omitted logic.
 
 ## Phase 8: Verify progressively
 
