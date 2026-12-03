@@ -1,13 +1,21 @@
 """The synthesizer stand-in, and what NVDA says and plays.
 
-The synthesizer has the facts of eSpeak NG, which NVDA's live captures were recorded with.
+The synthesizer is NVDA's eSpeak NG driver, which its live captures were recorded with, over the installed
+library. So its voices, languages and settings are the real ones, and only the saying is simulated.
 """
 
-import sys
 import threading
 import types
 
 import clock
+import gate
+
+# What eSpeak NG knows and is set to, which depends on its installed data alone.
+gate.allow(
+	"espeak",
+	"espeak_Info espeak_Initialize espeak_SetSynthCallback espeak_ListVoices espeak_GetCurrentVoice"
+	" espeak_SetVoiceByName espeak_SetVoiceByProperties espeak_SetParameter espeak_GetParameter",
+)
 
 #: How long a character takes to say, in microseconds (Claude, 2026-12-04).
 CHARACTER = 60_000
@@ -51,37 +59,25 @@ def _wave(fileName, **_):
 
 
 def install() -> None:
-	"""Puts the stand-in where NVDA looks for eSpeak NG."""
+	"""Has NVDA's eSpeak NG driver say its speech here."""
 	from speech import commands
-	from synthDriverHandler import SynthDriver, VoiceInfo, synthDoneSpeaking, synthIndexReached
+	from synthDriverHandler import synthDoneSpeaking, synthIndexReached
+	from synthDrivers import _espeak, espeak
 
-	class Synthesizer(SynthDriver):
-		name, description = "espeak", "eSpeak NG"
-		supportedSettings = (SynthDriver.RateSetting(), SynthDriver.PitchSetting(), SynthDriver.VolumeSetting())
-		supportedCommands = {
-			commands.IndexCommand,
-			commands.CharacterModeCommand,
-			commands.LangChangeCommand,
-			commands.BreakCommand,
-			commands.PitchCommand,
-			commands.RateCommand,
-			commands.VolumeCommand,
-			commands.PhonemeCommand,
-		}
-		supportedNotifications = {synthIndexReached, synthDoneSpeaking}
-		voice = "en"
-		language = "en"
-		availableVoices = {"en": VoiceInfo("en", "English", "en")}
-		rate, pitch, volume = 30, 40, 100
+	# No audio device is opened.
+	_espeak.nvwave = types.SimpleNamespace(WavePlayer=lambda **_: None)
 
+	class Synthesizer(espeak.SynthDriver):
 		def __init__(self):
 			super().__init__()
 			#: When each mark of the utterance being said is reached, `None` for its end.
 			self.marks: list[tuple[int, int | None]] = []
+			self.paused: int | None = None
 			threading.Thread(target=self._report, name="synthesizer", daemon=True).start()
 
 		def speak(self, speechSequence):
-			at = max([clock.now, *(at for at, _ in self.marks)])
+			now = clock.now if self.paused is None else self.paused
+			at = max([now, *(at for at, _ in self.marks)])
 			for item in speechSequence:
 				if isinstance(item, str):
 					at += len(item) * CHARACTER
@@ -92,10 +88,21 @@ def install() -> None:
 		def cancel(self):
 			_note("cancel")
 			self.marks.clear()
+			self.paused = None
+
+		def pause(self, switch):
+			if switch and self.paused is None:
+				self.paused = clock.now
+			elif not switch and self.paused is not None:
+				self.marks = [(at + clock.now - self.paused, index) for at, index in self.marks]
+				self.paused = None
+
+		def due(self) -> int | None:
+			return self.marks[0][0] if self.marks and self.paused is None else None
 
 		def _report(self):
 			while True:
-				clock.wait(lambda: bool(self.marks) and self.marks[0][0] <= clock.now)
+				clock.wait(lambda: (due := self.due()) is not None and due <= clock.now)
 				_, index = self.marks.pop(0)
 				if index is None:
 					synthDoneSpeaking.notify(synth=self)
@@ -107,12 +114,10 @@ def install() -> None:
 		import synthDriverHandler
 
 		synthesizer = synthDriverHandler.getSynth()
-		return synthesizer.marks[0][0] if synthesizer and synthesizer.marks else None
+		return synthesizer and synthesizer.due()
 
 	clock.dues.append(due)
-	module = types.ModuleType("synthDrivers.espeak")
-	module.SynthDriver = Synthesizer
-	sys.modules[module.__name__] = module
+	espeak.SynthDriver = Synthesizer
 
 	import nvwave
 	import speech.extensions

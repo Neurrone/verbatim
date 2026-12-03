@@ -130,14 +130,18 @@ def explorer() -> World:
 	return world
 
 
-DIALOG, STATIC, COMBO, EDIT, OK = 0x40A00, 0x40A02, 0x40A04, 0x40A06, 0x40A08
+DIALOG, PROMPT, LABEL, COMBO, EDIT, OK = 0x40A00, 0x40A02, 0x40A0A, 0x40A04, 0x40A06, 0x40A08
+PROMPT_TEXT = (
+	"Type the name of a program, folder, document, or Internet resource, and Windows will open it for you."
+)
 CHILD, TAB_STOP = 0x50000000, 0x10000
 
 
 def run_dialog() -> World:
 	"""The Run dialog, then Tab to OK, as `run-tab-1.jsonl` recorded NVDA doing.
 
-	Names, roles and states are the capture's. The dialog's text is taken to be the capture's "Run DLL".
+	Names, roles and states are the capture's. The dialog's texts are those of its template in `shell32.dll`. The
+	captured dialog said another, which no recording explains (`test_headless.py`).
 	"""
 	world = desktop()
 	pid, tid = 5100, 5104
@@ -145,17 +149,18 @@ def run_dialog() -> World:
 	world.window(DIALOG, "#32770", "Run", DESKTOP, pid, tid, style=0x94C800C4)
 	world.object(DIALOG, 0, 9, "Run", (DESKTOP, -4), states=0x100000)
 	controls = (
-		(STATIC, "Static", "Run DLL", DIALOG, 41, {"states": 0x40}),
+		(PROMPT, "Static", PROMPT_TEXT, DIALOG, 41, {"states": 0x40}),
+		(LABEL, "Static", "Open:", DIALOG, 41, {"states": 0x40}),
 		(COMBO, "ComboBox", "Open:", DIALOG, 46, {"states": 0x100400, "value": "notepad"}),
 		(EDIT, "Edit", "Open:", COMBO, 42, {"states": 0x100004, "value": "notepad", "shortcut": "Alt+o"}),
 		(OK, "Button", "OK", DIALOG, 43, {"states": 0x100000}),
 	)
 	world.object(
-		DIALOG, -4, 18, "Run", (DIALOG, 0), children=[(hwnd, 0) for hwnd in (STATIC, COMBO, OK)], focus=(EDIT, 0),
+		DIALOG, -4, 18, "Run", (DIALOG, 0), children=[(hwnd, 0) for hwnd in (PROMPT, LABEL, COMBO, OK)], focus=(EDIT, 0),
 	)
 	for hwnd, name, text, parent, role, facts in controls:
 		held = "notepad" if hwnd == EDIT else text
-		world.window(hwnd, name, held, parent, pid, tid, style=CHILD | (0 if hwnd == STATIC else TAB_STOP))
+		world.window(hwnd, name, held, parent, pid, tid, style=CHILD | (0 if name == "Static" else TAB_STOP))
 		world.object(hwnd, 0, 9, text, (parent, -4), children=[(hwnd, -4)])
 		world.object(hwnd, -4, role, text, (hwnd, 0), children=[(EDIT, 0)] if hwnd == COMBO else (), **facts)
 	for message, wparam, answer in ((0x0E, 0, 7), (0xBA, 0, 1), (0xBB, 0, 0), (0xC1, 0, 7), (0xC9, 0, 0), (0xC9, 7, 0)):
@@ -182,7 +187,7 @@ KEYS = {
 }
 
 
-def editor(title: str, text: str) -> World:
+def editor(title: str, text: str, culture: int = 2057) -> World:
 	"""Notepad in front with a text, its caret at the start."""
 	world = desktop()
 	pid, tid = 8120, 8124
@@ -196,7 +201,7 @@ def editor(title: str, text: str) -> World:
 		"editor", "notepad", "Document", "Text editor", ["Text", "Text2"], NativeWindowHandle=EDITOR,
 		ClassName="RichEditD2DPT", IsTextPatternAvailable=True,
 	)
-	world.document("editor", text, 0)
+	world.document("editor", text, 0, culture=culture)
 	front(world, FRAME, EDITOR)
 	world.focus("editor")
 	return world
@@ -279,14 +284,24 @@ def events() -> World:
 
 
 def quick_focus() -> World:
-	"""The focus passing through a button, and gone from it before its event is handled."""
+	"""The focus passing through a button, and gone from it by the end of NVDA's first read of it."""
 	world = editor("focus - Notepad", "\r")
 	for name in ("passed", "reached"):
 		world.element(name, "editor", "Button", name)
 	world.step("change", "focus")
+	world.takes = 5_000
 	world.focus("passed")
-	world.focus("reached")
+	world.takes = 0
+	world.t += 5_000
+	world.move("reached")
+	world.t += 50_000
+	world.event("AutomationFocusChanged", "reached")
 	return world
+
+
+def french() -> World:
+	"""Notepad in front with a French text."""
+	return editor("french - Notepad", "bonjour\r", culture=1036)
 
 
 if __name__ == "__main__":

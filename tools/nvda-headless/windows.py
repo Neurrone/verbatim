@@ -20,10 +20,8 @@ from misses import miss
 gate.allow("nvdahelperlocal", "calculateCharacterBoundaries calculateCharacterOffsets calculateWordOffsets")
 # Braille translation.
 gate.allow("liblouis", "*")
-# Languages and their names.
-gate.allow("kernel32", "LocaleNameToLCID LCIDToLocaleName GetLocaleInfoEx GetLocaleInfoW SetThreadLocale")
 # This process.
-gate.allow("kernel32", "GetModuleHandleW GetLastError SetLastError GetCurrentThreadId")
+gate.allow("kernel32", "SetThreadLocale GetModuleHandleW GetLastError SetLastError GetCurrentThreadId")
 # NVDA's configuration, in the run's own folder.
 gate.allow("kernel32", "MoveFileExW")
 
@@ -187,9 +185,72 @@ def GetSystemMetrics(index):
 	return 0  # No touch screen: touch is not replayed.
 
 
+# Windows' own tables describe a locale. Which one is the user's, and the language Windows names them in, are the
+# world's, and the changes this machine's user made to a locale are left out.
+
+#: The kinds of locale fact that depend on the locale alone, by their `languageHandler.LOCALE` values.
+PLAIN = (0xC, 0xD, 0x1001, 0x1002, 0x1004)
+#: A locale's and a language's name in Windows' language, each with the kind that gives it in English.
+NAMES = {0x2: 0x72, 0x6F: 0x1001}
+NO_USER_OVERRIDE = 0x80000000
+#: The identifiers that mean the user's locale or the system's.
+DEFAULTS = (0, 0x400, 0x800, 0xC00)
+#: The identifier shared by every locale without one of its own.
+UNSPECIFIED = 0x1000
+
+
+def described(function: str, *args) -> int:
+	genuine = gate.genuine("kernel32", function)
+	genuine.restype = ctypes.c_uint32
+	genuine.argtypes = [ctypes.c_wchar_p if isinstance(arg, str) else ctypes.c_size_t for arg in args]
+	return genuine(*args)
+
+
+def named(locale: int) -> int | str:
+	"""The address of a locale's name, or the user's where NVDA gave none."""
+	return locale or world.read("header")["locale"]
+
+
+def identified(lcid: int) -> int:
+	if lcid == UNSPECIFIED:
+		raise miss("locale 0x1000: which one it means depends on the machine")
+	return GetUserDefaultUILanguage() if lcid in DEFAULTS else lcid
+
+
+def kind_of(fact: int) -> int:
+	if fact in NAMES:
+		locale = world.read("header")["locale"]
+		if locale.split("-")[0] != "en":
+			raise miss(f"locale: names in the Windows language of {locale}")
+		fact = NAMES[fact]
+	elif fact not in PLAIN:
+		raise miss(f"locale: fact {fact:#x}")
+	return fact | NO_USER_OVERRIDE
+
+
+@standin("kernel32")
+def LocaleNameToLCID(locale, flags):
+	return described("LocaleNameToLCID", named(locale), flags)
+
+
+@standin("kernel32")
+def LCIDToLocaleName(lcid, text, size, flags):
+	return described("LCIDToLocaleName", identified(lcid), text, size, flags)
+
+
+@standin("kernel32")
+def GetLocaleInfoEx(locale, fact, text, size):
+	return described("GetLocaleInfoEx", named(locale), kind_of(fact), text, size)
+
+
+@standin("kernel32")
+def GetLocaleInfoW(lcid, fact, text, size):
+	return described("GetLocaleInfoW", identified(lcid), kind_of(fact), text, size)
+
+
 @standin("kernel32")
 def GetUserDefaultUILanguage():
-	return ctypes.windll.kernel32.LocaleNameToLCID(ctypes.c_wchar_p(world.read("header")["locale"]), 0)
+	return LocaleNameToLCID(0, 0)
 
 
 #: The key its hook is seeing, the keys down, and the lock keys' states, off until the world says otherwise.

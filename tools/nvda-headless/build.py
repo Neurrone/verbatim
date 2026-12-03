@@ -126,7 +126,7 @@ HEADER = {
 }
 #: What a text has throughout.
 ATTRIBUTES = {
-	"AnnotationTypes": {"i4s": []}, "Culture": {"i4": 2057}, "IsReadOnly": {"bool": False},
+	"AnnotationTypes": {"i4s": []}, "IsReadOnly": {"bool": False},
 	"StyleId": {"i4": 0}, "StyleName": {"text": ""}, "FontName": {"text": "Consolas"}, "FontSize": {"r8": 11.0},
 	"FontWeight": {"i4": 400}, "IsItalic": {"bool": False}, "Link": "not_supported",
 	"StrikethroughStyle": {"i4": 0}, "UnderlineStyle": {"i4": 0},
@@ -141,6 +141,8 @@ class World:
 	def __init__(self, **header):
 		self.lines: list[dict] = [{"header": HEADER | header}]
 		self.t = 0
+		#: How long reading an element takes.
+		self.takes = 0
 		self.elements: dict[str, dict] = {}
 		self.steps = 0
 		self.focused = None
@@ -201,7 +203,7 @@ class World:
 		props = held["props"]
 		patterns = ("Text", "Text2", "TextEdit", "Value", "SelectionItem", "Selection2", "Toggle", "Invoke", "Window")
 		return {
-			"t0": self.t, "t1": self.t, "id": id, "runtime_id": [42, held["number"]],
+			"t0": self.t, "t1": self.t + self.takes, "id": id, "runtime_id": [42, held["number"]],
 			"view": {"control": props["IsControlElement"], "content": props["IsContentElement"]},
 			"raw_parent": {"is": held["parent"]} if held["parent"] else "none",
 			"raw_children": {"complete": True, "items": list(held["children"])},
@@ -209,7 +211,9 @@ class World:
 			"patterns": {name: name in held["patterns"] for name in patterns},
 		}
 
-	def document(self, id: str, content: str, caret: int, selected: int | None = None) -> None:
+	def document(
+		self, id: str, content: str, caret: int, selected: int | None = None, culture: int = 2057,
+	) -> None:
 		"""An element's text, with the caret, or a selection that ends at it."""
 		lines = [at for at in range(len(content)) if not at or content[at - 1] == "\r"]
 		words = [
@@ -220,7 +224,7 @@ class World:
 		self.lines.append({
 			"text": {
 				"t0": self.t, "t1": self.t, "element": id, "model": "uia", "content": content,
-				"runs": [{"span": [0, len(content)], "attributes": ATTRIBUTES}],
+				"runs": [{"span": [0, len(content)], "attributes": ATTRIBUTES | {"Culture": {"i4": culture}}}],
 				"selection": {"complete": True, "items": [[caret if selected is None else selected, caret]]},
 				"caret": {"is": {"at": caret, "active": True}},
 				"visible": {"complete": True, "items": [[0, len(content)]]},
@@ -239,12 +243,16 @@ class World:
 
 	def focus(self, id: str) -> None:
 		"""The application moves the focus, and UI Automation says so."""
+		self.move(id)
+		self.event("AutomationFocusChanged", id)
+
+	def move(self, id: str) -> None:
+		"""The application moves the focus."""
 		if self.focused:
 			self.change(self.focused, HasKeyboardFocus=False)
 		self.focused = id
 		self.change(id, HasKeyboardFocus=True)
 		self.add("focus", id=id)
-		self.event("AutomationFocusChanged", id)
 
 	def event(self, name: str, sender: str) -> None:
 		self.uia({"event": name}, sender)

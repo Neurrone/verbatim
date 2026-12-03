@@ -20,8 +20,6 @@ real: dict[str, set[str]] = {
 }
 #: Stand-ins, by DLL and name.
 standins: dict[tuple[str, str], Callable] = {}
-#: The real functions NVDA called.
-passed: set[tuple[str, str]] = set()
 _originals: dict[tuple[str, str], Callable] = {}
 
 _raised = threading.local()
@@ -79,8 +77,6 @@ class _Gated:
 			function = type(self)(_address(standins[self.source]))
 			function.argtypes, function.restype, function.source = self.argtypes, self.restype, self.source
 			return function(*args, **kwargs)
-		if self.source is not None and self.source not in standins:
-			passed.add(self.source)
 		answer = super().__call__(*args, **kwargs)
 		error, _raised.error = getattr(_raised, "error", None), None
 		if error is not None:
@@ -92,8 +88,8 @@ def _take(dll, name, at: Callable, named: Callable):
 	"""The function pointer for `name` in `dll`: `at` makes one from an address, `named` the real one."""
 	library = os.path.basename(str(dll._name)).lower().removesuffix(".dll")
 	source = (library, name if isinstance(name, str) else f"#{name}")
+	_originals[source] = named
 	if source in standins:
-		_originals[source] = named
 		function = at(_address(standins[source]))
 	else:
 		function = named()
