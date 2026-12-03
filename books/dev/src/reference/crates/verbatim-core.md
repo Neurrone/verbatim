@@ -915,7 +915,7 @@ code is in `reduce.rs` unless named.
     check found no window, or whose text is empty, is dropped. One
     processed "most recent" or "important most recent" cuts speech, or
     during say-all is spoken at Next, after the line being read, until
-    M6.3 gives speech an interrupt-and-resume priority; every other is
+    the product phase gives speech an interrupt-and-resume priority; every other is
     queued.
   - A toast, a UI Automation window opened whose nearest window is a
     Windows Runtime core window (NVDA's toast test), is dropped when its
@@ -1497,7 +1497,7 @@ committed. The lock state is a fact beside the input desktop, recorded
 from `QueueInput::Lock` and the startup query, unknown counting as
 locked (`SrState::session_locked`), a Verbatim-only rule, security
 mitigation B3 (`docs/design/security-model.md`); nothing judges it before
-M8.7, which brings the rules for objects below the lock screen.
+the installation phase's UIAccess, which brings the rules for objects below the lock screen.
 
 ## Key numbers
 

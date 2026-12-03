@@ -2,7 +2,7 @@
 
 In this tutorial you turn the modules from the earlier tutorials into an extension other people can install. A `.vext` file is a zip with a different name, as NVDA's add-ons are.
 
-This tutorial is a draft written against the design for milestone M5.
+This tutorial is a draft written against the design for the extensions phase.
 
 ## Lay out the folder
 

@@ -4,7 +4,7 @@ NVDA's non-speech audio vocabulary is small and grew case by case;
 what makes it worth documenting is the *scheduling model* — which
 sounds are synchronized with speech and which just fire — because
 that split is exactly the design surface for any richer earcon system
-(Verbatim's M11 themes). This file covers both.
+(Verbatim's audio themes, in the configurability phase). This file covers both.
 
 ## The two scheduling mechanisms
 
@@ -101,4 +101,4 @@ theming layer, no per-sound volume/pan model beyond the beep API's
 stereo parameters, and no way for the same semantic event to render
 as word, earcon, or parameter change by configuration — which is
 precisely the gap D12's span/theme architecture is positioned to
-close in M11.
+close in the configurability phase.

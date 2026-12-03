@@ -184,7 +184,7 @@ focus.
   reads it: stars in a classic edit control, whose text Verbatim masks as
   NVDA's edit control text does, and the provider's circles in a WPF
   `PasswordBox`; a typed character is still echoed as "star"
-  ([input.md](input.md)). Without symbol processing (M8.2) the masked text
+  ([input.md](input.md)). Without symbol processing (configurability phase) the masked text
   is spoken as its characters, where NVDA says a run of stars by its
   count and drops a line of circles: Tab into a Windows Forms password
   box holding six characters says "Password edit protected" and
@@ -227,7 +227,7 @@ no end-to-end scenario covers it).
 ### Focus announcement cases not yet built
 
 Verbatim: **not yet (unscheduled)**, but for the display model's case,
-which is M17.
+which is the display model phase's.
 
 - In Windows 11 Notepad, opening a file in a Notepad already running:
   NVDA announces the window again as its title changes to the file's
@@ -239,7 +239,7 @@ which is M17.
   copies the name and value, where NVDA spells and copies the name and
   the same text it read.
 - An owner-drawn list view's display text, which needs a display model
-  (M17).
+  (display model phase).
 - UIA read-only state from a text pattern's document range, which NVDA
   falls back to when `ValueIsReadOnly` is unsupported.
 - Events NVDA handles that Verbatim does not subscribe to: UIA

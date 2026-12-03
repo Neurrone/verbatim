@@ -71,18 +71,18 @@ the application receives is the modifier's press, the mask, then its
 release. Checked live by the `kb:verbatim+alt+home` and
 `kb:verbatim+alt+end` steps of `text_box_review_cursor` and
 `notepad_review_cursor`; no binding uses a Windows key or Control and
-Shift, so those are unit-tested only. Input help, not yet built (M8.1),
+Shift, so those are unit-tested only. Input help, not yet built (configurability phase),
 must skip the guard as NVDA's does. Limitation: no mask is sent to an
 elevated window, nor would one sent reach it, since Windows drops input
 Verbatim sends to a window of higher integrity without uiAccess, so Alt
 released after a Verbatim command there still opens the menu bar; the
-fix is uiAccess (M8.7). A Verbatim gesture pressed with such a modifier
+fix is uiAccess (installation phase). A Verbatim gesture pressed with such a modifier
 stuck down, as after the secure desktop, sends a harmless mask.
 
 ### Gesture map / rebindable input, input help mode
 
 Verbatim: **partial**. The map exists; the user rebinding UI and input
-help are not yet built (M8.1).
+help are not yet built (configurability phase).
 
 ### Typed-character echo
 
@@ -98,7 +98,7 @@ NVDA's `isFocusEditable` excludes a read-only focus of every role
 (captured 2026-11-19), which `read_only_field_typing` types into its
 stand-in. Limitation: NVDA also counts any object with the editable
 state, which IAccessible2, MSHTML and Java Access Bridge objects carry;
-Verbatim's model has no editable state until those backends arrive (M7
+Verbatim's model has no editable state until those backends arrive (the browse phase
 and later). A word is spoken when a character that is not a letter,
 mark, or number by its general category
 ends it, before that character, so a virama or
@@ -127,7 +127,7 @@ when the application receives Escape's character: in a dialog, whose
 manager takes Escape first, NVDA says "hello" too (captured the same
 day, five runs), but in Notepad, which receives it, NVDA says "hel" at
 Escape (five runs). The hook cannot tell the two apart; matching NVDA
-exactly needs the character as the application receives it, which M7's
+exactly needs the character as the application receives it, which the browse phase's
 injection helper brings. "cat", Backspace, "s", a space says "t" at
 Backspace, which forgets the word, then "s"; "cat", Backspace, "r", a
 space in one batch says "car", Backspace marked by the "r" saying
@@ -162,7 +162,7 @@ echoed; NVDA echoes it from inside the application. The same holds for
 a keyboard text service outside Chinese, Japanese, and Korean
 (Vietnamese Telex and VNI, the Indic Phonetic keyboards), found by the
 active keyboard profile: Verbatim stays silent rather than echoing the
-raw keys, until composed echo arrives with the injection helper (M7).
+raw keys, until composed echo arrives with the injection helper (browse phase).
 
 ### Mouse tracking and touch interaction
 

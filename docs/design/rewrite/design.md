@@ -1,6 +1,6 @@
 # Verbatim's skeleton, designed for a rewrite
 
-Status: design draft, Claude, 2026-11-28, second revision. Nothing in the repository changes because of it. It applies Dickson's decisions of 2026-11-28 exactly, and builds on the first slice design (`docs/design/rewrite/design.md`, called "the slice design" below), the options study (`docs/design/rewrite/options.md`), the pattern audit (`docs/design/rewrite/patterns.md`) and the headless NVDA prototype (`experiments/nvda-oracle/uia/`). This revision folds in two inventories of today's features against the design (`docs/design/rewrite/features-a.md` and `features-b.md`, called "features A" and "features B") and five inventories of NVDA's source by how it replays (`docs/design/rewrite/nvda-inventory/core.md`, `handlers.md`, `objects.md`, `speech.md` and `text.md`). It then takes in the adversarial review (`docs/design/rewrite/review-fable.md`), cited as "[review M1]" and so on by its finding numbers. Each change names its source in brackets. Every figure called an estimate is one. Every point marked "Decision for Dickson" waits for him; everything else is Claude's, marked "(Claude, 2026-11-28)" where it is a choice.
+Status: design draft, Claude, 2026-11-28, second revision, with the lines that contradicted [the agreed scope](scope.md) brought into line with it on 2026-12-03 (Claude); where the two still differ, the scope wins until this design is revised around it. The feature walks and reviews it cites by tag ("[features A]", "[review M1]") are in git at commit be4abe82f. It applies Dickson's decisions of 2026-11-28 exactly, and builds on the first slice design (`docs/design/rewrite/design.md`, called "the slice design" below), the options study (`docs/design/rewrite/options.md`), the pattern audit and the headless NVDA prototype (`experiments/nvda-oracle/uia/`). This revision folds in two inventories of today's features against the design (called "features A" and "features B") and five inventories of NVDA's source by how it replays (`docs/design/rewrite/nvda-inventory/core.md`, `handlers.md`, `objects.md`, `speech.md` and `text.md`). It then takes in the adversarial review, cited as "[review M1]" and so on by its finding numbers. Each change names its source in brackets. Every figure called an estimate is one. Every point marked "Decision for Dickson" waits for him; everything else is Claude's, marked "(Claude, 2026-11-28)" where it is a choice.
 
 ## Assessment first
 
@@ -9,20 +9,20 @@ Status: design draft, Claude, 2026-11-28, second revision. Nothing in the reposi
   - Requests owned by a record rather than the front entry. Terminal output, baseline and follow reads ("told, not yet read", Dickson, 2026-11-16, and the follow-caret ruling of 2026-11-28), classic progress-bar reads ("so no key waits behind it", 2026-11-21), the tray and taskbar walks, and the tree dump all run outside the queue today, by ruling. The section "Requests a record owns".
   - An arrival or a settle ending the front's request: a later key withdrawing a caret key's watch, a pending focus, a held key's 150 ms release. The section "Ending the front's request".
   - Ids with no home: ids that must outlive one request but subscribe to nothing (the start marker, the navigator, say-all, review anchors, a waiting caret key's bound node, the readers' last focus's listener token). Each is now named by the record that keeps it, and so is in Core's held view ("Release by held views"), which Dickson restored on 2026-11-28 in place of scope release.
-- The verification is the larger new investment, and the one that changes how work is judged. A recorded or generated world is played to NVDA, running headless, and to Verbatim, running under a seeded simulator. The two are compared step by step. The prototype matched two live captures. The NVDA inventories, though, found that today's harness silently changes NVDA's speech in at least twelve ways: stubs that accept every call drop NVDA's delayed calls and turn 50 global commands into no-ops, the stand-in synthesizer adds "(not supported)" to spelling and stalls the speech manager, the symbol dictionary for emoji is missing, and the default event limiter is off. The harness rules in "NVDA headless" close these by construction: nothing stands in silently. Three oracle experiments since then ran NVDA's real code:
+- The verification is the larger new investment, and the one that changes how work is judged. Each scenario is recorded with live NVDA and with Verbatim; CI checks Verbatim against its own snapshot, with NVDA's speech stored beside it as a reference, and headless NVDA runs over recorded and generated worlds when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps. The prototype matched two live captures. The NVDA inventories, though, found that today's harness silently changes NVDA's speech in at least twelve ways: stubs that accept every call drop NVDA's delayed calls and turn 50 global commands into no-ops, the stand-in synthesizer adds "(not supported)" to spelling and stalls the speech manager, the symbol dictionary for emoji is missing, and the default event limiter is off. The harness rules in "NVDA headless" close these by construction: nothing stands in silently. Three oracle experiments since then ran NVDA's real code:
   - on a simulated clock with scheduled threads, where the caret watch's four outcomes came out the same on every run;
   - over UI Automation text and MSAA, where all 25 steps of a live Notepad review capture matched, and the Run dialog's capture matched apart from one description;
   - over a browser document, with NVDA's own native browse buffer and live-region code loaded into the test process.
 
   The experiments also showed that where thread order decides, NVDA has a set of possible outputs, while Verbatim, deterministic for a given event order, gives one; so a point with several NVDA outcomes needs a recorded choice of the one Verbatim must give (Dickson, 2026-11-28). They showed too that the native event limiter keeps the oldest duplicate, not the newest the source reading suggested.
 - What the oracle can judge, by the inventories' replay classes: of NVDA's roughly 188,000 Python lines, about 49,000 replay as they are, about 38,000 need a named stand-in, about 9,000 need the simulated clock or thread order, about 2,600 need Windows to react to NVDA's own actions, about 27,000 are native or in-process code, and about 70,000 are not needed for speech (estimates; the inventories overlap a little). Native code is not out of reach by nature: the browsers and native experiments loaded NVDA's shipped in-process helper and hooks into the test process, so browse buffers, live regions, list views, the display model, the IME, and classic Word's and Excel's helpers over stand-in object models run in the oracle. None of them is verified yet: each must close its reads of the live machine, read the recorded world, and match a live capture before it counts [review 2 M4]. Word's remote-operation extensions ran in NVDA's local executor; through the real UI Automation core only stand-in extension calls ran, and Word's sentence movement on that path still needs a text provider [review 2 M3]. Web editors are still to be tried. Other applications' object models stay outside, verified by captures and the desktop suite.
-- A measurement gate now comes before any investment beyond the focus slice: historical Verbatim bugs and the harness defects above are re-introduced, and the verifier's catch rate decides whether the verification grows (the section "The measurement gate").
-- Size, estimated: the skeleton with the focus slice is about 12,550 product lines, against today's 224,149 product lines in all and the slice's roughly 15,000 today (the slice design's reading). NVDA's functions for the same behaviour are 1,030 lines. The verification tooling is about 20,100 lines, against today's 28,866 in `verbatim-e2e`, 11,633 in `verbatim-agent` and 49,191 in `mockapp` with its tests. Those tools stay, and the new ones replace none of them at first.
+- A measurement on the focus slice: historical Verbatim bugs and the harness defects above are re-introduced, and the verifier's catch rate decides how far the verification is trusted and grown; it stops nothing (the section "The measurement gate").
+- Size, estimated: the skeleton with the focus slice is about 12,550 product lines, against today's 224,149 product lines in all and the slice's roughly 15,000 today (the slice design's reading). NVDA's functions for the same behaviour are 1,030 lines. The verification tooling is about 20,100 lines, against today's 28,866 in `verbatim-e2e`, 11,633 in `verbatim-agent` and 49,191 in `mockapp` with its tests. Each is kept or replaced as the skeleton phase's "Replaced and removed" list gives (`docs/roadmap/skeleton.md`).
 - What is weakest:
   - World capture samples an application's state after each event, so a value that changes for less time than one read lasts is lost. Generated worlds cover those races, judged by NVDA's own code, not by Verbatim's design.
   - NVDA's polls after a key (the caret watch) observe the application's reaction to a key NVDA let through. A world can only replay the reaction it recorded, so a key that NVDA blocks but the recording delivered makes the rest of that world diverge.
-  - Remote operations: no real API is used anywhere in the replay (Dickson, 2026-11-28). The simulator runs Verbatim's remote programs by the ordinary-call path, each program's reads served at one simulated instant; live API tests prove that path against the real UI Automation core and real providers, and a program kind with no case there fails the build ("Remote operations in the replay", "Three kinds of test"). For NVDA they matter only in Word (sentence movement, a heading's collapsed state, page numbers) and in browse mode's heading search, and Word's extensions have no local form in NVDA today.
-  - Applications' object models (M13) are outside what the recorder can capture. Loading NVDA's in-process helper works only on x64, and it puts GPL binaries in the harness's own process.
+  - Remote operations: no real API is used anywhere in the replay (Dickson, 2026-11-28). The simulator runs Verbatim's remote programs by the ordinary-call path, each program's reads served at one simulated instant; the real-API matrix's remote-program contract suite proves that path against the real UI Automation core and real providers, and a program kind with no case there fails the build ("Remote operations in the replay", "Three kinds of test"). For NVDA they matter only in Word (sentence movement, a heading's collapsed state, page numbers) and in browse mode's heading search, and Word's extensions have no local form in NVDA today.
+  - Applications' object models (the office phase) are outside what the recorder can capture. Loading NVDA's in-process helper works only on x64, and it puts GPL binaries in the harness's own process.
 - Decisions for Dickson. Left open: the outcome-rule form, which Dickson will revisit during implementation with worked examples. A real-use loop is offered as an option. All are listed at the end.
 
 ## Terms
@@ -114,7 +114,7 @@ pub enum Outcome { Result(Results), Refused(Refusal), NotThere, NotResponding, E
 - On a `Watch`: `Event(Tell)`. The tell is one shape for every event (ADR 0003, "Readers tell, Core asks"): its kind, process, window, time, a token, the values cached with it, the window facts and the delivery checks. Also `Process { pid, identity }`, sent before the first item naming that process (the extensions design, section 14, "Application identity has one resolver").
 - On a `Serve`: the items above.
 - On a `Follow`: tells, as above.
-- On a host's call (M5, below): `Effect` (speech, tones) and `Wants(Batch)`.
+- On a host's call (the extensions phase, below): `Effect` (speech, tones) and `Wants(Batch)`.
 
 ### Parsing at the boundary
 
@@ -217,7 +217,7 @@ Core's state is one root, `Core`, with these records.
 
 `SrState.wants`, today's list of requests outside the queue with their tokens, has no counterpart: each such request is a ticket in its owner's record [features B, state in records].
 
-The shell's own records (the speech thread, the audio thread, the hook thread, the GUI) follow the same rules, each with its own root. They are outside Core's protocol, but inside the ledger and the sealing check. The speech manager keeps, for now, its `Mutex` cancel state, its `AtomicU64` utterance counter, its `Waiters` mutex and the theme's `RwLock` (`driver.rs` 297, `manager.rs` 81 and 661, `theme.rs` 234), listed in the ratchet so their count only falls; making it one root with a synthesizer worker is a separate build [features B, speech manager]. The hook's view of Core's held-key mode stays one lock-free load, a listed exception (`key-holding.md`, "The hook") [features A, keys].
+The shell's own records (the speech thread, the audio thread, the hook thread, the GUI) follow the same rules, each with its own root. They are outside Core's protocol, but inside the ledger and the sealing check. The speech process is one root with no shared locks: it holds the speech settings ring and the per-profile speech values, and its output is one value naming the one current utterance (scope, "Core's state and control flow"); today's `Mutex` cancel state, `AtomicU64` utterance counter, `Waiters` mutex and the theme's `RwLock` go with it. The hook's view of Core's held-key mode stays one lock-free load, a listed exception (`key-holding.md`, "The hook") [features A, keys].
 
 ### The listener
 
@@ -343,7 +343,7 @@ The rules as Dickson set them, with how each is enforced:
 
    Not stamped, and judged live at placement, as today and as NVDA does: the cap's exemption, which NVDA computes from `lastQueuedFocusObject` at the pump (`IAccessibleHandler/__init__.py` 1025 to 1035; today `limiter.rs` 358 and `entries.rs` 964 to 972), and `place` (`limiter.rs` 126 to 178). A stamp is a value, never an id, so it names nothing the held view must keep. Stamps are not exempt from async rule 4: the world-change mode treats a stamp as a read at arrival, changes the stamped fact between arrival and the decision, and the comparison with NVDA, which judges at its own point, decides whether the stamp was allowed [features A, addition H; review M3] (Claude, 2026-11-28).
 9. Obligations as types, for the known cross-record pairs only (Dickson, 2026-11-28). Where a first transition must be followed by a second in another record (a held key passed to a terminal must tell the terminal's model; the list is closed, like the owners of requests), the first returns an obligation token, a `#[must_use]` value neither `Clone` nor `Copy`, and only the second consumes it. An entry can return `Done` only with no obligation held, so a two-step change cannot stop after its first step, an early `?` included. The tokens sit in the entry's ids record beside its ids.
-10. Carry-marked types (a spike at the prototype's start) (Dickson, 2026-11-28): only types marked as carriable (ids as `IdRef`s, request handles, the answer just received) may be held across a wait in a Core entry. Clippy's `await_holding_invalid_type` is tried first; a custom lint needs a lint-runner dependency such as dylint, which is Dickson's to approve. If it works, a `bool` or a `Pid` derived from Core's facts can no longer cross a wait unseen, which today only rule 4's dynamic check catches.
+10. Carry-marked types are not adopted (Dickson, 2026-12-03): the split between decided and observed values removes the one harmful case found (scope, "Core's state and control flow"). The rejected rule was that only types marked as carriable (ids as `IdRef`s, request handles, the answer just received) may be held across a wait in a Core entry. Clippy's `await_holding_invalid_type` is tried first; a custom lint needs a lint-runner dependency such as dylint, which is Dickson's to approve. If it works, a `bool` or a `Pid` derived from Core's facts can no longer cross a wait unseen, which today only rule 4's dynamic check catches.
 
 Core's thread runs `Core::step(input, now) -> Effects`. An input is an `Answer` tagged with its peer, a key, a shell input, or a due time. Shell inputs include the hang check's answers (`RefusedHung`, `InFront`, `HangCheck`) and the live reads the shell makes on a wake that Core asked for: the menu check's read of the window in front 50 ms after a menu ends, and a lock key's state 30 ms after its press [features A, addition G]. The effects are `Send(peer, ToPeer)`, `Say(utterance)`, `WakeAt(time)`, `Log(decision)` and the shell steps, including `CheckHung`. One shell-step function, shared by the product, mockapp's harness and the simulator, applies them through an `Io` trait; the simulator's `Io` answers the hang check from the world's `window.hung`.
 
@@ -475,9 +475,9 @@ The pipeline has six stages.
 
 1. A world is recorded, or generated from a model of application behaviour.
 2. The world server serves the world to both screen readers.
-3. NVDA runs headless over it with a simulated clock.
+3. NVDA runs over it: live when the scenario is recorded, headless with a simulated clock when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps.
 4. Verbatim runs over it under the seeded simulator.
-5. A step-by-step comparison of speech and decision logs, by fingerprint, against each world's two expectation files.
+5. Verbatim's speech is checked exactly against its own snapshot; each difference between the snapshot and NVDA's speech cites a parity ledger entry.
 6. NVDA's line coverage over the corpus is the gap list. The desktop suite keeps the replay honest.
 
 ### World capture
@@ -503,7 +503,7 @@ One recorder, built into Verbatim's readers, with one format and two levels, rep
   - A miss by both is a world failure too.
 
   The experiments show why "none" must be impossible as a default: the Run dialog's description came out "Type the name of a program..." against the capture's "Run DLL" with no miss reported, because the hand-built world answered its missing children as none (`nvda-oracle/text/out_ia.txt`).
-- Format: JSON Lines with a versioned header. There is no compatibility for old recordings: a format change re-records. Line kinds:
+- Format: JSON Lines with a versioned header. A format change ships a one-way converter run over the stored corpus, with a CI load check; ad-hoc dumps carry no compatibility. Line kinds:
   - `header`: the format version, Windows build, UI Automation core version, recorder commit, the high-resolution clock's frequency, and the DPI and monitor rectangles.
   - `process { t, pid, created, image, identity, event: start | exit }`.
   - `window { t, hwnd, class, text, style, exstyle, parent, owner, pid, tid, visible, enabled, rect, hung, uia_server_side }`, emitted at creation and at each change WinEvents report.
@@ -663,9 +663,9 @@ Dickson's requirement (2026-11-28): the replay covers MSAA, IAccessible2 (once V
 
 #### Remote operations in the replay
 
-Dickson's rulings of 2026-11-28. Verbatim uses remote operations wherever possible, so its programs must be proven against the real thing, not against a reimplementation of it. The world server has no instruction interpreter, and no real API is used anywhere in the replay: the replay runs Verbatim's remote programs by the ordinary-call path, and the live API tests ("Three kinds of test") prove that path against the real core.
+Dickson's rulings of 2026-11-28. Verbatim uses remote operations wherever possible, so its programs must be proven against the real thing, not against a reimplementation of it. The world server has no instruction interpreter, and no real API is used anywhere in the replay: the replay runs Verbatim's remote programs by the ordinary-call path, and the real-API matrix's remote-program contract suite ("Three kinds of test") proves that path against the real core.
 
-- The contract suite, a set of live API tests. Every kind of program Verbatim's builder (`verbatim-uia-rops`) produces runs on a desktop against the real UI Automation core and real providers, in mockapp and real applications. Each result is checked against the same reads made by ordinary calls on the same element at once.
+- The contract suite, the real-API matrix's remote-program column. Every kind of program Verbatim's builder (`verbatim-uia-rops`) produces runs on a desktop against the real UI Automation core and real providers, in mockapp and real applications. Each result is checked against the same reads made by ordinary calls on the same element at once.
 - A kind of program, defined from the builder (`crates/verbatim-uia-rops/src/batch/mod.rs` 9 to 28; `batch/program.rs`, `LIMIT` 10,000) so the check is mechanical [review 2 M3]:
   - each fusable step's emitter alone;
   - each pair of emitters the builder can fuse in one program, in each order;
@@ -756,7 +756,7 @@ The same world, served through `Platform` to the listener's and the outposts' ex
 - The unit is a world step: a recorded step, or an event burst between two steps. For each step, the sequence of spoken strings, each with whether it cut speech, must be equal. The decision logs must have equal multisets of fingerprints.
 - Where NVDA's output depends on thread order or batch boundaries, NVDA is run over the orders and boundaries the harness enumerates at that point, under NVDA's real constants, so every member of its outcome set is reachable in a real NVDA (the time and threads experiment) [review S8].
 - Verbatim is deterministic for a given event order and gives one output (Dickson, 2026-11-28). The rule:
-  - Where NVDA's explored set has one outcome, Verbatim must equal it.
+  - Verbatim's snapshot is chosen from NVDA's outcomes, and a difference from NVDA's speech cites its parity entry, pending until Dickson rules; NVDA's speech is a reference, never the expectation.
   - Where it has several, an outcome rule decides which Verbatim must give [review 2 M2]. The form below is open (Dickson, 2026-11-28): it is revisited during implementation with worked examples on real cases. An outcome rule is a general predicate tied to a ruling, applying to any world: for example, "where NVDA's outcomes are silence and a text, Verbatim gives the text". It names the decision it applies to, the shape of NVDA's set it matches, the outcome Verbatim must give, and its ruling.
   - Per-step outcome entries (the world, the step, NVDA's set, the outcome, the ruling) are only for one-off cases no rule covers.
   - Generated worlds are judged by the rules alone. A generated seed whose NVDA set has several outcomes and matches no rule fails as an unruled race and is listed for a ruling.
@@ -767,7 +767,7 @@ The same world, served through `Platform` to the listener's and the outposts' ex
 - The schedules a comparison uses [review 2 M2]: NVDA over every thread order and plausible batch boundary the harness enumerates at the step; Verbatim over the recorded arrival order and every order between pipes the simulator explores at that step within the seed budget. Every explored Verbatim schedule must give the outcome the rule or entry requires, so Verbatim's own order dependence is judged too.
 - Snapshot differences, their own rule class [review 2 M2]: where Verbatim read by one remote program and NVDA by sequential reads across a world change, the step is judged by running NVDA's sequence against the same world with its reads served at one instant, the instant of Verbatim's program. Verbatim must equal NVDA's outcome there; or a ruling covers the difference as a general rule.
 - Two streams are compared: Verbatim's `Say` effects against NVDA's requested speech, and Verbatim's speech thread's output, with its cancels, against NVDA's delivered speech.
-- Expectations (Dickson, 2026-11-28): each world has two complete expectation files, NVDA's and Verbatim's, side by side.
+- Expectations (scope, "Verification"): each recording stores Verbatim's snapshot beside live NVDA's speech; CI checks Verbatim against its snapshot exactly, and each difference from NVDA's speech cites a parity ledger entry. The rules below on the two files are those of 2026-11-28, kept until the scenario format's design replaces them:
   - NVDA's file holds the oracle's output, and is checked against the oracle on Windows.
   - Verbatim's file holds Verbatim's whole expected output. For every step without a ruling cited on it, Verbatim's file must equal NVDA's, and that is checked. A difference is accepted only with a ruling cited on that step in Verbatim's file, and a cited ruling must resolve to its parity entry.
   - Verbatim is checked against its own file on any host, Linux included.
@@ -775,8 +775,8 @@ The same world, served through `Platform` to the listener's and the outposts' ex
   - The separate allowlist is removed: the ruling on a differing step is held once, in Verbatim's file.
   - A difference not yet ruled is cited as pending, listed in every report until Dickson rules on it.
 - Where Verbatim deliberately differs over a whole behaviour, such as the terminal's row memory and flood policy, its oracle is a reference model, not NVDA. A separate agent writes it from the rulings only, never from the implementation. It is checked by invariants and by transcripts Dickson approved.
-- Approved by Dickson (2026-11-28) (items 6 and 7): the comparison gates `cargo xtask ci`. It needs Python 3.13, comtypes and an NVDA build's `lib` folder on the runners, since `NVDA_LIB` points at an installed NVDA today.
-  - This is a different tool from `cargo xtask nvda compare`, which runs live NVDA and stays exploration only.
+- Headless NVDA runs when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps (scope, "Verification"); it is not a gate on every `cargo xtask ci`. It needs Python 3.13, comtypes and an NVDA build's `lib` folder on the runners, since `NVDA_LIB` points at an installed NVDA today.
+  - `cargo xtask nvda compare` is superseded by recording each scenario with live NVDA.
   - I recommend gating on the corpus of recorded worlds once the copy check passes (Claude, 2026-11-28).
 
 ### Line coverage and generated inputs
@@ -797,7 +797,7 @@ The same world, served through `Platform` to the listener's and the outposts' ex
 Dickson (2026-11-28): the replay uses no real API, so real API behaviour is tested by a kind of test of its own. There are three kinds, each catching what the others cannot.
 
 - Replay tests: Verbatim's logic, under the seeded simulator, over recorded and generated worlds, compared with headless NVDA. They catch logic defects, races in Verbatim's own processes, departures from NVDA's speech, and leaks, across far more worlds and seeds than a desktop can run. They cannot catch a recording's wrong assumption about a real API.
-- Live API tests: Verbatim's platform layer, the `Platform` implementations calling UI Automation classic and remote operations, MSAA, IAccessible2 and the Java Access Bridge when Verbatim supports them, and Windows, run against real applications and mockapp on a desktop, one targeted call or behaviour per test. They check returned values, failures, timeouts, defaults, event timing and order, hangs, COM releases, remote programs on the real core against real providers, and application quirks. A difference from what recordings assume becomes a recorder fix or an entry in `books/dev/src/reference/uia-bugs.md`. The remote-program contract suite is of this kind. Each test launches the real application or mockapp in a desktop session and needs no Verbatim running; they run on GitHub's Windows runners as well as locally, under the desktop rules, one agent holding the desktop.
+- The real-API matrix (scope, "Verification"; it replaced this design's narrower live API tests): every batch step, read, event and action by UI Automation plain and remote, MSAA, window messages, IAccessible2, the Java bridge and Office's object models, each cell supported, planned or not applicable, with a build check. Its tests exercise Verbatim's platform layer, the `Platform` implementations calling UI Automation classic and remote operations, MSAA, IAccessible2 and the Java Access Bridge when Verbatim supports them, and Windows, run against real applications and mockapp on a desktop, one targeted call or behaviour per test. They check returned values, failures, timeouts, defaults, event timing and order, hangs, COM releases, remote programs on the real core against real providers, and application quirks. A difference from what recordings assume becomes a recorder fix or an entry in `books/dev/src/reference/uia-bugs.md`. The remote-program contract suite is of this kind. Each test launches the real application or mockapp in a desktop session and needs no Verbatim running; they run on GitHub's Windows runners as well as locally, under the desktop rules, one agent holding the desktop.
 - End-to-end scenarios: the whole of Verbatim on a real desktop with real applications, as today, a full layer, not a small set. They catch what only a live run shows. The history has several: the title bar served by the MSAA proxy hiding a remote-program import failure (7f7bebb6); UI Automation events arriving before their subscriptions (4008991b); Windows Terminal's second identity (1db3e261); Explorer's list-item focus that was never delivered (790f334c); and the stalled GUI thread (e69c6613).
 
 An option for Dickson to decide later, not decided: a real-use loop, the analogue of the shadow-traffic and real-server loops in the rewrites researched (Anthropic's slow production loop, which caught what the sandbox missed; Dropbox's suite against real servers, kept because mocks drift). Dickson's own day-to-day use of Verbatim, with the trace always on and world capture switched on, on his machine, only when he turns it on. Each divergence or defect it finds becomes a recorded world and a permanent replay case.
@@ -805,11 +805,11 @@ An option for Dickson to decide later, not decided: a real-use loop, the analogu
 The three are tied together:
 - For each family, one scenario is also run with world capture on, with Core not speaking, and replayed. Live Verbatim's speech, from a separate run, must equal the replayed Verbatim's speech. A difference is a defect in the world server, the reaction model or the capture, filed before anything else.
 - Headless NVDA on a recorded world must equal live NVDA's capture of the same steps. That is the copy check above.
-- A live API test that finds an application behaving as no recording assumed adds that behaviour to the recorder or the generator's model, so the replay meets it from then on.
+- A real-API matrix test that finds an application behaving as no recording assumed adds that behaviour to the recorder or the generator's model, so the replay meets it from then on.
 
 ### The measurement gate
 
-Before anything beyond the focus slice is invested in, in the product or the verification, the verifier is measured on bugs it should catch. A verifier that matches captures but misses real defects would be costly ceremony, so the rate decides.
+On the focus slice, the verifier is measured on bugs it should catch. Its catch rate decides how far the verification is trusted and grown; it stops nothing, since the rewrite goes ahead with no gate (scope, "Goals").
 
 The corpus is built and held out before the verifier is tuned [review M6]. A separate agent, which has not seen the verifier's code and does not take part in building it, mines the bugs and writes the mutants while build steps 1 to 4 run, and seals them: the mutants stay in its own worktree, and only a hash of each is recorded in the scratchpad, so nobody building the verifier sees them or can tune a world to them. It builds:
 
@@ -831,12 +831,12 @@ The run: each mutant over the corpus of recorded and generated worlds, with the 
 What the rate decides (thresholds proposed, Claude, 2026-11-28; Decision for Dickson, item 5, since they decide scope). The rule is the 95 percent Wilson interval on the catch rate, against 65 percent:
 
 - Proceed when the interval's lower bound is at or above 65 percent: 32 or more of 40, an observed rate of 80 percent, whose interval is about 65 to 90 percent.
-- Stop when the upper bound is below 65 percent: 20 or fewer of 40. The verification's investment beyond the slice stops, and the report goes to Dickson with the misses by class.
+- Do not grow the verification when the upper bound is below 65 percent: 20 or fewer of 40. The report goes to Dickson with the misses by class; the rewrite itself goes on.
 - Between, 21 to 31 of 40: the misses' classes are fixed (a world, a generator, an invariant), and the rate is measured on the 20 held-back mutants, never on the mutants the fixes were written for. Proceeding then needs 18 or more of 20, which puts the lower bound at about 70 percent.
 - Harness defects: the report names which of them the copy check alone catches, since the prototype matched two live captures while carrying all twelve known defects, so the copy check alone was not enough. Each blind defect not caught by the harness's checks adds a check, and the blind set is measured again with fresh mutants.
 - The comparison: for each caught bug, what caught it originally (a review, an end-to-end scenario, GitHub's run, Dickson), so the report shows whether the verifier catches what the desktop suite missed.
 
-Scope: passing the gate on the focus slice licenses the verification for the focus slice only [review M6]. The audit's costly areas, the terminal, caret keys, dialogs and say-all, each pass their own gate, with their own held-out corpus, before the verification is relied on there or grown for them.
+Scope: passing on the focus slice licenses trusting the verification for the focus slice only [review M6]. The audit's costly areas, the terminal, caret keys, dialogs and say-all, each pass their own gate, with their own held-out corpus, before the verification is relied on there or grown for them.
 
 ## The trace
 
@@ -1013,14 +1013,14 @@ Dropped, with the reason:
 | The element struct's size as a ratchet | per-read types hold only the fields asked, so the size grows only with what a feature reads |
 | Outcome-rule match counts | the outcome-rule form is open until implementation; revisited with it |
 | Declared bounds on the ids each record type may name | the long-world element-count assertion covers the realistic leak; a bound per record type adds a figure to every record for little more |
-| An SDK guard deferring cancellation to the end of a marked block | third-party extensions and their SDK are M13; revisited there |
-| The first draft's live test per world-server operation | already dropped by the pre-mortem: it pins no combination, and the live API tests cover real behaviour |
+| An SDK guard deferring cancellation to the end of a marked block | third-party extensions and their SDK come later in the extensions phase; revisited there |
+| The first draft's live test per world-server operation | already dropped by the pre-mortem: it pins no combination, and the real-API matrix covers real behaviour |
 
 ## The roadmap's later work in the skeleton
 
-For each milestone: where it fits, what verification covers, what in the skeleton would change, and any conflict.
+For each later phase (`docs/roadmap.md`): where it fits, what verification covers, what in the skeleton would change, and any conflict.
 
-### M5, extensions
+### The extensions phase: extensions
 
 - Where it fits:
   - A host is a peer served by `Serve(Role::ExtensionHost(id))`.
@@ -1042,21 +1042,21 @@ For each milestone: where it fits, what verification covers, what in the skeleto
 - Verification: NVDA's app modules load in the headless harness by executable name, through the replaced `getAppNameFromProcessID`. So a ported built-in is compared with NVDA's own app module over the same world. This makes the porting track a corpus check. Third-party extensions themselves are not compared with NVDA; they are replayed in the simulator and verified as the section "Extensions" under verification gives, with an NVDA add-on run headless as an optional comparison where an extension ports one.
 - What changes in the skeleton: the host step kinds `Call` and `Resume`, and the host's `Wants` item.
 - Conflicts and questions:
-  - The extensions design (`docs/design/extensions.md`, section 4) predates ADR 0003's extensions ruling: there the outpost's reducer calls hooks and a host reads from the outpost directly. The skeleton follows ADR 0003, and that document's section 4 and its two tables would be replaced.
+  - The extensions design (the pre-rewrite extensions design, section 4, in git at commit be4abe82f) predates ADR 0003's extensions ruling: there the outpost's reducer calls hooks and a host reads from the outpost directly. The skeleton follows ADR 0003, and that document's section 4 and its two tables would be replaced.
   - A suspended guest must belong to a request [review S5]. As first written, `Wants` was a `Final`, so between it and Core's next request the lane held a paused Wasm store that no request named, and an entry ended there had nothing to cancel: a waiter with no ending. So `Call` opens a standing request on the host, whose items are `Effect` and `Wants(batch)` and whose `Final` is the verdict. Core answers a `Wants` with a new one-shot `Resume { call, results }` step naming the open call. Ending the entry cancels the call's standing request, which ends the lane's suspended guest. The straight-line loop above is unchanged in shape: it awaits the call's next item rather than a `Final`.
   - Approved by Dickson (2026-11-28): a hook call as a standing host step with `Wants` items and a `Resume` step, rather than a fourth ask kind.
 
-### M6, the synthesizer host
+### The extensions phase: the synthesizer host
 
 - Where it fits: a host served by the supervisor. Its asker is the speech thread's root, not Core.
   - `Speak` becomes a standing request, whose items are marks and PCM chunks and whose final outcome is done or cancelled.
   - Cancel is `Cancel`. "Every `Speak` ends once" (the M6 plan) is the protocol's single ending.
 - Verification: the M6 plan's generated tests against a model of the pair become simulator runs with the host's pure command module as its process.
 - What changes: the protocol's types are shared by a second asker.
-- Tentatively yes (Dickson, 2026-11-28, items 3 and 4), to be revisited in M6: the speech thread's pipe to the host joins the generic messages. The C interface `verbatim_synth_v1` is a public contract and does not change.
+- Tentatively yes (Dickson, 2026-11-28, items 3 and 4), to be revisited in the extensions phase: the speech thread's pipe to the host joins the generic messages. The C interface `verbatim_synth_v1` is a public contract and does not change.
 - Speech-text stages, such as a translator, run in a host of their own that only the speech pipeline asks, with a context the speech pipeline owns (the utterance and its marks), not Core's. Core's queue never waits on a translation (Dickson, 2026-11-28); `extensions-design.md`, section 9, has the stage.
 
-### M6.1, hung and flooding applications
+### The product phase: hung and flooding applications
 
 - Hung calls: a job that never completes, abandoned by Core's `Cancel`. The ghost window is world data that a recording captures.
 - Floods:
@@ -1066,7 +1066,7 @@ For each milestone: where it fits, what verification covers, what in the skeleto
 - Follow items are bounded the same way: the outpost's `Following.coalesce` holds items beyond the credit Core grants, and Core's messages grant more [features B, addition 7].
 - What changes: credit in `WatchFilters` and on `Follow`, approved by Dickson (2026-11-28).
 
-### M7, the in-process helper and browse mode
+### The browse phase: the in-process helper and browse mode
 
 - Where it fits: the helper is part of its outpost, which matches `docs/roadmap/browse.md`, "The injection helper".
   - The outpost's `Workers` gains `helper: HelperSlot`, either `Absent(reason) | Loading | Ready { helper_gen, channel }`. Absence is a fact of the application with its reason, so a request the helper would serve is answered another way or `Refused(Unavailable)`.
@@ -1079,18 +1079,18 @@ For each milestone: where it fits, what verification covers, what in the skeleto
 - What changes: nothing in the protocol. `Backing` gains a variant.
 - The open questions in `docs/roadmap/browse.md` stay Dickson's: where the reading position lives, the second lane, and the helper's trust boundary.
 
-### M8, the secure desktop (M8.7)
+### The installation phase: the secure desktop
 
 - Where it fits: the secure instance is a whole second skeleton, with its own Core, listener, outposts and supervisor, and no control plane. Nothing is shared, so the skeleton needs no change. Desktop switches are `Watch` items. The input desktop and the lock state are Core's `Foreground` facts.
 - Verification: a recording of the secure desktop needs the recorder to run with UIAccess there. Approved by Dickson (2026-11-28) (item 2, a trust boundary).
 
-### M12, Remote
+### The remote phase
 
 - Where it fits: a remote key is injected and enters through the keyboard hook like a local one (`docs/roadmap/remote.md`). Speech mirroring taps Core's `Say` effects after the speech manager's fence, in the shell. The session is a record in Core's `Features`, its transport a shell thread of its own. It is not a peer, since Core asks it nothing.
 - Verification: the simulator injects remote keys as key inputs. Mirrored speech equals local speech, an invariant.
 - What changes: nothing in the protocol. The question of whether an injected key's origin can be proven is already Dickson's (trust).
 
-### M13, applications' object models
+### The office phase: applications' object models
 
 - Where it fits:
   - An object-model handle is an `Element` with `Backing::ObjectModel { source, id }`, named by a Core record like any other.
@@ -1099,7 +1099,7 @@ For each milestone: where it fits, what verification covers, what in the skeleto
 - Verification: the recorder cannot capture Word's, Excel's or Visual Studio's object models in general. Each would need its own recorder and stand-ins on the NVDA side, which are large (not estimated). Until then these modules rest on the desktop suite and captures.
 - What changes: a `Backing` variant, and re-registration on a worker's replacement.
 
-### M18, braille
+### The braille phase
 
 - Where it fits:
   - Braille output is a Core effect, `Show(region)`, to the braille driver's host, a peer served by the supervisor.
@@ -1145,7 +1145,7 @@ The skeleton with the focus slice, all estimates:
 | Product total | about 12,550 |
 | Unit and record tests | 4,000 |
 
-The first revision's 9,900 was too low against today's code [review S14]: today's `event_queue` alone is 4,036 lines without tests (measured with `wc -l` at 671aa993), and the queue, driver and records here carry record-owned requests, held views, end causes and four hooks besides; and today's supervisor is 4,047 lines, of which launching, job objects, backoff and spares remain. So Core's machinery is put at 3,000 and the supervisor at 2,000, which makes about 12,550, about 3,650 more than the slice design's 8,900: the `Platform` and `Io` traits, the views' `NamesIds` check, the inventories' additions the slice needs (tickets and record owners, end causes, the plain answerer, the pending foreground, spares), and the review's (`Withdrawn`, the late-answer rule, the fourth hook). The other additions (`Request::Waiting`, follow coalescing, `Destroyed`, `Barrier`, the edit-control and tree-view calls) land with the features that need them. The process machinery has no counterpart in NVDA. Core's rules for the slice are about 2 times NVDA's lines, and the whole is about 12 times, against about 15 times for today's slice. Neither meets the 1.3 times target, because of the process split, which is ruled.
+The first revision's 9,900 was too low against today's code [review S14]: today's `event_queue` alone is 4,036 lines without tests (measured with `wc -l` at 671aa993), and the queue, driver and records here carry record-owned requests, held views, end causes and four hooks besides; and today's supervisor is 4,047 lines, of which launching, job objects, backoff and spares remain. So Core's machinery is put at 3,000 and the supervisor at 2,000, which makes about 12,550, about 3,650 more than the slice design's 8,900: the `Platform` and `Io` traits, the views' `NamesIds` check, the inventories' additions the slice needs (tickets and record owners, end causes, the plain answerer, the pending foreground, spares), and the review's (`Withdrawn`, the late-answer rule, the fourth hook). The other additions (`Request::Waiting`, follow coalescing, `Destroyed`, `Barrier`, the edit-control and tree-view calls) land with the features that need them. The process machinery has no counterpart in NVDA. Core's rules for the slice are about 2 times NVDA's lines, and the whole is about 12 times, against about 15 times for today's slice. The target is about 2 times NVDA's lines once the per-process infrastructure exists (scope, "Goals"), which Core's slice rules meet; the whole is above it because of the process split, which is ruled.
 
 Verification tooling, all estimates:
 
@@ -1169,7 +1169,7 @@ The experiments' own code is the start of the harness line, not extra: 11,379 li
 
 ## Build order for the prototype on the focus slice
 
-Each step lists what it proves. It is to be built apart from today's product, as the slice design's "Building it apart from today's product" says: `verbatim-next-*` crates, its own executable, pipe and mutex names, never run beside the product.
+Each step lists what it proves. It is built on main: today's product moves to the `legacy` branch with the `pre-rewrite` tag, and today's Core and reader crates are deleted from main (scope, "Placement").
 
 1. The checks and empty roots, with the ledger, sealing, ratchet, `!Send` rule, the `NamesIds` derive and stage list, and the spike of the carry-marked lint (async rule 10). The `compile_fail` doctests fail as they must. Proves: the checks bite before there is code to bend.
 2. The model's messages and their parse at the boundary, with fixtures. Proves: three kinds are enough for the slice's three sequences, and malformed input is refused.
@@ -1181,7 +1181,7 @@ Each step lists what it proves. It is to be built apart from today's product, as
 8. The fault profiles and the world-change mode over the slice's three sequences: a focus change, an outpost generation ending, and an application exiting. Proves: the async rules catch a planted derived copy, and the invariants hold over a seed sweep.
 9. The real shells: Windows `Platform`, pipes and the supervisor. The three desktop scenarios run three times each, and the replay-honesty check runs on one. Proves: the replay is honest, and gives calls, wakes and latency per focus against today's.
 10. The two worked examples done for real, and the lines measured. Proves or disproves this document's file counts and sizes.
-11. The measurement gate over the slice: the corpus mined and the mutants written and sealed by a separate agent during steps 1 to 4, held out from the verifier's builders, then run and the catch rates reported. Proves or disproves that the verifier catches the bugs that cost time before. That, with step 9's figures and step 10's sizes, is what Dickson decides the rewrite on, and the verification's use for the focus slice only; each later area passes its own gate.
+11. The measurement gate over the slice: the corpus mined and the mutants written and sealed by a separate agent during steps 1 to 4, held out from the verifier's builders, then run and the catch rates reported. Proves or disproves that the verifier catches the bugs that cost time before. Its catch rate, with step 9's figures and step 10's sizes, decides how far the verification is trusted and grown; it stops nothing.
 
 Steps 1 to 8 and 11 need no desktop. Step 9 holds the desktop, and is run by one named agent.
 
@@ -1197,13 +1197,13 @@ Taken by Dickson on 2026-11-28 and applied here:
 - Threads: the listener callback's element through the root, after the backlog measurement; elements of an abandoned worker lost, with the join by runtime id; spares kept by the supervisor; the speech thread as a second asker of the generic messages, tentatively, to be revisited in M6.
 - One Verbatim outcome against NVDA's explored set, ruled where the set has several.
 - The gated native limiter DLL as the oracle, the model a cross-check; the listener keeping the newer of two coalesced events, a ruled difference (commit deaf7553), cited on each step where it applies.
-- No real API anywhere in the replay: Verbatim's remote programs by the ordinary-call path, NVDA's by its local executor; live API tests as a third kind of test beside replay tests and end-to-end scenarios, which stay a full layer.
+- No real API anywhere in the replay: Verbatim's remote programs by the ordinary-call path, NVDA's by its local executor; the real-API matrix, with its build check and remote-program contract suite, as a third kind of test beside replay tests and end-to-end scenarios, which stay a full layer.
 - World capture: hooks inside recorded applications for the display model and the IME; UIAccess on the secure desktop; Office installed when its step comes.
-- The harness loading NVDA's GPL binaries, as a GPL-tier test tool; the headless comparison as a CI gate, with the testing standard's wording for ruled differences and outcome entries.
+- The harness loading NVDA's GPL binaries, as a GPL-tier test tool; headless NVDA run when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps.
 - The cost of a feature: one property table driving one generated element struct, with table-driven reads and one test constructor; phrases defined where spoken with `msg!`, the English file generated and the other languages checked against its keys; each world's expectation file holding NVDA's output and Verbatim's expected output, with the checks and the change to `testing.md` that implies; generated reference sections not now. The text interface's design (Core's and the extensions') is the next design task, before the prototype grows past the focus slice.
-- The prototype's build order ("Build order for the prototype on the focus slice", and `docs/roadmap/skeleton.md`, "The prototype") and the measurement gate's rule: the 95 percent interval on the catch rate against 65 percent, over 40 behavioural mutants with 20 held back, harness defects re-introduced blind, and a pass licensing the focus slice only (Dickson, 2026-11-28).
-- Compile-time rules: `#[derive(NamesIds)]` with every field type declaring whether it holds ids, and id values made only where a reader's message is parsed; obligations as types for the known cross-record pairs; typed answers per step kind from one shared crate; Core's context passed explicitly as `&mut`, with no thread-local and `scoped-tls` dropped; per-read types generated from the property table, the "not asked" state gone; a spike of the carry-marked lint at the prototype's start (a lint-runner dependency such as dylint still needs his yes).
-- Expectations: one complete file for Verbatim beside NVDA's, equal on every step without a ruling cited on it; the allowlist removed; NVDA's file checked against the oracle on Windows.
+- The prototype's build order ("Build order for the prototype on the focus slice", and `docs/roadmap/skeleton.md`, "The prototype") and the measurement's rule: the 95 percent interval on the catch rate against 65 percent, over 40 behavioural mutants with 20 held back, harness defects re-introduced blind, deciding how far the verification is trusted and grown and stopping nothing (Dickson, 2026-11-28 and 2026-12-03).
+- Compile-time rules: `#[derive(NamesIds)]` with every field type declaring whether it holds ids, and id values made only where a reader's message is parsed; obligations as types for the known cross-record pairs; typed answers per step kind from one shared crate; Core's context passed explicitly as `&mut`, with no thread-local and `scoped-tls` dropped; per-read types generated from the property table, the "not asked" state gone; carry-marked types not adopted (Dickson, 2026-12-03).
+- Expectations: Verbatim's own snapshot beside live NVDA's speech, CI checking the snapshot exactly and each difference citing its parity entry; the allowlist removed.
 - Speech-text stages in a host of their own, asked only by the speech pipeline; Core's queue never waits on a translation.
 - Elements lost with an abandoned worker: the reader's log of lost ids, checked by a simulator invariant; no new reply.
 - Commands cancelled by holding hooks: accepted and logged.

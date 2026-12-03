@@ -14,7 +14,7 @@ is cut off, and cancellation of expired focus speech"); `Interrupt`
 remains for a selection in a list the focus controls, notifications that
 ask for it, and a few direct messages such as the time. NVDA's resume of
 interrupted lower-priority speech is not yet built: Verbatim's Interrupt
-discards. Whether to match it is to be decided before M8.3's profiles
+discards. Whether to match it is to be decided before the configurability phase's profiles
 work.
 
 ### Index marks driving callbacks at audible position
@@ -137,7 +137,7 @@ stop+reset; latency measured in the E2E ledger.
 
 ### Rate boost via sonic, audio ducking, sound split
 
-**not yet (M8.2)** (ducking and configuration breadth). Tones and
+**not yet (configurability phase)** (ducking and configuration breadth). Tones and
 earcons: see the next entry.
 
 ### Sonification
@@ -153,7 +153,7 @@ and ended with its utterance, and an event's sound played at once on its
 own mixer source, never cut off by speech. Line indentation tones are
 not yet built, since indentation is not reported yet. Which events
 produce earcons (start and exit, browse and focus mode, suggestions,
-progress bars, logged errors) is the shell's and later milestones' to
+progress bars, logged errors) is the shell's and later phases' to
 wire; the reducer emits the progress indication, and none of the others
 yet. Different by design (D12): a theme decides, for every indication,
 speech, sound, both, or off, where NVDA offers the choice for spelling
@@ -257,14 +257,14 @@ which a wrong sign does not change. Tested with mockapp's
 NVDA: in-process drivers (crash = NVDA crash),
 one out-of-process precedent ([Synth drivers](../nvda/synth-drivers.md)).
 Verbatim: **different (D18)** — native synth host out of process
-(M6).
+(extensions phase).
 
 ### Symbol/punctuation processing, speech dictionaries, character descriptions
 
 NVDA:
 [Symbols, dictionaries, and character processing](../nvda/symbols-and-dictionaries.md).
 Verbatim: **partial**. Symbol processing in flowing text and speech
-dictionaries are not yet built (M8.2); D12 plans them over typed spans,
+dictionaries are not yet built (configurability phase); D12 plans them over typed spans,
 and the dictionaries-before-symbols ordering and the symbol preserve
 rules are the parity-critical details. The character table for one
 character spoken on its own (caret and review movement, spelling, typing
@@ -287,7 +287,7 @@ a digit follows a letter, in everything it speaks, so "issue123" is
 spoken "issue 123" and "e2e" as "e 2e"
 ([Symbols, dictionaries, and character processing](../nvda/symbols-and-dictionaries.md),
 the built-in layer under "Speech dictionaries").
-Verbatim: **not yet (M8.2)**, built with punctuation and symbol levels
+Verbatim: **not yet (configurability phase)**, built with punctuation and symbol levels
 (Dickson, 2026-10-15). Verbatim speaks the text as written. Open
 question, Dickson's (2026-10-15): the rule dates from 2006 and a
 pronunciation problem in ViaVoice, and whether current synthesizers
@@ -300,4 +300,4 @@ with a digit after a letter reads the same on both sides.
 
 NVDA: strip-or-pass of language
 commands per config ([Speech](../nvda/speech.md)). Verbatim: **not yet
-(M8.2)**; it needs backend language attributes first.
+(configurability phase)**; it needs backend language attributes first.

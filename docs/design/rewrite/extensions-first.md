@@ -1,13 +1,13 @@
 # Extensions first: the line between Core and built-in extensions
 
-Status: design study, Claude, 2026-11-28. Nothing in the repository changes because of it. It applies Dickson's decisions of 2026-11-28: the rewrite includes M5; behaviour NVDA would put in an add-on is written as an extension from the start; Core is GPL tier and may port NVDA's code; and the two rulings below on the line itself. It reads against `design.md` (this folder), `docs/design/extensions.md`, `docs/design/m5-extensions-work.md`, the Extensions guide's reference (`books/extensions/src/`, settled 2026-11-09), the roadmap's M5 entry (`docs/roadmap.md` 864 to 1048) and ADR 0003's extensions rulings (`books/dev/src/reference/adr/0003-readers-tell-core-asks.md` 121 to 128, 249, 257). NVDA is read at the pinned commit 732d1ce2f. Every point marked "Decision for Dickson" waits for him; every other choice is Claude's.
+Status: design study, Claude, 2026-11-28. Nothing in the repository changes because of it. It applies Dickson's decisions of 2026-11-28: the rewrite includes M5; behaviour NVDA would put in an add-on is written as an extension from the start; Core is GPL tier and may port NVDA's code; and the two rulings below on the line itself. It reads against `design.md` (this folder), [docs/design/extensions.md at commit be4abe82f](https://github.com/Neurrone/verbatim/blob/be4abe82f/docs/design/extensions.md), [docs/design/m5-extensions-work.md at commit be4abe82f](https://github.com/Neurrone/verbatim/blob/be4abe82f/docs/design/m5-extensions-work.md), the Extensions guide's reference (`books/extensions/src/`, settled 2026-11-09), the roadmap's M5 entry ([`docs/roadmap.md` at commit 78bf2113e](https://github.com/Neurrone/verbatim/blob/78bf2113e/docs/roadmap.md), "M5 — Extensions v1") and ADR 0003's extensions rulings (`books/dev/src/reference/adr/0003-readers-tell-core-asks.md` 121 to 128, 249, 257). NVDA is read at the pinned commit 732d1ce2f. Every point marked "Decision for Dickson" waits for him; every other choice is Claude's.
 
 ## Assessment first
 
 - The rule holds up against NVDA's own structure, with one reading that needs stating: NVDA's add-ons are unrestricted Python and can replace anything, so "could implement" has to mean "could implement through Verbatim's extension API, as NVDA's add-ons do through `appModuleHandler.AppModule` and `globalPluginHandler.GlobalPlugin`", and NVDA's own placement settles the doubtful cases: what NVDA puts in `appModules/` is an extension, and what it puts in `eventHandler`, `api`, `NVDAObjects`, `review`, `speech`, `sayAll` and the handlers is Core or the hot path.
 - Most of today's features stay in Core, because they are on the hot path or are what add-ons build on. The extensions are the Windows inbox applications' behaviour (NVDA's app modules) and a handful of commands NVDA has in `globalCommands.py` that use only public reads: Report focus, Report title (not built today), the time and date, and the tray and taskbar lists (an add-on in NVDA).
 - The tension is that NVDA's app modules change focus speech, which is the hot path. The study's answer is that an extension changes the hot path only by data (rules and declarations) applied in Core and the readers, with no crossing, and that a hook on a hot-path event is allowed only where registered narrowly and measured. That is a decision for Dickson.
-- Cost: no Wasm call has been measured in this repository. By the one crossing figure measured (Core to an outpost and back, 1.0 to 1.5 ms in a debug build with logging), a hook with no read adds about one such crossing and each read two, against D15's 10 ms. The measurement in M5's step 4 is still the first thing to build.
+- Cost: no Wasm call has been measured in this repository. By the one crossing figure measured (Core to an outpost and back, 1.0 to 1.5 ms in a debug build with logging), a hook with no read adds about one such crossing and each read two, against D15's 10 ms. The measurement of a host crossing (`m5-extensions-work.md`, step 4) is still the first thing to build.
 - The settled reference conflicts with ADR 0003 in two places (who calls hooks, whose clock bounds them). ADR 0003 is the later ruling, so the guide's text is corrected, not reopened. Twelve gaps or questions follow, nine of them Dickson's.
 
 ## Dickson's rulings applied (2026-11-28)
@@ -74,7 +74,7 @@ Built-in extensions, app modules (NVDA's `appModules/`):
 - Settings (`systemsettings.py`): volume meters are not progress bars, a node rule (ADR 0003, 248, already says a built-in's rule excludes them). The Settings app row's pages, lists and search are Core's generic behaviour.
 - Task Manager, Start and search, Quick Settings and Open With (`taskmgr.py`, `searchui.py`, `shellexperiencehost.py`, `openwith.py`).
 - Windows Terminal's second identity: a focus veto rule of the Terminal built-in, judged in the listener (Dickson, 2026-11-09). NVDA has no Windows Terminal app module; `TermControl` is handled in `NVDAObjects/UIA/__init__.py`. The terminal behaviour stays Core and only the veto is the built-in's.
-- Sleep mode stays a core per-application list with a manifest declaration (roadmap, M5), as NVDA's is an `AppModule` attribute toggled by a core command.
+- Sleep mode stays a core per-application list with a manifest declaration (the extensions phase), as NVDA's is an `AppModule` attribute toggled by a core command.
 
 Built-in extensions, global modules (commands that need only the API and are not hot path):
 
@@ -100,10 +100,10 @@ For each thing an NVDA app module or global plugin uses, what the settled refere
   - This needs a WIT function taking a property set and a navigation and returning records. It adds no kind of request. Gap, Dickson's (item 1): the WIT shape.
 - Prefetch. Core sends with each hook call the event's node with the properties the tell and Core's own read already hold, and on a focus the chain, so a hook reading only those makes no `Wants`, as `extensions.md` section 4 already gives for `on-focus` ("properties() and the ancestor reads are answered from the chain"). No gap.
 - Phrases with keys. `speak(message)` takes a message id from the module's strings with arguments; built-ins' strings are Verbatim's Fluent resources (`extensions.md` 2.1). For comparison with NVDA, a built-in's message ids carry NVDA's English text. Spelling (`speech.speakSpelling` in `script_title`, and Report focus's second press) and the clipboard (`api.copyToClip`, the guide's "Not settled yet") are missing. Gaps, Dickson's (item 1).
-- Settings. Module settings are out of M5 by decision (roadmap 1034 to 1041). NVDA's modules read about eight settings (appendix A's count), and Calculator overrides typing echo while it runs. Typing echo is hot path, so a hook must not decide it: proposal, a module declaration `typing-echo = "always"` for its applications, applied by Core as data. Reading Verbatim's settings is a new import. Gap, Dickson's (items 1 and 5, since it pulls work into M5).
+- Settings. Module settings were out of M5 by decision (the roadmap's M5 entry). NVDA's modules read about eight settings (appendix A's count), and Calculator overrides typing echo while it runs. Typing echo is hot path, so a hook must not decide it: proposal, a module declaration `typing-echo = "always"` for its applications, applied by Core as data. Reading Verbatim's settings is a new import. Gap, Dickson's (items 1 and 5, since it pulls work into the extensions phase).
 - Per-application modules and state. One instance per process on its lane, its memory its state, lost at reload or fault (reference and `extensions.md` section 3). Calculator's three fields of state fit. No gap.
 - The lock state, for Report title: a read that only Core can answer, like `focus()` and `foreground()` (`extensions.md` section 14). Gap, Dickson's (item 1).
-- Mouse moves (Explorer's notification area), timers, braille messages: later milestones, as the reference says.
+- Mouse moves (Explorer's notification area), timers, braille messages: later phases (the office and braille phases), as the reference says.
 
 Conflicts between the settled reference and later rulings, which the later ruling settles (Claude's to correct in the guide, not reopened):
 
@@ -171,5 +171,5 @@ What the host must do to stay fast:
 5. A pass-through command that does not hold the queue (item 4), for Calculator's digit keys.
 6. The hot-path hook bound's figure (ADR 0003's open bound).
 7. The WIT additions (item 1): typed reads, the queue-state and lock-state reads, spelling, the clipboard, speech after the default, the new event kinds that need new types.
-8. Settings for modules: the `typing-echo` declaration, and reading Verbatim's settings, pulled into M5's scope (item 5).
+8. Settings for modules: the `typing-echo` declaration, and reading Verbatim's settings, pulled into the extensions phase's scope (item 5).
 9. Licensing (item 6): built-in guests as a GPL guest tier.

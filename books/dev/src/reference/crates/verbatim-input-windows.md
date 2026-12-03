@@ -216,7 +216,7 @@ with its process's integrity level, and Core decides whether keys may be
 held there (`SrState::hook_foreground`). Until Core has caught up with a
 foreground change, or before Core has any view, nothing is held, a key
 judged without its caret costing less than a key lost. It is a temporary
-guard until uiAccess (`docs/roadmap.md`, M8.7). Unit tests drive `decide`
+guard until uiAccess (the installation phase). Unit tests drive `decide`
 with each tag, with Core's view forbidding holding, with the focus
 without text, and with a view of another window or none; the tests fix
 the window in front (`HookState::front`), so nothing depends on the
@@ -283,8 +283,8 @@ does):
   echoing the romanized keys. `ImmIsIME` cannot tell: with text services
   it answers true for every layout, the US one included. The committed text is not echoed; NVDA hears it from inside
   the application (its `ime` and `tsf` hooks), which Verbatim's injection
-  helper (decision D2, milestone M7) can do, and announcing compositions is
-  a later milestone (`docs/parity/input.md`, "IME/composition reporting").
+  helper (decision D2, the browse phase) can do, and announcing compositions is
+  the configurability phase's (`docs/parity/input.md`, "IME/composition reporting").
 - Keyboard text services. Outside Chinese, Japanese, and Korean, Windows'
   text-service keyboards (Vietnamese Telex and VNI, the Indic Phonetic
   keyboards) also compose characters from several keys, but under the
@@ -300,8 +300,8 @@ does):
   switches input methods for every
   application together unless the user chose otherwise, which is why the
   hook thread's active profile stands for the foreground application's.
-  Echoing the composed text needs the injection helper and is on the
-  roadmap for M7.
+  Echoing the composed text needs the injection helper and is the
+  browse phase's.
 - A key typed as a Unicode packet (`VK_PACKET`, from an on-screen keyboard
   or `SendInput` with `KEYEVENTF_UNICODE`) carries its UTF-16 unit, a
   surrogate pair as two keys, which are joined.

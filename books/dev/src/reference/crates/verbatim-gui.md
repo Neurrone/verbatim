@@ -178,7 +178,7 @@ The private modules:
   callbacks Rust keeps. Escape and window close dismiss; Enter or a double
   click on a list item triggers the default button; activation only ever
   runs against a selected item. The systrayList replica presents through
-  it and M7's elements list will present through the same one.
+  it and the browse phase's elements list will present through the same one.
 - `plan` — `accessible_name` strips ampersand mnemonics for accessible names (a
   check box otherwise announces as a bare "check"), `cycle_index`
   implements category wraparound, and `initial_list_selection` picks the
@@ -245,7 +245,7 @@ control snaps back to the driver's value at once (`set_speech_control`,
 which sets the widget without reporting a change). NVDA leaves the
 control as set; that is a deliberate departure (Dickson, 2026-10-31).
 The other controls are not refreshed after a voice change, where NVDA
-refreshes them, a roadmap follow-up.
+refreshes them.
 Escape and the close box arrive as a click on Cancel. One `wxEVT_CHAR_HOOK`
 on the dialog sees every key from every child, the Speech page's controls
 included, and asks `keys` what to do: Enter on a button activates that

@@ -1,6 +1,6 @@
 # Ownership: one owner for every fact
 
-Every fact in Verbatim has one owner: one thread, or one state machine run by one thread. Every other component learns the fact from one-way reports or from a view the owner gives it, and none judges a copy of it. This page explains who owns what and how each rule is held; why, the options weighed and the limits are in [ADR 0006](../../reference/adr/0006-one-owner-per-fact.md), and the mechanisms are in the crate guides each section links. The rules each planned milestone follows are in [the milestone rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/ownership-milestone-rules.md).
+Every fact in Verbatim has one owner: one thread, or one state machine run by one thread. Every other component learns the fact from one-way reports or from a view the owner gives it, and none judges a copy of it. This page explains who owns what and how each rule is held; why, the options weighed and the limits are in [ADR 0006](../../reference/adr/0006-one-owner-per-fact.md), and the mechanisms are in the crate guides each section links. What each later phase must keep of these rules is in its phase file, reached from [the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md).
 
 ## Who owns what
 

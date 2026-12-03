@@ -17,7 +17,8 @@ reference and explanation.
   decision records, the explanations of finished designs and the Windows
   background explainers.
 - [The Extensions Development Guide](../books/extensions/src/SUMMARY.md),
-  written in M5.
+  the extension system as designed before the rewrite, rewritten in the
+  extensions phase.
 - [The User Guide](../books/user/src/SUMMARY.md), not written yet.
 
 Once its work is built, a design record under `docs/design/` becomes two
@@ -103,23 +104,19 @@ captures and troubleshooting.
   - [rewrite/design.md](design/rewrite/design.md) — the rewrite's design:
     the protocol, the records in each process, Core's queue, the readers
     as reducers, held views, the simulator and the verification against
-    NVDA; with [rewrite/extensions-design.md](design/rewrite/extensions-design.md),
+    NVDA, with its lines that contradicted the scope corrected; with
+    [rewrite/extensions-design.md](design/rewrite/extensions-design.md),
     the extensions design rewritten for it, and what they rest on,
     described in [rewrite/readme.md](design/rewrite/readme.md):
-    [patterns](design/rewrite/patterns.md),
-    [options](design/rewrite/options.md), the feature walks
-    [a](design/rewrite/features-a.md) and [b](design/rewrite/features-b.md),
+    [options](design/rewrite/options.md),
     [extensions first](design/rewrite/extensions-first.md),
     [the extension API draft](design/rewrite/extension-api-additions.md),
     the NVDA inventory of [the core loop](design/rewrite/nvda-inventory/core.md),
     [objects](design/rewrite/nvda-inventory/objects.md),
     [handlers](design/rewrite/nvda-inventory/handlers.md),
     [speech](design/rewrite/nvda-inventory/speech.md) and
-    [text](design/rewrite/nvda-inventory/text.md), and the reviews
-    [one](design/rewrite/review-fable.md), [two](design/rewrite/review-fable-2.md)
-    and [extensions](design/rewrite/review-extensions-fable.md); and
-    [the pre-mortem](design/rewrite/premortem.md) with
-    [its review](design/rewrite/review-premortem-fable.md).
+    [text](design/rewrite/nvda-inventory/text.md), and
+    [the pre-mortem](design/rewrite/premortem.md).
   - [readers-tell-core-asks-build3.md](design/readers-tell-core-asks-build3.md)
     — the approved design of the terminals build of "Readers tell, Core
     asks" (ADR 0003), which is built; the terminal code's comments cite
@@ -129,13 +126,8 @@ captures and troubleshooting.
     state tables, the defects replayed, and each Verbatim-only feature's
     cost, with Dickson's rulings so far.
   - [communication.md](design/communication.md) — every pipe and thread
-    from an event or a key to sound; published once its audio step is
-    built.
-  - [ownership-milestone-rules.md](design/ownership-milestone-rules.md) —
-    the ownership rules each planned milestone follows, and the evidence
-    behind them.
-  - [extensions.md](design/extensions.md) — the extension system,
-    published once M5 builds it.
+    from an event or a key to sound in today's product, cited by the crate
+    guides and code until today's transport is replaced.
   - [security-model.md](design/security-model.md) — the threat model
     (assets, trust boundaries, adversaries and classes of threat), the
     architectural mitigations for each class, the gaps in today's code,
@@ -152,39 +144,6 @@ captures and troubleshooting.
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
     alignment and fuzzing.
-  - [m5-extensions-work.md](design/m5-extensions-work.md) and
-    [m6-native-synth-work.md](design/m6-native-synth-work.md) — the order
-    of work and the tests for M5 and M6.
-  - [m5-build-a.md](design/m5-build-a.md) — M5's build A: snapshot
-    properties, application identity, rules as data, the loader, the
-    extension lifecycle, configuration at a version and the log.
-
-## The simplification
-
-Part of the rewrite ([scope](design/rewrite/scope.md), "Goals"). Working material: a record is deleted when the last build that cites it is built, and the plan when the phase ends.
-
-- [simplification-review/plan.md](simplification-review/plan.md) — where a session starts: why, Dickson's rulings, the rules every build follows, the builds in order and the test of done.
-- [simplification-review/builds.md](simplification-review/builds.md) — each build's inventory by finding, what is captured first, its budget and how it is known to be done.
-- [simplification-review/build8-operations.md](simplification-review/build8-operations.md) — build 8's study, part one: the closed list of operations and the batch, with Dickson's rulings of 2026-11-20 recorded in builds.md.
-- [simplification-review/REPORT.md](simplification-review/REPORT.md) — the review's report: the assessment, the defects confirmed, sizes against NVDA and the questions in full.
-- The verified findings, one record for each area, each with its size table, findings with file and line, test counts and dropped claims:
-  - [simplification-review/merged-access-apis.md](simplification-review/merged-access-apis.md)
-  - [simplification-review/merged-core-focus.md](simplification-review/merged-core-focus.md)
-  - [simplification-review/merged-core-keys.md](simplification-review/merged-core-keys.md)
-  - [simplification-review/merged-core-queue.md](simplification-review/merged-core-queue.md)
-  - [simplification-review/merged-dialog-study.md](simplification-review/merged-dialog-study.md)
-  - [simplification-review/merged-documents.md](simplification-review/merged-documents.md)
-  - [simplification-review/merged-e2e-harness.md](simplification-review/merged-e2e-harness.md)
-  - [simplification-review/merged-e2e-scenarios.md](simplification-review/merged-e2e-scenarios.md)
-  - [simplification-review/merged-listener.md](simplification-review/merged-listener.md)
-  - [simplification-review/merged-mockapp.md](simplification-review/merged-mockapp.md)
-  - [simplification-review/merged-model-protocol.md](simplification-review/merged-model-protocol.md)
-  - [simplification-review/merged-outpost.md](simplification-review/merged-outpost.md)
-  - [simplification-review/merged-reader-call-tests.md](simplification-review/merged-reader-call-tests.md)
-  - [simplification-review/merged-settings-gui.md](simplification-review/merged-settings-gui.md)
-  - [simplification-review/merged-speech-audio.md](simplification-review/merged-speech-audio.md)
-  - [simplification-review/merged-supervisor-app.md](simplification-review/merged-supervisor-app.md)
-  - [simplification-review/merged-terminals.md](simplification-review/merged-terminals.md)
-  - [simplification-review/merged-text.md](simplification-review/merged-text.md)
-  - [simplification-review/merged-tools.md](simplification-review/merged-tools.md)
-  - [simplification-review/merged-uia-facts.md](simplification-review/merged-uia-facts.md)
+  - [m6-native-synth-work.md](design/m6-native-synth-work.md) — the
+    order of work and the tests for the native synthesizer host, material
+    the extensions phase restates against the speech process's root.

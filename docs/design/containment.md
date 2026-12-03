@@ -1,6 +1,6 @@
 # Containment
 
-The design for milestone M4.7, Containment, in [the roadmap](../roadmap.md). It decides what a panic or a native crash does in each process and on each thread, how the keyboard hook keeps keys flowing while Core is stuck and comes back after Windows removes it, how a child's liveness is judged from the threads that do its work, and how a scan keeps every edge guarded. Restarting Core, Core's single panic path and the busy stamp are [the guardian](guardian.md)'s, milestone M4.8, which this design builds on. Decided with Dickson on 2026-11-05, after an adversarial review.
+The design for containment, in [the skeleton phase](../roadmap/skeleton.md). It decides what a panic or a native crash does in each process and on each thread, how the keyboard hook keeps keys flowing while Core is stuck and comes back after Windows removes it, how a child's liveness is judged from the threads that do its work, and how a scan keeps every edge guarded. Restarting Core, Core's single panic path and the busy stamp are [the guardian](guardian.md)'s, which this design builds on. Decided with Dickson on 2026-11-05, after an adversarial review.
 
 Terms used here:
 
@@ -55,14 +55,14 @@ The listener:
 The synthesizer host:
 
 - **One utterance**, eSpeak NG's callback included: the panic is caught around it, the utterance answered to Core as failed, and the host goes on with the next command.
-- **The command loop, or the writer to Core**: the host ends. Core's client sees the pipe end and starts a new host on the next request, re-applying the settings, as today. A native crash in an engine takes the same path. The host's backoff and its fallback to another synthesizer are M6's first build.
+- **The command loop, or the writer to Core**: the host ends. Core's client sees the pipe end and starts a new host on the next request, re-applying the settings, as today. A native crash in an engine takes the same path. The host's backoff and its fallback to another synthesizer are the extensions phase's.
 
 ### 1.4 Startup and exit
 
 - **No synthesizer at startup.** Core tries the configured synthesizer, then eSpeak NG, then OneCore. Only when none starts does it exit with `EXIT_NO_SPEECH`, which the restart breaker counts. eSpeak NG's start from an installation path that is not ASCII is tested (NVDA #11392 and #19582).
 - **wxWidgets fails to initialize: Verbatim fails to start** (Dickson). Core logs the error and exits with `EXIT_NO_GUI`; the shutdown sequence (the hook, the save, the children) runs on that path as on every other, since `run_gui`'s error no longer leaves `run` through `?`. The guardian treats `EXIT_NO_GUI` as a failure to start, ending without a restart, because a toolkit that cannot start will not start on a retry.
 - **`process::exit(0)` in `request_shutdown`** is removed; every exit goes through the shutdown sequence or `core_exit`.
-- **Loading and applying settings never panics** (Dickson), since the saved settings are read on every start, the guardian's last restart included, and a value that panicked would end Verbatim at each start. `ConfigStore::load` turns unreadable or invalid content into the defaults for that value, and `Input::Settings` and each consumer of a setting clamp or refuse a value it cannot use, with a warning. Generated tests over arbitrary files and values are M8.3's.
+- **Loading and applying settings never panics** (Dickson), since the saved settings are read on every start, the guardian's last restart included, and a value that panicked would end Verbatim at each start. `ConfigStore::load` turns unreadable or invalid content into the defaults for that value, and `Input::Settings` and each consumer of a setting clamp or refuse a value it cannot use, with a warning. Generated tests over arbitrary files and values are the configurability phase's.
 
 ## 2. The GUI thread
 
@@ -146,7 +146,7 @@ Each child has a `Vitals` struct of busy stamps, each with exactly one writing t
 
 On a ping the I/O thread answers only while each stamp is 0 or younger than one ping interval (3 seconds); otherwise it logs once per stall which thread is stuck and for how long, and withholds the pong, so the supervisor's missed-pongs rule ends the child through its one failure path.
 
-A panic on a thread that owns process-wide state starts the child's clean shutdown, the path taken when Core's pipe closes: no new work, a program stopped at its next call boundary and the MSAA call in flight cancelled through COM ([the guardian](guardian.md), section 12), then an exit with `EXIT_THREAD_PANICKED`. Reason: ending at once could kill a UIA client mid-call, the leading suspect in the Windows Terminal crash. The shutdown needs none of the threads that panicked: if the shell panicked, the I/O thread runs it; if the I/O thread did, the event thread does. The supervisor sees a non-zero exit and replaces the child, killing it at the shutdown limit, 1 second, decided by Dickson on 2026-11-06 and built in M6.2; 21 seconds until then, if it does not finish.
+A panic on a thread that owns process-wide state starts the child's clean shutdown, the path taken when Core's pipe closes: no new work, a program stopped at its next call boundary and the MSAA call in flight cancelled through COM ([the guardian](guardian.md), section 12), then an exit with `EXIT_THREAD_PANICKED`. Reason: ending at once could kill a UIA client mid-call, the leading suspect in the Windows Terminal crash. The shutdown needs none of the threads that panicked: if the shell panicked, the I/O thread runs it; if the I/O thread did, the event thread does. The supervisor sees a non-zero exit and replaces the child, killing it at the shutdown limit, 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then, if it does not finish.
 
 Cost: two relaxed stores per step on each watched thread and a few dozen loads per ping; no wake-up.
 

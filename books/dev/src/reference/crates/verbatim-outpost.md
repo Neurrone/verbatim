@@ -426,7 +426,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   Word's document and Windows Terminal's text area alone
   (`docs/parity/backends.md`, "Which focus takes text-change events"),
   adds `Text_TextChanged`; the active text position changed event is not
-  registered until browse mode (M7) acts on it.
+  registered until browse mode (the browse phase) acts on it.
   Each settled move is logged at debug level as "the focus registration
   moved", with what made it and the worker's wait (`elapsed_us`). The
   console host's text area takes the

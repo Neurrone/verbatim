@@ -394,7 +394,7 @@ Approved by Dickson between 2026-10-11 and 2026-10-15.
 10. `measure_speech_real` reports distributions and becomes a gate (D15's budgets) only once its figures are known; it runs locally, not in hosted CI.
 11. Named single-instance pipes in place of "no named endpoint": withdrawn, since the pipes have no name (section 12).
 12. The harness's idle barrier is an in-band round through the listener and every outpost (section 6.7).
-13. The messages exchanged with the outposts and the listener move into a platform-neutral crate as plain serde types, so another platform's port shares the messages and the code that turns them into Core's inputs. Approved in principle, scheduled after the migration (`docs/roadmap.md`).
+13. The messages exchanged with the outposts and the listener move into a platform-neutral crate as plain serde types, so another platform's port shares the messages and the code that turns them into Core's inputs. Built in M4.4 (`docs/roadmap-done.md`, "M4.4, message types in their final home").
 14. The scheduling policy of section 6.1: `HIGHEST` only for the threads that only move messages, adopted where it shortened a measured tail without raising processor time; no power-throttling opt-out; normal priority for the threads that compute; MMCSS for audio.
 15. Decision 3 again, with wake-ups counted: the relay keeps reading, since the saving is a small share of a flood's wake-ups and the departure from NVDA would be audible.
 16. Pinging only children with work outstanding: declined; every child stays pinged every 3 seconds.

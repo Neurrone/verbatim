@@ -264,7 +264,7 @@ Public API:
   indication's, and the sound volume multiplied. With the built-in default
   theme and no sounds loaded, speech is plain NVDA-style speech.
   Utterances still carry their source node's role and screen rectangle
-  for M11's positional sounds.
+  for the positional sound phase.
 - `ActiveTheme` and `ThemeHandle` — a theme ready to present with, and a
   cloneable, switchable handle on the active one. `ActiveTheme::new(theme,
   sound_path, options)` resolves every indication against the default

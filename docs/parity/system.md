@@ -24,7 +24,7 @@ released, on a normal exit, a failed start, a panic on the main thread,
 the console's Control+C, Control+Break or close, and the session ending
 (`verbatim-app`'s `screen_reader_flag`); a crash or a process ended from
 outside leaves it set, as it leaves NVDA's. Not yet built: an option to
-leave the flag alone, and a secure-desktop instance (M8.7). Programs
+leave the flag alone, and a secure-desktop instance (installation phase). Programs
 change their behaviour by it: Windows PowerShell, started while either
 screen reader runs, leaves `PSReadLine` out and prints "PowerShell
 detected that you might be using a screen reader and has disabled
@@ -72,9 +72,9 @@ spoken before it.
 NVDA: [The vision framework](../nvda/vision.md),
 [OCR and content recognition](../nvda/ocr-and-content-recognition.md),
 [Secure mode](../nvda/secure-mode.md), [Remote access](../nvda/remote-access.md).
-Verbatim: **not yet (M8.4 and M8.5)** for the focus highlight, screen curtain and
-OCR, and not yet for the secure desktop (M8.7); remote access is
-M12's.
+Verbatim: **not yet (screen curtain and focus highlight phase, OCR phase)** for the focus highlight, screen curtain and
+OCR, and not yet for the secure desktop (installation phase); remote access is
+the remote phase's.
 
 ### Desktop switches
 
@@ -117,7 +117,7 @@ inbox, ahead of the event queue (`crates/verbatim-core/src/input_desktop.rs`):
   of the modifiers held, the held keys Core has not passed on are
   dropped, and the old application is asked nothing. Entries already
   queued run as NVDA's do, and a focus among them replaces the sleeping
-  focus. "Secure Desktop" is not yet spoken (M8.7), so a switch away says
+  focus. "Secure Desktop" is not yet spoken (installation phase), so a switch away says
   nothing beyond the cut.
 - A switch to a desktop that opens arms a 200 ms timer; when it comes
   due, an entry joins the back of the event queue and asks the front
@@ -128,7 +128,7 @@ inbox, ahead of the event queue (`crates/verbatim-core/src/input_desktop.rs`):
   before then re-arms or cancels the timer.
 
 Core's `input_desktop_tests.rs`; nothing on the secure desktop can be
-tested end to end until M8.7.
+tested end to end until the installation phase's UIAccess.
 
 ### The lock screen
 
@@ -171,7 +171,7 @@ object (271), or the navigator object (311, 330). Speech for it is empty
 lock-screen mode is on (`scriptHandler.findScript`, `scriptHandler.py`
 101 to 108; the list in `getSafeScripts`, `utils/security.py` 71 to 152).
 
-Verbatim: **not yet (M8.7)**. Core holds the session's lock state, from
+Verbatim: **not yet (installation phase)**. Core holds the session's lock state, from
 Windows' session notifications and a query at startup
 (`crates/verbatim-app/src/session_lock.rs`), and counts an unknown state
 as locked, where NVDA counts it unlocked (Verbatim-only: security
@@ -179,10 +179,10 @@ mitigation B3). No object is judged below the lock screen while
 Verbatim lacks UIAccess, as NVDA judges none without it
 (`utils/security.py` 227 to 230);
 the test and the rules that drop objects below the lock screen come with
-UIAccess in M8.7 (Dickson, 2026-11-15; [ADR 0003: Readers tell, Core
+UIAccess in the installation phase (Dickson, 2026-11-15; [ADR 0003: Readers tell, Core
 asks](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md),
 "The secure desktop and the lock state"). Nor are commands limited to a
-safe list while the session is locked: every command runs, until M8.7.
+safe list while the session is locked: every command runs, until the installation phase.
 
 ### Elevated applications on the user desktop
 
@@ -190,14 +190,14 @@ Elevated applications on the user desktop (admin consoles,
 elevated installers): reading them requires uiAccess — signed
 binaries in a trusted install location. NVDA:
 [Secure mode](../nvda/secure-mode.md). Verbatim: **not yet
-(M8.7)**: unsigned dev builds cannot reach elevated windows at all;
-M8.7 brings UIAccess with test-signing in the VM, and production
-signing and packaging have no milestone. Recognize the symptom now: "Verbatim
+(installation phase)**: unsigned dev builds cannot reach elevated windows at all;
+the installation phase brings UIAccess with test-signing in the VM, the
+installer and the updater. Recognize the symptom now: "Verbatim
 goes quiet in the admin prompt" is this, not a bug.
 
 ### Braille
 
-NVDA: [Braille](../nvda/braille.md). Verbatim: **not yet (M18)**,
+NVDA: [Braille](../nvda/braille.md). Verbatim: **not yet (braille phase)**,
 designed for under D7; the inputs braille needs preserved are listed at
 the end of [Braille](../nvda/braille.md).
 
@@ -206,7 +206,7 @@ the end of [Braille](../nvda/braille.md).
 Configuration profiles and triggers (app, say-all, manual;
 queue-synchronized application to speech). NVDA:
 [Configuration and profiles](../nvda/config-and-profiles.md).
-Verbatim: **not yet (M8.3)** — `verbatim-config` holds `settings.toml`
+Verbatim: **not yet (configurability phase)** — `verbatim-config` holds `settings.toml`
 alone; the layering and trigger semantics are undesigned.
 
 ### A settings file that fails to load
@@ -248,13 +248,13 @@ Differences:
   `Context.MODAL_DIALOG_OPEN`). Verbatim offers no reset to defaults and
   no Verbatim+Q, so there is nothing more to block. NVDA speaks the
   message at its priority NOW, which interrupts and resumes; Verbatim
-  speaks it at Next, after the current utterance, until M6.3 brings that
+  speaks it at Next, after the current utterance, until the product phase's speech and audio process brings that
   priority. The block is pinned by the GUI lifecycle's tests
   (`crates/verbatim-gui/src/lifecycle.rs`), and the focus before the
   message by the GUI's `exit_refused_under_a_message_box_focuses_the_box_before_saying_why`
   (`crates/verbatim-gui/src/lib.rs`).
 - One bad value fails Verbatim's whole file, where NVDA checks a value
-  when it is read; keeping the other values is M8.3's.
+  when it is read; keeping the other values is the configurability phase's.
 
 ### Settings GUI generated from driver descriptors
 
@@ -332,17 +332,17 @@ it answers; a taskbar that does not finish in time gives no list
 ### Logging and the log viewer
 
 NVDA: [Logging](../nvda/logging.md).
-Verbatim: **not yet (M9)** — tracing exists (flight recorder,
+Verbatim: **not yet (installation phase)** — tracing exists (flight recorder,
 latency ledger); user-facing logging is unbuilt.
 
 ### Developer console
 
 NVDA: [The Python console](../nvda/python-console.md).
-Verbatim: **not yet (M10)** — `verbatim-inspect` covers part of
+Verbatim: **not yet (extension console phase)** — `verbatim-inspect` covers part of
 the inspection role today.
 
 ### Installation, portable copies, self-update, COM registration repair
 
 NVDA: [Installation, portable copies, updates, and COM fixes](../nvda/installation-and-updates.md).
-Verbatim: **not yet (M8.6)** for an installer and updater skeleton;
-portable copies and COM registration repair have no milestone yet.
+Verbatim: **not yet (installation phase)** for an installer, a portable copy and
+the updater; COM registration repair is unscheduled.

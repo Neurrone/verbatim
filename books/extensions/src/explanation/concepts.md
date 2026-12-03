@@ -15,7 +15,7 @@ A **module** is one contribution inside an extension. It is a folder holding a `
 
 One extension can hold several modules, of the same kind or of different kinds, but no two of its modules may claim the same application.
 
-App modules, global modules and synthesizers come first, in milestones M5 and M6; the other kinds follow.
+App modules, global modules and synthesizers come first, in the extensions phase; the other kinds follow.
 
 ## Built-ins
 

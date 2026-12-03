@@ -2,7 +2,7 @@
 
 A matcher says which windows, events or controls something applies to. One grammar serves every place a matcher appears: rules, hook registrations, and the `find-descendant` and `find-ancestor` reads. Which properties and forms are allowed depends on where the matcher is used, and is checked when the extension is loaded.
 
-This page describes matchers as designed for milestone M5.
+This page describes matchers as designed for the extensions phase.
 
 ## Forms
 

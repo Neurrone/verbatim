@@ -14,11 +14,11 @@ screen reader in both rendered and source form.
 - **D1, dual accessibility backends.** UIA and MSAA/IA2 are both
   first-class client stacks behind the normalized model, with
   per-application arbitration picking the richest source; JAB joins last
-  (roadmap M16). Why: UIA alone serves WinUI, Terminal and modern Office,
+  ([the Java Access Bridge phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/java.md)). Why: UIA alone serves WinUI, Terminal and modern Office,
   while browsers and much of Win32 are richest through MSAA/IA2. Decided
   2026-07-13.
 - **D2, the in-process helper.** An in-process helper, NVDA's
-  nvdaHelper analog, ships with browse mode (M7) and is required, in
+  nvdaHelper analog, ships with browse mode ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md)) and is required, in
   every application with a text field, not only browsers: it builds and
   repairs a web page's browse-mode buffer inside the browser, reads live
   region text at the event, as NVDA's does, and serves composed text. It
@@ -53,7 +53,7 @@ screen reader in both rendered and source form.
   contained host process of its own; Verbatim's built-ins are one such
   extension, in a host started with Verbatim and always running, so no
   Wasm runtime is in Core, the listener or an outpost (section 7;
-  [design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md)).
+  [design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md)).
   Why: unlike NVDA's Python add-ons, the surface is enumerable from the
   binary, an extension's crash, hang or escape from the runtime reaches
   only its own container, and one way of running modules serves built-ins
@@ -85,10 +85,10 @@ screen reader in both rendered and source form.
   every lookup goes through `fl!`, and no user-visible string is
   hardcoded. Why: Fluent's grammar handling suits spoken messages, and
   translations ship apart from binaries. Decided 2026-07-13.
-- **D11, no display model until last.** Screen review projects the
+- **D11, no display model until late.** Screen review projects the
   normalized tree spatially, with character extents where text interfaces
-  give them, in M7, and OCR in M8.5; a GDI display model comes last (M17),
-  gated, and only legacy GDI terminals wait for it. Why: it sees only
+  give them, in the browse phase, and OCR in the OCR phase; a GDI display
+  model comes in a late phase of its own, and only legacy GDI terminals wait for it. Why: it sees only
   GDI-drawn text, a shrinking share of the screen. Decided 2026-07-15.
 - **D12, utterances stay structured.** The reducer emits semantic spans,
   and only the pipeline's last stage flattens them through a theme whose
@@ -158,7 +158,7 @@ screen reader in both rendered and source form.
 - **D18, native synthesizers run in a synthesizer host process.** Each
   built-in engine, OneCore and eSpeak NG, is a built-in extension holding
   one native synthesizer module, run in an extension host of its own as
-  every extension is (D6, from M6), and an installed synthesizer runs in
+  every extension is (D6, from the extensions phase), and an installed synthesizer runs in
   its extension's own host, which serves it over the same protocol: the `SynthDriver` trait over a pipe, with native engines
   loaded through C-ABI adapter DLLs in an AppContainer (section 6). The
   x86 host for 32-bit engines carries no Wasm runtime, so an extension
@@ -201,7 +201,7 @@ Verbatim runs as four kinds of process:
    - the GUI thread (wxWidgets through the D4 C++ layer);
    - the relay thread, which reads every child's pipe on one completion
      port and finishes the writes to them that pended;
-   - the extension loader thread, planned for M5, which reads, validates
+   - the extension loader thread, planned for the extensions phase, which reads, validates
      and compiles extensions and reports each result to the reducer,
      which owns which version of each extension is active (D6);
      `verbatim-ext` is a skeleton today.
@@ -223,12 +223,12 @@ Verbatim runs as four kinds of process:
    messages.
 4. **Extension host processes** (D6, D18), one per extension in use,
    Verbatim's built-ins being one extension whose host always runs, and
-   each built-in engine one more from M6, each in a kill-on-close job, with one thread
+   each built-in engine one more from the extensions phase, each in a kill-on-close job, with one thread
    per lane: each outpost the host serves, and each global module. A
    host's reads go through Core as ordinary requests from the shared
    list, outside the event queue; a synthesizer's host streams PCM to Core over a pipe. Every
-   extension's host is contained in an AppContainer from M5, and native
-   synthesizers' from M6.
+   extension's host is contained in an AppContainer from the extensions phase, native
+   synthesizers' included.
 
 A supervisor in Core spawns outposts, tracks their health, and kills and
 respawns any that stop responding. Because Windows has no parent-child
@@ -247,7 +247,7 @@ exiting, a child replaced or restarted, an outpost retired or ended
 because its application exited. The supervisor sends a shutdown message;
 the child takes no new work, removes every UIA event handler and
 `WinEvent` hook, releases every object it holds, leaves COM, and exits
-with code 0. A child gets 1 second, decided by Dickson on 2026-11-06 and built in M6.2; 21 seconds until then,
+with code 0. A child gets 1 second, decided by Dickson on 2026-11-06 and built in the product phase; 21 seconds until then,
 to shut down this way, and is then killed through its job, and the kill is logged with the reason
 (`books/dev/src/reference/crates/verbatim-outpost.md`, "Shutting down").
 The clean attempt exists because killing a UIA client in the middle of a
@@ -700,8 +700,8 @@ Two client stacks feed one model. Per-app (occasionally per-window)
 (WinUI, Terminal, modern Office surfaces), MSAA as the floor for legacy
 Win32. Arbitration is Core's per-window verdict, is config-overridable per app (and
 tweakable by app-module extensions), and is invisible above the normalized
-model. A third backend, JAB, joins the same arbitration later (D1, roadmap
-M16) for Java applications.
+model. A third backend, JAB, joins the same arbitration later (D1, the Java
+Access Bridge phase) for Java applications.
 
 ### UIA
 
@@ -764,7 +764,7 @@ M16) for Java applications.
   window-hierarchy navigation) rather than assumed throughout. If a
   successor technology appears, the work is then an outpost mode (forced
   UIA verdict, anchored to the projection window), not an architecture
-  change. The cloud-PC user need itself is served by M12 remote support,
+  change. The cloud-PC user need itself is served by remote support (the remote phase),
   not by local reading of forwarded trees.
 
 ### MSAA / IA2
@@ -778,13 +778,13 @@ M16) for Java applications.
   then the IA2 text, hypertext, and relation interfaces as needed
   (`nvda/include/ia2` vendors the IDL). The IA2 proxy/stub (marshaling)
   story from Rust — registered or reg-free — is settled during the first
-  IA2 implementation work, which lands with the browsers in M7; before
+  IA2 implementation work, which lands with the browsers in the browse phase; before
   then MSAA-only apps are read through plain MSAA.
 - **Cost model**: unlike UIA there are no cache requests and no remote ops;
   every property is a cross-process COM round trip. Mitigations, in order:
   fetch discipline (only what the reducer asked for), incremental browse-mode builds,
   and the D2 in-process helper for batching, which lands with browse mode
-  (M7).
+  (the browse phase).
 - **MSAA-only apps** are normalized at "usable" fidelity through the same
   stack (IA2 is a set of interfaces layered on MSAA plumbing).
 
@@ -854,8 +854,8 @@ language tagging, synth driver, PCM, the mixer (D17), and the
     host (D6), as every installed extension does.
   - **Native synth host** (D18): one process per built-in synthesizer,
     and an installed one in its extension's own host (D6), matching the
-    DLL's architecture (x86 under emulation if needed, M6), streaming PCM
-    over a pipe. Eloquence adds the AppContainer sandbox in M6. Latency
+    DLL's architecture (x86 under emulation if needed), streaming PCM
+    over a pipe, built in the extensions phase. Eloquence adds the AppContainer sandbox in the extensions phase. Latency
     budget applies equally (the pipe hop is tens of microseconds). A host
     runs while something uses it (the active synthesizer, a settings
     dialog listing its voices, later an extension holding it) and is
@@ -868,7 +868,7 @@ language tagging, synth driver, PCM, the mixer (D17), and the
     `SynthDriver` trait as C exports, so the host has no engine-specific
     code; the 32-bit x86 host is a reduced build carrying only the
     adapter loader, and every host runs in the ordinary AppContainer
-    ([design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md), [plan](https://github.com/Neurrone/verbatim/blob/main/docs/design/m6-native-synth-work.md)).
+    ([design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md), [plan](https://github.com/Neurrone/verbatim/blob/main/docs/design/m6-native-synth-work.md)).
 - **Audio**: a mixer with one audio thread that converts every source to
   the device's format, sums them, and tracks playback position per
   utterance (D17), writing to the `AudioDevice` trait; WASAPI
@@ -944,8 +944,8 @@ requirement, and because it projects the normalized model (not browser
 internals), the same machinery provides Narrator-style scan mode in ordinary
 apps. Screen review is the same projection specialized to geometry (D11):
 visible nodes ordered by bounding rectangle and grouped into visual lines,
-extent-backed where text interfaces exist, with OCR (M8.5) and eventually the
-display model (M17) as further text sources behind the same review commands.
+extent-backed where text interfaces exist, with OCR (the OCR phase) and eventually the
+display model (its own phase) as further text sources behind the same review commands.
 
 ## 9. Observability
 
@@ -1011,7 +1011,7 @@ input.
 The threat model and its mitigations are in
 [the security model](https://github.com/Neurrone/verbatim/blob/main/docs/design/security-model.md).
 
-- No injection unless and until the D2 helper ships (M7), and then only via
+- No injection unless and until the D2 helper ships (the browse phase), and then only via
   it.
 - Every installed extension, native synthesizer DLLs included, runs in a
   contained process of its own. Core still loads some third-party native code in-process:
@@ -1108,13 +1108,13 @@ otherwise.
 - `verbatim-model` — normalized tree, events, effects, `NodeId`; no I/O deps.
 - `verbatim-config` — configuration: `settings.toml` next to the executable
   is the configuration (the modifier keys, the locale, and the speech,
-  reader and theme sections); configuration profiles are M8.3's.
+  reader and theme sections); configuration profiles are the configurability phase's.
 - `verbatim-core` — the reducer, modes, review cursor; the browse-mode
-  projection is planned (M7).
+  projection is planned (the browse phase).
 - `verbatim-uia` and `verbatim-uia-rops` — UIA client stack; remote
   operations.
 - `verbatim-ia2` — MSAA/IA2 client stack (WinEvents, IAccessible2).
-- `verbatim-jab` — Java Access Bridge client stack (planned, M16).
+- `verbatim-jab` — Java Access Bridge client stack (planned, the Java Access Bridge phase).
 - `verbatim-outpost` — the outpost actor and per-app outpost binary;
   `verbatim-outpost-logic`, its reducer, pure.
 - `verbatim-listener` — the focus listener and its binary (D13);
@@ -1141,7 +1141,7 @@ otherwise.
   `verbatim-synth-host`, the synthesizer host process (D18), and
   `verbatim-synth-hosted`, the Core-side driver that runs one.
 - `verbatim-ext` and `verbatim-ext-api` — skeletons of the wasmtime host
-  and of the WIT worlds plus guest SDK, planned for M5.
+  and of the WIT worlds plus guest SDK, planned for the extensions phase.
 - `verbatim-text` — text segmentation for the text model: characters,
   words, sentences, and lines by Unicode's rules through ICU4X, and
   terminal cell widths.
@@ -1166,9 +1166,9 @@ otherwise.
 - **R1 — Out-of-process IA2 chattiness.** No cache requests or remote ops
   means large browser documents could make browse-mode builds feel slow.
   Mitigation: fetch discipline and incremental builds first; the D2
-  injection helper lands inside M7 itself (out-of-process first, then the
-  helper), and the M7 exit's fixed-corpus measurement against NVDA verifies
-  the result.
+  injection helper lands inside the browse phase itself (out-of-process
+  first, then the helper), and that phase's corpus report against NVDA
+  verifies the result.
 - **R2 — Outpost process overhead.** One process per app costs working set
   and spawn latency, which matters on low-end devices. Mitigation: idle
   retirement, pre-spawning on foreground change, working-set and
@@ -1179,14 +1179,14 @@ otherwise.
   Mitigation: the `ci-arm64` job runs every mockapp test of remote
   operations, the instruction-limit tests included, on an ARM64 runner on
   every push. Real applications on ARM64 remain unverified, and that
-  verification is not scheduled to a milestone.
+  verification is not scheduled to a phase.
 - **R4 — Eloquence complications.** DLL architecture or licensing issues.
-  Mitigation: native host is already arch-flexible; the PoC has its own
-  milestone (M6), so a complication delays only Eloquence, not the host,
-  and browse mode (M7) does not wait on it.
+  Mitigation: native host is already arch-flexible, and Eloquence is an
+  adapter of its own on it, built in the extensions phase.
 - **R5 — UIAccess signing.** Signing requirements could block reading
   elevated UIs during development. Mitigation: develop with test-signing in
   the VM; production signing tracked as release infra.
 - **R6 — Screen curtain on Win11/ARM64.** Magnification-API behavior needs
-  verification. Mitigation: verify when overlays land (M8.4); the overlay
+  verification. Mitigation: verify when the overlay is built (the screen curtain and focus
+  highlight phase); the overlay
   design (DirectComposition) is independent of it.

@@ -2,7 +2,7 @@
 
 In this tutorial you write a global module: a command that works everywhere, reads another application, shows a list dialog, and clicks what the user chooses. It lists the buttons on the taskbar, the way Verbatim's own system tray list does, with a second command on a double press.
 
-This tutorial is a draft written against the API designed for milestone M5; you can follow it once M5 and its guest SDK are built.
+This tutorial is a draft written against the API designed for the extensions phase; you can follow it once the extensions phase builds the API and its guest SDK.
 
 ## Declare the module
 

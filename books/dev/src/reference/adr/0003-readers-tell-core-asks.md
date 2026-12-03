@@ -45,7 +45,7 @@ Reason: NVDA's rules are defined on one order, which only Core has ([ADR 0002](0
 - An outpost has a table of requests waiting on an event or a time, such as a caret key's watch, which Core can cancel. Reason: a request that has the outpost do work and return a result keeps the checks of a wait beside the application, so each check is not a message to Core and a wake of Core (Dickson, 2026-11-13: "we want to minimize core traffic").
 - The listener tells Core of a top-level window's show when that window is in front, as an ordinary tell; a focus read that meets a hidden dialog ends its entry, Core keeps the dialog as the postponed dialog, and at the show's turn Core reads the focus again (Dickson, 2026-11-20: "For the dialog: ok"). Reason: a dialog hidden at its foreground has no text to read until its show, and only the listener's desktop-wide hook hears that show, since an outpost holds no WinEvent hook; as a tell judged at its turn, the show holds no request in a reader and no key behind the queue's front.
 - Objects an outpost holds, and the elements the listener keeps for its tells, sit behind ids Core names, each carrying the generation of the store that holds it, and are released when Core releases them, by the same held view: Core sends the ids it holds with the position of the last message carrying ids it has handled, and the reader releases what the view leaves out once Core has handled it (Dickson, 2026-11-19, for the listener's elements); a release spares every id a waiting request names. Reason: elements and text ranges cannot cross a process, and an id means something only to the generation that made it.
-- The in-process helper (M7) is part of its application's outpost: it talks only to that outpost, as security mitigation X8 of [the security model](https://github.com/Neurrone/verbatim/blob/main/docs/design/security-model.md) and the M7 rules say, and what it sends reaches Core as the outpost's tells and answers. Its presence is a fact of each application. Reason: the outpost is the validator of what a possibly compromised application sends.
+- The in-process helper (the browse phase) is part of its application's outpost: it talks only to that outpost, as security mitigation X8 of [the security model](https://github.com/Neurrone/verbatim/blob/main/docs/design/security-model.md) and the browse phase's rules say, and what it sends reaches Core as the outpost's tells and answers. Its presence is a fact of each application. Reason: the outpost is the validator of what a possibly compromised application sends.
 
 ### Properties, event kinds and requests (Dickson, 2026-11-13)
 
@@ -140,7 +140,7 @@ The listener's limiter makes no guess about the focus: it merges only waiting ev
 ### The secure desktop and the lock state (Dickson, 2026-11-12)
 
 - A switch to or from the secure desktop is handled at once, ahead of the event queue, as NVDA handles it before its queue. The tell carries whether the input desktop can be opened. On a switch away, Core cuts speech, commits the sleeping focus so every key passes to Windows, and asks the old application nothing. On a return, Core asks the application in front for its focus 200 ms later.
-- Core holds the session's lock state, from the shell's session notifications and a query at startup, an unknown answer counting as locked (security mitigation B3). No object is judged below the lock screen while Verbatim lacks UIAccess, as NVDA judges none without it; the test and the rules that drop below-lock objects come with UIAccess in M8.7 (Dickson, 2026-11-15). Reason: the lock state is a fact every rule in a pure reducer reads, so Core holds it rather than calling Windows at each decision; a test run on every tell while locked would find nothing until Verbatim can read below the lock screen.
+- Core holds the session's lock state, from the shell's session notifications and a query at startup, an unknown answer counting as locked (security mitigation B3). No object is judged below the lock screen while Verbatim lacks UIAccess, as NVDA judges none without it; the test and the rules that drop below-lock objects come with UIAccess in the installation phase (Dickson, 2026-11-15). Reason: the lock state is a fact every rule in a pure reducer reads, so Core holds it rather than calling Windows at each decision; a test run on every tell while locked would find nothing until Verbatim can read below the lock screen.
 
 ### Messages that remain (Dickson, 2026-11-13)
 
@@ -181,7 +181,7 @@ Two additions exist to save calls or wake-ups: the watch in the outpost (a round
 Every rule either restores NVDA's rule or is Verbatim-only. There are 29 Verbatim-only items, grouped by their reason:
 
 - Forced by reading from outside the application (8): holding caret keys with the 150 ms release; facts carried in requests; held objects and their generations; kept event elements, a UI Automation focus completed by the outpost in a second request; the narrow rule; the silent re-take after a reader is replaced; destroys told for windows only, routed by the raising thread; a request waiting for its outpost to start.
-- Forced by Core never blocking (5): Core's stop, with its cancel abandoning a running call only when the foreground moved away; the re-ask for the focus when a hung window answers again; requests outside the event queue; ending entries at a foreground change, judged by window; from M8.7, the below-the-lock-screen fact gathered at arrival, since the reducer makes no Windows call.
+- Forced by Core never blocking (5): Core's stop, with its cancel abandoning a running call only when the foreground moved away; the re-ask for the focus when a hung window answers again; requests outside the event queue; ending entries at a foreground change, judged by window; from the installation phase, the below-the-lock-screen fact gathered at arrival, since the reducer makes no Windows call.
 - Existing behaviour kept (13): the listener's drops on an event's own cached class and automation id; the readers' last focus cleared when the foreground leaves for an unrelated window, which NVDA keeps; Verbatim's hidden frame; the speech cut at the press; multi-press counted at the press; the caret's effect test; the terminal model; a list item's split focus said once, by the identity check of [ADR 0004](0004-focus-validity.md); values carried in UI Automation tells; the Alt state read from the hook for the switcher rule; the not-responding sound; an unknown lock state counting as locked; a dialog's read postponed to its show, which the listener tells (Dickson, 2026-11-20: "For the dialog: ok"). Report focus reads the committed focus's node, as NVDA (Dickson, 2026-11-15).
 - New with this decision (3): the listener's per-application records let go when idle; the ancestors Core already knows for a focus Core committed itself; a UI Automation event's delivery-time calls made on the listener's check thread rather than in its callback.
 
@@ -248,18 +248,18 @@ The reviews left eight questions, each put to Dickson with a sequence and the sp
 - A progress bar that a built-in module's rule excludes, such as the Settings sound meters, costs one read the first time it is seen, and Core keeps the verdict until the bar's window is destroyed. Reason: otherwise the meter beeps many times a second.
 - A built-in module does not read across its application's boundary; an exception is decided with the extension build.
 - Entries already in the event queue when the secure desktop comes up run as NVDA's do: a focus that was waiting is spoken after the switch. Reason: no added rule.
-- The single record of an outpost generation's life (M6.2) is built together with the event-queue build, since both change the same code.
+- The single record of an outpost generation's life (outpost retirement) is built together with the event-queue build, since both change the same code.
 
 Still to be verified, before the installation phase relies on it: whether UIAccess reaches elevated windows in a standard user's session. Microsoft's documents disagree; [the installation phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installation.md), "UIAccess", says what to verify.
 
-## Left to later milestones
+## Left to later phases
 
-- M5 build B: the bound on a module's command, modules asking for extra events, a hook's speech after the default announcement, and the extension surface's missing effects and reads.
-- M7: the helper's loading and how long an application may wait on it, composed text, and the helper's tells.
-- M8.3: which settings a profile carries, the say-all trigger.
-- M8.7: UIAccess, the secure instance and the lock-screen rules beyond what this design adds.
-- M12, M13, M14, M18: Remote's capture mode, applications' own object models and window-message text, where the maths engine runs, braille.
-- Its own milestone: the control protocol's next version.
+- The extensions phase: the bound on a module's command, modules asking for extra events, a hook's speech after the default announcement, and the extension surface's missing effects and reads.
+- The browse phase: the helper's loading and how long an application may wait on it, composed text, and the helper's tells.
+- The configurability phase: which settings a profile carries, the say-all trigger.
+- The installation phase: UIAccess, the secure instance and the lock-screen rules beyond what this design adds.
+- The remote, office, maths and braille phases: Remote's capture mode, applications' own object models and window-message text, where the maths engine runs, braille.
+- The skeleton phase: the control protocol's next version.
 
 ## Core's code is async functions (Dickson, 2026-11-14)
 
@@ -270,7 +270,7 @@ Core's logic is written as async functions run on Core's thread, from the event 
 - Measured first: the background-event backlog and the keyboard, with every change kind hooked desktop-wide, idle with File Explorer open, a background console flood and an MSAA flood, counting the listener's and Core's wake-ups, processor time, and the delay from a held key's press to Core taking its report. If the budget is missed, the ruled fallback is measured before anything else is built. The same measurement decides whether count caps are needed at the listener's limiter.
 - Also before: the cost of starting a listener reading thread after its application went idle; the property changes following the focus and its ancestors brings in File Explorer and Settings; the lag between a focus and its state changes across the two routes.
 - In the first build: the live hang check's own time, and the check thread's calls per UI Automation event.
-- Three builds, each covered by the existing unit tests and end-to-end scenarios, built in number order and pushed together (Dickson, 2026-11-16): build 1, the event queue, focus and announcements, with keys and text; build 2, Core naming the text provider and the details in each request, with the formatting memory on each focus record; build 3, terminals. Then M5's design corrections and build A.
+- Three builds, each covered by the existing unit tests and end-to-end scenarios, built in number order and pushed together (Dickson, 2026-11-16): build 1, the event queue, focus and announcements, with keys and text; build 2, Core naming the text provider and the details in each request, with the formatting memory on each focus record; build 3, terminals.
 
 ## What would reopen this
 

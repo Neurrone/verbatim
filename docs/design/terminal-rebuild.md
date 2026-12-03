@@ -1,14 +1,15 @@
 # Design study: a small terminal reader, from NVDA's loop
 
-Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebuild planned as [the product phase](../roadmap/product.md), which runs as build 9 of [the simplification](../simplification-review/plan.md), after its second proof and on build 8's closed request list; nothing is built from it yet. Authorized by Dickson on 2026-11-19.
+Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebuild planned in [the product phase](../roadmap/product.md); nothing is built from it yet. Authorized by Dickson on 2026-11-19.
 
 ## Rulings so far
 
-- The terminal reading is rebuilt on NVDA's loop as a phase of its own, M6.4 (Dickson, 2026-11-19).
+- The terminal reading is rebuilt on NVDA's loop (Dickson, 2026-11-19), in the product phase.
 - Every existing terminal feature is kept unless Dickson authorizes its removal (Dickson, 2026-11-19). Named as kept: F2 (holding reads while speech waits), F5 (an unfinished word held), F7 (volatile rows), F8 (keys owning changes, lists and colours: many terminal programs need it), F11 and F12 (review over the terminal's text and moving by command). Each kept feature that today rests on finding rows again by their text (F3's rows) is redesigned simpler, keeping what it says: F8 by comparing the visible screen before and after a key row by row at the same places, F11 by reading live text with the position counted from the document's end and found again by its line's text only when a review command runs, F12 by a live search at the command; these are directions, each checked against recordings in the phase. No feature is proposed for removal: F1 to F14 are all kept.
 - The skip count (F3): "Exact when it is easy and cheap to give an exact count. Otherwise, provide some sort of estimate when possible, e.g skilled over 1000 lines" ("skipped over 1000 lines"; Dickson, 2026-11-20).
 - The size: about 3,300 product lines, 3.6 times NVDA's loop, is accepted with every feature kept, judged again after the second proof (Dickson, 2026-11-20, per the session's defaults). The build's budget is about 3,430, the 3,300 with today's pacing kept (Q13), and the build stops and goes to him above it, as it would if the recordings show F8 needs its larger form (Dickson, 2026-11-20).
 - Q15 and Q16: NVDA's behaviour, once a capture at the pin confirms it, so that a read begun before a key's cut and answered after it is spoken, and a read out when the focus moves is spoken after the new focus's speech (Dickson, 2026-11-20). Where the capture shows otherwise, the build follows the capture.
+- The study's recommendations approved (Dickson, 2026-11-20): the six ruled differences are kept (blank lines counted in a skip, "s" then "*" at a password prompt, a lone spinner glyph silent, a read inside Claude Code's redraw silent, every tab completion spoken, today's pacing); today's behaviour is kept for a refused or late first read and for an output read past its due time; Q9 to Q12 are approved as written below.
 
 ## Decisions it changes, and the fact that changed
 
@@ -18,9 +19,9 @@ Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebui
   - "Ask: a request from Core to a reader. Every call into an application is made for one, and it gets exactly one answer."
   - "A reader keeps nothing for Core between requests but held objects, ...; an outpost tells Core of every change of a terminal and keeps no flag of its own (Dickson, 2026-11-16)." The range the outpost keeps at a read's end (F3) is a held object that Core names; the flag in this design (`dirty`) is Core's, as "A terminal's 'told, not yet read', in Core alone" requires.
   - "Requests from ... a terminal's reads for its output stay outside the event queue, answered in the inbox and holding no key; a terminal read's speech joins the event queue in order (Dickson, 2026-11-16)."
-  - "A new command adds no kind of request." The window read is a batch of build 8's generic operations; if that list cannot say it, the build stops and goes to Dickson.
+  - "A new command adds no kind of request." The window read is a batch of generic operations; if that list cannot say it, the build stops and goes to Dickson.
 - Process and thread layout: unchanged. Core judges keys and focus; the outpost only reads.
-- Roadmap: M6.4's rebuild is this study's build; which of M6.4's residuals still apply is decided by its design, as the roadmap says.
+- Roadmap: the product phase's terminal rebuild is this study's build; which of the terminal items listed there still apply is decided by its design.
 
 ## NVDA's loop, at the pinned source
 
@@ -158,7 +159,7 @@ So that a change to the event queue, key fences and cuts, or reader replacement 
 
 ## The Verbatim-only features
 
-Each is kept. Each gives what it adds, its form and cost (the reviewers' estimates in `docs/simplification-review/merged-terminals.md`, section 2.2), NVDA's behaviour, and one sequence. Speech marked "capture" needs an NVDA capture at the pinned build before it becomes an expectation; a form marked "recordings" is checked against recordings of the programs before it is built.
+Each is kept. Each gives what it adds, its form and cost (the reviewers' estimates in [the terminal review at commit be4abe82f](https://github.com/Neurrone/verbatim/blob/be4abe82f/docs/simplification-review/merged-terminals.md), section 2.2), NVDA's behaviour, and one sequence. Speech marked "capture" needs an NVDA capture at the pinned build before it becomes an expectation; a form marked "recordings" is checked against recordings of the programs before it is built.
 
 ### F1. Flood groups and skip counts
 

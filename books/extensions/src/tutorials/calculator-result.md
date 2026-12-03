@@ -2,7 +2,7 @@
 
 In this tutorial you write a module with a hook. When Calculator shows a result, it raises a notification whose text can be cut short, for example when you paste a number. Your module reads the result from the display instead and speaks it, as NVDA's Calculator module does.
 
-This tutorial is a draft written against the API designed for milestone M5; you can follow it once M5 and its guest SDK are built.
+This tutorial is a draft written against the API designed for the extensions phase; you can follow it once the extensions phase builds the API and its guest SDK.
 
 ## What you need
 

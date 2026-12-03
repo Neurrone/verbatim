@@ -2,7 +2,7 @@
 
 A capability is a group of host functions a component imports. Verbatim derives every capability from the component's import list, never from a declaration, and the install dialog's contents come from the same list. [The security model](../explanation/security-model.md) explains why.
 
-This page describes the install dialog as designed for milestone M5, with the capabilities later milestones add.
+This page describes the install dialog as designed for the extensions phase, with the capabilities later phases add.
 
 ## The install dialog
 

@@ -2,7 +2,7 @@
 
 In this tutorial you write a module that needs no code at all. Windows 11's Notepad reports its "Go to line" box as a dialog, so Verbatim says "dialog" where you would expect an edit field. One rule fixes it.
 
-This tutorial is a draft written against the API designed for milestone M5; you can follow it once M5 is built.
+This tutorial is a draft written against the API designed for the extensions phase; you can follow it once the extensions phase builds it.
 
 ## What you need
 

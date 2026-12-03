@@ -24,7 +24,7 @@ Accepted as a limit (Verbatim-only, with no NVDA counterpart): output written ju
 
 ### Searches and history reads count from a start Core names (M6.4's first item)
 
-Brought into this build from `docs/roadmap.md`, "M6.4 — Terminal residuals": "Every terminal read names the read its start was counted from, so that Core and the outpost agree on the last read without each tracking it unnamed." The start of every full read, history read and search is an anchor Core names; a history read or search out keeps an anchor at that start in Core's terminal memory, so a read taken meanwhile does not end the command. Remaining limit: more than about a screen of output during a search ends the move silently, as history reads do today.
+Brought into this build from the roadmap's terminal residuals of the time: "Every terminal read names the read its start was counted from, so that Core and the outpost agree on the last read without each tracking it unnamed." The start of every full read, history read and search is an anchor Core names; a history read or search out keeps an anchor at that start in Core's terminal memory, so a read taken meanwhile does not end the command. Remaining limit: more than about a screen of output during a search ends the move silently, as history reads do today.
 
 ### The goals audit
 

@@ -4,8 +4,8 @@ A reviewer's guide to the workspace, one file per crate. Crates appear
 below in dependency order — each one uses only concepts explained
 before it — so reading top to bottom works front to back.
 [Architecture](../../explanation/architecture.md) holds the decisions of record this
-code implements; [the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md) holds the milestone
-scoping; [Walkthroughs](../../explanation/walkthroughs.md) stitches these crates into
+code implements; [the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md) holds the rewrite's
+phases; [Walkthroughs](../../explanation/walkthroughs.md) stitches these crates into
 end-to-end narratives. A guide says what its crate does and how its
 intricate parts work, and why; its API is in its rustdoc (`cargo doc -p
 <crate> --no-deps --open`), which a guide does not list.
@@ -98,7 +98,7 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-app](verbatim-app.md) — `verbatim.exe`: wiring it all together.
 
 Two crates are stubs: `verbatim-ext` and `verbatim-ext-api`, the Wasm
-extension host and its WIT contract, which land in M5.
+extension host and its WIT contract, which the extensions phase builds.
 
 `xtask`, the workspace automation, is described in the tooling guides:
 `cargo xtask ci` in [setup](../../how-to/setup.md), `cargo xtask e2e` and

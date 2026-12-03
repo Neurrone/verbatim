@@ -1077,7 +1077,7 @@ Debug builds, 2026-10-31, after the output ownership build
   1,980 ms; the audio events thread 1,317 and 198 ms.
 - Every push of a synth chunk wakes the audio thread, against the rule
   not to raise wake-ups on the speech path, roughly twice the wake-ups of
-  a mixer woken only when the device waits for audio (`docs/roadmap.md`).
+  a mixer woken only when the device waits for audio ([the product phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/product.md), "Speech and audio").
   These traces ran in test audio mode, whose silent device wakes the
   audio thread every 10 ms while playing.
 - Warnings "the device ran dry" per scenario run, three runs:
@@ -2060,7 +2060,7 @@ on or off.
   nothing (`books/dev/src/reference/uia-bugs.md`, "UI Automation's copy of an element's runtime
   id lapses").
 - A text focus's caret, text and active text position changes as one
-  group on the focus, as browse mode (M7) will register them
+  group on the focus, as browse mode (the browse phase) will register them
   (`uia_active_text_position_costs_exactly`):
   registering it on mockapp's text takes 0.89 ms at the median. An active
   text position change is

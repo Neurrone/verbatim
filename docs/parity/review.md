@@ -39,7 +39,7 @@ text box (2026-11-03) and pinned by `text_box_review_cursor` and
 `notepad_review_cursor`; `followMouse` is
 not yet built (unscheduled). NVDA's "review cursor follows focus"
 setting (on by default) has no counterpart yet: Verbatim always follows
-the focus, and the setting is part of the settings package (M4.3).
+the focus, and the setting is part of the product phase's settings.
 
 ### Report current object
 
@@ -447,7 +447,7 @@ and `say_all_on_the_plain_window_says_nothing`; the scenario
 ### Document review and screen review modes
 
 Verbatim: **not yet
-(M7)**; screen review will be a projection of the tree, different by
+(display model phase)**; screen review will be a projection of the tree, different by
 decision D11.
 
 ### Object activation
@@ -488,9 +488,9 @@ the one fetch, since NVDA's second fetch is incidental, two reads of an
 uncached pattern, and repeating a failed call would be a retry hiding
 the failure.
 NVDA first tries the review
-position's own activation, which the M4 text model brings.
+position's own activation, which the product phase brings.
 
 ### Move focus to navigator / caret routing
 
 Verbatim: **not yet
-(M4)**.
+(product phase)**.

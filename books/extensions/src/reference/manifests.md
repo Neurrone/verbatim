@@ -2,7 +2,7 @@
 
 An extension is described by two kinds of file: one `manifest.toml` for the extension, and one `module.toml` for each module it holds. Both are TOML. Anything Verbatim does not recognise is refused at install, with the key named, rather than ignored, so a misspelt key is an error you see at once.
 
-These pages describe the manifests as designed for milestone M5. Once Verbatim's manifest types exist, this page is generated from them.
+These pages describe the manifests as designed for the extensions phase. Once Verbatim's manifest types exist, this page is generated from them.
 
 ## The extension manifest
 

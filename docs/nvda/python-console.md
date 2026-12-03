@@ -2,7 +2,7 @@
 
 NVDA's interactive console (`source/pythonConsole.py`, NVDA+Ctrl+Z)
 is the live-inspection REPL inside the running screen reader —
-reference material for roadmap M10's extension console.
+reference material for the extension console phase.
 
 ## Shape
 

@@ -7,7 +7,8 @@ Contributions are welcome. Three things to read before the first one:
   pull request adds your name to `CONTRIBUTORS`.
 - The "NVDA provenance" section of `CLAUDE.md`. The platform-neutral
   crates listed there must stay original work; code ported from NVDA
-  belongs only in the Windows-specific crates, with its source named.
+  belongs only in the GPL-tier crates, the logic crates and the
+  Windows-specific crates, with its source named.
 - The Development guide, `books/dev/`, starting with
   `books/dev/src/explanation/architecture.md` for the decisions of record.
 

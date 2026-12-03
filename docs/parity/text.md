@@ -18,7 +18,7 @@ that is neither has no text.
   decoded by what its buffer holds, UTF-16 or ANSI, as NVDA decodes it
   ("Rich edit text" in
   [Editable text and terminals](../nvda/editable-text-and-terminals.md)).
-- Rich edit paragraphs: **different** until M6.5. NVDA reads a rich edit
+- Rich edit paragraphs: **different** until the product phase. NVDA reads a rich edit
   control through its object model whenever it can get that model
   (`ITextDocumentTextInfo` for any `editAPIVersion` other than 0,
   `nvda/source/NVDAObjects/window/edit.py` 1041 to 1045), whose
@@ -622,14 +622,14 @@ events".
 
 NVDA's three exceptions are not built, each recorded for where it
 belongs: a focus read through IAccessible2, which Verbatim does not read
-before milestone M7; Word's UIA document, which Chinese input methods
+before the browse phase; Word's UIA document, which Chinese input methods
 flood with these events, a rule of Word's own support; and a focus whose
 class refuses the caret's shows and hides
 (`shouldAcceptShowHideCaretEvent`), which only Scintilla's editor does
 at the pin (`NVDAObjects/IAccessible/scintilla.py`, line 15), since its
 caret blinks by them, a rule of Scintilla's support. The last two are on
-the roadmap's app-module track, with Word (tier D) and Notepad++ (tier
-A). Until then a focused Scintilla editor, such as Notepad++'s, tries to
+the office phase, with Word and Notepad++
+([office phase](../roadmap/office.md)). Until then a focused Scintilla editor, such as Notepad++'s, tries to
 read its caret at each blink.
 
 ### The system caret beside other caret events
@@ -787,13 +787,13 @@ empty line, as NVDA's slice of the text reads nothing.
 
 ### Browse mode, quick nav, pass-through rules, virtual-buffer equivalent
 
-**not yet (M7)**; references
+**not yet (browse phase)**; references
 [Browse mode](../nvda/browse-mode.md), [Virtual buffers](../nvda/virtual-buffers.md).
 
 ### Office object-model reading
 
-**not yet (M8.5)**: the app-module track's Tier D, gated on the
-object-model bridge planned around M8.5 (`docs/roadmap.md`); reference
+**not yet (office phase)**: gated on the
+Office object-model bridge ([office phase](../roadmap/office.md)); reference
 [Office through COM](../nvda/office-com.md) before deciding whether
 Verbatim replicates the OM path or bets on modern-Office UIA.
 
@@ -835,7 +835,7 @@ for the review: where is Verbatim's home for this layer?
 
 NVDA:
 [ARIA, annotations, and compound documents](../nvda/aria-and-annotations.md).
-Verbatim: **not yet (M7)**.
+Verbatim: **not yet (browse phase)**.
 
 ### Math
 

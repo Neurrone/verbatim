@@ -10,8 +10,8 @@ Verbatim: **matched (unverified)**. A notification is an entry of Core's event q
 
 Different, decided without Dickson under his rule to match NVDA unless that is proven impossible or costly (2026-11-19):
 
-- During say-all, NVDA speaks a "most recent" notification at its priority NOW (`NVDAObjects/UIA/__init__.py` 2551 to 2553), which interrupts lower-priority speech and resumes it after (`speech/priorities.py` 22 to 26). Verbatim speaks it at Next, after the line being read, and say-all goes on, because an interrupt-and-resume priority belongs to M6.3's rewrite of the speech queue, which plans it (roadmap, M6.3). Sequence: say-all is reading a line when the focus's application raises the "most recent" notification "3 results". NVDA says "3 results" at once and then the line from where it was cut; Verbatim says the line to its end, then "3 results".
-- NVDA's limiter can coalesce two notifications raised close together while its handler is busy; Verbatim's listener keys each tell by an element token of its own, so none merges in transit, and Verbatim speaks both. Sequence: an application raises "Copying 1 of 3" and then "Copying 2 of 3" while NVDA's flusher is busy. NVDA says "Copying 2 of 3"; Verbatim says "Copying 1 of 3", "Copying 2 of 3". Floods are M6.1's to measure, with its bursts of notifications.
+- During say-all, NVDA speaks a "most recent" notification at its priority NOW (`NVDAObjects/UIA/__init__.py` 2551 to 2553), which interrupts lower-priority speech and resumes it after (`speech/priorities.py` 22 to 26). Verbatim speaks it at Next, after the line being read, and say-all goes on, because an interrupt-and-resume priority belongs to the product phase's speech and audio process, which plans it ([product phase](../roadmap/product.md)). Sequence: say-all is reading a line when the focus's application raises the "most recent" notification "3 results". NVDA says "3 results" at once and then the line from where it was cut; Verbatim says the line to its end, then "3 results".
+- NVDA's limiter can coalesce two notifications raised close together while its handler is busy; Verbatim's listener keys each tell by an element token of its own, so none merges in transit, and Verbatim speaks both. Sequence: an application raises "Copying 1 of 3" and then "Copying 2 of 3" while NVDA's flusher is busy. NVDA says "Copying 2 of 3"; Verbatim says "Copying 1 of 3", "Copying 2 of 3". Floods are the product phase's to measure, under hung and flooding applications, with its bursts of notifications.
 
 ### Toasts
 
@@ -60,4 +60,4 @@ each found against NVDA's source:
 ### Live regions
 
 Live regions (browsers). NVDA: in-process IA2 machinery
-([IA2 usage](../nvda/ia2.md)). Verbatim: **not yet (M7)**.
+([IA2 usage](../nvda/ia2.md)). Verbatim: **not yet (browse phase)**.

@@ -13,7 +13,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 
 ## Designs needed before building
 
-- The design revised around the scope: [design.md](../design/rewrite/design.md) still describes `verbatim-next-*` crates beside today's product, a measurement gate that stops work, `cargo xtask nvda compare` kept for exploration, and expectation files that must equal NVDA's speech; the scope replaces each (today's product on the `legacy` branch, no gate that stops the rewrite, recording with live NVDA, and Verbatim's own snapshot beside NVDA's speech). It must decide the scenario file format, the recording's markers (the body's first step and each step's end), named fixtures, and how the scenario runner walks feature folders.
+- The design revised around the scope: [design.md](../design/rewrite/design.md) has had its lines that contradicted the scope corrected, but its verification sections are still framed around headless comparison with two expectation files and an outcome rule per step, and its rules on the two files stand only until this design replaces them. It must decide the scenario file format, the recording's markers (the body's first step and each step's end), named fixtures, and how the scenario runner walks feature folders.
 - The translation guide: GPL-tier feature code mirrors NVDA's names, order and control flow; the "don't translate" list names the NVDA mechanisms replaced rather than ported (Python's dynamic overlay classes, `wx` helpers, the event pump, ctypes structures read across processes, the add-on loader); the `TODO(port)` and `PERF(port)` markers and their CI count.
 - The real-API matrix's file and its build check: one cell per batch step, read, event and action by UI Automation (plain and remote), MSAA, window messages, IAccessible2, the Java bridge and Office's object models, each supported, planned or not applicable.
 - The text interface's design (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting, over the batch's text steps), needed before the prototype grows past the focus slice; its building is the product phase's.
@@ -24,7 +24,6 @@ Decisions waiting for Dickson:
 - The prototype's slice, the port order and the phases (scope, "Open").
 - Every new batch step (scope, "How Core asks the readers").
 - The names "trace" and "world capture" (design.md, "All decisions for Dickson").
-- A lint-runner dependency such as dylint, if Clippy cannot carry the carry-marked rule.
 - The outcome-rule form for points where NVDA's outcomes depend on thread order, revisited with worked examples during the build.
 - The control protocol's version 5, a public contract: `FocusReport` naming the committed focus, the pending entries, the asked request with its due time and the held ids; a latency stage for the event queue and a "no longer awaited" end; the event stream carrying executed entries, with dropped, merged, given-up and refused tells on a separate subscription so a flood does not disconnect a subscriber; `DumpTree` outside the event queue.
 - The changes to `CLAUDE.md` and `REVIEW.md` the scope lists: local end-to-end runs only for shells, the hook, audio, the GUI, timing, threads and event subscriptions; the compare-mode evidence line in its approved wording; no git command that lets parallel agents destroy each other's work; a workaround needing a paragraph of justification is wrong code; reviewers see only the diff.
@@ -56,7 +55,6 @@ Decisions waiting for Dickson:
 - [ ] Sealing: private fields, data-carrying enums private to their module, one fixture per record module, no struct literal of a ledger type outside its module.
 - [ ] The `!Send` rule for Core's fact types, with a `compile_fail` doctest holding a fact across a wait.
 - [ ] `#[derive(NamesIds)]`, id values made only where a reader's message is parsed.
-- [ ] The spike of the carry-marked lint at the start.
 - [ ] Tiers: the model crate and Core platform-neutral in their tiers, the reader logic crates GPL logic with no Windows crate, the world server platform-neutral, the NVDA harness test tooling.
 - [ ] The existing checks kept: no sleeps in tests (`xtask/src/waits.rs`), the documentation check, Clippy pedantic, and the determinism `clippy.toml` extended to the logic crates.
 
@@ -74,6 +72,7 @@ Decisions waiting for Dickson:
 - [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's root, world capture when wanted (design.md, "World capture", "The trace").
 - [ ] The trace's ring bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19); a dump never blocks a root.
 - [ ] A dump replays across all processes in the simulator, and becomes a permanent replay test at once.
+- [ ] Recordings checked for personal paths before they are committed; the personal paths already in the October terminal recordings on origin are left (Dickson, 2026-11-22).
 - [ ] World capture: the snapshot policy, JSON Lines with a versioned header, raw calls and raw variants written with the parse applied only at replay, a scrub step before any recording joins the corpus.
 - [ ] The test corpus kept current by a one-way converter per format change and a CI load check; ad-hoc dumps carry no compatibility.
 - [ ] The cost of world capture per event at the worst case (a terminal flood, a busy web page), measured before it stays on in live runs.
@@ -112,7 +111,7 @@ Decisions waiting for Dickson:
 
 ### The prototype
 
-- [ ] The checks and empty roots, with the spike; the `compile_fail` doctests fail as they must.
+- [ ] The checks and empty roots; the `compile_fail` doctests fail as they must.
 - [ ] The model's messages and their parse, with fixtures.
 - [ ] Core's driver, queue, `Out` records and held views against scripted fake peers.
 - [ ] The simulator over Core with fake peers.
@@ -138,6 +137,7 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] `crates/verbatim-event-record`: its hooks and writer move into the readers' one recorder, and its command line becomes the recorder's; deleted once world capture records the prototype's worlds.
 - [ ] The flight recorder (`crates/verbatim-core/src/flight_recorder.rs`): replaced by the trace; deleted with Core.
 - [ ] `cargo xtask nvda compare`: superseded by recording each scenario with live NVDA; deleted once the scenario format records NVDA.
+- [ ] No end-to-end scenario, local-only or not, is deleted as scenarios move to the new format without Dickson's explicit approval, each proposed deletion naming what still covers it, and never the only end-to-end test of a feature or a protected scenario (the quit scenarios, `controlled_list_selections`) (Dickson, 2026-11-21).
 - [ ] The central scenario registry (`crates/verbatim-e2e/src/registry.rs`): replaced by scenarios found by walking feature folders; deleted when the runner walks them, with `crates/verbatim-e2e`'s scenarios rewritten into the one-file format area by area.
 - [ ] The compare tool's allowlist of differences (`crates/verbatim-e2e/src/compare.rs`): replaced by the snapshot beside NVDA's speech, each difference citing its parity entry; deleted with compare mode.
 - [ ] The startup assertion in every scenario: replaced by the one startup and exit scenario; removed as each scenario moves to the new format.
@@ -153,21 +153,63 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] `cargo xtask nvda capture` and the NVDA transcript add-on: replaced by recording each scenario with live NVDA; deleted once the scenario format records NVDA (Claude, 2026-12-03).
 - [ ] `crates/verbatim-ext` and `crates/verbatim-ext-api`: replaced whole by the rewrite's extensions design in the extensions phase (Claude, 2026-12-03).
 
+The documents that describe today's code, each deleted or rewritten when the code it describes goes, in whichever phase that is (Claude, 2026-12-03):
+
+- [ ] `books/dev/src/reference/crates/verbatim-core.md`: deleted with `crates/verbatim-core`; Core's new guide describes `machinery/` and the features.
+- [ ] `books/dev/src/reference/crates/verbatim-replay.md`: deleted with `crates/verbatim-replay`.
+- [ ] `books/dev/src/reference/crates/verbatim-outpost.md` and `verbatim-outpost-logic.md`: deleted with their crates; the outpost's new root gets its own guide.
+- [ ] `books/dev/src/reference/crates/verbatim-listener.md` and `verbatim-listener-logic.md`: deleted with their crates; the listener's new root gets its own guide.
+- [ ] `books/dev/src/reference/crates/verbatim-supervisor.md`: deleted with `crates/verbatim-supervisor`.
+- [ ] `books/dev/src/reference/crates/verbatim-reader-rules.md`: deleted with `crates/verbatim-reader-rules`.
+- [ ] `books/dev/src/reference/crates/verbatim-event-record.md`: deleted with `crates/verbatim-event-record`.
+- [ ] `books/dev/src/reference/crates/verbatim-app.md`: rewritten with the shells over the new roots.
+- [ ] `books/dev/src/reference/crates/verbatim-model.md`: rewritten with the shared step list and its typed answers.
+- [ ] `books/dev/src/reference/crates/verbatim-speech.md`: rewritten when the speech process's one root replaces the priority lanes and shared locks.
+- [ ] `books/dev/src/reference/crates/verbatim-text.md`: its terminal reading moves to Core's terminal feature with the code.
+- [ ] `books/dev/src/reference/crates/verbatim-uia.md`: its read shapes removed with `crates/verbatim-uia/src/shape/`.
+- [ ] `books/dev/src/reference/crates/verbatim-i18n.md`: rewritten when `msg!` phrases replace the hand-maintained message ids.
+- [ ] `books/dev/src/reference/crates/verbatim-e2e.md`: rewritten as scenarios move into the one-file format, the registry and compare mode going.
+- [ ] `books/dev/src/reference/crates/mockapp.md`: its tests that drive Core removed area by area with the tests.
+- [ ] `books/dev/src/reference/crates/verbatim-term-sim.md`: deleted with `crates/verbatim-term-sim`.
+- [ ] `books/dev/src/reference/crates/verbatim-synth-espeak.md` and `verbatim-synth-onecore.md`: rewritten as the synthesizer extensions in the extensions phase.
+- [ ] `books/dev/src/reference/crates/readme.md`: each removed crate's entry removed with it.
+- [ ] `books/dev/src/explanation/architecture.md`: each section rewritten as the skeleton and product phases replace the mechanism it describes; its decisions of record stand until a decision record replaces them.
+- [ ] `books/dev/src/explanation/walkthroughs.md`: rewritten over the new Core and readers.
+- [ ] `books/dev/src/explanation/design/focus.md` and `focus-validity.md`: rewritten when the product phase ports focus and announcements onto the committed focus.
+- [ ] `books/dev/src/explanation/design/key-holding.md`: rewritten when the outpost sends the held caret key (product phase, keys).
+- [ ] `books/dev/src/explanation/design/listener-without-connections.md`: rewritten over the listener's new root.
+- [ ] `books/dev/src/explanation/design/ownership.md`: rewritten over the new roots and their records.
+- [ ] `books/dev/src/explanation/design/terminal-model.md`: rewritten when terminal reading moves into Core's terminal feature.
+- [ ] `books/dev/src/explanation/design/uia-shapes.md`: deleted with the read shapes.
+- [ ] `books/dev/src/explanation/design/wake-ups.md`: rewritten over the skeleton's shells and transport.
+- [ ] `books/dev/src/reference/glossary.md`: each term of deleted code removed with it.
+- [ ] `books/dev/src/reference/performance.md`: each entry measured again or removed as the code it measures is replaced.
+- [ ] `books/dev/src/reference/test-coverage.md`: each row rewritten as its tests move into feature folders and recordings.
+- [ ] `books/dev/src/how-to/nvda.md`: rewritten when recording with live NVDA replaces `cargo xtask nvda capture` and `cargo xtask nvda compare`.
+- [ ] `books/dev/src/how-to/e2e.md`: rewritten with the one-file scenario format and the runner that walks feature folders.
+- [ ] `books/dev/src/how-to/mockapp.md`: its tests that drive Core removed with them.
+- [ ] `books/extensions/src/` (every page) and `books/user/src/reference/extension-install-dialog.md`: rewritten from the rewrite's extensions design when the extensions phase replaces `crates/verbatim-ext`.
+- [ ] `docs/parity/` (every area file): each entry's account of Verbatim rewritten when its area is ported; the entries explaining differences from NVDA stay.
+- [ ] `docs/flaky-tests.md`: each entry deleted when its scenario is rewritten or removed.
+- [ ] `docs/roadmap-done.md`: deleted with today's crates, whose comments cite it.
+- [ ] `docs/design/communication.md`: deleted with today's transport and threads, the crate guides and comments that cite it going with them.
+- [ ] `docs/design/readers-tell-core-asks-build3.md`: deleted with today's terminal code, whose comments cite its tables.
+
 ### Kept after a check
 
 The crates the rewrite keeps (Dickson, 2026-12-03). Each is checked before the rewrite builds on it: no state that must not occur can be written, no value stands for a miss, no concurrency is written by hand, and the code meets CLAUDE.md's coding standards. A crate is checked off once its findings are fixed.
 
-- [ ] `crates/verbatim-uia`, but its read shapes, which are replaced above.
-- [ ] `crates/verbatim-uia-rops`: its null string read as an empty one fixed (`crates/verbatim-uia-rops/src/operation.rs`, line 559).
-- [ ] `crates/verbatim-ia2`: its empty list standing for a relation it does not support fixed (`crates/verbatim-ia2/src/batch.rs`, line 433).
+- [ ] `crates/verbatim-uia`, but its read shapes, which are replaced above: `UIA_READY` and `MTA_USAGE` made one lifecycle value, and the registry's reverse map folded into its elements' record (the pattern audit of 2026-11-28, like the findings below).
+- [ ] `crates/verbatim-uia-rops`: `ProgramCache` made a root; its null string read as an empty one fixed (`crates/verbatim-uia-rops/src/operation.rs`, line 559); the builder methods no program emits yet stay, since browser and Word support will need them (Dickson, 2026-11-20).
+- [ ] `crates/verbatim-ia2`: its empty list standing for a relation it does not support fixed (`crates/verbatim-ia2/src/batch.rs`, line 433); `DESKTOP_NAME_HOOK` and `ThreadTimer.id` using 0 as a sentinel, and `MARKER_CALLBACK` copying `HookSet`.
 - [ ] `crates/verbatim-win32`.
-- [ ] `crates/verbatim-input-windows`.
+- [ ] `crates/verbatim-input-windows`: `HookState.desktop_switches` copying `ForegroundView`.
 - [ ] `crates/verbatim-audio-wasapi`.
-- [ ] `crates/verbatim-audio`.
+- [ ] `crates/verbatim-audio`: `AudioLoop.format` and `underruns` mirrored into atomics, and its running and ran-dry flags.
 - [ ] `crates/verbatim-synth-espeak` and `crates/verbatim-synth-onecore`, which move into synthesizer extensions passing one contract suite in the extensions phase.
 - [ ] `crates/verbatim-i18n`, its messages converted as given above.
 - [ ] `crates/verbatim-config`, whose settings format is a public contract.
-- [ ] `crates/verbatim-control`, a public contract.
+- [ ] `crates/verbatim-control`, a public contract: `Registry` beside `Connections` made one record per connection, and `SpeechHistory`'s `None` standing for two states.
 - [ ] `crates/verbatim-process`.
 - [ ] `crates/verbatim-agent`.
 - [ ] `crates/verbatim-term-sim`, until terminal recordings cover its cases.
@@ -175,7 +217,7 @@ The crates the rewrite keeps (Dickson, 2026-12-03). Each is checked before the r
 - [ ] `crates/verbatim-faults`.
 - [ ] `crates/mockapp`, without its tests that drive Core.
 
-Also kept, with the same check: `verbatim-trace-waits`, `verbatim-input`, `verbatim-gui`, `verbatim-inspect`, `verbatim-synth-host`, `verbatim-synth-hosted`, `verbatim-synth-capture`, `workspace-hack`; and `cargo xtask` `ci`, `docs`, `e2e`, `e2e-plan`, `e2e-group`, `e2e-durations`, `coverage`, `park`, `trace`, `measure`, `demo`, `windows-terminal`, `warm-speech` and `ownership`'s ledger and ratchet.
+Also kept, with the same check, with the audit's findings in them: `verbatim-input` (`DecisionMachine.held_modifiers` beside `keys_down`, `repeat_count` beside `last_gesture`), `verbatim-gui` (`g_wake_window` copying `Shell.frame`) and `verbatim-synth-host` (the current, cancelled, ended and clean-end flags in `Commands`); and `verbatim-trace-waits`, `verbatim-inspect`, `verbatim-synth-hosted`, `verbatim-synth-capture`, `workspace-hack`; and `cargo xtask` `ci`, `docs`, `e2e`, `e2e-plan`, `e2e-group`, `e2e-durations`, `coverage`, `park`, `trace`, `measure`, `demo`, `windows-terminal`, `warm-speech` and `ownership`'s ledger and ratchet.
 
 ### NVDA items in the prototype slice
 

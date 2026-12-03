@@ -28,6 +28,8 @@ enum Call<A> { Out(Ticket<A>), Answered(A) }                // a request Core ow
 struct RunId(NonZeroU64);                                   // minted by a decided record at each start
 ```
 
+A node's states keep only independent facts: one optional check state and one optional expansion state (Dickson, 2026-10-28), the expansion `Expanded`, `Collapsed` or `ExpandedAndCollapsed`, the third written only by the MSAA reader and spoken "expanded collapsed" as NVDA does (Dickson, 2026-11-09).
+
 How they are placed:
 
 - A `Due` owned by a `decided` record fires as a queued job stamped with the record's run id, so a firing never writes the record out of turn and a stale firing is dropped by its id. A `Due` owned by an `observed` record (a held key's release, the hung check, the input desktop's return) fires out of turn and writes only `observed`.

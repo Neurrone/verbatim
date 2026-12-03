@@ -2,7 +2,7 @@
 
 The functions your component can call, grouped into the interfaces of the `verbatim:ext` WIT package. Which interfaces your component imports decides what the install dialog shows ([Capabilities and the install dialog](capabilities.md)). Imports can only be called during a hook, since that is the only time your code runs.
 
-This page describes the imports as designed for milestone M5. Once the WIT files exist, this page is generated from them, and the interface and type names here may change to match.
+This page describes the imports as designed for the extensions phase. Once the WIT files exist, this page is generated from them, and the interface and type names here may change to match.
 
 ## Reading controls
 

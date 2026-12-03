@@ -1,6 +1,6 @@
 # Lints and unsafe
 
-The design for milestone M4.9, Lints and unsafe, in [the roadmap](../roadmap.md). Non-test code is made unable to panic on data by a set of denied Clippy lints, a miss that could only be a logic bug is removed by construction rather than defaulted, unsafe code is confined to small wrapper crates, sizes that applications control are bounded, terminal alignment stops being quadratic, and the parsers get generated tests and fuzzing. It is the prevention behind [containment](containment.md) and [the guardian](guardian.md), which bound a panic's impact but make every panic in Core cost a restart. Decided with Dickson on 2026-11-05.
+The design for lints and unsafe code, in [the skeleton phase](../roadmap/skeleton.md). Non-test code is made unable to panic on data by a set of denied Clippy lints, a miss that could only be a logic bug is removed by construction rather than defaulted, unsafe code is confined to small wrapper crates, sizes that applications control are bounded, terminal alignment stops being quadratic, and the parsers get generated tests and fuzzing. It is the prevention behind [containment](containment.md) and [the guardian](guardian.md), which bound a panic's impact but make every panic in Core cost a restart. Decided with Dickson on 2026-11-05.
 
 ## 1. The lint set
 
@@ -13,7 +13,7 @@ Denied in non-test code:
 
 Tests are exempt: `clippy.toml` sets `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests`, and `#[cfg(test)]` modules take `cfg_attr(test, allow(...))` for the rest. Test-only crates are exempt for now. Release builds keep wrapping arithmetic, since under the lint all arithmetic is explicit.
 
-**Status.** The twelve crates that build on Linux, the nine platform-neutral crates and the three logic crates, are done (commits bc35085 to ed6a539), each with the lints as crate-level attributes in its `lib.rs` so CI enforces them per crate. This milestone does the Windows crates on a Windows machine, then moves the lints to `[workspace.lints.clippy]` and removes the attributes.
+**Status.** The twelve crates that build on Linux, the nine platform-neutral crates and the three logic crates, are done (commits bc35085 to ed6a539), each with the lints as crate-level attributes in its `lib.rs` so CI enforces them per crate. The skeleton phase does the Windows crates on a Windows machine, then moves the lints to `[workspace.lints.clippy]` and removes the attributes.
 
 ## 2. How each lint is fixed
 
@@ -31,14 +31,14 @@ Behaviour must not change for inputs that don't overflow or miss.
 
 Code a planned rework rewrites wholesale is not fixed first. Each item takes an item-level `#[expect(..., reason = "rewritten by <rework>")]`, removed by that rework:
 
-- whole modules: `crates/verbatim-supervisor/src/owner.rs` (M6.2) and the speech manager's `QueueThread` in `crates/verbatim-speech/src/manager.rs` (M6.3);
-- items: the `ReducerThread` decision functions in `crates/verbatim-app/src/main.rs` (M6.2); the `caret_history` family in `crates/verbatim-core/src/editing.rs` and the outpost's text caret items (the caret and selection rework); the synthesizer host's `Host` and `Commands` and `verbatim-synth-hosted`'s `HostedSynth` state (M6's second step).
+- whole modules: `crates/verbatim-supervisor/src/owner.rs` (outpost retirement) and the speech manager's `QueueThread` in `crates/verbatim-speech/src/manager.rs` (the speech and audio process);
+- items: the `ReducerThread` decision functions in `crates/verbatim-app/src/main.rs` (outpost retirement); the `caret_history` family in `crates/verbatim-core/src/editing.rs` and the outpost's text caret items (the caret and selection rework); the synthesizer host's `Host` and `Commands` and `verbatim-synth-hosted`'s `HostedSynth` state (the native synthesizer host).
 
 Everything else is fixed.
 
 ## 3. No fallback for a logic bug: removal by construction
 
-Code reaches no fallback that could only be a logic bug: a miss is removed by construction, or passed up as an error, never defaulted silently. Reason: a silent default hides the bug in release and in tests alike, and a debug assertion beside a fallback still leaves two behaviours to reason about. The first lint pass kept 54 such fallbacks beside `debug_assert!(false, ...)`, read through the `proven` modules of `verbatim-core` and `verbatim-text`; this milestone removes every one, and the `proven` modules with them.
+Code reaches no fallback that could only be a logic bug: a miss is removed by construction, or passed up as an error, never defaulted silently. Reason: a silent default hides the bug in release and in tests alike, and a debug assertion beside a fallback still leaves two behaviours to reason about. The first lint pass kept 54 such fallbacks beside `debug_assert!(false, ...)`, read through the `proven` modules of `verbatim-core` and `verbatim-text`; the skeleton phase removes every one, and the `proven` modules with them.
 
 The root pattern is producers that return offsets (`line_start`, `line_end`, `crlf_lines`, `boundary`, `floor_boundary`, `words`, `grapheme_at`, `word_start`, `Line.rows`) that callers apply again. The producers return `&str` or `&[T]` instead. By technique:
 
@@ -73,11 +73,11 @@ Each is pinned by a failing test first.
 
 ## 6. Bounds on sizes applications control
 
-Moved in from M6.6 (the security model's U2 to U4), because a size an application controls is a panic, a stall or an allocation Core pays for:
+Moved in from the security fixes (the security model's U2 to U4), because a size an application controls is a panic, a stall or an allocation Core pays for:
 
 - **Walks** have a hop cap, a time budget and, where identity exists, repeat detection: a walk stops at an element it already visited, keyed by runtime id for UIA, and by window handle, object id and child id for an MSAA object with an address of its own. The remote operation's search for a window above the walk gets a cap of its own.
 - **Lists are capped before they are fetched**, since the provider decides how much it returns and the cost is paid on fetching.
-- **Strings are capped where they are read, and a cut is known**: each property at the outpost, and grapheme clusters in length during segmentation. How a cut is spoken is M6.3's.
+- **Strings are capped where they are read, and a cut is known**: each property at the outpost, and grapheme clusters in length during segmentation. How a cut is spoken is the product phase's speech and audio process's.
 
 Test: a hostile `mockapp` mode (a self-parent, a parent cycle, a very deep chain, a million children, a 30 MB name), each asserting the exact speech and that another application keeps speaking within a stated time.
 
@@ -93,7 +93,7 @@ What is heard for ordinary output does not change; the existing alignment tests 
 
 ## 8. Generated tests and fuzzing at the parsers
 
-Every parser of data from outside Verbatim gets generated tests (any input: no panic, no read past the end, and its stated round trip or invariant), and fuzzing, highest exposure first: the frame and raw-section decoders, terminal alignment and the control-plane reader, then the configuration and package readers and the synthesizer escapes (the security model's X12). A short run per change and a longer one nightly; each failure is kept as a fixed regression test. Kani proofs are not used; generated tests take their place (Dickson). Settings loading and applying are M8.3's.
+Every parser of data from outside Verbatim gets generated tests (any input: no panic, no read past the end, and its stated round trip or invariant), and fuzzing, highest exposure first: the frame and raw-section decoders, terminal alignment and the control-plane reader, then the configuration and package readers and the synthesizer escapes (the security model's X12). A short run per change and a longer one nightly; each failure is kept as a fixed regression test. Kani proofs are not used; generated tests take their place (Dickson). Settings loading and applying are the configurability phase's.
 
 ## Limitations
 

@@ -22,11 +22,11 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Adapter** — the engine-specific DLL a native synthesizer extension
   ships, implementing Verbatim's C ABI (the `SynthDriver` trait as C
   exports) and loading the engine; the synthesizer host loads only it.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
+  [native synthesizer plan](https://github.com/Neurrone/verbatim/blob/main/docs/design/m6-native-synth-work.md).
 - **Application identity** — the name a module binds to an outpost by:
   the executable name, replaced by the console client's for a console
   window, the hosted application's for WWAHost, the parent's for
-  WebView2. [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
+  WebView2. [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Arbitration** — the per-window choice of backend (UIA or
   MSAA/IA2), decided by class lists lifted from NVDA plus a live
   provider probe; the result is a **verdict**, kept by Core for half a
@@ -47,7 +47,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Built-in** — a module folder shipped with Verbatim under
   `extensions/builtin/` (planned), loaded by the same host as an installed module
   but never bundled, listed, installed or disabled.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Call program** — a whole sequence of calls into an application with
   pure stopping rules, such as a focus's walk or a caret read, run by an
   outpost's worker on copies of what it reads; its commits and result
@@ -56,7 +56,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Capability** — a group of host functions a module imports, derived
   from the component's imports and never declared; only the sentences
   naming something of the user's are shown at install.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Capture synth** — the test synthesizer that records the flattened
   speech it was asked to speak instead of producing audio; what speech
   pipeline unit tests assert on (E2E runs speak through eSpeak NG).
@@ -98,7 +98,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Extension** — the installable unit, a `.vext` zip holding an extension
   manifest, locale files and one or more module folders; NVDA's add-on.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Fact** (focus fact) — one focus-relevant observation captured by
   the focus listener from an OS event's own payload and told to Core in
   a tell. [verbatim-listener](crates/verbatim-listener.md).
@@ -110,7 +110,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   new report against. [How focus works](../explanation/design/focus.md).
 - **Focus listener** — the permanent process, `verbatim-listener.exe`,
   holding the desktop-global focus registrations, whose callbacks never make a
-  cross-process call (D13); since stage A step 6 of phase 6 it also judges
+  cross-process call (D13); it also judges
   and reads each UIA focus from the event's own element, on a reading
   thread per application. [Architecture](../explanation/architecture.md) section 1.
 - **Stop waiting** — Core no longer waits for a request's answer: it records in its own table that it no longer waits for the request and takes the next entry; whether the reader is told to cancel, and what a late answer does, depends on the reason.
@@ -124,7 +124,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [verbatim-outpost](crates/verbatim-outpost.md).
 - **Hook** — a function a module exports and the host calls, on the
   thread that holds the event, under an epoch deadline.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Indication** — one entry of the catalogue of everything Verbatim
   can report (a role, a state, a description, a spelling error, an
   event), with a stable id and a category; a theme says how each is
@@ -155,7 +155,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Module** — one contribution inside an extension: an app module bound
   to applications by identity, or a synthesizer; a folder with
   `module.toml` and a component, one instance per outpost.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Normalized model** — `verbatim-model`'s API-agnostic vocabulary
   of nodes, roles, states, and events that both backends map into.
   [verbatim-model](crates/verbatim-model.md).
@@ -226,9 +226,9 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Rule** — a module's declaration of the form "match this, do that",
   with a subject (window, event or node), a required id and a backend,
   applied by the host as data without calling the module.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Scan mode** — Verbatim's planned document-reading mode family
-  (the browse-mode analog), landing with M7.
+  (the browse-mode analog), landing with the browse phase.
   [Architecture](../explanation/architecture.md) section 8.
 - **Scenario** — one named, registered E2E test: setup, body,
   teardown, artifacts, and a `#[test]` wrapper sharing its name.

@@ -2,7 +2,7 @@
 
 A command is something the user does with a gesture, such as a key press. Your module declares its commands and their default gestures in `module.toml`, and Verbatim calls `on-command` when one is pressed.
 
-This page describes commands as designed for milestone M5.
+This page describes commands as designed for the extensions phase.
 
 ## Declaring a command
 

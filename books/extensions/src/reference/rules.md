@@ -2,7 +2,7 @@
 
 A rule is "match this, do that": a [matcher](matchers.md) and an action, which Verbatim applies itself, without running your code. A module made only of rules costs nothing per event beyond a table lookup, so prefer a rule wherever one can express your fix.
 
-This page describes rules as designed for milestone M5.
+This page describes rules as designed for the extensions phase.
 
 Every rule has:
 

@@ -447,7 +447,7 @@ Settled by Dickson on 2026-10-13 unless dated otherwise.
 
 ## Later: extensions
 
-Wasm extensions (D6, milestone M5) never hold a UI Automation element: the
+Wasm extensions (D6, the extensions phase) never hold a UI Automation element: the
 elements are in the outposts, another process, and a Wasm guest cannot
 hold a COM object. An app module will declare, when it is activated, the
 properties it wants for a purpose (focus, navigation), validated by Core

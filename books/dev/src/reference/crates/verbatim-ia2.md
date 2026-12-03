@@ -1,7 +1,7 @@
 # verbatim-ia2
 
 The minimal MSAA client (IA2 interface acquisition is an explicit seam
-left for M7, landing with the browsers that motivate it; M3's backend
+left for the browse phase, landing with the browsers that motivate it; M3's backend
 parity work covers MSAA and UIA only).
 
 Public API:
@@ -211,7 +211,7 @@ Public API:
   up, which may be any object inside the window; `STATE_SYSTEM_INVISIBLE`
   maps to the invisible state; position-in-set is
   counted for list-view and tree-view items, as described below, and is
-  otherwise `None` until IA2's `groupPosition` (roadmap M7)),
+  otherwise `None` until IA2's `groupPosition` (the browse phase)),
   `tree_view_child_count` (a `SysTreeView32` item's number of children,
   its first child and each next sibling through `TVM_GETNEXTITEM`, as
   NVDA counts them; read by the outpost only with a state change that

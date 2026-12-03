@@ -2,7 +2,7 @@
 
 The events a module can match in event rules and receive in hooks. Each kind carries the control it is about and the data listed. Verbatim's own events carry more than this, such as the focus's ancestors; a module reads what it needs instead.
 
-This page describes events as designed for milestone M5. Kinds are added as modules need them.
+This page describes events as designed for the extensions phase. Kinds are added as modules need them.
 
 | Kind | What happened | Delivered to | Data besides the control |
 |---|---|---|---|

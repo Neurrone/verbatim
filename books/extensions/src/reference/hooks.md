@@ -2,7 +2,7 @@
 
 A hook is a function your component exports and Verbatim calls. Rules always run first, and a hook sees the control as the rules left it. Every hook has a deadline ([Reliability](../explanation/reliability.md)).
 
-This page describes hooks as designed for milestone M5.
+This page describes hooks as designed for the extensions phase.
 
 ## The hooks
 

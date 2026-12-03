@@ -6,7 +6,7 @@ A provider process goes on serving UIA when a client process is ended with `Term
 
 ## What Verbatim relies on
 
-The clean shutdown of outposts and the listener, which gets 1 second, decided by Dickson on 2026-11-06 and built in M6.2; 21 seconds until then, before the child is killed through its job, and M6.2's kill order, which rest on that suspicion (`books/dev/src/explanation/architecture.md`, section 1). If a killed client did crash its provider, the clean shutdown is what keeps Verbatim from crashing applications; that it does not crash the provider program shows only that the suspicion is not a general property of UIA.
+The clean shutdown of outposts and the listener, which gets 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then, before the child is killed through its job, and outpost retirement's kill order, which rest on that suspicion (`books/dev/src/explanation/architecture.md`, section 1). If a killed client did crash its provider, the clean shutdown is what keeps Verbatim from crashing applications; that it does not crash the provider program shows only that the suspicion is not a general property of UIA.
 
 ## Method
 

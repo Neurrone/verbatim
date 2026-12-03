@@ -1,6 +1,6 @@
 # Reference
 
-The reference describes the extension API as designed for milestone M5. Once the API's WIT files and manifest types exist, the pages on manifests, hooks, events and imports are generated from them.
+The reference describes the extension API as designed for the extensions phase. Once the API's WIT files and manifest types exist, the pages on manifests, hooks, events and imports are generated from them.
 
 ## Writing a module
 

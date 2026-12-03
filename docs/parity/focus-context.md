@@ -383,7 +383,7 @@ focus is emptied and the return from it says the title. Core's
   foreground change arrives, its window already in front, says the title
   with the focus, where NVDA drops the later foreground change as a
   repeat.
-- Matched (needs a capture; untestable until M8.7): the return to the
+- Matched (needs a capture; untestable until the installation phase's UIAccess): the return to the
   user's desktop after the secure desktop says the window's title and
   the focus. NVDA's sleeping focus object has no parent
   (`winAPI/secureDesktop.py` 56 to 70), so the focus it queues 200 ms

@@ -18,7 +18,7 @@ Each fix added state that the next sequence broke. Development was slow too: a b
 
 The two paths weighed were these:
 
-- Simplify today's code in place: remove what no ruling needs, then finish the generic crossing ADR 0003 decided. [The simplification review](https://github.com/Neurrone/verbatim/blob/main/docs/simplification-review/REPORT.md) recommended this, and Dickson first ruled for it. It was rejected. By the review's own assessment, the removal it found makes the code more honest but does not make the next behaviour cheap. Its warning that another re-architecture would leave the remains of the old design, as each rebuild in place had, is met by deleting today's crates on the line the rewrite is built on (see "Where the work happens").
+- Simplify today's code in place: remove what no ruling needs, then finish the generic crossing ADR 0003 decided. [The simplification review](https://github.com/Neurrone/verbatim/blob/be4abe82f/docs/simplification-review/REPORT.md) recommended this, and Dickson first ruled for it. It was rejected. By the review's own assessment, the removal it found makes the code more honest but does not make the next behaviour cheap. Its warning that another re-architecture would leave the remains of the old design, as each rebuild in place had, is met by deleting today's crates on the line the rewrite is built on (see "Where the work happens").
 - Rewrite, keeping the process split and porting each area against NVDA. This was taken (Dickson, 2026-12-03), because the defects kept arriving by the hundred and development stayed slow under the simplification's plan. The simplification work is part of the rewrite, and the rewrite goes ahead with no gate that stops it. A gate decides only how far its verification is trusted or grown.
 
 ## The goals
@@ -175,7 +175,7 @@ Decided:
 - Extensions are intended to run under wasmtime in the simulator.
 - Added to scope:
   - MSAA live-region change events.
-  - NVDA's handling of particular kinds of window, as extensions where that fits: the month calendar, Delphi, Qt, wxWidgets web views, the HTML Help keyword list, the Internet Explorer engine in HTML Help and other hosts, Adobe Acrobat and AkelPad.
+  - NVDA's handling of particular kinds of window, as extensions where that fits: the month calendar, Delphi, Qt, wxWidgets web views, the HTML Help keyword list, the Internet Explorer engine in HTML Help and other hosts, and Adobe Acrobat. AkelPad is out of scope.
 
 Goals served: extensions and size, with the hot path kept in Core for performance.
 

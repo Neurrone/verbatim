@@ -319,7 +319,7 @@ alone, a pure rule over facts the tell carries
 (`crates/verbatim-core/src/focus/acceptance.rs`; ADR 0003, "Acceptance
 judged in Core"), rule by rule in NVDA's order, rules 2 and 13 not
 applied: the table application support fills is empty until extensions
-(M5), and the windowless Chromium rule needs a read and Verbatim has no
+(extensions phase), and the windowless Chromium rule needs a read and Verbatim has no
 Chromium support. The listener gathers the facts with calls to Windows
 only, none into an application (`verbatim_win32::window_facts`): for
 the tell's window, its class, its parent's class, its root and root
@@ -624,8 +624,8 @@ acceptance", above). Verbatim: **partial**.
   the object and tells the two apart by its role, as NVDA does (Core's
   `a_help_balloon_shown_is_spoken_and_a_tooltip_is_not`; no end-to-end
   scenario).
-- Not implemented: the setting that turns tooltips on (not yet, M4.3, the
-  settings package in the roadmap) and a per-source cap on background
+- Not implemented: the setting that turns tooltips on (not yet, the
+  product phase's settings) and a per-source cap on background
   events (not yet, unscheduled). The opt-ins application support asks
   for (`requestEvents`) have a table that nothing fills yet. NVDA's rule
   for windowless Chromium documents is not ported, as Verbatim has no
@@ -634,7 +634,7 @@ acceptance", above). Verbatim: **partial**.
   notification bar, a chat application's tray alert, IME candidate
   windows) and are deferred with application support.
 - The setting that reports background progress bars has no place in
-  the settings dialog until M4.3; NVDA's are silent by default (Dickson,
+  the settings dialog until the product phase's settings; NVDA's are silent by default (Dickson,
   2026-10-10).
 
 ### A slow read the user has moved on from
@@ -824,7 +824,7 @@ object is already gone counts here and not there.
 
 Not yet: the MSAA menu item's and the taskbar's silent focus, the
 selection key without automatic selection detection, and the input
-method candidate list (M7).
+method candidate list (browse and configurability phases).
 
 ### Reads held behind an application's abandoned reads
 
@@ -1376,7 +1376,7 @@ Differences, in plain words:
   everything handed on is stopped; NVDA stops up to the newest expired
   utterance and keeps what was handed on after it.
 - NVDA's advanced setting to turn the culling of expired focus speech
-  off is not offered (not yet, M4.3, the settings package in the roadmap).
+  off is not offered (not yet, the product phase's settings).
 - Only in a race: a second Shift pressed before NVDA's main thread has
   applied the first pause pauses again, so speech stays paused, where
   Verbatim always resumes.

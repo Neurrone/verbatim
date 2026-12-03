@@ -257,7 +257,7 @@ of it, below, and on GitHub's runner "Suggestions available" played to
 completion ([the end-to-end guide](../../books/dev/src/how-to/e2e.md),
 the local-only scenarios). Start's results
 that are in a Chromium document NVDA reads through IA2 are not yet
-built; they belong to the phase that implements IA2 (browsers, M7).
+built; they belong to the phase that implements IA2 (the browse phase).
 
 Verbatim reads the relation live for each selection event, as NVDA
 reads it (Dickson, 2026-10-10): Core asks the focus listener to read the
@@ -404,7 +404,7 @@ screen in the listener's callback, is told with its percentage and place
 from its event's cache and played at its turn when Core judges its
 window native. Core keeps every change at one place to one percent.
 `report_background_progress_bars` is false by default and has no place
-in the dialog until M4.3. A focused bar's ordinary value change is
+in the dialog until the product phase's settings. A focused bar's ordinary value change is
 silent when its value is a number and it is on screen, heard only as a
 bar; off screen or with no number it is an ordinary value change.
 Verbatim does not read a value change on the readers' last focus whose

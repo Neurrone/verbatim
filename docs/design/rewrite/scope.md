@@ -55,6 +55,7 @@ All Dickson's, 2026-12-03. Sizes are NVDA's lines for the behaviour.
 - Every question goes through the generic batch of steps (`Op` in `verbatim-model`); it already covers the caret watch (`WaitForCaret`) and UI Automation remote programs, which are an execution strategy for batch steps.
 - Named requests are the exception, only for what cannot be a step, and each is available to extensions too.
 - Dickson approves every new batch step.
+- An act's remote program ends after the act, and when the program fails the ordinary-call fallback runs the act again, which is harmless for Select; whether a non-repeatable act such as Invoke may run twice is decided again when one is added (Dickson, 2026-11-21).
 - The outpost sends a held caret key into the application itself, so reading the caret, sending the key and polling run as one request, as NVDA's script does (Dickson, 2026-12-03). Core still decides each key's fate in order; once handed over, the stroke is the outpost's alone. Sending to higher-privilege windows relies on UIAccess. An outpost ending after taking a stroke and before sending it loses that key; this rare case is accepted and logged (Dickson, 2026-12-03).
 - The listener walks a kept element's ancestors by plain calls, never by a remote program, to avoid UI Automation's hang when two processes run remote operations at once.
 

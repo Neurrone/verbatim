@@ -21,8 +21,8 @@ Statuses:
   the entry lists which; each case's own state is given in plain words.
 - **different** — divergent, with no decision number, and the entry
   names the design record or dated decision that chose it.
-- **not yet (Mn)** — not implemented; scheduled milestone in
-  parentheses, or **not yet (unscheduled)** when the roadmap names none.
+- **not yet (phase)** — not implemented; the rewrite's phase that
+  schedules it in parentheses, or **not yet (unscheduled)** when the roadmap names none.
 - **not planned** — not implemented and not intended to be, with the
   reason in the entry.
 
@@ -91,21 +91,21 @@ focus-listener process plus per-app outposts.
 NVDA: unrestricted Python add-ons
 ([App modules mechanism](../nvda/app-modules-mechanism.md)). Verbatim:
 **different (D6)** by design — sandboxed Wasm components, not yet built
-(M5).
+(extensions phase).
 
 ### Injection
 
 NVDA: universal lazy DLL injection
 ([Process injection](../nvda/process-injection.md)). Verbatim:
 **different (D2)**: injection only ever accelerates, never required
-for correctness; not yet built (M7).
+for correctness; not yet built (browse phase).
 
 ### Display model
 
 NVDA: GDI hooks power screen review
 ([The display model](../nvda/display-model.md)). Verbatim: **different (D11)** —
-screen review will be a spatial projection of the tree (M7); GDI
-model deliberately last (M17, gated).
+screen review will be a spatial projection of the tree (display model phase); GDI
+model deliberately late (display model phase).
 
 ### Spoken vocabulary and key layouts
 

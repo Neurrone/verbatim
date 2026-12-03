@@ -1,7 +1,7 @@
 # verbatim-config
 
 Portable configuration next to `verbatim.exe`. `settings.toml` is the
-configuration; configuration profiles are milestone M8.3's. The `themes` folder holds
+configuration; configuration profiles are the configurability phase's. The `themes` folder holds
 the user's themes, one directory each, and the `sounds` folder beside the
 program holds the shared sounds the built-in default theme plays.
 
@@ -32,7 +32,7 @@ Public API:
     default ("Report new output", toggled with Verbatim+5).
   - `report_background_progress_bars`: indicate progress bars in
     background windows as well, `false` by default, NVDA's "Report
-    background progress bars", with no place in the dialog until M4.3.
+    background progress bars", with no place in the dialog yet.
   - `terminal_full_lines`: "Lines spoken in full", 30 by default: up to
     this many lines of terminal output waiting to be spoken are all
     spoken.
@@ -58,8 +58,8 @@ Public API:
   `speech_interrupt_for_characters` (a typed character, or Shift, cuts
   speech off) and `speech_interrupt_for_enter` (Enter cuts speech off),
   which the app maps to `verbatim-input`'s `DecisionConfig`. Exposed
-  only in `settings.toml`; a GUI choice arrives with M8.1's gesture-remapping
-  work. `KeyboardLayout` is `verbatim-model`'s, which `verbatim-input`'s
+  only in `settings.toml`; a GUI choice arrives with the configurability phase's
+  gesture remapping. `KeyboardLayout` is `verbatim-model`'s, which `verbatim-input`'s
   `bindings_for` takes too.
 - `UiaConfig` — the `uia` section, developer settings for the UIA client:
   `remote_operations` (on by default) lets outposts read a UIA focus's
@@ -125,7 +125,7 @@ The `[theme]` section of `settings.toml`, each key optional:
   alone are spoken as well, for learning a theme's sounds, `false` by
   default.
 
-Configuration profiles (M8.3) are to name a different theme, such as a
+Configuration profiles (the configurability phase) are to name a different theme, such as a
 proofreading theme for a word processor, and change the three settings
 beside it, a profile that names none using the theme of `settings.toml`.
 They are to hold no per-indication settings: to present something

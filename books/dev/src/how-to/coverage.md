@@ -81,7 +81,7 @@ coverage of the nine platform-neutral and three logic crates
 when any of those crates that defines a function has no lines measured,
 since that means the profile's paths did not match, not that the crate
 is covered; a skeleton with no function, such as `verbatim-ext-api`
-before M5, has none to measure. Test code is
+before the extensions phase, has none to measure. Test code is
 left out: only each crate's `src` folder counts, without the files of
 test modules declared as `#[cfg(test)] mod name;` and without the lines
 of items marked `#[cfg(test)]`. The gate measures these crates alone

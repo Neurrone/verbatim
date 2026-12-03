@@ -25,7 +25,7 @@ request, and its answer tells Core every probe it made that answered,
 Core keeping the newest (Dickson, 2026-11-27; [ADR
 0004](../../books/dev/src/reference/adr/0004-focus-validity.md)).
 
-Not yet (M7): NVDA's Word, Excel, and Chromium exceptions, which set UIA
+Not yet (browse phase): NVDA's Word, Excel, and Chromium exceptions, which set UIA
 aside only when NVDA has injected its in-process helper; without it NVDA
 uses UIA for them, as Verbatim does, and they arrive with Verbatim's
 helper (decision D2). Not carried: the Office 2013 and older ribbon rule
@@ -344,7 +344,7 @@ already on it; an event whose element is gone, or from an application
 that is not responding, is dropped, and outside browse mode nothing
 happens. Verbatim: **partial**. Matched as far as it goes: outside
 browse mode nothing happens, and no reader registers for the event,
-since nothing would act on it. Not yet (M7): browse mode, which moves
+since nothing would act on it. Not yet (browse phase): browse mode, which moves
 its caret there and speaks the line, as NVDA's does; it will need the
 registration in the outpost (the range belongs to the application and
 cannot travel to another process, so the focus listener cannot carry
@@ -530,11 +530,11 @@ after it still is (the listener's test
 NVDA: `normalizeIAccessible`
 ([IA2 usage](../nvda/ia2.md)). Verbatim: **partial**: the verbatim-ia2
 QueryService path exists ([verbatim-ia2](../../books/dev/src/reference/crates/verbatim-ia2.md)),
-unverified; IA2 text and hypertext consumption is not yet (M7).
+unverified; IA2 text and hypertext consumption is not yet (browse phase).
 
 ### JAB
 
-Verbatim: **not yet (M16)**.
+Verbatim: **not yet (Java Access Bridge phase)**.
 
 ### Remoted UIA trees
 

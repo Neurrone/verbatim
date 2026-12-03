@@ -11,7 +11,8 @@
 //! 2026-11-26, before the terminal moves onto the batch protocol, and are
 //! what that reading says, right or wrong: a line that changes is a
 //! change in what users hear, to be decided, not pinned again unread
-//! (Dickson, 2026-11-26, `docs/simplification-review/builds.md`).
+//! (Dickson, 2026-11-26, recorded in the simplification's builds.md, in
+//! git at commit be4abe82f).
 //!
 //! The replay: each chunk is written at its recorded time and told to
 //! Core, which reads it at once; the quiet-period timer is fired whenever

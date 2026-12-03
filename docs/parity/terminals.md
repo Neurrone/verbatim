@@ -91,7 +91,7 @@ Verbatim: **different** (Dickson, 2026-10-23; rules 5, 12 and 13).
 - Commands, their output, the prompt, and the review cursor over the
   output read the same in both screen readers, in both terminals, apart
   from symbol names in flowing text ("ready greater" for the prompt
-  `ready>`, Verbatim "ready>"), which wait for symbol processing (M8.2).
+  `ready>`, Verbatim "ready>"), which wait for symbol processing (configurability phase).
   A line of forty words is spoken whole, and a line growing by ten
   words a key speaks each key's words, as in NVDA (`*_long_lines`).
 
@@ -419,7 +419,7 @@ Verbatim: **matched (verified)**.
   utterances (`books/dev/src/reference/testing.md`, "Optional utterances") and require the
   window, the terminal heard in full with its line, and then the prompt.
   Telling the identities apart is left to Windows Terminal's app module
-  (`docs/roadmap.md`, M5).
+  ([extensions phase](../roadmap/extensions.md)).
 
 ### Switching tabs
 
@@ -576,7 +576,7 @@ own commands for a terminal, so no capture is taken:
   source NVDA finds no status line in either terminal (above), which no
   capture has confirmed. In vim and less the same rule finds their last
   rows, which are a footer as worded. Outside a terminal Verbatim says
-  NVDA's "No status line found" until the general status bar of M5.
+  NVDA's "No status line found" until the general status bar is built.
 - Verbatim+Alt+Up Arrow and Verbatim+Alt+Down Arrow move the review
   cursor to the previous and next command the user entered and speak
   its line, as a line move does, from marks Verbatim sets when Enter is
