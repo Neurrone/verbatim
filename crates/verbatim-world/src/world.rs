@@ -14,47 +14,47 @@ use crate::reads::Why;
 use crate::server::What;
 use crate::text::Text;
 
-/// One recorded fact, and when the read that found it began and ended.
-#[derive(Debug)]
-struct Entry<T> {
-    t0: WorldTime,
-    t1: WorldTime,
-    fact: T,
-}
+/// One of the recorder's reads of a thing: when it began and when it ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadTimes(pub WorldTime, pub WorldTime);
 
-/// What was recorded of one thing. Of the reads begun by a time, the one
-/// that ended last answers, so a read that an earlier one outlasted is not
-/// kept, and both times rise.
+/// What was recorded of one thing, by when each read began.
 #[derive(Debug)]
-pub(crate) struct Timeline<T>(Vec<Entry<T>>);
+pub(crate) struct Timeline<T>(Vec<(ReadTimes, T)>);
 
 impl<T> Timeline<T> {
-    fn put(&mut self, t0: WorldTime, t1: WorldTime, fact: T) {
-        let place = self.0.partition_point(|entry| entry.t0 <= t0);
-        if place > 0 && self.0[place - 1].t1 > t1 {
-            return;
-        }
-        let outlasted = self.0[place..].partition_point(|entry| entry.t1 < t1);
-        let entry = Entry { t0, t1, fact };
-        self.0.splice(place..place + outlasted, [entry]);
+    fn put(&mut self, times: ReadTimes, fact: T) {
+        let place = self.0.partition_point(|entry| entry.0.0 <= times.0);
+        self.0.insert(place, (times, fact));
     }
 
-    fn entry(&self, at: WorldTime) -> Result<&Entry<T>, Why> {
-        match self.0.partition_point(|entry| entry.t0 <= at) {
-            0 if self.0.is_empty() => Err(Why::NeverRecorded),
-            0 => Err(Why::NotYetRecorded),
-            count => Ok(&self.0[count - 1]),
-        }
+    /// What held at `at`, of something recorded at single times.
+    pub(crate) fn at(&self, at: WorldTime) -> Result<&T, Why> {
+        self.read(at, None, |_| false)
     }
 
-    /// What held at `at`, when the reader has still to do what was recorded
-    /// at `untaken`: a read that spans that may have found its result.
-    pub(crate) fn at(&self, at: WorldTime, untaken: Option<WorldTime>) -> Result<&T, Why> {
-        let entry = self.entry(at)?;
-        if untaken.is_some_and(|untaken| entry.t0 < untaken && untaken < entry.t1) {
-            return Err(Why::SpansAction);
+    /// Of the reads begun by `at`, the one that ended last. A read that
+    /// spans `untaken`, when the recorded reader did what this one has still
+    /// to do, does not count yet; the answer before it is stale when the
+    /// thing `raised` an event after that read began.
+    pub(crate) fn read(
+        &self,
+        at: WorldTime,
+        untaken: Option<WorldTime>,
+        raised: impl Fn(WorldTime) -> bool,
+    ) -> Result<&T, Why> {
+        if self.0.is_empty() {
+            return Err(Why::NeverRecorded);
         }
-        Ok(&entry.fact)
+        let begun = &self.0[..self.0.partition_point(|entry| entry.0.0 <= at)];
+        let counts = |times: ReadTimes| untaken.is_none_or(|untaken| times.1 <= untaken);
+        let counted = begun.iter().filter(|entry| counts(entry.0));
+        let last = counted.max_by_key(|entry| entry.0.1);
+        let (times, fact) = last.ok_or(Why::NotYetRecorded)?;
+        if begun.iter().any(|entry| !counts(entry.0)) && raised(times.0) {
+            return Err(Why::Stale);
+        }
+        Ok(fact)
     }
 }
 
@@ -69,19 +69,44 @@ impl<T> Default for Timeline<T> {
 pub(crate) struct Timelines<K, T>(BTreeMap<K, Timeline<T>>);
 
 impl<K: Ord, T> Timelines<K, T> {
-    fn put(&mut self, key: K, t0: WorldTime, t1: WorldTime, fact: T) {
-        self.0.entry(key).or_default().put(t0, t1, fact);
+    fn put(&mut self, key: K, times: ReadTimes, fact: T) {
+        self.0.entry(key).or_default().put(times, fact);
     }
 
-    pub(crate) fn at(&self, key: &K, at: WorldTime, untaken: Option<WorldTime>) -> Result<&T, Why> {
-        self.0.get(key).ok_or(Why::NeverRecorded)?.at(at, untaken)
+    fn of(&self, key: &K) -> Result<&Timeline<T>, Why> {
+        self.0.get(key).ok_or(Why::NeverRecorded)
     }
 
-    /// Everything recorded by `at`, to search: what is found is read with
-    /// [`Self::at`] before it answers.
-    pub(crate) fn all(&self, at: WorldTime) -> impl Iterator<Item = &T> {
-        let entries = self.0.values().filter_map(move |line| line.entry(at).ok());
-        entries.map(|entry| &entry.fact)
+    pub(crate) fn at(&self, key: &K, at: WorldTime) -> Result<&T, Why> {
+        self.of(key)?.at(at)
+    }
+
+    pub(crate) fn read(
+        &self,
+        key: &K,
+        at: WorldTime,
+        untaken: Option<WorldTime>,
+        raised: impl Fn(WorldTime) -> bool,
+    ) -> Result<&T, Why> {
+        self.of(key)?.read(at, untaken, raised)
+    }
+
+    /// What one read found, whatever was read since.
+    pub(crate) fn kept(&self, key: &K, times: ReadTimes) -> Result<&T, Why> {
+        let mut entries = self.of(key)?.0.iter().rev();
+        let kept = entries.find(|entry| entry.0 == times);
+        Ok(&kept.ok_or(Why::NeverRecorded)?.1)
+    }
+
+    /// Everything's answer at `at`, to search: what is found is read with
+    /// [`Self::read`] before it answers.
+    pub(crate) fn all(
+        &self,
+        at: WorldTime,
+        untaken: Option<WorldTime>,
+    ) -> impl Iterator<Item = &T> {
+        let lines = self.0.values();
+        lines.filter_map(move |line| line.read(at, untaken, |_| false).ok())
     }
 }
 
@@ -200,35 +225,36 @@ impl World {
     fn add(&mut self, line: Line) -> Result<(), String> {
         match line {
             Line::Header(_) => return Err("a second header".to_owned()),
-            Line::Process(line) => self.processes.put(line.pid, line.t, line.t, line),
-            Line::Window(line) => self.windows.put(line.hwnd, line.t, line.t, Some(line)),
-            Line::Foreground(line) => self.foreground.put(line.t, line.t, line),
-            Line::Thread(line) => self.threads.put(line.tid, line.t, line.t, line),
-            Line::Desktop(line) => self.desktop.put(line.t, line.t, line),
+            Line::Process(line) => self.processes.put(line.pid, once(line.t), line),
+            Line::Window(line) => self.windows.put(line.hwnd, once(line.t), Some(line)),
+            Line::Foreground(line) => self.foreground.put(once(line.t), line),
+            Line::Thread(line) => self.threads.put(line.tid, once(line.t), line),
+            Line::Desktop(line) => self.desktop.put(once(line.t), line),
             Line::Element(line) => {
                 read_in_order(line.t0, line.t1)?;
                 self.elements
-                    .put(line.id.clone(), line.t0, line.t1, Some(*line));
+                    .put(line.id.clone(), ReadTimes(line.t0, line.t1), Some(*line));
             }
-            Line::Focus(line) => self.focus.put(line.t, line.t, line.id),
+            Line::Focus(line) => self.focus.put(once(line.t), line.id),
             Line::Gone(line) => match line.what {
-                Subject::Element(id) => self.elements.put(id, line.t, line.t, None),
-                Subject::Object(id) => self.objects.put(id, line.t, line.t, None),
-                Subject::Window(id) => self.windows.put(id, line.t, line.t, None),
+                Subject::Element(id) => self.elements.put(id, once(line.t), None),
+                Subject::Object(id) => self.objects.put(id, once(line.t), None),
+                Subject::Window(id) => self.windows.put(id, once(line.t), None),
             },
             Line::Msaa(line) => {
                 read_in_order(line.t0, line.t1)?;
-                self.objects.put(line.id, line.t0, line.t1, Some(*line));
+                self.objects
+                    .put(line.id, ReadTimes(line.t0, line.t1), Some(*line));
             }
             Line::Text(line) => {
                 read_in_order(line.t0, line.t1)?;
-                let (element, t0, t1) = (line.element.clone(), line.t0, line.t1);
-                self.texts.put(element, t0, t1, Text::parse(*line)?);
+                let (element, times) = (line.element.clone(), ReadTimes(line.t0, line.t1));
+                self.texts.put(element, times, Text::parse(*line)?);
             }
             Line::Message(line) => {
                 let sent = line.sent.clone();
                 let key = (line.hwnd, line.msg, line.wparam, line.lparam, sent);
-                self.messages.put(key, line.t, line.t, line);
+                self.messages.put(key, once(line.t), line);
             }
             Line::Event(line) => self.events.push(line),
             Line::Key(line) => {
@@ -252,7 +278,7 @@ impl World {
             Line::Step(line) => self.script.push((line.t, What::Step(line))),
             Line::End(line) => self.script.push((line.t, What::End(line))),
             Line::Reader(line) => self.script.push((line.t, What::Reader(line))),
-            Line::Clipboard(line) => self.clipboard.put(line.t, line.t, line),
+            Line::Clipboard(line) => self.clipboard.put(once(line.t), line),
         }
         Ok(())
     }
@@ -283,6 +309,11 @@ impl World {
 
 fn parse(index: usize, line: &str) -> Result<Line, LoadError> {
     serde_json::from_str(line).map_err(|error| LoadError::Line(index + 1, error.to_string()))
+}
+
+/// The times of a fact recorded at a single one.
+fn once(t: WorldTime) -> ReadTimes {
+    ReadTimes(t, t)
 }
 
 fn read_in_order(from: WorldTime, to: WorldTime) -> Result<(), String> {

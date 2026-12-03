@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use verbatim_world::format::{Action, ElementId, Hwnd, Line, Span, Unit, Value, WorldTime};
 use verbatim_world::{
-    Access, Ancestor, CacheRequest, Condition, Deed, Endpoint, LoadError, Missed, Range, Refusal,
-    Server, SimTime, Walk, What, Why, World,
+    Access, Ancestor, CacheRequest, Condition, Deed, Endpoint, LoadError, Missed, Range, ReadTimes,
+    Refusal, Server, SimTime, Walk, What, Why, World,
 };
 
 const EXPLORER: &str = include_str!("worlds/explorer.jsonl");
@@ -464,5 +464,6 @@ fn a_read_before_anything_was_recorded_says_so() {
         Ok(vec![42, 40])
     );
     let range = server.document_range(SimTime(9), id("buffer"));
-    assert_eq!(range.expect("a text").text, WorldTime(0));
+    let text = ReadTimes(WorldTime(0), WorldTime(0));
+    assert_eq!(range.expect("a text").text, text);
 }

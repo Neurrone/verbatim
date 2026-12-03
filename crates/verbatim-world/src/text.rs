@@ -4,8 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::format::{Boundaries, ElementId, Link, Span, TextEnd, TextLine, Unit, Value, WorldTime};
+use crate::format::{Boundaries, ElementId, Link, Span, TextEnd, TextLine, Unit, Value};
 use crate::reads::Why;
+use crate::world::ReadTimes;
 
 /// A range a reader holds: offsets into its element's text as it was when
 /// the range was made.
@@ -14,8 +15,8 @@ use crate::reads::Why;
 pub struct Range {
     /// The text's element.
     pub element: ElementId,
-    /// The recorded text the offsets are into, by when its read began.
-    pub text: WorldTime,
+    /// The recorder's read of the text the offsets are into.
+    pub text: ReadTimes,
     /// The text it spans.
     pub span: Span,
 }

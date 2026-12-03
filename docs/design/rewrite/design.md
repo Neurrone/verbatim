@@ -798,9 +798,9 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
   - The application's UI thread stopping and resuming, calls that blocked, and `GetGUIThreadInfo` answers.
 - The test corpus (world captures, trace dumps kept as permanent replay tests, and NVDA captures) stays readable: every format change ships a one-way converter, run once over the stored corpus, and the upgraded files are committed. A CI check loads every stored recording with the current format. The code reads only the current format; ad-hoc dumps carry no compatibility (Dickson, 2026-11-28).
 - Limits:
-  - A value that holds for less time than one read is lost. Generated worlds cover those races, judged by NVDA's own code.
+  - A value that holds for less time than one read is lost. So when a reader takes a second action before the first one's event, as in fast typing, a read between the two can get the value from before the first, with no miss logged (Claude, 2026-12-04). Generated worlds cover those races, judged by NVDA's own code.
   - An application can behave differently with a UI Automation client present. In Verbatim's live run its readers are the capture's client, as they are in use; beside NVDA the recorder is a second client, so NVDA's reference runs under a load users do not have. The skeleton's disturbance experiment measures whether NVDA's speech changes with it.
-  - Reads come after the event by the capture's latency, and the world serves, of the reads begun by simulated time t, the one that ended last, so that a reader reacting to an event reads what the recorder read for it and an overlapping read never brings an older value back. While a read spans an action this reader has not taken, it is a miss, since it may hold the action's result (Claude, 2026-12-04).
+  - Reads come after the event by the capture's latency, and the world serves, of the reads begun by simulated time t, the one that ended last, so that a reader reacting to an event reads what the recorder read for it and an overlapping read never brings an older value back. A read that spans an action this reader has not taken may hold the action's result, so it does not count yet and the read before it answers, unless the thing read raised an event after that earlier read began, which makes it a miss (Claude, 2026-12-04).
 
 ### The replayed Windows
 
