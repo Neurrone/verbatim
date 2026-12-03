@@ -211,7 +211,7 @@ The commands, all Windows-only except `replay` and `accept`:
 
 - `cargo xtask scenario nvda <name>...`: NVDA's two runs of each with the recorder beside it, serially, on the desktop.
 - `cargo xtask scenario replay [<name>...]`: headless replay of the recordings named, or of those the change touches.
-- `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replay, keeping its `differs` lines where their steps are unchanged; `live.txt` is edited by hand.
+- `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replay, keeping its `differs` lines where their steps are unchanged; `live.txt` is edited by hand. It then prints two diffs per step, which the author and the reviewer read: the snapshot against `nvda.txt`, each difference with the parity entry its `differs` line cites, and the snapshot against `live.txt`'s allowances, each with the utterance or span it loosens. The same comparisons run as checks in CI (below), so a drift fails even where no one reads the diff (Dickson, 2026-12-04).
 - `cargo xtask e2e <name>... --runs <n>`: live runs, as today, with world capture on; `--keep-world` commits the run's world as `world-verbatim.jsonl` for the cases above.
 
 ## Converting today's scenarios
