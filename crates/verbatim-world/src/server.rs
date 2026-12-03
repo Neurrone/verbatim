@@ -74,9 +74,9 @@ pub struct Server {
 impl Server {
     /// Starts a replay at simulated time 0, the recording's own.
     #[must_use]
-    pub fn new(world: World) -> Self {
+    pub fn new(mut world: World) -> Self {
         Self {
-            clock: Clock::new(&world),
+            clock: Clock::new(&mut world),
             world,
             next: (0, 0),
             judged: 0,
@@ -89,11 +89,12 @@ impl Server {
             world: &self.world,
             now,
             at: self.clock.at(now),
+            untaken: self.clock.untaken(now),
         }
     }
 
     pub(crate) fn log(&mut self, now: SimTime, what: Missed, why: Why) {
-        let step = self.clock.step_number(now);
+        let step = self.clock.step_number(now.0);
         self.misses.push(Miss {
             now,
             step,
@@ -108,8 +109,8 @@ impl Server {
         &self.misses
     }
 
-    /// Logs what the reader never did in the steps over by `now`, or in
-    /// every step for `None`.
+    /// Logs what the reader never did in the units over by `now`, or in
+    /// every unit for `None`.
     fn judge(&mut self, now: SimTime, over_by: Option<SimTime>) {
         let (judged, undone) = self.clock.undone(self.judged, over_by);
         self.judged = judged;
@@ -132,7 +133,7 @@ impl Server {
                 break None;
             };
             match self.clock.release(event.t) {
-                // Its reaction was never released, and its step is over.
+                // Its reaction was never released, and its unit is over.
                 None if self.clock.over(event.t, now) => self.next.0 += 1,
                 due => break due.map(|due| (due, true)),
             }
@@ -166,8 +167,8 @@ impl Server {
     ///
     /// # Errors
     ///
-    /// When the recording does not have it next in this step, or it comes
-    /// too late. It is logged as a miss, and its step fails.
+    /// When the recording does not have it in this step, or it comes too
+    /// late. It is logged as a miss, and its step fails.
     pub fn did(&mut self, now: SimTime, deed: Deed) -> Result<(), Why> {
         let done = self.clock.did(now, &deed);
         if let Err(why) = &done {

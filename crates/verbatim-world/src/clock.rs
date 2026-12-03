@@ -1,14 +1,15 @@
 //! Simulated time against the recording's, and the reactions a reader's
 //! own actions release.
 //!
-//! A step's recorded changes run at their recorded times until the first
-//! thing the recorded reader did to an application in that step, its
-//! [`Gate`]. There the world stands still until the reader in the replay
-//! does the same, and so on at each gate. A passed key's reaction keeps its
-//! recorded delays from the key; any other action's reaction keeps its
-//! recorded times, and its gate closes when its first event would have
-//! come. The next step starts at its recorded time whatever was done, and a
-//! reaction still held then is never released.
+//! One rule: a recorded change comes its recorded delay after each [`Deed`]
+//! recorded before it in its unit, so the latest of them counts, and it
+//! waits while one of them is undone. A unit is a step, with the steps
+//! `until next` joins to it. Deeds are done in any order, and the next unit
+//! starts at its recorded time whatever was done.
+//!
+//! A key's release is a deed the reader must do, but nothing waits for it.
+
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
@@ -37,14 +38,31 @@ pub enum Deed {
     Act(Action),
 }
 
-/// A recorded deed the changes after it wait for.
+/// A recorded deed.
 #[derive(Debug)]
-struct Gate {
-    at: WorldTime,
-    deed: Deed,
-    /// The first event after it, before the next gate or step.
-    first_event: Option<WorldTime>,
-    done: Option<SimTime>,
+pub(crate) struct Gate {
+    pub(crate) at: WorldTime,
+    pub(crate) deed: Deed,
+    /// The first event its target raised after it, for an action.
+    pub(crate) event: Option<WorldTime>,
+    pub(crate) done: Option<SimTime>,
+}
+
+impl Gate {
+    /// Whether the changes after it wait for it.
+    fn holds(&self) -> bool {
+        !matches!(self.deed, Deed::Pass { released: true, .. })
+    }
+}
+
+/// When what was recorded at `t` comes, after every one of `gates`: `None`
+/// while one is undone, and `t` itself after none.
+fn after(gates: &[Gate], t: WorldTime) -> Option<u64> {
+    let mut latest = None;
+    for gate in gates.iter().filter(|gate| gate.holds()) {
+        latest = latest.max(Some(gate.done?.0 + (t.0 - gate.at.0)));
+    }
+    Some(latest.unwrap_or(t.0))
 }
 
 /// The world's clock over one replay.
@@ -52,42 +70,42 @@ struct Gate {
 pub(crate) struct Clock {
     /// Each step's start and number, after the stretch before the first.
     steps: Vec<(u64, Option<u32>)>,
+    /// Each unit's start, from 0.
+    units: Vec<u64>,
+    /// By time.
     gates: Vec<Gate>,
 }
 
 impl Clock {
-    pub(crate) fn new(world: &World) -> Self {
-        let mut steps = vec![(0, None)];
-        steps.extend(world.steps().map(|step| (step.t.0, Some(step.n))));
-        let mut clock = Self {
-            steps,
-            gates: Vec::new(),
-        };
-        for (i, (at, deed)) in world.deeds.iter().enumerate() {
-            let end = clock.end(clock.step(at.0));
-            let end = world.deeds.get(i + 1).map_or(end, |next| end.min(next.0.0));
-            let event = world.events.partition_point(|event| event.t < *at);
-            clock.gates.push(Gate {
-                at: *at,
-                deed: deed.clone(),
-                first_event: world
-                    .events
-                    .get(event)
-                    .map(|event| event.t)
-                    .filter(|t| t.0 < end),
-                done: None,
-            });
+    pub(crate) fn new(world: &mut World) -> Self {
+        let (mut steps, mut units) = (vec![(0, None)], vec![0]);
+        let mut joined = false;
+        for step in world.steps() {
+            steps.push((step.t.0, Some(step.n)));
+            if !joined {
+                units.push(step.t.0);
+            }
+            joined = step.until.as_deref() == Some("next");
         }
-        clock
+        Self {
+            steps,
+            units,
+            gates: std::mem::take(&mut world.gates),
+        }
     }
 
-    /// The step a time falls in. Both clocks agree on each step's start.
-    fn step(&self, t: u64) -> usize {
-        self.steps.partition_point(|step| step.0 <= t) - 1
+    /// The number of the step running at `t`, `None` before the first. Both
+    /// clocks agree on each step's start.
+    pub(crate) fn step_number(&self, t: u64) -> Option<u32> {
+        self.steps[self.steps.partition_point(|step| step.0 <= t) - 1].1
     }
 
-    fn end(&self, step: usize) -> u64 {
-        self.steps.get(step + 1).map_or(u64::MAX, |next| next.0)
+    fn unit(&self, t: u64) -> usize {
+        self.units.partition_point(|start| *start <= t) - 1
+    }
+
+    fn end(&self, unit: usize) -> u64 {
+        self.units.get(unit + 1).copied().unwrap_or(u64::MAX)
     }
 
     /// The first gate at or after `t`.
@@ -95,89 +113,81 @@ impl Clock {
         self.gates.partition_point(|gate| gate.at.0 < t)
     }
 
-    fn gates(&self, step: usize) -> &[Gate] {
-        &self.gates[self.gate(self.steps[step].0)..self.gate(self.end(step))]
-    }
-
-    /// The number of the step running at `now`, `None` before the first.
-    pub(crate) fn step_number(&self, now: SimTime) -> Option<u32> {
-        self.steps[self.step(now.0)].1
+    fn gates(&self, unit: usize) -> Range<usize> {
+        self.gate(self.units[unit])..self.gate(self.end(unit))
     }
 
     /// How far the recording has run at `now`.
     pub(crate) fn at(&self, now: SimTime) -> WorldTime {
-        let step = self.step(now.0);
+        let unit = self.unit(now.0);
         let mut at = now.0;
-        for gate in self.gates(step) {
-            match gate.done.filter(|done| *done <= now) {
-                Some(done) if gate.is_key() => at = gate.at.0 + (now.0 - done.0),
-                Some(_) => {}
-                None => {
-                    at = at.min(gate.at.0.saturating_sub(1));
-                    break;
-                }
-            }
-        }
-        WorldTime(at.min(self.end(step) - 1))
-    }
-
-    /// When a change recorded at `t` is released, `None` while a gate holds
-    /// it.
-    pub(crate) fn release(&self, t: WorldTime) -> Option<SimTime> {
-        let step = self.step(t.0);
-        let mut release = t.0;
-        let mut latest = self.end(step);
-        for gate in self.gates(step) {
-            if gate.at > t {
-                // A later key already passed lets go of what came before it.
-                if let Some(done) = gate.done.filter(|_| gate.is_key()) {
-                    latest = latest.min(done.0);
-                }
-            } else if gate.is_key() {
-                release = gate.done?.0 + (t.0 - gate.at.0);
-            } else {
-                release = release.max(gate.done?.0);
-            }
-        }
-        Some(SimTime(release.min(latest)))
-    }
-
-    /// Whether a change recorded at `t` belongs to a step over by `now`.
-    pub(crate) fn over(&self, t: WorldTime, now: SimTime) -> bool {
-        self.step(t.0) < self.step(now.0)
-    }
-
-    /// The reader did `deed`: opens the gate it was recorded at.
-    pub(crate) fn did(&mut self, now: SimTime, deed: &Deed) -> Result<(), Why> {
-        let step = self.step(now.0);
-        let gates = self.gates(step);
-        let Some(next) = gates.iter().position(|gate| gate.done.is_none()) else {
-            return Err(Why::NotExpected(None));
-        };
-        let gate = &gates[next];
-        if gate.deed != *deed {
-            return Err(Why::NotExpected(Some(gate.deed.clone())));
-        }
-        if !gate.is_key()
-            && let Some(event) = gate.first_event
-        {
-            // When the event would have come, had the gate been open.
-            let key = gates[..next].iter().rev().find(|gate| gate.is_key());
-            let due = match key.and_then(|key| key.done.map(|done| (key.at, done))) {
-                Some((at, done)) => done.0 + (event.0 - at.0),
-                None => event.0,
+        let mut first = true;
+        let gates = self.gates[self.gates(unit)].iter();
+        for gate in gates.filter(|gate| gate.holds()) {
+            let Some(done) = gate.done.filter(|done| *done <= now) else {
+                at = at.min(gate.at.0.saturating_sub(1));
+                break;
             };
-            if now.0 >= due {
-                return Err(Why::TooLate);
-            }
+            let since = gate.at.0 + (now.0 - done.0);
+            at = if first { since } else { at.min(since) };
+            first = false;
         }
-        let first = self.gate(self.steps[step].0);
-        self.gates[first + next].done = Some(now);
+        WorldTime(at.min(self.end(unit) - 1))
+    }
+
+    /// When the recorded reader did the first thing that this one has still
+    /// to do and that changes wait for.
+    pub(crate) fn untaken(&self, now: SimTime) -> Option<WorldTime> {
+        let gates = &self.gates[self.gate(self.units[self.unit(now.0)])..];
+        let mut holding = gates.iter().filter(|gate| gate.holds());
+        let next = holding.find(|gate| gate.done.is_none_or(|done| done > now));
+        next.map(|gate| gate.at)
+    }
+
+    /// When a change recorded at `t` is released, `None` while it waits.
+    pub(crate) fn release(&self, t: WorldTime) -> Option<SimTime> {
+        let unit = self.unit(t.0);
+        let gates = &self.gates[self.gates(unit)];
+        let before = gates.partition_point(|gate| gate.at <= t);
+        let mut release = after(&gates[..before], t)?;
+        // What came before the first deed is past once that is done.
+        if let Some(first) = gates.iter().find(|gate| gate.holds())
+            && first.at > t
+            && let Some(done) = first.done
+        {
+            release = release.min(done.0);
+        }
+        Some(SimTime(release.min(self.end(unit))))
+    }
+
+    /// Whether a change recorded at `t` belongs to a unit over by `now`.
+    pub(crate) fn over(&self, t: WorldTime, now: SimTime) -> bool {
+        self.unit(t.0) < self.unit(now.0)
+    }
+
+    /// The reader did `deed`.
+    pub(crate) fn did(&mut self, now: SimTime, deed: &Deed) -> Result<(), Why> {
+        let range = self.gates(self.unit(now.0));
+        let gates = &mut self.gates[range];
+        let undone = |gate: &&Gate| gate.done.is_none();
+        let Some(this) = (gates.iter()).position(|gate| undone(&gate) && gate.deed == *deed) else {
+            let next = gates.iter().find(undone);
+            return Err(Why::NotExpected(next.map(|gate| gate.deed.clone())));
+        };
+        // Too late once its first event would have come, had it been done.
+        // An earlier deed done early brings no deadline forward.
+        if let Some(event) = gates[this].event
+            && let Some(due) = after(&gates[..this], event)
+            && now.0 >= due.max(event.0)
+        {
+            return Err(Why::TooLate);
+        }
+        gates[this].done = Some(now);
         Ok(())
     }
 
     /// The deeds never done, from gate `from` to the last of those whose
-    /// step is over by `now` (every one for `None`), with how many gates
+    /// unit is over by `now` (every one for `None`), with how many gates
     /// that is and each one's step.
     pub(crate) fn undone(
         &self,
@@ -185,20 +195,14 @@ impl Clock {
         now: Option<SimTime>,
     ) -> (usize, Vec<(Option<u32>, Deed)>) {
         let to = now.map_or(self.gates.len(), |now| {
-            self.gate(self.steps[self.step(now.0)].0)
+            self.gate(self.units[self.unit(now.0)])
         });
         let undone = self.gates[from.min(to)..to]
             .iter()
             .filter(|gate| gate.done.is_none())
-            .map(|gate| (self.steps[self.step(gate.at.0)].1, gate.deed.clone()))
+            .map(|gate| (self.step_number(gate.at.0), gate.deed.clone()))
             .collect();
         (from.max(to), undone)
-    }
-}
-
-impl Gate {
-    fn is_key(&self) -> bool {
-        matches!(self.deed, Deed::Pass { .. })
     }
 }
 
@@ -208,8 +212,8 @@ mod tests {
     use crate::format::{Action, Hwnd, WorldTime};
 
     /// A change is released exactly when the recording's clock reaches it,
-    /// whenever the reader passed the first key, acted and passed the
-    /// second, or never did.
+    /// whenever and in whatever order the reader passed the first key, acted
+    /// and passed the second, or never did.
     #[test]
     fn a_change_is_released_as_the_clock_reaches_it() {
         let key = || Deed::Pass {
@@ -221,14 +225,15 @@ mod tests {
         let gate = |at, deed, done: u64| Gate {
             at: WorldTime(at),
             deed,
-            first_event: None,
+            event: None,
             done: (done < 12).then_some(SimTime(done)),
         };
         for first in 2..=12 {
-            for second in first..=12 {
-                for third in second..=12 {
+            for second in 2..=12 {
+                for third in 2..=12 {
                     let clock = Clock {
-                        steps: vec![(0, None), (2, Some(1)), (12, Some(2))],
+                        steps: Vec::new(),
+                        units: vec![0, 2, 12],
                         gates: vec![
                             gate(4, key(), first),
                             gate(6, act.clone(), second),

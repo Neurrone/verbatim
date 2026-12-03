@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::format::{Boundaries, ElementId, Span, TextEnd, TextLine, Unit, Value, WorldTime};
+use crate::format::{Boundaries, ElementId, Link, Span, TextEnd, TextLine, Unit, Value, WorldTime};
 use crate::reads::Why;
 
 /// A range a reader holds: offsets into its element's text as it was when
@@ -14,7 +14,7 @@ use crate::reads::Why;
 pub struct Range {
     /// The text's element.
     pub element: ElementId,
-    /// The recorded text the offsets are into.
+    /// The recorded text the offsets are into, by when its read began.
     pub text: WorldTime,
     /// The text it spans.
     pub span: Span,
@@ -69,9 +69,12 @@ impl Text {
     pub(crate) fn parse(line: TextLine) -> Result<Self, String> {
         let units: Vec<u16> = line.content.encode_utf16().collect();
         let length = u32::try_from(units.len()).map_err(|error| error.to_string())?;
-        let caret = line.caret.map(|caret| Span(caret.at, caret.at));
-        let spans = (line.selection.iter())
-            .chain(&line.visible)
+        let caret = match line.caret {
+            Link::Is(caret) => Some(Span(caret.at, caret.at)),
+            Link::None | Link::Unrecorded => None,
+        };
+        let spans = (line.selection.items.iter())
+            .chain(&line.visible.items)
             .chain(line.runs.iter().map(|run| &run.span))
             .chain(line.embedded.items.iter().map(|embedded| &embedded.span))
             .chain(&caret);

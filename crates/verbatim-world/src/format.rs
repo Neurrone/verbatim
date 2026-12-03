@@ -9,9 +9,11 @@
 //!
 //! Where the design's line kinds left a detail open, the form here was
 //! chosen (Claude, 2026-12-04): the `act`, `focus` and `thread` lines,
-//! [`Key::passed`], [`Gone`] naming a window or an MSAA object as well as
-//! an element, [`TextLine::embedded`], [`TextLine::end`], and a UI
-//! Automation event's sender and cached values sitting inside its kind.
+//! [`Key::passed`], [`Act::event`], [`Foreground::tid`],
+//! [`MessageLine::sent`], [`Gone`] naming a window or an MSAA object as well
+//! as an element, [`TextLine::embedded`], [`TextLine::end`], and a UI
+//! Automation event's sender and what arrived with it sitting inside its
+//! kind.
 
 use std::collections::BTreeMap;
 
@@ -242,6 +244,9 @@ pub struct Foreground {
     /// The window, `null` when there is none.
     #[serde(deserialize_with = "required")]
     pub hwnd: Option<Hwnd>,
+    /// Its thread, `null` when there is no window.
+    #[serde(deserialize_with = "required")]
+    pub tid: Option<u32>,
     /// Its thread's GUI state.
     pub gui_thread: GuiThread,
 }
@@ -337,7 +342,7 @@ pub struct Property {
     pub remote: Option<Value>,
 }
 
-/// A link to another thing in a tree.
+/// Something there may be none of, such as an element's parent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Link<T> {
@@ -477,8 +482,10 @@ pub struct Span(pub u32, pub u32);
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextLine {
-    /// When it began to hold: for a text an event reported, the event's `t`.
-    pub t: WorldTime,
+    /// When the read began, as [`Element::t0`].
+    pub t0: WorldTime,
+    /// When it ended.
+    pub t1: WorldTime,
     /// The element.
     pub element: ElementId,
     /// Which API it was read through.
@@ -488,12 +495,11 @@ pub struct TextLine {
     /// The attribute runs, in order.
     pub runs: Vec<Run>,
     /// The selected ranges; an insertion point is an empty range.
-    pub selection: Vec<Span>,
-    /// The caret, `null` where the provider gives none.
-    #[serde(deserialize_with = "required")]
-    pub caret: Option<Caret>,
+    pub selection: List<Span>,
+    /// The caret.
+    pub caret: Link<Caret>,
     /// The visible ranges.
-    pub visible: Vec<Span>,
+    pub visible: List<Span>,
     /// Where each unit the provider was asked for begins.
     pub boundaries: BTreeMap<Unit, Boundaries>,
     /// Whether an insertion point can reach the text's end.
@@ -598,6 +604,10 @@ pub struct MessageLine {
     pub wparam: u64,
     /// Its second parameter, 0 for a pointer.
     pub lparam: i64,
+    /// The structure its pointer names, as sent and with its own pointers 0;
+    /// `null` for a message that sends none.
+    #[serde(deserialize_with = "required")]
+    pub sent: Option<Vec<u8>>,
     /// Its answer.
     pub answer: i64,
     /// The bytes it wrote to the sender's buffer, `null` for a message with
@@ -628,6 +638,8 @@ pub enum EventKind {
         sender: ElementId,
         /// The properties that arrived with it.
         cached: BTreeMap<String, Property>,
+        /// Whether the sender supports each pattern that arrived with it.
+        patterns: BTreeMap<String, bool>,
     },
     /// A `WinEvent`.
     Win {
@@ -703,6 +715,11 @@ pub struct Act {
     pub t: WorldTime,
     /// What it did.
     pub action: Action,
+    /// When its target first raised an event after it (for a click, the
+    /// element at the point), `null` when it raised none in the step. A
+    /// reader that acts then or later is too late.
+    #[serde(deserialize_with = "required")]
+    pub event: Option<WorldTime>,
 }
 
 /// What a reader does to an application other than passing it a key, with
