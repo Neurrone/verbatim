@@ -366,6 +366,23 @@ tell, Core asks", which the protocol below carries.
   `SelectionDifference` `CompareSelection`'s, and `EditSelection` an edit
   control's selection offsets.
 
+## The rewrite's messages
+
+The module `peer` holds the messages between the rewrite's Core and the
+processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
+[the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
+"The protocol". Two things are worth knowing to read the code:
+
+- An object a reader keeps has an `Id` only the reader mints. A message that
+  brings ids carries them in a table, and everything else in it names one by
+  its place: the request's number and the index in that answer's table. A job
+  holds an `IdRef`, such a place, which cannot be copied, so Core's records of
+  what it holds stay exact.
+- A batch is written as a `Plan` of typed steps. Adding a step gives a
+  `Handle`, which reads that step's answer, of that step's type, once. The
+  list of steps in `batch.rs` generates the step, the kind and the answer
+  together, so a step and its answer cannot disagree.
+
 ## Time limits
 
 The limits a slow application is waited for by, in one place for the

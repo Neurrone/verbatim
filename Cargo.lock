@@ -2156,6 +2156,14 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "verbatim-names-ids",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-names-ids"
+version = "0.1.0"
+dependencies = [
  "workspace-hack",
 ]
 

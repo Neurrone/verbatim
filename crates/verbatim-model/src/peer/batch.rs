@@ -1,0 +1,1105 @@
+//! A batch as it travels: steps from the one shared list, the ids they
+//! name in one table, and each step's outcome
+//! (`docs/design/rewrite/design.md`, "What Core may ask"). Core writes one
+//! through a [`Plan`](super::plan::Plan) of typed steps.
+//!
+//! Each step is declared once, with its answer, so a batch and the parse of
+//! its answer cannot disagree.
+
+use serde::{Deserialize, Serialize};
+use verbatim_names_ids::NamesIds;
+
+use super::ids::{Anchor, Id, IdName, IdPlace, IdRef, Minted, NamesIds, Node, Seen, Token};
+use super::message::{RequestNumber, Time};
+pub use crate::batch::{
+    Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
+    MAX_FIND_MATCHES, MAX_NODES, MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, RangeText,
+    Relation, StepRefusal, View, Waited, WindowOf,
+};
+use crate::event_kind::EventKind;
+use crate::matcher::Matcher;
+use crate::property::{PropertyId, PropertyValues, RuntimeId};
+use crate::request::{FollowGroup, MsaaIds, NodeWindow, RouteStep};
+use crate::{
+    ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES, Pid,
+    SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,
+};
+
+/// A step's place in its batch, counted from 0. A later step names an
+/// earlier one's answer by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct StepPlace(pub u8);
+
+/// How a step names its object.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub enum Subject {
+    /// A node.
+    Node(IdName<Node>),
+    /// An element the reader kept for a tell.
+    Token(IdName<Token>),
+    /// An MSAA object, with or without NVDA's focus redirect.
+    Msaa {
+        /// Its ids.
+        ids: MsaaIds,
+        /// Whether the focus redirect applies.
+        redirect: bool,
+    },
+    /// The outpost's own copy of an element the listener read.
+    Route(Box<Route>),
+    /// A window's own object.
+    Window {
+        /// Which window.
+        which: WindowOf,
+        /// The backend it is read through.
+        backend: Backend,
+        /// Whether a hidden one is not there.
+        visible: bool,
+    },
+    /// The application's focus.
+    Focus,
+    /// What an earlier step answered: one node, or every node of a list.
+    Result(StepPlace),
+    /// One node of an earlier step's list.
+    Item {
+        /// The earlier step.
+        of: StepPlace,
+        /// The node's place in its list.
+        index: u32,
+    },
+}
+
+impl From<&IdRef<Node>> for Subject {
+    fn from(node: &IdRef<Node>) -> Self {
+        Self::Node(node.into())
+    }
+}
+
+impl From<&IdRef<Token>> for Subject {
+    fn from(token: &IdRef<Token>) -> Self {
+        Self::Token(token.into())
+    }
+}
+
+/// An ancestor Core already knows, at which a walk up the tree stops.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub enum Known {
+    /// An element, by its runtime id.
+    Runtime(RuntimeId),
+    /// A window.
+    Window(WindowHandle),
+    /// A node.
+    Node(IdName<Node>),
+}
+
+/// How the listener reached an element: it and its ancestors below its
+/// nearest window, nearest first.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Route {
+    /// The element's nearest window.
+    pub window: WindowHandle,
+    /// The element, then its ancestors.
+    pub steps: Vec<RouteStep>,
+    /// What the listener read of each.
+    pub read: Vec<PropertyValues>,
+    /// Where the chain goes on above them.
+    pub end: WalkEnd,
+}
+
+/// Where a walk up the tree ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WalkEnd {
+    /// At the known ancestor at this place in the request's list, which is
+    /// not among the ancestors.
+    Met(u32),
+    /// At the top.
+    Top,
+    /// At a window below the process boundary: the chain goes on by plain
+    /// windows.
+    ProcessBoundary,
+    /// At a failed step: the chain goes on from this window's object.
+    ContinueFrom(WindowHandle),
+    /// At its depth: the chain goes on by plain windows from this one.
+    PlainFrom(WindowHandle),
+    /// At its depth, with no window to go on from.
+    DepthLimit,
+}
+
+/// Which point of an earlier step's answer a [`Point::Of`] names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PointOf {
+    /// A [`Caret`]'s caret.
+    Caret,
+    /// A [`Caret`]'s selection start, its caret when nothing is selected.
+    SelectionStart,
+    /// A [`Caret`]'s selection end, its caret when nothing is selected.
+    SelectionEnd,
+    /// The start of a [`ReadText`]'s first chunk.
+    ChunkStart,
+    /// The end of a [`ReadText`]'s first chunk.
+    ChunkEnd,
+    /// The start of a [`Visible`]'s range.
+    VisibleStart,
+    /// The end of a [`Visible`]'s range.
+    VisibleEnd,
+    /// Where a [`Move`] landed.
+    Moved,
+}
+
+impl PointOf {
+    /// The kind of step that answers it.
+    const fn kind(self) -> OpKind {
+        match self {
+            Self::Caret | Self::SelectionStart | Self::SelectionEnd => OpKind::Caret,
+            Self::ChunkStart | Self::ChunkEnd => OpKind::ReadText,
+            Self::VisibleStart | Self::VisibleEnd => OpKind::Visible,
+            Self::Moved => OpKind::Move,
+        }
+    }
+}
+
+/// A point in a subject's text.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub enum Point {
+    /// The text's start.
+    Start,
+    /// The text's end.
+    End,
+    /// A byte offset into the text of the chunk that began at an anchor.
+    Held {
+        /// The anchor.
+        anchor: IdName<Anchor>,
+        /// The offset.
+        offset: u32,
+    },
+    /// A point of an earlier step's answer.
+    Of(StepPlace, PointOf),
+}
+
+/// The points just past the characters at a range's two ends, so that it
+/// runs through the character at its later end.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Through {
+    /// Just past the character at the start.
+    pub start: Point,
+    /// Just past the character at the end.
+    pub end: Point,
+}
+
+/// What a comparison of selections takes as the earlier one.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub enum Before {
+    /// A baseline Core holds.
+    Baseline(IdName<Anchor>),
+    /// The selection an earlier [`Caret`] read.
+    SelectionOf(StepPlace),
+}
+
+/// What a [`Follow`] follows.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub enum Followed {
+    /// An object's changes.
+    Object {
+        /// The object.
+        subject: Subject,
+        /// Its event group.
+        group: FollowGroup,
+        /// Another object whose value changes are followed with it: the
+        /// parent of a slider's thumb.
+        extra: Option<IdName<Node>>,
+    },
+    /// Every event of the desktop that passes these filters, of the
+    /// listener alone.
+    Desktop(Filters),
+}
+
+/// What the listener tells Core of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Filters {
+    /// The kinds of event.
+    pub kinds: Vec<EventKind>,
+    /// The processes whose events are left out.
+    pub ignored: Vec<Pid>,
+}
+
+/// Declares the steps: each one's fields and its answer.
+macro_rules! steps {
+    ($(
+        $(#[$doc:meta])*
+        $step:ident {
+            $( $(#[$field_doc:meta])* $field:ident : $type:ty ),* $(,)?
+        } => $answer:ty
+    ),+ $(,)?) => {
+        $(
+            $(#[$doc])*
+            #[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+            pub struct $step {
+                $( $(#[$field_doc])* pub $field: $type, )*
+            }
+        )+
+
+        /// A step's operation.
+        #[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+        pub enum Op {
+            $( $(#[$doc])* $step(Box<$step>), )+
+        }
+
+        /// The kinds of step.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+        pub enum OpKind {
+            $( $(#[$doc])* $step, )+
+        }
+
+        /// What a step answered, of its own kind.
+        #[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+        pub enum Done {
+            $( $(#[$doc])* $step($answer), )+
+        }
+
+        impl Op {
+            /// Its kind.
+            #[must_use]
+            pub const fn kind(&self) -> OpKind {
+                match self { $( Self::$step(_) => OpKind::$step, )+ }
+            }
+        }
+
+        $(
+            impl From<$step> for Op {
+                fn from(step: $step) -> Self {
+                    Self::$step(Box::new(step))
+                }
+            }
+        )+
+    };
+}
+
+steps! {
+    /// The subject's properties.
+    Read {
+        /// The object.
+        subject: Subject,
+        /// The properties.
+        set: Vec<PropertyId>,
+    } => NodeRead,
+    /// Whether the subject matches.
+    Test {
+        /// The object.
+        subject: Subject,
+        /// The test.
+        matcher: Matcher,
+    } => Tested,
+    /// The objects one step away from the subject.
+    Related {
+        /// The object.
+        subject: Subject,
+        /// Which way.
+        relation: Relation,
+        /// The properties of each.
+        set: Vec<PropertyId>,
+    } => Vec<NodeRead>,
+    /// The subject's ancestors, nearest first.
+    Ancestors {
+        /// The object.
+        subject: Subject,
+        /// Where the walk stops; empty walks to the top.
+        until: Vec<Known>,
+        /// The most ancestors, at most [`MAX_DEPTH`].
+        depth: u32,
+        /// The properties of each.
+        set: Vec<PropertyId>,
+    } => Ancestry,
+    /// The subject's descendants, in tree order.
+    Descendants {
+        /// Where the walk starts.
+        subject: Subject,
+        /// How it walks.
+        walk: Walk,
+        /// The properties of each.
+        set: Vec<PropertyId>,
+    } => Descended,
+    /// Which of the nodes Core names the subject is.
+    IsOneOf {
+        /// The object.
+        subject: Subject,
+        /// The node met by NVDA's equality.
+        equal: Option<IdName<Node>>,
+        /// The nodes met only at their addresses.
+        at_address: Vec<IdName<Node>>,
+    } => Option<u32>,
+    /// The subject's default action.
+    Activate {
+        /// The object.
+        subject: Subject,
+    } => Option<ActionName>,
+    /// Open a follow, or change the one that follows this already.
+    Follow {
+        /// The number of the request it opens.
+        number: RequestNumber,
+        /// What it follows.
+        of: Followed,
+    } => Following,
+    /// The caret and the selection.
+    Caret {
+        /// The text subject.
+        subject: Subject,
+        /// The element of a caret tell, adopted when the node's own has no
+        /// text.
+        adopt: Option<IdName<Token>>,
+        /// Whether the caret's character offset is answered.
+        char_offset: bool,
+    } => CaretAt,
+    /// Units of text from a point.
+    ReadText {
+        /// The text subject.
+        subject: Subject,
+        /// Where it starts.
+        at: Point,
+        /// How it moves first, if at all.
+        movement: Option<TextMovement>,
+        /// The unit.
+        unit: TextUnit,
+        /// How many, 1 to [`MAX_UNITS`], or to [`MAX_WHOLE_UNITS`] when
+        /// `whole`.
+        count: u16,
+        /// What it reads beyond the text.
+        details: TextDetails,
+        /// Whether the units are read as one span from the point itself.
+        whole: bool,
+        /// Whether each line loses the spaces at its end.
+        trim: bool,
+        /// Whether the first chunk's character offset is answered.
+        char_offset: bool,
+    } => Chunks,
+    /// The text between two points.
+    ReadRange {
+        /// The text subject.
+        subject: Subject,
+        /// One end.
+        start: Point,
+        /// The other end.
+        end: Point,
+        /// When set, the text runs through the character at the later end.
+        through: Option<Through>,
+        /// Whether each line loses the spaces at its end.
+        trim: bool,
+    } => RangeText,
+    /// How the selection an earlier [`Caret`] read differs from another.
+    CompareSelection {
+        /// The text subject.
+        subject: Subject,
+        /// The earlier one.
+        before: Before,
+        /// The [`Caret`].
+        after: StepPlace,
+    } => SelectionDifference,
+    /// Select the text between two points; two equal ones move the caret.
+    /// Answers when the selection began.
+    Select {
+        /// The text subject.
+        subject: Subject,
+        /// One end.
+        start: Point,
+        /// The other end.
+        end: Point,
+        /// When set, the text runs through the character at the later end.
+        through: Option<Through>,
+    } => Time,
+    /// Where a point is.
+    Locate {
+        /// The text subject.
+        subject: Subject,
+        /// The point.
+        at: Point,
+    } => Located,
+    /// Move the caret by sentence.
+    MoveBySentence {
+        /// The text subject.
+        subject: Subject,
+        /// The starting point.
+        from: IdName<Anchor>,
+        /// Forward, or else back.
+        forward: bool,
+        /// What it reads beyond the text.
+        details: TextDetails,
+    } => SentenceMoved,
+    /// Wait for a key's effect on the caret.
+    WaitForCaret {
+        /// The text subject.
+        subject: Subject,
+        /// How it waits.
+        wait: CaretWait,
+    } => Waited,
+    /// The text shown on screen, the whole text when the provider shows
+    /// none.
+    Visible {
+        /// The text subject.
+        subject: Subject,
+    } => VisibleText,
+    /// Move a point by units.
+    Move {
+        /// The text subject.
+        subject: Subject,
+        /// Where it starts.
+        at: Point,
+        /// By how many of which unit.
+        movement: TextMovement,
+        /// Whether the landing's character offset is answered.
+        char_offset: bool,
+    } => Moved,
+    /// Search the text from a point, the nearest match first.
+    FindText {
+        /// The text subject.
+        subject: Subject,
+        /// Where it starts.
+        at: Point,
+        /// The text sought, with no line break.
+        needle: String,
+        /// Whether it searches toward the text's start.
+        backward: bool,
+        /// When set, only a match that starts a unit of this kind counts.
+        unit_start: Option<TextUnit>,
+        /// How many units of text each match answers.
+        read: u8,
+        /// The most matches, at most [`MAX_FIND_MATCHES`].
+        limit: u8,
+        /// The most calls, at most [`MAX_FIND_CALLS`].
+        calls: u8,
+    } => Vec<FoundText>,
+    /// A terminal's colours, by its screen's rows.
+    ReadColours {
+        /// The text subject.
+        subject: Subject,
+        /// The [`Visible`] of the screen.
+        screen: StepPlace,
+        /// The [`ReadText`] of its top line, whose length is a row's.
+        top: StepPlace,
+    } => Vec<Vec<TerminalColourRun>>,
+    /// Whether a point lies before, at or after another.
+    ComparePoints {
+        /// The text subject.
+        subject: Subject,
+        /// The point.
+        point: Point,
+        /// The other.
+        than: Point,
+    } => Order,
+    /// Answer once every item held when this arrived has been sent.
+    Barrier {} => Vitals,
+}
+
+/// A walk down the tree.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub struct Walk {
+    /// How deep it goes, at most [`MAX_DEPTH`].
+    pub depth: u32,
+    /// The view it walks.
+    pub view: View,
+    /// What a node must match to be answered.
+    pub matcher: Option<Matcher>,
+    /// What a node must match for its subtree to be left out.
+    pub prune: Option<Matcher>,
+    /// Whether the start is tested and answered too.
+    pub include_subject: bool,
+    /// The most nodes answered.
+    pub limit: u32,
+    /// The most nodes visited, at most [`MAX_NODES`].
+    pub nodes: u32,
+}
+
+/// How a [`WaitForCaret`] compares the caret with its starting point, from
+/// the moment the key was sent.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct CaretWait {
+    /// The starting point.
+    pub from: IdName<Anchor>,
+    /// The starting line's text.
+    pub line: String,
+    /// The caret's byte offset in it.
+    pub offset: u32,
+    /// The starting word, when the unit at the caret is compared.
+    pub word: Option<String>,
+    /// The other parts of the effect test.
+    pub effect: EffectTest,
+    /// When Core sent the key.
+    pub passed_at: Time,
+    /// How often it checks, at least [`MIN_POLL_US`].
+    pub poll_us: u32,
+    /// How long it looks, at most [`MAX_BOUND_US`].
+    pub bound_us: u32,
+    /// Whether an event heard soon after the pass is the key's effect.
+    pub events: bool,
+}
+
+/// An object's properties as a reader read them.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct NodeRead {
+    /// The node; `None` when the reader keeps none.
+    pub node: Option<IdRef<Node>>,
+    /// Its nearest window.
+    pub window: NodeWindow,
+    /// The properties.
+    pub values: PropertyValues,
+}
+
+/// A [`Test`]'s answer.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Tested {
+    /// Whether the subject matched.
+    pub matched: bool,
+    /// The subject, with what the test read.
+    pub node: NodeRead,
+}
+
+/// An [`Ancestors`]' answer.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Ancestry {
+    /// The ancestors, nearest first.
+    pub ancestors: Vec<NodeRead>,
+    /// Where the walk ended.
+    pub end: WalkEnd,
+}
+
+/// A node a walk down the tree answered.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Descendant {
+    /// The node.
+    pub node: NodeRead,
+    /// Its parent's place in the list, when answered.
+    pub parent: Option<u32>,
+    /// Which start it lies under.
+    pub root: u32,
+}
+
+/// A [`Descendants`]' answer.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Descended {
+    /// The nodes, in tree order.
+    pub nodes: Vec<Descendant>,
+    /// Whether the walk visited every node it was asked to.
+    pub complete: bool,
+}
+
+/// What a [`Follow`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Following {
+    /// It opened its request.
+    Opened,
+    /// It changed the follow that was open, and opened none.
+    Updated,
+}
+
+/// A selection's ends, held.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct HeldSelection {
+    /// Its start.
+    pub start: IdRef<Anchor>,
+    /// Its end.
+    pub end: IdRef<Anchor>,
+    /// Whether its start is the text's.
+    pub at_text_start: bool,
+}
+
+/// A [`Caret`]'s answer.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct CaretAt {
+    /// The caret.
+    pub caret: IdRef<Anchor>,
+    /// The selection, when something is selected.
+    pub selection: Option<HeldSelection>,
+    /// The selection's range, the next baseline.
+    pub held: IdRef<Anchor>,
+    /// The selection's character offsets, where the text counts by them.
+    pub offsets: Option<EditSelection>,
+    /// Whether the provider reported a selection; when not, the caret is
+    /// the text's start.
+    pub reported: bool,
+    /// The caret's character offset, when asked.
+    pub char_offset: Option<u32>,
+}
+
+/// One unit of text. One whose offsets are not character boundaries of its
+/// text does not decode.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[serde(try_from = "ChunkFields")]
+pub struct Chunk {
+    /// The unit.
+    pub unit: TextUnit,
+    /// The text, at most [`MAX_CHUNK_BYTES`].
+    pub text: String,
+    /// Its start.
+    pub start: IdRef<Anchor>,
+    /// The byte offset of the point the read was about.
+    pub offset: u32,
+    /// The languages of spans of it.
+    pub languages: Vec<LanguageRun>,
+    /// The formatting of stretches of it.
+    pub formats: Vec<FormatRun>,
+    /// Whether it is known to be the text's first.
+    pub first: bool,
+    /// Whether it is known to be the text's last.
+    pub last: bool,
+    /// Whether it was cut.
+    pub truncated: bool,
+}
+
+/// A [`Chunk`] before its offsets are checked.
+#[derive(Deserialize)]
+struct ChunkFields {
+    unit: TextUnit,
+    text: String,
+    start: IdRef<Anchor>,
+    offset: u32,
+    languages: Vec<LanguageRun>,
+    formats: Vec<FormatRun>,
+    first: bool,
+    last: bool,
+    truncated: bool,
+}
+
+impl TryFrom<ChunkFields> for Chunk {
+    type Error = &'static str;
+
+    fn try_from(fields: ChunkFields) -> Result<Self, Self::Error> {
+        let at = |offset: u32| {
+            usize::try_from(offset).is_ok_and(|offset| fields.text.is_char_boundary(offset))
+        };
+        let languages = fields.languages.iter().map(|run| (run.start, run.end));
+        let formats = fields.formats.iter().map(|run| (run.start, run.end));
+        if fields.text.len() > MAX_CHUNK_BYTES {
+            return Err("a chunk is longer than the most one carries");
+        }
+        if !at(fields.offset)
+            || languages
+                .chain(formats)
+                .any(|(start, end)| start > end || !at(start) || !at(end))
+        {
+            return Err("a chunk's offset is not a character boundary of its text");
+        }
+        Ok(Self {
+            unit: fields.unit,
+            text: fields.text,
+            start: fields.start,
+            offset: fields.offset,
+            languages: fields.languages,
+            formats: fields.formats,
+            first: fields.first,
+            last: fields.last,
+            truncated: fields.truncated,
+        })
+    }
+}
+
+/// A [`ReadText`]'s answer.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Chunks {
+    /// How many units the movement went, signed as asked.
+    pub moved: i32,
+    /// The units.
+    pub chunks: Vec<Chunk>,
+    /// For a trimmed read, runs of lines of one padded length.
+    pub padded: Option<Vec<(u32, u32)>>,
+    /// The first chunk's character offset, when asked.
+    pub char_offset: Option<u32>,
+}
+
+/// Where a move by sentence took the caret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, NamesIds)]
+pub enum Sentence {
+    /// To this sentence.
+    Moved(String),
+    /// To the text's end, past its last sentence.
+    End,
+    /// Nowhere: it was at the text's start, whose first sentence this is.
+    StayedAtStart(String),
+}
+
+/// A [`MoveBySentence`]'s answer.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct SentenceMoved {
+    /// Where the caret went.
+    pub to: Sentence,
+    /// The line the caret is on.
+    pub line: Chunk,
+    /// The next selection baseline.
+    pub baseline: IdRef<Anchor>,
+}
+
+/// A [`Visible`]'s answer.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct VisibleText {
+    /// Its start.
+    pub start: IdRef<Anchor>,
+    /// Its end.
+    pub end: IdRef<Anchor>,
+    /// Whether it starts at the text's start.
+    pub at_text_start: bool,
+    /// Its text, each line without the spaces at its end.
+    pub text: String,
+    /// Runs of lines of one padded length.
+    pub padded: Vec<(u32, u32)>,
+}
+
+/// A [`Move`]'s answer.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Moved {
+    /// How many units it went, signed as asked.
+    pub moved: i32,
+    /// Where it started.
+    pub from: IdRef<Anchor>,
+    /// Where it landed.
+    pub to: IdRef<Anchor>,
+    /// The landing's character offset, when asked.
+    pub char_offset: Option<u32>,
+}
+
+/// Where a point lies by another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Order {
+    /// Before it.
+    Before,
+    /// At it.
+    Same,
+    /// After it.
+    After,
+}
+
+/// How a peer is, as its [`Barrier`] answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vitals {
+    /// Whether a thread of its own that must not stall has.
+    pub stalled: bool,
+    /// How many workers it has abandoned to calls that never returned.
+    pub abandoned: u32,
+}
+
+/// What a [`Condition`] tests.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub enum Holds {
+    /// What an earlier step found.
+    Step {
+        /// The step.
+        on: StepPlace,
+        /// What of it.
+        check: Check,
+    },
+    /// Whether `point` lies at or before `than` in this step's text.
+    NotAfter {
+        /// The point.
+        point: Point,
+        /// The other.
+        than: Point,
+    },
+}
+
+/// What must hold, or when `negated` must not, for a step to run.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Condition {
+    /// The test.
+    pub test: Holds,
+    /// Whether it must not hold.
+    pub negated: bool,
+}
+
+/// One step of a batch.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct BatchStep {
+    /// Its operation.
+    pub op: Op,
+    /// When it runs; `None` whenever the steps it names are done.
+    pub when: Option<Condition>,
+}
+
+/// A batch as it travels. One that breaks a rule of [`Batch::new`] does not
+/// decode, so a reader's executor checks none of them again.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "BatchFields")]
+pub struct Batch {
+    ids: Vec<(IdPlace, Id)>,
+    steps: Vec<BatchStep>,
+}
+
+/// A [`Batch`] before its rules are checked.
+#[derive(Deserialize)]
+struct BatchFields {
+    ids: Vec<(IdPlace, Id)>,
+    steps: Vec<BatchStep>,
+}
+
+impl TryFrom<BatchFields> for Batch {
+    type Error = Malformed;
+
+    fn try_from(fields: BatchFields) -> Result<Self, Malformed> {
+        Self::new(fields.ids, fields.steps)
+    }
+}
+
+/// Why a message's content breaks the protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Malformed {
+    /// A batch has no steps or too many, or an answer not as many.
+    StepCount,
+    /// A step's count, depth or time is out of its bounds.
+    Bounds,
+    /// A step names a later one, or an answer its kind does not give.
+    StepNamed,
+    /// An id is named that the message's table does not hold.
+    IdNamed,
+    /// An answer is not of the kind its request asks.
+    Kind,
+    /// An answer's properties are not the ones its step asks.
+    Properties,
+}
+
+impl std::fmt::Display for Malformed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::StepCount => "the number of steps is not one the request may have",
+            Self::Bounds => "a step is out of its bounds",
+            Self::StepNamed => "a step names an answer it cannot",
+            Self::IdNamed => "an id is named that the message does not bring",
+            Self::Kind => "an answer is not of its request's kind",
+            Self::Properties => "an answer's properties are not its step's",
+        })
+    }
+}
+
+impl std::error::Error for Malformed {}
+
+impl Batch {
+    /// The batch of `steps`, which name the ids `ids` gives.
+    ///
+    /// # Errors
+    ///
+    /// When it has no steps or too many, a step is out of its bounds, or
+    /// one names a later step, a kind of answer an earlier one does not
+    /// give, or an id not among `ids`.
+    pub fn new(ids: Vec<(IdPlace, Id)>, steps: Vec<BatchStep>) -> Result<Self, Malformed> {
+        if steps.is_empty() || steps.len() > MAX_STEPS {
+            return Err(Malformed::StepCount);
+        }
+        for (place, step) in steps.iter().enumerate() {
+            if !step.op.within_bounds() {
+                return Err(Malformed::Bounds);
+            }
+            if !step.names_earlier(steps.get(..place).unwrap_or_default()) {
+                return Err(Malformed::StepNamed);
+            }
+            let mut named = true;
+            step.names_ids(&mut |seen| {
+                named &= matches!(seen, Seen::Place(kind, at)
+                    if ids.iter().any(|(place, id)| *place == at && id.kind() == kind));
+            });
+            if !named {
+                return Err(Malformed::IdNamed);
+            }
+        }
+        Ok(Self { ids, steps })
+    }
+
+    /// The steps.
+    #[must_use]
+    pub fn steps(&self) -> &[BatchStep] {
+        &self.steps
+    }
+
+    /// The ids its steps name, by their places.
+    #[must_use]
+    pub fn ids(&self) -> &[(IdPlace, Id)] {
+        &self.ids
+    }
+}
+
+impl Op {
+    /// Whether its counts, depths and times are within their bounds.
+    fn within_bounds(&self) -> bool {
+        match self {
+            Self::Ancestors(step) => step.depth <= MAX_DEPTH,
+            Self::Descendants(step) => {
+                let walk = &step.walk;
+                walk.depth <= MAX_DEPTH && walk.nodes <= MAX_NODES && walk.limit <= walk.nodes
+            }
+            Self::ReadText(step) => {
+                let most = if step.whole {
+                    MAX_WHOLE_UNITS
+                } else {
+                    MAX_UNITS
+                };
+                (1..=most).contains(&step.count)
+            }
+            Self::WaitForCaret(step) => {
+                step.wait.poll_us >= MIN_POLL_US && step.wait.bound_us <= MAX_BOUND_US
+            }
+            Self::FindText(step) => {
+                step.read >= 1 && step.limit <= MAX_FIND_MATCHES && step.calls <= MAX_FIND_CALLS
+            }
+            _ => true,
+        }
+    }
+
+    /// Its subject, `None` for a step that names no object.
+    fn subject(&self) -> Option<&Subject> {
+        Some(match self {
+            Self::Read(step) => &step.subject,
+            Self::Test(step) => &step.subject,
+            Self::Related(step) => &step.subject,
+            Self::Ancestors(step) => &step.subject,
+            Self::Descendants(step) => &step.subject,
+            Self::IsOneOf(step) => &step.subject,
+            Self::Activate(step) => &step.subject,
+            Self::Follow(step) => match &step.of {
+                Followed::Object { subject, .. } => subject,
+                Followed::Desktop(_) => return None,
+            },
+            Self::Caret(step) => &step.subject,
+            Self::ReadText(step) => &step.subject,
+            Self::ReadRange(step) => &step.subject,
+            Self::CompareSelection(step) => &step.subject,
+            Self::Select(step) => &step.subject,
+            Self::Locate(step) => &step.subject,
+            Self::MoveBySentence(step) => &step.subject,
+            Self::WaitForCaret(step) => &step.subject,
+            Self::Visible(step) => &step.subject,
+            Self::Move(step) => &step.subject,
+            Self::FindText(step) => &step.subject,
+            Self::ReadColours(step) => &step.subject,
+            Self::ComparePoints(step) => &step.subject,
+            Self::Barrier(_) => return None,
+        })
+    }
+
+    /// The points it names.
+    fn points(&self) -> Vec<Point> {
+        let range = |start: Point, end: Point, through: Option<Through>| {
+            let mut points = vec![start, end];
+            points.extend(through.into_iter().flat_map(|past| [past.start, past.end]));
+            points
+        };
+        match self {
+            Self::ReadText(step) => vec![step.at],
+            Self::Locate(step) => vec![step.at],
+            Self::Move(step) => vec![step.at],
+            Self::FindText(step) => vec![step.at],
+            Self::ReadRange(step) => range(step.start, step.end, step.through),
+            Self::Select(step) => range(step.start, step.end, step.through),
+            Self::ComparePoints(step) => vec![step.point, step.than],
+            _ => Vec::new(),
+        }
+    }
+}
+
+impl BatchStep {
+    /// Whether each answer it names is one a step of `earlier` gives.
+    fn names_earlier(&self, earlier: &[Self]) -> bool {
+        let kind = |place: StepPlace| earlier.get(usize::from(place.0)).map(|step| step.op.kind());
+        let mut points = self.op.points();
+        let mut holds = match self.when.map(|when| when.test) {
+            Some(Holds::Step { on, check }) => kind(on).is_some_and(|kind| kind.answers(check)),
+            Some(Holds::NotAfter { point, than }) => {
+                points.extend([point, than]);
+                true
+            }
+            None => true,
+        };
+        if let Some(Subject::Result(of) | Subject::Item { of, .. }) = self.op.subject() {
+            holds &= kind(*of).is_some_and(OpKind::gives_nodes);
+        }
+        match &self.op {
+            Op::ReadColours(step) => {
+                holds &= kind(step.screen) == Some(OpKind::Visible)
+                    && kind(step.top) == Some(OpKind::ReadText);
+            }
+            Op::CompareSelection(step) => {
+                holds &= kind(step.after) == Some(OpKind::Caret);
+                if let Before::SelectionOf(place) = step.before {
+                    holds &= kind(place) == Some(OpKind::Caret);
+                }
+            }
+            _ => {}
+        }
+        holds
+            && points.into_iter().all(|point| match point {
+                Point::Of(place, of) => kind(place) == Some(of.kind()),
+                Point::Start | Point::End | Point::Held { .. } => true,
+            })
+    }
+}
+
+impl OpKind {
+    /// Whether a step of this kind answers nodes.
+    const fn gives_nodes(self) -> bool {
+        matches!(
+            self,
+            Self::Read | Self::Test | Self::Related | Self::Ancestors | Self::Descendants
+        )
+    }
+
+    /// Whether a step of this kind answers `check`.
+    const fn answers(self, check: Check) -> bool {
+        match check {
+            Check::Matched => matches!(self, Self::Test),
+            Check::Found => {
+                self.gives_nodes()
+                    || matches!(
+                        self,
+                        Self::IsOneOf | Self::Caret | Self::WaitForCaret | Self::Move
+                    )
+            }
+        }
+    }
+}
+
+/// What a step found not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Missing {
+    /// An id the reader no longer has.
+    Id(IdPlace),
+    /// The object its subject names by no id.
+    Object,
+}
+
+/// One step's outcome.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub enum StepOutcome {
+    /// Its answer.
+    Done(Done),
+    /// Refused.
+    Refused(StepRefusal),
+    /// What it names is not there.
+    NotThere(Missing),
+    /// A call failed.
+    Failed,
+    /// Not run.
+    Skipped,
+}
+
+/// A batch's result: the ids it brings, and each step's outcome.
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+pub struct Results {
+    /// The ids, which the outcomes name by their places here.
+    pub ids: Vec<Minted>,
+    /// The outcomes, in the steps' order.
+    pub steps: Vec<StepOutcome>,
+}
+
+crate::names_no_ids!(
+    Check,
+    Filters,
+    Following,
+    FoundText,
+    Located,
+    Missing,
+    Order,
+    PointOf,
+    RangeText,
+    Relation,
+    StepPlace,
+    StepRefusal,
+    Vitals,
+    View,
+    Waited,
+    Walk,
+    WalkEnd,
+    WindowOf,
+    EffectTest,
+    RouteStep,
+);
