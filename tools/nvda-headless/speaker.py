@@ -31,6 +31,11 @@ def _requested(speechSequence, symbolLevel=None, priority=None, **_):
 	_note("requested", speech=_text(speechSequence), priority=getattr(priority, "name", None))
 
 
+def _queued(speechSequence, **_):
+	"""What the live captures recorded: speech as NVDA's speech manager took it."""
+	_note("queued", text="".join(item for item in speechSequence if isinstance(item, str)).strip())
+
+
 def _delivered(speechSequence):
 	_note("delivered", speech=_text(speechSequence))
 
@@ -115,6 +120,7 @@ def install() -> None:
 	import tones
 
 	speech.extensions.pre_speech.register(_requested)
+	speech.extensions.pre_speechQueued.register(_queued)
 	synthDriverHandler.pre_synthSpeak.register(_delivered)
 	tones.decide_beep.register(_beep)
 	nvwave.decide_playWaveFile.register(_wave)

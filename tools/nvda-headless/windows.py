@@ -127,6 +127,36 @@ def IsChild(parent, hwnd):
 		return 0
 
 
+#: The messages that name no memory, and those that write to what their parameters name.
+PLAIN_MESSAGES = {
+	0x000E: "WM_GETTEXTLENGTH", 0x007F: "WM_GETICON", 0x00BA: "EM_GETLINECOUNT", 0x00BB: "EM_LINEINDEX",
+	0x00C1: "EM_LINELENGTH", 0x00C9: "EM_LINEFROMCHAR",
+}
+WM_GETTEXT, EM_GETSEL = 0x0D, 0xB0
+
+
+@standin("nvdahelperlocal")
+def cancellableSendMessageTimeout(hwnd, message, wparam, lparam, flags, timeout, result):
+	into = []
+	if message == EM_GETSEL:
+		into, wparam, lparam = [(wparam, 4), (lparam, 4)], 0, 0
+	elif message == WM_GETTEXT:
+		into, lparam = [(lparam, wparam * 2)], 0
+	elif message not in PLAIN_MESSAGES:
+		raise miss(f"SendMessage: {message:#x}")
+	try:
+		sent = {"hwnd": hwnd, "msg": message, "wparam": wparam, "lparam": signed(lparam, 64), "sent": None}
+		answer = world.read("message", **sent)
+	except world.Gone:
+		return 0
+	written = bytes(answer["buffer"] or ())
+	for at, size in into:
+		ctypes.memmove(at, written[:size], len(written[:size]))
+		written = written[size:]
+	write(result, ctypes.c_size_t(answer["answer"]))
+	return 1
+
+
 @standin("user32")
 def GetForegroundWindow():
 	return world.read("foreground_window")
@@ -168,12 +198,18 @@ pressed: dict[int, bool] = {}
 toggled: dict[int, bool] = {}
 
 
+#: Shift, Control and Alt, each down while its left or right key is.
+SIDES = {0x10: (0xA0, 0xA1), 0x11: (0xA2, 0xA3), 0x12: (0xA4, 0xA5)}
+
+
+@standin("user32")
+def GetAsyncKeyState(vk):
+	return 0x8000 if any(pressed.get(side) for side in SIDES.get(vk, (vk,))) else 0
+
+
 @standin("user32")
 def GetKeyState(vk):
-	return (0x8000 if pressed.get(vk) else 0) | int(toggled.get(vk, False))
-
-
-standin("user32", "GetAsyncKeyState")(lambda vk: 0x8000 if pressed.get(vk) else 0)
+	return GetAsyncKeyState(vk) | int(toggled.get(vk, False))
 
 
 @standin("user32")

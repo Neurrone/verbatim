@@ -204,10 +204,22 @@ def GetMessageW(message, hwnd, first, last):
 		if hook(0, 0x101 if released else 0x100, ctypes.addressof(event)) == 0:
 			windows.pressed[key["vk"]] = not released
 			passed = {"vk": key["vk"], "extended": bool(key["flags"] & 1), "released": released}
-			world.did({"pass": passed})
+			if key["vk"] != VK_NONE:
+				world.did({"pass": passed})
 		if key["toggled"] is not None:
 			windows.toggled[key["vk"]] = key["toggled"]
 		windows.key = None
+
+
+#: The key NVDA sends to change only the state of the keys held, which no application acts on.
+VK_NONE = 0xFF
+
+
+@standin("user32")
+def keybd_event(vk, scan, flags, extra):
+	"""A key NVDA sends, such as one its script took first, which passes its own hook on its way."""
+	hook_flags = flags & 1 | (0x80 if flags & 2 else 0) | 0x10
+	_keys.append({"vk": vk, "scan": scan, "flags": hook_flags, "chars": "", "toggled": None})
 
 
 def start() -> None:

@@ -3,7 +3,7 @@
 import ctypes
 
 import world
-from com import Com, behind
+from com import Com, behind_address
 from comInterfaces import IAccessible2Lib as IA2
 from comInterfaces.Accessibility import CAccPropServices, IAccessible, IAccIdentity, IAccPropServices
 from comtypes import IServiceProvider, IUnknown
@@ -111,6 +111,16 @@ def AccessibleObjectFromWindow(hwnd, object, iid, into):
 
 
 @standin("oleacc")
+def AccessibleChildren(accessible, start, count, into, obtained):
+	parent = behind_address(accessible)
+	children = world.read("object_children", object=parent.id())[start : start + count]
+	for at, child in zip((VARIANT * count).from_address(into), children, strict=False):
+		at.value = parent.give(child)
+	write(obtained, ctypes.c_int(len(children)))
+	return 0
+
+
+@standin("oleacc")
 def WindowFromAccessibleObject(accessible, into):
-	write(into, ctypes.c_void_p(behind(ctypes.cast(accessible, ctypes.POINTER(IAccessible))).hwnd))
+	write(into, ctypes.c_void_p(behind_address(accessible).hwnd))
 	return 0

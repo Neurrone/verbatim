@@ -8,9 +8,13 @@ import sys
 from build import DESKTOP, ITEM_COUNT, ITEM_INDEX, Other, World
 
 EXPLORER, SHELL, NOTEPAD = 4321, 3332, 8120
+PATH = (
+	r"C:\Users\Dickson\AppData\Local\Temp\claude\c40fa9024444163f\990789da-d197-48da-b8ce-ec282be48107"
+	r"\scratchpad\build5\b5-output\verbatim-e2e-b5"
+)
 PROGMAN, CABINET, BRIDGE = 0x10150, 0x2A0B12, 0x3B0C20
 XAML = {"FrameworkId": "XAML"}
-FOREGROUND = 3
+FOREGROUND, FOCUS = 3, 0x8005
 
 
 def desktop() -> World:
@@ -39,7 +43,7 @@ def front(world: World, hwnd: int, focus: int) -> None:
 
 def tab(world: World) -> None:
 	world.step("key", "tab")
-	world.key(0x09, 0x0F, chars="\t")
+	world.press((0x09, 0x0F, 0, "\t"))
 	world.t += 30_000
 
 
@@ -62,6 +66,12 @@ def explorer() -> World:
 	world.element("cabinet", "root", "Window", title, **frame)
 	world.element("bridge", "cabinet", "Pane", "", NativeWindowHandle=BRIDGE, ClassName=site)
 	world.element("bar", "bridge", "Group", "", IsContentElement=False, **XAML)
+	world.element(
+		"address", "bar", "Edit", "Address Bar", ["Text", "Text2"], AutomationId="TextBox", ClassName="TextBox",
+		IsTextPatternAvailable=True, **XAML,
+	)
+	world.document("address", PATH, len(PATH), 0)
+	world.element("suggestions", "bar", "List", "", AutomationId="SuggestionsList", ClassName="ListView", **XAML)
 	world.element(
 		"this pc", "bar", "SplitButton", "This PC", ExpandCollapseExpandCollapseState=0, PositionInSet=1, SizeOfSet=15,
 		**XAML,
@@ -86,6 +96,16 @@ def explorer() -> World:
 		IsSelectionItemPatternAvailable=True, SelectionItemIsSelected=False,
 		SelectionItemSelectionContainer=Other("items"), **{ITEM_INDEX: 1},
 	)
+	world.element(
+		"name", "items", "SplitButton", "Name", ClassName="UIColumnHeader", ExpandCollapseExpandCollapseState=0,
+		ItemStatus="Sorted (Ascending)",
+	)
+	world.element("status", "bridge", "StatusBar", "Status bar")
+	world.element("modes", "status", "Group", "View Modes")
+	world.element(
+		"details view", "modes", "RadioButton", "Details", ["SelectionItem"], IsSelectionItemPatternAvailable=True,
+		SelectionItemIsSelected=True, HelpText="Displays information about each item in the window.  (Ctrl+Shift+6)",
+	)
 	world.element("tabs", "bridge", "Tab", "", ClassName="TabView", **XAML)
 	world.element("tab list", "tabs", "List", "", ClassName="TabListView", **XAML)
 	world.element(
@@ -94,9 +114,108 @@ def explorer() -> World:
 	)
 	world.element("new tab", "tabs", "Button", "Add New Tab", ClassName="Button", **XAML)
 	front(world, CABINET, BRIDGE)
-	for target in ("this pc", "search", "more", "details", "inbox", "tab", "new tab"):
+	world.step("key", "alt+d")
+	world.press((0xA4, 0x38, 0x20, ""), (0x44, 0x20, 0x20, ""))
+	world.t += 30_000
+	world.focus("address")
+	world.t += 200_000
+	for number in range(4):
+		world.element(f"suggestion {number}", "suggestions", "ListItem", f"Suggestion {number}", **XAML)
+	world.event("LayoutInvalidated", "suggestions")
+	# The first Tab closes the suggestions.
+	tab(world)
+	for target in ("this pc", "search", "more", "details", "inbox", "name", "details view", "tab", "new tab"):
 		tab(world)
 		world.focus(target)
+	return world
+
+
+DIALOG, STATIC, COMBO, EDIT, OK = 0x40A00, 0x40A02, 0x40A04, 0x40A06, 0x40A08
+CHILD, TAB_STOP = 0x50000000, 0x10000
+
+
+def run_dialog() -> World:
+	"""The Run dialog, then Tab to OK, as `run-tab-1.jsonl` recorded NVDA doing.
+
+	Names, roles and states are the capture's. The dialog's text is taken to be the capture's "Run DLL".
+	"""
+	world = desktop()
+	pid, tid = 5100, 5104
+	world.process(pid, r"C:\Windows\System32\rundll32.exe")
+	world.window(DIALOG, "#32770", "Run", DESKTOP, pid, tid, style=0x94C800C4)
+	world.object(DIALOG, 0, 9, "Run", (DESKTOP, -4), states=0x100000)
+	controls = (
+		(STATIC, "Static", "Run DLL", DIALOG, 41, {"states": 0x40}),
+		(COMBO, "ComboBox", "Open:", DIALOG, 46, {"states": 0x100400, "value": "notepad"}),
+		(EDIT, "Edit", "Open:", COMBO, 42, {"states": 0x100004, "value": "notepad", "shortcut": "Alt+o"}),
+		(OK, "Button", "OK", DIALOG, 43, {"states": 0x100000}),
+	)
+	world.object(
+		DIALOG, -4, 18, "Run", (DIALOG, 0), children=[(hwnd, 0) for hwnd in (STATIC, COMBO, OK)], focus=(EDIT, 0),
+	)
+	for hwnd, name, text, parent, role, facts in controls:
+		held = "notepad" if hwnd == EDIT else text
+		world.window(hwnd, name, held, parent, pid, tid, style=CHILD | (0 if hwnd == STATIC else TAB_STOP))
+		world.object(hwnd, 0, 9, text, (parent, -4), children=[(hwnd, -4)])
+		world.object(hwnd, -4, role, text, (hwnd, 0), children=[(EDIT, 0)] if hwnd == COMBO else (), **facts)
+	for message, wparam, answer in ((0x0E, 0, 7), (0xBA, 0, 1), (0xBB, 0, 0), (0xC1, 0, 7), (0xC9, 0, 0), (0xC9, 7, 0)):
+		world.message(EDIT, message, wparam, 0, answer)
+	world.message(EDIT, 0x0D, 8, 0, 7, "notepad\0".encode("utf-16-le"))
+	world.message(EDIT, 0xB0, 0, 0, 7 << 16, bytes([0, 0, 0, 0, 7, 0, 0, 0]))
+	front(world, DIALOG, EDIT)
+	world.win(FOCUS, EDIT, -4)
+	tab(world)
+	world.object(OK, -4, 43, "OK", (OK, 0), states=0x100004)
+	world.foreground(DIALOG, OK)
+	world.win(FOCUS, OK, -4)
+	return world
+
+
+FRAME, EDITOR = 0x50B00, 0x50B02
+FRUIT = "Fruit\tColor\tPrice\rApple\tred\t1.20\r"
+#: The keys' virtual key, scan code and hook flags.
+KEYS = {
+	"numpad1": (0x23, 0x4F, 0), "numpad4": (0x25, 0x4B, 0), "numpad5": (0x0C, 0x4C, 0), "numpad6": (0x27, 0x4D, 0),
+	"control": (0xA2, 0x1D, 0), "shift": (0xA0, 0x2A, 0), "home": (0x24, 0x47, 1), "downarrow": (0x28, 0x50, 1),
+}
+
+
+def notepad() -> World:
+	"""Caret and review keys in Notepad, as `s10-review-words-notepad.jsonl` recorded NVDA doing.
+
+	The file's text is the capture's. Notepad's caret moves 10 ms after the key.
+	"""
+	world = desktop()
+	title = "verbatim-e2e-review-words.txt - Notepad"
+	pid, tid = 8120, 8124
+	world.process(pid, r"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad\Notepad\Notepad.exe", product="Notepad")
+	world.window(FRAME, "Notepad", title, DESKTOP, pid, tid)
+	world.window(EDITOR, "RichEditD2DPT", "", FRAME, pid, tid, style=CHILD | TAB_STOP, uia_server_side=True)
+	world.object(FRAME, 0, 9, title, (DESKTOP, -4))
+	world.object(FRAME, -4, 10, title, (FRAME, 0))
+	world.element("notepad", "root", "Window", title, NativeWindowHandle=FRAME, ProcessId=pid, ClassName="Notepad")
+	world.element(
+		"editor", "notepad", "Document", "Text editor", ["Text", "Text2"], NativeWindowHandle=EDITOR,
+		ClassName="RichEditD2DPT", IsTextPatternAvailable=True,
+	)
+	world.document("editor", FRUIT, 0)
+	front(world, FRAME, EDITOR)
+	world.focus("editor")
+
+	def key(name: str, caret: int | None = None) -> None:
+		"""A key the application answers by moving its caret, or one the reader keeps."""
+		world.step("key", name)
+		world.press(*((*KEYS[part], "") for part in name.split("+")), passed=caret is not None)
+		if caret is not None:
+			world.t += 10_000
+			world.document("editor", FRUIT, caret)
+			world.event("Text_TextSelectionChanged", "editor")
+
+	key("control+home", 0)
+	for name in ["numpad5", *["numpad6"] * 5, *["numpad4"] * 7]:
+		key(name)
+	key("control+home", 0)
+	key("downarrow", FRUIT.index("Apple"))
 	return world
 
 

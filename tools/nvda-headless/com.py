@@ -46,6 +46,13 @@ def behind(pointer) -> Com:
 	return _objects[_address(pointer.QueryInterface(IUnknown))]
 
 
+def behind_address(address: int) -> Com:
+	"""The same for a pointer as a native function sees it, which holds no reference of its own."""
+	pointer = ctypes.cast(address, ctypes.POINTER(IUnknown))
+	pointer.AddRef()
+	return behind(pointer)
+
+
 def _missing(interface: str, method: str):
 	def missing(*_):
 		miss(f"COM: {interface}.{method} is not in the harness")

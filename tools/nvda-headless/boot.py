@@ -8,6 +8,8 @@ from pathlib import Path
 
 INSTALLED = Path(r"C:\Program Files\NVDA")
 NVDA = Path(os.environ["NVDA_SOURCE"])
+#: The run's configuration folder.
+folder = tempfile.TemporaryDirectory()
 
 
 def prepare() -> None:
@@ -54,7 +56,7 @@ def start() -> None:
 	import NVDAState
 	from argsParsing import getParser
 
-	globalVars.appArgs = getParser().parse_args(["--disable-addons", "--config-path", tempfile.mkdtemp()])
+	globalVars.appArgs = getParser().parse_args(["--disable-addons", "--config-path", folder.name])
 	NVDAState._initializeStartTime()
 	import config
 	import core

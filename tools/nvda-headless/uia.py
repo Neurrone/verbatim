@@ -67,6 +67,8 @@ class Element(Com):
 	def __init__(self, id: str, cached: dict | None = None):
 		super().__init__()
 		self.id, self.cached = id, cached
+		#: Its children, where a cache asked for them.
+		self.children: list | None = None
 
 	def read(self, name: str, cached: bool, access: str = "plain"):
 		if not cached:
@@ -105,6 +107,11 @@ class Element(Com):
 
 	def BuildUpdatedCache(self, cacheRequest):
 		return found(self.id, cacheRequest)
+
+	def GetCachedChildren(self):
+		if self.children is None:
+			raise miss("UI Automation: cached children read from an element with none cached")
+		return Elements(self.children).pointer() if self.children else None
 
 	def _pattern(self, id: int, cached: bool):
 		name = name_of(PATTERNS, id)
@@ -162,7 +169,23 @@ def found(id: str | None, request=None):
 		return None
 	if not request:
 		return Element(id).pointer()
-	return Element(id, world.read("build_cache", element=id, request=behind(request).json())).pointer()
+	request = behind(request)
+	if request.TreeScope not in (UIA.TreeScope_Element, UIA.TreeScope_Children):
+		raise miss(f"UI Automation: a cache of scope {request.TreeScope}")
+
+	def cached(id: str) -> Element:
+		return Element(id, world.read("build_cache", element=id, request=request.json()))
+
+	if request.TreeScope == UIA.TreeScope_Element:
+		return cached(id).pointer()
+	element = Element(id)
+	element.children = []
+	# A cache request's own filter is the control view unless it is given another.
+	child = world.read("walk", element=id, to="first_child", view="control")
+	while child is not None:
+		element.children.append(cached(child).pointer())
+		child = world.read("walk", element=child, to="next", view="control")
+	return element.pointer()
 
 
 class CacheRequest(Com):
@@ -175,8 +198,6 @@ class CacheRequest(Com):
 		self.properties, self.patterns = set(properties), set(patterns)
 
 	def json(self) -> dict:
-		if self.TreeScope != UIA.TreeScope_Element:
-			raise miss("UI Automation: a cache of more than the element")
 		return {"properties": sorted(self.properties), "patterns": sorted(self.patterns)}
 
 	def AddProperty(self, propertyId):

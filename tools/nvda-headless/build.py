@@ -37,6 +37,7 @@ DEFAULTS = {
 	"IsKeyboardFocusable": True,
 	"HasKeyboardFocus": False,
 	"IsPassword": False,
+	"IsSelectionPatternAvailable": False,
 	"IsSelectionItemPatternAvailable": False,
 	"IsValuePatternAvailable": False,
 	"IsEnabled": True,
@@ -273,17 +274,29 @@ class World:
 			},
 		})
 
+	def message(self, hwnd: int, message: int, wparam: int, lparam: int, answer: int, buffer: bytes | None = None) -> None:
+		written = None if buffer is None else list(buffer)
+		self.add("message", hwnd=hwnd, msg=message, wparam=wparam, lparam=lparam, sent=None, answer=answer, buffer=written)
+
 	def step(self, action: str, target: str) -> None:
 		"""A step two seconds after the last."""
 		self.t += 2_000_000
 		self.steps += 1
 		self.add("step", n=self.steps, part="body", action=action, target=target, until="")
 
-	def key(self, vk: int, scan: int, flags: int = 0, chars: str = "", passed: bool = True) -> None:
-		"""A key pressed and released, which the recorded reader passed or kept."""
-		for released in (0, 0x80):
-			self.add(
-				"key", vk=vk, scan=scan, flags=flags | released | 0x10, injected=True,
-				chars="" if released else chars, toggled=None, passed=self.t if passed else None,
-			)
-			self.t += 10_000 if not released else 0
+	def press(self, *keys: tuple, passed: bool = True) -> None:
+		"""Keys held down in order and released in reverse, which the recorded reader passed or kept.
+
+		Each is its virtual key, its scan code, its hook flags and its character.
+		"""
+		for vk, scan, flags, chars in keys:
+			self._key(vk, scan, flags, chars, passed)
+			self.t += 10_000
+		for vk, scan, flags, _ in reversed(keys):
+			self._key(vk, scan, flags | 0x80, "", passed)
+
+	def _key(self, vk: int, scan: int, flags: int, chars: str, passed: bool) -> None:
+		self.add(
+			"key", vk=vk, scan=scan, flags=flags | 0x10, injected=True, chars=chars, toggled=None,
+			passed=self.t if passed else None,
+		)
