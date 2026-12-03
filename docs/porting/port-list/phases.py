@@ -9,13 +9,15 @@ of that name. An item no entry names takes the phase of the entries that cite
 its line, while the list is made from the commit the phase files cite; a
 setting does not, because its cited line is one too low in places. An
 application module takes the phase its file is cited in, a key binding its
-script's, a chosen class its class's. An item named in several phases gets none.
+script's, an event the script's or class's that raises it, a chosen class the
+application module's that chooses it, or else the class's own. An item named in several phases gets none.
 """
-import re
+import re, subprocess, sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+RAISES = re.compile(r': (queueEvent|executeEvent|requestEvents) ')
 COLUMNS = ['kind', 'file', 'name', 'phase', 'ruling', 'reason']
 # The commit the phase files' line numbers are for (docs/porting/readme.md).
 CITED_COMMIT = '732d1ce2f'
@@ -43,7 +45,7 @@ def names_of(kind, name):
     if kind == 'setting':
         return [part for part in name.rpartition('.') if part.strip('.')]
     if kind in ('class choice', 'event source'):
-        name = re.sub(r'^.*?: (insert |remove )?', '', name)
+        name = re.sub(r'^.*?: (insert |remove |choose )?', '', name)
     parts = [re.sub(r'^(script|event)_', '', part) for part in name.split('.')]
     return parts[-1:] if kind in ('class choice', 'event source', 'class') else parts[-2:]
 
@@ -62,7 +64,9 @@ def match(items, found, lines_hold):
         parts, exact, named, cited_only = names_of(kind, name), set(), set(), set()
         for phase, names, cited, _ in by_file[path]:
             at_line = lines_hold and kind != 'setting' and bool(set(lines.split()) & cited[path])
-            if kind == 'app module' or set(parts) <= names or (
+            if RAISES.search(name):  # an entry naming the event names none of the many places that raise it
+                (cited_only if at_line else set()).add(phase)
+            elif kind == 'app module' or set(parts) <= names or (
                     parts[-1] in names and alone[kind, path, parts[-1]] == 1):
                 (exact if at_line else named).add(phase)
             elif at_line:
@@ -70,9 +74,28 @@ def match(items, found, lines_hold):
         phases[kind, path, name] = exact or named or cited_only
     classes = {re.sub(r'(/__init__)?\.pyw?$', '', path).replace('/', '.') + f'.{name}': phases[kind, path, name]
                for kind, path, name, _, _ in items if kind == 'class'}
+
+    def around(path, owner):
+        """The phases of the script, handler or class that `owner` is in, or of its application module."""
+        while owner:
+            for kind in ('script', 'event handler', 'class'):
+                if found := phases.get((kind, path, owner)):
+                    return found
+            owner = owner.rpartition('.')[0]
+        return phases.get(('app module', path, re.sub(r'^appModules/|\.py$', '', path)), set())
+
     for kind, path, name, _, detail in items:
-        if kind == 'class choice':  # a choice no entry names goes with the class it chooses
-            phases[kind, path, name] = phases[kind, path, name] or classes.get(detail, set())
+        owner, _, done = name.partition(': ')
+        if kind == 'class choice':
+            # A choice no entry names goes with the application module or the class that makes it,
+            # and one of NVDA's own lists of choices with the class it chooses.
+            own = detail.startswith(re.sub(r'(/__init__)?\.pyw?$', '', path).replace('/', '.') + '.')
+            by_class = classes.get(detail, set())
+            made_here = path.startswith('appModules/') or done.startswith('choose ')
+            phases[kind, path, name] = phases[kind, path, name] or (
+                (own and by_class or around(path, owner)) if made_here else by_class)
+        elif kind == 'event source' and RAISES.search(name):
+            phases[kind, path, name] = phases[kind, path, name] or around(path, owner)
         elif name.startswith('executable '):  # an executable goes where the module it uses goes
             module = detail.removeprefix('uses ')
             phases[kind, path, name] = phases.get((kind, f'appModules/{module}.py', module), set())
@@ -87,9 +110,24 @@ def read(name):
     return [line.split('\t') for line in (HERE / name).read_text(encoding='utf-8').splitlines()[1:]]
 
 
+def rulings_by_item(lines):
+    """The rows of rulings.tsv by their kind, file and name. An item ruled on twice is refused."""
+    rulings, places = {}, {}
+    for number, line in enumerate(lines[1:], 2):
+        row = line.split('	')
+        key = tuple(row[:3])
+        if key in rulings:
+            sys.exit(f'rulings.tsv, lines {places[key]} and {number} rule on one item, {" ".join(key)}: '
+                     'keep the right one. Nothing is written.')
+        rulings[key], places[key] = row, number
+    return rulings
+
+
 def main():
+    if subprocess.run([sys.executable, '-I', str(HERE / 'test_phases.py')]).returncode:
+        sys.exit('Nothing is written, because a test of this script failed.')
     items = [(kind, path, name, lines, detail) for kind, path, name, lines, _, detail in read('items.tsv')]
-    rulings = {tuple(row[:3]): row for row in read('rulings.tsv')}
+    rulings = rulings_by_item((HERE / 'rulings.tsv').read_text(encoding='utf-8').splitlines())
     lines_hold = f'nvda {CITED_COMMIT}' in (HERE / 'stamp.txt').read_text(encoding='utf-8')
     phases = match(items, list(entries(HERE.parents[1] / 'roadmap')), lines_hold)
     added, several, none = Counter(), Counter(), Counter()

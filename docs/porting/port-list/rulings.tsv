@@ -269,6 +269,7 @@ class	NVDAObjects/UIA/wordDocument.py	WordBrowseModeDocument	office
 class	NVDAObjects/UIA/wordDocument.py	WordDocument	office		
 class	NVDAObjects/UIA/wordDocument.py	WordDocumentNode	office		
 class	NVDAObjects/UIA/wordDocument.py	WordDocumentTextInfo	office		
+class	NVDAObjects/__init__.py	DynamicNVDAObjectType	product		
 class	NVDAObjects/__init__.py	NVDAObject	product		
 class	NVDAObjects/__init__.py	NVDAObjectTextInfo	product		
 class	NVDAObjects/behaviors.py	CandidateItem	configurability		
@@ -498,6 +499,7 @@ class	mathPres/MathCAT/MathCAT.py	MathCATInteraction	maths
 class	mathPres/__init__.py	MathInteractionNVDAObject	maths		
 class	synthDrivers/espeak.py	SynthDriver	extensions		
 class	synthDrivers/mssp.py	SynthDriver	extensions		
+class	synthDrivers/oneCore.py	OneCoreSynthDriver	extensions		
 class	synthDrivers/sapi4_32.py	SynthDriver	extensions		
 class	synthDrivers/sapi5.py	SynthDriver	extensions		
 class	synthDrivers/sapi5_32.py	SynthDriver	extensions		
@@ -512,6 +514,11 @@ class	virtualBuffers/gecko_ia2.py	Gecko_ia2	browse
 class	virtualBuffers/gecko_ia2.py	Gecko_ia2_TextInfo	browse		
 class	virtualBuffers/webKit.py	WebKit	browse		
 class	virtualBuffers/webKit.py	WebKit_TextInfo	browse		
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_TextInfo: choose MSHTMLTextInfo	browse		
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_TextInfo: choose super().TextInfo	browse		
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get__UIAControl.TextInfo: choose UIAMSHTMLTextInfo	browse		
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_treeInterceptorClass: choose super().treeInterceptorClass	browse		
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_treeInterceptorClass: choose virtualBuffers.MSHTML.MSHTML	browse		
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Body	browse		
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert EditableTextWithoutAutoSelectDetection	product		
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Fieldset	browse		
@@ -524,6 +531,10 @@ class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasse
 class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert PluginWindow	browse		
 class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert RootClient	browse		
 class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert V6ComboBox	browse		
+class choice	NVDAObjects/IAccessible/__init__.py	ContentGenericClient.TextInfo: choose displayModel.DisplayModelTextInfo	product		
+class choice	NVDAObjects/IAccessible/__init__.py	GenericWindow.TextInfo: choose displayModel.DisplayModelTextInfo	product		
+class choice	NVDAObjects/IAccessible/__init__.py	IAccessible._get_TextInfo: choose IA2TextTextInfo	product		
+class choice	NVDAObjects/IAccessible/__init__.py	IAccessible._get_TextInfo: choose super().TextInfo	product		
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert BrokenMsoCommandBar	office		
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert ContentGenericClient	product		
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert DisplayModelEditableText	display-model		
@@ -543,71 +554,72 @@ class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses:
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert Titlebar	product		
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert WordDocument	office		
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert WordDocument_WwN	office		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("#32771", oleacc.ROLE_SYSTEM_LIST)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("#32771", oleacc.ROLE_SYSTEM_LISTITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("ATL:4FAE8088", oleacc.ROLE_SYSTEM_LINK)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("ATL:SysListView32", oleacc.ROLE_SYSTEM_LISTITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("AcrobatSDIWindow", oleacc.ROLE_SYSTEM_CLIENT)	browse		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("DirectUIHWND", oleacc.ROLE_SYSTEM_LISTITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("MSOUNISTAT", oleacc.ROLE_SYSTEM_CLIENT)	office		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("MsiDialogCloseClass", oleacc.ROLE_SYSTEM_CLIENT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("MsoCommandBar", oleacc.ROLE_SYSTEM_LISTITEM)	office		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("NUIDialog", oleacc.ROLE_SYSTEM_CLIENT)	office		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("NetUIHWND", oleacc.ROLE_SYSTEM_PROPERTYPAGE)	office		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("NetUIHWND", oleacc.ROLE_SYSTEM_TOOLBAR)	office		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QPopup", oleacc.ROLE_SYSTEM_MENUPOPUP)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_APPLICATION)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_CELL)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_IPADDRESS)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_LIST)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_MENUBAR)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_OUTLINE)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_OUTLINEITEM)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("QWidget", oleacc.ROLE_SYSTEM_ROW)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("Qt5QWindowIcon", oleacc.ROLE_SYSTEM_APPLICATION)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("Qt5QWindowIcon", oleacc.ROLE_SYSTEM_LIST)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("Qt5QWindowIcon", oleacc.ROLE_SYSTEM_OUTLINE)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("ReBarWindow32", oleacc.ROLE_SYSTEM_CLIENT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("Scintilla", oleacc.ROLE_SYSTEM_CLIENT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("Shell DocObject View", oleacc.ROLE_SYSTEM_CLIENT)	browse		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("Shell_TrayWnd", oleacc.ROLE_SYSTEM_CLIENT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("Static", oleacc.ROLE_SYSTEM_STATICTEXT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysLink", oleacc.ROLE_SYSTEM_CLIENT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysLink", oleacc.ROLE_SYSTEM_LINK)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysListView32", oleacc.ROLE_SYSTEM_CHECKBUTTON)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysListView32", oleacc.ROLE_SYSTEM_GROUPING)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysListView32", oleacc.ROLE_SYSTEM_LIST)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysListView32", oleacc.ROLE_SYSTEM_LISTITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysListView32", oleacc.ROLE_SYSTEM_MENUITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysMonthCal32", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysTreeView32", 0)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysTreeView32", oleacc.ROLE_SYSTEM_MENUITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysTreeView32", oleacc.ROLE_SYSTEM_OUTLINE)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("SysTreeView32", oleacc.ROLE_SYSTEM_OUTLINEITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TFormOptions", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TFormOptions", oleacc.ROLE_SYSTEM_WINDOW)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TGroupBox", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TMessageForm", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TPTShellList", oleacc.ROLE_SYSTEM_LISTITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TProgressBar", oleacc.ROLE_SYSTEM_PROGRESSBAR)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TRichView", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TRichViewEdit", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TRxRichEdit", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TScintilla", oleacc.ROLE_SYSTEM_CLIENT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TTabSheet", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TTntDrawGrid.UnicodeClass", oleacc.ROLE_SYSTEM_CLIENT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TWizardForm", oleacc.ROLE_SYSTEM_CLIENT)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TaskSwitcherWnd", oleacc.ROLE_SYSTEM_LIST)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TaskSwitcherWnd", oleacc.ROLE_SYSTEM_LISTITEM)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TrayClockWClass", oleacc.ROLE_SYSTEM_CLOCK)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("TrayClockWClass", oleacc.ROLE_SYSTEM_PUSHBUTTON)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("_WwB", oleacc.ROLE_SYSTEM_CLIENT)	office		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("hh_kwd_vlist", oleacc.ROLE_SYSTEM_LIST)	extensions		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("listview", oleacc.ROLE_SYSTEM_CLIENT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("msctls_statusbar32", oleacc.ROLE_SYSTEM_STATICTEXT)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("tooltips_class32", oleacc.ROLE_SYSTEM_HELPBALLOON)	product		
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ("tooltips_class32", oleacc.ROLE_SYSTEM_TOOLTIP)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	ListviewPane.TextInfo: choose displayModel.DisplayModelTextInfo	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('#32771', oleacc.ROLE_SYSTEM_LIST)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('#32771', oleacc.ROLE_SYSTEM_LISTITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('ATL:4FAE8088', oleacc.ROLE_SYSTEM_LINK)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('ATL:SysListView32', oleacc.ROLE_SYSTEM_LISTITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('AcrobatSDIWindow', oleacc.ROLE_SYSTEM_CLIENT)	browse		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('DirectUIHWND', oleacc.ROLE_SYSTEM_LISTITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MSOUNISTAT', oleacc.ROLE_SYSTEM_CLIENT)	office		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MsiDialogCloseClass', oleacc.ROLE_SYSTEM_CLIENT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MsoCommandBar', oleacc.ROLE_SYSTEM_LISTITEM)	office		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('NUIDialog', oleacc.ROLE_SYSTEM_CLIENT)	office		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('NetUIHWND', oleacc.ROLE_SYSTEM_PROPERTYPAGE)	office		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('NetUIHWND', oleacc.ROLE_SYSTEM_TOOLBAR)	office		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QPopup', oleacc.ROLE_SYSTEM_MENUPOPUP)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_APPLICATION)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_CELL)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_IPADDRESS)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_LIST)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_MENUBAR)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_OUTLINE)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_OUTLINEITEM)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('QWidget', oleacc.ROLE_SYSTEM_ROW)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('Qt5QWindowIcon', oleacc.ROLE_SYSTEM_APPLICATION)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('Qt5QWindowIcon', oleacc.ROLE_SYSTEM_LIST)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('Qt5QWindowIcon', oleacc.ROLE_SYSTEM_OUTLINE)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('ReBarWindow32', oleacc.ROLE_SYSTEM_CLIENT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('Scintilla', oleacc.ROLE_SYSTEM_CLIENT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('Shell DocObject View', oleacc.ROLE_SYSTEM_CLIENT)	browse		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('Shell_TrayWnd', oleacc.ROLE_SYSTEM_CLIENT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('Static', oleacc.ROLE_SYSTEM_STATICTEXT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysLink', oleacc.ROLE_SYSTEM_CLIENT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysLink', oleacc.ROLE_SYSTEM_LINK)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysListView32', oleacc.ROLE_SYSTEM_CHECKBUTTON)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysListView32', oleacc.ROLE_SYSTEM_GROUPING)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysListView32', oleacc.ROLE_SYSTEM_LIST)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysListView32', oleacc.ROLE_SYSTEM_LISTITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysListView32', oleacc.ROLE_SYSTEM_MENUITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysMonthCal32', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysTreeView32', 0)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysTreeView32', oleacc.ROLE_SYSTEM_MENUITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysTreeView32', oleacc.ROLE_SYSTEM_OUTLINE)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('SysTreeView32', oleacc.ROLE_SYSTEM_OUTLINEITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TFormOptions', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TFormOptions', oleacc.ROLE_SYSTEM_WINDOW)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TGroupBox', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TMessageForm', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TPTShellList', oleacc.ROLE_SYSTEM_LISTITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TProgressBar', oleacc.ROLE_SYSTEM_PROGRESSBAR)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TRichView', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TRichViewEdit', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TRxRichEdit', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TScintilla', oleacc.ROLE_SYSTEM_CLIENT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TTabSheet', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TTntDrawGrid.UnicodeClass', oleacc.ROLE_SYSTEM_CLIENT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TWizardForm', oleacc.ROLE_SYSTEM_CLIENT)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TaskSwitcherWnd', oleacc.ROLE_SYSTEM_LIST)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TaskSwitcherWnd', oleacc.ROLE_SYSTEM_LISTITEM)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TrayClockWClass', oleacc.ROLE_SYSTEM_CLOCK)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TrayClockWClass', oleacc.ROLE_SYSTEM_PUSHBUTTON)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('_WwB', oleacc.ROLE_SYSTEM_CLIENT)	office		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('hh_kwd_vlist', oleacc.ROLE_SYSTEM_LIST)	extensions		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('listview', oleacc.ROLE_SYSTEM_CLIENT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('msctls_statusbar32', oleacc.ROLE_SYSTEM_STATICTEXT)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('tooltips_class32', oleacc.ROLE_SYSTEM_HELPBALLOON)	product		
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('tooltips_class32', oleacc.ROLE_SYSTEM_TOOLTIP)	product		
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_ALERT)	product		
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_DIALOG)	product		
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_GROUPING)	product		
@@ -617,17 +629,24 @@ class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PROGRESSBAR)	product		
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PROPERTYPAGE)	product		
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PUSHBUTTON)	product		
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	Document._get_treeInterceptorClass: choose virtualBuffers.adobeAcrobat.AdobeAcrobat	browse		
+class choice	NVDAObjects/IAccessible/adobeAcrobat.py	EditableTextNode.TextInfo: choose AcrobatTextInfo	browse		
 class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert AcrobatNode	browse		
 class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert BadFocusStates	browse		
 class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert Document	browse		
 class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert EditableTextNode	browse		
 class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert RootNode	browse		
 class choice	NVDAObjects/IAccessible/adobeAcrobat.py	findExtraOverlayClasses: insert RootTextNode	browse		
+class choice	NVDAObjects/IAccessible/chromium.py	ChromeVBuf.TextInfo: choose ChromeVBufTextInfo	browse		
+class choice	NVDAObjects/IAccessible/chromium.py	Document._get_treeInterceptorClass: choose ChromeVBuf	browse		
+class choice	NVDAObjects/IAccessible/chromium.py	Document._get_treeInterceptorClass: choose super().treeInterceptorClass	browse		
+class choice	NVDAObjects/IAccessible/chromium.py	Editor.TextInfo: choose EditorTextInfo	browse		
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ComboboxListItem	browse		
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Editor	browse		
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Figure	browse		
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert PresentationalList	browse		
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ToggleButton	browse		
+class choice	NVDAObjects/IAccessible/ia2Web.py	Editor.TextInfo: choose MozillaCompoundTextInfo	browse		
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Application	browse		
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Article	browse		
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert BlockQuote	browse		
@@ -642,8 +661,10 @@ class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert T
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert WebDialog	browse		
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: remove Dialog	product		
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: remove Groupbox	product		
-class choice	NVDAObjects/IAccessible/mozilla.py	_IAccessibleRolesToOverlayClasses: "embed"	browse		
-class choice	NVDAObjects/IAccessible/mozilla.py	_IAccessibleRolesToOverlayClasses: "object"	browse		
+class choice	NVDAObjects/IAccessible/mozilla.py	Document._get_treeInterceptorClass: choose super().treeInterceptorClass	browse		
+class choice	NVDAObjects/IAccessible/mozilla.py	Document._get_treeInterceptorClass: choose virtualBuffers.gecko_ia2.Gecko_ia2	browse		
+class choice	NVDAObjects/IAccessible/mozilla.py	_IAccessibleRolesToOverlayClasses: 'embed'	browse		
+class choice	NVDAObjects/IAccessible/mozilla.py	_IAccessibleRolesToOverlayClasses: 'object'	browse		
 class choice	NVDAObjects/IAccessible/mozilla.py	_IAccessibleRolesToOverlayClasses: IA2.IA2_ROLE_EMBEDDED_OBJECT	browse		
 class choice	NVDAObjects/IAccessible/mozilla.py	findExtraOverlayClasses: insert RowWithFakeNavigation	product		
 class choice	NVDAObjects/IAccessible/mscandui.py	findExtraOverlayClasses: insert MSCandUI21	configurability		
@@ -651,12 +672,17 @@ class choice	NVDAObjects/IAccessible/mscandui.py	findExtraOverlayClasses: insert
 class choice	NVDAObjects/IAccessible/mscandui.py	findExtraOverlayClasses: insert MSCandUIWindow_candidateListItem	configurability		
 class choice	NVDAObjects/IAccessible/mscandui.py	findExtraOverlayClasses: insert MSCandUI_candidateListItem	configurability		
 class choice	NVDAObjects/IAccessible/mscandui.py	findExtraOverlayClasses: insert ModernCandidateUICandidateItem	configurability		
+class choice	NVDAObjects/IAccessible/webKit.py	Document._get_treeInterceptorClass: choose WebKit	browse		
 class choice	NVDAObjects/IAccessible/webKit.py	findExtraOverlayClasses: insert Document	browse		
 class choice	NVDAObjects/IAccessible/webKit.py	findExtraOverlayClasses: insert EditableText	browse		
 class choice	NVDAObjects/IAccessible/webKit.py	findExtraOverlayClasses: insert Node	browse		
 class choice	NVDAObjects/IAccessible/winConsole.py	findExtraOverlayClasses: insert EnhancedLegacyWinConsole	product		
 class choice	NVDAObjects/IAccessible/winConsole.py	findExtraOverlayClasses: insert LegacyWinConsole	product		
+class choice	NVDAObjects/IAccessible/winword.py	WordDocument.TextInfo: choose winWordWindowModule.WordDocumentTextInfo	office		
+class choice	NVDAObjects/IAccessible/winword.py	WordDocument.treeInterceptorClass: choose winWordWindowModule.WordDocumentTreeInterceptor	office		
 class choice	NVDAObjects/IAccessible/wx.py	findExtraOverlayClasses: insert WxWebView	browse		
+class choice	NVDAObjects/JAB/__init__.py	JAB._get_TextInfo: choose JABTextInfo	java		
+class choice	NVDAObjects/JAB/__init__.py	JAB._get_TextInfo: choose super().TextInfo	java		
 class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert ComboBox	java		
 class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert Dialog	product		
 class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert EditableTextWithoutAutoSelectDetection	product		
@@ -668,6 +694,12 @@ class choice	NVDAObjects/UIA/VisualStudio.py	findExtraOverlayClasses: insert Com
 class choice	NVDAObjects/UIA/VisualStudio.py	findExtraOverlayClasses: insert IntelliSenseItem	extensions		
 class choice	NVDAObjects/UIA/VisualStudio.py	findExtraOverlayClasses: insert IntelliSenseList	extensions		
 class choice	NVDAObjects/UIA/VisualStudio.py	findExtraOverlayClasses: insert IntelliSenseLiveRegion	extensions		
+class choice	NVDAObjects/UIA/__init__.py	DevExpressXtraRichEdit._get_TextInfo: choose super().TextInfo	extensions		
+class choice	NVDAObjects/UIA/__init__.py	DevExpressXtraRichEdit._get_TextInfo: choose super(UIA, self).TextInfo	extensions		
+class choice	NVDAObjects/UIA/__init__.py	UIA._TextInfo: choose UIATextInfo	product		
+class choice	NVDAObjects/UIA/__init__.py	UIA._get_TextInfo: choose displayModel.DisplayModelTextInfo	product		
+class choice	NVDAObjects/UIA/__init__.py	UIA._get_TextInfo: choose self._TextInfo	product		
+class choice	NVDAObjects/UIA/__init__.py	UIA._get_TextInfo: choose textInfo	product		
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert BadExcelFormulaEdit	office		
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert CellEdit	office		
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert ComboBoxWithoutValuePattern	product		
@@ -709,36 +741,74 @@ class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert spartanE
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert web.List	browse		
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert winConsoleUIA._DiffBasedWinTerminalUIA	product		
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert winConsoleUIA._NotificationsBasedWinTerminalUIA	product		
+class choice	NVDAObjects/UIA/__init__.py	UIATextInfo._getTextWithFieldsForUIARange.controlFieldNVDAObjectClass: choose self.controlFieldNVDAObjectClass	product		
+class choice	NVDAObjects/UIA/chromium.py	ChromiumUIA._TextInfo: choose ChromiumUIATextInfo	browse		
+class choice	NVDAObjects/UIA/chromium.py	ChromiumUIADocument.treeInterceptorClass: choose ChromiumUIATreeInterceptor	browse		
+class choice	NVDAObjects/UIA/spartanEdge.py	EdgeHTMLRoot.treeInterceptorClass: choose EdgeHTMLTreeInterceptor	browse		
+class choice	NVDAObjects/UIA/spartanEdge.py	EdgeNode._TextInfo: choose EdgeTextInfo_preGapRemoval if _edgeIsPreGapRemoval else EdgeTextInfo	browse		
 class choice	NVDAObjects/UIA/sysListView32.py	findExtraOverlayClasses: insert RowWithFakeNavigation	product		
 class choice	NVDAObjects/UIA/sysListView32.py	findExtraOverlayClasses: insert SysListViewItem	product		
 class choice	NVDAObjects/UIA/sysListView32.py	findExtraOverlayClasses: insert SysListViewList	product		
+class choice	NVDAObjects/UIA/web.py	UIAWeb._TextInfo: choose UIAWebTextInfo	browse		
+class choice	NVDAObjects/UIA/web.py	UIAWebTreeInterceptor.TextInfo: choose UIABrowseModeDocumentTextInfo	browse		
+class choice	NVDAObjects/UIA/winConsoleUIA.py	WinConsoleUIA._get_TextInfo: choose ConsoleUIATextInfo	product		
+class choice	NVDAObjects/UIA/winConsoleUIA.py	WinConsoleUIA._get_TextInfo: choose ConsoleUIATextInfoWorkaroundEndInclusive	product		
+class choice	NVDAObjects/UIA/winConsoleUIA.py	WinConsoleUIA._get_TextInfo: choose UIATextInfo	product		
+class choice	NVDAObjects/UIA/winConsoleUIA.py	_DiffBasedWinTerminalUIA._TextInfo: choose _WinTerminalUIATextInfo	product		
+class choice	NVDAObjects/UIA/winConsoleUIA.py	_NotificationsBasedWinTerminalUIA._TextInfo: choose _WinTerminalUIATextInfo	product		
 class choice	NVDAObjects/UIA/winConsoleUIA.py	findExtraOverlayClasses: insert WinConsoleUIA	product		
 class choice	NVDAObjects/UIA/winConsoleUIA.py	findExtraOverlayClasses: insert consoleUIAWindow	product		
+class choice	NVDAObjects/UIA/wordDocument.py	WordDocument.treeInterceptorClass: choose WordBrowseModeDocument	office		
+class choice	NVDAObjects/UIA/wordDocument.py	WordDocumentNode.TextInfo: choose WordDocumentTextInfo	office		
+class choice	NVDAObjects/UIA/wordDocument.py	WordDocumentTextInfo._get_controlFieldNVDAObjectClass: choose WordDocumentNode	office		
 class choice	NVDAObjects/__init__.py	DynamicNVDAObjectType._insertLockScreenObject: insert LockScreenObject	installation		
+class choice	NVDAObjects/__init__.py	NVDAObject.TextInfo: choose NVDAObjectTextInfo	product		
+class choice	NVDAObjects/__init__.py	NVDAObject._get_treeInterceptorClass: choose nothing	browse		
 class choice	NVDAObjects/inputComposition.py	CandidateItem.findOverlayClasses: insert CandidateItem	configurability		
 class choice	NVDAObjects/inputComposition.py	CandidateList.findOverlayClasses: insert CandidateList	configurability		
+class choice	NVDAObjects/inputComposition.py	InputComposition.TextInfo: choose InputCompositionTextInfo	configurability		
 class choice	NVDAObjects/inputComposition.py	InputComposition.findOverlayClasses: insert InputComposition	configurability		
+class choice	NVDAObjects/window/__init__.py	DisplayModelEditableText.TextInfo: choose displayModel.EditableTextDisplayModelTextInfo	display-model		
+class choice	NVDAObjects/window/__init__.py	DisplayModelLiveText.TextInfo: choose displayModel.EditableTextDisplayModelTextInfo	display-model		
 class choice	NVDAObjects/window/__init__.py	Window.findOverlayClasses: insert DisplayModelEditableText	display-model		
 class choice	NVDAObjects/window/__init__.py	Window.findOverlayClasses: insert UnidentifiedEdit	product		
 class choice	NVDAObjects/window/__init__.py	Window.findOverlayClasses: insert Window	product		
 class choice	NVDAObjects/window/__init__.py	Window.findOverlayClasses: insert newCls	office		
+class choice	NVDAObjects/window/edit.py	Edit._get_TextInfo: choose EditTextInfo	product		
+class choice	NVDAObjects/window/edit.py	Edit._get_TextInfo: choose ITextDocumentTextInfo	product		
+class choice	NVDAObjects/window/edit.py	RichEdit.makeTextInfo.TextInfo: choose EditTextInfo	product		
+class choice	NVDAObjects/window/excel.py	ExcelCell.TextInfo: choose ExcelCellTextInfo	office		
+class choice	NVDAObjects/window/excel.py	ExcelWorksheet.treeInterceptorClass: choose ExcelBrowseModeTreeInterceptor	office		
+class choice	NVDAObjects/window/scintilla.py	Scintilla.TextInfo: choose ScintillaTextInfo	product		
+class choice	NVDAObjects/window/winConsole.py	WinConsole._get_TextInfo: choose super().TextInfo	product		
+class choice	NVDAObjects/window/winConsole.py	WinConsole._get_TextInfo: choose winConsoleHandler.WinConsoleTextInfo	product		
+class choice	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor.TextInfo: choose BrowseModeWordDocumentTextInfo	office		
+class choice	UIAHandler/browseMode.py	UIABrowseModeDocument.TextInfo: choose UIABrowseModeDocumentTextInfo	browse		
 class choice	appModules/bookshelf.py	AppModule.chooseNVDAObjectOverlayClasses: insert EnhancedPane	browse		
 class choice	appModules/code.py	AppModule.chooseNVDAObjectOverlayClasses: insert VSCodeDocument	browse		
-class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: insert EditableTextWithoutAutoSelectDetection	product		
+class choice	appModules/code.py	AppModule.event_NVDAObject_init.TextInfo: choose NVDAObjectTextInfo	browse		
+class choice	appModules/code.py	VSCodeDocument._get_treeInterceptorClass: choose NVDAObject._get_treeInterceptorClass	browse		
+class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: insert EditableTextWithoutAutoSelectDetection	office		
 class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: insert ObjectsTreeItem	office		
 class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: insert VsTextEditPane	office		
 class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: insert VsWpfTextView	office		
-class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: remove DisplayModelEditableText	display-model		
-class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: remove WpfTextView	product		
+class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: remove DisplayModelEditableText	office		
+class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: remove WpfTextView	office		
+class choice	appModules/devenv.py	VsTextEditPane._get_TextInfo: choose VsTextEditPaneTextInfo	office		
+class choice	appModules/devenv.py	VsTextEditPane._get_TextInfo: choose super().TextInfo	office		
+class choice	appModules/devenv.py	VsWpfTextView.TextInfo: choose VsWpfTextViewTextInfo	office		
 class choice	appModules/digitaleditions.py	AppModule.chooseNVDAObjectOverlayClasses: insert BookContent	office		
+class choice	appModules/digitaleditions.py	BookContent._get_TextInfo.TextInfo: choose BookContentTextInfo	office		
+class choice	appModules/digitaleditions.py	BookContent._get_TextInfo.TextInfo: choose super().TextInfo	office		
+class choice	appModules/digitaleditions.py	BookContent._get_TextInfo: choose TextInfo	office		
 class choice	appModules/dllhost.py	AppModule.chooseNVDAObjectOverlayClasses: insert ReadOnlyEditBox	extensions		
 class choice	appModules/eclipse.py	AppModule.chooseNVDAObjectOverlayClasses: insert AutocompletionListItem	extensions		
 class choice	appModules/eclipse.py	AppModule.chooseNVDAObjectOverlayClasses: insert EclipseTextArea	extensions		
 class choice	appModules/excel.py	AppModule.chooseNVDAObjectOverlayClasses: insert BrokenDataValidationSysListView32	office		
-class choice	appModules/excel.py	AppModule.chooseNVDAObjectOverlayClasses: insert DisplayModelEditableText	display-model		
+class choice	appModules/excel.py	AppModule.chooseNVDAObjectOverlayClasses: insert DisplayModelEditableText	office		
 class choice	appModules/excel.py	AppModule.chooseNVDAObjectOverlayClasses: insert Excel6	office		
 class choice	appModules/excel.py	AppModule.chooseNVDAObjectOverlayClasses: insert Excel6_WhenUIAEnabled	office		
-class choice	appModules/excel.py	AppModule.chooseNVDAObjectOverlayClasses: remove UnidentifiedEdit	product		
+class choice	appModules/excel.py	AppModule.chooseNVDAObjectOverlayClasses: remove UnidentifiedEdit	office		
 class choice	appModules/explorer.py	AppModule.chooseNVDAObjectOverlayClasses: insert ExplorerToolTip	office		
 class choice	appModules/explorer.py	AppModule.chooseNVDAObjectOverlayClasses: insert MetadataEditField	extensions		
 class choice	appModules/explorer.py	AppModule.chooseNVDAObjectOverlayClasses: insert MultitaskingViewFrameListItem	extensions		
@@ -750,29 +820,34 @@ class choice	appModules/explorer.py	AppModule.chooseNVDAObjectOverlayClasses: in
 class choice	appModules/explorer.py	AppModule.chooseNVDAObjectOverlayClasses: insert SysListView32EmittingDuplicateFocusEvents	extensions		
 class choice	appModules/explorer.py	AppModule.chooseNVDAObjectOverlayClasses: insert UIProperty	extensions		
 class choice	appModules/explorer.py	AppModule.chooseNVDAObjectOverlayClasses: insert WorkerW	extensions		
-class choice	appModules/explorer.py	AppModule.chooseNVDAObjectOverlayClasses: remove List	product		
+class choice	appModules/explorer.py	MetadataEditField._get_TextInfo.TextInfo: choose super().TextInfo	extensions		
+class choice	appModules/explorer.py	MetadataEditField._get_TextInfo: choose cls.TextInfo	extensions		
 class choice	appModules/fastlogentry.py	AppModule.chooseNVDAObjectOverlayClasses: insert TSynMemo	display-model		
-class choice	appModules/fastlogentry.py	AppModule.chooseNVDAObjectOverlayClasses: remove UnidentifiedEdit	product		
+class choice	appModules/fastlogentry.py	AppModule.chooseNVDAObjectOverlayClasses: remove UnidentifiedEdit	display-model		
 class choice	appModules/itunes.py	AppModule.chooseNVDAObjectOverlayClasses: insert ITunesItem	browse		
 class choice	appModules/itunes.py	AppModule.chooseNVDAObjectOverlayClasses: insert TopLevelClient	browse		
 class choice	appModules/itunes.py	AppModule.chooseNVDAObjectOverlayClasses: insert WebKitDocument	browse		
 class choice	appModules/kindle.py	AppModule.chooseNVDAObjectOverlayClasses: insert BookPageView	office		
 class choice	appModules/kindle.py	AppModule.chooseNVDAObjectOverlayClasses: insert Math	office		
 class choice	appModules/kindle.py	AppModule.chooseNVDAObjectOverlayClasses: insert PageTurnFocusIgnorer	office		
+class choice	appModules/kindle.py	BookPageView.TextInfo: choose BookPageViewTextInfo	office		
+class choice	appModules/kindle.py	BookPageView.treeInterceptorClass: choose BookPageViewTreeInterceptor	office		
+class choice	appModules/kindle.py	BookPageViewTreeInterceptor.TextInfo: choose treeInterceptorHandler.RootProxyTextInfo	office		
 class choice	appModules/lockapp.py	AppModule.chooseNVDAObjectOverlayClasses: insert LockAppContainer	installation		
 class choice	appModules/lockapp.py	AppModule.chooseNVDAObjectOverlayClasses: insert LockScreenObject	installation		
 class choice	appModules/logonui.py	AppModule.chooseNVDAObjectOverlayClasses: insert LogonDialog	installation		
 class choice	appModules/logonui.py	AppModule.chooseNVDAObjectOverlayClasses: insert Win8PasswordField	installation		
 class choice	appModules/logonui.py	AppModule.chooseNVDAObjectOverlayClasses: insert XPPasswordField	installation		
-class choice	appModules/miranda32.py	AppModule.chooseNVDAObjectOverlayClasses: remove ContentGenericClient	product		
 class choice	appModules/mirc.py	AppModule.chooseNVDAObjectOverlayClasses: insert DisplayModelLiveText	display-model		
 class choice	appModules/mirc.py	AppModule.chooseNVDAObjectOverlayClasses: insert Input	display-model		
 class choice	appModules/mirc.py	AppModule.chooseNVDAObjectOverlayClasses: remove StaticText	display-model		
 class choice	appModules/mmc.py	AppModule.chooseNVDAObjectOverlayClasses: insert MMCTable	extensions		
 class choice	appModules/mmc.py	AppModule.chooseNVDAObjectOverlayClasses: insert MMCTableCell	extensions		
 class choice	appModules/mmc.py	AppModule.chooseNVDAObjectOverlayClasses: insert toolTipWithEmptyName	display-model		
-class choice	appModules/msnmsgr.py	AppModule.chooseNVDAObjectOverlayClasses: remove DisplayModelEditableText	display-model		
 class choice	appModules/notepadPlusPlus.py	AppModule.chooseNVDAObjectOverlayClasses: insert NppEdit	office		
+class choice	appModules/notepadPlusPlus.py	NppEdit._get_TextInfo: choose InputCompositionTextInfo	office		
+class choice	appModules/notepadPlusPlus.py	NppEdit._get_TextInfo: choose ScintillaTextInfoNpp83	office		
+class choice	appModules/notepadPlusPlus.py	NppEdit._get_TextInfo: choose super().TextInfo	office		
 class choice	appModules/nvda.py	AppModule.chooseNVDAObjectOverlayClasses: insert NvdaDialog	product		
 class choice	appModules/nvda.py	AppModule.chooseNVDAObjectOverlayClasses: insert NvdaDialogEmptyDescription	product		
 class choice	appModules/nvda.py	AppModule.chooseNVDAObjectOverlayClasses: insert NvdaPythonConsoleUIOutputClear	console		
@@ -790,55 +865,74 @@ class choice	appModules/outlook.py	AppModule.chooseNVDAObjectOverlayClasses: ins
 class choice	appModules/outlook.py	AppModule.chooseNVDAObjectOverlayClasses: insert REListBox20W_CheckBox	office		
 class choice	appModules/outlook.py	AppModule.chooseNVDAObjectOverlayClasses: insert SuperGridClient2010	office		
 class choice	appModules/outlook.py	AppModule.chooseNVDAObjectOverlayClasses: insert UIAGridRow	office		
-class choice	appModules/outlook.py	AppModule.chooseNVDAObjectOverlayClasses: remove Dialog	product		
+class choice	appModules/outlook.py	AppModule.chooseNVDAObjectOverlayClasses: remove Dialog	office		
+class choice	appModules/outlook.py	MailViewerTreeInterceptor.TextInfo: choose MailViewerTreeInterceptorTextInfo	office		
+class choice	appModules/outlook.py	MailViewerTreeInterceptorTextInfo.InnerTextInfoClass: choose MailViewerTextInfoForTreeInterceptor	office		
+class choice	appModules/outlook.py	OutlookWordDocument._get_treeInterceptorClass: choose MailViewerTreeInterceptor	office		
+class choice	appModules/outlook.py	OutlookWordDocument._get_treeInterceptorClass: choose super().treeInterceptorClass	office		
 class choice	appModules/poedit.py	AppModule.chooseNVDAObjectOverlayClasses: insert PoeditListItem	extensions		
 class choice	appModules/poedit.py	AppModule.chooseNVDAObjectOverlayClasses: insert PoeditRichEdit	extensions		
 class choice	appModules/powerpnt.py	AppModule.chooseNVDAObjectOverlayClasses: insert DocumentWindow	office		
 class choice	appModules/powerpnt.py	AppModule.chooseNVDAObjectOverlayClasses: insert OutlinePane	office		
 class choice	appModules/powerpnt.py	AppModule.chooseNVDAObjectOverlayClasses: insert SlideShowWindow	office		
+class choice	appModules/powerpnt.py	OutlinePane.TextInfo: choose EditableTextDisplayModelTextInfo	office		
+class choice	appModules/powerpnt.py	PaneClassDC.TextInfo: choose DisplayModelTextInfo	office		
 class choice	appModules/powerpnt.py	SlideBase.findOverlayClasses: insert Master	office		
 class choice	appModules/powerpnt.py	SlideBase.findOverlayClasses: insert Slide	office		
 class choice	appModules/powerpnt.py	SlideBase.findOverlayClasses: insert SlideBase	office		
+class choice	appModules/powerpnt.py	SlideShowTreeInterceptor.TextInfo: choose SlideShowTreeInterceptorTextInfo	office		
+class choice	appModules/powerpnt.py	SlideShowWindow.treeInterceptorClass: choose ReviewableSlideshowTreeInterceptor	office		
+class choice	appModules/powerpnt.py	TextFrame.TextInfo: choose TextFrameTextInfo	office		
 class choice	appModules/putty.py	AppModule.chooseNVDAObjectOverlayClasses: insert DisplayModelLiveText	display-model		
-class choice	appModules/putty.py	AppModule.chooseNVDAObjectOverlayClasses: insert KeyboardHandlerBasedTypedCharSupport	product		
-class choice	appModules/putty.py	AppModule.chooseNVDAObjectOverlayClasses: insert Terminal	product		
+class choice	appModules/putty.py	AppModule.chooseNVDAObjectOverlayClasses: insert KeyboardHandlerBasedTypedCharSupport	display-model		
+class choice	appModules/putty.py	AppModule.chooseNVDAObjectOverlayClasses: insert Terminal	display-model		
 class choice	appModules/putty.py	AppModule.chooseNVDAObjectOverlayClasses: remove DisplayModelEditableText	display-model		
 class choice	appModules/searchui.py	AppModule.chooseNVDAObjectOverlayClasses: insert StartChromiumObj	browse		
 class choice	appModules/searchui.py	AppModule.chooseNVDAObjectOverlayClasses: insert StartMenuSearchField	extensions		
-class choice	appModules/searchui.py	AppModule.chooseNVDAObjectOverlayClasses: insert SuggestionListItem	product		
-class choice	appModules/searchui.py	AppModule.chooseNVDAObjectOverlayClasses: remove ContentGenericClient	product		
+class choice	appModules/searchui.py	AppModule.chooseNVDAObjectOverlayClasses: insert SuggestionListItem	extensions		
+class choice	appModules/searchui.py	AppModule.chooseNVDAObjectOverlayClasses: remove ContentGenericClient	extensions		
 class choice	appModules/securecrt.py	AppModule.chooseNVDAObjectOverlayClasses: insert DisplayModelLiveText	display-model		
-class choice	appModules/securecrt.py	AppModule.chooseNVDAObjectOverlayClasses: insert Terminal	product		
+class choice	appModules/securecrt.py	AppModule.chooseNVDAObjectOverlayClasses: insert Terminal	display-model		
 class choice	appModules/securecrt.py	AppModule.chooseNVDAObjectOverlayClasses: remove DisplayModelEditableText	display-model		
 class choice	appModules/shellexperiencehost.py	AppModule.chooseNVDAObjectOverlayClasses: insert ActionCenterToggleButton	extensions		
 class choice	appModules/shellexperiencehost.py	AppModule.chooseNVDAObjectOverlayClasses: insert CalendarViewDayItem	extensions		
-class choice	appModules/shellexperiencehost.py	AppModule.chooseNVDAObjectOverlayClasses: remove ContentGenericClient	product		
+class choice	appModules/shellexperiencehost.py	AppModule.chooseNVDAObjectOverlayClasses: remove ContentGenericClient	extensions		
 class choice	appModules/soffice.py	AppModule.chooseNVDAObjectOverlayClasses: insert SymphonyButton	office		
 class choice	appModules/soffice.py	AppModule.chooseNVDAObjectOverlayClasses: insert SymphonyIATableCell	office		
 class choice	appModules/soffice.py	AppModule.chooseNVDAObjectOverlayClasses: insert SymphonyParagraph	office		
 class choice	appModules/soffice.py	AppModule.chooseNVDAObjectOverlayClasses: insert SymphonyTable	office		
 class choice	appModules/soffice.py	AppModule.chooseNVDAObjectOverlayClasses: insert SymphonyTableCell	office		
 class choice	appModules/soffice.py	AppModule.chooseNVDAObjectOverlayClasses: insert SymphonyText	office		
-class choice	appModules/systemsettings.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	product		
+class choice	appModules/soffice.py	AppModule.event_NVDAObject_init.treeInterceptorClass: choose SymphonyDocument	office		
+class choice	appModules/soffice.py	SymphonyDocument.TextInfo: choose SymphonyDocumentTextInfo	office		
+class choice	appModules/soffice.py	SymphonyTableCell.TextInfo: choose SymphonyTextInfo	office		
+class choice	appModules/soffice.py	SymphonyText.TextInfo: choose SymphonyTextInfo	office		
+class choice	appModules/systemsettings.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	extensions		
 class choice	appModules/taskmgr.py	AppModule.chooseNVDAObjectOverlayClasses: insert BrokenUIAChild	extensions		
 class choice	appModules/teams.py	AppModule.chooseNVDAObjectOverlayClasses: insert PopOverMenu	extensions		
-class choice	appModules/teamtalk4classic.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	product		
+class choice	appModules/teamtalk4classic.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	extensions		
 class choice	appModules/totalcmd.py	AppModule.chooseNVDAObjectOverlayClasses: insert TCList	extensions		
 class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: insert DisplayModelLiveText	display-model		
-class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: insert Terminal	product		
+class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: insert Terminal	display-model		
 class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: remove DisplayModelEditableText	display-model		
 class choice	appModules/utorrent.py	AppModule.chooseNVDAObjectOverlayClasses: insert DuplicateFocusListView	extensions		
 class choice	appModules/utorrent.py	AppModule.chooseNVDAObjectOverlayClasses: insert TorrentContentsListItem	display-model		
 class choice	appModules/vipmud.py	AppModule.chooseNVDAObjectOverlayClasses: insert MudText	extensions		
-class choice	appModules/webconferenceplugin.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	product		
+class choice	appModules/webconferenceplugin.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	extensions		
 class choice	appModules/winamp.py	AppModule.chooseNVDAObjectOverlayClasses: insert winampMainWindow	office		
 class choice	appModules/winamp.py	AppModule.chooseNVDAObjectOverlayClasses: insert winampPlaylistEditor	office		
 class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: insert ImeCandidateItem	extensions		
 class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: insert ImeCandidateUI	extensions		
 class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: insert NavigationMenuItem	extensions		
-class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove EditableTextWithAutoSelectDetection	product		
-class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove XamlEditableText	product		
+class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove EditableTextWithAutoSelectDetection	extensions		
+class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove XamlEditableText	extensions		
 class choice	appModules/winword.py	AppModule.chooseNVDAObjectOverlayClasses: insert WinwordWordDocument	office		
+class choice	compoundDocuments.py	CompoundDocument.TextInfo: choose TreeCompoundTextInfo	browse		
+class choice	virtualBuffers/MSHTML.py	MSHTML.TextInfo: choose MSHTMLTextInfo	browse		
+class choice	virtualBuffers/__init__.py	VirtualBuffer.TextInfo: choose VirtualBufferTextInfo	browse		
+class choice	virtualBuffers/adobeAcrobat.py	AdobeAcrobat.TextInfo: choose AdobeAcrobat_TextInfo	browse		
+class choice	virtualBuffers/gecko_ia2.py	Gecko_ia2.TextInfo: choose Gecko_ia2_TextInfo	browse		
+class choice	virtualBuffers/webKit.py	WebKit.TextInfo: choose WebKit_TextInfo	browse		
 event handler	JABHandler.py	event_caret	java		
 event handler	JABHandler.py	event_descriptionChange	java		
 event handler	JABHandler.py	event_enterJavaWindow	java		
@@ -1091,6 +1185,44 @@ event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEven
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_MENUSTART	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_SCROLLINGSTART	product		
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_SWITCHEND	product		
+event source	JABHandler.py	event_caret: queueEvent caret	java		
+event source	JABHandler.py	event_descriptionChange: queueEvent descriptionChange	java		
+event source	JABHandler.py	event_gainFocus: queueEvent gainFocus	java		
+event source	JABHandler.py	event_nameChange: queueEvent nameChange	java		
+event source	JABHandler.py	event_stateChange: queueEvent gainFocus	java		
+event source	JABHandler.py	event_stateChange: queueEvent stateChange	java		
+event source	JABHandler.py	event_valueChange: queueEvent valueChange	java		
+event source	NVDAObjects/IAccessible/adobeAcrobat.py	RootNode.event_valueChange: queueEvent gainFocus	browse		
+event source	NVDAObjects/IAccessible/msOffice.py	SDMSymbols.script_selectGraphic: queueEvent valueChange	office		
+event source	NVDAObjects/IAccessible/qt.py	TableCell.script_nextColumn: executeEvent gainFocus	extensions		
+event source	NVDAObjects/IAccessible/qt.py	TableCell.script_previousColumn: executeEvent gainFocus	extensions		
+event source	NVDAObjects/IAccessible/sysListView32.py	GroupingItem.script_collapseOrExpand: queueEvent stateChange	product		
+event source	NVDAObjects/IAccessible/sysListView32.py	List.event_gainFocus: queueEvent gainFocus	product		
+event source	NVDAObjects/IAccessible/winword.py	WordDocument.focusOnActiveDocument: executeEvent gainFocus	office		
+event source	NVDAObjects/JAB/__init__.py	JAB.event_gainFocus: queueEvent gainFocus	java		
+event source	NVDAObjects/UIA/__init__.py	_NetFrameworkWinFormsComboBox.initOverlayClass: requestEvents UIA_elementSelected	product		
+event source	NVDAObjects/UIA/spartanEdge.py	EdgeHTMLRootContainer.event_gainFocus: executeEvent gainFocus	browse		
+event source	NVDAObjects/UIA/wordDocument.py	WordDocument.event_textChange: queueEvent caret	office		
+event source	NVDAObjects/inputComposition.py	InputComposition.compositionUpdate: queueEvent caret	configurability		
+event source	NVDAObjects/inputComposition.py	InputComposition.compositionUpdate: queueEvent valueChange	configurability		
+event source	NVDAObjects/window/_msOfficeChart.py	OfficeChartElementList.navigateToElement: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelBase.focusOnActiveDocument: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelBrowseModeTreeInterceptor.navigationHelper: executeEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelCell.script_openDropdown: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelDropdown.event_gainFocus: queueEvent focusEntered	office		
+event source	NVDAObjects/window/excel.py	ExcelDropdown.event_gainFocus: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelDropdown.script_closeDropdown: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelDropdown.script_selectionChange: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelFormControl.doAction: executeEvent stateChange	office		
+event source	NVDAObjects/window/excel.py	ExcelFormControlDropDown.script_moveDown: queueEvent valueChange	office		
+event source	NVDAObjects/window/excel.py	ExcelFormControlDropDown.script_moveUp: queueEvent valueChange	office		
+event source	NVDAObjects/window/excel.py	ExcelFormControlListBox.doAction: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelFormControlListBox.script_moveDown: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelFormControlListBox.script_moveUp: queueEvent gainFocus	office		
+event source	NVDAObjects/window/excel.py	ExcelFormControlScrollBar.moveValue: queueEvent valueChange	office		
+event source	NVDAObjects/window/excel.py	ExcelWorksheet.changeSelectionOrActiveCell: executeEvent gainFocus	office		
+event source	NVDAObjects/window/scintilla.py	ScintillaTextInfo._setCaretOffset: executeEvent caret	product		
+event source	NVDAObjects/window/winword.py	WordDocumentTextInfo.activate: queueEvent gainFocus	office		
 event source	UIAHandler/__init__.py	UIAEventIdsToNVDAEventNames: UIA.UIA_Drag_DragCancelEventId	product		
 event source	UIAHandler/__init__.py	UIAEventIdsToNVDAEventNames: UIA.UIA_Drag_DragCompleteEventId	product		
 event source	UIAHandler/__init__.py	UIAEventIdsToNVDAEventNames: UIA.UIA_Drag_DragStartEventId	product		
@@ -1114,6 +1246,32 @@ event source	UIAHandler/__init__.py	UIAPropertyIdsToNVDAEventNames: UIA.UIA_Name
 event source	UIAHandler/__init__.py	UIAPropertyIdsToNVDAEventNames: UIA.UIA_RangeValueValuePropertyId	product		
 event source	UIAHandler/__init__.py	UIAPropertyIdsToNVDAEventNames: UIA.UIA_ToggleToggleStatePropertyId	product		
 event source	UIAHandler/__init__.py	UIAPropertyIdsToNVDAEventNames: UIA.UIA_ValueValuePropertyId	product		
+event source	appModules/excel.py	BrokenDataValidationSysListView32._correctFocus: queueEvent gainFocus	office		
+event source	appModules/explorer.py	AppModule.event_UIA_window_windowOpen: executeEvent UIA_window_windowOpen	extensions		
+event source	appModules/explorer.py	NotificationArea.event_gainFocus: executeEvent gainFocus	extensions		
+event source	appModules/itunes.py	WebKitDocument.event_stateChange: queueEvent gainFocus	browse		
+event source	appModules/logonui.py	LogonDialog.event_gainFocus: queueEvent gainFocus	installation		
+event source	appModules/mmc.py	MMCTableCell.event_selection: executeEvent gainFocus	extensions		
+event source	appModules/outlook.py	AddressBookEntry.script_moveByEntry: queueEvent nameChange	office		
+event source	appModules/outlook.py	AppModule.__init__: requestEvents gainFocus	office		
+event source	appModules/outlook.py	SuperGridClient2010.event_gainFocus: executeEvent gainFocus	office		
+event source	appModules/outlook.py	UIAGridRow.setFocus: queueEvent gainFocus	office		
+event source	appModules/powerpnt.py	ChartShape.focusOnActiveDocument: executeEvent gainFocus	office		
+event source	appModules/powerpnt.py	ChartShape.script_enterChart: executeEvent gainFocus	office		
+event source	appModules/powerpnt.py	DocumentWindow.handleSelectionChange: queueEvent gainFocus	office		
+event source	appModules/spotify.py	AppModule.event_gainFocus: executeEvent gainFocus	extensions		
+event source	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.event_UIA_window_windowOpen: queueEvent UIA_elementSelected	extensions		
+event source	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.event_UIA_window_windowOpen: queueEvent show	extensions		
+event source	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.event_gainFocus: queueEvent gainFocus	extensions		
+event source	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	ImeCandidateUI.event_show: queueEvent UIA_elementSelected	extensions		
+event source	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	NavigationMenuItem.event_UIA_elementSelected: queueEvent gainFocus	extensions		
+event source	appModules/zoom.py	AppModule.__init__: requestEvents alert	extensions		
+event source	contentRecog/recogUi.py	RecogResultNVDAObject.script_exit: executeEvent gainFocus	ocr		
+event source	globalCommands.py	GlobalCommands.script_moveToParentTreeInterceptor: executeEvent gainFocus	browse		
+event source	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: executeEvent gainFocus	product		
+event source	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: executeEvent loseFocus	product		
+event source	mathPres/__init__.py	MathInteractionNVDAObject.script_exit: executeEvent gainFocus	maths		
+event source	mathPres/__init__.py	MathInteractionNVDAObject.setFocus: executeEvent gainFocus	maths		
 gesture	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_activate: kb:enter	configurability		
 gesture	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_activate: kb:space	configurability		
 gesture	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_changePage: kb:leftArrow	configurability		
@@ -1253,8 +1411,8 @@ gesture	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor.script_nextRow
 gesture	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor.script_previousColumn: kb:control+alt+leftArrow	office		
 gesture	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor.script_previousRow: kb:control+alt+upArrow	office		
 gesture	appModules/calculator.py	AppModule.script_calculatorResult: _calculatorResultGestures	extensions		
-gesture	appModules/calculator.py	AppModule.script_doNotAnnounceCalculatorResults: [f"kb:numLockNumpad{i}" for i in range(10)]	extensions		
-gesture	appModules/calculator.py	AppModule.script_doNotAnnounceCalculatorResults: [f"kb:{i}" for i in range(10)]	extensions		
+gesture	appModules/calculator.py	AppModule.script_doNotAnnounceCalculatorResults: [f'kb:numLockNumpad{i}' for i in range(10)]	extensions		
+gesture	appModules/calculator.py	AppModule.script_doNotAnnounceCalculatorResults: [f'kb:{i}' for i in range(10)]	extensions		
 gesture	appModules/eclipse.py	EclipseTextArea.script_closeAutocompleter: kb:enter	extensions		
 gesture	appModules/eclipse.py	EclipseTextArea.script_closeAutocompleter: kb:escape	extensions		
 gesture	appModules/eclipse.py	EclipseTextArea.script_completeInstruction: kb:tab	extensions		
@@ -1304,7 +1462,7 @@ gesture	appModules/soffice.py	SymphonyDocument.script_changeTextFormatting: kb:c
 gesture	appModules/soffice.py	SymphonyDocument.script_changeTextFormatting: kb:control+shift+b	office		
 gesture	appModules/soffice.py	SymphonyDocument.script_changeTextFormatting: kb:control+shift+p	office		
 gesture	appModules/soffice.py	SymphonyDocument.script_changeTextFormatting: kb:control+u	office		
-gesture	appModules/vipmud.py	AppModule.script_readMessage: [f"kb:control+{n}" for n in range(1, historyLength + 1)]	extensions		
+gesture	appModules/vipmud.py	AppModule.script_readMessage: [f'kb:control+{n}' for n in range(1, historyLength + 1)]	extensions		
 gesture	appModules/winamp.py	winampMainWindow.script_repeatToggle: kb:r	office		
 gesture	appModules/winamp.py	winampMainWindow.script_shuffleToggle: kb:s	office		
 gesture	appModules/winword.py	WinwordWordDocument.script_changeViewType: kb:control+alt+o	office		
@@ -1387,8 +1545,8 @@ gesture	brailleDisplayDrivers/albatross/gestures.py	globalCommands.GlobalCommand
 gesture	brailleDisplayDrivers/albatross/gestures.py	globalCommands.GlobalCommands.speechMode: br(albatross):attribute2+attribute4	braille		
 gesture	brailleDisplayDrivers/albatross/gestures.py	globalCommands.GlobalCommands.title: br(albatross):f11	braille		
 gesture	brailleDisplayDrivers/alva.py	BrailleDisplayDriver.script_toggleHidKeyboardInput: br(alva):t1+spEnter	braille		
-gesture	brailleDisplayDrivers/alva.py	InputGesture._get_identifiers: f"br({self.source}):{self.id}"	braille		
-gesture	brailleDisplayDrivers/alva.py	InputGesture._get_identifiers: f"br({self.source}.{self.model}):{self.secondaryId}"	braille		
+gesture	brailleDisplayDrivers/alva.py	InputGesture._get_identifiers: f'br({self.source}):{self.id}'	braille		
+gesture	brailleDisplayDrivers/alva.py	InputGesture._get_identifiers: f'br({self.source}.{self.model}):{self.secondaryId}'	braille		
 gesture	brailleDisplayDrivers/alva.py	globalCommands.GlobalCommands.braille_cycleCursorShape: br(alva):t1+t4	braille		
 gesture	brailleDisplayDrivers/alva.py	globalCommands.GlobalCommands.braille_nextLine: br(alva):t4	braille		
 gesture	brailleDisplayDrivers/alva.py	globalCommands.GlobalCommands.braille_previousLine: br(alva):t2	braille		
@@ -1681,18 +1839,18 @@ gesture	brailleDisplayDrivers/eurobraille/gestures.py	globalCommands.GlobalComma
 gesture	brailleDisplayDrivers/eurobraille/gestures.py	globalCommands.GlobalCommands.review_nextLine: br(eurobraille):joystick1Down	braille		
 gesture	brailleDisplayDrivers/eurobraille/gestures.py	globalCommands.GlobalCommands.review_previousCharacter: br(eurobraille):joystick1Left	braille		
 gesture	brailleDisplayDrivers/eurobraille/gestures.py	globalCommands.GlobalCommands.review_previousLine: br(eurobraille):joystick1Up	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add( "br(freedomScientific):topRouting1", "globalCommands", "GlobalCommands", "braille_scrollBack", )	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add( f"br(freedomScientific):topRouting{self.numCells}", "globalCommands", "GlobalCommands", "braille_scrollForward", )	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add("br(freedomScientific):leftWizWheelDown", *action[2])	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add("br(freedomScientific):leftWizWheelUp", *action[1])	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add("br(freedomScientific):rightWizWheelDown", *action[2])	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add("br(freedomScientific):rightWizWheelUp", *action[1])	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add('br(freedomScientific):leftWizWheelDown', *action[2])	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add('br(freedomScientific):leftWizWheelUp', *action[1])	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add('br(freedomScientific):rightWizWheelDown', *action[2])	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add('br(freedomScientific):rightWizWheelUp', *action[1])	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add('br(freedomScientific):topRouting1', 'globalCommands', 'GlobalCommands', 'braille_scrollBack')	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.__init__: self.gestureMap.add(f'br(freedomScientific):topRouting{self.numCells}', 'globalCommands', 'GlobalCommands', 'braille_scrollForward')	braille		
 gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleLeftWizWheelAction: br(freedomScientific):leftWizWheelPress	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleLeftWizWheelAction: self.gestureMap.add("br(freedomScientific):leftWizWheelDown", *action[2], replace=True)	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleLeftWizWheelAction: self.gestureMap.add("br(freedomScientific):leftWizWheelUp", *action[1], replace=True)	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleLeftWizWheelAction: self.gestureMap.add('br(freedomScientific):leftWizWheelDown', *action[2], replace=True)	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleLeftWizWheelAction: self.gestureMap.add('br(freedomScientific):leftWizWheelUp', *action[1], replace=True)	braille		
 gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleRightWizWheelAction: br(freedomScientific):rightWizWheelPress	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleRightWizWheelAction: self.gestureMap.add("br(freedomScientific):rightWizWheelDown", *action[2], replace=True)	braille		
-gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleRightWizWheelAction: self.gestureMap.add("br(freedomScientific):rightWizWheelUp", *action[1], replace=True)	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleRightWizWheelAction: self.gestureMap.add('br(freedomScientific):rightWizWheelDown', *action[2], replace=True)	braille		
+gesture	brailleDisplayDrivers/freedomScientific.py	BrailleDisplayDriver.script_toggleRightWizWheelAction: self.gestureMap.add('br(freedomScientific):rightWizWheelUp', *action[1], replace=True)	braille		
 gesture	brailleDisplayDrivers/freedomScientific.py	globalCommands.GlobalCommands.braille_nextLine: br(freedomScientific):leftRockerBarDown	braille		
 gesture	brailleDisplayDrivers/freedomScientific.py	globalCommands.GlobalCommands.braille_nextLine: br(freedomScientific):rightRockerBarDown	braille		
 gesture	brailleDisplayDrivers/freedomScientific.py	globalCommands.GlobalCommands.braille_previousLine: br(freedomScientific):leftRockerBarUp	braille		
@@ -2431,10 +2589,10 @@ gesture	globalCommands.py	GlobalCommands.script_touch_rightClick: ts:tapAndHold	
 gesture	globalCommands.py	GlobalCommands.script_zoomIn: kb:NVDA+shift+=	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_zoomOut: kb:NVDA+shift+-	magnifier		
 gesture	mathPres/MathCAT/MathCAT.py	MathCATInteraction.script_rawdataToClip: kb:control+c	maths		
-gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f"Describe{n}": f"kb:control+shift+{n}"	maths		
-gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f"MoveTo{n}": f"kb:{n}"	maths		
-gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f"Read{n}": f"kb:shift+{n}"	maths		
-gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f"SetPlacemarker{n}": f"kb:control+{n}"	maths		
+gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f'Describe{n}': f'kb:control+shift+{n}'	maths		
+gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f'MoveTo{n}': f'kb:{n}'	maths		
+gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f'Read{n}': f'kb:shift+{n}'	maths		
+gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f'SetPlacemarker{n}': f'kb:control+{n}'	maths		
 gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script_describeCurrent: kb:control+shift+space	maths		
 gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script_describeNext: kb:control+shift+rightArrow	maths		
 gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script_describePrevious: kb:control+shift+leftArrow	maths		
@@ -3035,10 +3193,10 @@ script	globalCommands.py	GlobalCommands.script_touch_rightClick	configurability
 script	globalCommands.py	GlobalCommands.script_zoomIn	magnifier		
 script	globalCommands.py	GlobalCommands.script_zoomOut	magnifier		
 script	mathPres/MathCAT/MathCAT.py	MathCATInteraction.script_rawdataToClip	maths		
-script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f"Describe{n}"	maths		
-script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f"MoveTo{n}"	maths		
-script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f"Read{n}"	maths		
-script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f"SetPlacemarker{n}"	maths		
+script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f'Describe{n}'	maths		
+script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f'MoveTo{n}'	maths		
+script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f'Read{n}'	maths		
+script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script f'SetPlacemarker{n}'	maths		
 script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script_describeCurrent	maths		
 script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script_describeNext	maths		
 script	mathPres/MathCAT/navCommands.py	_buildNavCommands.script_describePrevious	maths		

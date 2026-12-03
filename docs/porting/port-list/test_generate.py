@@ -34,7 +34,7 @@ class Fixtures(unittest.TestCase):
 	@classmethod
 	def add(cls, name):
 		setattr(cls, "script_%s" % name, lambda self, gesture: None)
-''', [('Commands.add: setattr(cls, "script_%s" % name, lambda self, gesture: None)', '4', 'run time', '')])
+''', [("Commands.add: setattr(cls, 'script_%s' % name, lambda self, gesture: None)", '4', 'run time', '')])
 
     def test_quick_navigation(self):
         source = '''qn = Browse.addQuickNav
@@ -42,9 +42,9 @@ qn("table", key="t", nextDoc=_("next table"), nextError="", prevDoc=_("previous 
 qn(f"heading{i}", key=None, nextDoc="", nextError="", prevDoc="", prevError="")
 '''
         self.check('script', source, [
-            ('Browse.script_next f"heading{i}"', '3', 'computed', '""'),
+            ("Browse.script_next f'heading{i}'", '3', 'computed', ''),
             ('Browse.script_nextTable', '2', '', 'next table'),
-            ('Browse.script_previous f"heading{i}"', '3', 'computed', '""'),
+            ("Browse.script_previous f'heading{i}'", '3', 'computed', ''),
             ('Browse.script_previousTable', '2', '', 'previous table')])
         self.check('gesture', source, [
             ('Browse.script_nextTable: kb:t', '2', '', ''),
@@ -90,13 +90,93 @@ class Other:
 	pass
 Made = type("Made", (List,), {})
 ''', [('List', '4', '', 'bases: Mixin, List'), ('Mixin', '2', '', ''),
-      ('module: type("Made", (List,), {})', '8', 'run time', '')], others=others)
+      ("module: type('Made', (List,), {})", '8', 'run time', '')], others=others)
 
     def test_class_of_text(self):
         self.check('class', '''import textInfos
 class EditText(textInfos.TextInfo):
 	pass
 ''', [('EditText', '2', '', 'bases: textInfos.TextInfo')], others={'textInfos/__init__.py': 'class TextInfo: pass'})
+
+    def test_class_whose_base_is_not_resolved(self):
+        # `Reply` is made from a class attribute, and `Draft` from `Reply`; `Window` is made from another package's class.
+        self.check('class', '''import wx
+class Document:
+	treeInterceptorClass = choose()
+class Reply(Document.treeInterceptorClass):
+	pass
+class Draft(Reply):
+	pass
+class Window(wx.Frame, object):
+	pass
+''', [('Draft', '6', '', 'bases: Reply'), ('Reply', '4', 'computed', 'bases: Document.treeInterceptorClass')])
+
+    def test_class_whose_base_is_renamed_to_it(self):
+        # Within the class statement `SynthDriver` is still the imported class.
+        self.check('class', '''from handler import SynthDriver
+class OneCore(SynthDriver):
+	pass
+SynthDriver = OneCore
+''', [('OneCore', '2', '', 'bases: SynthDriver')], others={'handler.py': '''from driverHandler import Driver
+class SynthDriver(Driver):
+	pass
+''', 'driverHandler.py': 'class Driver: pass'})
+
+    def test_window_class_treated_as_another(self):
+        self.check('class choice', 'windowClassMap = {"TEdit": "Edit"}',
+                   [("windowClassMap: 'TEdit'", '1', '', 'treated as window class Edit')])
+
+    def test_text_class_chosen_by_an_attribute(self):
+        self.check('class choice', '''class Text:
+	pass
+class Edit:
+	_TextInfo = Text
+	InnerTextInfoClass = Text
+	def _get_controlFieldNVDAObjectClass(self):
+		return Text
+''', [('Edit.InnerTextInfoClass: choose Text', '5', '', 'example.Text'),
+      ('Edit._TextInfo: choose Text', '4', '', 'example.Text'),
+      ('Edit._get_controlFieldNVDAObjectClass: choose Text', '7', '', 'example.Text')])
+
+    def test_event_raised_by_a_call(self):
+        self.check('event source', '''class Edit:
+	def script_next(self, gesture):
+		eventHandler.queueEvent("gainFocus", self)
+		core.callLater(50, eventHandler.executeEvent, "caret", self)
+		eventHandler.queueEvent(*event)
+		eventHandler.requestEvents(eventName="alert")
+''', [('Edit.script_next: executeEvent caret', '4', '', 'raises event_caret'),
+      ('Edit.script_next: queueEvent *event', '5', 'computed', ''),
+      ('Edit.script_next: queueEvent gainFocus', '3', '', 'raises event_gainFocus'),
+      ('Edit.script_next: requestEvents alert', '6', '', 'asks for event_alert')])
+
+    def test_class_chosen_by_an_attribute(self):
+        self.check('class choice', '''class Pages:
+	pass
+class Edit:
+	treeInterceptorClass = Pages
+	TextInfo: type
+	def _get_treeInterceptorClass(self):
+		if self.ready:
+			return Pages
+		return super().treeInterceptorClass
+def event_NVDAObject_init(self, obj):
+	obj.treeInterceptorClass = Pages
+class Plain:
+	def _get_treeInterceptorClass(self):
+		raise NotImplementedError
+''', [('Edit._get_treeInterceptorClass: choose Pages', '8', '', 'example.Pages'),
+      ('Edit._get_treeInterceptorClass: choose super().treeInterceptorClass', '9', 'computed', ''),
+      ('Edit.treeInterceptorClass: choose Pages', '4', '', 'example.Pages'),
+      ('Plain._get_treeInterceptorClass: choose nothing', '13', '', ''),
+      ('event_NVDAObject_init.treeInterceptorClass: choose Pages', '11', '', 'example.Pages')])
+
+    def test_a_name_holds_no_comment_and_no_layout(self):
+        rows = [[row[2] for row in extract({'example.py': source}) if row[0] == 'class'] for source in (
+            'Made = type("Made", (Base,), {"a": 1})\n',
+            "Made = type(\n\t'Made',  # noqa: UP031\n\t(Base,),\n\t{'a': 1},\n)\n")]
+        self.assertEqual(rows[0], rows[1])
+        self.assertEqual(len(rows[0]), 1)
 
     def test_class_choice(self):
         self.check('class choice', '''class Edit:
@@ -116,7 +196,7 @@ class Edit(NVDAObject):
 byRole = {ROLE_EDIT: "Edit", ROLE_LIST: "native.List", ROLE_OTHER: "gone.Missing"}
 ''', [('byRole: ROLE_EDIT', '4', '', 'NVDAObjects.api.Edit'),
       ('byRole: ROLE_LIST', '4', '', 'NVDAObjects.api.native.List'),
-      ('byRole: ROLE_OTHER', '4', 'computed', '"gone.Missing"')], path='NVDAObjects/api/__init__.py',
+      ('byRole: ROLE_OTHER', '4', 'computed', "'gone.Missing'")], path='NVDAObjects/api/__init__.py',
             others={'NVDAObjects/api/native.py': 'class List:\n\tpass\n', **OBJECTS})
 
     def test_gesture_of_the_decorator(self):
@@ -124,7 +204,7 @@ byRole = {ROLE_EDIT: "Edit", ROLE_LIST: "native.List", ROLE_OTHER: "gone.Missing
 	@script(gestures=["kb:a", "br(x):b"] + [f"kb:{i}" for i in range(2)])
 	def script_title(self, gesture):
 		pass
-''', [('Commands.script_title: [f"kb:{i}" for i in range(2)]', '2', 'computed', ''),
+''', [("Commands.script_title: [f'kb:{i}' for i in range(2)]", '2', 'computed', ''),
       ('Commands.script_title: br(x):b', '2', '', ''), ('Commands.script_title: kb:a', '2', '', '')])
 
     def test_gesture_of_the_class(self):
@@ -150,8 +230,8 @@ class Display:
 	def getScript(self, gesture):
 		return f"kb({self.layout}):{gesture}"
 ''', [('Edit.getScript chooses the script', '6', 'run time', ''),
-      ('Edit.getScript: f"kb({self.layout}):{gesture}"', '7', 'computed', ''),
-      ('Edit.initOverlayClass: self.bindGesture(gesture, "move")', '5', 'run time', ''),
+      ("Edit.getScript: f'kb({self.layout}):{gesture}'", '7', 'computed', ''),
+      ("Edit.initOverlayClass: self.bindGesture(gesture, 'move')", '5', 'run time', ''),
       ('Edit: kb:upArrow', '2', 'literal', '')])
 
     def test_gesture_of_a_locale(self):

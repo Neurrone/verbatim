@@ -12,6 +12,8 @@ import ast, io, re, subprocess, sys, tarfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# Python writes parsed code back with differences between its versions, and items are named by it.
+PYTHON = (3, 14)
 KINDS = ('app module', 'class', 'class choice', 'event handler', 'event source',
          'script', 'gesture', 'setting')
 COLUMNS = ('kind', 'file', 'name', 'lines', 'form', 'detail')
@@ -23,9 +25,13 @@ DATA_FILE = 'data file'  # a file of bindings, listed whole
 
 GESTURE = re.compile(r'(kb|br|ts|bk)(\([^)]*\))?:.')
 BINDING_CALLS = ('bindGesture', 'bindGestures', 'removeGestureBinding', 'clearGestureBindings')
+EVENT_CALLS = {'queueEvent': 'raises', 'executeEvent': 'raises', 'requestEvents': 'asks for'}
+# The attributes an object's classes of text and of browse document are chosen by.
+CLASS_ATTRIBUTES = ('treeInterceptorClass', 'TextInfo', '_TextInfo', 'InnerTextInfoClass',
+                    'controlFieldNVDAObjectClass')
 GESTURE_LOOKUPS = ('getScript', 'getAlternativeScript')
 OBJECT = 'NVDAObjects.NVDAObject'
-# Every class made from one of these is listed.
+# Every class made from one of these is listed, and every class with a base that cannot be resolved.
 ROOTS = {OBJECT, 'textInfos.TextInfo', 'treeInterceptorHandler.TreeInterceptor', 'driverHandler.Driver'}
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -72,7 +78,7 @@ class Module:
         self.tree = ast.parse(text, path)
         self.is_package = path.endswith('__init__.py')
         self.name = re.sub(r'(/__init__)?\.pyw?$', '', path).replace('/', '.')
-        self.classes, self.imports, self.stars, self.values = {}, {}, [], {}
+        self.classes, self.imports, self.stars, self.values, self.bound = {}, {}, [], {}, set()
         self._collect(self.tree, '')
 
     def _collect(self, node, owner):
@@ -97,6 +103,10 @@ class Module:
                         self.stars.append(base)
                     else:
                         self.imports.setdefault(alias.asname or alias.name, f'{base}.{alias.name}')
+            if isinstance(child, ast.arg):
+                self.bound.add(child.arg)
+            elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                self.bound.add(child.id)
             targets, value = assigned(child)
             if not owner:
                 self.values.update((t.id, value) for t in targets if isinstance(t, ast.Name))
@@ -109,12 +119,29 @@ class Source:
     def __init__(self, files):
         self.modules = {m.name: m for m in (Module(p, t) for p, t in sorted(files.items())
                                             if p.endswith(('.py', '.pyw')))}
-        self.bases = {}
+        self.bases, self.unresolved = {}, set()
         for module in self.modules.values():
             for found in module.classes.values():
                 for name, node in found:
-                    self.bases.setdefault(f'{module.name}.{name}', []).extend(
-                        c for b in node.bases if (c := self.resolve(module, dotted(b), own=f'{module.name}.{name}')))
+                    full = f'{module.name}.{name}'
+                    bases = self.bases.setdefault(full, [])
+                    for base in node.bases:
+                        # `List[str]` is made from `List`.
+                        base = base.value if isinstance(base, ast.Subscript) else base
+                        if known := self.resolve(module, dotted(base), own=full):
+                            bases.append(known)
+                        elif not self.is_outside(module, base):
+                            self.unresolved.add(full)
+
+    def is_outside(self, module, base):
+        """Whether a base comes from Python or another package, so is no class of NVDA's."""
+        while isinstance(base, ast.Call):
+            base = base.func
+        head = (dotted(base) or '').partition('.')[0]
+        full = module.imports.get(head, head).partition('.')[0]
+        return bool(head) and head not in module.bound and (
+            head in module.imports or head not in module.classes) and not any(
+            name.partition('.')[0] == full for name in self.modules)
 
     def resolve(self, module, name, seen=(), own=None):
         """The full name of the class `name` means in `module`, or None.
@@ -130,7 +157,10 @@ class Source:
             if found != own:
                 return found
         if not rest and (alias := dotted(module.values.get(head))):
-            return self.resolve(module, alias, seen)
+            # A class can be given its base's name after its own statement.
+            found = self.resolve(module, alias, seen)
+            if own is None or found != own:
+                return found
         full = module.imports.get(head, head) + (f'.{rest}' if rest else '')
         parts = full.split('.')
         for cut in range(len(parts) - 1, 0, -1):
@@ -171,8 +201,8 @@ class Extractor:
                 self.items['gesture', path, 'gestures.ini'] = ({1}, DATA_FILE, [f'{len(bindings)} lines of bindings'])
 
     def code(self, node):
-        """A node's own source on one line, the same in every version of Python."""
-        return ' '.join(ast.get_source_segment(self.module.text, node).split())
+        """A node's code on one line, made from its parsed form, so without comments or layout."""
+        return ' '.join(ast.unparse(node).split())
 
     def add(self, kind, name, node, form='', detail='', line=None):
         """Records an item; one named twice in a file keeps both lines."""
@@ -220,6 +250,12 @@ class Extractor:
             self.add('event handler', name, node)
         if node.name in GESTURE_LOOKUPS:
             self.add('gesture', f'{name} chooses the script', node, RUN_TIME)
+        if node.name.removeprefix('_get_') in CLASS_ATTRIBUTES:
+            returned = list(self.returned(node))
+            for found in returned:
+                self.choose(name, 'choose', found)
+            if not returned:
+                self.add('class choice', f'{name}: choose nothing', node)
         if not node.name.startswith('script_'):
             return
         description = ''
@@ -232,11 +268,19 @@ class Extractor:
                     self.bind(name, argument(decorator, position, keyword))
         self.add('script', name, node, detail=description or (ast.get_docstring(node) or '').split('\n')[0])
 
+    def returned(self, node):
+        """What a function itself returns, without the functions inside it."""
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Return) and child.value:
+                yield child.value
+            elif not isinstance(child, (ast.Lambda, *FUNCTIONS)):
+                yield from self.returned(child)
+
     def words(self, node):
         """The text in an expression such as `_("Reports the title")`."""
         if isinstance(node, ast.Call) and node.args:
             node = node.args[-1]
-        return text_of(node) or self.code(node)
+        return self.code(node) if text_of(node) is None else text_of(node)
 
     def bind(self, script, gestures, form=''):
         """Records what a binding's gestures name, one item for each."""
@@ -269,6 +313,8 @@ class Extractor:
                     self.add('script', prefix + name, node, detail=f'the same as {self.code(value)}')
                 elif name.startswith('event_'):
                     self.add('event handler', prefix + name, node, detail=f'the same as {self.code(value)}')
+            if name and name.removeprefix('_get_') in CLASS_ATTRIBUTES:
+                self.choose(prefix + name, 'choose', value)
             if name == '__gestures':
                 self.class_gestures(owner, value)
             elif name == 'configSpecString':
@@ -308,6 +354,11 @@ class Extractor:
                 return self.source.resolve(self.module, dotted(node))
             package = self.module.name + '.' if self.module.is_package else ''
             return self.source.resolve(self.module, text if '.' not in text else package + text)
+        if name == 'windowClassMap':  # a window class here gets the object classes of another
+            for key, node in zip(value.keys, value.values):
+                self.add('class choice', f'{name}: {self.code(key)}', node,
+                         detail=f'treated as window class {text_of(node)}')
+            return
         classes = [class_of(v) for v in value.values]
         if any(map(self.source.is_object, classes)):
             for key, node, found in zip(value.keys, value.values, classes):
@@ -315,6 +366,12 @@ class Extractor:
                     self.chosen.add(found)
                 self.add('class choice', f'{name}: {self.code(key) if key else "another map"}', node,
                          '' if found else COMPUTED, found or self.code(node))
+
+    def raises(self, owner, name, node, event):
+        """A call of `name`, one of EVENT_CALLS, with the expression that names its event."""
+        text = text_of(event)
+        self.add('event source', f'{owner}: {name} {text or self.code(event)}', node, '' if text else COMPUTED,
+                 f'{EVENT_CALLS[name]} event_{text}' if text else '')
 
     def choose(self, owner, action, value):
         for one in value.elts if isinstance(value, (ast.Tuple, ast.List)) else [value]:
@@ -327,6 +384,12 @@ class Extractor:
         where = owner or 'module'
         name = last_name(node.func)
         receiver = last_name(node.func.value) if isinstance(node.func, ast.Attribute) else None
+        # A call such as `core.callLater(50, eventHandler.executeEvent, "gainFocus", obj)` makes the call later.
+        for place, later in enumerate(node.args[:-1]):
+            if last_name(later) in EVENT_CALLS:
+                self.raises(where, last_name(later), node, node.args[place + 1])
+        if name in EVENT_CALLS and (event := argument(node, 0, 'eventName')):
+            self.raises(where, name, node, event)
         if receiver == 'clsList' and name in ('append', 'extend', 'insert', 'remove') and node.args:
             self.choose(where, 'remove' if name == 'remove' else 'insert', node.args[-1])
         elif receiver == '__gestures' or name in BINDING_CALLS or (
@@ -407,7 +470,8 @@ class Extractor:
 
     def add_classes(self):
         """The classes made from ROOTS, the classes chosen for objects, and what either is made of."""
-        wanted = {c for c in self.source.bases if ROOTS & {c, *self.source.ancestors(c)}} | self.chosen
+        roots = ROOTS | self.source.unresolved
+        wanted = {c for c in self.source.bases if roots & {c, *self.source.ancestors(c)}} | self.chosen
         wanted |= {a for c in wanted for a in self.source.ancestors(c)}
         for module in self.source.modules.values():
             self.module = module
@@ -415,7 +479,8 @@ class Extractor:
                 for name, node in found:
                     if f'{module.name}.{name}' in wanted:
                         bases = ', '.join(self.code(b) for b in node.bases)
-                        self.add('class', name, node, detail=f'bases: {bases}' if bases else '')
+                        form = COMPUTED if f'{module.name}.{name}' in self.source.unresolved else ''
+                        self.add('class', name, node, form, f'bases: {bases}' if bases else '')
 
     def rows(self):
         order = sorted(self.items.items(), key=lambda i: (KINDS.index(i[0][0]), i[0][1:]))
@@ -448,6 +513,8 @@ def pinned_files():
 
 
 def main():
+    if sys.version_info[:2] != PYTHON:
+        sys.exit(f'Run this with Python {PYTHON[0]}.{PYTHON[1]}, or change PYTHON and check which items are renamed.')
     if subprocess.run([sys.executable, '-I', str(HERE / 'test_generate.py')]).returncode:
         sys.exit('Nothing is written, because a test of the generator failed.')
     pin, files = pinned_files()
