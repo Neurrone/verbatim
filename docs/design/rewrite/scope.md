@@ -43,6 +43,7 @@ Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03
 - Every question goes through the generic batch of steps (`Op` in `verbatim-model`); it already covers the caret watch (`WaitForCaret`) and UI Automation remote programs, which are an execution strategy for batch steps.
 - Named requests are the exception, only for what cannot be a step, and each is available to extensions too.
 - Dickson approves every new batch step.
+- The outpost sends a held caret key into the application itself, so reading the caret, sending the key and polling run as one request, as NVDA's script does (Dickson, 2026-12-03). Core still decides each key's fate in order; once handed over, the stroke is the outpost's alone. Sending to higher-privilege windows relies on UIAccess.
 - The listener walks a kept element's ancestors by plain calls, never by a remote program, to avoid UI Automation's hang when two processes run remote operations at once.
 
 ## Verification
@@ -101,7 +102,6 @@ From the study of large rewrites, all approved:
 - The ADR for the rewrite (0007): table of contents approved, with a section on what lives in Core and what in extensions; being written.
 - The prototype's slice, the port order and the phases.
 - The text interface's design: how Core's features and extensions read and move through text (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting), over the batch's text steps. Needed before the prototype grows past the focus slice.
-- Whether the outpost sends a held caret key into the application itself, so the act and its caret polling run as one request (which process runs which work: Dickson's).
 - Extension API additions, decided at their phases.
 - Scope questions: an add-on store, vision provider modules, speech observers, Remote across the secure desktop.
 - When the rewrite is ready for daily use.
