@@ -1,6 +1,6 @@
 # Design study: a small terminal reader, from NVDA's loop
 
-Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebuild planned as [M6.4](../roadmap.md#m64--terminal-reading-rebuild-and-residuals), which runs as build 9 of [the simplification](../simplification-review/plan.md), after its second proof and on build 8's closed request list; nothing is built from it yet. Authorized by Dickson on 2026-11-19.
+Checked against main 368d3b5b, NVDA pinned at 732d1ce2f. The study for the rebuild planned as [the product phase](../roadmap/product.md), which runs as build 9 of [the simplification](../simplification-review/plan.md), after its second proof and on build 8's closed request list; nothing is built from it yet. Authorized by Dickson on 2026-11-19.
 
 ## Rulings so far
 

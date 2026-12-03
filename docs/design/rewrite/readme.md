@@ -1,6 +1,6 @@
 # The rewrite's design records
 
-The design of Verbatim's rewrite (`docs/roadmap.md`, "The rewrite") and the work it rests on, written on 2026-11-28. The two designs are the records; the rest is the evidence and the reviews behind them.
+The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, written on 2026-11-28. The two designs are the records; the rest is the evidence and the reviews behind them.
 
 ## The designs
 

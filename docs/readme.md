@@ -44,7 +44,7 @@ per-behaviour checklist, and its statuses are the definition of done;
 each entry links the file in [docs/nvda](nvda/readme.md) that documents
 how NVDA does it.
 
-**Building a feature.** [The roadmap](roadmap.md) scopes the work; the
+**Building a feature.** [The roadmap](roadmap.md) and its phase files scope the work; the
 crate you change has a guide in
 [the crate guides](../books/dev/src/reference/crates/readme.md) that must
 be kept current; the design records below,
@@ -61,8 +61,19 @@ captures and troubleshooting.
 
 ## The documents here
 
-- [Roadmap](roadmap.md) — the work ahead, milestone by milestone, with
-  the open follow-ups.
+- [Roadmap](roadmap.md) — the rewrite's phases in order, one summary
+  each, and the standing tracks; each phase's full work is in its own file:
+  [skeleton](roadmap/skeleton.md), [product](roadmap/product.md),
+  [extensions](roadmap/extensions.md), [browse](roadmap/browse.md),
+  [configurability](roadmap/configurability.md),
+  [installation](roadmap/installation.md), [office](roadmap/office.md),
+  [remote](roadmap/remote.md), [OCR](roadmap/ocr.md),
+  [screen curtain and focus highlight](roadmap/curtain.md),
+  [positional sound](roadmap/positional-sound.md),
+  [maths](roadmap/maths.md), [Java Access Bridge](roadmap/java.md),
+  [display model](roadmap/display-model.md),
+  [extension console](roadmap/console.md), [braille](roadmap/braille.md)
+  and [magnifier](roadmap/magnifier.md).
 - [Completed milestones](roadmap-done.md) — what each finished milestone
   delivered.
 - [Parity ledger](parity/readme.md) — what NVDA does for each behaviour
@@ -102,7 +113,7 @@ captures and troubleshooting.
     asks" (ADR 0003), which is built; the terminal code's comments cite
     its tables until the terminal rebuild replaces that code.
   - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for
-    M6.4's rebuild of the terminal reading on NVDA's loop: the inventory,
+    the product phase's rebuild of the terminal reading on NVDA's loop: the inventory,
     state tables, the defects replayed, and each Verbatim-only feature's
     cost, with Dickson's rulings so far.
   - [communication.md](design/communication.md) — every pipe and thread
@@ -118,14 +129,14 @@ captures and troubleshooting.
     architectural mitigations for each class, the gaps in today's code,
     and a comparison with NVDA and other screen readers; published once
     Dickson has vetted it.
-  - [containment.md](design/containment.md) — M4.7: what a panic or a
+  - [containment.md](design/containment.md) — the skeleton phase: what a panic or a
     native crash ends in each process and thread, the GUI thread's
     rules, the hook's pass-through and watcher, children's liveness and
     the containment scan.
-  - [guardian.md](design/guardian.md) — M4.8: the guardian process that
+  - [guardian.md](design/guardian.md) — the skeleton phase: the guardian process that
     restarts Core, Core's one panic path, the single instance, hang
     detection, dumps, the restart breaker and the timeouts.
-  - [lints-and-unsafe.md](design/lints-and-unsafe.md) — M4.9: the
+  - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
     alignment and fuzzing.
@@ -138,7 +149,7 @@ captures and troubleshooting.
 
 ## The simplification
 
-The phase the roadmap places first (Dickson, 2026-11-20). Working material: a record is deleted when the last build that cites it is built, and the plan when the phase ends.
+Part of the rewrite ([scope](design/rewrite/scope.md), "Goals"). Working material: a record is deleted when the last build that cites it is built, and the plan when the phase ends.
 
 - [simplification-review/plan.md](simplification-review/plan.md) — where a session starts: why, Dickson's rulings, the rules every build follows, the builds in order and the test of done.
 - [simplification-review/builds.md](simplification-review/builds.md) — each build's inventory by finding, what is captured first, its budget and how it is known to be done.

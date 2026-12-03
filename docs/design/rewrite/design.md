@@ -213,7 +213,7 @@ Core's state is one root, `Core`, with these records.
 - `Foreground`: the newest foreground item, whole; the input desktop and the lock state; the plain object's facts.
 - `Features`: one record per feature, each holding only that feature's state. The records that own requests hold their tickets, and the records that keep ids name them, in their own state values, as the section "Requests a record owns" gives: progress (today's `bar_reads`), the shell list, the navigator, the start marker, say-all, and the menus (today's `run_executed` and noted focus, as one state value). The others hold plain state: the toast's last text, cell memory, the last tree level, the desktop's name, the typed word [features A, records table; features B, state in records].
 - `Keys`: Core's line of key presses, as ruled in ADR 0003, "Keys and commands": strokes, arrivals, Alt, the toggle keys, and each held key's 150 ms release as a `Due`.
-- `Settings`: the settings and the profile stack. The settings a read needs travel in its request (roadmap, "Found for later milestones", M8.3). Speech values (rate, voice, the driver's own settings) are not in it: the speech root owns them, as the synth thread does today (`manager.rs` 27 to 32), so one fact has one owner [features B, addition 14] (Claude, 2026-11-28). The processes the harness ignores go to the listener's `WatchFilters`, which removes two of today's three copies [features B, control plane].
+- `Settings`: the settings and the profile stack. The settings a read needs travel in its request (`docs/roadmap/configurability.md`, "Profiles"). Speech values (rate, voice, the driver's own settings) are not in it: the speech root owns them, as the synth thread does today (`manager.rs` 27 to 32), so one fact has one owner [features B, addition 14] (Claude, 2026-11-28). The processes the harness ignores go to the listener's `WatchFilters`, which removes two of today's three copies [features B, control plane].
 
 `SrState.wants`, today's list of requests outside the queue with their tokens, has no counterpart: each such request is a ticket in its owner's record [features B, state in records].
 
@@ -318,7 +318,7 @@ The rules as Dickson set them, with how each is enforced:
    - the shell's refusal to send: the shell checks `IsHungAppWindow`, after mapping a ghost to the window it stands for, before it sends a request, and a refusal comes back as a `RefusedHung` input in the same step's effects, which resolves the ticket `NotResponding` and never reaches the peer (`verbatim-app/src/hang_check.rs`). Checking in the shell, not by a Core round before each send, costs no hop per request [features B, hang check; features A, addition G] (Claude, 2026-11-28).
 
    Dropping the ticket answers `Ended`. There is no other path, so no paused function outlives its entry.
-6. Checkpoints are the entry's start plus the inputs since, as ruled. Replay rebuilds a paused entry by running it again from that state with the recorded answers. A dump's window always starts at the oldest unfinished entry's checkpoint, which bounds the roadmap's "Exact replay of a paused entry" problem to the size of the recorder's ring.
+6. Checkpoints are the entry's start plus the inputs since, as ruled. Replay rebuilds a paused entry by running it again from that state with the recorded answers. A dump's window always starts at the oldest unfinished entry's checkpoint, which bounds the problem of replaying a paused entry to the size of the recorder's ring.
 7. The queue has general hooks only. Each entry kind implements one trait:
 
    ```rust
@@ -431,7 +431,7 @@ The same shape in the listener, each outpost, the supervisor and the hosts:
   - Process starts and ends.
   - The world server.
   - A speech sink.
-- The shell-step function's `Io` trait has one production implementation and one simulator implementation, so the shells run unchanged. The code outside every simulation is the calls themselves: COM, UI Automation, hooks, pipe I/O, audio and engines. This is the roadmap's own aim ("The simulation of the reducers, deferred").
+- The shell-step function's `Io` trait has one production implementation and one simulator implementation, so the shells run unchanged. The code outside every simulation is the calls themselves: COM, UI Automation, hooks, pipe I/O, audio and engines.
 
 ### Seeds
 
@@ -1068,7 +1068,7 @@ For each milestone: where it fits, what verification covers, what in the skeleto
 
 ### M7, the in-process helper and browse mode
 
-- Where it fits: the helper is part of its outpost, which matches the roadmap ("Found for later milestones", M7).
+- Where it fits: the helper is part of its outpost, which matches `docs/roadmap/browse.md`, "The injection helper".
   - The outpost's `Workers` gains `helper: HelperSlot`, either `Absent(reason) | Loading | Ready { helper_gen, channel }`. Absence is a fact of the application with its reason, so a request the helper would serve is answered another way or `Refused(Unavailable)`.
   - The helper's objects are `Element`s with `Backing::Helper { helper_gen, id }`. When its channel closes, every element with that `helper_gen` goes. Core's records may still name them, and any later ask naming them is answered `NotThere`.
   - This is the "held objects with their own generation" the roadmap asks for, ending with the channel, not at the outpost's replacement.
@@ -1077,7 +1077,7 @@ For each milestone: where it fits, what verification covers, what in the skeleto
 - A second lane is a second `WorkerSlot` in the outpost.
 - Verification: the recorder needs IAccessible2 snapshots and browser documents. A helper's in-process reads are recorded as the objects they read, and the world server answers them on a "helper" interface. NVDA's virtual buffers are native code, and the browsers experiment ran NVDA's own buffer builder over stand-in IAccessible2 objects by loading the shipped `nvdaHelperRemote.dll` into the harness's process. So browse mode's parity is a corpus check against NVDA's own buffer: quick navigation, line reading, focus-mode switching and live regions. The recorder captures browser documents as that experiment lists. Limits: x64 only; Chromium in UI Automation mode goes through UI Automation browse mode, which the UI Automation oracle covers.
 - What changes: nothing in the protocol. `Backing` gains a variant.
-- The open M7 questions in the roadmap stay Dickson's: where the reading position lives, the second lane, and the helper's trust boundary.
+- The open questions in `docs/roadmap/browse.md` stay Dickson's: where the reading position lives, the second lane, and the helper's trust boundary.
 
 ### M8, the secure desktop (M8.7)
 
@@ -1086,7 +1086,7 @@ For each milestone: where it fits, what verification covers, what in the skeleto
 
 ### M12, Remote
 
-- Where it fits: a remote key is injected and enters through the keyboard hook like a local one (roadmap, "Found for later milestones", M12). Speech mirroring taps Core's `Say` effects after the speech manager's fence, in the shell. The session is a record in Core's `Features`, its transport a shell thread of its own. It is not a peer, since Core asks it nothing.
+- Where it fits: a remote key is injected and enters through the keyboard hook like a local one (`docs/roadmap/remote.md`). Speech mirroring taps Core's `Say` effects after the speech manager's fence, in the shell. The session is a record in Core's `Features`, its transport a shell thread of its own. It is not a peer, since Core asks it nothing.
 - Verification: the simulator injects remote keys as key inputs. Mirrored speech equals local speech, an invariant.
 - What changes: nothing in the protocol. The question of whether an injected key's origin can be proven is already Dickson's (trust).
 
@@ -1201,7 +1201,7 @@ Taken by Dickson on 2026-11-28 and applied here:
 - World capture: hooks inside recorded applications for the display model and the IME; UIAccess on the secure desktop; Office installed when its step comes.
 - The harness loading NVDA's GPL binaries, as a GPL-tier test tool; the headless comparison as a CI gate, with the testing standard's wording for ruled differences and outcome entries.
 - The cost of a feature: one property table driving one generated element struct, with table-driven reads and one test constructor; phrases defined where spoken with `msg!`, the English file generated and the other languages checked against its keys; each world's expectation file holding NVDA's output and Verbatim's expected output, with the checks and the change to `testing.md` that implies; generated reference sections not now. The text interface's design (Core's and the extensions') is the next design task, before the prototype grows past the focus slice.
-- The prototype's build order ("Build order for the prototype on the focus slice", and the roadmap's "The rewrite") and the measurement gate's rule: the 95 percent interval on the catch rate against 65 percent, over 40 behavioural mutants with 20 held back, harness defects re-introduced blind, and a pass licensing the focus slice only (Dickson, 2026-11-28).
+- The prototype's build order ("Build order for the prototype on the focus slice", and `docs/roadmap/skeleton.md`, "The prototype") and the measurement gate's rule: the 95 percent interval on the catch rate against 65 percent, over 40 behavioural mutants with 20 held back, harness defects re-introduced blind, and a pass licensing the focus slice only (Dickson, 2026-11-28).
 - Compile-time rules: `#[derive(NamesIds)]` with every field type declaring whether it holds ids, and id values made only where a reader's message is parsed; obligations as types for the known cross-record pairs; typed answers per step kind from one shared crate; Core's context passed explicitly as `&mut`, with no thread-local and `scoped-tls` dropped; per-read types generated from the property table, the "not asked" state gone; a spike of the carry-marked lint at the prototype's start (a lint-runner dependency such as dylint still needs his yes).
 - Expectations: one complete file for Verbatim beside NVDA's, equal on every step without a ruling cited on it; the allowlist removed; NVDA's file checked against the oracle on Windows.
 - Speech-text stages in a host of their own, asked only by the speech pipeline; Core's queue never waits on a translation.

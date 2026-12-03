@@ -41,8 +41,8 @@
 //!   for the foreground layout's language, nothing is translated, so
 //!   Verbatim stays silent rather than echoing the raw keys (decided
 //!   2026-10-08). Echoing the composed text needs the injection helper and
-//!   is on the roadmap for M7 (`docs/roadmap.md`, "Typed-character echo of
-//!   composed text").
+//!   is planned in the configurability phase (`docs/roadmap/configurability.md`,
+//!   "Typed-character echo of composed text").
 //!
 //! Keys typed with `KEYEVENTF_UNICODE` (an on-screen keyboard, the
 //! end-to-end harness) arrive as `VK_PACKET` carrying the UTF-16 unit
