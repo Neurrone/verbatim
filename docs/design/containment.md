@@ -7,7 +7,7 @@ Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, w
 - **Containment**: catching a panic at the edge of a thread or a callback, so that one fault does not end more than it must.
 - **Edge**: a function that the operating system, COM, UIA, wxWidgets or a thread's start calls into Rust: an `extern "system"` or `extern "C"` function, a COM `_Impl` method, a cxx `extern "Rust"` function, or a thread's body.
 - **Busy stamp**: one 64-bit value a thread writes when it starts a step of work and sets to 0 when it goes back to waiting; only that thread writes it.
-- **Core's thread**: the thread that runs `Core::step`. It is **stale** while its busy stamp is nonzero and more than 1 second old.
+- **Core's thread**: the thread that runs `Core::step`. It is **stale** while its busy stamp is nonzero and older than Core's step limit, 1 second, the one limit [the guardian](guardian.md) also judges by (section 6).
 - **Reader**: the listener or an outpost, the processes that hold connections to applications.
 - **Pipe I/O threads**: the threads of a process that read and write its pipes and hand each message to its root as an input. Core's are **Core's shell I/O**.
 
@@ -94,7 +94,7 @@ Out of scope for now: the GUI stays in Core rather than a process of its own, an
 
 ## 3. The hook passes keys while Core's thread is stale
 
-The hook procedure reads Core's thread's busy stamp ([the guardian](guardian.md), section 2.1), one atomic load, and the performance counter, through an `Arc<CorePage>` given to `InputHook::start` before the hook is installed. While Core's thread is stale (decided: 1 second), the decision machine decides with `HoldPermit::None` and `KeyInput::bypass: true`:
+The hook procedure reads Core's thread's busy stamp ([the guardian](guardian.md), section 2.1), one atomic load, and the performance counter, through an `Arc<CorePage>` given to `InputHook::start` before the hook is installed. While Core's thread is stale (decided: 1 second, the guardian's step limit), the decision machine decides with `HoldPermit::None` and `KeyInput::bypass: true`:
 
 - **A key with nothing in the machine's line passes**, and a release passes when its press passed.
 - **A key with an entry in the line is still deferred and reported**, behind the keys already waiting. Reason: a deferred press followed by a release that passed would later send the press with nothing to release it, leaving Shift stuck system-wide.
@@ -102,6 +102,8 @@ The hook procedure reads Core's thread's busy stamp ([the guardian](guardian.md)
 - **No other report is posted**, apart from the harness's `Handled` marks, because a gesture or caret report handled late would act on a key that already reached the application.
 
 Bypass ends on the first key after the stamp is fresh. After a sleep the age is huge for one key at most, because the step's own end sets the stamp to 0. Bypass adds no lifecycle state.
+
+One limit judges Core's thread, Core's step limit, written once in [the guardian](guardian.md), section 6, and read by the hook and the guardian from the one stamp (Claude, 2026-12-04): a step longer than it is a defect, so the bypass starts only where the guardian has begun judging a hang, and the guardian alone decides the restart, after its confirmations. A legitimate step, a terminal flood's diff among them, is held under the limit; one measured over it is reported as a budget overrun rather than given a longer limit. Reason: two limits on one stamp let a legitimate 1.5-second step pass keys ahead of a held key while the guardian judged Core alive.
 
 ## 4. The hook watcher
 
@@ -199,7 +201,7 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 
 ## Limitations
 
-- Keys passed under bypass reach the application ahead of a held key still waiting, with no echo or caret speech, which can change the text typed: Shift deferred behind a held key, then `x` typed while Core's thread is stale, gives `x` where the user typed `X`.
+- Keys passed under bypass, once Core's step has passed its limit, reach the application ahead of a held key still waiting, with no echo or caret speech, which can change the text typed: Shift deferred behind a held key, then `x` typed while Core's thread is stale, gives `x` where the user typed `X`.
 - The witness needs a key typed after the removal; the keys in that second are unseen. One raw keyboard registration per process.
 - A panic a reader's worker or callback absorbs drops the request or event it was handling and whatever it would have spoken; a dropped focus event leaves the old focus until the next one.
 - A panic in the supervisor or the speech and audio process costs a Core restart, about a second of silence, though neither shares Core's facts.

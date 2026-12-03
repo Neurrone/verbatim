@@ -150,7 +150,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 - Trap: an end that depends on references dropping in another process arrives at an unknown time, or never.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> } }
 ```
 
 ### Reference count with a lock and an event wait

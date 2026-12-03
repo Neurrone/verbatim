@@ -93,10 +93,11 @@ Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each foc
   enum SayAll {
       Never,
       Idle(LastRun),
-      Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: BTreeMap<UtteranceId, Units> },
+      Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> },
       Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> },
   }
   struct Units(Vec<(Mark, HeldRange)>)   // the utterance's units not yet reached, each range under its speech mark: one utterance may carry several units
+  struct Held(Vec<(HeldRange, String)>)   // the units speaking without pauses holds back, each with its text not yet sent; at most 10, NVDA's MAX_BUFFERED_LINES
   struct LastRun { mode: Mode, from: StartedFrom }
   enum StartedFrom { Script, Other }
   enum Follows { MovesCaret, ReviewOnly }
@@ -156,7 +157,7 @@ enum Started { NotYet, Pid(Pid) }
 ```
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Due, sound: Sound } }` with `enum Sound { Owed, Played }`.
-- A window's backend verdict: `enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }`; a window not probed has no entry.
+- A window's backend verdict: `enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }`; a window not probed has no entry. The verdict rides on the tell its probe was made for and is written by that tell's job, in turn; the listener's `probes` record only which probes it has begun.
 - The terminal's reading state, a request owner and a monitor, written only by its handler (the design's "Core's state"). The monitor holds the focused terminal's model with it, moved to it by the commit with `core.tell` and given back by a job it pushes; every other model is its `Application`'s, inserted and evicted in turn:
   ```rust
   enum Reading {
@@ -171,7 +172,7 @@ enum Started { NotYet, Pid(Pid) }
   enum Resent { Not, Once }
   ```
   The shape of `Owed` is open (Claude's, ADR 0007, "Limits"); write it as `TODO(port)` until it is decided. The terminal models' cap of 16 across applications is a count at insertion, not a stored counter.
-- A classic progress bar, one entry per bar: `struct Bar { reported: LastReported<Percent>, read: BarRead }`, with `enum BarRead { Idle, Asked(Call<Percent>), Marked(Call<Percent>) }`; its read's answer reaches it through its wake.
+- A classic progress bar, one entry per bar: `struct Bar { reported: LastReported<Percent> }`; its value change is a queued tell whose job reads the bar at its turn (Dickson, 2026-12-04).
 - The browse document, one entry per document, its lifecycle nested so its variants do not multiply:
   ```rust
   enum Document {
@@ -223,28 +224,28 @@ struct Queue { waiting: VecDeque<Waiting>, front: Front, paused: Vec<Paused>, me
 enum Waiting { Arrived(Job), Wake(Wake) }   // Wake: the machinery's own entry, seen by no feature hook
 struct Wake { key: RecordKey, cause: WakeCause }
 enum WakeCause { Answered { request: RequestNumber, outcome: Outcome }, Fired(TimerNumber), Spoken { utterance: UtteranceId, item: SpeechItem } }
-struct Paused { job: JobId, pumped: Vec<EntryId> }   // a job that asked to run what's pending, its future held by the driver; resumes when its pumped entries have ended
+struct Paused { job: JobId, runs_left: u32 }   // a job that asked to run what's pending, its future held by the driver; runs_left starts at the entries waiting plus one, as NVDA's flushQueue; resumes when it is spent or the line is empty
 enum Front { Empty, Running { job: JobId, stage: FrontStage } }
 enum LastQueuedFocus { None, Told { token: Named<Token>, place: Place, role: Role, since: Fence } }   // NVDA's lastQueuedFocusObject, written at arrival
 enum FrontStage { Computing, Asking { stage: Stage, call: Ticket<..> }, Applying }   // the end causes are stage.ends_on()
 enum MenuSlot { Empty, Held(Job) }
 ```
 
-The caps are constants and the pending counts are predicates over `waiting`; each job also has its ids record, an ordinary sealed record. "Run what's pending" pushes the running job on `paused` with the entries waiting then; those run, and the paused job resumes before anything else once they have ended, as NVDA's nested pump does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). `last_queued` is the driver's arrival bookkeeping, the one record it writes in `Queue` out of turn besides the line itself.
+The caps are constants and the pending counts are predicates over `waiting`; each job also has its ids record, an ordinary sealed record. "Run what's pending" pushes the running job on `paused` with its count of runs, the entries waiting then plus one; the head of the line runs that many times while the line is not empty, and the paused job resumes before anything else once they have ended, as NVDA's nested pump does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). `last_queued` is the driver's arrival bookkeeping, the one record it writes in `Queue` out of turn besides the line itself.
 
 ## Core's process: its other roots
 
-- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`.
-- The GUI: `enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }`; the box count is `boxes.len()`.
+- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`; the number of the newest key it reported. It keeps no line of held keys: whether a held stroke is unsent is `Keys`', which the published view carries with the newest key number Core has taken ([the design](../design/rewrite/design.md#core)).
+- The GUI: `enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }`; the box count is `boxes.len()`. `shell_list` is the list dialog's own state, its window and the row chosen, told to Core when the user chooses; the walk, its items and the click are the shell list's record in `Features` ([the design](../design/rewrite/design.md#who-owns-a-request)).
 - The overlay: a rectangle per context.
 - The updater: `enum Updater { Waiting { next: Due }, Checking { job: JobId }, Downloading { job: JobId, version: Version }, Ready { file: PathBuf }, Failed { error: UpdateError, next: Due } }`.
 
 ## The listener
 
-- The desktop follow: a `Following { number, filters, next_item }` among the listener's requests, one per listener generation, its `filters` updated in place by Core's `Filter` step.
+- The desktop follow: a `Following { number, filters, next_item }` among the listener's requests, one per listener generation, its `filters` and registration updated in place by a later `Follow` of the desktop, whose own request is answered at once.
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
 - `PendingForeground: Idle | Holding { window: WindowHandle, until: Due, held: NonEmpty<Tell> }`.
-- `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `hung_marks`; `coalesce` as a `Debounce`; the console thread map; identity.
+- `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; `coalesce` as a `Debounce`, which also coalesces hung-window reports by window; the console thread map; identity.
 
 ## An outpost
 

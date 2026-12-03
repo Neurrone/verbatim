@@ -357,7 +357,7 @@ cx.apply(|core| { let overtaken = core.focus_speech.overtaken_by(&line, &core.fo
 - Trap: a closure sent to the speech process runs Core's logic outside Core.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> } }
 ```
 
 ### Composition that reads the output device
@@ -377,7 +377,7 @@ enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, r
 - Trap: speech emitted from a reader or a worker bypasses the queue's order.
 
 ```rust
-// the progress bar's read answered: its wake takes the percent from Asked and speaks it in turn
+// the progress bar's value change: its queued job reads the bar at its turn and speaks the percent, as NVDA's handler queues speakMessage
 ```
 
 ### Mirroring output and injecting into another pipeline

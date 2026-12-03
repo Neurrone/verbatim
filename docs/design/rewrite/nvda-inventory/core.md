@@ -37,7 +37,7 @@ Bears on: Focus announcement, Focus ancestry and window on switching, Duplicate 
 
 ### queueHandler.py (102 lines)
 
-One `SimpleQueue` (`eventQueue`) of function calls, put from any thread, run on the main thread; `flushQueue` runs only the items present when it starts (`qsize() + 1` iterations), so items queued during the flush wait for the next pump; registered generators advance one step per pump before the queue. No caller in the source registers a generator. R3: this queue is the thread-order seam. Every producer (UIA MTA thread, keyboard hook thread, NVDAHelper RPC threads, IAccessible's win-event thread through its own pump) must enqueue at a recorded point relative to pump cycles, and `isPendingEvents` reads its counts at that point.
+One `SimpleQueue` (`eventQueue`) of function calls, put from any thread, run on the main thread; `flushQueue` takes the head `qsize() + 1` times, so it runs the items present when it starts and at most one item queued during the flush, and the rest wait for the next pump; registered generators advance one step per pump before the queue. No caller in the source registers a generator. R3: this queue is the thread-order seam. Every producer (UIA MTA thread, keyboard hook thread, NVDAHelper RPC threads, IAccessible's win-event thread through its own pump) must enqueue at a recorded point relative to pump cycles, and `isPendingEvents` reads its counts at that point.
 
 ### api.py (562 lines)
 
@@ -220,7 +220,7 @@ Bears on: Typed character echo, Typed characters (read-only), the IME and input-
 ## Hardest items
 
 1. The pump and its clock: reproduce `CorePump` (immediate and 10 ms delayed pumps, re-pump after a pump, the pump order, cache invalidation per cycle) on a simulated clock, and route `core.callLater` and `gui.NonReEntrantTimer` through it. Which events share a cycle decides property reads and focus-event cancellation.
-2. Thread order on the event queue: UIA's MTA thread, the keyboard hook thread (which resolves scripts and queues speech cancel against the main thread's focus), NVDAHelper's RPC threads and IAccessible's win-event thread all enqueue; `flushQueue` runs only what was present at its start and `isPendingEvents` counts at the moment of asking. Each recorded producer needs a recorded enqueue point.
+2. Thread order on the event queue: UIA's MTA thread, the keyboard hook thread (which resolves scripts and queues speech cancel against the main thread's focus), NVDAHelper's RPC threads and IAccessible's win-event thread all enqueue; `flushQueue` runs what was present at its start and at most one item more, and `isPendingEvents` counts at the moment of asking. Each recorded producer needs a recorded enqueue point.
 3. Nested pumps inside scripts: `api.processPendingEvents` (with `wx.Yield`) in editable text, browse mode and app modules must receive the world events recorded during the script's wait.
 4. Keys and Windows' reaction: whether NVDA passes or blocks a key changes what the application receives, the lock-key toggle state read 30 ms later, the caret move a caret script waits for, and WM_CHAR; key state, sticky keys and the keyboard layout are needed for every key.
 5. The typed-character source: ToUnicodeEx from the hook versus WM_CHAR from nvdaHelperRemote inside the application, chosen by whether nvdaHelperRemote registered for that process; the world must record which.
