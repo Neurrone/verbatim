@@ -342,7 +342,7 @@ enum Backing { Worker { slot: Slot, arena_id: ArenaId }, Helper { helper_gen: He
 ### Late validity check on queued speech
 
 - NVDA: a speech command checks at speaking time whether the focus it was for is still current. `eventHandler.py:186` and 208 (`FocusLossCancellableSpeechCommand._checkIfValid`).
-- Verbatim: Core judges at the transition that changes the facts (the commit, a foreground change) and sends the speech process a `Cull` of the overtaken utterances; the speech process holds only ids, tags and order. NVDA judges lazily at push time and Core at each change, a difference recorded as pending in the parity ledger.
+- Verbatim: Core judges at the transition that changes the facts (the commit, a foreground change) and sends the speech process a `Cull` of the overtaken utterances, judged from the tags in Core's focus-speech map ([the state plan](state.md)); the speech process holds only ids and order. NVDA judges lazily at push time and Core at each change, a difference recorded as pending in the parity ledger.
 - Trap: the speech process checking the focus itself needs a copy of Core's focus.
 
 ```rust

@@ -246,7 +246,7 @@ read Name
   office: not applicable, not an object model property
 ```
 
-- The rows come from four lists in `verbatim-model`, each a `const` the compiler holds complete by an exhaustive match: the batch steps (`Op`'s kinds), the property table (`PropertyId`), the event kinds and the acts outside the batch (a held stroke's send, forcing the foreground). Their names are the build's.
+- The rows come from four lists in `verbatim-model`, each a `const` the compiler holds complete by an exhaustive match: the batch steps (`Op`'s kinds), the property table (`PropertyId`), the event kinds and the acts outside the batch (Core's `SendInput` of a held stroke, forcing the foreground). Their names are the build's.
 - The columns: `uia`, `uia-remote`, `msaa`, `messages`, `ia2`, `java` and `office` (Office's object models).
 - A cell is `supported <test module>`, `supported contract` (the `uia-remote` column only), `planned <phase>`, naming a phase file in `docs/roadmap/`, or `not applicable, <reason>`.
 - A row adds a line `live: <uia-bugs.md heading>` for each quirk of its call that needs a second client, which the matrix's single-client tests cannot produce, so the live runs cover it (Claude, 2026-12-04). Today these are "UiaHasServerSideProvider says no for a new conhost window while another process has an event handler" and "A new connection fails while another process's remote operation is queued" in `books/dev/src/reference/uia-bugs.md`, both found only by live runs.

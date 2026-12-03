@@ -7,6 +7,7 @@ The design of Verbatim's rewrite (`docs/roadmap.md`) and the work it rests on, w
 - [design.md](design.md): the rewrite's design, holding every decision made for it: its goals and measures of success, its scope and placement, the skeleton (the protocol, the records in each process, Core's queue and async rules, the readers as reducers, held views), the simulator, the recorder and the verification against NVDA, and the questions still open.
 - [extensions-design.md](extensions-design.md): the extensions design, rewritten for the rewrite, the extensions phase's design.
 - [text-interface.md](text-interface.md): the text interface, the skeleton phase's first design: how Core's features and extensions read and move through text over the batch's text steps, with the steps it needs for Dickson's approval.
+- [facts.md](facts.md): the fact tables `REVIEW.md` requires of a design, for the whole of design.md: every fact's owner, writers and readers in every process, every decision made outside Core's running job, and every mechanism added for speed with its measurement, with the failing rows listed first.
 - [scenarios.md](scenarios.md): the skeleton's scenario file, the recording's markers, named fixtures, the files a scenario produces, the runner's walk of feature folders, the conversion of today's scenarios, and the real-API matrix's file and build check.
 
 ## What they rest on

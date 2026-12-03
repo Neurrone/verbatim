@@ -9,7 +9,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 - A named request is the exception, only for what cannot be a step, and each is available to extensions too; it is Dickson's as a step is.
 - A job asks with `cx.ask(Stage::Name, peer, batch).await`, the batch a `Plan` of `step::<Name>` values, each added with `plan.add(step)` for a typed handle, or one lone step; it gets the answers, or `Unanswered` for the whole request, and `got.get(handle)` gives each step's own outcome, `Result<_, StepMiss>` ([the design](../design/rewrite/design.md#parsing-at-the-boundary)). Every wait names its stage, whose feature's `Stage` enum declares once the end causes that may withdraw it; a cause is a level over Core's records, judged when the stage begins and again after every step, so a cause that already holds ends the wait at once, as NVDA's first poll would. The job is not killed: it continues with the ended outcome and decides what to do, for example saying the unit it has.
 - One request per decision point. Gather every read the decision needs into one batch, a relative's property included, because each request is two crossings (the walk pattern in [the state idioms](idioms-state.md#walk-whose-next-call-depends-on-the-last-answer) says when a loop of asks is allowed).
-- An act step (`Activate`, `Select`) is skipped by the outpost, with every later step, when Core's `Cancel` reached it first. A held caret key's stroke is its own request and is never skipped (below).
+- An act step (`Activate`, `Select`) is skipped by the outpost, with every later step, when Core's `Cancel` reached it first.
 - The settings a read needs travel in its request; a reader never asks Core for anything.
 
 ## Reading properties
@@ -34,16 +34,14 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 - The rule, and the records that ask today, are stated once, in [the design's "Who owns a request"](../design/rewrite/design.md#who-owns-a-request): a request is owned by what asked it, while it is pending.
 - Only the front job has a job's request out. A record's request is a `Call` in the variant that awaits it, made with `core.call(peer, batch, key, ends)`; its answer queues the record's wake, whose job takes it from the variant that still holds the `Call` and acts in turn, so a record's answer reaches speech only through the queue. Leaving the variant drops the ticket, which cancels the request ([the state plan](state.md)). The terminal's reading is the one record in the planned phases whose answers its own handler takes out of turn, as a monitor.
-- A standing request (`Follow`, the listener's desktop follow among them) is owned by the record whose fact it keeps current, usually the committed focus. The focus's follow is asked by the commit's transition and ended by the next commit dropping its `Call`; only the desktop follow is replaced by a new one that names it, when its filters change (the design's "What each ask means").
+- A standing request (`Follow`, the listener's desktop follow among them) is owned by the record whose fact it keeps current, usually the committed focus, and only a record asks one: its `Call` resolves at the follow's own ending, never at its batch's `Final`. The focus's follow is asked by the commit's transition and ended by the next commit dropping its `Call`; the desktop follow is never replaced, and a change of its filters updates it in place (the design's "What each ask means").
 - Never write a request's lifecycle yourself: the ask, the ticket and its endings are Core's one mechanism.
 
 ## The held caret key
 
-- Core decides each key's fate in order. When a caret key is to be watched, the outpost takes the held stroke and runs NVDA's whole sequence as one request: it reads before the key, sends the key into the application itself, polls, does the after-read Core asked for, and answers once ([the flow idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)). Once handed over, the stroke is the outpost's alone.
-- The stroke travels as a request of its own, held by the driver's key line and sent just before the caret request, which names it; the outpost answers it `Sent` once the stroke is sent, whether the caret request reached its send, reached the 150 ms bound, or was cancelled first. A later key ends only the caret request, so the keys held behind the stroke always get its report, and the driver releases them in the step the report arrives, whatever job is running (the design's "What Core may ask").
-- An outpost that ends after taking a stroke and before sending it loses that key; the case is rare, accepted and logged.
+- Core's process is the one sender of every key, as today (Dickson, 2026-12-04): the hook holds a caret key, Core asks the outpost's starting read, Core's key line sends the key, and Core asks the outpost's watch, `WaitForCaret` from the starting point ([the flow idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)). The outpost sends no key.
+- The held key's 150 ms release is a `Due` in the key line from its press, fired whatever the queue's front, so a slow read or a long queue never holds the key; a key so released says nothing.
 - Sending into a higher-privilege window relies on UIAccess.
-- The step that carries the stroke, and how the driver's stop tells the outpost its reason, are undecided (index, "Undecided").
 
 ## Remote programs and plain calls
 

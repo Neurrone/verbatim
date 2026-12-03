@@ -223,7 +223,7 @@ Lifecycle states this adds to Core: the instance record's four variants, the lan
 
 - The host is not a reader of application objects: it holds no COM object, and the ids it holds are the outposts'. So the held-view rule applies between Core and each outpost unchanged, computed from Core's records, the instance records among them.
 - What an instance holds is the host's fact, reported whole in each `Holding` item; Core's `held` takes each report and judges nothing from it but the held view [review M5]. Ids a read returns are added to `held` when the read answers, so they are kept until the next report. A cancelled call's handles go at the `Holding` item that follows its end, and every handle goes at the instance's end. A stale `held` only keeps more, never less.
-- The 2026-11-09 design's "generation" of rule tables becomes two things: the listener part rides in the listener's desktop follow's filters, so its generation is that follow's number (`design.md`, "What each ask means"), and everything else is Core's own data, which needs no publication. The gesture map is published to the hook thread at a version, as today.
+- The 2026-11-09 design's "generation" of rule tables becomes two things: the listener part rides in the listener's desktop follow's filters, updated in place, so its generation is the request number of the `Filter` update that set it, in force from that update's answer on the listener's pipe (`design.md`, "What each ask means"), and everything else is Core's own data, which needs no publication. The gesture map is published to the hook thread at a version, as today.
 
 ## 7. Loading, the lifecycle and reload
 

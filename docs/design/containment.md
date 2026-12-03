@@ -73,7 +73,7 @@ The clean shutdown is section 5's.
 
 ### 1.6 What a child's end causes
 
-- **A reader's end** ends its `Serve` with `Ended(reason)`, and Core's records decide its replacement as for any end. The supervisor ends a reader that has not exited at the shutdown limit through its job ([the guardian](guardian.md), section 5).
+- **A reader's end** closes its pipe to Core, and Core ends the reader's generation at that end of file, after every message the reader wrote before it; the supervisor's `Ended(reason)` on its `Serve` carries only the reason ([the rewrite's design](rewrite/design.md), "Core", the driver's `Links`). Core's records decide its replacement as for any end. The supervisor ends a reader that has not exited at the shutdown limit through its job ([the guardian](guardian.md), section 5).
 - **An end of the supervisor or of the speech and audio process that Core did not ask for** makes Core exit with `EXIT_RESTART_REQUESTED`, and the guardian starts the generation again (Claude, 2026-12-04). Reason: the supervisor holds every child's life, and replacing it in place would need a second way of waiting out the old readers beside the guardian's; the speech process is Verbatim's only output; and the restart is the one recovery already bounded by the breaker and measured against the silence budget. Core's pipes then close, so its readers shut down cleanly. `EXIT_NO_SPEECH` takes this path, and the guardian logs the speech process's code as it waits out the old generation.
 - **A host's end** is its asker's to judge: Core's for an extension host, the speech process's for a synthesizer host.
 

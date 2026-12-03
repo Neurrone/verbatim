@@ -7,15 +7,18 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: the key's job decides the key's fate in Core's order, then sends one request in which the outpost reads before the key, sends the held stroke itself, polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The stage's end causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. Once handed over, the stroke is the outpost's alone; an outpost that ends between taking and sending it loses that key, accepted and logged. The stroke itself travels as a request of its own beside the caret request, so a later key that ends the watch never stops the stroke's report, and the driver releases the keys deferred behind the stroke as that report arrives, out of turn ([Asking the readers](readers.md#the-held-caret-key)). For the caret the watch rides on `WaitForCaret`; the step that carries the stroke, and any probe other than the caret, are undecided (index, "Undecided").
+- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer is applied it passes the key with `core.pass(press)`, so the driver's key line sends the stroke, and asks the watch, `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. The stages' end causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a key so released says nothing. Any probe other than the caret is undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 ```rust
 /// editableText.py 181 to 192, _caretMovementScriptHelper
+let start = cx.ask(Stage::Start /* ends on LaterKey, PendingFocus */, outpost, step::Read::<CaretStart>::of(node)).await;
+// a stage ended, or the stroke already released by its 150 ms bound (the key line read again): pass silently and return
+let watch = cx.apply(|core| { core.pass(press); core.call_watch(start) }).await;   // the stroke goes before the watch's Ask
 let watched = cx.ask(
     Stage::Watch /* ends on LaterKey, PendingFocus */,
     outpost,
-    step::WaitForCaret { .. }, // the stroke, the unit and the after-reads: form undecided
+    step::WaitForCaret { .. }, // from the starting point, with the unit and the after-reads
 ).await;
 let Ok(found) = watched else { return };
 cx.apply(|core| { core.review.caret_moved(found.caret); core.say(found.text) }).await;
@@ -24,12 +27,13 @@ cx.apply(|core| { core.review.caret_moved(found.caret); core.say(found.text) }).
 ### Send a key, then read at once
 
 - NVDA: passes the key and reads at once, sometimes after a pump, racing the application. `NVDAObjects/IAccessible/SysMonthCal32.py:21`; `NVDAObjects/IAccessible/qt.py:87`; `appModules/winamp.py:77`.
-- Verbatim: the same one request as the poll above with no poll: the outpost sends the key and reads straight after, so the read follows the send in the application's own order and is as racy as NVDA's. Chosen over a watched wait, which changes NVDA's timing, and over a pass-through followed by a separate read, whose crossing Core cannot order against the application (Claude, 2026-12-03). The probe step is undecided.
-- Trap: a read sent as its own request after the key crosses processes in an order no one sees, so a replay gives a different answer from run to run.
+- Verbatim: the job passes the key and asks the read in the same `cx.apply`'s step, so the shell sends the stroke before the read's `Ask` is written and the read follows the send, as racy as NVDA's. Chosen over a watched wait, which changes NVDA's timing (Claude, 2026-12-03). Core's process sends the key, never the outpost (Dickson, 2026-12-04).
+- Trap: a read asked in a later step than the key's pass, after another wait, lets the application's reaction and other inputs come between them, so a replay gives a different answer from run to run.
 
 ```rust
 /// NVDAObjects/IAccessible/SysMonthCal32.py 21: send, then read the value
-let read = cx.ask(Stage::Read /* ends on LaterKey */, outpost, [/* send the stroke, then read: step undecided */]).await;
+cx.apply(|core| core.pass(press)).await;                                    // the stroke's SendInput is emitted as this closure returns
+let read = cx.ask(Stage::Read /* ends on LaterKey */, outpost, step::Read::<DayRead>::of(node)).await;   // its Ask follows the stroke
 ```
 
 ### Send a key, then set own state
@@ -158,14 +162,14 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)).await {
 ### One-shot delayed call
 
 - NVDA: `core.callLater` or `wx.CallLater` runs a function later on the main thread: a continuation after an act, a toggle-key report, a fake focus, a settle delay. `core.py:1206`; `browseMode.py:1806` and 2049; `IAccessibleHandler/__init__.py:988` and 796; `globalCommands.py:2561`; `keyboardHandler.py:742`; `NVDAObjects/behaviors.py:279`; `NVDAObjects/window/winConsole.py:90`; `ui.py:46`; `appModules/excel.py:100`.
-- Verbatim: a `Due` in the variant of the record that owns the behaviour; when it fires, the driver queues the record's wake, whose job at its turn takes it from the record's current variant with `due.take_fired()` and acts only if that variant still holds it ([the state plan](state.md)). The wake is never dropped or ended before its turn. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
+- Verbatim: a `Due` in the variant of the record that owns the behaviour; when it fires, the driver queues the record's wake, whose job at its turn takes it from the record's current variant with `due.take_fired(wake)` and acts only if that variant still holds the timer the wake names ([the state plan](state.md)). The wake is never dropped or ended before its turn. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
 - Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue.
 
 ```rust
 /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
 enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: Named<NodeId>, due: Due } }
 // the dialog's answer, in turn: Open -> Activating { item, due: core.due_in(Duration::from_millis(100), RecordKey::ElementsList) }
-// the elements list's wake, at its turn: Activating whose due.take_fired() is Some -> Closed, then report and move to the item; anything else, nothing
+// the elements list's wake, at its turn: Activating whose due.take_fired(wake) is Some -> Closed, then report and move to the item; anything else, nothing
 ```
 
 ### Restartable or cancellable one-shot timer

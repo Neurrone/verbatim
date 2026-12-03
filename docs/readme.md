@@ -109,7 +109,9 @@ captures and troubleshooting.
     [rewrite/scenarios.md](design/rewrite/scenarios.md), the scenario
     format and the real-API matrix,
     [rewrite/text-interface.md](design/rewrite/text-interface.md), the
-    text interface over the batch's text steps, and what they rest on,
+    text interface over the batch's text steps,
+    [rewrite/facts.md](design/rewrite/facts.md), the fact tables with
+    their failing rows, and what they rest on,
     described in [rewrite/readme.md](design/rewrite/readme.md):
     [options](design/rewrite/options.md),
     [extensions first](design/rewrite/extensions-first.md),

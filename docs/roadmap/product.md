@@ -18,7 +18,7 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 A design comes first only for complex work beyond NVDA; a straight port follows the porting guide with no design (design.md, "How the port is run"). The text interface's design is the skeleton's. This phase's designs:
 
 - Terminals: the rebuild on NVDA's loop, starting from [the terminal rebuild study](../design/terminal-rebuild.md) and [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), with its state table, one adversarial review and Dickson's approval. It must decide the `owed` field's shape (Claude's).
-- Keys: every caret and editing key beyond the prototype's one, on the prototype's form, where the outpost sends the held key, reading the caret, sending and polling as one request (skeleton phase, "The prototype").
+- Keys: every caret and editing key beyond the prototype's one, on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core's key line sends the key and Core asks the watch, with the hook's 150 ms release covering every case (Dickson, 2026-12-04; skeleton phase, "The prototype").
 - The speech process as one root: one record per utterance, one form of cancel, the interrupt-and-resume priority, and say-all's resumption.
 - Outpost retirement: the supervisor root's states for retirement on evidence, backoff and the listener's restart.
 
@@ -558,7 +558,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 ### Keys and typing
 
-- [ ] The outpost sends a held caret key into the application itself, so reading the caret, sending the key and polling run as one request, as NVDA's script does (Dickson, 2026-12-03). Core decides each key's fate in order; once handed over the stroke is the outpost's. Sending to higher-privilege windows relies on UIAccess. An outpost ending after taking a stroke and before sending it loses that key, accepted and logged (Dickson, 2026-12-03).
+- [ ] Every key has one sender, Core's process, as today (Dickson, 2026-12-04): the hook holds a caret key, Core reads the caret, Core's key line sends the key, and Core asks the outpost's watch; the hook's 150 ms release, a due in the key line from the press, covers every case, a caret key still waiting in Core's queue included ([the design](../design/rewrite/design.md), "What Core may ask"). Sending to higher-privilege windows relies on UIAccess.
 - [ ] A held key's evidence has one clock, and a read withdrawn after it started never becomes the next key's baseline.
 - [ ] The watchdog: the keyboard hook lets keys through while Core is stalled past one second, since the 150 ms release runs on Core's thread.
 - [ ] A dead key typed behind a held key composes its character as it does with no screen reader running.
