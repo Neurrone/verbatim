@@ -43,7 +43,7 @@ Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03
 - Every question goes through the generic batch of steps (`Op` in `verbatim-model`); it already covers the caret watch (`WaitForCaret`) and UI Automation remote programs, which are an execution strategy for batch steps.
 - Named requests are the exception, only for what cannot be a step, and each is available to extensions too.
 - Dickson approves every new batch step.
-- The outpost sends a held caret key into the application itself, so reading the caret, sending the key and polling run as one request, as NVDA's script does (Dickson, 2026-12-03). Core still decides each key's fate in order; once handed over, the stroke is the outpost's alone. Sending to higher-privilege windows relies on UIAccess.
+- The outpost sends a held caret key into the application itself, so reading the caret, sending the key and polling run as one request, as NVDA's script does (Dickson, 2026-12-03). Core still decides each key's fate in order; once handed over, the stroke is the outpost's alone. Sending to higher-privilege windows relies on UIAccess. An outpost ending after taking a stroke and before sending it loses that key; this rare case is accepted and logged (Dickson, 2026-12-03).
 - The listener walks a kept element's ancestors by plain calls, never by a remote program, to avoid UI Automation's hang when two processes run remote operations at once.
 
 ## Verification
