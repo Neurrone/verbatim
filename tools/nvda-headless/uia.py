@@ -7,7 +7,6 @@ import array
 import ctypes
 
 import comtypes
-import gate
 import world
 from comInterfaces import UIAutomationClient as UIA
 from com import Com, behind

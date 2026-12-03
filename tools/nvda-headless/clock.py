@@ -206,15 +206,6 @@ def install() -> None:
 	main = _Turn("main")
 	_turns.append(main)
 	_by_thread[threading.get_ident()] = main
-	# A log record's time must not count as a read: what NVDA logs would change when it speaks.
-	import logging
-
-	real_time = type(time)("time")
-	real_time.__dict__.update(vars(time))
-	real_time.time = lambda: EPOCH + now / 1_000_000
-	real_time.time_ns = lambda: EPOCH * 1_000_000_000 + now * 1000
-	logging.time = real_time
-
 	time.time = lambda: EPOCH + _read() / 1_000_000
 	time.time_ns = lambda: EPOCH * 1_000_000_000 + _read() * 1000
 	for name in ("perf_counter", "monotonic", "process_time", "thread_time"):

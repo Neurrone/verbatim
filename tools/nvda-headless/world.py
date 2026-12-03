@@ -48,8 +48,10 @@ def open_world(lines: str) -> None:
 	error = _take(_library.verbatim_world_open(data, len(data), ctypes.byref(_server)))
 	if error:
 		raise ValueError(error)
-	entries = map(json.loads, lines.splitlines())
-	pids.update(entry["process"]["pid"] for entry in entries if "process" in entry)
+	processes = [entry["process"] for entry in map(json.loads, lines.splitlines()) if "process" in entry]
+	if any(process["helper"] == "registered" for process in processes):
+		raise ValueError("NVDA's in-process helper, which would give it typed characters, is not simulated")
+	pids.update(process["pid"] for process in processes)
 
 
 def call(name: str | None = None, **request):

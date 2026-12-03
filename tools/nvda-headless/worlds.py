@@ -205,7 +205,8 @@ def editor(title: str, text: str) -> World:
 def notepad() -> World:
 	"""Caret and review keys in Notepad, as `s10-review-words-notepad.jsonl` recorded NVDA doing.
 
-	The file's text is the capture's, but for its third line, which nothing reads. The caret moves 10 ms after the key.
+	The file's text is the capture's, but for its third line, which nothing reads. The caret moves 10 ms after the
+	key.
 	"""
 	world = editor("verbatim-e2e-review-words.txt - Notepad", FRUIT)
 

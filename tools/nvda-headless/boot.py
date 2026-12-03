@@ -1,5 +1,6 @@
 """Starts NVDA's own code headless, over the world that is open, in the order `core.main` starts it."""
 
+import logging
 import os
 import platform
 import socket
@@ -71,7 +72,7 @@ def start() -> None:
 	import logHandler
 	from misses import Errors
 
-	logHandler.log.addHandler(Errors(logHandler.log.ERROR if hasattr(logHandler.log, "ERROR") else 40))
+	logHandler.log.addHandler(Errors(logging.ERROR))
 	config.initialize()
 	config.conf["speech"]["synth"] = "espeak"
 	config.conf["braille"]["display"] = "noBraille"

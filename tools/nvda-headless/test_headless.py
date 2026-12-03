@@ -268,6 +268,18 @@ class Rules(unittest.TestCase):
 
 	def test_11_the_native_limiter_merges_what_comes_together(self):
 		self.assertEqual(spoken(steps(heard("events"))[2]), ["first", "second"])
+		# However long this machine takes to add a batch's events, the limiter's thread starts after the last.
+		slow = (
+			"import time\n"
+			"start, pause = boot.start, time.sleep\n"
+			"def slowly():\n"
+			"	start()\n"
+			"	import uia\n"
+			"	deliver = uia.deliver\n"
+			"	uia.deliver = lambda *event: (deliver(*event), pause(0.05))\n"
+			"boot.start = slowly"
+		)
+		self.assertEqual(heard("events", slow), heard("events"))
 
 	def test_12_a_live_read_is_of_its_own_time(self):
 		self.assertEqual(spoken(steps(heard("quick_focus"))[2]), ["reached  button"])
@@ -285,6 +297,10 @@ class Rules(unittest.TestCase):
 
 	def test_15_typed_characters_come_from_the_keys(self):
 		self.assertEqual(spoken(steps(heard("typing"))[2]), ["A"])
+		world = worlds.desktop()
+		world.process(1, r"C:\helped.exe", helper="registered")
+		with self.assertRaisesRegex(AssertionError, "in-process helper"):
+			_lines("run.run(text)", world.text())
 
 
 if __name__ == "__main__":
