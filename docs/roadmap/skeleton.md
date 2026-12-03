@@ -4,6 +4,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 
 ## Rules that apply
 
+- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The rewrite's agreed scope](../design/rewrite/scope.md): every section. It wins over [the rewrite's design](../design/rewrite/design.md) where they differ.
 - [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where the work happens", "The processes", "How a feature's control flow is written", "Values that go stale across a wait", "Where state lives", "Input handled out of turn", "How Core asks the readers", "How the source is organized" and "Verification".
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md): Core stays the one judge of keys and focus.

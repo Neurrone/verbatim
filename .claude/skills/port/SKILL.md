@@ -34,6 +34,7 @@ Write every brief from `references/brief.md`, and point it at the "How work is d
 - `CLAUDE.md` contains repository-wide rules and authoritative reading paths.
 - `books/dev/src/explanation/architecture.md` contains architectural decisions and invariants.
 - `docs/roadmap.md` and its phase files in `docs/roadmap/` define each phase's scope, its items and its exit.
+- `docs/porting/readme.md`, the porting guide, defines how each NVDA pattern is written in the rewrite, the planned records, the don't-translate list and the port markers; read it before porting any item.
 - `docs/parity/readme.md` and the files it indexes record which NVDA behaviors Verbatim intends to match and their verification status.
 - `docs/nvda/` records how NVDA actually behaves and implements nontrivial features, cited against the pinned NVDA source.
 - `docs/design/` holds designs of work not yet built; once built, each becomes an explanation page and a decision record and is deleted, as `CLAUDE.md`'s writing conventions say.

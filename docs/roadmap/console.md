@@ -6,6 +6,7 @@ NVDA's behaviour is described in [The Python console](../nvda/python-console.md)
 
 ## Rules that apply
 
+- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The rewrite's agreed scope](../design/rewrite/scope.md): "Core's state and control flow", "How Core asks the readers", "Verification", "What lives in Core and what in extensions", "Source organization" and "How the port is run".
 - [ADR 0007: The rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "What lives in Core and what in extensions", "How the source is organized" and "Verification".
 - CLAUDE.md, "Who decides": the items below marked as waiting for Dickson are his; work on everything else goes on.

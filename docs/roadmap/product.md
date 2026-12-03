@@ -4,6 +4,7 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 
 ## Rules that apply
 
+- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The rewrite's agreed scope](../design/rewrite/scope.md), above all "Core's state and control flow", "How Core asks the readers", "Verification", "What lives in Core and what in extensions" and "Source organization".
 - [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where state lives", "Input handled out of turn", "The speech process", "How the source is organized" and "Verification".
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md): Core stays the one judge of keys and focus.

@@ -106,7 +106,7 @@ From the study of large rewrites, all approved:
 ## Functionality added to scope
 
 - MSAA live-region change events.
-- NVDA's handling of particular kinds of window, as extensions where that fits: the month calendar, Delphi, Qt, wxWidgets web views, the HTML Help keyword list, the Internet Explorer engine in HTML Help and other hosts, Adobe Acrobat and AkelPad.
+- NVDA's handling of particular kinds of window, as extensions where that fits: the month calendar, Delphi, Qt, wxWidgets web views, the HTML Help keyword list, the Internet Explorer engine in HTML Help and other hosts, and Adobe Acrobat. AkelPad is out of scope (Dickson, 2026-12-03).
 - The full list of NVDA functionality to port, divided into phases, is the next document.
 - Out of scope (Dickson, 2026-12-03): application modules for discontinued applications, the add-on store, and usage statistics sent to NV Access.
 - NVDA's magnifier is a phase after braille (Dickson, 2026-12-03).

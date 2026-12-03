@@ -6,6 +6,7 @@ It depends on the skeleton and product phases: Core's queue and jobs, the reader
 
 ## Rules that apply
 
+- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - The agreed scope: [scope.md](../design/rewrite/scope.md), sections "What lives in Core and what in extensions", "How Core asks the readers", "Verification" and "How the port is run".
 - [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), sections "What lives in Core and what in extensions", "How Core asks the readers", "How the source is organized" and "Verification".
 - The design: [extensions-design.md](../design/rewrite/extensions-design.md), with its open questions on their recommended defaults until Dickson rules (its section "Open questions"). [extension-api-additions.md](../design/rewrite/extension-api-additions.md) holds the interfaces it summarises, and [extensions-first.md](../design/rewrite/extensions-first.md) the line between Core and built-ins.
@@ -16,7 +17,7 @@ It depends on the skeleton and product phases: Core's queue and jobs, the reader
 
 - The extension design restated against the rewrite's skeleton as built, then audited item by item against what each built-in in this file needs. Every gap named below ("Gap:") goes to Dickson as one list of interface additions, each with the built-ins that need it and whether it serves third-party extensions. It must also settle which borderline commands leave Core (scope.md, "What lives in Core and what in extensions"), which waits on that list.
 - The synthesizer contract suite and host, restated against the speech root: what every synthesizer must pass (speak, stop, marks in order, PCM length exact, settings applied and refused, a cancelled utterance never heard, a hung host judged hung), how native and Wasm synthesizers share one host, and how SAPI 4 and 32-bit SAPI 5 voices reach the reduced x86 host.
-- A reader text variant chosen by a rule: AkelPad's lines and TeamTalk's text need a text provider the reader runs (window messages into the application), which a Wasm module cannot reach. The design decides between a rule action naming a reader-side text variant and the office phase's text provider hook.
+- A reader text variant chosen by a rule: TeamTalk's text needs a text provider the reader runs (window messages into the application), which a Wasm module cannot reach. The design decides between a rule action naming a reader-side text variant and the office phase's text provider hook.
 
 Decisions waiting for Dickson:
 
@@ -102,19 +103,10 @@ Ruled not applicable:
 
 - SAPI 4 through WASAPI, NVDA's setting choosing how SAPI 4 audio is played (`nvda/source/config/configSpec.py:52`): every synthesizer returns its audio to Verbatim's mixer, as the contract suite requires.
 
-### Global commands
+### Global commands in Core
 
-Each is a command of a built-in global module.
+These global commands stay in Core, because they report or change the extension host's own state.
 
-- [ ] Report title (Verbatim+T): speaks the foreground window's title, falling back to the application's name and then "No title"; twice spells it; three times copies it and says so; refuses below the lock screen while Windows is locked (`nvda/source/globalCommands.py:3210`). Built-in, `reads = ["focus", "foreground"]`. Verbatim: not built.
-- [ ] Speak time and date (Verbatim+F12): the time on a first press, the date on a second (`nvda/source/globalCommands.py:486`). Built-in, needs `clock`. Verbatim: in Core (test-coverage, "Speak time and date").
-- [ ] Report focus (Verbatim+Tab): speaks the focused object; twice spells it; three times spells it with character descriptions (`nvda/source/globalCommands.py:2956`). Built-in, `reads = ["focus"]`. Verbatim: in Core (test-coverage, "Report focus"). It speaks Core's committed focus, as NVDA's script does (`nvda/source/globalCommands.py:2957` to 2979), where today's product reads the application's live focus; Verbatim+Tab followed at once by Tab is captured with NVDA first and then matched, since today it says only the new focus or names it twice (Dickson, 2026-11-10).
-- [ ] Report the focus's shortcut key (Shift+Numpad 2, laptop Verbatim+Control+Shift+Period, and the Arabic, French, Russian and Ukrainian layouts' own keys): speaks the focused object's keyboard shortcut (`nvda/source/globalCommands.py:3133`; `nvda/source/locale/ar/gestures.ini:9`, `nvda/source/locale/fr/gestures.ini:6`, `nvda/source/locale/ru/gestures.ini:9`, `nvda/source/locale/uk/gestures.ini:11`). Built-in.
-- [ ] Read the active window (Verbatim+B): reads every control in the foreground window (`nvda/source/globalCommands.py:3239`). Built-in. Gap: saying all of a node's subtree.
-- [ ] Battery status (Verbatim+Shift+B): speaks the battery's charge and, off mains power, the time remaining (`nvda/source/globalCommands.py:3427`). Built-in. Gap: a power-status import.
-- [ ] Report clipboard text (Verbatim+C): speaks the clipboard's text; twice spells it; three times with descriptions (`nvda/source/globalCommands.py:4101`). Built-in, needs `clipboard-text`.
-- [ ] Repeat last spoken information (Verbatim+X): speaks the last utterance again; twice shows it in a browseable message (`nvda/source/globalCommands.py:5566`). Built-in. Gap: reading speech history, which waits on the speech observers scope question.
-- [ ] Copy last spoken information (Verbatim+Control+X) to the clipboard (`nvda/source/globalCommands.py:5589`). Built-in, the same gap.
 - [ ] Report the application's module (Verbatim+Control+F1): speaks the active application's file name and the module loaded for it (`nvda/source/globalCommands.py:3453`). Core: the extension host's own state.
 - [ ] Reload extensions (Verbatim+Control+F3, and the Tools menu's item): reloads modules without restarting (`nvda/source/globalCommands.py:4521`, `nvda/source/gui/__init__.py:725`). Core: the extension host's own state.
 
@@ -124,9 +116,41 @@ Each is a command of a built-in global module.
 - [ ] The install error dialogs (`nvda/source/gui/addonGui.py:86`, `nvda/source/gui/addonStoreGui/controls/messageDialogs.py:71`): an extension refused at install, with the reason. Port.
 - [ ] The incompatible extensions dialog, listing extensions that cannot load and why (`nvda/source/gui/addonGui.py:272`): an extension whose API track Verbatim no longer serves. Port.
 
-### File Explorer
+### Built-in extensions
 
-The module `explorer` (`nvda/source/appModules/explorer.py:1`), class choice at `nvda/source/appModules/explorer.py:231`; built-in. Verbatim has the shell staging windows' silence, the Alt+Tab switcher and the folder window in Core today (test-coverage, "Shell staging windows", "Alt+Tab switcher", "File Explorer folder window").
+A built-in extension groups related commands and modules by theme, never one command per extension (Dickson, 2026-12-03): the global commands by what they report, and the application modules one extension per application, or per family of applications where NVDA's modules share code. The extensions below are that grouping (Claude, 2026-12-03). A global command is a command of its extension's global module.
+
+#### Window and focus reports
+
+A global module with the commands that report the foreground window and the focus. Report the status bar stays in Core; if the extension design moves it out of Core, it joins this extension.
+
+- [ ] Report title (Verbatim+T): speaks the foreground window's title, falling back to the application's name and then "No title"; twice spells it; three times copies it and says so; refuses below the lock screen while Windows is locked (`nvda/source/globalCommands.py:3210`). Built-in, `reads = ["focus", "foreground"]`. Verbatim: not built.
+- [ ] Report focus (Verbatim+Tab): speaks the focused object; twice spells it; three times spells it with character descriptions (`nvda/source/globalCommands.py:2956`). Built-in, `reads = ["focus"]`. Verbatim: in Core (test-coverage, "Report focus"). It speaks Core's committed focus, as NVDA's script does (`nvda/source/globalCommands.py:2957` to 2979), where today's product reads the application's live focus; Verbatim+Tab followed at once by Tab is captured with NVDA first and then matched, since today it says only the new focus or names it twice (Dickson, 2026-11-10).
+- [ ] Report the focus's shortcut key (Shift+Numpad 2, laptop Verbatim+Control+Shift+Period, and the Arabic, French, Russian and Ukrainian layouts' own keys): speaks the focused object's keyboard shortcut (`nvda/source/globalCommands.py:3133`; `nvda/source/locale/ar/gestures.ini:9`, `nvda/source/locale/fr/gestures.ini:6`, `nvda/source/locale/ru/gestures.ini:9`, `nvda/source/locale/uk/gestures.ini:11`). Built-in.
+- [ ] Read the active window (Verbatim+B): reads every control in the foreground window (`nvda/source/globalCommands.py:3239`). Built-in. Gap: saying all of a node's subtree.
+
+#### Time, date and battery
+
+A global module with the commands that report the system's clock and power.
+
+- [ ] Speak time and date (Verbatim+F12): the time on a first press, the date on a second (`nvda/source/globalCommands.py:486`). Built-in, needs `clock`. Verbatim: in Core (test-coverage, "Speak time and date").
+- [ ] Battery status (Verbatim+Shift+B): speaks the battery's charge and, off mains power, the time remaining (`nvda/source/globalCommands.py:3427`). Built-in. Gap: a power-status import.
+
+#### Spoken text and the clipboard
+
+A global module with the commands that speak, show or copy text Verbatim holds or the clipboard holds.
+
+- [ ] Report clipboard text (Verbatim+C): speaks the clipboard's text; twice spells it; three times with descriptions (`nvda/source/globalCommands.py:4101`). Built-in, needs `clipboard-text`.
+- [ ] Repeat last spoken information (Verbatim+X): speaks the last utterance again; twice shows it in a browseable message (`nvda/source/globalCommands.py:5566`). Built-in. Gap: reading speech history, which waits on the speech observers scope question.
+- [ ] Copy last spoken information (Verbatim+Control+X) to the clipboard (`nvda/source/globalCommands.py:5589`). Built-in, the same gap.
+
+#### System tray and taskbar lists
+
+- [ ] The system tray and taskbar lists (Verbatim+F11, once and twice) as a global module reading File Explorer through `reads` (Dickson, 2026-11-03). They read the MSAA children of the taskbar's `Windows.UI.Input.InputSite.WindowClass` window, the taskbar's buttons under its first child, and click an item at its location, as the `systrayList` add-on does. Verbatim: in Core (test-coverage, "System tray list and task bar"; [parity](../parity/system.md), "The system tray and taskbar list").
+
+#### File Explorer
+
+The module `explorer` (`nvda/source/appModules/explorer.py:1`), class choice at `nvda/source/appModules/explorer.py:231`; the extension also holds the `dllhost` module's properties window class, which NVDA takes from the `explorer` module. Verbatim has the shell staging windows' silence, the Alt+Tab switcher and the folder window in Core today (test-coverage, "Shell staging windows", "Alt+Tab switcher", "File Explorer folder window").
 
 - [ ] The Alt+Tab switcher: items spoken alone while Alt is held, and the frame's own focus dropped (`nvda/source/appModules/explorer.py:35`, `nvda/source/appModules/explorer.py:40`). Built-in: a node rule on `alt-held` and a focus veto.
 - [ ] The search band's redundant MSAA focus refused (`nvda/source/appModules/explorer.py:48`). Built-in: a focus veto, needed on Windows 11 24H2 and not on 25H2.
@@ -144,23 +168,10 @@ The module `explorer` (`nvda/source/appModules/explorer.py:1`), class choice at 
 - [ ] A window open in the input panel's process re-sent to its own module (`nvda/source/appModules/explorer.py:484`). Built-in with the emoji panel below. Gap: a verdict handing an event to another application's module.
 - [ ] Good UI Automation shell roots, and the module's own application version (`nvda/source/appModules/explorer.py:214`). Built-in: `backend` rules.
 
-### Other Windows inbox applications
+#### The input panel
 
-- [ ] Notepad: tab switches announced on selection, the status bar found for Notepad 11, and the "go to line" field not taken for a dialog (`nvda/source/appModules/notepad.py:1`, `nvda/source/appModules/notepad.py:24`, `nvda/source/appModules/notepad.py:25`, `nvda/source/appModules/notepad.py:81`). Built-in: an `on-event` hook, `status-bar`, a node rule.
-- [ ] Calculator: the module itself, with its name-change cache (`nvda/source/appModules/calculator.py:1`, `nvda/source/appModules/calculator.py:45`). Built-in.
-- [ ] Calculator: history and memory items named from their children (`nvda/source/appModules/calculator.py:52`). Built-in: `on-node`.
-- [ ] Calculator: typed characters echoed whenever typing echo is "edit controls only" (`nvda/source/appModules/calculator.py:61`). Built-in: a `[typing-echo]` declaration bound to a module setting.
-- [ ] Calculator: name changes spoken at once except for results and expressions (`nvda/source/appModules/calculator.py:72`). Built-in: a holding `on-event`.
-- [ ] Calculator: the display's update notification, speaking the result unless a digit was typed (`nvda/source/appModules/calculator.py:94`). Built-in: a holding `on-event` with `on-cancel = "drop"`.
-- [ ] Calculator: Enter, Escape and Delete speak the result (`nvda/source/appModules/calculator.py:153`). Built-in: pass-through commands.
-- [ ] Calculator: the digit and operator keys set the flag that stops the result being spoken (`nvda/source/appModules/calculator.py:188`). Built-in: a pass-through command.
-- [ ] Settings: the sound page's volume meters not read as progress bars (`nvda/source/appModules/systemsettings.py:1`, `nvda/source/appModules/systemsettings.py:12`, `nvda/source/appModules/systemsettings.py:13`). Built-in: a node rule. Verbatim: the pages themselves are Core (test-coverage, "Settings app").
-- [ ] Task Manager: layout children of a row read as content, its row icons skipped, and its bad UI Automation windows (`nvda/source/appModules/taskmgr.py:1`, `nvda/source/appModules/taskmgr.py:25`, `nvda/source/appModules/taskmgr.py:30`, `nvda/source/appModules/taskmgr.py:31`). Built-in: node rules `presentation`, `backend` rules. Read end to end once the installation phase's UIAccess lets Verbatim read an elevated window; `mockapp` stands in until then.
-- [ ] Quick Settings: calendar day items named from their text, toggle buttons' repeated item status and value suppressed, the brightness button a button (`nvda/source/appModules/shellexperiencehost.py:1`, `nvda/source/appModules/shellexperiencehost.py:21`, `nvda/source/appModules/shellexperiencehost.py:31`, `nvda/source/appModules/shellexperiencehost.py:38`, `nvda/source/appModules/shellexperiencehost.py:41`, `nvda/source/appModules/shellexperiencehost.py:49`, `nvda/source/appModules/shellexperiencehost.py:50`, `nvda/source/appModules/shellexperiencehost.py:58`). Built-in: node rules, `on-event` on `item-status` and `value-change`.
-- [ ] Open With: unlabelled application tiles named from their second child, and the flyout given focus when focus enters it (`nvda/source/appModules/openwith.py:1`, `nvda/source/appModules/openwith.py:15`, `nvda/source/appModules/openwith.py:25`, `nvda/source/appModules/openwith.py:30`, `nvda/source/appModules/openwith.py:35`). Built-in: `on-node`, `on-event` on `focus-entered`. Gap: a node action to focus, from the office phase's node actions.
-- [ ] Start and search: the search field's text not spoken when Start closes, suggestion names and ancestry fixed (`nvda/source/appModules/searchui.py:1`, `nvda/source/appModules/searchui.py:21`, `nvda/source/appModules/searchui.py:54`, `nvda/source/appModules/searchui.py:55`, `nvda/source/appModules/searchui.py:68`). Built-in: rules and `on-node`.
-- [ ] Start and search: the results document's stray focus refused unless an ancestor is focused (`nvda/source/appModules/searchui.py:32`). Built-in, by the ruling on a focus veto needing a live read before the commit (recommended: a rule action reading an ancestor's live focused state in Core's focus read).
-- [ ] Voice access: its main window read through UI Automation and its notifications always processed and spoken (`nvda/source/appModules/voiceaccess.py:1`, `nvda/source/appModules/voiceaccess.py:19`, `nvda/source/appModules/voiceaccess.py:38`). Built-in: a `backend` rule and a notification `accept` rule.
+The emoji panel, clipboard history, the modern keyboard and the input method candidate window, all NVDA's one module for the input panel's process.
+
 - [ ] The emoji panel, clipboard history and modern keyboard: the module, with browse mode off for clipboard history (`nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:1`, `nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:167`, `nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:404`). Built-in, after the product phase's input method candidate support.
 - [ ] The input method candidate window: the current page and selected candidate spoken when shown and when focus enters it (`nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:29`, `nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:35`, `nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:54`). Built-in, `on-event` on `shown` and `focus-entered`.
 - [ ] Candidate items: numbered, named and described, duplicate selections ignored, a new page spoken whole (`nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:63`, `nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:104`). Built-in.
@@ -171,19 +182,51 @@ The module `explorer` (`nvda/source/appModules/explorer.py:1`), class choice at 
 - [ ] The modern keyboard's notifications spoken (`nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:372`). Built-in.
 - [ ] Focus stuck in the modern keyboard after clipboard history closes, released (`nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:391`). Built-in.
 - [ ] Clipboard history's closing live region not spoken (`nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py:439`). Built-in: a node rule.
+
+#### Calculator
+
+- [ ] Calculator: the module itself, with its name-change cache (`nvda/source/appModules/calculator.py:1`, `nvda/source/appModules/calculator.py:45`). Built-in.
+- [ ] Calculator: history and memory items named from their children (`nvda/source/appModules/calculator.py:52`). Built-in: `on-node`.
+- [ ] Calculator: typed characters echoed whenever typing echo is "edit controls only" (`nvda/source/appModules/calculator.py:61`). Built-in: a `[typing-echo]` declaration bound to a module setting.
+- [ ] Calculator: name changes spoken at once except for results and expressions (`nvda/source/appModules/calculator.py:72`). Built-in: a holding `on-event`.
+- [ ] Calculator: the display's update notification, speaking the result unless a digit was typed (`nvda/source/appModules/calculator.py:94`). Built-in: a holding `on-event` with `on-cancel = "drop"`.
+- [ ] Calculator: Enter, Escape and Delete speak the result (`nvda/source/appModules/calculator.py:153`). Built-in: pass-through commands.
+- [ ] Calculator: the digit and operator keys set the flag that stops the result being spoken (`nvda/source/appModules/calculator.py:188`). Built-in: a pass-through command.
+
+#### Start and search
+
+- [ ] Start and search: the search field's text not spoken when Start closes, suggestion names and ancestry fixed (`nvda/source/appModules/searchui.py:1`, `nvda/source/appModules/searchui.py:21`, `nvda/source/appModules/searchui.py:54`, `nvda/source/appModules/searchui.py:55`, `nvda/source/appModules/searchui.py:68`). Built-in: rules and `on-node`.
+- [ ] Start and search: the results document's stray focus refused unless an ancestor is focused (`nvda/source/appModules/searchui.py:32`). Built-in, by the ruling on a focus veto needing a live read before the commit (recommended: a rule action reading an ancestor's live focused state in Core's focus read).
+
+#### Other Windows inbox applications
+
+Each application here is one extension, named at the start of its item: Notepad, Settings, Task Manager, Quick Settings, Open With, Voice access and Windows Terminal. NVDA's modules for them share no code.
+
+- [ ] Notepad: tab switches announced on selection, the status bar found for Notepad 11, and the "go to line" field not taken for a dialog (`nvda/source/appModules/notepad.py:1`, `nvda/source/appModules/notepad.py:24`, `nvda/source/appModules/notepad.py:25`, `nvda/source/appModules/notepad.py:81`). Built-in: an `on-event` hook, `status-bar`, a node rule.
+- [ ] Settings: the sound page's volume meters not read as progress bars (`nvda/source/appModules/systemsettings.py:1`, `nvda/source/appModules/systemsettings.py:12`, `nvda/source/appModules/systemsettings.py:13`). Built-in: a node rule. Verbatim: the pages themselves are Core (test-coverage, "Settings app").
+- [ ] Task Manager: layout children of a row read as content, its row icons skipped, and its bad UI Automation windows (`nvda/source/appModules/taskmgr.py:1`, `nvda/source/appModules/taskmgr.py:25`, `nvda/source/appModules/taskmgr.py:30`, `nvda/source/appModules/taskmgr.py:31`). Built-in: node rules `presentation`, `backend` rules. Read end to end once the installation phase's UIAccess lets Verbatim read an elevated window; `mockapp` stands in until then.
+- [ ] Quick Settings: calendar day items named from their text, toggle buttons' repeated item status and value suppressed, the brightness button a button (`nvda/source/appModules/shellexperiencehost.py:1`, `nvda/source/appModules/shellexperiencehost.py:21`, `nvda/source/appModules/shellexperiencehost.py:31`, `nvda/source/appModules/shellexperiencehost.py:38`, `nvda/source/appModules/shellexperiencehost.py:41`, `nvda/source/appModules/shellexperiencehost.py:49`, `nvda/source/appModules/shellexperiencehost.py:50`, `nvda/source/appModules/shellexperiencehost.py:58`). Built-in: node rules, `on-event` on `item-status` and `value-change`.
+- [ ] Open With: unlabelled application tiles named from their second child, and the flyout given focus when focus enters it (`nvda/source/appModules/openwith.py:1`, `nvda/source/appModules/openwith.py:15`, `nvda/source/appModules/openwith.py:25`, `nvda/source/appModules/openwith.py:30`, `nvda/source/appModules/openwith.py:35`). Built-in: `on-node`, `on-event` on `focus-entered`. Gap: a node action to focus, from the office phase's node actions.
+- [ ] Voice access: its main window read through UI Automation and its notifications always processed and spoken (`nvda/source/appModules/voiceaccess.py:1`, `nvda/source/appModules/voiceaccess.py:19`, `nvda/source/appModules/voiceaccess.py:38`). Built-in: a `backend` rule and a notification `accept` rule.
+- [ ] Windows Terminal's second identity as a focus veto rule of the Terminal built-in, judged in the listener: every focus event from a `TermControl` whose UI Automation runtime id starts 14 is dropped, so only the identity starting 42 is announced and followed (Dickson, 2026-11-09). In each of the 156 focus events measured from a 14 identity, a 42 from the same process arrived within 1 second, in either order; where the 14 comes first, "terminal" is said when the 42 arrives instead, the rule's one cost, measured by rerunning the experiment's judge with the order and the gap recorded. Node matchers gain the runtime id, exact and prefix, and the listener's cache carries it. Tests: the terminal announced once and followed for each order of the two identities, and with two panes in one window; the `windows_terminal_` scenarios without the optional repeated "terminal". Evidence: `experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/`.
+
+Not a built-in extension:
+
 - [ ] Hosted applications (`wwahost`) named by the application they host, their content not taken for a browse document (`nvda/source/appModules/wwahost.py:1`, `nvda/source/appModules/wwahost.py:41`). Core: application identity, which extensions build on.
 
 Ruled not applicable:
 
 - The Client Server Runtime process's module (`nvda/source/appModules/csrss.py:1`, `nvda/source/appModules/csrss.py:16`): it works around NVDA's own check of whether a process is alive, which Verbatim does not make.
 
-### Sleep mode declarations
+#### Self-voicing applications
+
+One extension of `sleep-mode` declarations for applications with speech of their own.
 
 - [ ] Sleep mode on by default for Cicero, DocTTS, Dosvox, EsySuite and OBU, applications with speech of their own (`nvda/source/appModules/cicero.py:6`, `nvda/source/appModules/doctts.py:4`, `nvda/source/appModules/dosvox.py:4`, `nvda/source/appModules/esysuite.py:16`, `nvda/source/appModules/obu.py:12`). Built-in: `sleep-mode` declarations seeding Core's list.
 
-### Third-party application modules
+#### Third-party applications
 
-Each is triaged first against stock Verbatim, and only what is still needed is ported.
+Each application is one extension, named at the start of its items. Each is triaged first against stock Verbatim, and only what is still needed is ported.
 
 - [ ] 1Password: name, item status and enabled property changes ignored, which it floods (`nvda/source/appModules/1password.py:1`, `nvda/source/appModules/1password.py:11`). Built-in: event drop rules.
 - [ ] Audacity: ampersands removed from button names (`nvda/source/appModules/audacity.py:1`, `nvda/source/appModules/audacity.py:11`, `nvda/source/appModules/audacity.py:12`). Built-in: a node rule `transform`.
@@ -207,22 +250,25 @@ Each is triaged first against stock Verbatim, and only what is still needed is p
 - [ ] Web conference plugin: its redundant progress bar not announced (`nvda/source/appModules/webconferenceplugin.py:1`, `nvda/source/appModules/webconferenceplugin.py:13`, `nvda/source/appModules/webconferenceplugin.py:14`). Built-in: a node rule.
 - [ ] Zoom: alerts from its chat notification window spoken (`nvda/source/appModules/zoom.py:1`, `nvda/source/appModules/zoom.py:11`). Built-in. Gap: an `alert` event kind.
 
-### Window-class overlays
+#### Windows common controls
+
+Global modules for NVDA's overlays on standard Windows controls, chosen by window class.
 
 - [ ] The month calendar: read as a calendar with its date as the value, and the date spoken after each arrow, Home, End, Page Up and Page Down (`nvda/source/NVDAObjects/IAccessible/SysMonthCal32.py:11`, `nvda/source/NVDAObjects/IAccessible/SysMonthCal32.py:21`, `nvda/source/NVDAObjects/IAccessible/SysMonthCal32.py:40`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2889`). Built-in: a node rule and pass-through commands in a global scope for the class.
+- [ ] The HTML Help keyword list: no sibling navigation, and its focused item spoken when the list gains focus (`nvda/source/NVDAObjects/IAccessible/hh.py:13`, `nvda/source/NVDAObjects/IAccessible/hh.py:45`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2890`). Built-in: an `on-focus` redirect.
+
+#### UI toolkits
+
+Global modules for NVDA's overlays on the Delphi, Qt and DevExpress toolkits, chosen by window or element class.
+
 - [ ] Delphi: rich views read without a name as static text or edit fields, group boxes as groupings, forms as dialogs, tab sheets as property pages (`nvda/source/NVDAObjects/IAccessible/delphi.py:6`, `nvda/source/NVDAObjects/IAccessible/delphi.py:14`, `nvda/source/NVDAObjects/IAccessible/delphi.py:22`, `nvda/source/NVDAObjects/IAccessible/delphi.py:27`, `nvda/source/NVDAObjects/IAccessible/delphi.py:31`, `nvda/source/NVDAObjects/IAccessible/delphi.py:35`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2853` to 2883). Built-in: node rules by window class.
 - [ ] Qt: a client with one widget redirects focus to it, containers and table rows bounce focus to their active child, a menu's late focus refused, layered panes and the application's description fixed (`nvda/source/NVDAObjects/IAccessible/qt.py:35`, `nvda/source/NVDAObjects/IAccessible/qt.py:60`, `nvda/source/NVDAObjects/IAccessible/qt.py:76`, `nvda/source/NVDAObjects/IAccessible/qt.py:109`, `nvda/source/NVDAObjects/IAccessible/qt.py:115`, `nvda/source/NVDAObjects/IAccessible/qt.py:121`, `nvda/source/NVDAObjects/IAccessible/qt.py:127`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2898` to 2910). Built-in: rules and `on-focus` redirects; a container's focus accepted when it has an active child waits on the same ruling.
 - [ ] Qt table cells: Tab and the arrows move by column and speak the newly focused cell (`nvda/source/NVDAObjects/IAccessible/qt.py:84`, `nvda/source/NVDAObjects/IAccessible/qt.py:87`, `nvda/source/NVDAObjects/IAccessible/qt.py:94`). Built-in, pass-through commands.
-- [ ] The HTML Help keyword list: no sibling navigation, and its focused item spoken when the list gains focus (`nvda/source/NVDAObjects/IAccessible/hh.py:13`, `nvda/source/NVDAObjects/IAccessible/hh.py:45`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2890`). Built-in: an `on-focus` redirect.
-- [ ] AkelPad: the editor's name cleared, and Control+Up and Down moving by line (`nvda/source/NVDAObjects/IAccessible/akelEdit.py:10`, `nvda/source/NVDAObjects/window/akelEdit.py:146`, `nvda/source/NVDAObjects/window/akelEdit.py:158`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2893`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2894`). Built-in.
-- [ ] AkelPad's text: line numbers and line starts read through AkelEdit's own messages (`nvda/source/NVDAObjects/window/akelEdit.py:29`, `nvda/source/NVDAObjects/window/akelEdit.py:45`, `nvda/source/NVDAObjects/window/akelEdit.py:53`). Placement by the reader text variant design above.
-- [ ] Visual Studio IntelliSense: the selected item spoken at once, the list's live region silenced, completion tool tips' duplicate opens dropped (`nvda/source/NVDAObjects/UIA/VisualStudio.py:18`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:22`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:41`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:44`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:61`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:69`). Built-in.
 - [ ] DevExpress rich edit: its broken text pattern not used (`nvda/source/NVDAObjects/UIA/__init__.py:2921`). Built-in: a rule.
 
-### Verbatim's own features
+#### Visual Studio
 
-- [ ] The system tray and taskbar lists (Verbatim+F11, once and twice) as a global module reading File Explorer through `reads` (Dickson, 2026-11-03). They read the MSAA children of the taskbar's `Windows.UI.Input.InputSite.WindowClass` window, the taskbar's buttons under its first child, and click an item at its location, as the `systrayList` add-on does. Verbatim: in Core (test-coverage, "System tray list and task bar"; [parity](../parity/system.md), "The system tray and taskbar list").
-- [ ] Windows Terminal's second identity as a focus veto rule of the Terminal built-in, judged in the listener: every focus event from a `TermControl` whose UI Automation runtime id starts 14 is dropped, so only the identity starting 42 is announced and followed (Dickson, 2026-11-09). In each of the 156 focus events measured from a 14 identity, a 42 from the same process arrived within 1 second, in either order; where the 14 comes first, "terminal" is said when the 42 arrives instead, the rule's one cost, measured by rerunning the experiment's judge with the order and the gap recorded. Node matchers gain the runtime id, exact and prefix, and the listener's cache carries it. Tests: the terminal announced once and followed for each order of the two identities, and with two panes in one window; the `windows_terminal_` scenarios without the optional repeated "terminal". Evidence: `experiments/windows-terminal-raises-focus-from-a-second-runtime-identity/`.
+- [ ] Visual Studio IntelliSense: the selected item spoken at once, the list's live region silenced, completion tool tips' duplicate opens dropped (`nvda/source/NVDAObjects/UIA/VisualStudio.py:18`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:22`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:41`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:44`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:61`, `nvda/source/NVDAObjects/UIA/VisualStudio.py:69`). Built-in.
 
 ## Verification
 
@@ -243,6 +289,6 @@ Each is triaged first against stock Verbatim, and only what is still needed is p
 
 ## Progress
 
-Parity: 0 of 93 items in scope (the NVDA items in "Synthesizers", "Global commands", "Installing extensions", the application modules and the window-class overlays).
+Parity: 0 of 93 items in scope (the NVDA items in "Synthesizers", "Global commands in Core", "Installing extensions" and "Built-in extensions").
 
-Out of scope: 96 rows (application modules for discontinued applications: AIM, Azardi, Instantbird, LoudTalks, Miranda IM, MSN Messenger, Lotus Symphony, Tween, Windows Live Mail, Outlook Express and the Windows 7 Calculator; and the add-on store).
+Out of scope: 104 rows (AkelPad, 8 rows, by Dickson's ruling of 2026-12-03; application modules for discontinued applications: AIM, Azardi, Instantbird, LoudTalks, Miranda IM, MSN Messenger, Lotus Symphony, Tween, Windows Live Mail, Outlook Express and the Windows 7 Calculator; and the add-on store).

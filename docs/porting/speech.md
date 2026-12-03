@@ -1,0 +1,29 @@
+# Speech and phrases
+
+Part of [the porting guide](readme.md). How a ported behaviour composes what is said, and what the speech process owns.
+
+## Composing speech
+
+- Speech is composed in Core, by a job, as a `Say` effect; the driver stamps each `Say` with its job's key fence, so a later key's cut finds it. Nothing else speaks: not a reader, not a worker, not a record's answer. A record whose answer produces speech queues a job that says it, so the speech takes its place in Core's order.
+- Silence is the absence of a `Say`. There is no speech-mode flag, and nothing is switched off and on around an action.
+- Core emits semantic segments (text with its language and formatting runs, spelling, marks) and never reads the synthesizer: the speech process renders the segments with its driver, as NVDA's composition reads the synthesizer only to render (`speech/speech.py:597`).
+- A last reported value (tree level, table, language, formatting) is a `LastReported<T>` in the consumer's record, written at composition where NVDA writes it, never at delivery.
+- The priority of a `Say` is chosen by the job from a parsed enum (a notification's processing, a live region's politeness), never from a raw value.
+- Focus speech is tagged with its subject, its had-focus mark and its ancestors. When a commit or a foreground change overtakes it, Core sends the speech process a `Cull` of those utterances; the speech process keeps no focus fact.
+- A mark in an utterance reports back as an input with the utterance's one ending; the record that said it holds the utterance's `Call` and queues the job that acts on a mark, as say-all's line reached does.
+- A key's speech cut is a queued job, as NVDA queues it (`inputCore.py` 594 to 603), and say-all stops inside that job.
+
+## Phrases
+
+- A phrase is defined where it is spoken, with `msg!` and its key and English text: `msg!("no-title", "No title")`. Its placeholders are checked at compile time, and the English Fluent file is generated from every `msg!`.
+- A key is kebab case, names the phrase rather than its place, and is unique across Verbatim; two `msg!` calls with one key and different text are an error (Claude, 2026-12-03).
+- A ported phrase uses NVDA's English text word for word, so the comparison with NVDA's speech matches and users hear familiar words. NVDA's non-English translations are never imported (CLAUDE.md, "NVDA provenance"); other languages are Verbatim's own Fluent files, kept by translators and checked against the English keys by the build.
+- A built-in extension keeps its strings in its own `locale/` folder, as an installed extension does (scope, "What lives in Core and what in extensions"), not in `crates/verbatim-i18n`.
+- Text read from the application is spoken as read, never passed through `msg!`.
+
+## What the speech process owns
+
+- The speech process is one root with no shared locks ([the state plan](state.md#the-speech-process)): the queues per priority, the one current output, the synthesizer's lifecycle, ducking, and the speech settings: the settings ring and the per-profile speech values (rate, voice, the driver's own settings). Core's `Settings` holds none of them.
+- The active profile stack is derived in Core from the records that decide it and sent to the speech process in order with speech; Core stores no stack and pairs no enter with an exit.
+- The speech-text stage, for translation and rewriting add-ons, is a step of the speech process's pipeline in a host of its own; Core's queue never waits on it.
+- Synthesizers, built-in ones included, are extensions that pass one contract suite.

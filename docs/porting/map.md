@@ -1,0 +1,68 @@
+# Where NVDA's code goes
+
+Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives in Verbatim, how a folder is laid out, and how a port keeps NVDA's names and order.
+
+## The layout
+
+- Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are (scope, "Source organization").
+- Core is a small `machinery/` part (the driver, the queue, tickets, end causes, the peer and application records, held views) and one `features/<area>/` folder per feature, named after the NVDA module it ports. Machinery holds no feature logic.
+- A built-in extension lives in `extensions/builtin/<extension>/`, named after its application or its theme ([Extensions and built-ins](extensions.md)).
+- One central `features.rs` list names the feature modules in order, a line each, and declares the enums features extend: `FocusKind`, the queue's job enum, the command table and the `Features` record. A new feature's one edit outside its folder is its line there.
+- A feature folder holds its rules, its record with its `decided` and `observed` halves, its `FocusKind` variant's facts if it has any, its commands, its phrases, its record tests, and a `scenarios/` folder with each scenario file, its recordings and its snapshot. The scenario runner finds scenarios by walking `features/*/scenarios/` and the built-ins' `scenarios/` folders, so no registry is edited.
+- Each feature folder's module comment names the NVDA files it mirrors, with their pinned paths, and describes its mechanism, which is where a reviewer looks first.
+- A reader never gets a feature folder. A new property's parse is one change in the backend's one parse at the boundary; a new step is a contract touch ([Asking the readers](readers.md)).
+
+## The map
+
+The homes the scope and the source organization study name, and the ones that follow from the same rule (Claude, 2026-12-03, marked "rule" in the last column). An area whose phase design is still open says so; the port list places every remaining item.
+
+| NVDA module | Verbatim's home | Source |
+|---|---|---|
+| `eventHandler.py`: event acceptance, the focus's queueing and execution, overtaken focus speech | `features/focus/` | study |
+| `api.py`: the focus object, the foreground, `getFocusAncestors` | `features/focus/` and the `Foreground` record | study |
+| `api.py` and `globalCommands.py`: the navigator, review and object navigation | `features/review/` | study |
+| `speech/speech.py`: `speakObject`, `getPropertiesSpeech`, the state and role order | `features/announcement/` | study |
+| `editableText.py` and `NVDAObjects/behaviors.py`'s `EditableText` | `features/editable_text/` | study |
+| `inputCore.py`, `scriptHandler.py`, `keyboardHandler.py`: gesture execution, the speech cut, the press tally | `features/keys/`, with the hook thread in `crates/verbatim-input-windows` | study |
+| `NVDAObjects/behaviors.py`'s `Terminal` and `LiveText`, `NVDAObjects/UIA/winConsoleUIA.py`, `winConsoleHandler.py` | `features/terminal/`, with segmentation staying in `crates/verbatim-text` | scope |
+| `speech/sayAll.py` | `features/say_all/`, its stop inside the key's cut job in `features/keys/` | study |
+| `NVDAObjects/behaviors.py`'s `ProgressBar` | `features/progress_bar/` | study |
+| Live regions: `NVDAObjects/__init__.py` 1238, `NVDAObjects/UIA/__init__.py` 1641 | `features/live_region/` | study |
+| Toasts: `NVDAObjects/UIA/__init__.py`'s `Toast_win10` | `features/toast/` | study |
+| Menus: `IAccessibleHandler/__init__.py` 976 to 1002 | `features/menus/` | study |
+| `speech/manager.py`, `speech/commands.py` | the speech process's one root | scope |
+| `synthDrivers/` | synthesizer extensions, each passing the contract suite | scope |
+| `appModules/<name>.py` | `extensions/builtin/<name>/`, an app module; discontinued applications are out of scope | scope |
+| `globalCommands.py`: commands an add-on could write through the extension API | global built-in modules, grouped by NVDA's own categories | scope |
+| `globalCommands.py`: review, navigation, say-all's commands, the status bar, previous and next command | Core for now; whether they move is decided later | scope |
+| `UIAHandler/` and `NVDAObjects/UIA/`: registration, events, reads | the listener's and outposts' UI Automation backends (`crates/verbatim-uia`, `crates/verbatim-uia-rops`), parsed once at the boundary | scope |
+| `IAccessibleHandler/` and `NVDAObjects/IAccessible/`: win events, MSAA and IAccessible2 reads | the MSAA backend (`crates/verbatim-ia2`) | scope |
+| `NVDAObjects/window/`: window messages, `edit.py`'s `EM_*` reads | the window-message backend (`crates/verbatim-win32`) | scope |
+| Overlay classes chosen by predicates (`findOverlayClasses`) | a pure classification in the Core feature that owns the class; an app module's overlays become node rules | rule |
+| `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech process | scope |
+| `gui/` | the GUI shell (`crates/verbatim-gui`) | rule |
+| `textInfos/` and each API's `TextInfo` | the text interface, not yet designed ([Text](text.md)) | scope |
+| `browseMode.py`, `cursorManager.py`, `virtualBuffers/`, `nvdaHelper/vbufBase/` | decided by the browse document's design ([the browse phase](../roadmap/browse.md)) | scope |
+| `JABHandler.py`, `NVDAObjects/JAB/` | the Java reader ([the Java phase](../roadmap/java.md)) | rule |
+| `braille/`, `brailleDisplayDrivers/` | [the braille phase](../roadmap/braille.md) | rule |
+| `mathPres/` | [the maths phase](../roadmap/maths.md) | rule |
+| `contentRecog/` | [the OCR phase](../roadmap/ocr.md) | rule |
+| `_remoteClient/` | [the Remote phase](../roadmap/remote.md) | rule |
+| `addonHandler/`, `addonStore/`, `extensionPoints/` | not translated ([Don't translate](dont-translate.md)) | scope |
+
+NVDA has central dispatch lists too (`NVDAObjects/window/__init__.py` 100 to 141, `NVDAObjects/UIA/__init__.py` 1464 to 1474), so the one `features.rs` line per feature is NVDA-like.
+
+## Matching NVDA's structure
+
+GPL-tier feature code is written so a reviewer can hold it beside NVDA's file and read down both. The rules:
+
+- Names: a function keeps NVDA's name in snake case, with `script_` and `event_` prefixes kept, so a search for NVDA's name finds it: `script_caret_moveByLine` is `script_caret_move_by_line`, `event_gainFocus` is `event_gain_focus`. A run of two or more capitals is one word: `isUIAWindow` is `is_uia_window` (Claude, 2026-12-03).
+- Order: functions appear in the order NVDA's file defines them, and a function's statements in NVDA's order, so each `if` and early `return` lines up.
+- Control flow: NVDA's branches stay branches. Where Verbatim's model changes a step (a wait, a read that crosses, a timer), the step becomes the idiom's one expression in place, and the rest of the function keeps NVDA's flow around it.
+- Each function's doc comment cites its NVDA source by path and line range at the pinned commit, as `editableText.py` 181 to 192; writing the citation is what exposes logic left out.
+- A reshape the model forces (a decision moved to the job's turn, a read gathered into one batch) is marked `// PORT NOTE: <why>` on the line, so the side-by-side reviewer is not misled.
+- Platform-neutral crates (CLAUDE.md lists them) take none of this: they implement from [the parity ledger](../parity/readme.md) and [NVDA's behaviour in prose](../nvda/readme.md), cite those, and name no NVDA file, function or line.
+
+## Measuring a change
+
+A change is measured by its outside touches (files it edits outside the homes of the behaviours it changes, shared declarations counted apart) and its spread (the homes it touches against the files NVDA touches for the same behaviour). The target is one outside touch, the `features.rs` line, plus the documents CLAUDE.md requires. The contract touches a behaviour may add, each a reviewed decision: a property in the property table, a batch step (Dickson's), a message type, an extension interface import (Dickson's). [Markers and the per-item record](markers.md) says where the figures are written.

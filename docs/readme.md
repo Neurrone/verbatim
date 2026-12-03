@@ -74,6 +74,18 @@ captures and troubleshooting.
   [display model](roadmap/display-model.md),
   [extension console](roadmap/console.md), [braille](roadmap/braille.md)
   and [magnifier](roadmap/magnifier.md).
+- [The porting guide](porting/readme.md) — how each NVDA pattern is
+  written in the rewrite, read before porting any NVDA behaviour; its parts:
+  [where NVDA's code goes](porting/map.md), [the state plan](porting/state.md),
+  the idioms for [waiting, timers, threads and events](porting/idioms-flow.md),
+  [focus, output and extension points](porting/idioms-focus.md) and
+  [state, caches, lifecycles and reads](porting/idioms-state.md),
+  [asking the readers](porting/readers.md), [text](porting/text.md),
+  [speech and phrases](porting/speech.md),
+  [extensions and built-ins](porting/extensions.md),
+  [tests, scenarios and recordings](porting/verification.md),
+  [don't translate](porting/dont-translate.md) and
+  [markers and the per-item record](porting/markers.md).
 - [Completed milestones](roadmap-done.md) — what each finished milestone
   delivered.
 - [Parity ledger](parity/readme.md) — what NVDA does for each behaviour

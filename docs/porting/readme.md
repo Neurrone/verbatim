@@ -1,0 +1,66 @@
+# The porting guide
+
+How each NVDA pattern is written in Verbatim's rewrite, so that every agent porting NVDA behaviour writes it the same way. Read this page and the parts your item touches before writing any code. The decisions behind the rules are in [the rewrite's agreed scope](../design/rewrite/scope.md) and [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md); the names used in the code sketches are [the rewrite's design](../design/rewrite/design.md)'s, and where the two differ the scope wins. Each rule is Dickson's (2026-12-03) unless marked "(Claude, 2026-12-03)" or dated otherwise.
+
+The guide is the rewrite's translation guide, which [the skeleton phase](../roadmap/skeleton.md) names among its designs. A wrong output that a rule here produced is fixed here as well as in the code (scope, "How the port is run").
+
+## Ground rules
+
+- Core's jobs are async functions run one at a time from its queue. A job waits only through `cx.ask` and the two approved waits, "run what's pending" and a wait for blocking work on Core's own side. Behaviour that outlives one job lives in a record.
+- State is `decided` (changed only by the running job) and `observed` (the outside world, and Core's own requests in flight). An input handled out of turn, an answer included, reaches only the `observed` halves; anything it wants decided becomes a queued job.
+- Each owner's record holds both its halves. Facts about the focused control hang off the committed focus's `FocusKind`. Use the planned record from [the state plan](state.md); a new field is classified in the state ledger and never copies a fact another record owns.
+- Invalid states are unrepresentable, and no valid-looking value stands for a miss: a value that can be missing is parsed at the boundary into a type whose variants name the miss.
+- Core asks the readers only through the generic batch of steps; a named request is the exception, for what cannot be a step. Dickson approves every new batch step.
+- GPL-tier feature code matches NVDA's structure: its names, its order and its control flow, so a reviewer reads the two side by side. Platform-neutral crates get only concepts and pointers to the parity ledger, never NVDA's code (CLAUDE.md, "NVDA provenance").
+- One expression per pattern: write each NVDA pattern the way its entry in the idiom files says, and no other way.
+- Flag rather than guess: `TODO(port)` for what you cannot port with confidence, `PERF(port)` for a performance idiom left plain. Both are counted in CI.
+- Do not translate the mechanisms on [the don't-translate list](dont-translate.md); each is replaced, and the list says by what.
+- Built-in extensions group related commands and modules by theme, one extension per application or family of applications; never one command per extension.
+- Each feature folder in Core and each built-in module folder holds its code, its record, its phrases, its tests, its scenarios, its recordings and its snapshot.
+- The keyboard hook's and the audio thread's files are held by per-file Clippy lints, which replace the ownership scanner's hook and audio rules.
+
+## The parts
+
+- [Where NVDA's code goes](map.md): the map from NVDA's modules to Verbatim's homes, the folder layout, and how names and order follow NVDA's.
+- [The state plan](state.md): every planned record, process by process, with its Rust shape and its half, the shared shapes, and the invariants no type holds.
+- The control-flow idioms, NVDA's 101 recurring patterns, each with NVDA's shape, Verbatim's one expression and the trap it avoids:
+  - [Waiting, timers, threads and events](idioms-flow.md): 33 patterns.
+  - [Focus, output and extension points](idioms-focus.md): 34 patterns.
+  - [State, caches, lifecycles and reads](idioms-state.md): 34 patterns.
+- [Asking the readers](readers.md): the batch, per-read types, named misses, record-owned requests, and the held caret key.
+- [Text](text.md): NVDA's `TextInfo` against the batch's text steps, until the text interface is designed.
+- [Speech and phrases](speech.md): composing speech in Core, `msg!`, and what the speech process owns.
+- [Extensions and built-ins](extensions.md): what is an extension, how a built-in module is laid out and written.
+- [Tests, scenarios and recordings](verification.md): what a ported behaviour carries to prove it.
+- [Don't translate](dont-translate.md): NVDA mechanisms replaced rather than ported.
+- [Markers and the per-item record](markers.md): `TODO(port)`, `PERF(port)`, and what each finished item records for the measures.
+
+## Sketch conventions
+
+The code sketches use only names the design defines: `cx.ask`, `cx.read`, `cx.apply`, `cx.let_go`, `stage!` with its `ends_on` causes, the end causes `LaterKey`, `PendingFocus`, `KeyReleased` and `Committed`, `Op` steps by their names in `crates/verbatim-model/src/batch.rs`, `Due`, `Ticket`, `IdRef`, `Named<Id>`, `#[derive(NamesIds)]`, `msg!`, `FrontView`, `QueueView`, and the records of [the state plan](state.md). Where a sketch needs an operation the design has not named, it writes one of the stand-ins below, each listed under "Undecided" until the design names it:
+
+- `say(core, ..)`: emit a `Say` effect from inside `cx.apply`.
+- `push(core, job)`: queue a job from a transition.
+- `run_pending(cx)`: the "run what's pending" wait.
+- `blocking(cx, work)`: the wait for blocking work on Core's own side.
+- `read_type!(..)`: declare a feature's per-read type.
+
+A record's methods in a sketch (`core.queue.pending_focus()`, `core.versions.line_has(node)`) are the feature's own reads and transitions, written by the porter and named after what NVDA's code asks; they are not design names. A manifest sketch uses the rule grammar of [the extensions guide's rules page](../../books/extensions/src/reference/rules.md), which the rewrite's extensions design carries over.
+
+Citations of NVDA are to the pinned commit `732d1ce2f`; a path is under `nvda/source/` unless it starts with `nvdaHelper/`, which is under `nvda/`.
+
+## Undecided
+
+APIs and shapes a sketch needs that the design has not yet decided. Each is written in the guide as a stand-in or a described gap, never invented; when the design decides one, the stand-in is replaced here and in every sketch.
+
+- How a job emits `Say` and queues a job from inside `cx.apply` (the `say` and `push` stand-ins).
+- The call forms of the two approved waits: "run what's pending" and the wait for blocking work on Core's own side, the clipboard and slow shell calls included (the `run_pending` and `blocking` stand-ins).
+- The view an out-of-turn handler receives, which reaches only the `observed` halves: its type's name, and how a record's `answered` transition receives it.
+- How a `decided` record's `Due` becomes a queued job at its wake, and how the run id it carries is checked.
+- How a feature declares its per-read type from the property table (the `read_type!` stand-in), and how a batch is built for `cx.ask`.
+- How the held caret key rides in the outpost's one request: a field of `WaitForCaret` or a new step (Dickson's), and how the driver's stop tells the outpost its reason, so a later key ends the watch as "not moved".
+- The text interface: how features and extensions read and move through text over the batch's text steps ([Text](text.md)).
+- The `features.rs` list's macro: what each feature module exports under which fixed names.
+- The scenario file's format, the recording's markers, and named fixtures (the skeleton phase's design).
+- Extension API additions that several patterns need: `retake-focus`, `report-and-navigate`, `reads-settings` and `when` on rules, the listener's unwaitable target, a focus veto with a live read before the commit (extensions design question 8), and the node reference for a synthetic child. Each is Dickson's at its phase.
+- How a probe other than the caret (a value, a window's existence, an object-model program) is watched after the outpost sends a key: a new step, Dickson's.

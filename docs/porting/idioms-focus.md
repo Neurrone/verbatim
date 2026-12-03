@@ -1,0 +1,385 @@
+# Idioms: focus, output and extension points
+
+Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression with a sketch, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason. The sketch conventions and stand-ins are in [the guide's index](readme.md#sketch-conventions).
+
+## Focus judgement
+
+### Last queued focus against the focus executed
+
+- NVDA: keeps the last focus queued apart from the focus executed; some rules judge one, some the other. `eventHandler.py:40` and 183; `UIAHandler/__init__.py:902`.
+- Verbatim: two named facts. The committed focus is `decided`, in `Versions`; the readers' last told focus is `observed`, in `LastTold`. NVDA's last queued focus is computed over `Queue` and the committed focus at the decision, never stored. Each rule says which it judges, and keeps NVDA's choice: the duplicate test judges the last queued focus (`IAccessibleHandler/__init__.py:773`), uTorrent's acceptance the executed one (`appModules/utorrent.py:26`).
+- Trap: storing the last queued focus beside the queue is a second representation of it; a reader holding either is guessing.
+
+```rust
+/// IAccessibleHandler/__init__.py 773: judged against the last queued focus
+let duplicate = cx.read(|core| core.queue.last_queued_focus(&core.versions).same_as(&self.tell)).await;
+```
+
+### Focus redirect property before the commit
+
+- NVDA: an object names another as the real focus, followed in `executeEvent` before the pre-gain-focus work. `eventHandler.py:330` to 332; `appModules/mmc.py:17`; `NVDAObjects/IAccessible/qt.py:56`; `NVDAObjects/IAccessible/__init__.py:2344`; `NVDAObjects/window/excel.py:893`.
+- Verbatim: a stage of the focus job reads the target and commits it in place of the told node. For an extension, a `redirect-focus` node rule applied to Core's focus read before the commit.
+- Trap: a reader that redirects before telling Core hides the told node from Core's judgement.
+
+```rust
+/// eventHandler.py 330 to 332: follow focusRedirect before the commit
+let target = cx.ask(stage!("focus.redirect", ends_on: [PendingFocus]), outpost, [Op::Related { .. }]).await?;
+```
+
+### Focus bounce: a focus handler hands focus to another object
+
+- NVDA: in `event_gainFocus`, executes or queues a gain focus on a child or another object, sometimes unless a focus is pending. `appModules/explorer.py:101`; `appModules/logonui.py:27`; `appModules/spotify.py:26`; `NVDAObjects/IAccessible/hh.py:45`; `NVDAObjects/IAccessible/sysListView32.py:254`; `NVDAObjects/JAB/__init__.py:689`; `NVDAObjects/window/excel.py:2159`.
+- Verbatim: a new focus job pushed from the commit's transition, judged and limited like any focus, with the duplicate test applied as NVDA applies it. An extension's `replace(node)` pushes the same job (Claude, 2026-12-03: anything that names a new focus goes through the focus job, so the duplicate and limit rules apply).
+- Trap: a bounce executed directly commits a focus Core never judged.
+
+```rust
+/// NVDAObjects/IAccessible/sysListView32.py 254: hand focus to the focused item
+cx.apply(|core| push(core, FocusJob::from_child(child))).await;
+```
+
+### Event re-raised or promoted to another event
+
+- NVDA: a handler queues or executes a different event: a selection promoted to focus, a text change queuing a caret event unless one is pending, a script re-queued, a fake gain focus after an action. `appModules/mmc.py:31`; `appModules/powerpnt.py:448`; `appModules/explorer.py:484` to 497; `NVDAObjects/UIA/wordDocument.py:1055`; `NVDAObjects/UIA/__init__.py:2786`; `UIAHandler/__init__.py:1491`; `browseMode.py:2042`; `globalCommands.py:2561`.
+- Verbatim: a pushed job; "unless one is pending" is the new job's `arrive` merging into the waiting one. An extension's event to its own module is a pushed job too, never a direct call inside the guest; a fake focus after an action is a `Due`, then a focus job (Claude, 2026-12-03: one path for every event, so the queue's order holds).
+- Trap: a direct call skips the queue's order; an event re-raised in a reader is a second source Core cannot tell from the application's.
+
+```rust
+/// NVDAObjects/UIA/__init__.py 2786: a text change queues a caret event unless one is pending
+cx.apply(|core| push(core, CaretEvent { node: self.node })).await;   // CaretEvent::arrive merges with a waiting one
+```
+
+### Redirect an event to the existing focus object
+
+- NVDA: when the sender equals the focus by `compareElements`, routes the event to the focus object. `UIAHandler/__init__.py:809`.
+- Verbatim: Core compares the tell's node with the committed focus by runtime id; the announcement's data comes from the committed record.
+- Trap: a reader doing the compare holds a copy of the focus.
+
+```rust
+let is_focus = cx.read(|core| core.versions.committed_runtime_id() == self.tell.runtime_id()).await;
+```
+
+### Re-reading the system focus
+
+- NVDA: an app module asks the system for the focused object and executes a focus on it. `appModules/excel.py:90` and 100.
+- Verbatim: Core's focus job reads the system focus through the listener and judges it. For an extension, the `retake-focus` effect, an extension API addition (Dickson's at the extensions phase).
+- Trap: an extension that reads the system focus and acts on it is a second focus judge.
+
+```rust
+cx.apply(|core| push(core, FocusJob::retake())).await;
+```
+
+### Focus acceptance override and duplicate test
+
+- NVDA: a class or app module forces, refuses or conditionally allows a focus event, sometimes reading the current focus or the system; duplicates are judged by a method of the previous focus's class. `IAccessibleHandler/__init__.py:767` to 782; `NVDAObjects/IAccessible/__init__.py:874`; `NVDAObjects/IAccessible/msOffice.py:20`; `NVDAObjects/IAccessible/winword.py:561`; `UIAHandler/__init__.py:911`; `NVDAObjects/UIA/__init__.py:1632`; `appModules/calc.py:26`; `appModules/outlook.py:209`; `appModules/explorer.py:51`; `appModules/searchui.py:32` to 43; `appModules/instantbird.py:15`; `appModules/utorrent.py:21` to 26.
+- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the `Watch` filters, applied by the listener. A rule that needs a live read is a `Test` step in the focus walk's own batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from NVDA's last queued focus (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
+- Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape CLAUDE.md forbids.
+
+```rust
+/// UIAHandler/__init__.py 911: the live check rides in the walk
+let line = cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, [Op::Ancestors { .. }, Op::Test { .. }]).await?;
+```
+
+### Live system read at judgement time
+
+- NVDA: reads the foreground window, the focused window or a key state live while judging. `IAccessibleHandler/__init__.py:835`; `NVDAObjects/IAccessible/msOffice.py:23`; `eventHandler.py:403`; `NVDAObjects/__init__.py:1263`; `NVDAObjects/window/__init__.py:295`.
+- Verbatim: read the record that owns the fact (`Foreground`, `Keys`) at the job's turn. A live read by the shell only for the facts ADR 0003 lists: the hang check, and the window in front after a menu, popup or switcher ends (Claude, 2026-12-03). A fact is stamped at arrival only where NVDA judges at arrival.
+- Trap: a live system read from Core is a blocking call on the event path.
+
+```rust
+let in_front = cx.read(|core| core.foreground.window()).await;
+```
+
+### Application switch
+
+- NVDA: on a focus in another process, runs the old module's lose and the new one's gain, and switches the profile. `appModuleHandler.py:392` (`handleAppSwitch`).
+- Verbatim: a stage of Core's focus job before the commit, calling the `application-lost` and `application-gained` hooks; the profile stack is derived from the deciding records and sent to the speech process in order with speech.
+- Trap: hosts told separately of the switch each act on their own view of what is in front.
+
+```rust
+/// appModuleHandler.py 392 to 446
+if cx.read(|core| core.versions.committed_app() != line.app()).await {
+    /* application-lost, application-gained hook stages; the derived profile stack goes out with the commit */
+}
+```
+
+### Navigator write from a module
+
+- NVDA: an app module sets the navigator object. `appModules/outlook.py:338`.
+- Verbatim: the navigator is Core's `Navigator` record; a module asks with the `report-and-navigate` effect, an extension API addition (Dickson's).
+- Trap: an extension that holds and writes the navigator is a second writer of a Core fact.
+
+```rust
+enum Navigator { FollowingFocus, At(Review) }   // written only by Core's jobs
+```
+
+## Time windows and remembered output
+
+### Time-window suppression
+
+- NVDA: compares `time.time()` with a remembered time to drop a repeat or treat an event as caused by NVDA's own action. `browseMode.py:2373`; `NVDAObjects/UIA/__init__.py:1641` and 2823; `NVDAObjects/UIA/VisualStudio.py:64` to 72; `appModules/soffice.py:455` and 466; `speech/speech.py:1420`; `braille/input/inputHandler.py:434`; `braille/brailleHandler.py:905`.
+- Verbatim: judge against the time NVDA takes: the tell's arrival stamp where NVDA judges on its event thread (async rule 8), `now` at the job's run where NVDA judges on its main thread, and the `clock()` import in a guest. The window is a `decided` `Window<T>`, written in turn at the job's run (Claude, 2026-12-03, choosing by NVDA's thread for each check).
+- Trap: judging by run time where NVDA judges at arrival changes the outcome under load; a window kept in a reader and in Core is two copies.
+
+```rust
+/// NVDAObjects/UIA/__init__.py 1641 to 1650: a repeated live region within 0.5 s is dropped
+let repeat = cx.read(|core| core.live_region.is_repeat(&self.text, self.tell.arrived_at())).await;
+cx.apply(|core| core.live_region.note(self.text.clone(), self.tell.arrived_at())).await;   // written whatever the outcome, as NVDA
+```
+
+### Last reported value kept for diffing speech
+
+- NVDA: remembers what was last spoken (tree level, table, language, pass-through state, last text) and speaks only the change. `speech/speech.py:125`, 131 and 2199; `browseMode.py:63`; `NVDAObjects/IAccessible/sysTreeView32.py:216`; `NVDAObjects/window/excel.py:1246`; `appModules/vipmud.py:45`; `appModules/lync.py:19`.
+- Verbatim: a `LastReported<T>` field of the consumer's Core record, written where NVDA writes it, at composition rather than delivery, and keyed by the committed node or document, never by an object's identity. In an extension, instance memory, written after the read so a cancellation loses nothing.
+- Trap: the value kept on a reader's object, or written at delivery by the speech process, diverges from what Core composed.
+
+```rust
+struct TreeFacts { announced: LastReported<TreeStates> }   // sysTreeView32.py 216 to 226
+```
+
+### Spoken-state cache copied for work in flight
+
+- NVDA: keeps a speak-text-info state on the object, copies it for say-all's lines in flight, and commits at each line reached. `speech/speech.py:1494`; `speech/sayAll.py:372`.
+- Verbatim: the committed version in the record that names the object, the in-flight version in say-all's record, and the commit one transition at the mark.
+- Trap: one copy updated at composition and read at delivery has no single meaning.
+
+```rust
+// say-all's mark job: move the in-flight state into the committed one in one transition
+cx.apply(|core| core.say_all.commit_line_reached(mark)).await;
+```
+
+### Speech switched off around an action
+
+- NVDA: sets the speech mode off, executes a focus or speaks to prime a cache, then restores it. `NVDAHelper/__init__.py:366` to 390, 425 and 465; `browseMode.py:2313` (`ONLYCACHE`).
+- Verbatim: a commit transition that emits no `Say`; for a synthetic object, the commit of its pseudo-node. No flag (Claude, 2026-12-03: silence is the absence of a `Say`).
+- Trap: a global speech-off flag silences unrelated speech queued meanwhile, and a restore lost on an error leaves speech off.
+
+```rust
+cx.apply(|core| core.versions.commit(line)).await;   // no say(..): nothing is spoken
+```
+
+## Overlays and class choice
+
+### Overlay as a static property patch
+
+- NVDA: an overlay class or `event_NVDAObject_init` sets a role, name, state or flag by window class, control id and role. `appModules/explorer.py:158`; `appModules/notepad.py:81`; `appModules/mplayerc.py:12`; `appModules/audacity.py:12`.
+- Verbatim: a node rule in the module's `module.toml` (`set`, `clear`, `transform`, the states), applied by Core to answers with its provenance; `on-node` only where code is needed.
+- Trap: patching in the outpost makes the outpost class-aware and gives Core's announcement a second source.
+
+```toml
+[[rules]]
+id = "line-number-box-is-an-edit"   # appModules/notepad.py
+subject = "node"
+backend = "uia"
+match = { automation-id = "LineNumberBox" }
+action = { set = { role = "edit" } }
+```
+
+### Overlay chosen by predicates
+
+- NVDA: composes an object's class at run time from predicates over its properties, with a static map and per-API `findOverlayClasses`. `NVDAObjects/__init__.py:110`; `NVDAObjects/IAccessible/__init__.py:581` and 2840; `NVDAObjects/UIA/__init__.py:1221`.
+- Verbatim: a pure classification function in the Core feature that owns the class, over the read's typed answer, with any extra property declared in the read type; the outpost keeps only a navigation table saying how to walk a class, which is executor data (Claude, 2026-12-03: anything that changes speech is classified in Core).
+- Trap: classifying in both the outpost and Core gives two answers for one node.
+
+```rust
+/// NVDAObjects/UIA/__init__.py 1221, findOverlayClasses
+fn find_overlay_classes(read: &FocusRead) -> FocusKind { /* NVDA's predicates, in NVDA's order */ }
+```
+
+### Property computed by reading when asked
+
+- NVDA: an overlay's getter makes calls when read, sometimes to a relative. `appModules/winamp.py:107`; `appModules/poedit.py:241`; `appModules/openwith.py:16`.
+- Verbatim: declared in the read type, a relative's property as a `Related` or `Ancestors` step in Core's own batch, so one request fetches it; an `on-node` hook with one read only for logic the rule language cannot state (Claude, 2026-12-03: data first).
+- Trap: a lazy read per property access is a round trip each.
+
+```rust
+let read = cx.ask(stage!("focus.walk"), outpost, [Op::Read { .. }, Op::Related { .. }]).await?;
+```
+
+### Object that rewrites another's presentation
+
+- NVDA: a worksheet's parent getter sets its parent's flags and states. `NVDAObjects/UIA/excel.py:555`.
+- Verbatim: a rule over the focus line in Core, applied when the line is announced; no record is written by another node's rule.
+- Trap: one node's code writing another's record is a second writer.
+
+```rust
+fn announce_line(line: &Line) -> Words { /* the worksheet rule reads the parent from the line */ }
+```
+
+### Flags read by NVDA's own reading code
+
+- NVDA: an app module sets flags (a Unicode window, a text class) that NVDA's reading code reads. `appModules/teamtalk4classic.py:12`; `appModules/itunes.py:27`.
+- Verbatim: a read rule matched in Core and sent as a field of the read request; the outpost never keeps it.
+- Trap: the outpost caching the flag holds a copy of an extension's rule.
+
+```rust
+cx.ask(stage!("text.read"), outpost, [Op::ReadText { .. }]).await;   // the rule's field travels in the step
+```
+
+### Gestures bound per object class
+
+- NVDA: binds gestures in `initOverlayClass`. `appModules/miranda32.py:199`.
+- Verbatim: commands scoped by a matcher on the committed focus, published with the gesture map at each commit.
+- Trap: a per-object binding table outside Core's gesture map gives the hook two maps.
+
+```toml
+[[commands]]
+id = "change-item"   # appModules/miranda32.py 199 to 201, initOverlayClass
+gestures = ["kb:upArrow", "kb:downArrow"]
+when-focus = { window-class = "CListControl" }   # the scope key's name is the extensions phase's to decide
+```
+
+### Default behaviour switched off for a class
+
+- NVDA: an app module removes a behaviour class, here the progress bar, from an object's classes. `appModules/systemsettings.py:26`.
+- Verbatim: a node rule dropping the events that behaviour reacts to, with the parity entry saying which behaviour is off.
+- Trap: switching it off in the outpost hides events from Core instead of Core deciding not to act.
+
+```toml
+[[rules]]
+id = "volume-meters-are-not-progress-bars"
+subject = "event"
+match = { kind = "value-change", role = "progress-bar", automation-id = { prefix = "SystemSettings_Audio_" } }
+action = "drop"
+```
+
+### Module hook run as a stage of a Core loop or command
+
+- NVDA: a Core loop or command calls a module's method: say-all and caret movement call `turnPage`, the status bar command calls `_get_statusBar`. `speech/sayAll.py:274`; `appModules/code.py:84`.
+- Verbatim: a holding hook called as a stage of Core's own job, ending on that job's causes; the `status-bar` hook returns a node or none.
+- Trap: a module that drives say-all's page turns itself becomes a second say-all owner.
+
+```rust
+let status = cx.ask(stage!("ext.status_bar", ends_on: [LaterKey]), host, call).await;
+```
+
+## Handler chains and extension points
+
+### Handler chain with `nextHandler`
+
+- NVDA: an event passes through global plugins, the app module, the tree interceptor and the object; each may drop it by not calling `nextHandler`, replace the report, or add work after it. `eventHandler.py:140`; `appModules/explorer.py:428` to 451; `appModules/totalcmd.py:41`; `appModules/thunderbird.py:34`; `appModules/wlmail.py:53`.
+- Verbatim: every layer's rules first, then holding hooks from the highest layer down answering `pass`, `drop`, `replace` or `rewrite`, then Core's default. Replacing the report is a hook that speaks and answers `drop`; work after the default is `after-focus` or `after-event`, its speech sharing the announcement's fate; the tree-interceptor layer is Core's document record.
+- Trap: calling the next layer from inside a hook in another process nests crossings and holds the job across them.
+
+```rust
+let verdict = cx.ask(stage!("ext.on_event", ends_on: [LaterKey]), host, call).await;   // pass, drop, replace or rewrite
+```
+
+### Action registry run in the notifier's flow
+
+- NVDA: `extensionPoints.Action.notify` calls weakly held handlers synchronously; `pre_speech` listeners. `extensionPoints/__init__.py:48`; `speech/speech.py:1137` to 1153.
+- Verbatim: inside a process, the owning record's transition and its effects; for an extension, a hook Core calls as a request, or a rule as data; an output observer is a tap in the shell after the speech fence. No stored closures.
+- Trap: synchronous callbacks across processes block the notifier on every listener.
+
+```rust
+// a transition returns its effects; nothing registers a closure to be called later
+```
+
+### Decider chain
+
+- NVDA: `Decider.decide` stops at the first `False`. `extensionPoints/__init__.py:151`; `tones.py:45` and 71.
+- Verbatim: a holding hook's verdict, highest layer first, where `drop` is never undone below; on the hot path, data only (a rule or a declaration).
+- Trap: a decider call per key or beep puts a host round trip on the hot path.
+
+```toml
+[[rules]]
+id = "no-progress-beep-for-meters"   # an illustration: a decider on the hot path is a rule
+subject = "event"
+match = { kind = "value-change", automation-id = { prefix = "Meter_" } }
+action = "drop"
+```
+
+### Filter chain over the speech sequence
+
+- NVDA: `filter_speechSequence.apply` inside `speech.speak`. `speech/speech.py:1137`.
+- Verbatim: the speech-text stage, a step of the speech process's pipeline in a host of its own, each transform owned by that utterance's record and cancelled by its cut.
+- Trap: a filter call that outlives a cut delivers text for an utterance that no longer exists.
+
+```toml
+kind = "speech-text-stage"   # module.toml
+```
+
+## Synthetic and fake objects
+
+### Fake object committed as the focus
+
+- NVDA: creates an NVDA-side object (an OCR result, maths interaction, an input composition, a candidate list) and executes a gain focus on it. `contentRecog/recogUi.py:95`; `mathPres/__init__.py:130`; `NVDAHelper/__init__.py:425` and 465; `NVDAObjects/inputComposition.py:154`.
+- Verbatim: a Core-issued pseudo-node, served by Core's plain answerer and committed as the focus, while the feature's own mode record keeps the real focus to return to (Claude, 2026-12-03: ADR 0003 lets Core commit a focus no reader read, and a fake node a reader does not know would be answered by no one).
+- Trap: a fake focus that replaces the real one loses the real focus for the return.
+
+```rust
+enum Recognition { Idle, Recognizing { run: RunId }, Showing { run: RunId, result: RecogResult, refresh: Due } }
+// Showing commits the result's pseudo-node; leaving it restores the focus the record kept
+```
+
+### Synthetic child objects from a parent and an index
+
+- NVDA: makes child objects from a parent and a column or candidate index. `NVDAObjects/behaviors.py:898`; `NVDAObjects/inputComposition.py:154`.
+- Verbatim: a node reference `{ parent, index }` named by the record that holds it, its reads the parent's; no reader id is minted for a child. The reference's shape is undecided.
+- Trap: minting a reader id per synthetic child makes the reader keep elements that do not exist.
+
+```rust
+// the reference names the parent as a Named<NodeId> and an index: shape undecided
+```
+
+### Object model with an event sink, and the registration dance
+
+- NVDA: uses the application's COM object model with an event sink, and shows a dialog to make the application register its object. `appModules/powerpnt.py:77` and 1620; `appModules/outlook.py:133`.
+- Verbatim: elements with `Backing::ObjectModel` and a standing request for the sink, registered again when its worker is replaced; the registration dance is a shell action, not a module's. Decided in detail by the office phase's design.
+- Trap: a sink held by an extension host makes the host a second reader of the application.
+
+```rust
+enum Backing { Worker { slot: Slot, arena_id: ArenaId }, Helper { helper_gen: HelperGen, id: HelperId }, ObjectModel { source: Source, id: ObjectId } }
+```
+
+## Speech output pipeline
+
+### Late validity check on queued speech
+
+- NVDA: a speech command checks at speaking time whether the focus it was for is still current. `eventHandler.py:186` and 208 (`FocusLossCancellableSpeechCommand._checkIfValid`).
+- Verbatim: Core judges at the transition that changes the facts (the commit, a foreground change) and sends the speech process a `Cull` of the overtaken utterances; the speech process holds only ids, tags and order. NVDA judges lazily at push time and Core at each change, a difference recorded as pending in the parity ledger.
+- Trap: the speech process checking the focus itself needs a copy of Core's focus.
+
+```rust
+/// eventHandler.py 207 to 293
+cx.apply(|core| { let overtaken = core.focus_speech.overtaken_by(&line, &core.foreground); core.versions.commit(line); /* Cull(overtaken) */ }).await;
+```
+
+### Callback at a speech position
+
+- NVDA: a callback command becomes an index whose callback runs when reached. `speech/manager.py:332` and 699.
+- Verbatim: a mark in the utterance; the speech process reports the mark and the utterance's one ending as inputs; the emitting record holds the utterance's `Call`, and its `observed` transition queues the job that acts.
+- Trap: a closure sent to the speech process runs Core's logic outside Core.
+
+```rust
+enum SayAll { Never, Idle(LastRun), Running { run: RunId, mode: Mode, cursor: Cursor, caret: Follows, trigger: Trigger }, Finishing { run: RunId, last_run: LastRun } }
+```
+
+### Composition that reads the output device
+
+- NVDA: reads the current synthesizer while composing (spelling, language, maths). `speech/speech.py:597`; `speech/languageHandling.py:23`.
+- Verbatim: Core emits semantic segments; the speech process renders them against its synthesizer.
+- Trap: Core reading the synthesizer's capabilities holds a copy of the speech process's state.
+
+```rust
+// say(core, ..) carries segments (text, spelling, language marks), never synthesizer commands
+```
+
+### Queuing speech to the event queue from a handler
+
+- NVDA: queues `speakMessage` with `queueFunction` from a handler or a background thread. `NVDAObjects/behaviors.py:80`; `NVDAObjects/inputComposition.py:88`.
+- Verbatim: a `Say` from a job; when a record's answer produces speech, its transition queues a speech job, so the speech takes its place in Core's order.
+- Trap: speech emitted from a reader or a worker bypasses the queue's order.
+
+```rust
+// the progress bar's read answered: its observed transition queues ProgressSpeak { percent }
+```
+
+### Mirroring output and injecting into another pipeline
+
+- NVDA: the Remote follower taps `pre_speechQueued`; the leader calls `speech._manager.speak` directly, past filters and modes. `_remoteClient/session.py:346`; `_remoteClient/localMachine.py:227`.
+- Verbatim: the tap is on `Say` effects after the fence, in the shell; injected output is an input to Core, leaving through the one emitter with a source mark.
+- Trap: injecting at the speech process skips Core's rules and cancellation.
+
+```rust
+enum Source { Local, Remote(ConnId) }
+```

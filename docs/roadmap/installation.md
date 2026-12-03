@@ -6,6 +6,7 @@ It depends on the skeleton and product phases (the processes, key holding, the G
 
 ## Rules that apply
 
+- [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
 - [The agreed scope](../design/rewrite/scope.md): ["How Core asks the readers"](../design/rewrite/scope.md#how-core-asks-the-readers) (sending held keys to higher-privilege windows relies on UIAccess), ["Verification"](../design/rewrite/scope.md#verification) and ["How the port is run"](../design/rewrite/scope.md#how-the-port-is-run).
 - [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md): ["The processes"](../../books/dev/src/reference/adr/0007-the-rewrite.md#the-processes), ["How Core asks the readers"](../../books/dev/src/reference/adr/0007-the-rewrite.md#how-core-asks-the-readers) and ["Verification"](../../books/dev/src/reference/adr/0007-the-rewrite.md#verification).
 - [The security model](../design/security-model.md) for the installed copy's folders, and [holding caret keys](../../books/dev/src/explanation/design/key-holding.md), "Elevated windows".
