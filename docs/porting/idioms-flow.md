@@ -13,7 +13,7 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ```rust
 /// editableText.py 181 to 192, _caretMovementScriptHelper
 let watched = cx.ask(
-    stage!("caret.watch", ends_on: [LaterKey, PendingFocus, KeyReleased]),
+    stage!("caret.watch", ends_on: [LaterKey, PendingFocus, KeySent]),
     outpost,
     [Op::WaitForCaret { .. }], // the stroke, the unit and the after-reads: form undecided
 ).await;

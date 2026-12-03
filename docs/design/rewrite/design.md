@@ -121,7 +121,7 @@ One recorder in the readers, at two levels (the trace and world capture), replac
 - Fingerprint: a hash of a decision's name, its subject's identity (runtime id and window, or the MSAA address) and its outcome. Two runs' decisions are matched by fingerprint, not by order of lines.
 - Owner: what a request answers into: what asked it, while it is pending, either the running entry or the variant of a record that awaits it ("Who owns a request").
 - Ticket: the owner's half of a request in Core. The `Out` record holds the other half. The answer, Core's cancel and the peer's end each resolve the ticket, exactly once; dropping the ticket cancels the request.
-- End cause: a named reason, raised by an arrival or a record's transition, that can end the front entry's request, such as `LaterKey`, `PendingFocus` or `KeyReleased`.
+- End cause: a named reason, raised by an arrival or a record's transition, that can end the front entry's request, such as `LaterKey`, `PendingFocus` or `KeySent`.
 - Front view: a read-only, `Send` summary of the front entry for other code: its kind, its stage and its stamped facts.
 - Replay class: how a piece of NVDA's code runs over a world. R1 runs as it is; R2 needs a named stand-in; R3 needs the simulated clock or a thread-order seam; R4 needs Windows to react to NVDA's own actions; R5 is native or in-process code; R6 is not needed for speech. The NVDA inventories define these.
 - Strict stand-in: a stand-in module or object that raises on any attribute or call it does not implement, as against a stub that accepts everything.
@@ -189,7 +189,7 @@ pub enum Outcome { Result(Results), Refused(Refusal), NotThere, NotResponding, E
 - Named requests are the exception, only for what cannot be a step, and each is available to extensions too (Dickson, 2026-12-03).
 - Dickson approves every new batch step (Dickson, 2026-12-03). A feature adds none when an existing step fits.
 - An act's remote program ends after the act, and when the program fails the ordinary-call fallback runs the act again, which is harmless for Select; whether a non-repeatable act such as Invoke may run twice is decided again when one is added (Dickson, 2026-11-21).
-- The outpost sends a held caret key into the application itself, so reading the caret, sending the key and polling run as one request, as NVDA's script does (Dickson, 2026-12-03). Core still decides each key's fate in order; once handed over, the stroke is the outpost's alone. Sending to higher-privilege windows relies on UIAccess. An outpost ending after taking a stroke and before sending it loses that key; this rare case is accepted and logged (Dickson, 2026-12-03).
+- The outpost sends a held caret key into the application itself, so reading the caret, sending the key and polling run as one request, as NVDA's script does (Dickson, 2026-12-03). Core still decides each key's fate in order; once handed over, the stroke is the outpost's alone. The outpost is the stroke's only sender and owns its 150 ms bound, sending it from its root, which never calls into the application, so a hung read does not hold it; Core holds the keys deferred behind it until the outpost reports the stroke sent, or until the outpost ends, when the held stroke is lost and logged (Dickson, 2026-12-03). Sending to higher-privilege windows relies on UIAccess. An outpost ending after taking a stroke and before sending it loses that key; this rare case is accepted and logged (Dickson, 2026-12-03).
 - The listener walks a kept element's ancestors by plain calls, never by a remote program, to avoid UI Automation's hang when two processes run remote operations at once (Dickson, 2026-12-03).
 
 ### Items
@@ -307,7 +307,7 @@ Core's state is one root, `Core`, with these records.
 - The readers' last focus: a separate observed record, `LastTold`, as [the state plan](../../porting/state.md) shapes it.
 - `Foreground`: the newest foreground item, whole; the input desktop and the lock state; the plain object's facts.
 - `Features`: one record per feature, each holding only that feature's state. A record that owns a request holds its ticket in the variant that awaits it ("Who owns a request"), and a record that keeps ids names them in its own state value.
-- `Keys`: Core's line of key presses, as ruled in ADR 0003, "Keys and commands": strokes, arrivals, Alt, the toggle keys, and each held key's 150 ms release as a `Due`.
+- `Keys`: Core's line of key presses, as ruled in ADR 0003, "Keys and commands": strokes, arrivals, Alt and the toggle keys; a held stroke's 150 ms bound is the outpost's ("What Core may ask").
 - `Settings`: the settings and the profile stack. The settings a read needs travel in its request. Speech values are not in it: the speech root owns them. The processes the harness ignores go to the listener's `WatchFilters`.
 
 Requests outside the queue have no list of their own: each is a ticket in its owner's record.
@@ -479,13 +479,13 @@ An end cause is a condition over Core's state, not an event. NVDA's caret watch 
 - The causes, each a predicate:
   - `LaterKey`: a key newer than the front's own is in the queue.
   - `PendingFocus`: a focus entry that counts as pending is in the queue.
-  - `KeyReleased`: the front's stroke is no longer held in `Keys` (the 150 ms release).
+  - `KeySent`: the outpost reported the front's held stroke sent at its 150 ms bound, before its read finished.
   - `Committed`: `Versions` has committed a focus newer than the front's.
   - `ForegroundLeft`: the window the request names is outside the new foreground window's tree and owner chain, ADR 0003's foreground stop ("A frozen window"). Its `Cancel` carries the foreground-stop reason, so the outpost abandons the worker. A wait that a foreground change must not end does not declare it: an entry accepted by something other than the foreground relation (a toast, a help balloon, a tooltip, an MSAA alert accepted as topmost, a desktop-window event) and the shell list's walk while its dialog closes. That is the whole of the stop's exemption, with no hook (Dickson, 2026-12-03).
 - The driver evaluates the front's declared causes when the stage asks, and again at the end of every step while that stage waits. A cause that holds ends the wait: Core sends `Cancel(reason)` and resolves the front's ticket `Ended(Withdrawn(cause))` in the same step. A cause that held before the stage began therefore ends it at once, as NVDA's first poll would.
 - The front entry is not killed: its `run` continues with that outcome and decides, for example passing the held key silently or speaking the unit it has.
 - Only the front's request is ended through its ticket by a cause; a record request is ended by a cause only where its awaiting variant declares `ForegroundLeft`. The cost is the declared predicates evaluated once per step while such a stage or variant waits, reads of Core's own records with no call or wake.
-- Users of it: caret keys (`caret.start` and `caret.watch` end on `LaterKey`, `PendingFocus` and `KeyReleased`), the confirmation of an unconfirmed MSAA focus, Enter, Backspace and Delete in a text field, say-all's read when a key's fence cuts it, a desktop switch's queued focus, and every read of an application that may hang, through `ForegroundLeft`.
+- Users of it: caret keys (`caret.start` and `caret.watch` end on `LaterKey`, `PendingFocus` and `KeySent`), the confirmation of an unconfirmed MSAA focus, Enter, Backspace and Delete in a text field, say-all's read when a key's fence cuts it, a desktop switch's queued focus, and every read of an application that may hang, through `ForegroundLeft`.
 
 ## Reader reducers and workers
 

@@ -38,7 +38,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 
 ## Sketch conventions
 
-The code sketches use only names the design defines: `cx.ask`, `cx.read`, `cx.apply`, `cx.let_go`, `stage!` with its `ends_on` causes, the end causes `LaterKey`, `PendingFocus`, `KeyReleased` and `Committed`, `Op` steps by their names in `crates/verbatim-model/src/batch.rs`, `Due`, `Ticket`, `Call`, `Decided`, `Observed`, `IdRef`, `Named<Id>`, `#[derive(NamesIds)]`, `msg!`, `FrontView`, `QueueView` as a type (its reads are undecided), and the records of [the state plan](state.md). Where a sketch needs an operation the design has not named, it writes one of the stand-ins below, each listed under "Undecided" until the design names it:
+The code sketches use only names the design defines: `cx.ask`, `cx.read`, `cx.apply`, `cx.let_go`, `stage!` with its `ends_on` causes, the end causes `LaterKey`, `PendingFocus`, `KeySent` and `Committed`, `Op` steps by their names in `crates/verbatim-model/src/batch.rs`, `Due`, `Ticket`, `Call`, `Decided`, `Observed`, `IdRef`, `Named<Id>`, `#[derive(NamesIds)]`, `msg!`, `FrontView`, `QueueView` as a type (its reads are undecided), and the records of [the state plan](state.md). Where a sketch needs an operation the design has not named, it writes one of the stand-ins below, each listed under "Undecided" until the design names it:
 
 - `say(core, ..)`: emit a `Say` effect from inside `cx.apply`.
 - `push(core, job)`: queue a job from a transition.
