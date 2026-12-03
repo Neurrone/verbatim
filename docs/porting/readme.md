@@ -11,6 +11,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 - Each owner's record puts its lifecycle outermost, each variant holding the fields valid in it; a request in flight lives in the variant that awaits it, and so does a due. Facts about the focused control hang off the committed focus's `FocusKind`. Use the planned record from [the state plan](state.md); a new field is classified in the state ledger and never copies a fact another record owns.
 - Invalid states are unrepresentable, and no valid-looking value stands for a miss: a value that can be missing is parsed at the boundary into a type whose variants name the miss.
 - Core asks the readers only through the generic batch of steps; a named request is the exception, for what cannot be a step. Dickson approves every new batch step.
+- A port adds no fact outside [the fact tables](../design/rewrite/facts.md), no decision outside Core's running job, no process split and no mechanism to save calls or time. An item that needs one is a design, not a port: write `TODO(port): needs a design for <what>`, port the rest, and report it, since REVIEW.md's "Reviewing a design" then requires its tables and measurement (Dickson, 2026-12-04). NVDA's structure is matched inside one process, never as the reason to split work across processes, because NVDA does on one thread what such a split puts in two.
 - GPL-tier feature code matches NVDA's structure: its names, its order and its control flow, so a reviewer reads the two side by side. Platform-neutral crates get only concepts and pointers to the parity ledger, never NVDA's code (CLAUDE.md, "NVDA provenance").
 - One expression per pattern: write each NVDA pattern the way its entry in the idiom files says, and no other way.
 - Flag rather than guess: `TODO(port)` for what you cannot port with confidence, `PERF(port)` for a performance idiom left plain. Both are counted in CI.
@@ -22,7 +23,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 ## The parts
 
 - [Where NVDA's code goes](map.md): the map from NVDA's modules to Verbatim's homes, the folder layout, and how names and order follow NVDA's.
-- [The state plan](state.md): every planned record, process by process, with its Rust shape and its half, the shared shapes, and the invariants no type holds.
+- [The state plan](state.md): every planned record, process by process, with its Rust shape, the shared shapes, and the invariants no type holds.
 - [Mappings](mappings.md): tables from NVDA's roles, states, events and API calls to Verbatim's.
 - The control-flow idioms, NVDA's 101 recurring patterns, each with NVDA's shape, Verbatim's one expression and the trap it avoids:
   - [Waiting, timers, threads and events](idioms-flow.md): 33 patterns.
