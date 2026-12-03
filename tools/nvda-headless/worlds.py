@@ -261,9 +261,9 @@ def events() -> World:
 	"""Live regions and a progress bar changing in Notepad, which keeps the focus."""
 	world = editor("events - Notepad", "\r")
 	for name in ("first", "second"):
-		world.element(name, "notepad", "Text", name, LiveSetting=1, IsKeyboardFocusable=False)
+		world.element(name, "editor", "Text", name, LiveSetting=1, IsKeyboardFocusable=False)
 	world.element(
-		"progress", "notepad", "ProgressBar", "", IsKeyboardFocusable=False, RangeValueValue=0.0,
+		"progress", "editor", "ProgressBar", "", IsKeyboardFocusable=False, RangeValueValue=0.0,
 		RangeValueMinimum=0.0, RangeValueMaximum=100.0, ValueValue="0",
 	)
 	world.step("change", "live regions, the first again at once")
@@ -278,13 +278,12 @@ def events() -> World:
 
 
 def quick_focus() -> World:
-	"""The focus passing through a button, and gone from it before NVDA can read it."""
+	"""The focus passing through a button, and gone from it before its event is handled."""
 	world = editor("focus - Notepad", "\r")
 	for name in ("passed", "reached"):
-		world.element(name, "notepad", "Button", name)
+		world.element(name, "editor", "Button", name)
 	world.step("change", "focus")
 	world.focus("passed")
-	world.t += 1_000
 	world.focus("reached")
 	return world
 

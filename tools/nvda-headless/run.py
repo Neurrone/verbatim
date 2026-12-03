@@ -1,7 +1,6 @@
 """Runs NVDA over a world, and prints what it says, one JSON value a line.
 
-Usage: python run.py <world.jsonl>, with NVDA_SOURCE naming the `source` folder of NVDA's pinned submodule. It exits
-with 1 when NVDA asked for anything the run could not answer.
+Usage: python run.py <world.jsonl>, with Python 3.13. It exits with 1 when NVDA asked for anything the run could not answer.
 """
 
 import json

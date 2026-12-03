@@ -1,0 +1,291 @@
+"""The harness's rules (`docs/design/rewrite/design.md`, "Harness rules"), and NVDA's speech against its live captures.
+
+Run with Python 3.13: `python -m unittest` in this folder. Each world and each probe has a process of its own.
+"""
+
+import functools
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+import worlds
+
+HERE = Path(__file__).parent
+CAPTURES = HERE.parents[1] / "crates" / "verbatim-core" / "tests" / "fixtures"
+
+
+def _lines(code: str, stdin: str) -> list[dict]:
+	ran = subprocess.run(
+		[sys.executable, "-X", "utf8", "-c", f"import json, sys, run\ntext = sys.stdin.read()\n{code}\nrun.leave(0)"],
+		cwd=HERE, input=stdin, capture_output=True, encoding="utf-8", timeout=300,
+	)
+	if ran.returncode:
+		raise AssertionError(ran.stderr)
+	return json.loads(ran.stdout)
+
+
+@functools.cache
+def heard(name: str, before: str = "") -> list[dict]:
+	"""What NVDA said over a world, which answered everything it asked."""
+	code = f"import boot\n{before}\nprint(json.dumps(run.run(text)))"
+	answer = _lines(code, getattr(worlds, name)().text())
+	if answer["misses"] or answer["failures"]:
+		raise AssertionError(json.dumps([answer["misses"], answer["failures"]], indent=1))
+	return answer["said"]
+
+
+def probe(code: str, **header) -> tuple:
+	"""What code run inside a started NVDA put in `answer`, with the misses it caused."""
+	world = worlds.desktop()
+	world.lines[0]["header"].update(header)
+	whole = (
+		"run.start(text)\nimport clock, mainloop, speaker\nfrom misses import Miss, misses\nmainloop.run(1_500_000)\n"
+		f"answer = []\n{code}\nprint(json.dumps([answer, list(misses)]))"
+	)
+	return tuple(_lines(whole, world.text()))
+
+
+def steps(said: list[dict]) -> list[list[dict]]:
+	"""What came in each step, after what came before the first."""
+	found = [[]]
+	for one in said:
+		if one["kind"] == "step":
+			found.append([])
+		else:
+			found[-1].append(one)
+	return found
+
+
+def spoken(step: list[dict]) -> list[str]:
+	return [one["text"] for one in step if one["kind"] == "queued"]
+
+
+def captured(name: str) -> list[list[str]]:
+	"""A live capture's speech and its cuts, by step, without the step that opened the application."""
+	found = []
+	for line in (CAPTURES / name).read_text(encoding="utf-8").splitlines()[1:]:
+		entry = json.loads(line)
+		if "label" in entry:
+			found.append([])
+		else:
+			found[-1].append(entry["text"])
+	return found[1:]
+
+
+class Captures(unittest.TestCase):
+	"""NVDA headless says what the live NVDA was recorded saying."""
+
+	maxDiff = None
+
+	def check(self, world: str, capture: str):
+		said = [
+			[one.get("text", one["kind"]) for one in step if one["kind"] in ("queued", "cancel")]
+			for step in steps(heard(world))[1:]
+		]
+		self.assertEqual(said, captured(capture))
+
+	def test_file_explorer_by_ui_automation(self):
+		self.check("explorer", "f5-address-tab.jsonl")
+
+	def test_the_run_dialog_by_msaa(self):
+		self.check("run_dialog", "run_dialog_tab/run-tab-1.jsonl")
+
+	def test_caret_and_review_keys_in_notepad(self):
+		self.check("notepad", "s10-review-words-notepad.jsonl")
+
+
+class Rules(unittest.TestCase):
+	"""Each rule by its number in the design."""
+
+	maxDiff = None
+
+	def test_01_a_delayed_call_and_a_guarded_command_run(self):
+		lock = steps(heard("typing"))[3]
+		self.assertEqual([(one["t"], one["text"]) for one in lock if one["kind"] == "queued"], [(6_090_000, "caps lock on")])
+		answer, misses = probe(
+			"from gui.blockAction import Context, when\n"
+			"answer = when(Context.SECURE_MODE, Context.MODAL_DIALOG_OPEN)(lambda: 'ran')()",
+		)
+		self.assertEqual((answer, misses), ("ran", []))
+
+	def test_02_what_is_not_simulated_is_a_miss(self):
+		answer, misses = probe(
+			"import comtypes, ctypes, wx, logHandler, UIAHandler, winBindings.user32\n"
+			"for call in (wx.Frame, lambda: ctypes.windll.user32.GetCursorPos(None), lambda: getattr(wx, 'GetMousePosition')()):\n"
+			"	try: call()\n"
+			"	except Miss as miss: answer.append(str(miss))\n"
+			"try: UIAHandler.handler.clientObject.GetRootElement().FindFirst(1, None)\n"
+			"except comtypes.COMError as error: answer.append(error.hresult)\n"
+			"logHandler.log.error('lost')",
+		)
+		refused = [
+			"wx.Frame: not simulated",
+			"user32.GetCursorPos: not in the world, and not on the pass-through list",
+			"wx.GetMousePosition: not simulated",
+		]
+		self.assertEqual(answer, [*refused, 0x80004001 - 2**32])
+		self.assertEqual(misses, [*refused, "COM: IUIAutomationElement.FindFirst is not in the harness", "logged: lost"])
+
+	def test_03_a_function_of_its_arguments_alone_is_real(self):
+		answer, misses = probe(
+			"import ctypes, NVDAHelper.localLib as lib\n"
+			"start, end = ctypes.c_int(), ctypes.c_int()\n"
+			"lib.calculateWordOffsets('one two', 7, 5, ctypes.byref(start), ctypes.byref(end))\n"
+			"answer = [start.value, end.value]",
+		)
+		self.assertEqual((answer, misses), ([4, 7], []))
+
+	def test_04_nothing_reaches_this_machine(self):
+		answer, misses = probe(
+			"import socket, subprocess, winreg\n"
+			"for call in (lambda: open(r'C:\\Windows\\win.ini'), lambda: subprocess.run(['cmd']), socket.gethostname,\n"
+			"	lambda: winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Software')):\n"
+			"	try: call()\n"
+			"	except Miss as miss: answer.append(str(miss))\n"
+			"import winVersion\n"
+			"version = winVersion.getWinVer()\n"
+			"answer.append([version.build, version.processorArchitecture])",
+			windows_build=22631, display_version="23H2",
+		)
+		refused = [
+			r"the live machine: open C:\Windows\win.ini",
+			"the live machine: subprocess.Popen None",
+			"the live machine: socket.gethostname ",
+			"registry: Software",
+		]
+		self.assertEqual((answer, misses), ([*refused, [22631, "AMD64"]], refused))
+
+	def test_05_the_pump_is_nvdas(self):
+		answer, misses = probe(
+			"import core, IAccessibleHandler, JABHandler, braille, mouseHandler, queueHandler, vision\n"
+			"from winAPI import sessionTracking\n"
+			"def note(module):\n"
+			"	real = module.pumpAll\n"
+			"	def pumpAll():\n"
+			"		answer.append([clock.now - start, module.__name__])\n"
+			"		real()\n"
+			"	module.pumpAll = pumpAll\n"
+			"start = clock.now\n"
+			"for module in (JABHandler, IAccessibleHandler, queueHandler, mouseHandler, braille, vision, sessionTracking):\n"
+			"	note(module)\n"
+			"core.requestPump()\n"
+			"mainloop.run(start + 100_000)\n"
+			"start = clock.now\n"
+			"core.requestPump()\n"
+			"core.requestPump(immediate=True)\n"
+			"mainloop.run(start + 100_000)",
+		)
+		order = [
+			"JABHandler", "IAccessibleHandler", "queueHandler", "mouseHandler", "braille", "vision",
+			"winAPI.sessionTracking",
+		]
+		self.assertEqual((answer, misses), ([[at, name] for at in (10_000, 0) for name in order], []))
+
+	def test_06_every_timer_is_on_the_one_clock(self):
+		answer, misses = probe(
+			"import threading, time, wx, core\n"
+			"start, began = clock.now, time.time()\n"
+			"note = lambda name: answer.append([name, clock.now - start, round(time.time() - began, 6)])\n"
+			"wx.CallLater(20, note, 'wx.CallLater')\n"
+			"core.callLater(25, note, 'core.callLater')\n"
+			"threading.Timer(0.03, note, ['threading.Timer']).start()\n"
+			"mainloop.run(start + 100_000)\n"
+			"time.sleep(3600)\n"
+			"note('time.sleep')",
+		)
+		# NVDA gives a later call to its pump, which comes 10 ms after.
+		times = [
+			["wx.CallLater", 20_000, 0.02], ["threading.Timer", 30_000, 0.03], ["core.callLater", 35_000, 0.035],
+			["time.sleep", 3_600_100_000, 3600.1],
+		]
+		self.assertEqual((answer, misses), (times, []))
+
+	def test_07_threads_run_in_a_declared_order(self):
+		code = (
+			"import threading, time\n"
+			"def work(name):\n"
+			"	for _ in range(3):\n"
+			"		time.sleep(0.01)\n"
+			"		answer.append(name)\n"
+			"for name in 'abcd':\n"
+			"	threading.Thread(target=work, args=name).start()\n"
+			"mainloop.run(clock.now + 100_000)"
+		)
+		self.assertEqual(probe(code), (list("abcdabcdabcd"), []))
+		seeded = probe(f"clock.seed(7)\n{code}")
+		self.assertNotEqual(seeded, (list("abcdabcdabcd"), []))
+		self.assertEqual(seeded, probe(f"clock.seed(7)\n{code}"))
+
+	def test_07_logging_changes_nothing(self):
+		logged = "real = boot.start\ndef start():\n	real()\n	import logHandler\n	logHandler.log.setLevel(10)\nboot.start = start"
+		self.assertEqual(heard("explorer", logged), heard("explorer"))
+
+	def test_08_speech_and_sounds_are_captured_whole(self):
+		capital = [(one["kind"], one.get("speech")) for one in steps(heard("typing"))[2] if one["kind"] != "queued"]
+		self.assertEqual(capital, [
+			("cancel", None),
+			("requested", [
+				"SuppressUnicodeNormalizationCommand(True)", "LangChangeCommand ('en')", "PitchCommand(offset=30)",
+				"CharacterModeCommand(True)", "A", "PitchCommand()", "EndUtteranceCommand()",
+				"CharacterModeCommand(False)", "SuppressUnicodeNormalizationCommand(False)",
+			]),
+			("delivered", [
+				"PitchCommand(offset=30)", "CharacterModeCommand(True)", "LangChangeCommand ('en')", "A",
+				"PitchCommand()", "IndexCommand(4)",
+			]),
+			("index", None),
+			("delivered", [
+				"CharacterModeCommand(True)", "LangChangeCommand ('en')", "CharacterModeCommand(False)",
+				"IndexCommand(5)",
+			]),
+			("index", None),
+		])
+		answer, misses = probe(
+			"import nvwave, tones\n"
+			"from pathlib import Path\n"
+			"import boot\n"
+			"speaker.said.clear()\n"
+			"tones.beep(440, 50)\n"
+			"nvwave.playWaveFile(str(boot.INSTALLED / 'waves' / 'start.wav'))\n"
+			"answer = [one | ({'file': Path(one['file']).name} if 'file' in one else {}) for one in speaker.said]",
+		)
+		sounds = [{"kind": "beep", "hz": 440, "length": 50}, {"kind": "wave", "file": "start.wav"}]
+		self.assertEqual((answer, misses), ([{"t": 1_500_000, **one} for one in sounds], []))
+
+	def test_09_an_utterance_waits_for_the_one_before(self):
+		said = [(one["t"], one["kind"]) for one in steps(heard("explorer"))[8] if one["kind"] in ("delivered", "index")]
+		# 18 characters at 60 ms each, then NVDA's delayed pump.
+		self.assertEqual(said, [(16_510_000, "delivered"), (17_590_000, "index"), (17_600_000, "delivered")])
+
+	def test_10_nvdas_data_is_the_installed(self):
+		answer, misses = probe(
+			"import characterProcessing as c\n"
+			"answer = c.processSpeechSymbols('en', '\\U0001F600', c.SymbolLevel.SOME).strip()",
+		)
+		self.assertEqual((answer, misses), ("grinning face", []))
+
+	def test_11_the_native_limiter_merges_what_comes_together(self):
+		self.assertEqual(spoken(steps(heard("events"))[2]), ["first", "second"])
+
+	def test_12_a_live_read_is_of_its_own_time(self):
+		self.assertEqual(spoken(steps(heard("quick_focus"))[2]), ["reached  button"])
+
+	def test_13_an_event_nvda_did_not_register_for_does_not_reach_it(self):
+		_, _, _, value, range_value = steps(heard("events"))
+		self.assertEqual(value, [])
+		self.assertEqual([(one["kind"], round(one["hz"])) for one in range_value], [("beep", 333)])
+
+	def test_14_a_key_reaches_the_application_inside_nvdas_poll(self):
+		_, _, late, too_late = steps(heard("late_caret"))
+		self.assertEqual([[one["t"], one["text"]] for one in late + too_late if one["kind"] == "queued"], [
+			[4_100_000, "two"], [6_200_000, "two"],
+		])
+
+	def test_15_typed_characters_come_from_the_keys(self):
+		self.assertEqual(spoken(steps(heard("typing"))[2]), ["A"])
+
+
+if __name__ == "__main__":
+	unittest.main()

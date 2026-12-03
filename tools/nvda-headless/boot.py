@@ -9,7 +9,8 @@ import types
 from pathlib import Path
 
 INSTALLED = Path(r"C:\Program Files\NVDA")
-NVDA = Path(os.environ["NVDA_SOURCE"])
+#: The pinned source. A worktree's submodule may be empty, and the variable then names another's.
+NVDA = Path(os.environ.get("NVDA_SOURCE", Path(__file__).parents[2] / "nvda" / "source"))
 #: The run's configuration folder.
 folder = tempfile.TemporaryDirectory()
 
