@@ -40,8 +40,8 @@ Decisions waiting for Dickson:
 
 ### Placement and machinery
 
-- [ ] Today's product moved to a `legacy` branch with a `pre-rewrite` tag.
-- [ ] The regression cases in today's Core and mockapp tests carried into scenarios, record tests or simulator runs before the tests that hold them are deleted: each test listed mechanically with what it asserts, and each re-expressed or ruled obsolete with a reason, in whichever phase deletes it (Claude, 2026-12-03).
+- [x] Today's product moved to a `legacy` branch with a `pre-rewrite` tag.
+- [ ] The regression cases in today's Core and mockapp tests carried into scenarios, record tests or simulator runs before the tests that hold them are deleted: each test listed mechanically with what it asserts, and each re-expressed or ruled obsolete with a reason, in whichever phase deletes it (Claude, 2026-12-03). The list is [the regression cases to carry](../porting/regressions/readme.md).
 - [ ] Today's Core and reader crates deleted from main in the deletion's order (design.md, "Placement"): the new Core and readers built beside them, mockapp, `xtask/src/conformance.rs`, `verbatim-e2e` and `verbatim-app` each moved onto the new ones, and today's deleted in the commit where the last one moves; leaf crates kept only after a check against the design.
 - [ ] The model's messages: the three message kinds, held views, positions, the five outcomes, parsing at the boundary with typed answers per step kind from one shared crate (design.md, "The protocol").
 - [ ] Transport: first in, first out pipes with no merge, priority or drop; the listener's coalescing under Core's filters and a window over the held view's `handled`, moved by every message Core sends and by a bare `Ack`, every message obeying the window (Claude, 2026-12-04); liveness judged by any message from the peer, a silent peer probed by a `Barrier` with a due (Dickson, 2026-12-04); a peer's end at its pipe's end of file, after every message before it (Claude, 2026-12-04).

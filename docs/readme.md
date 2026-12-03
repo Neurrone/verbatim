@@ -86,8 +86,9 @@ captures and troubleshooting.
   [speech and phrases](porting/speech.md),
   [extensions and built-ins](porting/extensions.md),
   [tests, scenarios and recordings](porting/verification.md),
-  [don't translate](porting/dont-translate.md) and
-  [markers and the per-item record](porting/markers.md).
+  [don't translate](porting/dont-translate.md),
+  [markers and the per-item record](porting/markers.md) and
+  [the regression cases to carry](porting/regressions/readme.md).
 - [Completed milestones](roadmap-done.md) — what each finished milestone
   delivered.
 - [Parity ledger](parity/readme.md) — what NVDA does for each behaviour
