@@ -91,8 +91,7 @@ impl Handler {
         let name = sender
             // SAFETY: a live element UIA passed to the callback.
             .and_then(|s| unsafe { s.CachedName() }.ok())
-            .map(|n| n.to_string())
-            .unwrap_or_default();
+            .map_or_default(|n| n.to_string());
         let _ = self.reports.send(Report::Heard(Heard {
             name,
             id,
