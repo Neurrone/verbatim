@@ -32,7 +32,7 @@ pub struct Rebuild { route: Route, chars: u32 }                                 
 
 - Units are the model's `TextUnit` (character, word, line, sentence, paragraph, page, and document for NVDA's story). NVDA's reading chunk is not a unit a reader sees: Core resolves it to sentence, paragraph or line from the say-all setting and the provider's units, as NVDA's `_resolveReadingChunkUnit` does (`textInfos/__init__.py` 427 to 436).
 - `info.peer()` is the reader that answers the range's object, its outpost, or Core's plain answerer for a plain node.
-- `Rebuild`: when a review press sets the navigator's range, its plan asks the range start's character offset from the start of the node's text with `info.char_offset(t)`, answered with the range in the same request: an offset source (the edit control, IAccessible2, the basic text) gives its own position; UI Automation's source counts the text from the start to the position in the outpost, in the same program. Only the review position needs it, since only it is read again from its old place after a loss; say-all ends with its generation and the start marker is set again. The offset's field on the steps that resolve a range is a step change, Dickson's as every step change is (Open).
+- `Rebuild`: when a review press sets the navigator's range, its plan asks the range start's character offset from the start of the node's text with `info.char_offset(t)`, answered with the range in the same request: an offset source (the edit control, IAccessible2, the basic text) gives its own position; UI Automation's source counts the text from the start to the position in the outpost, in the same program. Only the review position needs it, since only it is read again from its old place after a loss; say-all ends with its generation and the start marker is set again. The offset's field on the steps that resolve a range is approved (Dickson, 2026-12-04).
 - `HeldRange` keeps no node: the record that keeps a range names its node beside it, as the navigator's `Review { node, point }` and say-all's `node` do, so the node is not held twice ([the state plan](../../porting/state.md)).
 - A chunk's end resolves to its start anchor and its text's length. A chunk cut at 64 KB (`MAX_CHUNK_BYTES`) has no end Core can hold, so resolving a range that ends there answers the named miss `Truncated`; the outpost still resolves the same point exactly inside a batch, where it holds the provider's range.
 
@@ -247,7 +247,6 @@ The steps the interface uses, against today's (`crates/verbatim-model/src/batch.
 
 - Where NVDA's formatting memory lives, its per-object `SpeakTextInfoState` (`speech/speech.py` 1494 to 1523), decided with formatting in review and say-all in the product phase; the prototype reports no formatting.
 - Whether `ReadText`'s `movement` and `whole` fields stay, decided by the terminal design.
-- The character offset answered with a resolved range, for rebuilding a lost review position ("How a feature reads"): a field on the steps that resolve a range, Dickson's to approve as a step change. Until then a review press writes `TODO(port): needs the review position's character offset`, and a lost position is spoken as a dead object. Its cost in UI Automation on a long text, a count from the text's start, is measured on the console's buffer in the prototype.
 
 ## Options weighed, for the ADR
 
