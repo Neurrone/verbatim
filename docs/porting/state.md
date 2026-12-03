@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). Every record the rewrite plans, process 
 
 ## The rules
 
-- A job reads and changes Core's state only through `cx.read` and `cx.apply`. Only the running job writes Core's records; out of turn only the driver writes, and only its own records: tickets, timers, peer generations and their ends, and the queue's arrival bookkeeping ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
+- A job reads and changes Core's state only through `cx.read` and `cx.apply`. Only the running job writes Core's records; out of turn only the driver writes, and only its own records: tickets, timers, peer links and generations and their ends, and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
 - An answer to a request a record owns, and a due a record holds, each queue one wake naming the record. At its turn the record's `wake` job matches the record on its current variant and takes the outcome once, `call.take()` or `due.take_fired()`; a variant left meanwhile dropped its ticket or due, so the wake finds nothing. A tell, a key, a foreground or lock change, a speech mark and an utterance's ending are entries, applied in turn.
 - Two monitors are the exception: the focused terminal's reading state and, from the extensions phase, an extension instance's call lane. Each is the only writer of its own state, out of turn, through its handler; jobs read it, and tell it something only with `core.tell(monitor, input)`. A port never adds a monitor: a new one is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, as one enum, and each variant holds the fields valid in it. A record with no lifecycle is one struct. Leaving a variant drops everything in it, so no owner has a second map, a second record or a pair of entries to keep in step (Claude, 2026-12-03).
@@ -80,7 +80,7 @@ Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each foc
   ```rust
   enum Navigator { FollowingFocus, At(Review) }
   struct Review { node: Named<NodeId>, point: Point }
-  enum Point { Object, Text { range: HeldRange, column: Column, mode: ReviewMode } }   // Object: NVDA's unset review position; HeldRange and Column: the text interface's (docs/design/rewrite/text-interface.md)
+  enum Point { Object, Text { range: HeldRange, column: Column, mode: ReviewMode, rebuild: Rebuild } }   // Object: NVDA's unset review position; HeldRange, Column and Rebuild: the text interface's (docs/design/rewrite/text-interface.md)
   ```
   The navigator saved at the lock lives in `Foreground`'s `Lock::Locked` ("Core: records outside `Application`"), so the lock and what it saved are one value.
   The annotation origin is a `Tally` with a `LastReported<usize>`.
@@ -137,7 +137,7 @@ Created only with its identity by the listener's `Process` item, so identity is 
 ```rust
 struct Application {
     identity: Identity,
-    serving: Serving<()>,
+    serving: Serving<()>,                        // Core's view; the link and its generation are the driver's (below)
     sleep: Sleep,                                // enum Sleep { Awake, Asleep }
     accepted: AcceptedEvents,
     hung: Hung,
@@ -147,7 +147,9 @@ struct Application {
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
-enum Serving<Extra> { Starting { pid: Started, waiting: Vec<Ticket<..>> }, Ready(Generation, Extra), WaitingOut { until: Due } }   // the listener's, an application's and a host's one serving lifecycle
+enum Serving<Extra> { Served(Extra), WaitingOut { until: Due } }   // the listener's, an application's and a host's one serving lifecycle, moved in turn
+// the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Started, Ready and the peer's end
+enum Link { Starting { pid: Started, waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready
 enum Started { NotYet, Pid(Pid) }
 ```
 
@@ -200,13 +202,14 @@ enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the nav
 enum Stroke { Held { release: Release, passing: Passing }, Deferred { state: Pressed } }
 enum Release { Down, Up { due: Due } }
 enum Passing { Kept, Passed { to: PassedTo } }
-enum PassedTo { App, Terminal(TerminalKey), Outpost { sent: Call<Sent> } }   // Outpost: a caret key's stroke handed over as its own request, the keys behind it held until its answer
+enum PassedTo { App, Terminal(TerminalKey), Outpost { stroke: RequestNumber } }   // Outpost: a caret key's stroke handed over as its own request; the driver takes its answer at arrival and releases the keys behind it
 
 enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 enum Role { Leader { control: Control, muted: Muted }, Follower }
 enum Control { Local, Remote }
 ```
 
+- The key line, its `Stroke`s and say-all's modifier carry-over, is the driver's own record, the queue's arrival bookkeeping for input, written out of turn as keys and a held stroke's answer arrive (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)).
 - Core's own integrity level is read once at start, not per foreground.
 - The mouse: `LastReported<Point>`. The hook view: a publication carrying the version of Core's records it was computed from.
 
@@ -286,7 +289,7 @@ enum Ducking { Off, Ducking, Ducked, Releasing { due: Due } }
 ## The supervisor
 
 - The root's life: `enum Life { Running, Idle(IdleStage), ShuttingDown { reply: Sender<ShutdownSummary> } }`.
-- `Child.stage: Launching | Running { process, writer }`; a fault is the reason in the child's ending, not a field.
+- `Child.stage: Held | Launching | Running { process, writer }`, `Held` while its kind's old children still run ([the guardian](../design/guardian.md), section 7); a fault is the reason in the child's ending, not a field.
 - A spare: `Starting { since } | Ready { heard: Due } | BackingOff { until: Due, failures: NonZeroU32 }`, the supervisor probing a silent spare itself.
 
 ## Invariants no type holds

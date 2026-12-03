@@ -7,13 +7,13 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: the key's job decides the key's fate in Core's order, then sends one request in which the outpost reads before the key, sends the held stroke itself, polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The stage's end causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. Once handed over, the stroke is the outpost's alone; an outpost that ends between taking and sending it loses that key, accepted and logged. The stroke itself travels as a request of its own beside the caret request, so a later key that ends the watch never stops the stroke's report ([Asking the readers](readers.md#the-held-caret-key)). For the caret the watch rides on `WaitForCaret`; the step that carries the stroke, and any probe other than the caret, are undecided (index, "Undecided").
+- Verbatim: the key's job decides the key's fate in Core's order, then sends one request in which the outpost reads before the key, sends the held stroke itself, polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The stage's end causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. Once handed over, the stroke is the outpost's alone; an outpost that ends between taking and sending it loses that key, accepted and logged. The stroke itself travels as a request of its own beside the caret request, so a later key that ends the watch never stops the stroke's report, and the driver releases the keys deferred behind the stroke as that report arrives, out of turn ([Asking the readers](readers.md#the-held-caret-key)). For the caret the watch rides on `WaitForCaret`; the step that carries the stroke, and any probe other than the caret, are undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 ```rust
 /// editableText.py 181 to 192, _caretMovementScriptHelper
 let watched = cx.ask(
-    Stage::Watch /* ends on LaterKey, PendingFocus, KeySent */,
+    Stage::Watch /* ends on LaterKey, PendingFocus */,
     outpost,
     step::WaitForCaret { .. }, // the stroke, the unit and the after-reads: form undecided
 ).await;
@@ -297,11 +297,12 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 ### Job for a dedicated COM thread with a live re-check
 
 - NVDA: queues a registration to the multithreaded apartment's thread, which re-checks that the element is still the focus. `UIAHandler/__init__.py:697` and 701 to 711.
-- Verbatim: a job to the outpost's registering worker; the re-check is replaced by Core's order, which never opens a follow for a focus already replaced.
+- Verbatim: a job to the outpost's registering worker; the re-check is replaced by Core's order: the follow is opened only by the commit's transition, so never for a focus already replaced.
 - Trap: the worker's "still the focus" check needs Core's focus copied to it.
 
 ```rust
-cx.ask(Stage::Follow, outpost, step::Follow::of(target)).await;   // opened at the commit, replaced by the next, which names it
+// in the commit's transition: the new follow's Call replaces the old in the committed value, whose drop cancels the old follow
+let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus, Ends::Never);
 ```
 
 ### Bounded callback queue that drops the oldest

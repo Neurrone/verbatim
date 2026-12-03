@@ -178,11 +178,14 @@ enum Output { Silent, Speaking { current: Current, preempted: BTreeMap<Priority,
 ### Registration or monitor bound to the focus
 
 - NVDA: starts a registration or monitor on gain focus and stops it on lose focus, often with a side list of registered objects. `appModules/mirc.py:15`; `NVDAObjects/UIA/__init__.py:1623`; `UIAHandler/__init__.py:697`; `displayModel.py:199` and 296; `winConsoleHandler.py:83`.
-- Verbatim: a `Follow` standing request whose ticket sits in the committed focus's record, opened in the commit's step, with the old follow's `Cancel` in the same step; the registration's state lives only in the outpost's `Request::Following`. A module never holds a follow.
+- Verbatim: a `Follow` standing request whose `Call` sits in the committed focus's record, asked by the commit's transition, which replaces the old value and so drops the old `Call`, whose `Cancel` goes in the same step ([the design](../design/rewrite/design.md#what-each-ask-means), Dickson, 2026-12-04); the registration's state lives only in the outpost's `Request::Following`. A module never holds a follow.
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-cx.ask(Stage::Follow, outpost, step::Follow::of(target)).await;   // the new follow names the old in replaces, and the commit drops the old ticket
+cx.apply(|core| {
+    let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus, Ends::Never);
+    core.versions.commit(focus, follow)   // the old committed value, and its follow's Call, dropped here
+}).await;
 ```
 
 ### Liveness polled at every focus
