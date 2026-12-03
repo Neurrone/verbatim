@@ -62,6 +62,12 @@ Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03
 - Synthesizers, built-in ones included, are extensions; one contract suite every synthesizer passes. WASAPI is tested on this machine with loopback capture. One local audible scenario family.
 - `cargo xtask nvda compare` is superseded by recording with live NVDA. When that lands, CLAUDE.md's "Evidence" line on compare mode becomes: "NVDA's speech is a reference, never Verbatim's expectation: each recording stores live NVDA's speech beside Verbatim's own snapshot, Verbatim is checked only against its snapshot, and every difference from NVDA's speech is explained by a parity ledger entry, because pinning NVDA's speech as what Verbatim must say failed across 80 scenarios (2026-11-21)." (wording approved 2026-12-03).
 
+## What lives in Core and what in extensions
+
+- Core is kept as small as possible: deciding exactly what lives in extensions and what in Core is part of the rewrite (Dickson, 2026-12-03).
+- Anything an NVDA add-on could implement through Verbatim's extension API is an extension; what add-ons build on stays in Core; anything on the hot path stays in Core (Dickson, 2026-11-28, [extensions-first.md](extensions-first.md)). Commands such as Report title (Verbatim+T) are extensions.
+- The port list classes every piece of functionality as Core or extension, with the reason.
+
 ## Functionality added to scope
 
 - MSAA live-region change events.
