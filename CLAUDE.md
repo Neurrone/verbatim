@@ -64,6 +64,7 @@ Running work:
 
 - Locally, run one to three scenarios, never a family or the full suite, and at most 20 runs of one scenario when judging a fix, because GitHub runs the suite on every push.
 - A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the phase that removes the cause; local-only is the last resort, with its reason.
+- Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions; other changes rely on replay and GitHub’s run.
 - Models: reviewers always run on Opus; a porter may run on Sonnet only for a straight transcription of NVDA's source through the porting guide, and all other work, Verbatim's own code and the terminal included, runs on Opus. An item's third attempt starts a fresh agent with a note of the approaches that failed (Dickson, 2026-12-03).
 - No git command may let parallel agents destroy each other's work: no `reset --hard`, `checkout --`, `clean` or `stash` in a tree another agent uses (Dickson, 2026-12-03).
 - One builder works in the main tree at a time, with incremental builds on; other agents only read, or work in their own worktree with `CARGO_INCREMENTAL=0` and delete its target directory when done. Keep the C: drive above 15 GB free.
