@@ -65,7 +65,7 @@ enum TypedWord { Empty, Word(NonEmptyString) }
 - Trap: a global map outlives its owner, and its stale key matches a reused id.
 
 ```rust
-struct Application { sleep: Decided<Sleep>, /* .. */ }   // sleep mode, a decided field of the application
+struct Application { sleep: Sleep, /* .. */ }   // sleep mode, a field of the application
 ```
 
 ### Global written by one module and read by another
@@ -105,7 +105,7 @@ enum Maths { Inactive, Interacting { source: Source, document: MathDocument } }
 - Trap: each process resolving the identity itself can reach different answers during an update.
 
 ```rust
-struct Application { identity: Identity, serving: Observed<Serving>, /* .. */ }   // created with its identity
+struct Application { identity: Identity, serving: Serving<()>, /* .. */ }   // created with its identity
 ```
 
 ## State encoding
@@ -150,7 +150,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 - Trap: an end that depends on references dropping in another process arrives at an unknown time, or never.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: Observed<BTreeMap<UtteranceId, Units>> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: Observed<BTreeMap<UtteranceId, Units>> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> } }
 ```
 
 ### Reference count with a lock and an event wait
@@ -182,7 +182,7 @@ enum Output { Silent, Speaking { current: Current, preempted: BTreeMap<Priority,
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-cx.ask(stage!("focus.follow"), outpost, step::Follow::of(target)).await;   // the commit replaces the old ticket, which cancels it
+cx.ask(Stage::Follow, outpost, step::Follow::of(target)).await;   // the new follow names the old in replaces, and the commit drops the old ticket
 ```
 
 ### Liveness polled at every focus
@@ -194,7 +194,7 @@ cx.ask(stage!("focus.follow"), outpost, step::Follow::of(target)).await;   // th
 ```rust
 let mut p = Plan::new();
 let (line, live) = (p.add(step::Ancestors { .. }), p.add(step::Test { .. }));
-cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, p).await;
+cx.ask(Stage::Walk /* ends on PendingFocus */, outpost, p).await;
 ```
 
 ### Liveness override
@@ -242,7 +242,7 @@ enum Expecting { Nothing, TableMove { from: Cell, due: Due } }
 ### Multi-press command
 
 - NVDA: counts repeats of a script by time and acts differently on a second press. `scriptHandler.py:302`; `globalCommands.py:4959` to 4960; `NVDAObjects/UIA/wordDocument.py:1163`.
-- Verbatim: the decided `Tally`, applied at the command job's start, as NVDA counts at execution (`scriptHandler.py:292`); the hook judges only whether a press waits for a binding with more presses (Claude, 2026-12-03: one count, at NVDA's point).
+- Verbatim: the `Tally`, applied at the command job's start, as NVDA counts at execution (`scriptHandler.py:292`); the hook judges only whether a press waits for a binding with more presses (Claude, 2026-12-03: one count, at NVDA's point).
 - Trap: counting in the hook and again in Core gives two counts that disagree after a dropped key.
 
 ```rust
@@ -304,7 +304,7 @@ let mode = cx.read(|core| core.settings.get(Setting::ParagraphStyle)).await;
 - Trap: a crossing per call multiplies latency by the walk's length.
 
 ```rust
-let found = cx.ask(stage!("review.find", ends_on: [LaterKey]), outpost, step::Descendants { .. }).await?;
+let found = cx.ask(Stage::Find /* ends on LaterKey */, outpost, step::Descendants { .. }).await?;
 ```
 
 ### Fetch in one request
@@ -317,7 +317,7 @@ let found = cx.ask(stage!("review.find", ends_on: [LaterKey]), outpost, step::De
 property_set! {
     pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
 }
-let read: Result<FocusRead, StepMiss> = cx.ask(stage!("focus.read"), outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
+let read: Result<FocusRead, StepMiss> = cx.ask(Stage::Read, outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
 ```
 
 ### Remote program that resumes after the instruction limit

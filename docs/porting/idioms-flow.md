@@ -7,13 +7,13 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: the key's job decides the key's fate in Core's order, then sends one request in which the outpost reads before the key, sends the held stroke itself, polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The stage's end causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. Once handed over, the stroke is the outpost's alone; an outpost that ends between taking and sending it loses that key, accepted and logged. For the caret this rides on `WaitForCaret`; how the stroke rides in it, and any probe other than the caret, are undecided (index, "Undecided").
+- Verbatim: the key's job decides the key's fate in Core's order, then sends one request in which the outpost reads before the key, sends the held stroke itself, polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The stage's end causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. Once handed over, the stroke is the outpost's alone; an outpost that ends between taking and sending it loses that key, accepted and logged. The stroke itself travels as a request of its own beside the caret request, so a later key that ends the watch never stops the stroke's report ([Asking the readers](readers.md#the-held-caret-key)). For the caret the watch rides on `WaitForCaret`; the step that carries the stroke, and any probe other than the caret, are undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 ```rust
 /// editableText.py 181 to 192, _caretMovementScriptHelper
 let watched = cx.ask(
-    stage!("caret.watch", ends_on: [LaterKey, PendingFocus, KeySent]),
+    Stage::Watch /* ends on LaterKey, PendingFocus, KeySent */,
     outpost,
     step::WaitForCaret { .. }, // the stroke, the unit and the after-reads: form undecided
 ).await;
@@ -29,7 +29,7 @@ cx.apply(|core| { core.review.caret_moved(found.caret); core.say(found.text) }).
 
 ```rust
 /// NVDAObjects/IAccessible/SysMonthCal32.py 21: send, then read the value
-let read = cx.ask(stage!("calendar.read", ends_on: [LaterKey]), outpost, [/* send the stroke, then read: step undecided */]).await;
+let read = cx.ask(Stage::Read /* ends on LaterKey */, outpost, [/* send the stroke, then read: step undecided */]).await;
 ```
 
 ### Send a key, then set own state
@@ -54,7 +54,7 @@ pass-through = true   # the call is due before the key's events
 ```rust
 /// globalCommands.py 333, script_leftMouseClick: speak, then act
 cx.apply(|core| core.say(msg!("left-click", "Left click"))).await;
-cx.ask(stage!("click.act", ends_on: [LaterKey]), outpost, step::Activate { .. }).await;
+cx.ask(Stage::Act /* ends on LaterKey */, outpost, step::Activate { .. }).await;
 ```
 
 ### Synchronous action, then speech by its result
@@ -65,7 +65,7 @@ cx.ask(stage!("click.act", ends_on: [LaterKey]), outpost, step::Activate { .. })
 
 ```rust
 /// api.py 399, copyToClip
-let copied = cx.blocking(stage!("clipboard.copy"), Clipboard::Write(text)).await;
+let copied = cx.blocking(Stage::Copy, Clipboard::Write(text)).await;
 cx.apply(|core| core.say(match copied {
     Ok(Ok(())) => msg!("copied", "Copied to clipboard"),
     Ok(Err(_)) | Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, the work had not started by its not_after, or it was abandoned at a foreground change
@@ -95,7 +95,7 @@ action = "veto-focus"
 
 ```rust
 /// NVDAObjects/IAccessible/wx.py 51 to 60
-cx.ask(stage!("wx.wait", ends_on: [PendingFocus]), outpost, [/* probe: step undecided */]).await;
+cx.ask(Stage::Wait /* ends on PendingFocus */, outpost, [/* probe: step undecided */]).await;
 ```
 
 ### Deferring for the system to catch up
@@ -116,9 +116,9 @@ enum PendingForeground { Idle, Holding { window: WindowHandle, until: Due, held:
 
 ```rust
 /// wordDocument.py 1100: one job, one stage per try, each failure a typed outcome
-let moved = match cx.ask(stage!("word.move.remote"), outpost, [/* remote program */]).await {
+let moved = match cx.ask(Stage::MoveRemote, outpost, [/* remote program */]).await {
     Ok(m) => m,
-    Err(_) => cx.ask(stage!("word.move.model"), outpost, [/* object model */]).await?,
+    Err(_) => cx.ask(Stage::MoveModel, outpost, [/* object model */]).await?,
 };
 ```
 
@@ -127,13 +127,13 @@ let moved = match cx.ask(stage!("word.move.remote"), outpost, [/* remote program
 ### Nested pump inside a handler
 
 - NVDA: calls `api.processPendingEvents` inside a script or handler so queued events run first, then continues, often checking the focus again. `api.py:381`; `NVDAObjects/IAccessible/__init__.py:2035`; `browseMode.py:768`; `editableText.py:96`; `NVDAObjects/window/edit.py:1076`; `NVDAObjects/window/excel.py:1222`; `appModules/msimn.py:92`; `appModules/winamp.py:77`.
-- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate or an end cause is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). The wait moves the job to the back of the queue, behind the entries waiting then, which run first, so decided values may change across it as NVDA's do ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, and reads every fact after it, not before; the world-change check catches a read carried across it.
+- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate or an end cause is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). The wait nests as NVDA's pump does: the entries waiting then run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, and reads every fact after it, not before; the world-change check catches a read carried across it.
 - Trap: re-entering Core's step from inside a job breaks the one-job-at-a-time order; a "pump" in a reader cannot run Core's queue at all, so a literal port becomes a sleep and a re-read.
 
 ```rust
 /// NVDAObjects/IAccessible/__init__.py 2025 to 2040, event_alert
 if cx.read(|core| core.queue.pending_focus()).await {
-    cx.run_pending(stage!("alert.pump")).await;
+    cx.run_pending(Stage::Pump).await;
 }
 if cx.read(|core| core.versions.line_has(self.node)).await {
     return;
@@ -158,14 +158,14 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)).await {
 ### One-shot delayed call
 
 - NVDA: `core.callLater` or `wx.CallLater` runs a function later on the main thread: a continuation after an act, a toggle-key report, a fake focus, a settle delay. `core.py:1206`; `browseMode.py:1806` and 2049; `IAccessibleHandler/__init__.py:988` and 796; `globalCommands.py:2561`; `keyboardHandler.py:742`; `NVDAObjects/behaviors.py:279`; `NVDAObjects/window/winConsole.py:90`; `ui.py:46`; `appModules/excel.py:100`.
-- Verbatim: a `Due` in the variant of the record that owns the behaviour; at its wake, a due in a decided lifecycle queues a job carrying the timer's number, which at its turn matches on the record's current variant and acts only if that variant holds the due with that number, consuming it ([the state plan](state.md)). The job is never dropped or ended before its turn. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
+- Verbatim: a `Due` in the variant of the record that owns the behaviour; when it fires, the driver queues the record's wake, whose job at its turn takes it from the record's current variant with `due.take_fired()` and acts only if that variant still holds it ([the state plan](state.md)). The wake is never dropped or ended before its turn. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
 - Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue.
 
 ```rust
 /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
 enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: Named<NodeId>, due: Due } }
-// the dialog's answer, in turn: Open -> Activating { item, due: core.due_in(Duration::from_millis(100), ActivateChosen::fired) }
-// ActivateChosen { fired }, at its turn: if still Activating and due.fired(fired) is Ok, -> Closed, then report and move to the item
+// the dialog's answer, in turn: Open -> Activating { item, due: core.due_in(Duration::from_millis(100), RecordKey::ElementsList) }
+// the elements list's wake, at its turn: Activating whose due.take_fired() is Some -> Closed, then report and move to the item; anything else, nothing
 ```
 
 ### Restartable or cancellable one-shot timer
@@ -186,7 +186,7 @@ enum Progress { Quiet { due: Due }, Announced }   // the document load's "Loadin
 
 ```rust
 /// recogUi.py 228: refresh while the result is shown
-enum Recognition { Idle, Recognizing { call: Observed<Call<RecogResult>> }, Showing { result: RecogResult, refresh: Due } }
+enum Recognition { Idle, Recognizing { call: Call<RecogResult> }, Showing { result: RecogResult, refresh: Due } }
 ```
 
 ### Debounce or stabilise delay
@@ -222,7 +222,7 @@ enum Curtain { Off, AwaitingWarning { span: Span, dialog: DialogId }, On { span:
 ### Connection retry and blocking wait for a connection
 
 - NVDA: a thread sleeps and retries; the secure-desktop instance blocks its main thread up to a second for the connection. `_remoteClient/transport.py:705` and 738; `_remoteClient/client.py:85` to 91.
-- Verbatim: `Link::Connecting { attempts, retry: Due }`, observed; the start does not wait, and speech that needs the connection follows the link's transition.
+- Verbatim: `Link::Connecting { attempts, retry: Due }`; the start does not wait, and speech that needs the connection follows the link's transition.
 - Trap: a sleeping thread holds connection state no one can see or end; a blocking wait at start delays all speech.
 
 ```rust
@@ -234,7 +234,7 @@ enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id
 ### Background work with its result posted to the main thread
 
 - NVDA: a thread does slow work and posts completion with `wx.CallAfter`, `callLater` or `queueFunction`. `updateCheck.py:377` and 428; `addonStore/network.py:118`; `virtualBuffers/__init__.py:556` and 590; `speech/manager.py:590`.
-- Verbatim: a job on a worker, or a request a record's variant owns as a `Call`; the completion is an input stamped with the worker's generation, with one ending, and it advances the owning record.
+- Verbatim: a job on a worker, or a request a record's variant owns as a `Call`; the completion is an input stamped with the worker's generation, with one ending, and it queues the owning record's wake, which advances the record in turn, as NVDA's posted completion runs on its main thread.
 - Trap: a worker writing into shared state or speaking runs outside Core's order; without a generation, a late completion is applied to its successor.
 
 ```rust
@@ -249,13 +249,13 @@ enum Updater { Waiting { next: Due }, Checking { job: JobId }, Downloading { job
 
 ```rust
 // the reader's root, not the callback
-fn step(&mut self, input: Input) -> Effects { /* Callback(transit) -> coalesce, then send within credit */ }
+fn step(&mut self, input: Input) -> Effects { /* Callback(transit) -> coalesce, then send within the window */ }
 ```
 
 ### Background monitor thread with an event flag and a sleep
 
 - NVDA: a thread waits on an event, sleeps to stabilise, reads text and queues speech. `NVDAObjects/behaviors.py:468` (`LiveText._monitor`).
-- Verbatim: a read the terminal's reading state owns, with "told, not yet read" as its variants, the stabilise delay a `Due`, and the answer queuing the speech job. No thread holds state.
+- Verbatim: a read the terminal's reading state owns, with "told, not yet read" as its variants and the stabilise delay a `Due`. The reading state is one of Core's two monitors: its handler takes the change tells, the answers and the due out of turn, as NVDA's monitor thread reads as changes come, and queues only the speech job. No thread holds state. A port never adds a monitor of its own.
 - Trap: the thread's last-read text is a copy of the record's; a flag with no owner is hand-written concurrency.
 
 ```rust
@@ -277,7 +277,7 @@ enum SayAllAtPress { Running, NotRunning }   // inputCore.py 574 to 581, wasInSa
 ### Event-thread read of main-thread state at arrival
 
 - NVDA: UI Automation's callback thread reads the focus, the last queued focus and pending events to drop or redirect before queueing. `UIAHandler/__init__.py:772`, 809 and 902.
-- Verbatim: the job's `arrive`, which reads the `QueueView` and returns `Join`, `Merge` or `Drop` and writes no decided state, or a stamp under async rule 8; never a copy of Core's focus in a reader.
+- Verbatim: the job's `arrive`, which reads the `QueueView` and returns `Join`, `Merge` or `Drop` and writes no record, or a stamp under async rule 8; never a copy of Core's focus in a reader.
 - Trap: a listener-side copy of the focus is the readers' ancestry-cache failure CLAUDE.md cites.
 
 ```rust
@@ -301,13 +301,13 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 - Trap: the worker's "still the focus" check needs Core's focus copied to it.
 
 ```rust
-cx.ask(stage!("focus.follow"), outpost, step::Follow::of(target)).await;   // opened at the commit, cancelled at the next
+cx.ask(Stage::Follow, outpost, step::Follow::of(target)).await;   // opened at the commit, replaced by the next, which names it
 ```
 
 ### Bounded callback queue that drops the oldest
 
 - NVDA: a fixed-size queue of callbacks into the main thread drops the oldest and releases its handles. `JABHandler.py:564`.
-- Verbatim: first-in, first-out pipes with coalescing by key and credit; releases follow held views and arenas, so nothing dropped leaks a handle.
+- Verbatim: first-in, first-out pipes with coalescing by key and a window over the held view's `handled`; releases follow held views and arenas, so nothing dropped leaks a handle.
 - Trap: dropping a message that carries a handle leaks it or releases it on the wrong thread.
 
 ```rust
@@ -329,7 +329,7 @@ struct ListenedApp { /* .. */ coalesce: Debounce<Transit>, /* .. */ }
 ### Callback-thread prefilter or veto hook
 
 - NVDA: drops an event on the callback thread before queueing it, by fixed tests or by asking the app module. `UIAHandler/__init__.py:763` to 798; `appModuleHandler.py:786` and 791; `UIAHandler/__init__.py:1100`; `appModules/1password.py:12`.
-- Verbatim: rules as data in the `Watch` filters, applied by the listener with no crossing; any other drop is a job's `arrive` returning `Drop`. No module code runs in a reader.
+- Verbatim: rules as data in the listener's desktop follow's filters, applied by the listener with no crossing; any other drop is a job's `arrive` returning `Drop`. No module code runs in a reader.
 - Trap: extension code called from the listener's callback puts a host call on the event path and makes the listener a judge.
 
 ```toml
@@ -343,7 +343,7 @@ action = "drop"
 ### Requested events
 
 - NVDA: an app module or overlay asks for background events of a kind from its process, removed when the process ends. `appModules/outlook.py:129`; `appModules/zoom.py:12`; `eventHandler.py:451`; `NVDAObjects/UIA/__init__.py:2737`.
-- Verbatim: an `accept` rule in the `Watch` filters, computed by Core from the registrations its records hold (the module's instance in `Application`), so the next `Watch` leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
+- Verbatim: an `accept` rule in the listener's desktop follow's filters, computed by Core from the registrations its records hold (the module's instance in `Application`), so the next follow, replacing it, leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
 - Trap: a registration made as a side effect of building an object and undone by a clean-up function has two writers and leaks when the clean-up is missed.
 
 ```toml

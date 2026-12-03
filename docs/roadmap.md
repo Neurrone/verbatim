@@ -8,7 +8,7 @@ The published site's homepage, `books/index.html`, carries one line of status fo
 
 ## Skeleton
 
-The rewrite's foundation: the processes and their transport, Core's queue, async driver and records with their decided and observed halves, the trace and world capture, the simulator, the scenario format with recordings of live NVDA beside Verbatim's own snapshot, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It carries containment, the guardian, and the lints and unsafe rules from its first commit, and lists every tool and crate the rewrite replaces with when it goes. It is proved on the prototype slice: a focus, a caret key, a review key, say-all and terminal output.
+The rewrite's foundation: the processes and their transport, Core's queue first, with its async driver, records and monitors, the trace and world capture, the simulator, the scenario format with recordings of live NVDA beside Verbatim's own snapshot, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It carries containment, the guardian, and the lints and unsafe rules from its first commit, and lists every tool and crate the rewrite replaces with when it goes. It is proved on the prototype slice: a focus, a caret key, a review key, say-all and terminal output.
 
 - Depends on: the decisions of record.
 - Exit: every item checked or ruled and the questions about replaced tools answered; the slice's scenarios pass live on every push, with calls, wakes and latency per focus within today's budgets.

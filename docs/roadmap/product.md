@@ -420,7 +420,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 
 #### Applications and sleep mode
 
-- [ ] `toggleCurrentAppSleepMode`: Toggles sleep mode on and off for the active application. Keys: `kb(desktop):NVDA+shift+s`, `kb(laptop):NVDA+shift+z`. `nvda/source/globalCommands.py:283`. Core: sleep mode is a decided field of the application's record (design.md, "Core's state"). Not in Verbatim yet.
+- [ ] `toggleCurrentAppSleepMode`: Toggles sleep mode on and off for the active application. Keys: `kb(desktop):NVDA+shift+s`, `kb(laptop):NVDA+shift+z`. `nvda/source/globalCommands.py:283`. Core: sleep mode is a field of the application's record (design.md, "Core's state"). Not in Verbatim yet.
 
 #### Verbatim's own windows: menu, settings and exit
 

@@ -16,7 +16,7 @@ Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, w
 - Without containment, a panic on Core's thread leaves Core running but mute, with the hook holding keys only Core releases; and no edge has a guard: the hook procedure, Core's shell I/O, the GUI's callbacks, the UIA and WinEvent callbacks, and the audio device's notification client.
 - A caught panic would poison locks that the shells take with `expect`.
 - Nothing detects that Windows has removed the keyboard hook.
-- A reader's ping is answered whatever its working threads are doing, so a stalled thread, such as the listener's WinEvent thread, is never seen.
+- A reader's liveness probe is answered whatever its working threads are doing, so a stalled thread, such as the listener's WinEvent thread, is never seen.
 - A native crash in any process goes to Windows Error Reporting.
 
 ## 1. The panic policy
@@ -43,7 +43,7 @@ Terms used here, besides the rewrite's design's "Terms" (root reducer, worker, w
 - **The panic hook only logs**, in every process: the payload, the location and the thread's name, taking no lock but the log's. On the hook thread and the audio thread, marked by a thread-local real-time flag, it captures no backtrace, because resolving symbols there would hold the keyboard or the device. In Core it also runs the guardian's crash handshake; elsewhere it runs none. A double panic aborts through `__fastfail` (Limitations).
 - **Locks.** A root holds no lock, since the shared-state ratchet keeps the logic crates and Core at zero ([the rewrite's design](rewrite/design.md), "Checks from the first commit"). Every `Mutex` a shell keeps is taken through `verbatim_process::sync::lock`, which ignores poisoning. Reason: one way to take a lock under the lints of [lints and unsafe](lints-and-unsafe.md), and no cascade from one panic.
 - **`Instant` arithmetic** becomes `checked_add`, saturating at a far deadline, so a huge duration cannot panic.
-- **A native-exception handler in every process but the guardian and Core.** It writes a minidump into Verbatim's dumps folder, and then reports the exception handled, so Windows Error Reporting never runs and nothing is uploaded (the security model's L5). A host in a sandbox (the synthesizer host and the extension hosts) writes into a file handle passed to it at launch, since its sandbox cannot open the folder. The minidump includes the process's trace ring, as Core's does ([the guardian](guardian.md), section 2.3), so a native crash keeps its trace. The process then ends, and its end takes the path of section 1.6. Core's own dumps are written from outside by the guardian.
+- **A native-exception handler in every process but the guardian and Core.** It writes a minidump into Verbatim's dumps folder, and then reports the exception handled, so Windows Error Reporting never runs and nothing is uploaded (the security model's L5). A host in a sandbox (the synthesizer host and the extension hosts) writes into a file handle passed to it at launch, since its sandbox cannot open the folder. The process's trace ring is in a section its parent created ([the rewrite's design](rewrite/design.md), "The trace"), so a native crash keeps its trace with no hand-off. The process then ends, and its end takes the path of section 1.6. Core's own dumps are written from outside by the guardian.
 - **The GUI**, a thread in Core: each `GuiCore` method in the cxx `extern "Rust"` block runs under `edge::guard`, which restarts Core; `wxApp::OnExceptionInMainLoop` logs and calls `core_exit::restart`; and every function C++ exports to Rust returns `Result`, so a C++ exception, including one in a modal dialog's or a popup menu's nested loop, reaches the restart path instead of `std::terminate`, which would skip the held keys and the dump. A unit test throws in each of those places.
 
 ### 1.3 What each thread of a reader does on a panic
@@ -157,19 +157,19 @@ Each reader's shell keeps a `Vitals` struct of busy stamps, each with exactly on
 - **Listener**: the root, the WinEvent thread, the writer, and every UI Automation callback thread, each of which claims one of 32 slots through a small lock on its first callback; a thread past the limit is not watched, and the log says so.
 - **Not watched**: the workers, whose hung calls Core's dues and abandonment already judge.
 
-When a ping reaches a reader, its shell reads the stamps as it hands the ping to the root, and gives the root the role and age of any thread whose stamp is nonzero and older than one ping interval (3 seconds). The root's `Pong` carries that report beside the count of abandoned workers, and the judge that ends a generation for too many abandoned workers ends it for a stall too ([the rewrite's design](rewrite/design.md), "An outpost") (Claude, 2026-12-04). The shell logs once per stall which thread is stuck and for how long. Reason: liveness is judged by any message from the peer, so a withheld pong would not end a reader whose other messages still flow; the stall is a fact the reader reports and its judge decides; and the root reads no stamp itself, since the logic crates hold no atomics. A stalled root sends nothing at all, so the liveness rule ends it.
+When Core's `Barrier`, its liveness probe, reaches a reader, its shell reads the stamps as it hands the barrier to the root, and gives the root the role and age of any thread whose stamp is nonzero and older than one probe interval (3 seconds). The barrier's answer carries that report beside the count of abandoned workers, and the judge that ends a generation for too many abandoned workers ends it for a stall too ([the rewrite's design](rewrite/design.md), "Liveness") (Claude, 2026-12-04). The shell logs once per stall which thread is stuck and for how long. Reason: liveness is judged by any message from the peer, so a withheld answer would not end a reader whose other messages still flow; the stall is a fact the reader reports and its judge decides; and the root reads no stamp itself, since the logic crates hold no atomics. A stalled root sends nothing at all, so the liveness rule ends it.
 
 The clean shutdown is the path taken when Core's pipe closes, and the one path a panic in a reader's root or pipe I/O takes: no new work, a program stopped at its next call boundary and the MSAA call in flight cancelled through COM ([the guardian](guardian.md), section 12), the workers joined within the shutdown limit, then an exit with the code it was given. Reason: ending at once could kill a UI Automation client mid-call, the leading suspect in the Windows Terminal crash. Its exit ends the reader's `Serve` (section 1.6), and the supervisor ends it through its job at the shutdown limit, 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then, if it does not finish.
 
-The liveness of the supervisor and of the speech and audio process is the guardian's open question ([the guardian](guardian.md), "Open").
+Core probes the supervisor and the speech and audio process the same way, by `Barrier` ([the guardian](guardian.md), "Decided").
 
-Cost: two relaxed stores per step on each watched thread and a few dozen loads per ping; no wake-up.
+Cost: two relaxed stores per step on each watched thread and a few dozen loads per probe; no wake-up.
 
 ## 6. Core's shell I/O
 
 - Each completion and each message handed to Core's thread runs under `catch_unwind`; a panic or a failed wait restarts Core, as every panic in Core does, and the `assert!`s in `crates/verbatim-process/src/overlapped.rs` become errors.
 - It never stops silently: it returns only from Core's shutdown.
-- **Its beat**: Core's shell I/O increments `io_beat` in the Core page on each pass. The supervisor's `Pong` items arrive at least every 3 seconds, so a live loop beats at least that often with no timer of its own, and the guardian judges only whether the beat changes ([the guardian](guardian.md), section 6).
+- **Its beat**: Core's shell I/O increments `io_beat` in the Core page on each pass. The supervisor's `Barrier` answers arrive at least every 3 seconds, so a live loop beats at least that often with no timer of its own, and the guardian judges only whether the beat changes ([the guardian](guardian.md), section 6).
 - A Core restart kills no reader through a job; the readers find their pipes closed and shut down cleanly ([the guardian](guardian.md), section 5).
 
 ## 7. The containment scan
@@ -186,7 +186,7 @@ An allow-list holds each exception with its reason. The scan reads syntax only, 
 - Hook bypass: none.
 - The hook's line-report flag: one boolean reset at each call, deciding `guard_hook`'s fallback.
 - The witness: four states (section 4.3).
-- A reader's stalls: the stall-reported mark in the shell, so a stall is logged once; UI Automation slots claimed once per thread. The pong's stall report is a value read at each ping, not a state.
+- A reader's stalls: the stall-reported mark in the shell, so a stall is logged once; UI Automation slots claimed once per thread. The `Barrier` answer's stall report is a value read at each probe, not a state.
 - The clean shutdown's exit code, carried in the input that starts it.
 
 ## Costs

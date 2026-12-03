@@ -84,7 +84,7 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 
 ### Position accounting
 
-- How it arises: every release is decided by `handled` and by which messages count toward a reader's position (lines 139 to 142). Coalesced items, items held for credit, refused messages, `Holding` reports and items under `Cancel(Late)` each need a rule saying whether they advance the position and whether an id in them is "sent". A wrong rule releases an id Core has not read, or keeps one forever [review M4, missing class 4].
+- How it arises: every release is decided by `handled` and by which messages count toward a reader's position (lines 139 to 142). Coalesced items, items held outside the window, refused messages and `Holding` reports each need a rule saying whether they advance the position and whether an id in them is "sent". A wrong rule releases an id Core has not read, or keeps one forever [review M4, missing class 4].
 - Evidence here: 7c507787's second paragraph: "a tell naming an element by its token counts toward the view's positions", with "its rule of when a view is too early to judge", the rule that today's numbering needed.
 - Published experience: Moreau, Dickman and Jones found that Birrell's reference listing, the collector behind Java RMI, had correctness cases its description did not account for ([TOPLAS 2005](https://eprints.soton.ac.uk/259448/), not fully read: abstract only); held views are a reference listing.
 - Likely and bad: high, medium.
@@ -124,20 +124,14 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 
 ### Credit that is never granted
 
-- How it arises: credit rides on Core's messages (line 90; the credit message at line 170 is one example). A follow whose items beyond its credit wait in the reader's coalescing while Core has nothing to send that reader waits until some unrelated message: Core waits for items and the reader for credit. Focus and foreground tells are exempt; terminal follows are not.
+- How it arises: the window moves with the `handled` of Core's held views. A follow whose items beyond the window wait in the reader's coalescing while Core has nothing to send that reader waits until some unrelated message: Core waits for items and the reader for an ack. Focus and foreground tells are exempt; terminal follows are not.
 - Published experience: Torres Lopez and others' "behavioural deadlock": actors not blocked, each waiting for a message that is never sent ([Torres Lopez et al., 2018](https://arxiv.org/abs/1706.07372)).
 - Likely and bad: medium under floods, high (silence).
-- Mitigation, with its cost [review S3]: Core grants credit when half a reader's credit is used and it has no other message for it, so a grant costs at most one write and one reader wake per half-credit of items, each carrying a held view; the simulator's liveness invariant includes "no item held for credit while Core sends nothing".
-
-### `Cancel(Late)` amplification
-
-- How it arises: Core answers an item or `Final` for a number it does not hold with `Cancel(Late)` (lines 124 and 269). A flooding standing request sends many items before the cancel lands, each answered by a message with a held view; answering once per number needs a set of numbers already answered, a new table with its own growth and forgetting [review, missing class 2].
-- Likely and bad: medium under floods, low to medium (wakes and writes, not speech).
-- Mitigation: the reader stops sending under a number at the first `Cancel(Late)` and Core answers each late item, with no table, the cost bounded by the items in flight; the simulator's flood profile measures them.
+- Mitigation, with its cost [review S3]: the window is over the held view's `handled`, and Core sends a bare `Ack` after handling half a window when it has no other message for the reader, so an ack costs at most one write and one reader wake per half-window of items; the simulator's liveness invariant includes "no item held outside the window while Core sends nothing".
 
 ### Orphan items
 
-- Torres Lopez and others treat orphan messages, sent to a receiver that will never handle them, as "an observable property of an actor system" rather than a bug kind ([Torres Lopez et al., 2018](https://arxiv.org/abs/1706.07372)); the review said the term was absent, but the paper uses it [review, "Evidence", judged wrong]. The design's late rule answers each such item. Low.
+- Torres Lopez and others treat orphan messages, sent to a receiver that will never handle them, as "an observable property of an actor system" rather than a bug kind ([Torres Lopez et al., 2018](https://arxiv.org/abs/1706.07372)); the review said the term was absent, but the paper uses it [review, "Evidence", judged wrong]. The design logs and drops each such item, and the next held view releases what it named. Low.
 
 ## The readers as reducers and their workers
 
@@ -189,7 +183,7 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 
 ### End causes declared wrongly, and re-asks on a held cause
 
-- A stage that omits `LaterKey` holds the queue to its due; one that declares `PendingFocus` ends at once while focuses pend. The stage macro checks the name, not the meaning. Mitigation: the simulator runs each declared and undeclared cause against every stage, judged by the comparison, and the stage list records why each is declared.
+- A stage that omits `LaterKey` holds the queue to its due; one that declares `PendingFocus` ends at once while focuses pend. The stage enum's `ends_on` checks the name, not the meaning. Mitigation: the simulator runs each declared and undeclared cause against every stage, judged by the comparison, and the stage list records why each is declared.
 - A cause that already holds ends the wait in the same step (line 383). An entry that asks again under the same stage, as the M5 loop's shape allows (line 995), spins inside one poll and freezes Core [review, missing class 1]. Mitigation: the driver refuses a second ask under one stage in one poll after a cause ended the first, as a panic in tests and an `Ended` in the product, and a stage may be re-entered only after an input.
 
 ### Cancellation exported to extension authors, and imports that outlive their call
@@ -272,7 +266,7 @@ The first draft's semantic-coverage check, one live test per world-server operat
 
 ## Performance
 
-- Held views per message: each carries every id Core names for that reader, computed from the records; with browse documents, many outposts, instances' `held` sets and the credit grants above, the view and its computation grow on the flood path. Mitigation: a ratchet on view size and compute time per message at the worst case, taken in the simulator.
+- Held views per message: each carries every id Core names for that reader, computed from the records; with browse documents, many outposts, instances' `held` sets and the acks above, the view and its computation grow on the flood path. Mitigation: a ratchet on view size and compute time per message at the worst case, taken in the simulator.
 - The element struct and cache requests: as above.
 - Wasm instantiation, unmeasured; the ledger check the extensions design proposes is enforced before the first built-in with a hook.
 - End causes evaluated once per step while a stage waits, and the callback's extra hop: on the event path, with measurements the design names.
@@ -298,7 +292,7 @@ The first draft's semantic-coverage check, one live test per world-server operat
 
 - The obligation token adds one field kind to the ids record; the `replace` wrapper, `IdRef` moves and `&mut self` on `Cx` add none.
 - `Fresh<T>` adds a wrapper type and, in the simulator only, the version log the design already has.
-- Credit grants at half credit add at most one message per half-credit of items.
+- Acks at half a window add at most one message per half-window of items.
 - The independent recorder path adds a raw writer beside the readers' reads, measured with world capture's cost (line 489).
 - The scrub step and the trace's common window add tooling, not product state.
 - The stage enum is generated from the existing stage lists.
@@ -307,12 +301,12 @@ The first draft's semantic-coverage check, one live test per world-server operat
 
 1. Expectation files hold NVDA's output whole plus Verbatim's differing steps as overrides citing rulings, replacing the allowlist's per-world entries; Verbatim's full view printed on demand; NVDA's side changed only with the harness or world and a passing copy check; pending overrides only falling. Dickson's.
 2. The recorder writes raw calls and raw variants through a path independent of Verbatim's parsing; every generated-world rule cites its recording; the report gives the share of steps with no live NVDA capture.
-3. Position accounting stated once per message kind in a table both ends read, with a generated fault test over coalescing, credit holds, refusals and late cancels.
+3. Position accounting stated once per message kind in a table both ends read, with a generated fault test over coalescing, items held outside the window, refusals and late answers.
 4. The ticket's `replace(new) -> Cancel` wrapper, consuming `let_go`, and `&mut self` on `Cx`.
 5. Obligation tokens for two-step changes across records.
 6. The interleaving mode: record answers and arrivals on both sides of each front wait, with the reference model judging Verbatim-only behaviour.
 7. A scrub step before any recording joins the corpus.
-8. Credit granted at half credit when Core has nothing else to send, with its liveness invariant.
+8. A bare `Ack` at half a window when Core has nothing else to send, with its liveness invariant.
 9. The driver refusing a re-ask under a stage whose cause already ended it in the same poll; stages as a generated enum in the front view.
 10. One filter function, generated from the WIT types, for scope and the lock screen.
 11. `#[derive(NamesIds)]` only, private raw-id constructors, and a type per id kind.

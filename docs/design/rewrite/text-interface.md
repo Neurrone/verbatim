@@ -27,10 +27,12 @@ pub enum Order { Before, Same, After }                                          
 pub struct HeldRange { start: HeldPos, end: HeldPos }                                // a record's range, its node held beside it
 pub struct HeldPos { anchor: Named<Anchor>, offset: u32 }
 pub enum Column { Kept(u32), OfRange }                                               // the review cursor's column, below
+pub struct Rebuild { route: Route, chars: u32 }                                      // where a lost review position is found again: the node's route and the start's character offset
 ```
 
 - Units are the model's `TextUnit` (character, word, line, sentence, paragraph, page, and document for NVDA's story). NVDA's reading chunk is not a unit a reader sees: Core resolves it to sentence, paragraph or line from the say-all setting and the provider's units, as NVDA's `_resolveReadingChunkUnit` does (`textInfos/__init__.py` 427 to 436).
 - `info.peer()` is the reader that answers the range's object, its outpost, or Core's plain answerer for a plain node.
+- `Rebuild`: when a review press sets the navigator's range, its plan asks the range start's character offset from the start of the node's text with `info.char_offset(t)`, answered with the range in the same request: an offset source (the edit control, IAccessible2, the basic text) gives its own position; UI Automation's source counts the text from the start to the position in the outpost, in the same program. Only the review position needs it, since only it is read again from its old place after a loss; say-all ends with its generation and the start marker is set again. The offset's field on the steps that resolve a range is a step change, Dickson's as every step change is (Open).
 - `HeldRange` keeps no node: the record that keeps a range names its node beside it, as the navigator's `Review { node, point }` and say-all's `node` do, so the node is not held twice ([the state plan](../../porting/state.md)).
 - A chunk's end resolves to its start anchor and its text's length. A chunk cut at 64 KB (`MAX_CHUNK_BYTES`) has no end Core can hold, so resolving a range that ends there answers the named miss `Truncated`; the outpost still resolves the same point exactly inside a batch, where it holds the provider's range.
 
@@ -85,7 +87,7 @@ Rules, each with its reason:
 - `move_` moves from the range's start and collapses the range there: every move in the prototype's NVDA code is made on a collapsed range. NVDA code that moves an uncollapsed range is written `TODO(port): moves an uncollapsed range` until a phase needs it.
 - `move_end`'s delta is read from its answer. The read answers the unit holding the point and the units after it; the one point whose unit ends at the point itself is the text's end, where the read answers the last unit with the point at its end (`TextPoint::End`, `crates/verbatim-model/src/text.rs`; `read_units` in `crates/verbatim-reader-rules/src/text/mod.rs`). So the delta is 0 when the first chunk's offset is its text's length, and otherwise the number of chunks read. Reason: NVDA's say-all ends on `delta <= 0` (`speech/sayAll.py` 271 to 272), and a read that always answered at least the last unit again would repeat it.
 - The batch condition `Test::NotAfter` stays for gating a later step of the same batch on a comparison (the terminal's mark search); `ComparePoints` is for a comparison Core decides on. Each has one job.
-- Where NVDA reads, decides, and reads again on one branch, both branches' reads go in the one batch when the second read needs no answer of the first beyond a point (NVDA's next-character script expands either the moved character or the old position, `globalCommands.py` 2351 to 2378). A read that depends on a decided value no condition or point can carry is a second `cx.ask`, as the state idioms' walk pattern allows, under the loop rule above.
+- Where NVDA reads, decides, and reads again on one branch, both branches' reads go in the one batch when the second read needs no answer of the first beyond a point (NVDA's next-character script expands either the moved character or the old position, `globalCommands.py` 2351 to 2378). A read that depends on a value decided from an answer, which no condition or point can carry, is a second `cx.ask`, as the state idioms' walk pattern allows, under the loop rule above.
 - The lowering of an operation to its step and to the points it leaves is written once, in the model crate beside the steps, generic over how a held position is named, so Core's `TextInfo` and the extension interface's text calls cannot disagree.
 
 ## How a feature reads
@@ -103,10 +105,11 @@ pub async fn script_review_next_line(cx: Cx) -> Ended {
     let res = info.move_(&mut t, TextUnit::Line, 1);
     let mut new_line = info.copy();
     let new_line_text = new_line.expand(&mut t, TextUnit::Line);
+    let line_at = new_line.char_offset(&mut t);                            // the rebuild offset's base, below
     let back = new_line.compare_end_points(&mut t, &orig_info, Which::StartToStart);
-    let got = match cx.ask(stage!("review.next_line", ends_on: [LaterKey]), info.peer(), t).await {
+    let got = match cx.ask(Stage::NextLine, info.peer(), t).await {
         Ok(got) => got,
-        Err(Unanswered::NotThere) => return review_missed(cx, held).await,   // an ended generation: Core answers unsent
+        Err(Unanswered::NotThere) => return review_missed(cx, held).await,   // an ended generation, answered unsent: rebuilt below
         Err(_) => return Ended::Done,                                          // a later key, or no answer
     };
     let (Ok(res), Ok(back)) = (got.get(res), got.get(back)) else { return review_missed(cx, held).await };
@@ -115,7 +118,8 @@ pub async fn script_review_next_line(cx: Cx) -> Ended {
     } else {
         let column = got.get(column);
         let landed = got.at_column(new_line_text, column);               // Dickson, 2026-10-06: the kept column, not the line's start
-        cx.apply(|core| core.navigator.set_review_position(got.held(&landed), column.kept())).await;
+        let rebuild = got.rebuild(line_at, &landed);                     // the route, and the line's offset plus the landing's characters in the chunk
+        cx.apply(|core| core.navigator.set_review_position(got.held(&landed), column.kept(), rebuild)).await;
     }
     // TODO(port): objectBelowLockScreenAndWindowsIsLocked (globalCommands.py 2021), with the lock screen's port
     speak_text_info(&mut cx, got.get(new_line_text), TextUnit::Line, Reason::Caret).await
@@ -124,7 +128,7 @@ pub async fn script_review_next_line(cx: Cx) -> Ended {
 
 The review cursor's column. The ruled difference (Dickson, 2026-10-06; [review parity](../../parity/review.md), "Review cursor columns") needs a column the range cannot carry, so the navigator's text point keeps it beside the range: `Column::Kept(n)`, the goal column a line or page move keeps, counted in grapheme clusters, or in cells in a terminal; `Column::OfRange`, the range start's own column, which every other move sets. `held.column` answers a kept column from the record with no step, and for `OfRange` adds one `ReadText` of the original position's line to the same batch, its column the graphemes or cells before the position. A line move lands at the kept column in the new line's chunk, or on its last character when the line is shorter, and keeps the column, so the next longer line returns to it. In a terminal the column is exact: a kept column past a row's text is the blank cell there, the range resting at the row's end, and the character keys read it "blank".
 
-When a review press misses (`review_missed`): a held anchor the outpost answers `StepMiss::NotThere(Missing::Anchor)` for, one lost with an abandoned worker, is answered by NVDA's own path for an unset review position. The navigator's transition drops the range (`Point::Object`), and the press runs once more from `api.getReviewPosition()`, now the node's caret or text start, in one more ask, speaking what NVDA's script speaks from there. A node gone, or one of an ended outpost generation, whose request Core answers `Unanswered::NotThere` unsent, leaves no text to start from: the navigator's transition drops the range likewise, and the press speaks as a dead object, its text empty ([review parity](../../parity/review.md), "Dead objects": "blank", and "Bottom", "blank" for next line). A navigator that follows the focus is on the new generation's node already, by the re-take. NVDA's range would still read from its old place in both, so both are differences ("Speech").
+When a review press misses (`review_missed`), the review position is rebuilt and read from its old place, as NVDA's range, still live, reads from there (Dickson, 2026-12-04). Two misses take this path: a held anchor the outpost answers `StepMiss::NotThere(Missing::Anchor)` for, lost with an abandoned worker, and a node of an ended outpost generation, whose request Core answers `Unanswered::NotThere` unsent. The navigator's text point keeps, beside its range, `Rebuild { route, chars }`: the node's route (its window and runtime ids, as the batch's `Subject::Route` names an element) and the range start's character offset from the start of the node's text, both answered with the range in the request that set it ("The types"). The press runs once more, in one more ask: the element found again by its route in the application's current outpost, its position by a `Move` of `chars` characters from the text's start, and from there the reads NVDA's script makes, with the column the point keeps. Only when the route finds no element does the navigator's transition drop the range (`Point::Object`) and the press speak as a dead object, its text empty ([review parity](../../parity/review.md), "Dead objects": "blank", and "Bottom", "blank" for next line). A navigator that follows the focus is on the new generation's node already, by the re-take.
 
 The caret key, NVDA's `_caretMovementScriptHelper`, `_hasCaretMoved` and `_caretScriptPostMovedHelper` (`editableText.py` 70 to 192), is one request, since the outpost reads the caret, sends the held key and polls as one request (Dickson, 2026-12-03; design.md, "What Core may ask"): `make_text_info(Position::Caret)` and, for Delete, its word expanded; the key, sent by the outpost; the watch, `WaitForCaret`; and `make_text_info(Position::Caret)` after, expanded to the key's unit and spoken. A key behind it in the queue, NVDA's `isScriptWaiting` (166), is the end cause `LaterKey`, which ends the key's stage silently. The answer's one transition clears the typed word (`clearTypedWordBuffer`, 174) and moves the review position to the caret (`review.handleCaretMove`, 175), as below.
 
@@ -185,7 +189,7 @@ Requests are messages to a reader and back; calls are UI Automation calls in the
 
 Added and changed, in the state plan's form:
 
-- `HeldRange { start: HeldPos, end: HeldPos }`, `HeldPos { anchor: Named<Anchor>, offset: u32 }` and `Column`: the navigator's text point becomes `Point::Text { range: HeldRange, column: Column, mode: ReviewMode }`, since NVDA's review position is a range, not a point (say-all's review reader sets it to a whole unit, `speech/sayAll.py` 444 to 445); `Point::Object` is NVDA's unset review position, made from the node when a press needs it. The start marker holds `HeldRange`s; say-all's record holds its node, its reader position and its units by speech mark. Each derives `NamesIds`.
+- `HeldRange { start: HeldPos, end: HeldPos }`, `HeldPos { anchor: Named<Anchor>, offset: u32 }` and `Column`: the navigator's text point becomes `Point::Text { range: HeldRange, column: Column, mode: ReviewMode, rebuild: Rebuild }`, since NVDA's review position is a range, not a point (say-all's review reader sets it to a whole unit, `speech/sayAll.py` 444 to 445); `Point::Object` is NVDA's unset review position, made from the node when a press needs it. The start marker holds `HeldRange`s; say-all's record holds its node, its reader position and its units by speech mark. Each derives `NamesIds`.
 - The running entry's ids record holds the places of its answers and holds until the job lets go of them or the entry ends: a rule, no new state.
 - In the outpost, each `Element`'s `Text` keeps its source and the anchors Core may name, as today's text facts do.
 
@@ -194,7 +198,7 @@ The navigator's text point, its one rule per input:
 | Point | Caret followed (a caret key's answer, a caret tell, caret say-all's unit reached) | A line or page move | Any other review move; review say-all's unit reached | Its anchor or node missed |
 |---|---|---|---|---|
 | `Object` | stays | `Text`, the column `Kept` from the original line | `Text`, `OfRange` | stays; the press spoken as a dead object |
-| `Text { range, column, mode }` | `Object` | `Text`, the column still `Kept` | `Text`, `OfRange` | `Object`; the press asked again from the caret, or spoken as a dead object when the node is gone |
+| `Text { range, column, mode, rebuild }` | `Object` | `Text`, the column still `Kept` | `Text`, `OfRange` | `Text` rebuilt from `rebuild`, the press asked again from its old place; `Object`, and the press spoken as a dead object, when the route finds no element |
 
 Removed:
 
@@ -204,7 +208,7 @@ Removed:
 - Today's review-text states beside the range (`ReviewText::Caret`, `Point`, `Flat` and `Unknown`, `crates/verbatim-core/src/state.rs` 190 to 214): `Point::Object` and `Point::Text` replace them, with the column in `Column`.
 - The callers of the wire's caret and selection points, each mapped to the plan: the caret's location (`caret_location.rs`), report current object's line at the caret (`navigator.rs`), say-all's start (`say_all.rs`) and the review presses (`review_text.rs`) become `Position::Caret`; the selection's text (`editing.rs`) becomes `Position::Selection`; the terminal model's (`terminal_model/review.rs`) goes with the model's review, which the provider's steps replace (the backends table).
 
-The design adds no lifecycle, no waiting state, no message, no timer and no fact held twice: a range in a job is a value read for one decision, a range in a record is that record's own, and the column lives only in the navigator's point. It adds one state with rules, the navigator's point, in the table above.
+The design adds no lifecycle, no waiting state, no message, no timer and no fact held twice: a range in a job is a value read for one decision, a range in a record is that record's own, and the column and the rebuild offset live only in the navigator's point: the anchor is the reader's handle to the review position, the offset Core's own value for the same place, read in the same answer and replaced with it, and used only once the anchor is gone. It adds one state with rules, the navigator's point, in the table above.
 
 Decisions made outside Core: the reader resolves each point and orders two points by the provider's own answer, and chooses the source from the element's interfaces, as above; neither judges a fact Core owns.
 
@@ -212,9 +216,6 @@ Decisions made outside Core: the reader resolves each point and orders two point
 
 Each prototype sequence speaks what NVDA's code above speaks, through the same reads in fewer requests, and keeps today's rulings (the review columns, "Bottom", "Top", "Left" and "Right" at the edges, and the review following the caret as the outpost finds it), except:
 
-- A review press whose held anchor was lost with an abandoned worker starts again from the node's caret or text start, where NVDA, whose range is still live, reads from its old place. In Notepad, review a line, let the application hang until its worker is abandoned, then press review next line once it recovers: NVDA says the line after the reviewed one, Verbatim the line after the caret's.
-- A review press on a node of an ended outpost generation, the navigator moved off the focus, reviews a dead object: NVDA reads the next line where Verbatim says "Bottom", "blank".
-- Both are pending Dickson, beside the parity entry "Review after a silent re-take" ([review parity](../../parity/review.md)).
 - Formatting: NVDA's `speakTextInfo` speaks the fields its default formatting settings enable; the prototype reports no formatting (below), so the claim holds where the slice's scenarios carry none.
 
 The NVDA recordings of the slice's caret key, review key and say-all (the skeleton phase's scenarios) check it.
@@ -246,6 +247,7 @@ The steps the interface uses, against today's (`crates/verbatim-model/src/batch.
 
 - Where NVDA's formatting memory lives, its per-object `SpeakTextInfoState` (`speech/speech.py` 1494 to 1523), decided with formatting in review and say-all in the product phase; the prototype reports no formatting.
 - Whether `ReadText`'s `movement` and `whole` fields stay, decided by the terminal design.
+- The character offset answered with a resolved range, for rebuilding a lost review position ("How a feature reads"): a field on the steps that resolve a range, Dickson's to approve as a step change. Until then a review press writes `TODO(port): needs the review position's character offset`, and a lost position is spoken as a dead object. Its cost in UI Automation on a long text, a count from the text's start, is measured on the console's buffer in the prototype.
 
 ## Options weighed, for the ADR
 

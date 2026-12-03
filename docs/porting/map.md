@@ -7,8 +7,8 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 - Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([the rewrite's design](../design/rewrite/design.md), "Source organization").
 - Core is a small `machinery/` part (the driver, the queue, tickets, end causes, the peer and application records, held views) and one `features/<area>/` folder per feature, named after the NVDA module it ports. Machinery holds no feature logic.
 - A built-in extension lives in `extensions/builtin/<extension>/`, named after its application or its theme ([Extensions and built-ins](extensions.md)).
-- One central `features.rs` list names the feature modules in order, a line each, and declares the enums features extend: `FocusKind`, the queue's job enum, the command table and the `Features` record. A new feature's line there is an allowed outside touch.
-- A feature folder holds its rules, its record with its `decided` and `observed` halves, its `FocusKind` variant's facts if it has any, its commands, its phrases, its record tests, and a `scenarios/` folder with each scenario file, its recordings and its snapshot. The scenario runner finds scenarios by walking `features/*/scenarios/` and the built-ins' `scenarios/` folders, so no registry is edited.
+- One central `features.rs`, written by hand, declares the enums features extend, each variant wrapping the feature's own type: the queue's `Job`, `Stage`, `RecordKey` and `FocusKind`, with the `Features` record and the command tables' registration. A new feature's 2 to 4 lines there are an allowed outside touch.
+- A feature folder holds its rules, its record, its own `Job` and `Stage` enums, its `FocusKind` variant's facts if it has any, its commands, its phrases, its record tests, and a `scenarios/` folder with each scenario file, its recordings and its snapshot. The scenario runner finds scenarios by walking `features/*/scenarios/` and the built-ins' `scenarios/` folders, so no registry is edited.
 - Each feature folder's module comment names the NVDA files it mirrors, with their pinned paths, and describes its mechanism, which is where a reviewer looks first.
 - A reader never gets a feature folder. A new property's parse is one change in each backend's one parse at the boundary, an allowed outside touch; a new step is a contract touch ([Asking the readers](readers.md)).
 
@@ -50,7 +50,7 @@ The homes the rewrite's design and the source organization study name, and the o
 | `_remoteClient/` | [the Remote phase](../roadmap/remote.md) | rule |
 | `addonHandler/`, `addonStore/`, `extensionPoints/` | not translated ([Don't translate](dont-translate.md)) | scope |
 
-NVDA has central dispatch lists too (`NVDAObjects/window/__init__.py` 100 to 141, `NVDAObjects/UIA/__init__.py` 1464 to 1474), so the one `features.rs` line per feature is NVDA-like.
+NVDA has central dispatch lists too (`NVDAObjects/window/__init__.py` 100 to 141, `NVDAObjects/UIA/__init__.py` 1464 to 1474), so one central list of features is NVDA-like.
 
 ## Matching NVDA's structure
 

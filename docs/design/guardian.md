@@ -52,8 +52,8 @@ A panic that recurs whenever the same input arrives therefore takes the whole pa
 
 Core's end writes nothing of its own: the panic hook never touches the trace's ring, which removes a deadlock with, or a torn read of, a ring Core's thread is writing. The guardian takes the trace instead, from outside (Claude, 2026-12-04):
 
-- Core's main thread writes the ring's address and length into the Core page once, before it sets `running` (section 4).
-- Every minidump of Core includes that range of memory (section 9), so the dump holds the trace's window, and the trace's replay reads it from the minidump. This is how the trace's "dump just before a process dies of a panic" ([the rewrite's design](rewrite/design.md), "The trace") is written for Core; a child's native-exception handler includes its own ring the same way ([containment](containment.md), section 1.2).
+- The guardian creates the section that holds Core's ring, as it creates the Core page, and hands it to Core at launch; Core's thread is its one writer. Each process's ring is in a section its parent created ([the rewrite's design](rewrite/design.md), "The trace"), so the supervisor creates its children's and the guardian the supervisor's and the speech process's.
+- After Core's end, by panic, crash, fast-fail or hang alike, the guardian reads the trace's window from the section it holds and writes it beside the dump (section 9), and the trace's replay reads it from there. This is how the trace's "dump just before a process dies of a panic" is written for Core.
 - Each record in the ring carries its length and a checksum, so the reader stops at a last record cut mid-write. Reason: the ring has one writer, Core's thread, and the snapshot may catch it mid-record; a self-checking record needs no lock or ordering between the writer and the guardian.
 
 ### 2.4 A hang
@@ -86,10 +86,9 @@ It holds only what a kernel object cannot carry, each field with one writer:
 - **`reducer_busy`** (u64): written by Core's thread, read by the hook and the guardian. It is memory because the hook reads it on every key, and an event set on every step would cost a system call on the event path; relaxed ordering suffices, since readers act only on its value or change.
 - **`io_beat`** (u64 counter): written by Core's shell I/O, read by the guardian for change only; memory because a kernel object signalled per pass would cost a system call per pass.
 - **`startup_progress`** (u64 counter): written by Core's main thread until `running` is set, read by the guardian for change only.
-- **`trace_ring`** (address and length): written once by Core's main thread before `running` is set, read by the guardian only as a range of Core's memory to include in a dump (section 2.3).
 - **The crash record**: the faulting thread's id, the address of the `EXCEPTION_POINTERS` or 0, and a reason code, written once by the thread that claims it through a process-local `OnceLock`, and read only after `snapshot_wanted` is signalled, whose `SetEvent` and wait order the write before the read.
 
-Nothing else is shared: the phase is the `running` and `exiting` events, commands are events, exits are process handles. The guardian uses the crash record and `trace_ring` only as arguments to `MiniDumpWriteDump`, so a corrupt page can at worst give a poor dump.
+Nothing else is shared: the phase is the `running` and `exiting` events, commands are events, exits are process handles. The guardian uses the crash record only as an argument to `MiniDumpWriteDump`, so a corrupt page can at worst give a poor dump.
 
 ## 5. Jobs, and learning that processes have exited
 
@@ -107,7 +106,7 @@ The guardian's wait is deadline-driven (Dickson), so it never times a wake it wi
 
 - **What it remembers**: for each watched field (`reducer_busy`, `io_beat`, and while starting `startup_progress`), the value last read and when it was first seen, on `QueryUnbiasedInterruptTime`, which leaves out sleep and hibernation.
 - **When it sleeps until**: each field's deadline is its first-seen time plus its limit; a `reducer_busy` of 0 has none, since an idle Core thread cannot be stuck. The guardian sleeps until the earliest deadline, with its other handles in the same wait. On waking it reads every field; a changed field is first seen now.
-- **Limits**: Core's thread's is the longest legitimate step this build measures, expected 2 to 5 seconds; the shell I/O's is three missed beats, about 9 seconds, matching the ping cadence; startup's is the longest bounded step of Core's startup this build measures, plus a margin, about 14 seconds until then (Claude, 2026-12-04).
+- **Limits**: Core's thread's is the longest legitimate step this build measures, expected 2 to 5 seconds; the shell I/O's is three missed beats, about 9 seconds, matching the liveness probe's cadence; startup's is the longest bounded step of Core's startup this build measures, plus a margin, about 14 seconds until then (Claude, 2026-12-04).
 - **Stuck** only after three observations of one value: at the deadline wake, then at two confirming wakes 1 second apart, so a hang is judged about 12 seconds after it begins. A resume (`PBT_APMRESUMEAUTOMATIC`) discards confirmations under way and makes every field first seen now. Reason: the guardian judges only what it saw while awake, so a sleep, a paused virtual machine or Modern Standby's throttling gives a thread the confirmations' two seconds and a fresh limit.
 - **Starting** is judged by progress, never by a fixed deadline: before each stage of Core's startup, and before each bounded wait inside one (the GUI's start, the start of its peers), Core increments `startup_progress`, so a slow sign-in whose stages each end is never judged hung. The synthesizer attempts and the device's opening are the speech process's ([containment](containment.md), section 1.5), not stages of Core's startup; the listener's registration and the supervisor's wait for old children come after `running`.
 - **Exiting**: Core not exited within about 15 seconds of `exiting` is hung.
@@ -115,7 +114,7 @@ The guardian's wait is deadline-driven (Dickson), so it never times a wake it wi
 
 A hang means: snapshot Core, terminate it, count a crash and restart (section 8), then write the dump from the snapshot (section 9).
 
-Idle cost: the supervisor's pongs reach Core's shell I/O at least every 3 seconds, so each deadline wake finds the beat changed and sleeps a full limit, about 6 wakes a minute, to be measured.
+Idle cost: the supervisor's `Barrier` answers reach Core's shell I/O at least every 3 seconds, so each deadline wake finds the beat changed and sleeps a full limit, about 6 wakes a minute, to be measured.
 
 ## 7. Old children exit before their replacements
 
@@ -146,9 +145,9 @@ The count lives for the guardian's life; starting Verbatim again starts a new co
 
 - **On a crash or a panic**, Core's unhandled-exception filter, or the panic hook on any thread but the hook thread, claims the crash record through the `OnceLock` (a second crashing thread waits forever), fills it, sets `snapshot_wanted` and waits up to 2 seconds. The guardian takes `PssCaptureSnapshot`, which takes milliseconds, sets `snapshot_taken`, waits for Core's exit (ending it after 2 seconds), restarts, and only then writes the minidump from the snapshot on a short-lived low-priority thread, because the dump takes hundreds of milliseconds and would break the 1-second budget.
 - **On a hang**, the guardian snapshots with no record.
-- **What it holds**: the snapshot's threads and stacks, and the `trace_ring` range, so every dump of Core carries its trace (section 2.3).
+- **What it holds**: the snapshot's threads and stacks, with the trace's window written beside it from the ring's section (section 2.3).
 - **Where**: `dumps\core-<UTC time>-<reason>.dmp`, keeping the 10 newest.
-- **A fast-fail** (Rust's `abort`, a double panic, heap corruption) skips every filter and goes to Windows Error Reporting. The guardian suppresses Windows Error Reporting's dialog for Core, so a fast-fail never leaves a dialog waiting for a user who cannot see it, and still restarts Core from its exit as for any crash. Such a crash cannot be dumped from outside.
+- **A fast-fail** (Rust's `abort`, a double panic, heap corruption) skips every filter and goes to Windows Error Reporting. The guardian suppresses Windows Error Reporting's dialog for Core, so a fast-fail never leaves a dialog waiting for a user who cannot see it, and still restarts Core from its exit as for any crash. Such a crash cannot be dumped from outside; its trace is still read from the ring's section.
 
 ## 10. The 1-second silence budget
 
@@ -192,7 +191,7 @@ Generated tests against a much simpler reference model, with exact postcondition
 - **Idle**: the guardian's deadline wake about 6 times a minute, to be measured. Children add nothing.
 - **Calls into other processes**: none on any path; after a death, the guardian reads the job list, opens each old process and reads its image name and exit code.
 - **Memory**: the guardian's working set, expected at 1 to 2 MB; the Core page under 64 bytes.
-- **Disk**: each dump of Core grows by the trace ring's used part, at most 64 MiB, so the 10 kept can take about 700 MB.
+- **Disk**: each dump of Core is kept with the trace ring's used part, at most 64 MiB, so the 10 kept can take about 700 MB.
 
 Measured before and after: the longest legitimate step of Core's thread (a terminal flood's diff, the largest focus and text inputs), which sets its hang limit; the longest step of Core's startup, which sets the startup limit; idle wake-ups of the guardian and Core over 10 minutes; cold start and restart to the focus's first frame, 20 runs each on x64 and ARM64, with and without a hung background application; an injected panic to the process's end, with and without held keys; `PssCaptureSnapshot`'s time and the dump's size with its trace; whether the performance counter runs through sleep; the old children's exit after a Core death, with and without a call abandoned in a hung mockapp. The guardian's idle wake-ups go into `books/dev/src/reference/performance.md`.
 
@@ -202,7 +201,7 @@ Measured before and after: the longest legitimate step of Core's thread (a termi
 - A deterministic panic shuts Verbatim down: an application whose focus always panics Core's thread ends Verbatim while it is in front, and a gesture that always panics ends it after three presses within 120 seconds.
 - Every panic in Core costs a restart, about a second of silence in the common case, including one on a thread that shares no facts, such as the clipboard or the saver. A restart loses the utterance in progress, Say All's position, an open dialog's unsaved edits and the control-plane clients' connections.
 - After a Core restart, a hung background application with a call abandoned inside it delays all reading up to the 13-second grace, and its old child is then killed mid-call. The guardian's death ends everything mid-call, with the same risk.
-- A fast-fail cannot be dumped from outside, so its trace is lost.
+- A fast-fail cannot be dumped from outside, so its threads and stacks are lost; its trace is kept.
 - An outpost replaced while Core is alive may get its spare before the old outpost has exited; that ordering is the product phase's outpost retirement's.
 - The guardian will need UIAccess when Core does (the installation phase), and on a secure desktop one guardian runs per desktop.
 
@@ -211,4 +210,4 @@ Accepted risks (Dickson): the guardian's dumps of Core contain user text, as tra
 ## Decided
 
 - The guardian launches the supervisor and the speech and audio process, as it launches Core, so restarting everything when either ends lives in one place (Dickson, 2026-12-04).
-- Core judges the supervisor's and the speech process's liveness from their messages, as it judges the readers: any message counts as alive, and a pong reports a stalled thread; the guardian judges only Core (Dickson, 2026-12-04).
+- Core judges the supervisor's and the speech process's liveness from their messages, as it judges the readers: any message counts as alive, a silent one is probed by `Barrier`, whose answer reports a stalled thread; the guardian judges only Core (Dickson, 2026-12-04).

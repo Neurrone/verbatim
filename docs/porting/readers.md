@@ -7,9 +7,9 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 - Every question goes through the generic batch of steps, `Op` in `crates/verbatim-model/src/batch.rs`, which the skeleton splits into the shared step list with a typed answer per step. Today's steps are `Read`, `Test`, `Related`, `Ancestors`, `Descendants`, `IsOneOf`, `Activate`, `Follow`, `FocusRead`, `Caret`, `ReadText`, `ReadRange`, `CompareSelection`, `Select`, `Locate`, `MoveBySentence`, `WaitForCaret`, `Visible`, `Move`, `FindText` and `ReadColours`.
 - Use a step that exists. A new step, or a new field on one, is Dickson's: write `TODO(port): needs a step that <does what>`, port the rest, and report it. Never add a message for one feature's question.
 - A named request is the exception, only for what cannot be a step, and each is available to extensions too; it is Dickson's as a step is.
-- A job asks with `cx.ask(stage!(..), peer, batch).await`, the batch a `Plan` of `step::<Name>` values, each added with `plan.add(step)` for a typed handle, or one lone step; it gets the answers, or `Unanswered` for the whole request, and `got.get(handle)` gives each step's own outcome, `Result<_, StepMiss>` ([the design](../design/rewrite/design.md#parsing-at-the-boundary)). Every wait names its stage and the end causes that may withdraw it; a cause is a level over Core's records, judged when the stage begins and again after every step, so a cause that already holds ends the wait at once, as NVDA's first poll would. The job is not killed: it continues with the ended outcome and decides what to do, for example saying the unit it has.
+- A job asks with `cx.ask(Stage::Name, peer, batch).await`, the batch a `Plan` of `step::<Name>` values, each added with `plan.add(step)` for a typed handle, or one lone step; it gets the answers, or `Unanswered` for the whole request, and `got.get(handle)` gives each step's own outcome, `Result<_, StepMiss>` ([the design](../design/rewrite/design.md#parsing-at-the-boundary)). Every wait names its stage, whose feature's `Stage` enum declares once the end causes that may withdraw it; a cause is a level over Core's records, judged when the stage begins and again after every step, so a cause that already holds ends the wait at once, as NVDA's first poll would. The job is not killed: it continues with the ended outcome and decides what to do, for example saying the unit it has.
 - One request per decision point. Gather every read the decision needs into one batch, a relative's property included, because each request is two crossings (the walk pattern in [the state idioms](idioms-state.md#walk-whose-next-call-depends-on-the-last-answer) says when a loop of asks is allowed).
-- An act step (`Activate`, `Select`, a sent key) is skipped by the outpost, with every later step, when Core's `Cancel` reached it first.
+- An act step (`Activate`, `Select`) is skipped by the outpost, with every later step, when Core's `Cancel` reached it first. A held caret key's stroke is its own request and is never skipped (below).
 - The settings a read needs travel in its request; a reader never asks Core for anything.
 
 ## Reading properties
@@ -33,16 +33,17 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 ## Who owns a request
 
 - The rule, and the records that ask today, are stated once, in [the design's "Who owns a request"](../design/rewrite/design.md#who-owns-a-request): a request is owned by what asked it, while it is pending.
-- Only the front job has a job's request out. A record's request is a `Call` in the variant that awaits it, made with `core.call(peer, batch, owner)`; its answer reaches its `Owner` key's `answered`, out of turn, may change only `observed` state, and queues the job that acts on it, so a record's answer reaches speech only through the queue. Leaving the variant drops the ticket, which cancels the request ([the state plan](state.md)).
-- A standing request (`Follow`, `Watch`) is owned by the record whose fact it keeps current, usually the committed focus, and is replaced, and so cancelled, by that record's transition.
+- Only the front job has a job's request out. A record's request is a `Call` in the variant that awaits it, made with `core.call(peer, batch, key, ends)`; its answer queues the record's wake, whose job takes it from the variant that still holds the `Call` and acts in turn, so a record's answer reaches speech only through the queue. Leaving the variant drops the ticket, which cancels the request ([the state plan](state.md)). The terminal's reading is the one record in the planned phases whose answers its own handler takes out of turn, as a monitor.
+- A standing request (`Follow`, the listener's desktop follow among them) is owned by the record whose fact it keeps current, usually the committed focus, and is replaced by a new `Follow` that names it in `replaces`, by that record's transition.
 - Never write a request's lifecycle yourself: the ask, the ticket and its endings are Core's one mechanism.
 
 ## The held caret key
 
 - Core decides each key's fate in order. When a caret key is to be watched, the outpost takes the held stroke and runs NVDA's whole sequence as one request: it reads before the key, sends the key into the application itself, polls, does the after-read Core asked for, and answers once ([the flow idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)). Once handed over, the stroke is the outpost's alone.
+- The stroke travels as a request of its own, owned by `Keys` and sent just before the caret request, which names it; the outpost answers it `Sent` once the stroke is sent, whether the caret request reached its send, reached the 150 ms bound, or was cancelled first. A later key ends only the caret request, so the keys held behind the stroke always get its report (the design's "What Core may ask").
 - An outpost that ends after taking a stroke and before sending it loses that key; the case is rare, accepted and logged.
 - Sending into a higher-privilege window relies on UIAccess.
-- How the stroke rides in the request, and how the driver's stop tells the outpost its reason, are undecided (index, "Undecided").
+- The step that carries the stroke, and how the driver's stop tells the outpost its reason, are undecided (index, "Undecided").
 
 ## Remote programs and plain calls
 

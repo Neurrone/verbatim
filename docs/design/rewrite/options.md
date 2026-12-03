@@ -34,20 +34,20 @@ All of these are rules about where an entry waits and what is dropped. None of t
 - How it works: each direction and role has its own enum: `CoreToOutpost`, `CoreToListener`, `OutpostToCore`, `ListenerToCore`, and the supervisor's `OutpostMessage`, with 8, 7, 9, 10 and 13 variants, as the slice design counts them.
   - Tells are one-way.
   - Requests get one of five outcomes.
-  - Lifecycle messages are their own kinds: ready, pong, fault, target exited, spare ready and the others.
+  - Lifecycle messages are their own kinds: ready, liveness, fault, target exited, spare ready and the others.
 - What it removes: nothing.
 - Costs: per UI Automation focus, three crossings into Core, as ADR 0003 counts under "Limits accepted".
 - Under a simulator: it works, but each message kind needs its own generator and its own fault cases. A peer's end must be matched to its open requests through Core's request table, because nothing ties the table to the peer's record.
-- Failure modes: the table's `Owner`, its stages and its per-request generation are the bookkeeping class ADR 0003 counted (71 of 519 fixes were waiting-state bookkeeping). Messages accrete per feature, as the 42 kinds before ADR 0003 did.
+- Failure modes: the table's owner field, its stages and its per-request generation are the bookkeeping class ADR 0003 counted (71 of 519 fixes were waiting-state bookkeeping). Messages accrete per feature, as the 42 kinds before ADR 0003 did.
 - Precedent: none needed. This is the baseline.
 
 ### Option B: the slice's four messages with standing requests
 
 - How it works, as the slice design gives it:
-  - Core sends `Ask { number, due, ask }`, `Cancel` and `Held`.
+  - Core sends `Ask { number, due, ask }`, `Cancel` and `Ack`, each with its held view.
   - Peers send `Answer { number, Item | Final }`.
-  - The listener's events are items of Core's standing `Watch`.
-  - A generation's life is the standing request `Serve`, with `Started`, `Ready` and `Pong` as its items and `Ended` or `Exited` as its final outcome.
+  - The listener's events are items of Core's standing desktop `Follow`.
+  - A generation's life is the standing request `Serve`, with `Started` and `Ready` as its items and `Ended` as its final outcome; liveness is a `Barrier` with a due.
   - A follow is a standing request opened by a batch step.
 - What it removes:
   - The request table's owner, stages and generation, because each request hangs off its peer's record.

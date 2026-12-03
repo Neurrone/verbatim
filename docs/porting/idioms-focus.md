@@ -7,7 +7,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Last queued focus against the focus executed
 
 - NVDA: keeps the last focus queued apart from the focus executed; some rules judge one, some the other. `eventHandler.py:40` and 183; `UIAHandler/__init__.py:902`.
-- Verbatim: two named facts. The committed focus is `decided`, in `Versions`; the readers' last told focus is `observed`, in `LastTold`. NVDA's last queued focus is computed over `Queue` and the committed focus at the decision, never stored. Each rule says which it judges, and keeps NVDA's choice: the duplicate test judges the last queued focus (`IAccessibleHandler/__init__.py:773`), uTorrent's acceptance the executed one (`appModules/utorrent.py:26`).
+- Verbatim: two named facts. The committed focus is in `Versions`, written by the commit in turn; NVDA's last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives, as NVDA writes it, and read through `QueueView::last_queued_focus`. Each rule says which it judges, and keeps NVDA's choice: the duplicate test judges the last queued focus (`IAccessibleHandler/__init__.py:773`), uTorrent's acceptance the executed one (`appModules/utorrent.py:26`).
 - Trap: storing the last queued focus beside the queue is a second representation of it; a reader holding either is guessing.
 
 ```rust
@@ -23,7 +23,7 @@ let duplicate = cx.read(|core| core.queue_view().last_queued_focus().same_as(&se
 
 ```rust
 /// eventHandler.py 330 to 332: follow focusRedirect before the commit
-let target = cx.ask(stage!("focus.redirect", ends_on: [PendingFocus]), outpost, step::Related { .. }).await?;
+let target = cx.ask(Stage::Redirect /* ends on PendingFocus */, outpost, step::Related { .. }).await?;
 ```
 
 ### Focus bounce: a focus handler hands focus to another object
@@ -71,7 +71,7 @@ cx.apply(|core| core.push(FocusJob::retake())).await;
 ### Focus acceptance override and duplicate test
 
 - NVDA: a class or app module forces, refuses or conditionally allows a focus event, sometimes reading the current focus or the system; duplicates are judged by a method of the previous focus's class. `IAccessibleHandler/__init__.py:767` to 782; `NVDAObjects/IAccessible/__init__.py:874`; `NVDAObjects/IAccessible/msOffice.py:20`; `NVDAObjects/IAccessible/winword.py:561`; `UIAHandler/__init__.py:911`; `NVDAObjects/UIA/__init__.py:1632`; `appModules/calc.py:26`; `appModules/outlook.py:209`; `appModules/explorer.py:51`; `appModules/searchui.py:32` to 43; `appModules/instantbird.py:15`; `appModules/utorrent.py:21` to 26.
-- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the `Watch` filters, applied by the listener. A rule that needs a live read is a `Test` step in the focus walk's own batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from NVDA's last queued focus (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
+- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's desktop follow's filters, applied by the listener. A rule that needs a live read is a `Test` step in the focus walk's own batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from NVDA's last queued focus (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
 - Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape CLAUDE.md forbids.
 
 ```rust
@@ -79,7 +79,7 @@ cx.apply(|core| core.push(FocusJob::retake())).await;
 let mut p = Plan::new();
 let line = p.add(step::Ancestors { .. });
 let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
-let got = cx.ask(stage!("focus.walk", ends_on: [PendingFocus]), outpost, p).await?;
+let got = cx.ask(Stage::Walk /* ends on PendingFocus */, outpost, p).await?;
 ```
 
 ### Live system read at judgement time
@@ -120,7 +120,7 @@ enum Navigator { FollowingFocus, At(Review) }   // written only by Core's jobs
 ### Time-window suppression
 
 - NVDA: compares `time.time()` with a remembered time to drop a repeat or treat an event as caused by NVDA's own action. `browseMode.py:2373`; `NVDAObjects/UIA/__init__.py:1641` and 2823; `NVDAObjects/UIA/VisualStudio.py:64` to 72; `appModules/soffice.py:455` and 466; `speech/speech.py:1420`; `braille/input/inputHandler.py:434`; `braille/brailleHandler.py:905`.
-- Verbatim: judge against the time NVDA takes: the tell's arrival stamp where NVDA judges on its event thread (async rule 8), `core.now()` at the job's run where NVDA judges on its main thread, and the `clock()` import in a guest. The window is a `decided` `Window<T>`, written in turn at the job's run (Claude, 2026-12-03, choosing by NVDA's thread for each check).
+- Verbatim: judge against the time NVDA takes: the tell's arrival stamp where NVDA judges on its event thread (async rule 8), `core.now()` at the job's run where NVDA judges on its main thread, and the `clock()` import in a guest. The window is a `Window<T>`, written in turn at the job's run (Claude, 2026-12-03, choosing by NVDA's thread for each check).
 - Trap: judging by run time where NVDA judges at arrival changes the outcome under load; a window kept in a reader and in Core is two copies.
 
 ```rust
@@ -198,7 +198,7 @@ fn find_overlay_classes(read: &FocusRead) -> FocusKind { /* NVDA's predicates, i
 let mut p = Plan::new();
 let read = p.add(step::Read::<FocusRead>::of(node));
 let target = p.add(step::Related { .. });
-let got = cx.ask(stage!("focus.walk"), outpost, p).await?;   // got.get(read) and got.get(target), each a Result<_, StepMiss>
+let got = cx.ask(Stage::Walk, outpost, p).await?;   // got.get(read) and got.get(target), each a Result<_, StepMiss>
 ```
 
 ### Object that rewrites another's presentation
@@ -218,7 +218,7 @@ fn announce_line(line: &Line) -> Words { /* the worksheet rule reads the parent 
 - Trap: the outpost caching the flag holds a copy of an extension's rule.
 
 ```rust
-cx.ask(stage!("text.read"), outpost, step::ReadText { .. }).await;   // the rule's field travels in the step
+cx.ask(Stage::Read, outpost, step::ReadText { .. }).await;   // the rule's field travels in the step
 ```
 
 ### Gestures bound per object class
@@ -255,7 +255,7 @@ action = "drop"
 - Trap: a module that drives say-all's page turns itself becomes a second say-all owner.
 
 ```rust
-let status = cx.ask(stage!("ext.status_bar", ends_on: [LaterKey]), host, call).await;
+let status = cx.ask(Stage::StatusBar /* ends on LaterKey */, host, call).await;
 ```
 
 ## Handler chains and extension points
@@ -267,7 +267,7 @@ let status = cx.ask(stage!("ext.status_bar", ends_on: [LaterKey]), host, call).a
 - Trap: calling the next layer from inside a hook in another process nests crossings and holds the job across them.
 
 ```rust
-let verdict = cx.ask(stage!("ext.on_event", ends_on: [LaterKey]), host, call).await;   // pass, drop, replace or rewrite
+let verdict = cx.ask(Stage::OnEvent /* ends on LaterKey */, host, call).await;   // pass, drop, replace or rewrite
 ```
 
 ### Action registry run in the notifier's flow
@@ -313,7 +313,7 @@ kind = "speech-text-stage"   # module.toml
 - Trap: a fake focus that replaces the real one loses the real focus for the return.
 
 ```rust
-enum Recognition { Idle, Recognizing { call: Observed<Call<RecogResult>> }, Showing { result: RecogResult, refresh: Due } }
+enum Recognition { Idle, Recognizing { call: Call<RecogResult> }, Showing { result: RecogResult, refresh: Due } }
 // Showing commits the result's pseudo-node; leaving it restores the focus the record kept
 ```
 
@@ -353,11 +353,11 @@ cx.apply(|core| { let overtaken = core.focus_speech.overtaken_by(&line, &core.fo
 ### Callback at a speech position
 
 - NVDA: a callback command becomes an index whose callback runs when reached. `speech/manager.py:332` and 699.
-- Verbatim: a mark in the utterance; the speech process reports the mark and the utterance's one ending as observed inputs, since it is not a peer; the emitting record's variant holds the utterance's id, an input naming no utterance of the current variant changes nothing, and its transition queues the job that acts.
+- Verbatim: a mark in the utterance; the speech process reports the mark and the utterance's one ending as items of its `Listen` request, each queuing the wake of the record that said it, as NVDA queues its index callbacks; the record's variant holds the utterance's id, and a wake naming no utterance of the current variant changes nothing.
 - Trap: a closure sent to the speech process runs Core's logic outside Core.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: Observed<BTreeMap<UtteranceId, Units>> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: Observed<BTreeMap<UtteranceId, Units>> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> } }
 ```
 
 ### Composition that reads the output device
@@ -377,7 +377,7 @@ enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, r
 - Trap: speech emitted from a reader or a worker bypasses the queue's order.
 
 ```rust
-// the progress bar's read answered: its observed transition queues ProgressSpeak { percent }
+// the progress bar's read answered: its wake takes the percent from Asked and speaks it in turn
 ```
 
 ### Mirroring output and injecting into another pipeline

@@ -4,7 +4,7 @@
 
 Decided on 2026-12-03 by Dickson. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and crate guides describe them.
 
-This record keeps why Verbatim is rewritten and how. It covers the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions with their dates, and the limits accepted. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: a desktop switch and a key's speech cut are no longer edits made at once in Core's inbox (see "Input handled out of turn"). Every other decision of ADRs 0001 to 0006 stands until a later record replaces it.
+This record keeps why Verbatim is rewritten and how. It covers the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions with their dates, and the limits accepted. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: what Core's inbox handled at once is taken at once and applied in turn, so a desktop switch, a key's speech cut, answers, timers and the other inbox inputs no longer edit Core's records at once, and a window's destruction is no longer passed on to the outpost (see "Input handled out of turn" and "How Core asks the readers"). Every other decision of ADRs 0001 to 0006 stands until a later record replaces it.
 
 ## Why rewrite
 
@@ -85,31 +85,29 @@ Goals served: readable feature code, size, development speed and extensions.
 
 ## Values that go stale across a wait
 
-While a job waits for an answer, other inputs arrive, and a value the job read before the wait may no longer hold. Four options were weighed:
+While a job waits for an answer, other inputs arrive, and a value the job read before the wait may no longer hold. Five options were weighed:
 
 - Holding all updates until the running job finishes. Rejected: a wait on a hung application can last seconds, and every input arriving meanwhile would be held with it.
 - Re-reading after every wait as a rule held by review. Rejected as the only guard: a value carried across a wait is then caught only by a reviewer or by a simulated world that happens to reach it. Re-reading stays the ordinary way to use the outside world after a wait, as NVDA does between two of its calls.
-- Sealed carries: the code between waits may return only types on a closed list (the entry's data, answers, requests, ids and the job's own times), so the compiler rejects a value derived from Core's state that crosses a wait. Not adopted. The one harmful case found was a value Core had decided being edited out of turn, which the split below removes at its root. Carries would add a trait, a derive per feature type, a checked list, and a block before and after every wait.
-- The split between decided and observed values. Taken:
-  - `decided` holds values Core chose by running a job, changed only by the running job.
-  - `observed` holds Core's latest picture of the outside world, and Core's own requests in flight.
-  - An input handled out of turn may change `observed`, queue a job or end an owner, and never changes `decided`. The compiler enforces this: an out-of-turn handler, an answer to a request included, receives a view that reaches only the `observed` halves, so anything it wants decided becomes a queued job.
+- Sealed carries: the code between waits may return only types on a closed list (the entry's data, answers, requests, ids and the job's own times), so the compiler rejects a value derived from Core's state that crosses a wait. Not adopted. The one harmful case found was a record edited out of turn under a waiting job, which the decision below removes at its root. Carries would add a trait, a derive per feature type, a checked list, and a block before and after every wait.
+- A split between values Core decided and values it observed, each field wrapped in its class, with inputs handled out of turn given a generated view that reaches only the observed fields. Rejected (Dickson, 2026-12-04). Its compiler check does not hold: a field's wrapper does not prove its class, so a decided fact marked observed compiles with two writers, a job and an input. Its views and dispatch are the largest generated code after the ids derive. And keeping each fact's committed and in-flight versions apart makes three copied pairs: the input method's state, the navigator saved at the lock, and Remote's leader beside its link.
+- Queue first, with monitors. Taken (Dickson, 2026-12-04), because NVDA queues every change to its state: its other threads reach it through its queue, and only the queue's own bookkeeping and the terminal's monitor are written outside it.
+  - Only the running job writes Core's records. Out of turn, only the driver writes its own records: tickets, timers, peer generations and their ends, and the queue's arrival bookkeeping.
+  - A record's request answer, or a due it holds, queues one wake entry of the machinery's own, which no feature hook can drop, merge or reorder. At its turn the record takes the outcome once from its current variant, so every request and due has one answer path by construction.
+  - Two monitors keep out-of-turn handlers and are the only writers of their own state, which jobs only read: the focused terminal's reading, because NVDA reads a terminal on a thread of its own and a read held behind the queue's front would speak output NVDA's cut silences, and from the extensions phase an extension instance's call lane, because a host's read must not wait behind the entry whose hook asked it (both Dickson, 2026-11-16).
 
-So a decided value read before a wait still holds after it, except across "run what's pending": that wait moves the job to the back of the queue, behind the entries waiting then, and those jobs may change decided values, as NVDA's nested pump does (Dickson, 2026-12-03). An observed value may change during any wait, as the world changes under NVDA between two of its calls. The simulator's world-change check runs each read a job made before a wait again at its next decision and reports a changed result the job did not read again.
+So a value a job read before a wait on a reader or on blocking work still holds after it, for every record but a monitor. "Run what's pending" nests as NVDA's pump does: the jobs it runs, run inside the wait, may change any record, and the paused job resumes before anything else (Dickson, 2026-12-04). The simulator's world-change check runs each read a job made before a wait again at its next decision and reports a changed result the job did not read again. The cost is latency for a record's follow-up: an answer or due acts after the entries ahead of it and the front's remaining run, bounded by the front's due, which is what NVDA does for everything it queues; speech timing does not change, since the speech was already a queued job.
 
-Goals served: correctness, readable feature code (nothing changes at the waits), and one way per pattern.
+Goals served: correctness, one way per pattern, readable feature code (nothing changes at the waits), and size.
 
 ## Where state lives
 
-Halves inside each owner, or separate top-level halves:
-
-- Separate top-level `decided` and `observed` roots, each keyed by owner. Rejected: an owner's two halves sit in two maps that must be removed together, which is a copied lifecycle.
-- Each owner's record, such as `Application` keyed by process, holds its own `decided` and `observed` state. Taken. There is one map and one removal at the owner's end, so the halves cannot fall out of step. Sleep mode is a `decided` field of the application's record.
+Each owner's record, such as `Application` keyed by process, holds every fact Core keeps about that owner. There is one map and one removal at the owner's end. Separate top-level roots keyed by owner were rejected, since an owner's facts would sit in several maps that must be removed together, which is a copied lifecycle.
 
 Inside a record, two nestings were weighed (Claude, 2026-12-03):
 
-- The halves outermost, each holding per-feature maps. Rejected: a feature's decided and observed facts then sit in two maps of the same owner, and a request in flight was paired with the decided state awaiting it by a number stamped on both, which each job had to check; a forgotten check applies a stale answer.
-- The lifecycle outermost, as one enum, with the decided and observed fields inside each variant. Taken. A request in flight lives in the variant that awaits it, so leaving the variant drops its ticket and the drop cancels the request; a timer's job matches on the record's variant at its turn, so nothing is stamped. Three pairs stay, each one fact in a committed and an in-flight version: the input method's state, the navigator saved at the lock, and Remote's leader beside its link.
+- Per-feature maps outermost. Rejected: a request in flight was paired with the state awaiting it by a number stamped on both, which each job had to check; a forgotten check applies a stale answer.
+- The lifecycle outermost, as one enum, with each variant holding the fields valid in it. Taken. A request in flight lives in the variant that awaits it, so leaving the variant drops its ticket and the drop cancels the request; a wake finds the outcome only in the variant that still holds the ticket or due, so nothing is stamped.
 
 Facts about the focused control:
 
@@ -129,12 +127,11 @@ Goals served: correctness and one way per pattern, at some cost to readable feat
 
 ## Input handled out of turn
 
-- At once, as ADR 0003 ruled for a desktop switch and the speech cut: the inbox edits Core's focus and say-all records while a job may be waiting on them. Rejected: this was the one source found of a decided value changing under a waiting job, and NVDA's own state does not change while a script runs.
-- Queued, as NVDA does. Taken:
+- At once, as ADR 0003 ruled for answers, timers, foreground and lock changes, readers' ends, a desktop switch and the speech cut: the inbox edits Core's records while a job may be waiting on them. Rejected: this was the one source found of a record changing under a waiting job, and NVDA's own state does not change while a script runs.
+- Taken at once, applied in turn, as NVDA does. Taken (Dickson, 2026-12-03 for the cut and the desktop switch; 2026-12-04 for the rest):
   - A key's speech cut is a queued job, as NVDA queues it (`nvda/source/inputCore.py` 594 to 603), and say-all stops inside that job.
   - A desktop switch becomes a queued focus. It ends the running job's wait through the existing pending-focus end cause, with no new hook.
-
-The inputs are still taken at once. Only the edit of a decided value waits for its turn.
+  - A record's answer or due becomes a wake, and a foreground or lock change, a reader's end and a speech mark become entries, each applied at its turn. The front's own answer, end causes and the driver's ends of a peer generation act at once on the driver's own records, and the two monitors keep their rulings ("Values that go stale across a wait").
 
 Goals served: correctness against NVDA, and one way per pattern.
 
@@ -153,6 +150,15 @@ Decided:
 - Named requests are the exception, only for what cannot be a step, and each is available to extensions too. Extensions ask with the same steps Core uses.
 - Dickson approves every new batch step.
 - The listener walks a kept element's ancestors by plain calls, never by a remote program. This avoids UI Automation's hang when two processes run remote operations at once.
+
+The protocol's edges each keep one mechanism (Dickson, 2026-12-04, except where marked):
+
+- A flood is bounded by a window over the held view's `handled`, with one bare `Ack` carrying the view alone. A credit count per standing request was rejected: `handled` already acknowledges every reader message on every message Core sends, so the count was a second record of the same messages, and its grant needed a message the protocol could not express.
+- A late answer is logged and dropped. Answering it with a cancel of its own was rejected: every ending but the peer's `Final` and its end already sends a `Cancel`, and pipes neither drop nor reorder, so the reader already stops at that `Cancel`.
+- Liveness, a reader's vitals and the harness's flush are one round trip, `Barrier` with a due. A pong relayed through the supervisor beside the reader's own pipe was rejected as a second route for one fact.
+- The listener's desktop subscription is a `Follow` with its filters, and a replaced follow is named by the new one (Claude, 2026-12-04), so a standing subscription has one form.
+- A window's destruction is not passed on to the outpost (Claude, 2026-12-04): the outpost's own creation-identity check and its own destruction hook on its application answer a reused window handle one hop sooner than a request from Core could.
+- An application's exit has one teller, the listener (Claude, 2026-12-04).
 
 Goals served: one way per pattern, extensions, size (a read adds no message), and real API calls tested (one surface for the matrix to cover).
 
@@ -205,7 +211,7 @@ Five layouts were weighed:
   - Crates stay split by process and tier, and the readers by accessibility API.
   - Core is a small `machinery/` part plus one `features/<area>/` folder per feature, named after the NVDA module it ports. Built-in extensions live in `extensions/builtin/<module>/`.
   - Each feature or module folder holds its code, record, phrases, tests, scenarios, recordings, snapshot and description. The scenario runner finds scenarios by walking folders.
-  - One central `features.rs` list, with a line per feature, declares the enums that features extend. Registration spread over modules was rejected because it gives unordered, open lists, which suit neither closed enums nor a deterministic simulator.
+  - One central `features.rs` declares the enums that features extend, each variant wrapping the feature's own type, in plain hand-written Rust, at 2 to 4 lines per feature (Dickson, 2026-12-04). Registration spread over modules was rejected because it gives unordered, open lists, which suit neither closed enums nor a deterministic simulator. Trait objects with a registration list were rejected because they lose the exhaustive matches that dumps, replay and merging at arrival rely on. A procedural macro generating the enums from one line per feature was rejected: once stages are each feature's own enum and no answer or timer is dispatched by a trait, it would save only those lines, and it hides the enums from search and error messages.
   - Terminal reading moves from `verbatim-text` into Core's `features/terminal/`, so the terminal has one home.
 
 The measure replaces a file count. A change is measured by two figures:
@@ -243,7 +249,7 @@ A drift job, or NVDA as a scaffold:
 
 - A scheduled job that re-takes every recording and compares it. Rejected: it costs hours of desktop a week for as long as it runs, where NVDA's recordings are needed only until an area is complete.
 - NVDA as a scaffold. Taken: an area's NVDA recordings come down once Verbatim implements all of NVDA's functionality in that area, from the port list.
-- Live runs compare with the same snapshot. A live run whose speech differs, where replaying the run's own captured world reproduces the difference, has met a new world: a rare situation becomes a new recording with a reviewed expectation, and drift is re-recorded. Ordering differences with the same speech are ignored.
+- How a live run is judged. Comparing it with either of its worlds' snapshots was rejected: it judges speech without the world that caused it, so a new world passes when its speech happens to match, and the replay's honesty was checked in only one scenario per family. Taken (Dickson, 2026-12-04): the replay of the run's own captured world must equal the live speech exactly, and the captured world, step by step with timing ignored, must match a known world of the scenario, whose snapshot CI already holds the replay to. A new world fails the run and goes to triage as a variant recording.
 
 Live API tests, or the matrix:
 
@@ -288,7 +294,7 @@ Goals served: correctness against NVDA, least verification, real API calls teste
 
 The goals pull against each other in three places:
 
-- Readable feature code against compiler guarantees. Async functions read like NVDA, but a paused job is not data. A dump is therefore an input log and a replay, not a saved state. The compiler guards decided values, but a value derived from the observed world and carried across a wait, or read before "run what's pending", is caught only by the simulator's world-change check. Explicit state machines would close both gaps, at the readability cost recorded above.
+- Readable feature code against compiler guarantees. Async functions read like NVDA, but a paused job is not data. A dump is therefore an input log and a replay, not a saved state. Queue first keeps every record but a monitor still across a wait on a reader, but a value read from a monitor, or before "run what's pending", and carried across the wait is caught only by the simulator's world-change check. Explicit state machines would close both gaps, at the readability cost recorded above.
 - Full world capture against speed. Capturing everything NVDA needs, in every live run, costs time on the event path that has not been measured.
 - A small Core against crossings on the hot path. Every built-in extension's hook is a crossing to a host and back, and each read it makes is two more. The hot-path ruling keeps such crossings off the hot path. No Wasm call has been measured yet, so how much of NVDA can move to extensions within the budget is still an estimate.
 
@@ -308,7 +314,8 @@ These goals rest on measurements not yet made:
   - the scope questions of vision provider modules and speech observers;
   - the shape of the terminal model's `owed` field, which is Claude's to decide.
 - Until the rewrite's shells exist, the new code has no end-to-end coverage. The simulator, the replays and headless NVDA cover it in that period.
-- A value derived from the observed world, or read before "run what's pending", and carried across a wait is not rejected by the compiler.
+- A value read from a monitor, or before "run what's pending", and carried across a wait is not rejected by the compiler.
+- A record's follow-up to an answer or a due waits behind the entries ahead of its wake and the front's remaining run, bounded by the front's due, as NVDA's queued callbacks wait.
 - Records and lifecycles that span several records keep some invariants at run time, checked by owner ends, ids and simulator invariants; [the state plan](https://github.com/Neurrone/verbatim/blob/main/docs/porting/state.md) lists each with why it stays.
 - NVDA and Verbatim are recorded in separate runs, so the world NVDA's live speech came from is not the world Verbatim's recording holds; headless NVDA over Verbatim's world must give NVDA's live speech, or the world is not trusted.
 - A recording replays only the application's reaction it recorded. Where a key is blocked that the recording delivered, the rest of that world diverges, and only a live run shows the difference.
