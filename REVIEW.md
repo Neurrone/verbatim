@@ -2,8 +2,11 @@
 
 A review checks a finished change, or a design, against the code, NVDA's pinned source and Dickson's rulings. It finds defects. It does not add requirements, ask for more evidence than the change needs, or propose features. `CLAUDE.md`, "How work is done", says when a review happens.
 
+The reviewer gets the diff and the item it implements, not the author's reasoning, and reads any file it needs (Dickson, 2026-12-03).
+
 ## What a review looks for
 
+- Work outside the item's scope: a change the item does not call for.
 - A claim about NVDA that its pinned source or a capture contradicts.
 - A spoken expectation with no capture or cited source line behind it.
 - A test that accepts two outcomes, waits on time rather than evidence, runs a copy of Verbatim's own code, or passes when the behaviour it names is removed (`books/dev/src/reference/testing.md`).

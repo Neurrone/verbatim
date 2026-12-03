@@ -45,16 +45,16 @@ What users hear: matching NVDA needs no decision. A difference from NVDA, includ
 The default path, for most changes:
 
 1. Plan in a few lines in the session's scratchpad: what changes, what it replaces, which tests cover it. Every claim about the code is checked with a grep or a test before it is written down.
-2. Build with targeted tests, then `cargo xtask ci` once.
-3. One review of the finished change by a separate agent, as `REVIEW.md` says; fix its findings and run `cargo xtask ci` again.
-4. Run the one to three end-to-end scenarios on the changed path, three runs each, push, and read GitHub's finished run, triaging each failure before the next push.
+2. Build each item with its crate's tests and the replay of the recordings it touches.
+3. Once per batch of related items, such as one extension's commands: `cargo xtask ci`, one review of the batch by a separate agent, as `REVIEW.md` says, its findings fixed, and `cargo xtask ci` again. An item's time is the batch's time over its items.
+4. Run the one to three end-to-end scenarios on the batch's changed path, three runs each, push, and read GitHub's finished run, triaging each failure before the next push.
 
-A design comes first only when a change adds or changes state in a reducer, adds a message between processes, or changes what users hear. It states the speech in each sequence it changes; a table of the states it adds and what each rule does in each; what the replaced code did and said, mapped to new code or to a ruling; and its size against NVDA's lines for the behaviour, a figure to report, not a gate. It gets one review, which checks it against the code, NVDA's pinned source and the rulings and adds no requirements; its findings are fixed once and the build starts, and a point the designer and reviewer cannot settle in one more exchange goes in the report.
+A design comes first only for complex work beyond NVDA whose implementation is not obvious, such as the terminal; a straight port of NVDA's behaviour follows the porting guide, `docs/porting/readme.md`, with no design (Dickson, 2026-12-03). It states the speech in each sequence it changes; a table of the states it adds and what each rule does in each; what the replaced code did and said, mapped to new code or to a ruling; and its size against NVDA's lines for the behaviour, a figure to report, not a gate. It gets one review, which checks it against the code, NVDA's pinned source and the rulings and adds no requirements; its findings are fixed once and the build starts, and a point the designer and reviewer cannot settle in one more exchange goes in the report.
 
 Evidence:
 
 - A claim about NVDA cites its pinned source under `nvda/` or a capture already made, or is left out.
-- Speech a change alters is captured from NVDA before its expectation is written: one attempt, two if the first was disturbed, and then NVDA's source decides and the test says so.
+- Speech a change alters is recorded from NVDA before its expectation is written, always twice, with only one screen reader running at a time; where the two runs differ, NVDA's source decides and the test says so. Only this machine runs NVDA, so a batch's NVDA runs come first, one after another, and headless work runs alongside.
 - `cargo xtask nvda compare` is an exploration tool for drafting expectations against NVDA; it is never run in CI and its output is never committed or checked (`books/dev/src/how-to/nvda.md`, "Comparing a scenario").
 - A recording of the real application is made when a stand-in's event order is in doubt, not by default.
 - Measurements are made where a change could pass a performance budget, and at a phase's end.
@@ -64,6 +64,7 @@ Running work:
 
 - Locally, run one to three scenarios, never a family or the full suite, and at most 20 runs of one scenario when judging a fix, because GitHub runs the suite on every push.
 - A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the phase that removes the cause; local-only is the last resort, with its reason.
+- Models: reviewers always run on Opus; a porter may run on Sonnet only for a straight transcription of NVDA's source through the porting guide, and all other work, Verbatim's own code and the terminal included, runs on Opus. An item's third attempt starts a fresh agent with a note of the approaches that failed (Dickson, 2026-12-03).
 - One builder works in the main tree at a time, with incremental builds on; other agents only read, or work in their own worktree with `CARGO_INCREMENTAL=0` and delete its target directory when done. Keep the C: drive above 15 GB free.
 - A brief points at documents rather than restating them, names its output and limits, and asks for a short report; a subagent whose brief cannot work stops and reports rather than improvising.
 - Recurring traps of the desktop, PowerShell and the harness are written once in `books/dev/src/how-to/troubleshooting.md`, and briefs point there.
