@@ -6,7 +6,7 @@ Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03
 
 - Development speed and correctness against NVDA are both critical.
 - Feature code reads as plainly as NVDA's Python, so that a behaviour can be checked against NVDA's source line by line.
-- Once the per-process infrastructure exists, a behaviour costs about 1.3 times NVDA's source lines for it. A behaviour touching fewer than 5 files is reasonable; 8 or more is excessive. A new message type per feature is acceptable when it is cheap, since it buys compiler checks.
+- Once the per-process infrastructure exists, a behaviour costs about 2 times NVDA's source lines for it. No file-count target, since a fair count depends on the behaviour's scope; how quickly a behaviour's code is found and changed is judged by the source organization study. A new message type per feature is acceptable when it is cheap, since it buys compiler checks.
 - One way of doing each thing: where two mechanisms could express a pattern, one is removed or a rule says which applies.
 - Extensions, built-in and third-party, can be written against the same model; this is tested against real NVDA add-ons.
 - A change is verified in as few test lines and as little time as possible without losing coverage, and real accessibility API calls are tested, since many bugs lie there.
