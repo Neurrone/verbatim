@@ -36,6 +36,8 @@ Decisions waiting for Dickson:
 
 ## The work
 
+- [ ] First, before any other work: the pinned Rust toolchain (`rust-toolchain.toml`) updated to the stable release `rustup update` installed on this machine, and GitHub's workflows changed to match where they name a version, with `cargo xtask ci` passing (Dickson, 2026-12-04).
+
 ### Placement and machinery
 
 - [ ] Today's product moved to a `legacy` branch with a `pre-rewrite` tag.
@@ -121,6 +123,8 @@ Decisions waiting for Dickson:
 - [ ] The measure of a change: outside touches and spread against the files NVDA touches for the same behaviour.
 
 ### The prototype
+
+The prototype is the model's real test. A third change to the design of the queue or the protocol while building it stops the build, and the model is reconsidered with Dickson before anything is built on it; a contradiction of the model found in review or while building stops it the same way (Dickson, 2026-12-04).
 
 - [ ] The checks and empty roots; the `compile_fail` doctests fail as they must.
 - [ ] The model's messages and their parse, with fixtures.
