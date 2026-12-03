@@ -130,7 +130,7 @@ From the study of large rewrites, all approved:
 ## Open
 
 - The ADR for the rewrite (0007): table of contents approved, with a section on what lives in Core and what in extensions; being written.
-- The prototype's slice, the port order and the phases.
+- The prototype's slice, and the order of work within each phase. The phases and their order are decided (`docs/roadmap.md`).
 - The text interface's design: how Core's features and extensions read and move through text (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting), over the batch's text steps. Needed before the prototype grows past the focus slice.
 - Extension API additions, decided at their phases.
 - Scope questions: an add-on store, vision provider modules, speech observers, Remote across the secure desktop.

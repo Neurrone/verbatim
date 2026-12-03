@@ -58,7 +58,7 @@ screen reader in both rendered and source form.
   binary, an extension's crash, hang or escape from the runtime reaches
   only its own container, and one way of running modules serves built-ins
   and third parties alike. Decided 2026-11-09 (Dickson).
-- **D7, braille last.** Braille is implemented last, with its traits and
+- **D7, braille last.** Braille is the last phase but the magnifier, with its traits and
   pipeline seams present from the start. Why: no hardware is available
   for development. Decided 2026-07-13.
 - **D8, one control plane.** Development tooling and the future Remote

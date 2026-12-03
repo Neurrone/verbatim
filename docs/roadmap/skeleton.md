@@ -21,7 +21,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 
 Decisions waiting for Dickson:
 
-- The prototype's slice, the port order and the phases (scope, "Open").
+- The prototype's slice, and the order of work within each phase (scope, "Open").
 - Every new batch step (scope, "How Core asks the readers").
 - The names "trace" and "world capture" (design.md, "All decisions for Dickson").
 - The outcome-rule form for points where NVDA's outcomes depend on thread order, revisited with worked examples during the build.
