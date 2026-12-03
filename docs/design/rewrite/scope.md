@@ -32,6 +32,7 @@ Everything Dickson has agreed for Verbatim's rewrite, as it stands on 2026-12-03
 - Each owner's record (for example `Application`, keyed by process) holds its own `decided` and `observed` halves inside it: one map, one removal at the owner's end, so the halves cannot fall out of step.
 - The committed focus keeps the focus, its line of ancestors and its ids, plus a `FocusKind` whose variants carry only the facts that kind of control has (an edit field's selection and IME composition, a tree item's announced states). The whole value is replaced at the next commit, so those facts end with it by containment.
 - Make invalid states unrepresentable across every record: 43 of about 65 inventoried records change shape for it (Claude, 2026-12-03), including one output value in the speech process, a single front of the queue, lifecycle enums for the outpost and supervisor roots, and the four valid-looking values standing for "missing" that the matrix and the shapes study found.
+- Sealing what a job carries across a wait is not adopted: the decided/observed split removes the one harmful case found (Dickson, 2026-12-03).
 - Sleep mode is a `decided` field of the application's record.
 - Out-of-turn edits follow NVDA: a key's speech cut is a queued job (NVDA `inputCore.py` 594 to 603), and say-all stops inside it; a desktop switch becomes a queued focus, and it ends the running job's wait through the existing pending-focus end cause, with no new hook.
 - New waits approved: "run what's pending" (NVDA's nested event pump) and a wait for blocking work on Core's own side (the clipboard, slow shell calls).
@@ -99,6 +100,8 @@ From the study of large rewrites, all approved:
 
 - The ADR for the rewrite (0007): table of contents approved, with a section on what lives in Core and what in extensions; being written.
 - The prototype's slice, the port order and the phases.
+- The text interface's design: how Core's features and extensions read and move through text (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting), over the batch's text steps. Needed before the prototype grows past the focus slice.
+- Whether the outpost sends a held caret key into the application itself, so the act and its caret polling run as one request (which process runs which work: Dickson's).
 - Extension API additions, decided at their phases.
 - Scope questions: an add-on store, vision provider modules, speech observers, Remote across the secure desktop.
 - When the rewrite is ready for daily use.
