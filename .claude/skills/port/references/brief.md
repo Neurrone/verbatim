@@ -22,6 +22,21 @@ the subagent's context with what it does not need. Read parity entries and
 NVDA or design sections with
 `python -I .claude/skills/port/scripts/entry.py <file> "<name>"`.
 
+## Steps 1 to 4
+
+`CLAUDE.md`, "How work is done", for this task, each answered in a line or
+two, "does not apply" with its reason included:
+
+1. The rulings, ADRs and parity entries that apply, by name.
+2. If it copies or records what NVDA does: the output of
+   `tools/nvda-headless/trace.py` for it.
+3. If it changes who owns or writes a fact, or the states something can be
+   in: the reviewed design.
+4. The kinds of test it gets, from the verification strategy.
+
+A message that gives an agent new work answers them again, because steps
+were missed when they were left to memory.
+
 ## How work is done
 
 Point to the "How work is done" section of `CLAUDE.md`.

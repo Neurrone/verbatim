@@ -89,7 +89,7 @@ When `CLAUDE.md`'s "How work is done" calls for a design, update the design docu
 
 Before changing production behavior, settle two separate questions.
 
-Where the assertion runs: choose the cheapest place that runs the real code and can catch the failure, and assert the behaviour there once, in this order: a unit test or a replay of a recorded order through Core, a `mockapp` cross-process test, an end-to-end scenario, an interactive probe. Follow `books/dev/src/reference/testing.md` exactly. Run desktop-taking tests and NVDA captures as `CLAUDE.md`'s "How work is done" says.
+Where the assertion runs: choose the kind of test by the rewrite's verification strategy (`docs/design/rewrite/design.md`, "Three kinds of test"), and assert the behaviour there once. Follow `books/dev/src/reference/testing.md` exactly. Run desktop-taking tests and NVDA captures as `CLAUDE.md`'s "How work is done" says.
 
 Where the expected value comes from: for anything spoken, a live NVDA capture (`cargo xtask nvda capture`, `books/dev/src/how-to/nvda.md`) taken before the expectation is written, with the attempts and the fall-back to NVDA's source that `CLAUDE.md`'s "How work is done" sets. Commit the capture beside the test that cites it. Never take it from Verbatim's current output, because an expectation copied from Verbatim records its old rule rather than NVDA's behaviour.
 

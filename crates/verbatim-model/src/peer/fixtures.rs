@@ -158,7 +158,7 @@ pub struct Side {
     /// The requests it has yet to end.
     pub open: BTreeSet<RequestNumber>,
     /// The follow each batch it has yet to answer may open.
-    opens: BTreeMap<RequestNumber, RequestNumber>,
+    pub opens: BTreeMap<RequestNumber, RequestNumber>,
     /// The ids it keeps, each with the message that sent it.
     pub kept: BTreeMap<Id, Position>,
     /// Its count of its own messages.

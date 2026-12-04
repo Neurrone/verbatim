@@ -8,13 +8,15 @@ mod choices;
 mod fake;
 mod jobs;
 mod run;
+mod shell;
 #[cfg(test)]
 mod tests;
+mod world;
 
 use verbatim_core_rewrite::{Driver, Dump, Effect, Input};
 use verbatim_model::peer::Time;
 
-pub use check::{Broken, MOST_KEPT, Rule, Wrong};
+pub use check::{Broken, MOST_KEPT, Report, Reports, Rule, Wrong};
 pub use choices::Choices;
 pub use run::{Fault, PressJob, Profile, Ran, replayed, seeded, shrunk};
 

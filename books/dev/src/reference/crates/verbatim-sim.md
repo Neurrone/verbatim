@@ -10,29 +10,45 @@ the invariants of
 ## A run
 
 `seeded(seed, profile)` runs a `Profile`: how much the user and the
-applications do, whether there are faults, and whether messages arrive on both
-sides of each answer the front job awaits. It returns the run's `Choices`, the
-first rule it broke, the faults it reached and what Core did at each step.
+applications do, and whether there are faults. It returns the run's `Choices`,
+the first rule it broke, the faults it reached and what Core did at each step.
+A panic is a broken rule like any other, so it has choices and shrinks, and so
+is a step that never ends while jobs keep asking Core for something. A job that
+loops without asking anything hangs the test.
 
 `Sim` in `run.rs` is the scheduler. It owns the clock, one first-in, first-out
-queue for each direction of each pipe, every peer's job with the time it ends,
-and every process's start and end. Of the things due together it chooses which
-comes first, and it moves the clock only when nothing is due. It also does
-what Core's shell does, such as refusing an ask for a hung window.
+queue for each direction of each pipe, the applications, and every process's
+start and end. Of the things due together it chooses which comes first, and it
+moves the clock only when nothing is due. `shell.rs` does what Core's shell
+does, such as refusing an ask for a hung window, and checks each step.
 
-Once the acts are over the run goes quiet: hung windows and calls go on, no
-more faults come, and everything has 90 simulated seconds to settle. Each run
-is made twice, and its two logs compared.
+Once the acts are over the run goes quiet: stalled applications go on, no more
+faults come, and everything has 90 simulated seconds to settle. Each run is
+made twice, and its two logs compared.
 
 A `Process` is a process's logic as the scheduler runs it: Core's driver and
 the fake peers implement it, and the readers' roots will.
 
-## The fake peers
+## What can happen
 
-One `Fake`, in `fake.rs`, plays every role, since what it is asked says what
-it does. `verbatim-model`'s `fixtures::Side` keeps its side of the protocol:
-the requests it has open, the ids it keeps, and its window. `jobs.rs` holds
-the jobs a run queues in the features' place.
+A run holds only what Windows allows, because the parts that make it are built
+as Windows and the peers are, and nothing is filtered out afterwards:
+
+- An `App` in `world.rs` runs, stalls or has exited, and the rest follows from
+  that. While it stalls, its windows raise no events and calls into it do not
+  return; after 5 seconds its window is hung. Once it has exited, nothing it
+  showed is there, and Windows may give its process id to a later application
+  once Core has heard of the exit.
+- One `Fake`, in `fake.rs`, plays every peer, since what it is asked says what
+  it does. It gives its work to workers, each doing one job at a time: one runs
+  batches, one registers follows, and one speaks. `Barrier` is the root's own.
+  A foreground stop abandons the worker only if it is stuck in that batch.
+- `verbatim-model`'s `fixtures::Side` keeps the protocol's state at each end of
+  a pipe: the requests open, the ids kept, and the window.
+- The `Keyboard` keeps the keys Core has yet to send, as the hook does.
+
+Messages mostly take under a millisecond and calls a few, with a few slow ones.
+`jobs.rs` holds the jobs a run queues in the features' place.
 
 ## Choices
 
@@ -47,9 +63,12 @@ A failing test prints the shrunk choices as a line for `fixed()` in
 
 ## Rules
 
-`Rule` in `check.rs` names what each run is checked by. A `Wrong` is a
-deliberate mistake of a peer or of Core's shell, and a `PressJob` a broken
-job; `tests.rs` shows each rule broken by one.
+`Rule` in `check.rs` names what each run is checked by, most of it what came
+out of Core: the keys sent, the utterances and events that reached their end,
+the cancels, and the processes ended. Where a rule needs to know what a job
+meant, the job says so through `Reports`. A `Wrong` is a deliberate mistake of
+a peer or of Core's shell, and a `PressJob` a broken job; `tests.rs` shows each
+kind of mistake caught.
 
 To add a fault, give it a variant of `Fault` where it happens. The test that
 compares the faults reached with the whole list then shows that the seeds
@@ -58,4 +77,11 @@ reach it.
 ## Limits
 
 - No fake plays an extension host: the protocol has no such role yet.
-- The peers answer whatever they are asked, with no world behind them.
+- The peers answer whatever they are asked, with no world behind them. They
+  refuse nothing, send no `Process`, and answer batches of one step.
+- Elements found by an abandoned worker are not lost.
+- The design's other invariants, on registrations, `Release` jobs, worker
+  generations and recordings, need the readers' own roots and recorded worlds.
+- The world-change check compares the values of reads, so it misses a carried
+  value when a later read of the same type finds the same, and it reports a job
+  that used a value before its wait alone.

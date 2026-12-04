@@ -1,7 +1,9 @@
-//! The fake peers. Each keeps the protocol and answers with what it was
-//! asked for once the simulator says that its work is done.
+//! The fake peers. Each keeps the protocol and gives its work to workers,
+//! which do one job at a time in the order given
+//! (`docs/design/rewrite/design.md`, "The outpost"). The simulator says when
+//! a worker's job is done.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 
 use verbatim_model::event_kind::EventKind;
@@ -10,33 +12,66 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
-    AbortedBy, Answer, Asked, CancelReason, EndReason, Fate, IdKind, Item, Minted, Outcome,
-    Position, RequestNumber, Role, Time, ToPeer,
+    AbortedBy, Answer, Asked, CancelReason, EndReason, Fate, IdKind, Item, Minted, Outcome, Part,
+    PeerGeneration, Position, RequestNumber, Role, Tell, Time, ToPeer,
 };
 use verbatim_model::property::{PropertyAnswer, PropertyValues};
-use verbatim_model::{Pid, UtteranceId};
+use verbatim_model::{KeySeq, Pid, UtteranceId};
 
 use crate::Process;
 use crate::check::{Broken, Rule, Wrong};
 
-/// Work a peer does away from its root, which the simulator times.
+/// A worker's job.
 #[derive(Debug)]
-pub(crate) enum Job {
+enum Job {
     /// Run a batch.
     Batch(RequestNumber, Batch),
     /// Start a process.
     Start(RequestNumber, Role),
     /// Make it ready.
     Ready(RequestNumber, Role),
-    /// Speak an utterance, or drop it.
-    Speak(UtteranceId),
+    /// Speak an utterance of this fence.
+    Speak(UtteranceId, KeySeq),
 }
 
-/// What an application does, as the listener hears it.
+/// What a job waits for, by which the simulator times it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Takes {
+    /// The application's answer.
+    Application(RequestNumber),
+    /// Windows.
+    Windows,
+    /// The voice.
+    Voice,
+}
+
+/// A peer's workers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Place {
+    /// The worker in charge, which runs batches.
+    Reading,
+    /// The worker that registers follows.
+    Registering,
+    /// The speech process's voice.
+    Speaking,
+    /// The start of this process.
+    Starting(RequestNumber),
+}
+
+/// A worker: the job it runs, by the number of its call, and those behind.
+#[derive(Debug, Default)]
+struct Worker {
+    running: Option<(u64, Job)>,
+    waiting: VecDeque<Job>,
+}
+
+/// What an application does, as its readers hear it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Happened {
     /// The focus moved.
     Focus,
+    /// What has the focus changed.
+    Changed,
     /// This window came to the front.
     Foreground(u64),
     /// This application exited.
@@ -48,10 +83,12 @@ pub(crate) enum Happened {
 pub(crate) enum Heard {
     /// A message of Core's.
     Message(ToPeer),
-    /// An utterance to speak.
-    Say(UtteranceId),
-    /// A job is done; whether its object was gone.
-    Did(Job, bool),
+    /// An utterance to speak, of this fence.
+    Say(UtteranceId, KeySeq),
+    /// The newest key pressed.
+    Pressed(KeySeq),
+    /// The job of this call is done; whether its object was gone.
+    Did(u64, bool),
     /// An application did something.
     Happened(Happened),
     /// A process it runs ended.
@@ -63,8 +100,8 @@ pub(crate) enum Heard {
 pub(crate) enum Does {
     /// Sends Core a message.
     Send(Answer),
-    /// Begins a job.
-    Begin(Job),
+    /// Begins the job of this call.
+    Begin(u64, Takes),
     /// A process it runs takes messages.
     Ready(RequestNumber, Role),
     /// Ends a process.
@@ -75,16 +112,8 @@ pub(crate) enum Does {
     Broke(Broken),
 }
 
-/// A follow of the desktop.
-#[derive(Clone, Copy, Debug)]
-struct Desktop {
-    number: RequestNumber,
-    /// Whether its events are told.
-    registered: bool,
-}
-
-fn follows_desktop(step: &BatchStep) -> bool {
-    matches!(&step.op, Op::Follow(follow) if matches!(follow.of, Followed::Desktop(_)))
+fn follows(batch: &Batch) -> bool {
+    matches!(batch.steps(), [BatchStep { op, .. }] if matches!(op, Op::Follow(_)))
 }
 
 /// A fake peer, whatever its role: what it is asked says what it does.
@@ -93,19 +122,24 @@ pub(crate) struct Fake {
     side: Side,
     /// What waits for Core to have stepped more of its messages.
     waiting: VecDeque<Answer>,
+    workers: BTreeMap<Place, Worker>,
+    /// The calls of workers abandoned to them.
+    abandoned: BTreeSet<u64>,
+    /// How many jobs have begun.
+    calls: u64,
     /// Its follow of the desktop.
-    desktop: Option<Desktop>,
-    /// Updates of it, answered once it is registered.
-    updates: Vec<(RequestNumber, Batch)>,
+    desktop: Option<RequestNumber>,
+    /// Its follows of elements.
+    elements: BTreeSet<RequestNumber>,
     /// Core's `Listen`.
     listen: Option<RequestNumber>,
     /// The processes it runs.
     runs: BTreeSet<RequestNumber>,
-    /// The batches whose workers run.
-    running: BTreeSet<RequestNumber>,
-    /// Those whose workers are abandoned to their calls.
-    abandoned: BTreeSet<RequestNumber>,
+    /// The newest key pressed.
+    newest: KeySeq,
     minted: u64,
+    /// Its application's window.
+    window: u64,
     wrong: Option<Wrong>,
     does: Vec<Does>,
 }
@@ -117,6 +151,10 @@ pub(crate) struct Shown {
     pub(crate) open: BTreeSet<RequestNumber>,
     /// How many objects it keeps, and how many of them Core last named.
     pub(crate) kept: (usize, usize),
+    /// The processes it runs.
+    pub(crate) runs: BTreeSet<RequestNumber>,
+    /// Whether it has abandoned workers.
+    pub(crate) abandoned: bool,
 }
 
 impl Process for Fake {
@@ -127,8 +165,15 @@ impl Process for Fake {
     fn step(&mut self, heard: Heard, _now: Time) -> Vec<Does> {
         match heard {
             Heard::Message(message) => self.read(message),
-            Heard::Say(utterance) => self.does.push(Does::Begin(Job::Speak(utterance))),
-            Heard::Did(job, gone) => self.did(job, gone),
+            Heard::Say(utterance, fence) => {
+                self.begin(Place::Speaking, Job::Speak(utterance, fence));
+                self.drop_old();
+            }
+            Heard::Pressed(key) => {
+                self.newest = key;
+                self.drop_old();
+            }
+            Heard::Did(call, gone) => self.did(call, gone),
             Heard::Happened(happened) => self.tell(happened),
             Heard::Ended(served) => {
                 if self.runs.remove(&served) {
@@ -155,13 +200,19 @@ impl Process for Fake {
         Shown {
             open: self.side.open.clone(),
             kept: (self.side.kept.len(), self.side.held.ids.len()),
+            runs: self.runs.clone(),
+            abandoned: !self.abandoned.is_empty(),
         }
     }
 }
 
 impl Fake {
-    pub(crate) fn new(wrong: Option<Wrong>) -> Self {
+    /// The process of `generation`, which reads `window`'s application.
+    pub(crate) fn new(generation: PeerGeneration, window: u64, wrong: Option<Wrong>) -> Self {
         Self {
+            // No two processes mint the same id.
+            minted: generation.0.0.get() << 32,
+            window,
             wrong,
             ..Self::default()
         }
@@ -180,8 +231,122 @@ impl Fake {
         self.does.push(Does::Broke(Broken::new(rule, how)));
     }
 
-    /// Sends `answer` once its window has room.
+    // Its workers.
+
+    fn begin(&mut self, place: Place, job: Job) {
+        self.workers
+            .entry(place)
+            .or_default()
+            .waiting
+            .push_back(job);
+        self.go_on(place);
+    }
+
+    /// Has an idle worker begin its next job, unless Core has ended it.
+    fn go_on(&mut self, place: Place) {
+        let worker = self.workers.entry(place).or_default();
+        while worker.running.is_none()
+            && let Some(job) = worker.waiting.pop_front()
+        {
+            let takes = match &job {
+                Job::Batch(number, _) if !self.side.open.contains(number) => continue,
+                Job::Batch(number, _) if place == Place::Reading => Takes::Application(*number),
+                Job::Speak(..) => Takes::Voice,
+                _ => Takes::Windows,
+            };
+            self.calls += 1;
+            worker.running = Some((self.calls, job));
+            self.does.push(Does::Begin(self.calls, takes));
+        }
+    }
+
+    fn did(&mut self, call: u64, gone: bool) {
+        self.abandoned.remove(&call);
+        let mut workers = self.workers.iter_mut();
+        let done = workers.find_map(|(place, worker)| {
+            let done = worker.running.take_if(|(running, _)| *running == call)?;
+            Some((*place, done.1))
+        });
+        let Some((place, job)) = done else { return };
+        match job {
+            Job::Batch(number, batch) => self.ran(number, &batch, gone),
+            Job::Start(number, role) if self.runs.contains(&number) => {
+                self.item(number, Item::Started { pid: Pid(1) });
+                self.begin(place, Job::Ready(number, role));
+            }
+            Job::Ready(number, role) if self.runs.contains(&number) => {
+                self.item(number, Item::Ready);
+                self.does.push(Does::Ready(number, role));
+            }
+            Job::Start(..) | Job::Ready(..) => {}
+            Job::Speak(utterance, _) => {
+                if let Some(listen) = self.listen {
+                    self.item(listen, Item::Mark { utterance, mark: 0 });
+                }
+                self.ended(utterance);
+            }
+        }
+        self.go_on(place);
+    }
+
+    /// Core stops a request whose window left the front: a worker stuck in
+    /// its call is abandoned to it. Returns whether one was.
+    fn stop(&mut self, number: RequestNumber) -> bool {
+        let worker = self.workers.entry(Place::Reading).or_default();
+        let stuck = worker
+            .running
+            .take_if(|(_, job)| matches!(job, Job::Batch(running, _) if *running == number));
+        let abandons = stuck.is_some();
+        self.abandoned.extend(stuck.map(|(call, _)| call));
+        self.go_on(Place::Reading);
+        abandons
+    }
+
+    /// Drops the utterances older than the newest key.
+    fn drop_old(&mut self) {
+        let newest = self.newest;
+        let old = |job: &Job| matches!(job, Job::Speak(_, fence) if *fence < newest);
+        let worker = self.workers.entry(Place::Speaking).or_default();
+        let running = worker.running.take_if(|(_, job)| old(job));
+        let mut dropped: Vec<Job> = running.into_iter().map(|(_, job)| job).collect();
+        let (gone, kept): (Vec<_>, Vec<_>) = worker.waiting.drain(..).partition(old);
+        dropped.extend(gone);
+        worker.waiting.extend(kept);
+        for job in dropped {
+            if let Job::Speak(utterance, _) = job {
+                self.ended(utterance);
+            }
+        }
+        self.go_on(Place::Speaking);
+    }
+
+    fn ended(&mut self, utterance: UtteranceId) {
+        let Some(listen) = self.listen else { return };
+        let ends = match self.wrong {
+            Some(Wrong::LosesUtterances) => 0,
+            Some(Wrong::EndsUtterancesTwice) => 2,
+            _ => 1,
+        };
+        for _ in 0..ends {
+            self.item(listen, Item::Ended { utterance });
+        }
+    }
+
+    // Its pipe.
+
+    /// Sends `answer` once its window has room. An event takes the place of
+    /// one that still waits.
     fn send(&mut self, answer: Answer) {
+        let event = |answer: &Answer| match &answer.part {
+            Part::Item {
+                item: Item::Event(tell),
+                ..
+            } => Some((answer.number, tell.kind)),
+            _ => None,
+        };
+        let new = event(&answer);
+        self.waiting
+            .retain(|old| new.is_none() || event(old) != new);
         self.waiting.push_back(answer);
     }
 
@@ -224,15 +389,16 @@ impl Fake {
                 Asked::Batch(batch) => self.ask(ask.number, batch),
                 Asked::Serve(role) => {
                     self.runs.insert(ask.number);
-                    self.does.push(Does::Begin(Job::Start(ask.number, role)));
+                    let start = Job::Start(ask.number, role);
+                    self.begin(Place::Starting(ask.number), start);
                 }
                 Asked::Listen => self.listen = Some(ask.number),
             },
             ToPeer::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
-                    if reason == CancelReason::ForegroundStop && self.running.remove(&number) {
-                        self.abandoned.insert(number);
-                        if !open.contains(&number) {
+                    if reason == CancelReason::ForegroundStop {
+                        let stuck = self.stop(number);
+                        if stuck && !open.contains(&number) {
                             self.does.push(Does::Stopped);
                         }
                     }
@@ -246,30 +412,16 @@ impl Fake {
     }
 
     fn ask(&mut self, number: RequestNumber, batch: Batch) {
-        if matches!(
-            batch.steps(),
-            [BatchStep {
-                op: Op::Barrier(_),
-                ..
-            }]
-        ) {
+        if matches!(batch.steps(), [BatchStep { op, .. }] if matches!(op, Op::Barrier(_))) {
             let vitals = Vitals {
                 stalled: false,
                 abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
             };
             self.answer(number, Vec::new(), StepOutcome::Done(Done::Barrier(vitals)));
+        } else if follows(&batch) {
+            self.begin(Place::Registering, Job::Batch(number, batch));
         } else {
-            if let [step] = batch.steps()
-                && follows_desktop(step)
-                && let Op::Follow(follow) = &step.op
-                && self.followed().is_none()
-            {
-                let number = follow.number;
-                let registered = false;
-                self.desktop = Some(Desktop { number, registered });
-            }
-            self.running.insert(number);
-            self.does.push(Does::Begin(Job::Batch(number, batch)));
+            self.begin(Place::Reading, Job::Batch(number, batch));
         }
     }
 
@@ -277,87 +429,52 @@ impl Fake {
         self.send(fixtures::result(number, ids, step));
     }
 
-    fn mint(&mut self, kind: IdKind, window: u64) -> Minted {
+    fn mint(&mut self, kind: IdKind) -> Minted {
         self.minted += 1;
-        fixtures::minted(kind, self.minted, window)
-    }
-
-    fn did(&mut self, job: Job, gone: bool) {
-        match job {
-            Job::Batch(number, batch) => {
-                self.running.remove(&number);
-                self.abandoned.remove(&number);
-                self.ran(number, batch, gone);
-            }
-            Job::Start(number, role) => {
-                if self.runs.contains(&number) {
-                    self.item(number, Item::Started { pid: Pid(1) });
-                    self.does.push(Does::Begin(Job::Ready(number, role)));
-                }
-            }
-            Job::Ready(number, role) => {
-                if self.runs.contains(&number) {
-                    self.item(number, Item::Ready);
-                    self.does.push(Does::Ready(number, role));
-                }
-            }
-            Job::Speak(utterance) => {
-                let Some(listen) = self.listen else { return };
-                let ends = match self.wrong {
-                    Some(Wrong::LosesUtterances) => 0,
-                    Some(Wrong::EndsUtterancesTwice) => 2,
-                    _ => 1,
-                };
-                self.item(listen, Item::Mark { utterance, mark: 0 });
-                for _ in 0..ends {
-                    self.item(listen, Item::Ended { utterance });
-                }
-            }
-        }
+        fixtures::minted(kind, self.minted, self.window)
     }
 
     /// Answers the one step of `batch`, if Core still awaits it: a worker's
     /// answer after its batch was cancelled mints no id and opens no follow.
-    fn ran(&mut self, number: RequestNumber, batch: Batch, gone: bool) {
+    fn ran(&mut self, number: RequestNumber, batch: &Batch, gone: bool) {
         let [step] = batch.steps() else { return };
         if !self.side.open.contains(&number) {
             if self.is(Wrong::KeepsUnsent) {
                 let unsent = Position(NonZeroU64::MAX);
-                let minted = self.mint(IdKind::Node, 1);
+                let minted = self.mint(IdKind::Node);
                 self.side.kept.insert(minted.id, unsent);
             }
             return;
         }
-        let desktop = follows_desktop(step);
+        let mut named = batch.ids().iter();
+        let released = named.find(|(_, id)| !self.side.kept.contains_key(id));
         let mut ids = Vec::new();
         let outcome = match &step.op {
-            _ if gone && !desktop => StepOutcome::NotThere(Missing::Object),
+            Op::Follow(follow) if matches!(follow.of, Followed::Desktop(_)) => {
+                let open = self.desktop.filter(|open| self.side.open.contains(open));
+                if open.is_some() {
+                    StepOutcome::Done(Done::Follow(Following::Updated))
+                } else {
+                    self.desktop = Some(follow.number);
+                    StepOutcome::Done(Done::Follow(Following::Opened))
+                }
+            }
+            _ if let Some((place, _)) = released => StepOutcome::NotThere(Missing::Id(*place)),
+            _ if gone => StepOutcome::NotThere(Missing::Object),
+            Op::Follow(follow) => {
+                self.elements.insert(follow.number);
+                StepOutcome::Done(Done::Follow(Following::Opened))
+            }
             Op::Read(read) => {
-                let window = 40 + 10 * (self.minted % 2);
-                ids.push(self.mint(IdKind::Node, window));
+                ids.push(self.mint(IdKind::Node));
                 let values = read.set.iter().map(|id| PropertyAnswer {
                     id: *id,
                     value: None,
                 });
                 let values = PropertyValues(values.collect());
-                StepOutcome::Done(Done::Read(fixtures::node_read(number, window, values)))
+                let read = fixtures::node_read(number, self.window, values);
+                StepOutcome::Done(Done::Read(read))
             }
-            Op::Follow(follow) if desktop => match self.followed() {
-                Some(open) if open.number != follow.number && !open.registered => {
-                    self.updates.push((number, batch));
-                    return;
-                }
-                Some(open) if open.number != follow.number => {
-                    StepOutcome::Done(Done::Follow(Following::Updated))
-                }
-                _ => {
-                    let number = follow.number;
-                    let registered = true;
-                    self.desktop = Some(Desktop { number, registered });
-                    StepOutcome::Done(Done::Follow(Following::Opened))
-                }
-            },
-            Op::Follow(_) => StepOutcome::Done(Done::Follow(Following::Opened)),
             _ => StepOutcome::Done(Done::Activate(None)),
         };
         if self.is(Wrong::Malformed) {
@@ -378,37 +495,43 @@ impl Fake {
             self.does.push(Does::Send(again));
         }
         self.answer(number, ids, outcome);
-        if desktop {
-            for (update, batch) in std::mem::take(&mut self.updates) {
-                self.ran(update, batch, false);
+    }
+
+    /// Tells Core what happened under each follow that hears of it.
+    fn tell(&mut self, happened: Happened) {
+        let desktop = self.desktop.into_iter();
+        match happened {
+            Happened::Exited(pid) => {
+                for follow in desktop {
+                    self.item(follow, Item::ProcessExited { pid });
+                }
+                for follow in std::mem::take(&mut self.elements) {
+                    let ended = Outcome::Ended(EndReason::FollowEnded);
+                    self.send(fixtures::ended(follow, ended));
+                }
+            }
+            Happened::Focus => {
+                for follow in desktop {
+                    self.event(fixtures::tell(follow, EventKind::UiaFocus, 0), follow);
+                }
+            }
+            Happened::Foreground(window) => {
+                for follow in desktop {
+                    self.event(fixtures::foreground(follow, window, &[]), follow);
+                }
+            }
+            Happened::Changed => {
+                self.elements
+                    .retain(|follow| self.side.open.contains(follow));
+                for follow in self.elements.clone() {
+                    self.event(fixtures::tell(follow, EventKind::NameChange, 0), follow);
+                }
             }
         }
     }
 
-    /// The desktop's follow, unless Core has ended it.
-    fn followed(&self) -> Option<Desktop> {
-        self.desktop
-            .filter(|desktop| self.side.open.contains(&desktop.number))
-    }
-
-    fn tell(&mut self, happened: Happened) {
-        let Some(Desktop {
-            number: follow,
-            registered: true,
-        }) = self.desktop
-        else {
-            return;
-        };
-        let tell = match happened {
-            Happened::Exited(pid) => {
-                self.item(follow, Item::ProcessExited { pid });
-                return;
-            }
-            Happened::Focus => fixtures::tell(follow, EventKind::UiaFocus, 0),
-            Happened::Foreground(window) => fixtures::foreground(follow, window, &[]),
-        };
-        let ids = vec![self.mint(IdKind::Token, 1)];
-        let tell = verbatim_model::peer::Tell { ids, ..tell };
-        self.item(follow, Item::Event(Box::new(tell)));
+    fn event(&mut self, tell: Tell, of: RequestNumber) {
+        let ids = vec![self.mint(IdKind::Token)];
+        self.item(of, Item::Event(Box::new(Tell { ids, ..tell })));
     }
 }

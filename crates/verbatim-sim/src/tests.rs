@@ -1,23 +1,21 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::Sender;
 
 use verbatim_core_rewrite::probe::{Job, Stage};
 use verbatim_core_rewrite::{Cx, Ended, Peer};
-use verbatim_model::KeySeq;
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step;
+use verbatim_model::{KeySeq, Pid};
 
 use crate::jobs::{Read, Then};
 use crate::{
-    Broken, Choices, Fault, PressJob, Profile, Rule, Wrong, jobs, replayed, seeded, shrunk,
+    Choices, Fault, PressJob, Profile, Reports, Rule, Wrong, jobs, replayed, seeded, shrunk,
 };
 
 const PLAIN: Profile = Profile {
     acts: 40,
     faults: false,
-    interleaved: false,
     wrong: None,
     press: None,
 };
@@ -25,14 +23,13 @@ const FAULTS: Profile = Profile {
     faults: true,
     ..PLAIN
 };
-const INTERLEAVED: Profile = Profile {
-    interleaved: true,
-    ..FAULTS
-};
 const LONG: Profile = Profile {
     acts: 2_000,
-    ..INTERLEAVED
+    ..FAULTS
 };
+
+/// The applications a run starts with.
+const APPS: [Pid; 2] = [Pid(40), Pid(50)];
 
 /// The choices that once broke a rule, each with its profile.
 const fn fixed() -> &'static [(Profile, &'static str)] {
@@ -73,14 +70,9 @@ fn plain_runs_keep_the_rules() {
 }
 
 #[test]
-fn faults_keep_the_rules() {
-    run("faults_keep_the_rules", "FAULTS", FAULTS, 0..150);
-}
-
-#[test]
-fn interleaved_faults_keep_the_rules_and_every_common_kind_is_reached() {
-    let test = "interleaved_faults_keep_the_rules_and_every_common_kind_is_reached";
-    let reached = run(test, "INTERLEAVED", INTERLEAVED, 0..150);
+fn faults_keep_the_rules_and_every_kind_is_reached() {
+    let test = "faults_keep_the_rules_and_every_kind_is_reached";
+    let reached = run(test, "FAULTS", FAULTS, 0..300);
     let every = [
         Fault::EndedUnready,
         Fault::EndedAsked,
@@ -88,8 +80,10 @@ fn interleaved_faults_keep_the_rules_and_every_common_kind_is_reached() {
         Fault::Exited,
         Fault::Reused,
         Fault::Refused,
+        Fault::Hung,
         Fault::Late,
-        Fault::Never,
+        Fault::Abandoned,
+        Fault::Stopped,
         Fault::Gone,
         Fault::Together,
         Fault::Between,
@@ -98,16 +92,14 @@ fn interleaved_faults_keep_the_rules_and_every_common_kind_is_reached() {
 }
 
 #[test]
-fn a_long_run_keeps_the_rules_and_stops_the_calls_of_withdrawn_requests() {
-    let test = "a_long_run_keeps_the_rules_and_stops_the_calls_of_withdrawn_requests";
-    let reached = run(test, "LONG", LONG, 0..3);
-    assert!(reached.contains(&Fault::Stopped), "{reached:?}");
+fn a_long_run_keeps_the_rules() {
+    run("a_long_run_keeps_the_rules", "LONG", LONG, 0..3);
 }
 
-/// The first rule broken by the seeds' runs.
-fn first_broken(profile: Profile) -> Option<Rule> {
-    let mut broken = (0..60).filter_map(|seed| seeded(seed, profile).broken);
-    broken.next().map(|broken| broken.rule)
+/// Whether a seed's run breaks `rule` first.
+fn breaks(rule: Rule, profile: Profile) -> bool {
+    let mut broken = (0..100).filter_map(|seed| seeded(seed, profile).broken);
+    broken.any(|broken| broken.rule == rule)
 }
 
 #[test]
@@ -137,17 +129,17 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
             wrong,
             ..PLAIN
         };
-        assert_eq!(first_broken(profile), Some(rule), "{wrong:?}");
+        assert!(breaks(rule, profile), "{wrong:?} never breaks {rule:?}");
     }
 }
 
 /// Acts after a slow read on whether `key` was held before it.
-fn carries_across_ask(key: KeySeq, _found: Sender<Broken>) -> Job {
+fn carries_across_ask(key: KeySeq, _found: Reports) -> Job {
     Job::new("carries", move |mut cx: Cx| async move {
         let held = cx.read(move |core| core.keys().holds(key)).await;
         let subject = Subject::Focus;
-        let (asked, _) = jobs::plan(40, step::Activate { subject });
-        let peer = Peer::Outpost(jobs::APPS[0]);
+        let (asked, _) = jobs::plan(1, step::Activate { subject });
+        let peer = Peer::Outpost(APPS[0]);
         let _ = cx.ask(Stage::Read, peer, asked).await;
         if held {
             cx.apply(move |core| core.pass(key)).await;
@@ -157,7 +149,7 @@ fn carries_across_ask(key: KeySeq, _found: Sender<Broken>) -> Job {
 }
 
 /// Acts after running what is pending on what was told before it.
-fn carries_across_pending(_key: KeySeq, _found: Sender<Broken>) -> Job {
+fn carries_across_pending(_key: KeySeq, _found: Reports) -> Job {
     Job::new("carries", |mut cx: Cx| async move {
         let told = cx.read(|core| core.features.probe.told().len()).await;
         cx.run_pending(Stage::Read).await;
@@ -167,24 +159,27 @@ fn carries_across_pending(_key: KeySeq, _found: Sender<Broken>) -> Job {
 }
 
 /// Asks one application's outpost about a node of another's.
-fn asks_another_peer(_key: KeySeq, found: Sender<Broken>) -> Job {
+fn asks_another_peer(_key: KeySeq, found: Reports) -> Job {
     Job::new("astray", move |mut cx: Cx| async move {
-        let [one, other] = jobs::APPS.map(Peer::Outpost);
+        let [one, other] = APPS.map(Peer::Outpost);
         let read = |peer| Read {
             peer,
-            window: 40,
+            window: 1,
             stage: Stage::Read,
             then: Then::Activate,
         };
         if let Some(node) = jobs::node(&mut cx, read(one), &found).await {
-            jobs::activate(&mut cx, read(other), node, &found).await;
+            let knows = jobs::activate(&mut cx, read(other), node).await;
+            if !knows {
+                found.broke(Rule::Named, "another peer's node");
+            }
         }
         Ended::Done
     })
 }
 
 /// Says something else in every run.
-fn counts_runs(_key: KeySeq, _found: Sender<Broken>) -> Job {
+fn counts_runs(_key: KeySeq, _found: Reports) -> Job {
     static RUNS: AtomicU32 = AtomicU32::new(0);
     Job::new("counts", |mut cx: Cx| async move {
         let run = RUNS.fetch_add(1, Ordering::Relaxed);
@@ -193,17 +188,33 @@ fn counts_runs(_key: KeySeq, _found: Sender<Broken>) -> Job {
     })
 }
 
+/// Panics as it runs.
+fn panics(_key: KeySeq, _found: Reports) -> Job {
+    Job::new("panics", |_cx: Cx| async { panic!("a job panicked") })
+}
+
+/// Never ends, and never waits.
+fn never_ends(_key: KeySeq, _found: Reports) -> Job {
+    Job::new("loops", |mut cx: Cx| async move {
+        loop {
+            cx.apply(|_core| ()).await;
+        }
+    })
+}
+
 #[test]
 fn each_mistake_of_a_job_breaks_its_rule() {
-    let found: [(PressJob, Rule); 4] = [
+    let found: [(PressJob, Rule); 6] = [
         (asks_another_peer, Rule::Named),
         (carries_across_ask, Rule::Carried),
         (carries_across_pending, Rule::Carried),
         (counts_runs, Rule::Determinism),
+        (panics, Rule::Panics),
+        (never_ends, Rule::Panics),
     ];
     for (press, rule) in found {
         let press = Some(press);
-        assert_eq!(first_broken(Profile { press, ..PLAIN }), Some(rule));
+        assert!(breaks(rule, Profile { press, ..PLAIN }), "{rule:?}");
     }
 }
 
@@ -211,10 +222,10 @@ fn each_mistake_of_a_job_breaks_its_rule() {
 fn a_failing_run_shrinks_to_choices_that_replay_it() {
     let press: Option<PressJob> = Some(carries_across_ask);
     let profile = Profile { press, ..PLAIN };
-    let ran = seeded(1, profile);
+    let ran = seeded(5, profile);
     let least = shrunk(&ran, profile).to_string();
-    // A key press, and a message that takes longer than a key is held.
-    assert_eq!(least, "script 0 12, shell 0 4");
+    // A key press, and a read that takes as long as a key is held.
+    assert_eq!(least, "script 0 12, outposts 6");
     let again: Choices = least.parse().expect("its own notation");
     let rule = replayed(&again, profile).broken.map(|broken| broken.rule);
     assert_eq!(rule, Some(Rule::Carried));

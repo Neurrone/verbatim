@@ -75,15 +75,18 @@ Job.arrive: Arrive -- handle
 Job.leaves: Option<&'static str> -- owner
 Job.held: Option<KeySeq> -- owner
 Job.script: Script -- handle
+Happened.kind: EventKind -- owner
+Happened.to: Option<u64> -- owner
 Woke::Unanswered.0: Unanswered -- owner
 Woke::FollowEnded.0: Unanswered -- owner
 Woke::Spoken.0: UtteranceId -- owner
 Woke::Spoken.1: SpeechItem -- owner
-Probe.told: Vec<EventKind> -- owner
+Probe.told: Vec<Happened> -- owner
 Probe.woke: Vec<Woke> -- owner
 Probe.token: Option<Named<Token>> -- owner
 Probe.node: Option<Named<Node>> -- owner
 Probe.call: Option<Call<Answers>> -- handle
+Probe.read: Option<Call<Result<Found<Nothing>, StepMiss>>> -- handle
 Probe.follow: Option<Call<Infallible>> -- handle
 Probe.node_follow: Option<Call<Infallible>> -- handle
 Probe.due: Option<Due> -- handle
@@ -1058,6 +1061,8 @@ Minted.window: Option<NodeWindow> -- cache-of-application-data
 PeerGeneration.0: RequestNumber -- owner
 IdPlace.of: NonZeroU64 -- owner
 IdPlace.at: u16 -- owner
+IdRef.place: IdPlace -- owner
+IdRef.kind: PhantomData<fn() -> K> -- handle
 IdName.place: IdPlace -- owner
 IdName.kind: PhantomData<fn() -> K> -- handle
 
@@ -1096,6 +1101,11 @@ Answers.misread: Misread -- handle
 Position.0: NonZeroU64 -- owner
 Counted.0: Handled -- owner
 
+## crates/verbatim-model/src/peer/step.rs
+Found.node: Option<IdRef<Node>> -- owner
+Found.window: NodeWindow -- owner
+Found.read: S -- owner
+
 ## crates/verbatim-outpost-logic-rewrite/src/lib.rs
 Request::Waiting.0: Watch -- owner
 Request::Waiting.1: Box<Run<E>> -- request-table
@@ -1115,7 +1125,6 @@ Watch.node: Option<Id> -- ordered-snapshot the batch's wait, which never changes
 Watch.word: bool -- owner
 Watch.next: Time -- owner
 Watch.brought: bool -- owner
-
 ## crates/verbatim-outpost-logic/src/charge.rs
 Request.generation: u64 -- owner
 Request.number: u64 -- owner
