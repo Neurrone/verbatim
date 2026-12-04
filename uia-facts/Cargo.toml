@@ -16,7 +16,7 @@ members = [
     "a-call-waits-its-timeout-from-its-own-start",
     "a-timeout-bounds-each-request-and-window-message-not-an-operation",
     "a-registration-that-times-out-reports-success",
-    "the-gap-after-a-timed-out-registration-silences-the-processs-registrations-on-that-window",
+    "a-timed-out-registration-silences-its-process-on-that-window",
     "nothing-cancels-a-uia-call",
     "a-provider-process-serves-one-uia-request-at-a-time",
     "msaa-calls-do-not-pass-through-uias-request-reader",

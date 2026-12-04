@@ -1,4 +1,4 @@
-# The gap after a timed-out registration silences the process's registrations on that window
+# A timed-out registration silences its process on that window
 
 ## Fact
 
@@ -20,7 +20,7 @@ Judged: the advise and the silence (deterministic); A's loss against B's (a rela
 
 ## Client settings
 
-Connection recovery, which Verbatim's and NVDA's clients turn on, causes the gap and the failed removal; without it no event is lost and the removal succeeds. The cases are judged with it: `target\debug\the-gap-after-a-timed-out-registration-silences-the-processs-registrations-on-that-window.exe --recovery`.
+Connection recovery, which Verbatim's and NVDA's clients turn on, causes the gap and the failed removal; without it no event is lost and the removal succeeds. The cases are judged with it: `target\debug\a-timed-out-registration-silences-its-process-on-that-window.exe --recovery`.
 
 ## Recorded results
 
@@ -33,7 +33,7 @@ Connection recovery, which Verbatim's and NVDA's clients turn on, causes the gap
 
 ## How to rerun
 
-`uia-facts/build.ps1`, then `target\debug\the-gap-after-a-timed-out-registration-silences-the-processs-registrations-on-that-window.exe --recovery` for the gap the documents state, or without `--recovery` for the outcome with connection recovery off; one case with `--case`. Under `--pause`, each trial's process prints its provider's and its own process ids once its provider is up, and waits for Enter here. No desktop, application or debugger; it starts a copy of itself for each trial, and another for D.
+`uia-facts/build.ps1`, then `target\debug\a-timed-out-registration-silences-its-process-on-that-window.exe --recovery` for the gap the documents state, or without `--recovery` for the outcome with connection recovery off; one case with `--case`. Under `--pause`, each trial's process prints its provider's and its own process ids once its provider is up, and waits for Enter here. No desktop, application or debugger; it starts a copy of itself for each trial, and another for D.
 
 ## Evidence kept
 

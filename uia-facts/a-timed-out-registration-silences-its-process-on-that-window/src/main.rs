@@ -1,6 +1,5 @@
-//! The gap after a timed-out registration silences the process's
-//! registrations on that window
-//! (`uia-facts/the-gap-after-a-timed-out-registration-silences-the-processs-registrations-on-that-window/readme.md`):
+//! A timed-out registration silences its process on that window
+//! (`uia-facts/a-timed-out-registration-silences-its-process-on-that-window/readme.md`):
 //! e58's reach of the gap, a removal during it, and the silence after the
 //! stall. The registration's return and the gap itself are
 //! `uia-facts/a-registration-that-times-out-reports-success/`'s.
@@ -72,9 +71,7 @@ fn main() {
             other => panic!("unknown role {other}"),
         }
     }
-    let mut report = Report::start(
-        "the-gap-after-a-timed-out-registration-silences-the-processs-registrations-on-that-window",
-    );
+    let mut report = Report::start("a-timed-out-registration-silences-its-process-on-that-window");
     if args.wants("e58-silence") {
         report.case("e58-silence", "registering during a stall and raising no event; watching the provider's log for 3 s after the release");
         e58_silence(&mut report);

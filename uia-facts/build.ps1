@@ -9,17 +9,8 @@
 #    copy fails before a second `windows` is built; it depends on
 #    workspace-hack, so its toml is the one the full build reuses.
 # 3. Builds the provider program, every fact binary and check-copies.
-# The build reaches the main target directory through a short junction at the
-# drive's root, because Cargo's build layout names a package twice in a path
-# and the linker opens no path past 260 characters.
 # Each native command's exit code is checked; Windows PowerShell would
 # otherwise stop on the progress cargo writes to standard error.
-$target = Join-Path (Split-Path $PSScriptRoot -Parent) 'target'
-$short = Join-Path (Split-Path $PSScriptRoot -Qualifier) 'verbatim-target'
-New-Item -ItemType Directory -Force -Path $target -ErrorAction Stop > $null
-if (-not (Test-Path $short)) { New-Item -ItemType Junction -Path $short -Target $target -ErrorAction Stop > $null }
-if ((Get-Item $short).Target -ne $target) { throw "$short is not a junction to $target" }
-$env:CARGO_BUILD_BUILD_DIR = $short
 Push-Location $PSScriptRoot
 try {
     Copy-Item -Path ..\Cargo.lock -Destination Cargo.lock -Force -ErrorAction Stop

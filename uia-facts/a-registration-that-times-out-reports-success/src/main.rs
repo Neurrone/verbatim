@@ -2,7 +2,7 @@
 //! (`uia-facts/a-registration-that-times-out-reports-success/readme.md`):
 //! the registration's return and the gap after it. The gap's reach, a
 //! removal during it and the silence after the stall are
-//! `uia-facts/the-gap-after-a-timed-out-registration-silences-the-processs-registrations-on-that-window/`'s.
+//! `uia-facts/a-timed-out-registration-silences-its-process-on-that-window/`'s.
 //!
 //! Every registration is an event handler group holding UIA's focus event,
 //! subtree scope, the sender's name cached, on the provider program's
