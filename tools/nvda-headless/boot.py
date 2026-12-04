@@ -21,7 +21,8 @@ folder = tempfile.TemporaryDirectory()
 def prepare() -> None:
 	"""What must come before anything of NVDA's, or comtypes, is imported."""
 	sys.pycache_prefix = str(Path(__file__).parents[2] / "target" / "nvda-headless")
-	# NVDA asks who called it as many modules load, and reading each frame's source takes most of a start.
+	# Python's own function, which NVDA calls as many modules load to learn its caller. It reads every frame's source,
+	# which took most of a start, and NVDA needs only the frame.
 	inspect.stack = lambda: [types.SimpleNamespace(frame=frame) for frame, _ in traceback.walk_stack(sys._getframe(1))]
 	# NVDA's own modules come from its pinned source, everything else from the installed NVDA of that commit.
 	sys.path.insert(0, str(NVDA))
