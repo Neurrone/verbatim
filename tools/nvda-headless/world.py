@@ -25,8 +25,8 @@ _library.verbatim_world_call.argtypes = (ctypes.c_void_p, ctypes.c_char_p, ctype
 _library.verbatim_world_free.restype = None
 _library.verbatim_world_free.argtypes = (_Text,)
 _server = ctypes.c_void_p()
-#: The processes the world names.
-pids: set[int] = set()
+#: The processes the world names, each with when it first does.
+pids: dict[int, int] = {}
 #: Those NVDA's in-process helper registered in, at any time, each with its creation time.
 helped: set[tuple[int, int]] = set()
 
@@ -51,7 +51,8 @@ def open_world(lines: str) -> None:
 	if error:
 		raise ValueError(error)
 	processes = [entry["process"] for entry in map(json.loads, lines.splitlines()) if "process" in entry]
-	pids.update(process["pid"] for process in processes)
+	for process in processes:
+		pids[process["pid"]] = min(process["t"], pids.get(process["pid"], process["t"]))
 	helped.update((each["pid"], each["created"]) for each in processes if each["helper"] == "registered")
 
 

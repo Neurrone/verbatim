@@ -21,7 +21,7 @@ def _names(ending: str) -> dict[int, str]:
 
 
 PROPERTIES = _names("PropertyId")
-PATTERNS = _names("PatternId")
+PATTERNS = _names("PatternId") | {id: f"{name}2" for id, name in _names("Pattern2Id").items()}
 ATTRIBUTES = _names("AttributeId")
 EVENTS = {name: value for value, name in _names("EventId").items()}
 
@@ -155,7 +155,8 @@ def pattern(element: Element, name: str) -> Com:
 					return self.element.read(name + member.removeprefix(how), how == "Cached")
 			raise AttributeError(member)
 
-		interface = getattr(UIA, f"IUIAutomation{name}Pattern")
+		first = name.removesuffix("2")
+		interface = getattr(UIA, f"IUIAutomation{first}Pattern{name.removeprefix(first)}")
 		patterns[name] = type(f"{name}Pattern", (Com,), {"_com_interfaces_": [interface], "__getattr__": read})
 	answer = patterns[name]()
 	answer.element = element
@@ -330,6 +331,10 @@ class Automation(Com):
 	def ElementFromHandleBuildCache(self, hwnd, cacheRequest):
 		return found(world.read("element_from_window", hwnd=hwnd), cacheRequest)
 
+	def CheckNotSupported(self, value):
+		value = getattr(value, "value", value)
+		return isinstance(value, comtypes.IUnknown) and behind(value) is NOT_SUPPORTED
+
 	def CompareElements(self, el1, el2):
 		return world.read("same_element", one=behind(el1).id, other=behind(el2).id)
 
@@ -371,6 +376,9 @@ def deliver(number: int, event: dict) -> None:
 	"""Gives an event to each handler NVDA registered for it."""
 	signal, sender = event["signal"], event["sender"]
 	((kind, what),) = signal.items()
+	if kind == "structure":
+		# NVDA asks for none: a group here has no method that would.
+		return
 
 	def element(request: CacheRequest):
 		return Element(sender, world.read("event_sender", event=number, request=request.json())).pointer()

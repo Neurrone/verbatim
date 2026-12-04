@@ -62,5 +62,6 @@ def _missing(interface: str, method: str):
 
 
 comtypes._vtbl._do_implement = _missing
-# An exception inside a COM method reaches its caller only as a number, and the log.
-logging.getLogger("comtypes").addHandler(Errors(logging.ERROR))
+# An exception inside a COM method reaches its caller only as a number, and the log, as does a property that is not
+# in the harness, which comtypes only warns of.
+logging.getLogger("comtypes").addHandler(Errors(logging.WARNING))

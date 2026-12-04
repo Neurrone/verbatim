@@ -48,12 +48,14 @@ def write_text(at: int, size: int, text: str) -> int:
 
 
 def window(hwnd: int) -> dict | None:
-	"""A window's facts, or none, with the error Windows sets, when it is gone."""
+	"""A window's facts, or none, with the error Windows sets, when it is gone or is no window's handle."""
 	try:
-		return world.read("window", hwnd=hwnd)
+		if hwnd:
+			return world.read("window", hwnd=hwnd)
 	except world.Gone:
-		ctypes.windll.kernel32.SetLastError(ERROR_INVALID_WINDOW_HANDLE)
-		return None
+		pass
+	ctypes.windll.kernel32.SetLastError(ERROR_INVALID_WINDOW_HANDLE)
+	return None
 
 
 def fact(name: str):
@@ -459,7 +461,9 @@ _snapshots: dict[int, list[int]] = {}
 @standin("kernel32")
 def CreateToolhelp32Snapshot(flags, pid):
 	handle = _open(_Object(lambda: False))
-	_snapshots[handle] = sorted(world.pids, reverse=True)
+	# Popped from the end: a process the world has yet to name is a miss only when NVDA, which looks for one process,
+	# finds it in none before.
+	_snapshots[handle] = sorted(world.pids, key=lambda pid: (world.pids[pid] <= clock.now, -pid))
 	return handle
 
 
