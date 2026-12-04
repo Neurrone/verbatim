@@ -1,21 +1,27 @@
-//! What Windows itself answers ([`Windows`]), by `verbatim-win32`'s reads
-//! where it has them, and the machine's facts.
+//! What Windows itself answers ([`Windows`]), and the machine's facts. Each
+//! is Windows' own call: a mistake in Verbatim's reads is found when a world
+//! is replayed, so none may be in the world.
 
 use std::collections::BTreeMap;
 
-use verbatim_process::session;
-use verbatim_win32::window as win32;
 use verbatim_world::format::{GuiThread, Helper, Hwnd, Process, ProcessEvent, Window, WorldTime};
-use windows::Win32::Foundation::{FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, WAIT_TIMEOUT, WPARAM};
+use windows::Win32::Foundation::{
+    FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM,
+};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
     OpenClipboard,
 };
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW,
     WTSQuerySessionInformationW, WTSSessionInfoEx,
+};
+use windows::Win32::System::StationsAndDesktops::{
+    DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop,
+    UOI_NAME,
 };
 use windows::Win32::System::SystemInformation::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386,
@@ -27,12 +33,14 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::UiaHasServerSideProvider;
 use windows::Win32::UI::Controls::EM_GETSEL;
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetDlgCtrlID, GetGUIThreadInfo,
-    GetWindowLongW, GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow,
+    GA_PARENT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
+    GetDlgCtrlID, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsWindow, IsWindowVisible,
     SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXT,
 };
-use windows::core::{Owned, PWSTR, Result};
+use windows::core::{Owned, PWSTR, Result, s, w};
 
 use crate::clock::Clock;
 use crate::facts::{Answer, Front, Windows};
@@ -60,16 +68,6 @@ pub fn window(hwnd: HWND) -> Option<Hwnd> {
     (!hwnd.0.is_null()).then(|| Hwnd(hwnd.0.expose_provenance() as u64))
 }
 
-/// A handle as `verbatim-win32` takes it.
-fn raw(hwnd: Hwnd) -> isize {
-    handle(hwnd).0.addr().cast_signed()
-}
-
-/// A handle as `verbatim-win32` answers it, none for 0.
-fn answered(handle: isize) -> Option<Hwnd> {
-    (handle != 0).then_some(Hwnd(handle.cast_unsigned() as u64))
-}
-
 /// This machine's Windows.
 pub struct Machine {
     clock: Clock,
@@ -94,13 +92,16 @@ impl Windows for Machine {
     }
 
     fn foreground(&mut self) -> Front {
-        let hwnd = answered(win32::foreground_window_handle());
+        // SAFETY: a local call with no arguments.
+        let hwnd = window(unsafe { GetForegroundWindow() });
         let tid = hwnd.map(|hwnd| owner(handle(hwnd)).0);
+        let tid = tid.filter(|tid| *tid != 0);
         Front {
             hwnd,
-            tid: tid.filter(|tid| *tid != 0),
-            // Thread 0 is the foreground's, whichever it is.
-            gui_thread: gui_thread(0),
+            tid,
+            // That window's, since another may be in front by now. With none
+            // in front, thread 0 is the foreground's, whichever it is.
+            gui_thread: gui_thread(tid.unwrap_or(0)),
         }
     }
 
@@ -131,10 +132,7 @@ impl Windows for Machine {
     }
 
     fn session(&mut self) -> Result<(String, bool)> {
-        // Only the secure desktop cannot be opened.
-        let secure = || "Winlogon".to_owned();
-        let desktop = session::current()?.input_desktop_name;
-        Ok((desktop.unwrap_or_else(secure), locked()?))
+        Ok((input_desktop()?, locked()?))
     }
 
     fn send(&mut self, hwnd: Hwnd, msg: u32, wparam: u64) -> Option<Answer> {
@@ -210,44 +208,97 @@ fn owner(hwnd: HWND) -> (u32, u32) {
 /// to have a server-side provider, which is asked of the window, by a
 /// message, only until it says so: Windows can wrongly answer no.
 fn facts(hwnd: Hwnd, served: bool) -> Option<Window> {
-    let (window, number) = (handle(hwnd), raw(hwnd));
-    if !win32::window_exists(number) {
+    let it = handle(hwnd);
+    // SAFETY: a local call, as are those below; any handle is tolerated.
+    if !unsafe { IsWindow(Some(it)) }.as_bool() {
         return None;
     }
-    // `verbatim-win32`'s own answers none for a text of spaces.
-    let mut text = [0; 512];
-    // SAFETY: the buffer outlives the call; any handle is tolerated.
-    let length = unsafe { InternalGetWindowText(window, &mut text) };
+    let (mut text, mut class) = ([0; 512], [0; 256]);
+    // SAFETY: as above; the buffer outlives the call.
+    let length = unsafe { InternalGetWindowText(it, &mut text) };
     let length = usize::try_from(length).unwrap_or(0);
-    // It fails only once the window went.
-    let rect = win32::rect(number)?;
-    // SAFETY: a local call, as are those below; any handle is tolerated.
-    let hung = unsafe { IsHungAppWindow(window) }.as_bool();
-    let (tid, pid) = owner(window);
+    let mut rect = RECT::default();
+    // It and the class fail only once the window went.
+    // SAFETY: as above, with a local out-parameter.
+    unsafe { GetWindowRect(it, &raw mut rect) }.ok()?;
+    // SAFETY: as above; the buffer outlives the call.
+    let named = usize::try_from(unsafe { GetClassNameW(it, &mut class) }).ok()?;
+    // SAFETY: as above.
+    let hung = unsafe { IsHungAppWindow(it) }.as_bool();
+    let (tid, pid) = owner(it);
     Some(Window {
         t: WorldTime(0),
         ended: None,
         hwnd,
-        class: win32::window_class_name(number),
+        class: String::from_utf16_lossy(&class[..named]),
         text: String::from_utf16_lossy(&text[..length]),
         // SAFETY: as above.
-        style: unsafe { GetWindowLongW(window, GWL_STYLE) }.cast_unsigned(),
+        style: unsafe { GetWindowLongW(it, GWL_STYLE) }.cast_unsigned(),
         // SAFETY: as above.
-        exstyle: unsafe { GetWindowLongW(window, GWL_EXSTYLE) }.cast_unsigned(),
+        exstyle: unsafe { GetWindowLongW(it, GWL_EXSTYLE) }.cast_unsigned(),
         // SAFETY: as above.
-        control_id: unsafe { GetDlgCtrlID(window) },
-        parent: answered(win32::parent(number)),
-        owner: answered(win32::related(number, GW_OWNER)),
+        control_id: unsafe { GetDlgCtrlID(it) },
+        // SAFETY: as above.
+        parent: window(unsafe { GetAncestor(it, GA_PARENT) }),
+        // It fails when there is none.
+        // SAFETY: as above.
+        owner: unsafe { GetWindow(it, GW_OWNER) }.ok().and_then(window),
         pid,
         tid,
-        visible: win32::window_is_visible(number),
-        enabled: win32::is_enabled(number),
+        // SAFETY: as above.
+        visible: unsafe { IsWindowVisible(it) }.as_bool(),
+        // SAFETY: as above.
+        enabled: unsafe { IsWindowEnabled(it) }.as_bool(),
         rect: [rect.left, rect.top, rect.right, rect.bottom],
         hung,
         // SAFETY: a message to a window that answers.
-        uia_server_side: served || (!hung && unsafe { UiaHasServerSideProvider(window) }.as_bool()),
-        ghost: win32::ghost_of(number).and_then(answered),
+        uia_server_side: served || (!hung && unsafe { UiaHasServerSideProvider(it) }.as_bool()),
+        ghost: ghost(it),
     })
+}
+
+/// The window Windows shows in place of one that does not answer, by a
+/// function of user32 that has no declaration.
+fn ghost(hung: HWND) -> Option<Hwnd> {
+    type Function = unsafe extern "system" fn(HWND) -> HWND;
+    // SAFETY: user32 is loaded for good in a process that has windows.
+    let user32 = unsafe { GetModuleHandleW(w!("user32.dll")) }.ok()?;
+    // SAFETY: a lookup by name in a loaded module.
+    let function = unsafe { GetProcAddress(user32, s!("GhostWindowFromHungWindow")) }?;
+    // SAFETY: it takes a window's handle and answers one.
+    let function =
+        unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Function>(function) };
+    // SAFETY: any handle is tolerated.
+    window(unsafe { function(hung) })
+}
+
+/// The name of the desktop that has the input.
+fn input_desktop() -> Result<String> {
+    // SAFETY: no pointer is passed.
+    let opened = unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) };
+    let Ok(opened) = opened else {
+        // Only the secure desktop cannot be opened.
+        return Ok("Winlogon".to_owned());
+    };
+    // SAFETY: the handle just opened, closed once by this owner.
+    let desktop = unsafe { Owned::new(opened) };
+    let mut name = [0_u16; 256];
+    let size = u32::try_from(size_of_val(&name)).unwrap_or(0);
+    // SAFETY: a live handle, and a buffer of the size given.
+    unsafe {
+        GetUserObjectInformationW(
+            HANDLE(desktop.0),
+            UOI_NAME,
+            Some(name.as_mut_ptr().cast()),
+            size,
+            None,
+        )
+    }?;
+    let end = name
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(name.len());
+    Ok(String::from_utf16_lossy(&name[..end]))
 }
 
 /// A structure's size, as Windows takes it.

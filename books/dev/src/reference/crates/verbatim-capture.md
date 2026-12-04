@@ -32,7 +32,7 @@ It writes everything it captures, of every application. `verbatim-recorder check
 - UI Automation's text-edit and annotation-change events are not recorded, nor the range an active text position event brings.
 - An MSAA object that only its application knows, which has no window's address, is left out, and the list it is in is incomplete.
 - IAccessible2, MSAA's `accNavigate` and `accSelection`, and the window messages of rich edit controls, tree views and list views that need memory in the application are not recorded: a reader that asks for them has a miss. NVDA reads the desktop's icons by MSAA and asks their list only what is recorded. Where its startup still misses, a replay can start NVDA at the time of the recording's ready `reader` line and count the misses from the first step on.
-- Reads are ordinary calls, with no remote program. What NVDA's helper inside an application would tell it is not recorded: the text an application draws and an input method's state.
+- Reads are ordinary calls, with no remote program, and the recorder's own: none goes through the reads Verbatim uses, whose mistakes a replay is to find. What NVDA's helper inside an application would tell it is not recorded: the text an application draws and an input method's state.
 - A call that did not return and an application's thread that stopped answering have no line of their own: the read's end shows only how long it took. Nor has a failed read of a whole element or object.
 - In a text with more than 100 embedded elements they are not read, and a text that changes while it is read has its caret, selection and units at the next read. Until then each is a miss.
 - Reading the clipboard makes an application that puts its text there only when asked do so.
