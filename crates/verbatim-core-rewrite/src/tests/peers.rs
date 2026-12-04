@@ -146,7 +146,7 @@ fn a_new_generation_starts_afresh() {
         handled: verbatim_model::peer::Handled::NoneYet,
         ids: Vec::new(),
     };
-    assert_eq!(rig.held[&new], held);
+    assert_eq!(rig.peers[&new].held, held);
 }
 
 #[test]
@@ -305,7 +305,7 @@ fn a_message_of_an_ended_generation_is_dropped() {
     assert_eq!(rig.took(), [""; 0]);
     assert_eq!(rig.decisions.last(), Some(&Decision::Late(number)));
     rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
-    let held = &rig.held[&rig.generation(APP)];
+    let held = &rig.peers[&rig.generation(APP)].held;
     assert_eq!(held.handled, verbatim_model::peer::Handled::NoneYet);
 }
 

@@ -18,7 +18,8 @@ use crate::machinery::tickets::Timers;
 #[derive(Debug, NamesIds)]
 pub struct Core {
     pub(crate) peers: Peers,
-    pub(crate) features: Features,
+    /// The features' records.
+    pub features: Features,
     // The driver's own.
     pub(crate) queue: Queue,
     pub(crate) keys: KeyLine,

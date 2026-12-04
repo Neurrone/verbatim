@@ -162,6 +162,8 @@ pub(crate) struct Run {
     /// When its chain of requests is given up, from the first of them (ADR
     /// 0003). Another kind of wait ends the chain (Claude, 2026-12-04).
     pub(super) due: Option<Time>,
+    #[cfg(feature = "sim")]
+    pub(super) reads: super::reads::Reads,
 }
 
 /// What the running job awaits.
@@ -328,6 +330,13 @@ impl Queue {
         let _ = paused.resume.0.send(());
         self.front = Some(paused.front);
         true
+    }
+
+    /// What the simulator's check judges the front job's reads by: Core
+    /// without the waiting line, which a pump exists to run.
+    #[cfg(feature = "sim")]
+    pub(super) const fn line(&mut self) -> &mut VecDeque<Waiting> {
+        &mut self.waiting
     }
 
     /// How many entries wait.

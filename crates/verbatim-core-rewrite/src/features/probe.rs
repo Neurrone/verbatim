@@ -169,6 +169,16 @@ pub(crate) fn told(tell: Tell) -> Job {
     if focus { job.tagged(Tag::Focus) } else { job }
 }
 
+/// The probe that changes each fact of the record a job may read.
+#[cfg(feature = "sim")]
+pub(crate) fn disturbance() -> Job {
+    Job::new("disturbance", |mut cx: Cx| async move {
+        cx.apply(|core| core.features.probe.tell(EventKind::Foreground, None))
+            .await;
+        Ended::Done
+    })
+}
+
 /// What a probe was woken with.
 #[derive(Clone, Debug, PartialEq, Eq, NamesIds)]
 pub enum Woke {
@@ -201,6 +211,8 @@ pub struct Probe {
     call: Option<Call<Answers>>,
     /// A follow it keeps.
     follow: Option<Call<Infallible>>,
+    /// A follow of the node it keeps.
+    node_follow: Option<Call<Infallible>>,
     /// A time it awaits.
     due: Option<Due>,
     not_send: NotSend,
@@ -219,6 +231,18 @@ impl Probe {
         self.token.as_ref()
     }
 
+    /// The node it keeps.
+    #[must_use]
+    pub const fn node(&self) -> Option<&Named<Node>> {
+        self.node.as_ref()
+    }
+
+    /// What woke it since [`Probe::take_woke`], in order.
+    #[must_use]
+    pub fn woke(&self) -> &[Woke] {
+        &self.woke
+    }
+
     /// What woke it since this was last asked, in order.
     #[must_use]
     pub fn take_woke(&mut self) -> Vec<Woke> {
@@ -235,9 +259,21 @@ impl Probe {
         self.call = call;
     }
 
+    /// Whether it keeps a follow that has not ended.
+    #[must_use]
+    pub const fn follows(&self) -> bool {
+        self.follow.is_some()
+    }
+
     /// Keeps this follow in place of the last.
     pub fn keep_follow(&mut self, follow: Option<Call<Infallible>>) {
         self.follow = follow;
+    }
+
+    /// Keeps this node and its follow in place of the last.
+    pub fn commit(&mut self, node: Option<Named<Node>>, follow: Call<Infallible>) {
+        self.node = node;
+        self.node_follow = Some(follow);
     }
 
     /// Awaits this time in place of the last.
@@ -265,7 +301,11 @@ impl Probe {
         if let Some(due) = self.due.take_if(|due| due.woke(&wake)) {
             return due.take_fired(wake).map_or(Woke::Nothing, |()| Woke::Fired);
         }
-        if let Some(follow) = self.follow.take_if(|follow| follow.woke(&wake)) {
+        let follows = [&mut self.follow, &mut self.node_follow];
+        let mut ended = follows
+            .into_iter()
+            .filter_map(|follow| follow.take_if(|follow| follow.woke(&wake)));
+        if let Some(follow) = ended.next() {
             return match follow.take(wake) {
                 Some(Err(why)) => Woke::FollowEnded(why),
                 Some(Ok(never)) => match never {},
