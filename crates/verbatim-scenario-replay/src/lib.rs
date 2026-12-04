@@ -426,6 +426,7 @@ impl Replay {
                 | Decision::GaveUp(..)
                 | Decision::Ended(..)
                 | Decision::ServeEnded(_)
+                | Decision::WatchEnded(..)
                 | Decision::ManyHeld(..) => return,
             },
         };
