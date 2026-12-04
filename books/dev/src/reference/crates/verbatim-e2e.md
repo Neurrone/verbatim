@@ -694,10 +694,20 @@ the WAV file Verbatim records its audio into (`VERBATIM_RECORD_AUDIO`) on
 every run, recording or not, so recording changes nothing about
 Verbatim's run.
 
+## Scenario files
+
+`registry::every` gives the registered scenarios and then those of the scenario files ([verbatim-scenario](verbatim-scenario.md)), each a `ScenarioDef` whose `steps` is its file, so a file's live run is an ordinary run. Three modules run them:
+
+- `scenario_file`: the fixtures, the actions and the evidence, the same for both readers, and the live run. Each step waits for its evidence, then takes speech until a world's snapshot is met or none can be, then until Verbatim is idle. The worlds that a step does not meet are out for the steps after it. What Verbatim said is kept as `said.txt`, and a scenario with no snapshot fails at its end.
+- `nvda_run`: one of NVDA's two runs, chosen by `VERBATIM_E2E_NVDA_RUN`. A step has ended when its evidence holds, NVDA has been given its keys and its event, NVDA has done everything then queued, and NVDA has said nothing for the step's settle time (`SETTLE`). Speech between that end and the next step fails the run.
+- `nvda_capture`: NVDA on a new configuration folder, and the plugin `nvda/verbatimCapture.py` in its scratchpad, which sends what NVDA does as JSON Lines. NVDA exits when the connection ends, so a failed run leaves none.
+
+`recorder` is all the runner knows of the world recorder: it starts `verbatim-recorder.exe`, tells it the run's markers, keys and helpers, and ends it.
+
 ## The registry
 
 `ScenarioDef` is one named, grouped scenario: `name` (its test, its name on `cargo xtask e2e`, artifacts directory, and video name),
-`group`, `compare` (whether compare mode can run it), `settings` (a change to the fixed settings), `local_only` (the reason it runs only off GitHub's runner), `document`, and `setup`, `body` and `teardown`.
+`group`, `compare` (whether compare mode can run it), `settings` (a change to the fixed settings), `local_only` (the reason it runs only off GitHub's runner), `document`, and `steps`, its `setup`, `body` and `teardown`.
 An entry is one line, a constructor with its defaults: `suite!(module,
 compare)` for a scenario named after its module, whose `setup`, `body` and
 `teardown` it runs, `suite!("name", module::{setup, body, teardown},
@@ -987,7 +997,8 @@ Each exists in both terminals unless named for one.
     `name_by_automation_id`, `controlled_items`,
     `key_toggled`, `screen_reader_flag`, `local_clock`,
     `wait_for_job_process`, `edit_character_position`,
-    `uia_character_position`, `switcher_items`.
+    `uia_character_position`, `switcher_items`, `caret_offset`,
+    `focus_named`.
   - Input: `send_keys`, `press_key`, `release_key`, `type_text`,
     `send_keys_paced`, `repeat_key`, `type_text_paced`, each returning the
     harness number of its last input.

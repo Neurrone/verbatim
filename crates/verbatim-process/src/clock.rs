@@ -28,21 +28,27 @@ pub const OFFSET_VARIABLE: &str = "VERBATIM_CLOCK_OFFSET_US";
 /// epoch's.
 static OFFSET: OnceLock<u64> = OnceLock::new();
 
-/// The performance counter in microseconds since the system started.
-fn counter_us() -> u64 {
+/// The performance counter, which every process reads alike.
+#[must_use]
+pub fn counter() -> i64 {
     let mut count = 0;
-    let mut frequency = 0;
-    // SAFETY: both are valid out-pointers for the call; on Windows XP and
-    // later neither call fails.
+    // SAFETY: a valid out-pointer for the call, which never fails on Windows
+    // XP and later.
     unsafe {
         let _ = QueryPerformanceCounter(&raw mut count);
     }
-    // SAFETY: as above.
+    count
+}
+
+/// The performance counter in microseconds since the system started.
+fn counter_us() -> u64 {
+    let mut frequency = 0;
+    // SAFETY: as in `counter`.
     unsafe {
         let _ = QueryPerformanceFrequency(&raw mut frequency);
     }
     let (count, frequency) = (
-        u128::try_from(count).unwrap_or(0),
+        u128::try_from(counter()).unwrap_or(0),
         u128::try_from(frequency).unwrap_or(1).max(1),
     );
     u64::try_from(count * 1_000_000 / frequency).unwrap_or(u64::MAX)

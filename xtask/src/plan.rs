@@ -35,6 +35,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use verbatim_scenario::scenario::Group;
+
 /// The checked-in table of median durations.
 const DURATIONS: &str = include_str!("../e2e-durations.txt");
 
@@ -123,7 +125,8 @@ pub fn table() -> Result<HashMap<String, f64>, String> {
     parse_durations(DURATIONS).map_err(|error| format!("xtask/e2e-durations.txt: {error}"))
 }
 
-/// The suite as the source states it, in the tests file's order.
+/// The suite as the source states it: the registry's scenarios in its order,
+/// then those of the scenario files.
 ///
 /// # Errors
 ///
@@ -134,7 +137,14 @@ pub fn read_suite() -> Result<Vec<String>, String> {
     let read = |path: &str| {
         std::fs::read_to_string(root.join(path)).map_err(|error| format!("{path}: {error}"))
     };
-    suite_from_source(&read("crates/verbatim-e2e/src/registry.rs")?)
+    let mut suite = suite_from_source(&read("crates/verbatim-e2e/src/registry.rs")?)?;
+    let files = verbatim_scenario::files::walk(&root).map_err(|problems| problems.join("\n"))?;
+    let in_suite = files
+        .into_iter()
+        .map(|found| found.scenario)
+        .filter(|scenario| scenario.local_only.is_none() && scenario.group == Group::Suite);
+    suite.extend(in_suite.map(|scenario| scenario.name));
+    Ok(suite)
 }
 
 /// Parses the table: `#` comments, blank lines, and lines of seconds then

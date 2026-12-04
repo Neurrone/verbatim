@@ -83,8 +83,7 @@ fn parse(args: &[String]) -> Result<(Vec<String>, u32, Option<Remote>), String> 
                 .ok_or("--runs takes a count above zero")?;
         } else if arg == "--local-only" {
             scenarios.extend(
-                verbatim_e2e::registry::SCENARIOS
-                    .iter()
+                verbatim_e2e::registry::every()
                     .filter(|def| {
                         def.local_only.is_some()
                             && def.group == verbatim_e2e::registry::Group::Suite

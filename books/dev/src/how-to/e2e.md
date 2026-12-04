@@ -255,7 +255,9 @@ own runner, built on `libtest-mimic` and taking libtest's command line,
 with one test per registered scenario named after it, so
 `cargo test -p verbatim-e2e --test e2e -- --ignored --exact <name> --test-threads=1`
 runs exactly that one scenario, the same selection
-`cargo xtask e2e <name>` makes. The scenarios, and what each asserts, are
+`cargo xtask e2e <name>` makes. A scenario file runs the same way. After its
+run, `cargo xtask scenario accept <name>` writes its snapshot from what
+Verbatim said. The registered scenarios, and what each asserts, are
 listed in [the verbatim-e2e guide](../reference/crates/verbatim-e2e.md), "The
 registry", and at the top of each module in
 `crates/verbatim-e2e/src/scenarios/`. Speech is asserted exactly

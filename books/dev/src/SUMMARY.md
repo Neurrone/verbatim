@@ -60,6 +60,7 @@
   - [verbatim-sim](reference/crates/verbatim-sim.md)
   - [verbatim-replay](reference/crates/verbatim-replay.md)
   - [verbatim-world](reference/crates/verbatim-world.md)
+  - [verbatim-scenario](reference/crates/verbatim-scenario.md)
   - [verbatim-reader-rules](reference/crates/verbatim-reader-rules.md)
   - [verbatim-outpost-logic](reference/crates/verbatim-outpost-logic.md)
   - [verbatim-listener-logic](reference/crates/verbatim-listener-logic.md)

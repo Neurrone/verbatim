@@ -68,6 +68,8 @@ changed crate's own guide leaves those claims stale.
   reducer, each input and its effects on one line (`cargo xtask replay`).
 - [verbatim-world](verbatim-world.md) — the world server: accessibility
   reads answered from a recorded world, to Rust and through C.
+- [verbatim-scenario](verbatim-scenario.md) — the scenario file, the speech
+  files beside it, and their checks.
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
   apply before reading: NVDA's class verdict and acceptance test, and the
   waits they share.

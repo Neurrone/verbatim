@@ -1,6 +1,6 @@
 //! The end-to-end suite's one test binary: a test per scenario registered
 //! in `crates/verbatim-e2e/src/registry.rs`, built from the registry's
-//! entries, so that the registry is the one list of the scenarios, each calling
+//! entries and from the scenario files, so that the registry is the one list of the scenarios, each calling
 //! `registry::run_named` with its own name, and the session check every
 //! scenario depends on. A scenario's test has the scenario's name, so
 //! `cargo test -p verbatim-e2e --test e2e -- --ignored --exact <name>
@@ -110,8 +110,7 @@ fn main() -> ExitCode {
     let (filters, rest) = command_line::split_filters(args.get(1..).unwrap_or_default());
     let arguments = Arguments::from_iter(args.iter().take(1).cloned().chain(rest));
     let summary = Arc::new(Mutex::new(RunSummary::default()));
-    let mut trials: Vec<Trial> = verbatim_e2e::registry::SCENARIOS
-        .iter()
+    let mut trials: Vec<Trial> = verbatim_e2e::registry::every()
         .map(|def| scenario_trial(def.name, &summary))
         .collect();
     trials.push(

@@ -493,6 +493,10 @@ pub enum Start<'a> {
     Console,
 }
 
+/// The speech of a reader other than Verbatim, the run's timeline, and which
+/// reader it is.
+type OtherReader = (SpeechCollector, Timeline, NvdaRun);
+
 /// The NVDA a compare-mode scenario runs against.
 struct NvdaRun {
     /// Its version, as the transcript add-on's `Hello` gives it.
@@ -529,10 +533,10 @@ impl Scenario {
     /// its starting state, an earlier run's leftovers cannot be cleaned up,
     /// the recording cannot start, or Verbatim does not become ready.
     pub fn launch_with(
-        configure: Option<fn(&mut Settings)>,
+        configure: &dyn Fn(&mut Settings),
         document: Option<Document>,
     ) -> io::Result<Self> {
-        Self::start(configure, document, false)
+        Self::start(configure, document, None)
     }
 
     /// [`Scenario::launch_with`] in compare mode ([`crate::compare`]): the
@@ -549,22 +553,38 @@ impl Scenario {
     /// run is remote, or NVDA's transcript add-on cannot be reached in the
     /// agent's session.
     pub fn compare_with(
-        configure: Option<fn(&mut Settings)>,
+        configure: &dyn Fn(&mut Settings),
         document: Option<Document>,
     ) -> io::Result<Self> {
-        Self::start(configure, document, true)
+        Self::start(configure, document, Some(connect_nvda))
     }
 
-    /// [`Scenario::launch_with`], or in compare mode, when `comparing`,
-    /// [`Scenario::compare_with`].
+    /// [`Scenario::compare_with`] for a recording run ([`crate::nvda_run`]),
+    /// which starts its NVDA once the desktop is in its starting state and
+    /// takes its speech itself.
+    ///
+    /// # Errors
+    ///
+    /// As [`Scenario::launch_with`], before Verbatim's launch.
+    pub(crate) fn recording_with(document: Option<Document>) -> io::Result<Self> {
+        Self::start(&|_| {}, document, Some(connect_nothing))
+    }
+
+    /// The agent, for what only a scenario file's run asks of it.
+    pub(crate) fn agent(&mut self) -> &mut AgentClient {
+        &mut self.agent
+    }
+
+    /// [`Scenario::launch_with`], or a run against another reader when
+    /// `other` connects to its speech.
     #[expect(
         clippy::too_many_lines,
         reason = "the launch's steps in order, each one's failure cleaned up where it happens"
     )]
     fn start(
-        configure: Option<fn(&mut Settings)>,
+        configure: &dyn Fn(&mut Settings),
         document: Option<Document>,
-        comparing: bool,
+        other: Option<fn(&mut AgentClient) -> io::Result<OtherReader>>,
     ) -> io::Result<Self> {
         let agent_addr =
             endpoint().ok_or_else(|| io::Error::other(format!("{ENDPOINT_ENV} is not set")))?;
@@ -588,9 +608,9 @@ impl Scenario {
 
         let verbatim_exe = verbatim_exe_path();
         let remote = is_remote();
-        if comparing && remote {
+        if other.is_some() && remote {
             return Err(io::Error::other(format!(
-                "compare mode runs on this machine, where NVDA's transcript add-on is read on 127.0.0.1; unset {REMOTE_ENV}"
+                "NVDA runs on this machine, where its speech is read on 127.0.0.1; unset {REMOTE_ENV}"
             )));
         }
         if !remote && std::env::var_os(VERBATIM_EXE_ENV).is_none() {
@@ -641,8 +661,8 @@ impl Scenario {
         if let Some(document) = document {
             opened.push(open_document(&mut agent, &run_dir, &document)?);
         }
-        let nvda = if comparing {
-            match connect_nvda(&mut agent) {
+        let nvda = if let Some(connect) = other {
+            match connect(&mut agent) {
                 Ok(connected) => Some(connected),
                 Err(error) => {
                     let closed = close_documents(&mut agent, &opened);
@@ -3798,7 +3818,7 @@ fn no_verbatim(what: &str) -> io::Error {
 /// Connects to NVDA's transcript add-on in the agent's session and builds
 /// a compare-mode speech collector on it, with its timeline, for compare
 /// mode ([`crate::compare`]).
-fn connect_nvda(agent: &mut AgentClient) -> io::Result<(SpeechCollector, Timeline, NvdaRun)> {
+fn connect_nvda(agent: &mut AgentClient) -> io::Result<OtherReader> {
     let quiet = crate::compare::quiet_period().map_err(io::Error::other)?;
     if let Some(asked) = quiet.raised_from {
         println!(
@@ -3831,6 +3851,15 @@ fn connect_nvda(agent: &mut AgentClient) -> io::Result<(SpeechCollector, Timelin
         "compare mode: NVDA {version} in session {session}, quiet period {:?}",
         quiet.period
     );
+    Ok((speech, timeline, NvdaRun { version, quiet }))
+}
+
+/// The speech of a recording run, which the run takes itself.
+fn connect_nothing(_agent: &mut AgentClient) -> io::Result<OtherReader> {
+    let quiet = crate::compare::quiet_period().map_err(io::Error::other)?;
+    let timeline = Timeline::new();
+    let speech = crate::nvda_run::no_speech(timeline.clone())?;
+    let version = "the recording run's own".to_owned();
     Ok((speech, timeline, NvdaRun { version, quiet }))
 }
 
@@ -4146,11 +4175,9 @@ fn files_match(source: &Path, destination: &Path) -> io::Result<bool> {
 
 /// The settings a run writes: [`Settings::for_e2e`] selecting eSpeak NG
 /// ([`ESPEAK_ID`]), with the scenario's own `configure` applied.
-fn run_settings(configure: Option<fn(&mut Settings)>) -> Settings {
+fn run_settings(configure: &dyn Fn(&mut Settings)) -> Settings {
     let mut settings = Settings::for_e2e(ESPEAK_ID);
-    if let Some(configure) = configure {
-        configure(&mut settings);
-    }
+    configure(&mut settings);
     settings
 }
 
@@ -5963,10 +5990,10 @@ mod tests {
 
     #[test]
     fn a_scenario_s_settings_change_only_what_it_configures() {
-        assert_eq!(run_settings(None), Settings::for_e2e(ESPEAK_ID));
-        let configured = run_settings(Some(|settings| {
+        assert_eq!(run_settings(&|_| {}), Settings::for_e2e(ESPEAK_ID));
+        let configured = run_settings(&|settings: &mut Settings| {
             settings.reader.speak_terminal_passwords = true;
-        }));
+        });
         let mut expected = Settings::for_e2e(ESPEAK_ID);
         expected.reader.speak_terminal_passwords = true;
         assert_eq!(configured, expected);
