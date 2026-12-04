@@ -11,8 +11,8 @@ desktop. It holds test code only, and no product crate depends on it.
 `release()` goes on until the world releases an event, a key or a marker, which
 Verbatim has then taken. It returns `None` two seconds after the last of them,
 at the end. `misses()` lists every read and deed that the recording does not
-answer, `trace` every event, input and effect with its time, and `said` what
-Verbatim said.
+answer, `trace` every event, input and effect with its time, `said` what Verbatim
+said, and `cancels` the keys that cancelled speech.
 
 Nothing is random, so a replay always goes the same way. Of the things due
 together, what is on its way to a process comes first, then Core's wake, then a
@@ -22,6 +22,21 @@ A reader's calls are made as its worker is given them, and their answer comes
 5 ms later (Claude, 2026-12-05). So code that acts on a fact that changed while
 it waited fails here as it would live, and so does code that reads an effect
 before it has come.
+
+## Keys
+
+`keys.rs` does with each recorded key what the keyboard hook would, deciding by
+the product's own `DecisionMachine`. Passing a key to the recorded program
+releases the program's reaction. A key that the recorded program was passed, and
+that the replay never passes, is a miss, which fails its step and every later one.
+
+The caret feature fills in both functions of `Keyboard`, as Core does not publish
+what they need yet. A test can set them too:
+
+- `permit` says whether the focus lets keys be held. It lets none be held until
+  then, so every key passes at once.
+- `job` gives the job that a gesture queues, none until then. When Core has its
+  command table, its own type replaces `probe::Job`.
 
 ## What stands in for the rest
 
@@ -35,12 +50,17 @@ before it has come.
   use.
 
 Anything else stops the run with a panic that names it, the time and the step:
-keys Core sends, the clipboard, an outpost's watch on an object, an event that
+Shift pausing speech, the clipboard, an outpost's watch on an object, an event that
 brings a payload, and whatever would end a reader. So does a defect, a malformed
 message, or an item no feature takes.
 
 ## Limits
 
+- A held key that repeats in a text gives a release for each press, and the
+  recording has one. No trial recording does that.
+- The new selection is answered 1 to 2 ms after most keys, while its event comes
+  8 to 18 ms after. So code that waits a fixed 5 ms passes here and can fail live.
+- A lock key's announcement and a typed character queue no job.
 - Every call takes 5 ms. A slower call, other orders between processes, and a
   program that answers differently because it was asked later are not shown. The
   tests of real Windows behaviour and the end-to-end runs cover those.

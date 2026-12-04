@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 verbatim-core-rewrite.workspace = true
+verbatim-input.workspace = true
 verbatim-listener-logic-rewrite.workspace = true
 verbatim-model = { workspace = true, features = ["fixtures"] }
 verbatim-outpost-logic-rewrite.workspace = true

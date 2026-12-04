@@ -4,14 +4,16 @@ use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, channel};
 
 use verbatim_core_rewrite::probe::Happened;
-use verbatim_core_rewrite::{Clipboard, Cx, probe};
+use verbatim_core_rewrite::{Clipboard, Cx, Speech, probe};
+use verbatim_input::HoldPermit;
+use verbatim_model::KeySeq;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Subject};
 use verbatim_model::peer::{NoAnswer, property_set, props, step};
 use verbatim_model::request::NodeWindow;
 use verbatim_scenario_replay::Replay;
 use verbatim_world::format::ElementId;
-use verbatim_world::{Deed, Due, SimTime, What};
+use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why};
 
 macro_rules! recording {
     ($file:literal) => {
@@ -42,16 +44,21 @@ fn until(replay: &mut Replay, at: u64) {
     while replay.release().is_some_and(|due| due.at.0 < at) {}
 }
 
+/// The window that had the focus last.
+fn focused(cx: &Cx) -> NodeWindow {
+    let window = cx.read(|core| {
+        let (element, _) = core.features.probe.elements().last()?;
+        element.object()?.window()
+    });
+    window.expect("Core was told of a focus")
+}
+
 /// Has Core ask, at `at`, which element has the focus, of the reader of the
 /// program that had it last. Gives the element's name.
 fn ask_focus(replay: &mut Replay, at: u64) -> Receiver<Result<Option<String>, NoAnswer>> {
     let (tell, told) = channel();
     let job = probe::Job::new("asks", move |mut cx: Cx| async move {
-        let window: Option<NodeWindow> = cx.read(|core| {
-            let (element, _) = core.features.probe.elements().last()?;
-            element.object()?.window()
-        });
-        let window = window.expect("Core was told of a focus");
+        let window = focused(&cx);
         let read = step::Read::<Named>::of(Subject::Focus);
         let read = cx.ask(&window, read).await;
         let name = read.map(|read| read.name().cloned());
@@ -60,21 +67,6 @@ fn ask_focus(replay: &mut Replay, at: u64) -> Receiver<Result<Option<String>, No
     });
     replay.probe(SimTime(at), job);
     told
-}
-
-/// Goes on, passing each key to the program as it comes.
-fn release(replay: &mut Replay) -> Option<Due> {
-    let due = replay.release()?;
-    if let What::Key(key) = &due.what {
-        let deed = Deed::Pass {
-            vk: key.vk,
-            extended: key.flags & 1 != 0,
-            released: key.flags & 0x80 != 0,
-        };
-        let done = replay.server.borrow_mut().did(due.at, deed);
-        done.expect("the recording has the key");
-    }
-    Some(due)
 }
 
 /// What Core was told of.
@@ -104,24 +96,129 @@ fn the_setup_of_notepad_caret_replays() {
     setup_replays(CARET_AGAIN);
 }
 
+/// What the steps missed.
+fn missed(replay: &Replay) -> Vec<Miss> {
+    let mut misses = replay.misses();
+    misses.retain(|miss| miss.step.is_some());
+    misses
+}
+
 /// Replays to the end, and checks that no step missed anything.
-fn every_step_replays(replay: &mut Replay) {
+fn every_step_replays(replay: &mut Replay, steps: u32) {
     let mut ended = Vec::new();
-    while let Some(due) = release(replay) {
+    while let Some(due) = replay.release() {
         if let What::End(end) = due.what {
             ended.push(end.n);
         }
     }
-    assert_eq!(ended, [1, 2, 3]);
-    let mut misses = replay.misses();
-    misses.retain(|miss| miss.step.is_some());
-    assert_eq!(misses, []);
+    assert_eq!(ended, Vec::from_iter(1..=steps));
+    assert_eq!(missed(replay), []);
 }
 
 #[test]
 fn every_step_of_switching_windows_replays() {
-    every_step_replays(&mut replay(SWITCHING));
-    every_step_replays(&mut replay(SWITCHING_AGAIN));
+    every_step_replays(&mut replay(SWITCHING), 3);
+    every_step_replays(&mut replay(SWITCHING_AGAIN), 3);
+}
+
+#[test]
+fn every_step_of_notepad_caret_replays() {
+    every_step_replays(&mut replay(CARET), 4);
+    every_step_replays(&mut replay(CARET_AGAIN), 4);
+}
+
+/// Where the caret is.
+async fn caret(cx: &mut Cx) -> Result<u32, NoAnswer> {
+    let window = focused(cx);
+    let caret = step::Caret {
+        subject: Subject::Focus,
+        adopt: None,
+        char_offset: true,
+    };
+    let caret = cx.ask(&window, caret).await?;
+    Ok(caret.char_offset.expect("it was asked for"))
+}
+
+/// A replay whose hook holds each caret key for a job, which says where the
+/// caret is before it sends the key, straight after, and 20 ms later.
+fn holding(world: &str) -> Replay {
+    let mut replay = replay(world);
+    replay.keyboard.permit = |_| HoldPermit::HoldAndDefer;
+    replay.keyboard.job = |_| {
+        Some(probe::Job::new("caret", |mut cx: Cx| async move {
+            let before = caret(&mut cx).await?;
+            cx.send_key()?;
+            let straight_after = caret(&mut cx).await?;
+            // A job waits only for answers, and each takes 5 ms.
+            for _ in 0..3 {
+                caret(&mut cx).await?;
+            }
+            let later = caret(&mut cx).await?;
+            cx.say(format!("{before} {straight_after} {later}"));
+            Ok(())
+        }))
+    };
+    replay
+}
+
+#[test]
+fn a_held_caret_key_moves_the_caret_once_it_is_sent() {
+    for world in [CARET, CARET_AGAIN] {
+        let mut replay = holding(world);
+        every_step_replays(&mut replay, 4);
+        let said = replay.said.iter().map(|said| said.speech.clone());
+        let carets = ["0 0 1", "1 1 6", "6 6 23", "23 23 17"];
+        assert_eq!(Vec::from_iter(said), carets.map(Speech::from));
+    }
+}
+
+/// Control is released while Right Arrow is held.
+#[test]
+fn a_key_behind_a_held_one_follows_it() {
+    let mut replay = holding(CARET);
+    until(&mut replay, 42_800_000);
+    let deferred = |line: &&String| line.contains("Core takes Deferred");
+    assert_eq!(replay.trace.iter().filter(deferred).count(), 1);
+    let mut passed = Vec::from_iter(replay.trace);
+    passed.retain(|line| line.contains(" passed ") && line.as_str() > "42730075");
+    let expected = [
+        "42731238 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
+        "42737424 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
+        "42737424 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
+        "42737424 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
+    ];
+    assert_eq!(passed, expected);
+}
+
+/// The loop never sees the release, which the test takes first.
+#[test]
+fn a_release_that_is_never_passed_fails_its_step() {
+    const RELEASED: SimTime = SimTime(32_323_614);
+    let mut replay = replay(CARET);
+    while let Some(due) = replay.release()
+        && !matches!(due.what, What::Key(_))
+    {}
+    let mut taken = std::iter::from_fn(|| replay.server.borrow_mut().next(RELEASED));
+    assert!(taken.any(|due| matches!(due.what, What::Key(_))));
+    while replay.release().is_some() {}
+    let release = Deed::Pass {
+        vk: 39,
+        extended: true,
+        released: true,
+    };
+    let missed = missed(&replay).into_iter();
+    let missed = missed.map(|miss| (miss.step, miss.what, miss.why));
+    let expected = (Some(1), Missed::Deed(release), Why::NotDone);
+    assert_eq!(Vec::from_iter(missed), [expected]);
+}
+
+#[test]
+fn each_press_cancels_speech_as_it_comes() {
+    let mut replay = replay(CARET);
+    while replay.release().is_some() {}
+    let presses = [32_319_879, 42_731_238, 42_732_424, 53_168_124, 64_060_593];
+    let cancels = presses.map(SimTime).into_iter().zip((1..).map(KeySeq::new));
+    assert_eq!(replay.cancels, Vec::from_iter(cancels));
 }
 
 /// Core hears of the kinds it asks for, from `WinEvent`s too.
@@ -152,7 +249,7 @@ fn what_a_focus_is_told_by_replays() {
             Ok(())
         });
         replay.probe(SimTime(0), asks);
-        every_step_replays(&mut replay);
+        every_step_replays(&mut replay, 3);
         let told = told(&replay);
         for kind in wanted {
             assert!(told.contains(&Happened::new(kind, None)), "{kind:?}");
@@ -166,7 +263,8 @@ fn what_a_focus_is_told_by_replays() {
 fn an_events_sender_always_has_its_runtime_id() {
     const SELECTED: u64 = 79_117_855;
     let mut replay = replay(SWITCHING);
-    while release(&mut replay).is_some_and(|due| due.at.0 < SELECTED) {}
+    until(&mut replay, SELECTED);
+    assert_eq!(missed(&replay), []);
     let sender = ElementId("7416.563885056.0".to_owned());
     let id = replay
         .server

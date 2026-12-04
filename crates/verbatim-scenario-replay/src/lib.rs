@@ -3,6 +3,7 @@
 //! `books/dev/src/reference/crates/verbatim-scenario-replay.md`.
 
 mod event;
+mod keys;
 mod reader;
 
 use std::cell::RefCell;
@@ -13,6 +14,7 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{
     Decision, Driver, Effect, InUse, Input, Peer, ShellWork, Speech, WorkDone, probe,
 };
+use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, Vitals};
 use verbatim_model::peer::fixtures::{self, Side};
@@ -26,6 +28,7 @@ use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform};
 use verbatim_world::format::{EventKind as Recorded, ReaderEvent};
 use verbatim_world::{Due, LoadError, Miss, Server, SimTime, What, World};
 
+pub use self::keys::Keyboard;
 use self::reader::{Given, Reader};
 
 /// How long after a reader's calls began their answer comes, in microseconds
@@ -84,6 +87,13 @@ pub struct Replay {
     pub trace: Vec<String>,
     /// What Verbatim said.
     pub said: Vec<Said>,
+    /// When each key that cancelled speech did, with its number.
+    pub cancels: Vec<(SimTime, KeySeq)>,
+    /// What the hook asks of Core.
+    pub keyboard: Keyboard,
+    machine: DecisionMachine,
+    /// The number of the last key pressed.
+    last_key: KeySeq,
     driver: Driver,
     now: SimTime,
     /// The step running.
@@ -132,6 +142,10 @@ impl Replay {
             server: Rc::new(RefCell::new(server)),
             trace: Vec::new(),
             said: Vec::new(),
+            cancels: Vec::new(),
+            keyboard: Keyboard::default(),
+            machine: keys::machine(),
+            last_key: KeySeq::NONE_YET,
             own: own.map(|peer| (peer, Own::default())).collect(),
             driver,
             now,
@@ -259,8 +273,10 @@ impl Replay {
     fn take(&mut self, what: &What) {
         let What::Event(number, event) = what else {
             self.note(format_args!("released {what:?}"));
-            if let What::Step(step) = what {
-                self.step = Some(step.n);
+            match what {
+                What::Step(step) => self.step = Some(step.n),
+                What::Key(key) => self.key(key),
+                _ => {}
             }
             return;
         };
@@ -375,7 +391,8 @@ impl Replay {
                 return;
             }
             Effect::AbandonWork(_) => return,
-            Effect::SendKeys(_) | Effect::ClosePipe(_) => self.stop(effect),
+            Effect::SendKeys(keys) => return self.send_keys(keys),
+            Effect::ClosePipe(_) => self.stop(effect),
             Effect::Log(decision) => match decision {
                 Decision::Defect(_) | Decision::Malformed(..) | Decision::Untaken(_) => {
                     self.stop(decision)
