@@ -1007,6 +1007,7 @@ control	gui/configProfiles.py	ProfilesDialog: profileList	configurability
 control	gui/configProfiles.py	TriggersDialog: Profile	configurability		
 control	gui/configProfiles.py	TriggersDialog: Triggers	configurability		
 control	gui/exit.py	ExitDialog: What would you like to do?	product		
+control	gui/guiHelper.py	PathSelectionHelper: _textCtrl	product		
 control	gui/inputGestures.py	InputGesturesDialog: Add	configurability		
 control	gui/inputGestures.py	InputGesturesDialog: Change	configurability		
 control	gui/inputGestures.py	InputGesturesDialog: Remove	configurability		
@@ -1026,7 +1027,19 @@ control	gui/installerGui.py	PortableCreaterDialog: Continue	installation
 control	gui/installerGui.py	PortableCreaterDialog: Copy current user configuration	installation		
 control	gui/installerGui.py	PortableCreaterDialog: Create a new folder for the portable copy	installation		
 control	gui/installerGui.py	PortableCreaterDialog: Start the new portable copy after creation	installation		
+control	gui/installerGui.py	_showPostInstallDialog: Exit NVDA	installation		
+control	gui/installerGui.py	_showPostInstallDialog: Restart Windows	installation		
+control	gui/installerGui.py	_showPostInstallDialog: Start NVDA	installation		
 control	gui/logViewer.py	LogViewer: outputCtrl	installation		
+control	gui/message.py	DefaultButton: Apply	product		
+control	gui/message.py	DefaultButton: Cancel	product		
+control	gui/message.py	DefaultButton: Close	product		
+control	gui/message.py	DefaultButton: Help	product		
+control	gui/message.py	DefaultButton: No	product		
+control	gui/message.py	DefaultButton: OK	product		
+control	gui/message.py	DefaultButton: Save	product		
+control	gui/message.py	DefaultButton: Yes	product		
+control	gui/message.py	DefaultButtonSet: Don't save	product		
 control	gui/nvdaControls.py	_ContinueCancelDialog: Cancel	product		
 control	gui/nvdaControls.py	_ContinueCancelDialog: Continue	product		
 control	gui/settingsDialogs.py	AddSymbolDialog: Symbol:	configurability		
@@ -1041,7 +1054,9 @@ control	gui/settingsDialogs.py	AdvancedPanelControls: Attempt to cancel speech f
 control	gui/settingsDialogs.py	AdvancedPanelControls: Caret movement timeout (in ms)	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Diff algorithm:	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Enable loading custom code from Developer Scratchpad directory	console		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Enabled logging categories	installation		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Load Chromium virtual buffer when document busy.	browse		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Open developer scratchpad directory	console		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Play a sound for logged errors:	installation		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Registration for UI Automation events and property changes:	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report 'has details' for structured annotations	browse		
@@ -1051,7 +1066,10 @@ control	gui/settingsDialogs.py	AdvancedPanelControls: Report transparent color v
 control	gui/settingsDialogs.py	AdvancedPanelControls: Speak new text in Windows Terminal via:	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Speak passwords in all enhanced terminals (may improve performance)	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Trim leading silence in speech audio	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use UI Automation to access Microsoft Excel spreadsheet controls when available	office		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use UI Automation to access Microsoft Word document controls	office		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use UIA with Microsoft Edge and other Chromium based browsers when available:	browse		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use WASAPI for SAPI 4 audio output:	extensions		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced event processing (requires restart)	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced typed character support in legacy Windows Console when available	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use modern regular expression engine for speech dictionary entries:	configurability		
@@ -1064,6 +1082,8 @@ control	gui/settingsDialogs.py	AudioPanel: Sound split mode:	positional-sound
 control	gui/settingsDialogs.py	AudioPanel: Time to keep audio device awake after speech (seconds)	product		
 control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds	product		
 control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds follows voice volume	product		
+control	gui/settingsDialogs.py	AutoSettingsMixin: f'{setting.displayNameWithAccelerator}:'	product		
+control	gui/settingsDialogs.py	AutoSettingsMixin: setting.displayNameWithAccelerator	product		
 control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Braille display:	braille		
 control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Displays to detect automatically:	braille		
 control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Port:	braille		
@@ -1191,6 +1211,7 @@ control	gui/settingsDialogs.py	MathSettingsPanel: Decimal separator for numbers:
 control	gui/settingsDialogs.py	MathSettingsPanel: Default navigation mode:	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Highlight navigation focus with dots 7 and 8	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Impairment:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Language:	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Navigation verbosity:	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Output code:	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Pause factor	maths		
@@ -1302,6 +1323,7 @@ control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: No	curtain
 control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: Yes	curtain		
 control	speechViewer.py	SpeechViewerFrame: Show Speech Viewer on Startup	installation		
 control	speechViewer.py	SpeechViewerFrame: textCtrl	installation		
+control	ui.py	browseableMessage: Copy	browse		
 control	updateCheck.py	DonateRequestDialog: Donate	installation		
 control	updateCheck.py	DonateRequestDialog: Done	installation		
 control	updateCheck.py	DonateRequestDialog: Not now	installation		
@@ -1361,6 +1383,7 @@ dialog	gui/nvdaControls.py	_ContinueCancelDialog	product
 dialog	gui/settingsDialogs.py	AddSymbolDialog	configurability		
 dialog	gui/settingsDialogs.py	AddonStorePanel	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 dialog	gui/settingsDialogs.py	AdvancedPanel	product		
+dialog	gui/settingsDialogs.py	AdvancedPanelControls	product		
 dialog	gui/settingsDialogs.py	AudioPanel	product		
 dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog	braille		
 dialog	gui/settingsDialogs.py	BrailleSettingsPanel	braille		
@@ -1382,6 +1405,7 @@ dialog	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel	curtain
 dialog	gui/settingsDialogs.py	RemoteSettingsPanel	remote		
 dialog	gui/settingsDialogs.py	ReviewCursorPanel	product		
 dialog	gui/settingsDialogs.py	SettingsDialog	product		
+dialog	gui/settingsDialogs.py	SettingsPanel	product		
 dialog	gui/settingsDialogs.py	SpeechSettingsPanel	product		
 dialog	gui/settingsDialogs.py	SpeechSymbolsDialog	configurability		
 dialog	gui/settingsDialogs.py	SynthesizerSelectionDialog	product		
@@ -3222,7 +3246,16 @@ message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableE
 message dialog	appModules/outlook.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Outlook...	office		
 message dialog	appModules/poedit.py	AppModule._reportControlScriptHelper: browseableMessage obj.name.replace(LEFT_TO_RIGHT_EMBEDDING, '')	extensions		
 message dialog	appModules/powerpnt.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Powerpoint...	office		
+message dialog	argsParsing.py	NoConsoleOptionParser.error: MessageBox self.format_usage()	installation		
+message dialog	argsParsing.py	NoConsoleOptionParser.print_help: MessageBox self.format_help()	installation		
+message dialog	core.py	_showAddonsErrors: messageBox Some operations on add-ons failed. See the log file for more details. {failureMsg}	extensions		
+message dialog	core.py	doStartupDialogs: messageBox The following command line parameters are unknown to NVDA: {params}	installation		
+message dialog	core.py	doStartupDialogs: messageBox Your configuration file contains errors. Your configuration has been reset to factory defaults. More details about the errors can be found in the log file.	installation		
+message dialog	core.py	doStartupDialogs: messageBox Your gesture map file contains errors. More details about the errors can be found in the log file.	installation		
 message dialog	cursorManager.py	CursorManager.doFindText: messageBox text "%s" not found	browse		
+message dialog	documentationUtils.py	displayLicense: browseableMessage _getSanitizedHtmlLicense()	installation		
+message dialog	documentationUtils.py	reportNoDocumentation: messageBox No documentation found.	installation		
+message dialog	globalCommands.py	GlobalCommands._reportFormattingHelper: browseableMessage '\n'.join((stringItem for stringItem in textList if isinstance(stringItem, str)))	configurability		
 message dialog	globalCommands.py	GlobalCommands.script_repeatLastSpokenInformation: browseableMessage CHUNK_SEPARATOR.join((i for i in lastSpeechSeq if isinstance(i, str)))	extensions		
 message dialog	globalCommands.py	GlobalCommands.script_reportCaretLanguage: browseableMessage {languageDescription} (not supported)	configurability		
 message dialog	globalCommands.py	GlobalCommands.script_reportCurrentSelection: browseableMessage info.text	product		
@@ -3232,6 +3265,14 @@ message dialog	gui/_SetURLDialog.py	_SetURLDialog._failure: messageBox The URL y
 message dialog	gui/_SetURLDialog.py	_SetURLDialog._onTest: IndeterminateProgressDialog Validating URL...	installation		
 message dialog	gui/_SetURLDialog.py	_SetURLDialog._success: messageBox Successfully connected to the given URL.	installation		
 message dialog	gui/_SetURLDialog.py	_SetURLDialog.onOk: messageBox The URL you have entered failed the connection test. Are you sure you want to save it anyway? or The URL you have entered has not been tested. Are you sure you want to save it without attempting to connect to it first?	installation		
+message dialog	gui/__init__.py	MainFrame.onAboutCommand: MessageDialog versionInfo.aboutMessage	installation		
+message dialog	gui/__init__.py	MainFrame.onRunCOMRegistrationFixesCommand: IndeterminateProgressDialog System Accessibility Repair Tool: Please wait while NVDA attempts to repair your system's accessibility registrations...	installation		
+message dialog	gui/__init__.py	MainFrame.onRunCOMRegistrationFixesCommand: _ContinueCancelDialog System Accessibility Repair Tool	installation		
+message dialog	gui/__init__.py	MainFrame.onRunCOMRegistrationFixesCommand: messageBox The System Accessibility Repair Tool has completed successfully. It is highly recommended that you restart your computer now, to make sure the changes take full effect.	installation		
+message dialog	gui/__init__.py	MainFrame.onRunCOMRegistrationFixesCommand: messageBox The System Accessibility Repair Tool was unsuccessful. This Windows error may provide more information. {error}	installation		
+message dialog	gui/__init__.py	MainFrame.onSaveConfigurationCommand: messageBox Could not save configuration - probably read only file system	product		
+message dialog	gui/__init__.py	MainFrame.onSaveConfigurationCommand: messageBox Could not save configuration; see the log for more details.	product		
+message dialog	gui/__init__.py	MainFrame.popupSettingsDialog: messageBox The settings panel you tried to open is unavailable on this system.	product		
 message dialog	gui/addonGui.py	_performExternalAddonBundleInstall: IndeterminateProgressDialog Installing Add-on: Please wait while the add-on is being installed.	extensions		
 message dialog	gui/addonGui.py	_performExternalAddonBundleInstall: messageBox Failed to install add-on from %s	extensions		
 message dialog	gui/addonGui.py	installAddon: messageBox Failed to open add-on package file at %s - missing file or invalid file format	extensions		
@@ -3265,6 +3306,7 @@ message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox A profi
 message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox Error renaming profile.	configurability		
 message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox That profile already exists. Please choose a different name.	configurability		
 message dialog	gui/configProfiles.py	ProfilesDialog.saveTriggers: messageBox Error saving configuration profile triggers - probably read only file system.	configurability		
+message dialog	gui/guiHelper.py	PathSelectionHelper.onBrowseForDirectory: DirDialog self._browseForDirectoryTitle	product		
 message dialog	gui/inputGestures.py	InputGesturesDialog.onOk: messageBox Error saving user defined gestures - probably read only file system.	configurability		
 message dialog	gui/inputGestures.py	InputGesturesDialog.onReset: messageBox Are you sure you want to reset all gestures to their factory defaults? All of your user defined gestures, whether previously set or defined during this session, will be lost. This cannot be undone.	configurability		
 message dialog	gui/inputGestures.py	InputGesturesDialog.onReset: messageBox Error saving user defined gestures - probably read only file system.	configurability		
@@ -3286,6 +3328,7 @@ message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: FileSelector Save As	
 message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: messageBox Error saving log: %s	installation		
 message dialog	gui/logViewer.py	activate: messageBox Log is unavailable	installation		
 message dialog	gui/settingsDialogs.py	AddonStorePanel.onChangeMirrorURL: _SetURLDialog Set Add-on Store Mirror Server	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/settingsDialogs.py	AdvancedPanelControls.isValid: _validationErrorMessageBox Failed to compile text paragraph regular expression: %s	product		
 message dialog	gui/settingsDialogs.py	AudioPanel.isValid: _validationErrorMessageBox At least one sound split mode has to be checked.	product		
 message dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog.onOk: messageBox Could not load the {display} display.	braille		
 message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onChangeMirrorURL: _SetURLDialog Set NVDA Update Mirror	product		
@@ -3300,10 +3343,14 @@ message dialog	gui/settingsDialogs.py	MagnifierPanel._showMagnifierStartError: m
 message dialog	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel._confirmLogLevelChange: MessageDialog Setting the logging level to "debug (unredacted)" will write sensitive information to the log without redaction, including passwords, API keys, or other private data. Only enable this temporarily if you explicitly need unredacted diagnostic logs. Do you want to continue? or Setting the logging level above info may record sensitive information such as typed input, speech output, or other private data in the log. Only enable higher logging levels temporarily while troubleshooting. Do you want to continue?	curtain		
 message dialog	gui/settingsDialogs.py	RemoteSettingsPanel.isValid: messageBox Both host and key must be set in the Remote Access section in order to automatically connect using an existing server after NVDA starts. or Both port and key must be set in the Remote Access category in order to automatically connect using a locally hosted server after NVDA starts.	remote		
 message dialog	gui/settingsDialogs.py	RemoteSettingsPanel.onDeleteFingerprints: messageBox This will cause NVDA to forget all previously trusted Remote Access servers. When connecting to a previously trusted unrecognised server, you will again be asked whether to trust its certificate. Are you sure you want to continue?	remote		
+message dialog	gui/settingsDialogs.py	SettingsPanel._validationErrorMessageBox: messageBox {message} Category: "{category}" Option: "{option}"	product		
 message dialog	gui/settingsDialogs.py	SpeechSymbolsDialog.OnAddClick: messageBox Symbol "%s" is already present.	configurability		
 message dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper._nonEnableableGUI: messageBox Unable to configure user interface for Vision Enhancement Provider, it can not be enabled.	curtain		
 message dialog	gui/settingsDialogs.py	VoiceSettingsPanel._onSpeechModesListChange: messageBox You did not choose Talk as one of your speech mode options. Please note that this may result in no speech output at all. Are you sure you want to continue?	product		
 message dialog	gui/settingsDialogs.py	VoiceSettingsPanel.isValid: _validationErrorMessageBox At least two speech modes have to be checked.	product		
+message dialog	gui/settingsDialogs.py	_synthWarningDialog: messageBox Could not load the %s synthesizer.	product		
+message dialog	gui/settingsDialogs.py	showStartErrorForProviders: messageBox Could not load the {providerName} vision enhancement provider or Could not load the following vision enhancement providers: {providerNames}	curtain		
+message dialog	gui/settingsDialogs.py	showTerminationErrorForProviders: messageBox Could not gracefully terminate the {providerName} vision enhancement provider or Could not gracefully terminate the following vision enhancement providers: {providerNames}	curtain		
 message dialog	gui/speechDict.py	DictionaryDialog.onAddClick: DictionaryEntryDialog Add Dictionary Entry	configurability		
 message dialog	gui/speechDict.py	DictionaryDialog.onRemoveAll: messageBox Are you sure you want to remove all the entries in this dictionary?	configurability		
 message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox A pattern is required.	configurability		
@@ -3311,13 +3358,20 @@ message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox Regular 
 message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox Regular Expression error in the replacement field: "{error}".	configurability		
 message dialog	gui/startupDialogs.py	WelcomeDialog.onOk: MessageDialog Unable to change the setting to start NVDA after you sign in.	installation		
 message dialog	gui/startupDialogs.py	WelcomeDialog.onOk: messageBox At least one NVDA modifier key must be set. Caps lock will remain as an NVDA modifier key.	installation		
+message dialog	nvda.pyw	module: MessageBox NVDA cannot detect the Python virtual environment. To run NVDA from source, please use runnvda.bat in the root of this repository.	installation		
+message dialog	nvda.pyw	module: MessageBox ctypes.FormatError(winUser.ERROR_OLD_WIN_VERSION)	installation		
+message dialog	nvda.pyw	module: MessageBox f"Couldn't terminate existing NVDA process, abandoning start:\nException: {e}"	installation		
+message dialog	nvda_slave.pyw	main: MessageBox Cannot install NVDA add-on from {path}. You must be running NVDA to be able to install add-ons.	extensions		
 message dialog	screenCurtain/_screenCurtain.py	ScreenCurtain._postInitialisationActivationFailureMessage: alert There was a problem enabling Screen Curtain. The contents of your screen are still visible. You may attempt to enable Screen Curtain manually.	curtain		
+message dialog	ui.py	_warnBrowsableMessageNotAvailableOnSecureScreens: messageBox This feature is unavailable while on secure screens such as the sign-on screen or UAC prompt. or This feature ({title}) is unavailable while on secure screens such as the sign-on screen or UAC prompt.	browse		
+message dialog	ui.py	browseableMessage: HtmlMessageDialog title	browse		
 message dialog	updateCheck.py	UpdateAskInstallDialog._callbackFactory.callback: messageBox Unable to postpone update.	installation		
 message dialog	updateCheck.py	UpdateChecker._error: messageBox Error checking for update. {tip}	installation		
 message dialog	updateCheck.py	UpdateChecker._started: IndeterminateProgressDialog Checking for Update: Checking for update	installation		
 message dialog	updateCheck.py	UpdateDownloader._error: messageBox Error downloading update.	installation		
 message dialog	updateCheck.py	UpdateDownloader.start: ProgressDialog Connecting	installation		
 message dialog	updateCheck.py	_warnAndConfirmIfUpdatingRemotely: MessageDialog Updating NVDA when connected to NVDA Remote Access as the controlled computer is not recommended. The currently active connection may not be continued during or after the update. Even if the connection is continued, you will be unable to respond to User Account Control (UAC) prompts from the controlling computer. You should only proceed if you have physical access to the controlled computer. Are you sure you want to continue?	installation		
+message dialog	utils/security.py	warnSessionLockStateUnknown: messageBox NVDA is unable to determine if Windows is locked. While this instance of NVDA is running, your desktop will not be secure when Windows is locked. Restarting Windows may address this. If this error is ongoing then disabling the Windows lock screen is recommended.	installation		
 message dialog	visionEnhancementProviders/_exampleProvider_autoGui.py	AutoGuiTestProvider._showCurrentConfig: messageBox f'AutoGuiTestProvider:\nx: {self._settings.shouldDoX}\ny: {self._settings.shouldDoY}\nz: {self._settings.amountOfZ}\nname: {self._settings.nameOfSomething}\nruntimeOnlySetting_externalValueLoad: {self._settings.runtimeOnlySetting_externalValueLoad}\nruntimeOnlySetting_localDefault: {self._settings.runtimeOnlySetting_localDefault}\n'	curtain		
 script	NVDAObjects/IAccessible/SysMonthCal32.py	SysMonthCal32.script_valueChange	extensions		
 script	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_activate	configurability		
