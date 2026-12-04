@@ -7,8 +7,8 @@ use std::convert::Infallible;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    AbortedBy, Answers, IdRef, NamesIds as _, Node, PropertySet, StepMiss, Tell, Token, Told,
-    Unanswered,
+    AbortedBy, Answers, IdName, IdRef, NamesIds as _, NamesPlaces, Node, PropertySet, SeenPlace,
+    StepMiss, Tell, Token, Told, Unanswered,
 };
 use verbatim_model::property::{PropertyId, PropertyValues, SetMismatch};
 use verbatim_model::{KeySeq, UtteranceId};
@@ -66,7 +66,15 @@ pub struct Job {
     arrive: Arrive,
     leaves: Option<&'static str>,
     held: Option<KeySeq>,
+    names: Vec<IdName>,
     script: Script,
+}
+
+/// Its script is a closure, which cannot be searched, so its ids are listed.
+impl NamesPlaces for Job {
+    fn names_places(&self, seen: &mut SeenPlace<'_>) {
+        self.names.names_places(seen);
+    }
 }
 
 impl std::fmt::Debug for Job {
@@ -94,6 +102,7 @@ impl Job {
             arrive: Box::new(|queue| Arrival::Join(queue.back())),
             leaves: None,
             held: None,
+            names: Vec::new(),
             script: Box::new(move |cx| Box::pin(script(cx))),
         }
     }
@@ -109,6 +118,13 @@ impl Job {
     #[must_use]
     pub const fn superseding(mut self) -> Self {
         self.policy = Policy::SupersedeQueued;
+        self
+    }
+
+    /// Names this node, as its script does.
+    #[must_use]
+    pub fn naming(mut self, node: &IdRef<Node>) -> Self {
+        self.names.push(node.into());
         self
     }
 

@@ -70,7 +70,9 @@ core.focus.follow(call);
 Each message to a peer carries the ids of that peer's that Core's records
 name, computed from the records as it is sent. An id a job reads is named by
 the job's entry until the job moves it into a record (`Turn::name`), lets go
-of it (`Cx::let_go`) or ends. A record can hold only the `Named` id that move
+of it (`Cx::let_go`) or ends. A job it queues (`Turn::push`) gets its own
+copy of the ids that job names, which is why every feature's job derives
+`NamesPlaces`. A record can hold only the `Named` id that move
 gives. An id belongs to the generation that minted it,
 so one kept past its peer's end is answered "not there", unsent.
 

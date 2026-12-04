@@ -965,7 +965,7 @@ impl Driver {
                     let fence = front.map_or(KeySeq::NONE_YET, |front| front.fence);
                     self.effects.push(Effect::Say(utterance, fence, speech));
                 }
-                Emit::Push(job) => self.arrive(job, EntryIds::default()),
+                Emit::Push(job, ids) => self.arrive(job, ids),
                 Emit::Call(peer, key, ends, posed) => {
                     let due = after(self.core.now, HANDLING_DEADLINE);
                     self.ask(peer, posed, due, |deliver| {

@@ -4,11 +4,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
-use std::num::NonZeroU64;
 
 use verbatim_model::peer::{
-    Answers, Id, IdPlace, IdRef, Kind, Minted, NamesIds, Node, PeerGeneration, RequestNumber,
-    SeenId,
+    Answers, Id, IdPlace, IdRef, Kind, Minted, NamesIds, NamesPlaces, Node, PeerGeneration,
+    RequestNumber, SeenId,
 };
 use verbatim_model::request::NodeWindow;
 
@@ -40,61 +39,50 @@ impl<K> NamesIds for Named<K> {
     }
 }
 
-/// The ids one answer or tell brought, by their places in it; `None` for
-/// one let go.
-#[derive(Debug)]
-struct Brought {
-    by: PeerGeneration,
-    ids: Vec<Option<Minted>>,
-}
-
-impl NamesIds for Brought {
-    fn names_ids(&self, seen: &mut SeenId<'_>) {
-        for minted in self.ids.iter().flatten() {
-            seen(self.by, minted.id);
-        }
-    }
-}
-
-/// The ids an entry holds, waiting or running, by the request or tell that
-/// brought each.
-#[derive(Debug, Default, verbatim_names_ids::NamesIds)]
+/// The ids an entry holds, waiting or running, each by its place in the
+/// answer or tell that brought it, with the reader it came from.
+#[derive(Debug, Default)]
 pub(crate) struct EntryIds {
-    brought: BTreeMap<NonZeroU64, Brought>,
+    held: BTreeMap<IdPlace, (PeerGeneration, Minted)>,
     not_send: NotSend,
+}
+
+impl NamesIds for EntryIds {
+    fn names_ids(&self, seen: &mut SeenId<'_>) {
+        let Self { held, not_send } = self;
+        for (of, minted) in held.values() {
+            seen(*of, minted.id);
+        }
+        not_send.names_ids(seen);
+    }
 }
 
 impl EntryIds {
     /// Adds the ids a message of `by`'s for `number` brought.
     pub(crate) fn bring(&mut self, number: RequestNumber, by: PeerGeneration, ids: Vec<Minted>) {
-        if !ids.is_empty() {
-            let ids = ids.into_iter().map(Some).collect();
-            self.brought.insert(number.0, Brought { by, ids });
-        }
+        let places = (0..=u16::MAX).map(|at| IdPlace { of: number.0, at });
+        let ids = ids.into_iter().map(|minted| (by, minted));
+        self.held.extend(places.zip(ids));
     }
 
     /// The id at `place`; `None` once it is let go.
     pub(crate) fn get(&self, place: IdPlace) -> Option<(PeerGeneration, Minted)> {
-        let brought = self.brought.get(&place.of)?;
-        let minted = (*brought.ids.get(usize::from(place.at))?)?;
-        Some((brought.by, minted))
+        self.held.get(&place).copied()
     }
 
-    /// Lets go of the id at `place`, returning it.
-    fn remove(&mut self, place: IdPlace) -> Option<(PeerGeneration, Minted)> {
-        let found = self.get(place)?;
-        if let Some(brought) = self.brought.get_mut(&place.of)
-            && let Some(id) = brought.ids.get_mut(usize::from(place.at))
-        {
-            *id = None;
-        }
-        Some(found)
+    /// The ids of these that `job` names, at the same places.
+    pub(crate) fn named_by(&self, job: &dyn NamesPlaces) -> Self {
+        let mut ids = Self::default();
+        job.names_places(&mut |_kind, place| {
+            ids.held.extend(self.get(place).map(|id| (place, id)));
+        });
+        ids
     }
 
     /// Moves `held` into a record's keeping; `None` once it is let go, as
     /// an id of a whole answer let go is.
     pub(crate) fn name<K: Kind>(&mut self, held: IdPlace) -> Option<Named<K>> {
-        let (of, minted) = self.remove(held)?;
+        let (of, minted) = self.held.remove(&held)?;
         Some(Named {
             of,
             minted,
@@ -113,9 +101,7 @@ impl EntryIds {
 
     /// Whether it holds an id of this generation's.
     pub(crate) fn holds_of(&self, generation: PeerGeneration) -> bool {
-        self.brought
-            .values()
-            .any(|brought| brought.by == generation && brought.ids.iter().any(Option::is_some))
+        self.held.values().any(|(of, _)| *of == generation)
     }
 }
 
@@ -132,13 +118,13 @@ pub struct Held<'a>(pub(super) &'a mut EntryIds);
 
 impl<K: Kind> LetGo for IdRef<K> {
     fn let_go(self, ids: &mut Held<'_>) {
-        ids.0.remove(self.place());
+        ids.0.held.remove(&self.place());
     }
 }
 
 impl LetGo for Answers {
     fn let_go(self, ids: &mut Held<'_>) {
-        ids.0.brought.remove(&self.number().0);
+        ids.0.held.retain(|place, _| place.of != self.number().0);
     }
 }
 

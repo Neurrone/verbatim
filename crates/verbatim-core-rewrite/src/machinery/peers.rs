@@ -3,6 +3,7 @@
 
 use verbatim_model::Pid;
 use verbatim_model::peer::PeerGeneration;
+use verbatim_names_ids::NamesPlaces;
 
 use super::cx::Cx;
 use super::links::Peer;
@@ -11,7 +12,7 @@ use super::tickets::Wake;
 use crate::features::RecordKey;
 
 /// What became of a peer.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, NamesPlaces)]
 pub enum Job {
     /// This generation of it ended.
     Ended(Peer, PeerGeneration),

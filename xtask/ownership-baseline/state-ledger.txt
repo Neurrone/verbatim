@@ -74,6 +74,7 @@ Job.policy: Policy -- owner
 Job.arrive: Arrive -- handle
 Job.leaves: Option<&'static str> -- owner
 Job.held: Option<KeySeq> -- owner
+Job.names: Vec<IdName> -- owner
 Job.script: Script -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<u64> -- owner
@@ -150,9 +151,7 @@ NotSend.0: PhantomData<*const ()> -- handle
 Named.of: PeerGeneration -- owner
 Named.minted: Minted -- cache-of-application-data
 Named.kind: PhantomData<*const K> -- handle
-Brought.by: PeerGeneration -- owner
-Brought.ids: Vec<Option<Minted>> -- owner
-EntryIds.brought: BTreeMap<NonZeroU64, Brought> -- owner
+EntryIds.held: BTreeMap<IdPlace, (PeerGeneration, Minted)> -- owner
 EntryIds.not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs

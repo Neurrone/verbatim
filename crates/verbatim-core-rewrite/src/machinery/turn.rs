@@ -17,7 +17,7 @@ use crate::features::{Job, RecordKey};
 /// sent for it sees every record as the change left it.
 pub(crate) enum Emit {
     Say(UtteranceId, Speech),
-    Push(Job),
+    Push(Job, EntryIds),
     Call(Peer, RecordKey, Ends, Posed<AnyOutcome>),
     Serve(Peer, PeerGeneration),
     Unserve(Peer),
@@ -83,9 +83,11 @@ impl<'a> Turn<'a> {
         utterance
     }
 
-    /// Queues `job`.
+    /// Queues `job`, which holds the ids it names as the running one does.
     pub fn push(&mut self, job: impl Into<Job>) {
-        self.emitted.push(Emit::Push(job.into()));
+        let job = job.into();
+        let ids = self.ids().map_or_default(|ids| ids.named_by(&job));
+        self.emitted.push(Emit::Push(job, ids));
     }
 
     /// A time `delay` from now, at which the record `key` is woken.

@@ -280,6 +280,7 @@ Which records name ids:
 | A waiting caret key's node bound at its press | the key's entry's ids record |
 | An outpost caret tell's element, and a listener tell's token | the ids record of the entry built from the tell |
 | A read's answer between its arrival and its commit, and any id an ask returns | the running entry's ids record |
+| An id a queued job names | the ids record of the job's entry, copied as it is queued from that of the entry that queued it, which keeps its own |
 | A record-owned request's named ids | the variant of the owner record that awaits it |
 | The ids in a record request's outcome, resolved and not yet taken | the ids record of the wake that carries it |
 | A plain node (a ghost or the desktop in front) | none at a reader: `Foreground` and Core's plain answerer |

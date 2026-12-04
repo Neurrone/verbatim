@@ -5,7 +5,7 @@
 pub mod probe;
 
 use verbatim_model::peer::{AbortedBy, Item};
-use verbatim_names_ids::NamesIds;
+use verbatim_names_ids::{NamesIds, NamesPlaces};
 
 use crate::machinery::cx::Cx;
 use crate::machinery::links::Peer;
@@ -16,8 +16,8 @@ use crate::machinery::queue::{
 use crate::machinery::tickets::Wake;
 use crate::machinery::turn::EndCx;
 
-/// A job to queue.
-#[derive(Debug)]
+/// A job to queue, which says what ids it names.
+#[derive(Debug, NamesPlaces)]
 #[must_use]
 pub enum Job {
     /// What becomes of a peer.
