@@ -26,11 +26,19 @@ def _lines(code: str, stdin: str) -> list[dict]:
 	return json.loads(ran.stdout)
 
 
+def helped(world: worlds.World, helper: str) -> str:
+	"""A world with NVDA's in-process helper registered in every process, or absent from each."""
+	for line in world.lines:
+		if "process" in line:
+			line["process"]["helper"] = helper
+	return world.text()
+
+
 @functools.cache
-def heard(name: str, before: str = "") -> list[dict]:
+def heard(name: str, before: str = "", helper: str = "absent") -> list[dict]:
 	"""What NVDA said over a world, which answered everything it asked."""
 	code = f"import boot\n{before}\nprint(json.dumps(run.run(text)))"
-	answer = _lines(code, getattr(worlds, name)().text())
+	answer = _lines(code, helped(getattr(worlds, name)(), helper))
 	if answer["misses"] or answer["failures"]:
 		raise AssertionError(json.dumps([answer["misses"], answer["failures"]], indent=1))
 	return answer["said"]
@@ -81,6 +89,8 @@ class Captures(unittest.TestCase):
 
 	def check(self, world: str, capture: str, unsettled: str | None = None):
 		"""Compares every utterance but the unsettled one, in whose place NVDA headless may say anything."""
+		# The live NVDA had its in-process helper, without which these say the same.
+		self.assertEqual(heard(world, helper="registered"), heard(world))
 		said = [
 			[one.get("text", one["kind"]) for one in step if one["kind"] in ("queued", "cancel")]
 			for step in steps(heard(world))[1:]
@@ -382,12 +392,25 @@ class Rules(unittest.TestCase):
 			[4_100_000, "two"], [6_200_000, "two"],
 		])
 
-	def test_15_typed_characters_come_from_the_keys(self):
-		self.assertEqual(spoken(steps(heard("typing"))[2]), ["A"])
-		world = worlds.desktop()
-		world.process(1, r"C:\helped.exe", helper="registered")
-		with self.assertRaisesRegex(AssertionError, "in-process helper"):
-			_lines("run.run(text)", world.text())
+	def test_15_typed_characters_come_from_where_nvda_takes_them(self):
+		words = (
+			"real = boot.start\ndef start():\n	real()\n	import config\n"
+			"	config.conf['keyboard']['speakTypedWords'] = 2\nboot.start = start"
+		)
+		# A letter typed with Alt comes from the keyboard hook, but not from the helper, which watches `WM_CHAR`.
+		for helper, with_alt, word in (("absent", ["a"], "aa"), ("registered", [], "a")):
+			with self.subTest(helper):
+				said = steps(heard("typed_word", words, helper))[2:]
+				self.assertEqual([spoken(step) for step in said], [["a"], with_alt, [word]])
+				self.assertEqual([one["t"] for one in said[0] if one["kind"] == "queued"], [4_020_000])
+
+	def test_15_what_else_nvda_asks_of_its_helper_is_a_miss(self):
+		drawn = "nvdahelperlocal.displayModel_getWindowTextInRect: not in the world, and not on the pass-through list"
+		browser = "IAccessible2: MozillaWindowClass has it through NVDA's in-process helper, and the world does not"
+		for name, missed in (("Plain", drawn), ("MozillaWindowClass", browser)):
+			with self.subTest(name):
+				answer = _lines("print(json.dumps(run.run(text)))", helped(worlds.childless(name), "registered"))
+				self.assertIn(missed, answer["misses"])
 
 
 if __name__ == "__main__":

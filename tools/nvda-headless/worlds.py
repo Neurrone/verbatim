@@ -61,7 +61,7 @@ def explorer() -> World:
 	site = "Microsoft.UI.Content.DesktopChildSiteBridge"
 	world.window(BRIDGE, site, "", CABINET, EXPLORER, 4400, style=0x56000000, uia_server_side=True)
 	world.object(CABINET, 0, 9, title, (DESKTOP, -4))
-	world.object(CABINET, -4, 10, title, (CABINET, 0))
+	world.object(CABINET, -4, 10, title, (CABINET, 0), children=[(BRIDGE, 0)])
 	frame = {"NativeWindowHandle": CABINET, "ProcessId": EXPLORER, "ClassName": "CabinetWClass"}
 	world.element("cabinet", "root", "Window", title, **frame)
 	world.element("bridge", "cabinet", "Pane", "", NativeWindowHandle=BRIDGE, ClassName=site)
@@ -247,6 +247,29 @@ def typing() -> World:
 	world.event("Text_TextSelectionChanged", "editor")
 	world.step("key", "capslock")
 	world.lock(0x14, 0x3A, True)
+	return world
+
+
+def typed_word() -> World:
+	"""A letter, the same with Alt, and Enter, which NVDA's script takes and sends on."""
+	world = editor("typing - Notepad", "\r")
+	world.step("key", "a")
+	world.press((0x41, 0x1E, 0, "a"))
+	world.step("key", "alt+a")
+	world.press((0xA4, 0x38, 0x20, ""), (0x41, 0x1E, 0x20, "a"))
+	world.step("key", "enter")
+	world.press((0x0D, 0x1C, 0, "\r"))
+	return world
+
+
+def childless(name: str) -> World:
+	"""A window of a class in front, with nothing in it, so that NVDA looks for the text drawn there."""
+	world = desktop()
+	world.process(9000, r"C:\app.exe")
+	world.window(FRAME, name, "Childless", DESKTOP, 9000, 9004)
+	world.object(FRAME, 0, 9, "Childless", (DESKTOP, -4))
+	world.object(FRAME, -4, 10, "Childless", (FRAME, 0))
+	front(world, FRAME, FRAME)
 	return world
 
 

@@ -109,6 +109,9 @@ def start() -> None:
 	import vision
 
 	vision.initialize()
+	import displayModel
+
+	displayModel.initialize()
 	core._initializeObjectCaches()
 	import UIAHandler
 

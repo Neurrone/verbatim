@@ -2,6 +2,7 @@
 
 import ctypes
 
+import helper
 import world
 from com import Com, behind_address
 from comInterfaces import IAccessible2Lib as IA2
@@ -29,6 +30,11 @@ class Accessible(Com):
 	def __init__(self, hwnd: int, object: int):
 		super().__init__()
 		self.hwnd, self.object = hwnd, object
+
+	def IUnknown_QueryInterface(self, this, riid, ppvObj):
+		if riid[0] == IServiceProvider._iid_:
+			helper.refuse_browser(self.hwnd)
+		return super().IUnknown_QueryInterface(this, riid, ppvObj)
 
 	def id(self, child: int = 0) -> dict:
 		return {"hwnd": self.hwnd, "object": self.object, "child": child}
