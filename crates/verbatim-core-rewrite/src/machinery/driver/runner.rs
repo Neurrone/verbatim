@@ -122,8 +122,8 @@ impl Driver {
                 front.at = Some(at);
                 let began = *front.run.began.get_or_insert(self.core.now);
                 let due = after(began, HANDLING_DEADLINE);
-                let (number, opens) = (self.core.mint(), self.core.mint());
-                let posed = pose((number, opens), self.core.timers.drops());
+                let number = self.core.mint();
+                let posed = pose(number, self.core.timers.drops());
                 let mut steps = posed.steps.iter();
                 let watches = steps.any(|step| matches!(step.op, Op::WaitForCaret(_)));
                 if let Some(front) = self.core.queue.front_mut() {

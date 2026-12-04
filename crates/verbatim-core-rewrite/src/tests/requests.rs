@@ -5,9 +5,7 @@ use std::marker::PhantomData;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{
-    Done, Following, MAX_NODES, Missing, Relation, Results, StepOutcome, StepRefusal, Subject,
-};
+use verbatim_model::peer::batch::{Done, MAX_NODES, Relation, Results, StepOutcome, Subject};
 use verbatim_model::peer::{
     AbortedBy, EndReason, IdRef, Item, Outcome, Plan, Refusal, RequestNumber, Unanswered, WINDOW,
     fixtures, step,
@@ -355,19 +353,13 @@ fn a_record_that_drops_its_request_cancels_it() {
     assert_eq!(rig.woke(), []);
 }
 
-/// A follow's ticket ends with the follow, never with the batch that opens
-/// it.
+/// What it is told before then is no ending.
 #[test]
 fn a_follow_wakes_its_record_at_its_ending_alone() {
     let mut rig = Rig::new();
     let follow = rig.listening();
-    let opened = StepOutcome::Done(Done::Follow(Following::Opened));
-    let opened = Results {
-        steps: vec![opened],
-    };
-    rig.answer(Peer::Listener, Outcome::Result(opened));
-    assert_eq!(rig.woke(), []);
     rig.tell(follow, EventKind::UiaFocus, 7);
+    assert_eq!(rig.woke(), []);
     let told = rig.apply(|core| core.features.probe.told().to_vec());
     assert_eq!(told.len(), 1);
     let ended = Outcome::Ended(EndReason::FollowEnded);
@@ -377,51 +369,66 @@ fn a_follow_wakes_its_record_at_its_ending_alone() {
     assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
 }
 
-/// A follow that was never opened ends with what its batch answered, and
-/// its reader's own ending of it is then late.
+/// It ends once, and a second ending is late.
 #[test]
 fn a_follow_that_cannot_be_opened_wakes_its_record() {
-    let step = |step| Outcome::Result(Results { steps: vec![step] });
-    let refused = StepRefusal::Unsupported;
     for (outcome, why) in [
         (Outcome::NotResponding, Unanswered::NotResponding),
         (
-            step(StepOutcome::Failed),
+            Outcome::Ended(EndReason::FollowEnded),
             Unanswered::Ended(EndReason::FollowEnded),
         ),
+        (Outcome::NotThere, Unanswered::NotThere),
         (
-            step(StepOutcome::NotThere(Missing::Object)),
-            Unanswered::NotThere,
-        ),
-        (
-            step(StepOutcome::Refused(refused)),
+            Outcome::Refused(Refusal::Unsupported),
             Unanswered::Refused(Refusal::Unsupported),
         ),
-        (
-            step(StepOutcome::Skipped),
-            Unanswered::Refused(Refusal::Malformed),
-        ),
+        (activated(), Unanswered::Refused(Refusal::Malformed)),
     ] {
         let mut rig = Rig::new();
         let follow = rig.listening();
+        let listener = rig.generation(Peer::Listener);
         rig.answer(Peer::Listener, outcome);
-        assert_eq!(rig.took(), ["cancel Listener Withdrawn"]);
+        let cancel = |did: &String| did.starts_with("cancel Listener");
+        assert!(!rig.took().iter().any(cancel));
         assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
         let ended = Outcome::Ended(EndReason::FollowEnded);
-        let listener = rig.generation(Peer::Listener);
         rig.send(listener, fixtures::ended(follow, ended));
         assert_eq!(rig.woke(), []);
     }
 }
 
 #[test]
-fn dropping_a_follow_cancels_it_with_the_batch_that_opens_it() {
+fn dropping_a_follow_cancels_it() {
     let mut rig = Rig::new();
     rig.listening();
     rig.apply(|core| core.features.probe.keep_follow(None));
-    assert_eq!(rig.took(), ["cancel Listener Withdrawn Withdrawn"]);
+    assert_eq!(rig.took(), ["cancel Listener Withdrawn"]);
     let open = &rig.peers[&rig.generation(Peer::Listener)].open;
     assert_eq!(open.len(), 0);
+}
+
+/// It waits as long as its reader takes to start.
+#[test]
+fn a_follow_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
+    for dropped in [false, true] {
+        let mut rig = Rig::new();
+        rig.apply(|core| core.serve(Peer::Listener));
+        rig.watch_desktop();
+        rig.pass(HANDLING_DEADLINE * 2);
+        assert_eq!(rig.woke(), []);
+        if dropped {
+            rig.apply(|core| core.features.probe.keep_follow(None));
+        }
+        rig.took();
+        rig.ready(Peer::Listener);
+        let sent: &[&str] = if dropped {
+            &[]
+        } else {
+            &["ask Listener Follow"]
+        };
+        assert_eq!(rig.took(), sent);
+    }
 }
 
 /// A node is kept while the job that read it has it, then while a record
@@ -629,8 +636,6 @@ fn a_question_and_a_watch_keep_what_they_name() {
     rig.answer(APP, activated());
     assert_eq!(rig.keeps(APP), ids(&[]));
     rig.answer(APP, found(2));
-    let opened = vec![StepOutcome::Done(Done::Follow(Following::Opened))];
-    rig.answer(APP, Outcome::Result(Results { steps: opened }));
     assert_eq!(rig.kept(APP), ids(&[2]));
     rig.apply(|core| core.features.probe.keep_follow(None));
     assert_eq!(rig.kept(APP), ids(&[]));

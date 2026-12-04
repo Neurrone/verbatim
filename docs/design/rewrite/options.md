@@ -4,7 +4,7 @@ Status: options study, Claude, 2026-11-28. Nothing in the repository changes bec
 
 ## Assessment first
 
-- Protocol: take the slice's four messages (`Ask`, `Cancel`, `Held`, `Answer`), with standing requests. A fully declarative subscription model would also cover the follows. But Dickson ruled on 2026-11-28 that a follow is a standing request opened inside a batch ("Follow becomes one"), so I give that model as an option and do not recommend it.
+- Protocol: take the slice's four messages (`Ask`, `Cancel`, `Held`, `Answer`), with standing requests. A fully declarative subscription model would also cover the follows. But Dickson ruled that a follow is a standing request, opened on its own and not inside a batch of reads (2026-12-04, replacing their ruling of 2026-11-28), so I give that model as an option and do not recommend it.
 - Event queue: replace the paused async function with one pure reducer that never awaits. Each queue entry's waiting state would be a sealed enum, built from the focus stages the slice design already defines (tell, accepted, walked, read). The stages already carry the state, so the async layer only threads them through. Removing it removes the checkpoint, the rebuild and the driver's invariants about paused functions, and makes Core's whole state plain data that can be cloned, serialized and forked. This reverses ADR 0003's ruling "Core's code is async functions" (Dickson, 2026-11-14), so it is his call. If he keeps async functions, a seeded simulator still works. Dropbox's Trinity tests a Rust future under a custom executor.
 - Reader concurrency: each process gets one root reducer that runs without I/O. Threads become executors that hold no state: they run a job, post its completion and touch no shared record. COM objects stay in an arena owned by the executor that made them. The reducer holds only their ids. A hung call is modelled as a job whose completion never arrives. Which work runs on which thread is unchanged, so Dickson's item 3 is not touched, but the per-application threads' lifecycles move into the root's records.
 - Element lifetime: release by scope. Every id belongs to the request or tell that minted it, and goes when that scope ends. A batch can mint into a standing scope named when Core asks. This removes the position counter and the computed held set, and release rides on the one ending every request already has. It replaces ADR 0006's "Nodes are released by message position" and changes Core's protocol, so it is Dickson's call (item 4). Leases and reference counts are rejected.
@@ -48,7 +48,7 @@ All of these are rules about where an entry waits and what is dropped. None of t
   - Peers send `Answer { number, Item | Final }`.
   - The listener's events are items of Core's standing desktop `Follow`.
   - A generation's life is the standing request `Serve`, with `Started` and `Ready` as its items and `Ended` as its final outcome; liveness is a `Ping` with a due.
-  - A follow is a standing request opened by a batch step.
+  - A follow is a standing request: a batch whose one step is a `Follow`.
 - What it removes:
   - The request table's owner, stages and generation, because each request hangs off its peer's record.
   - `ApplicationExited`.
@@ -77,7 +77,7 @@ All of these are rules about where an entry waits and what is dropped. None of t
 - Under a simulator: very good. The peer's desired state is a pure function of Core's records, so one property covers holds and follows: the peer converges to the view.
 - Failure modes:
   - Reconciling is a second interpreter of the same fact. The peer decides when a follow opens, so the rule "the follow is registered before the focus's states are read" moves into the peer's reconciliation order.
-  - It conflicts with Dickson's 2026-11-28 ruling that a follow is a standing request opened inside the read's batch.
+  - It conflicts with Dickson's ruling that a follow is a standing request, opened on its own and not inside a batch of reads (2026-12-04, replacing their ruling of 2026-11-28).
 - Precedent:
   - Elm's runtime asks the program for `subscriptions : Model -> Sub Msg` (https://guide.elm-lang.org/effects/time.html), and "Elm manages all the details of subscriptions instead of you" (`Platform/Sub.elm`, https://raw.githubusercontent.com/elm/core/master/src/Platform/Sub.elm).
   - DCOM's garbage-collection ping sends the client's set of held object ids. When the set has changed, `ComplexPing` sends only the additions and removals (MS-DCOM 3.2.6.1, https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-dcom/8abedee5-e226-43e7-bb7c-34d0ac6a3c38).

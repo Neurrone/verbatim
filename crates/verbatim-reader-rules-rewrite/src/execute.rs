@@ -8,9 +8,8 @@ use std::sync::Arc;
 
 use verbatim_model::matcher::Matcher;
 use verbatim_model::peer::batch::{
-    Ancestry, BatchStep, Condition, Descendant, Descended, Done, Followed, Following, Holds,
-    Missing, NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, View, Walk,
-    WalkEnd,
+    Ancestry, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
+    NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, View, Walk, WalkEnd,
 };
 use verbatim_model::peer::{Bound, Id, IdRef};
 use verbatim_model::property::{PropertyId, PropertyValues};
@@ -26,8 +25,8 @@ use crate::values::{self, Object, cache_for};
 /// it does a wait, whose checks are jobs of their own.
 #[must_use]
 pub fn of_worker(op: &Op) -> bool {
-    let desktop = matches!(op, Op::Follow(step) if matches!(step.of, Followed::Desktop(_)));
-    !desktop && !matches!(op, Op::Ping(_) | Op::Barrier(_) | Op::WaitForCaret(_))
+    let filters = matches!(op, Op::Follow(step) if matches!(step.of, Followed::Filters(_)));
+    !filters && !matches!(op, Op::Ping(_) | Op::Barrier(_) | Op::WaitForCaret(_))
 }
 
 /// Whether this step begins a job of its own, so that a `Cancel` read
@@ -95,11 +94,8 @@ impl<P: Platform> Segment<'_, P> {
     /// The steps it runs.
     pub fn steps(&self) -> impl Iterator<Item = &BatchStep> {
         let steps = self.run.batch.steps().iter().skip(self.run.place());
-        let mut followed = false;
-        steps.enumerate().map_while(move |(place, step)| {
-            let begins = followed || (place > 0 && acts(&step.op));
-            // The root makes a follow's registration at once.
-            followed = matches!(step.op, Op::Follow(_));
+        steps.enumerate().map_while(|(place, step)| {
+            let begins = place > 0 && acts(&step.op);
             (of_worker(&step.op) && !begins).then_some(step)
         })
     }
@@ -246,14 +242,11 @@ impl<P: Platform> Segment<'_, P> {
                         elements.push(Transit::of(element));
                     }
                 }
-                // Core holds the node as long as the follow lasts.
-                self.run.opened.push(Opened {
-                    number: step.number,
-                    node: node.id(),
+                self.run.opened = Some(Opened {
                     elements,
                     group: *group,
                 });
-                Done::Follow(Following::Opened)
+                Done::Follow(())
             }
             op => return self.text_step(platform, op, found),
         })

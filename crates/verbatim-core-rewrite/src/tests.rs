@@ -20,8 +20,8 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
-    Answer, Asked, Baseline, Id, IdRef, Item, NamesIds as _, Node, Outcome, PeerGeneration, Plan,
-    RequestNumber, Time, ToPeer, fixtures, step,
+    Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, Node, Outcome, PeerGeneration,
+    Plan, RequestNumber, Time, ToPeer, fixtures, step,
 };
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
@@ -56,6 +56,8 @@ struct Rig {
     /// What the last batch sent names, and the window it is judged by.
     named: Vec<Id>,
     judged: Option<WindowHandle>,
+    /// How long Core awaits the last request sent.
+    bound: Option<Bound>,
     /// The requests each check asked about.
     checked: Vec<Vec<RequestNumber>>,
     /// The check the shell has yet to answer.
@@ -85,6 +87,7 @@ impl Rig {
             pings: Vec::new(),
             named: Vec::new(),
             judged: None,
+            bound: None,
             checked: Vec::new(),
             asked_of: None,
             hung: Vec::new(),
@@ -162,6 +165,7 @@ impl Rig {
                             batch.names_ids(&mut |named| self.named.push(named.id()));
                         }
                         self.judged = judged;
+                        self.bound = Some(ask.due);
                         if kind(&ask.ask) == "Ping" && !self.silent.contains(&to) {
                             self.pings.push((to, ask.number));
                             return None;
@@ -311,9 +315,8 @@ impl Rig {
         self.item(Peer::Supervisor, serve, Item::Ready);
     }
 
-    /// The listener with its desktop follow open, whose number this is.
-    fn listening(&mut self) -> RequestNumber {
-        self.up(Peer::Listener);
+    /// Has the probe's record watch the desktop.
+    fn watch_desktop(&mut self) {
         self.apply(|core| {
             let filters = Filters {
                 kinds: vec![EventKind::UiaFocus],
@@ -325,9 +328,14 @@ impl Rig {
             let call = core.call(Peer::Listener, follow, key);
             core.features.probe.keep_follow(Some(call));
         });
+    }
+
+    /// The listener with its desktop follow open, whose number this is.
+    fn listening(&mut self) -> RequestNumber {
+        self.up(Peer::Listener);
+        self.watch_desktop();
         assert_eq!(self.took(), ["ask Listener Follow"]);
-        let side = &self.peers[&self.generation(Peer::Listener)];
-        *side.open.iter().max().expect("a follow is open")
+        self.last(Peer::Listener)
     }
 
     /// The ids `peer` keeps, as of a message sent to it now.

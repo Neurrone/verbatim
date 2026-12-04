@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::MOST_ABANDONED;
-use verbatim_model::peer::{EndReason, Item, Outcome, fixtures};
+use verbatim_model::peer::{EndReason, Item, Outcome, Unanswered, fixtures};
 
 use super::{APP, OTHER, Rig, activated, ask, just_under, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::turn::after;
+use crate::probe::Woke;
 use crate::{Decision, Effect, Ended, Input, Peer};
 
 #[test]
@@ -186,6 +187,43 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
         EndReason::PeerEnded,
     ));
     assert_eq!(rig.woke(), [gone]);
+}
+
+/// Whether or not it was opened, which Core does not know.
+#[test]
+fn a_readers_end_ends_its_follow_once() {
+    for told in [false, true] {
+        let mut rig = Rig::new();
+        let follow = rig.listening();
+        if told {
+            rig.tell(follow, EventKind::UiaFocus, 7);
+        }
+        let listener = rig.generation(Peer::Listener);
+        rig.step(Input::PipeEnded(listener));
+        let late = Outcome::Ended(EndReason::FollowEnded);
+        rig.step(Input::Answer(listener, fixtures::ended(follow, late)));
+        let why = Unanswered::Ended(EndReason::PeerEnded);
+        assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
+    }
+}
+
+/// Verbatim would hear nothing more from it.
+#[test]
+fn a_listener_that_ends_the_desktops_follow_is_ended_and_run_again() {
+    let mut rig = Rig::new();
+    rig.listening();
+    rig.answer(Peer::Listener, Outcome::Ended(EndReason::FollowEnded));
+    rig.pass(Duration::ZERO);
+    assert_eq!(
+        rig.took(),
+        [
+            "close gone",
+            "cancel Supervisor Withdrawn",
+            "ask Supervisor Serve Listener"
+        ]
+    );
+    let why = Unanswered::Ended(EndReason::FollowEnded);
+    assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
 }
 
 /// An id of an ended generation names nothing of the next one's.

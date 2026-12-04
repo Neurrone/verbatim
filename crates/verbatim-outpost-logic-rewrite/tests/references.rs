@@ -5,7 +5,7 @@ mod served;
 
 use std::collections::BTreeSet;
 
-use served::{Served, focus, follow, read_text};
+use served::{Served, focus, read_text};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
     Barrier, BatchStep, Descendants, Done, Missing, Op, Ping, Point, Read, Results, StepOutcome,
@@ -121,9 +121,9 @@ fn a_step_that_fails_partway_releases_what_it_had_kept() {
 fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    served.ask(2, vec![step(follow(&node, 20))]);
-    // These and the two answers are all that Core has room for.
-    for _ in 2..64 {
+    served.follow(20, &node);
+    // These and the read's answer are all that Core has room for.
+    for _ in 1..64 {
         served.heard(20, EventKind::UiaPropertyChanged);
     }
     served.work();
@@ -172,8 +172,8 @@ fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root()
 fn an_event_merged_into_a_newer_one_releases_its_element() {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    served.ask(2, vec![step(follow(&node, 20))]);
-    for _ in 2..64 {
+    served.follow(20, &node);
+    for _ in 1..64 {
         served.heard(20, EventKind::UiaPropertyChanged);
     }
     served.work();
@@ -228,7 +228,8 @@ fn a_reference_to_what_was_released_or_is_of_the_wrong_sort_is_not_there() {
 fn no_two_objects_ever_share_an_id() {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    served.ask(2, vec![step(follow(&node, 20)), options(), options()]);
+    served.follow(20, &node);
+    served.ask(2, vec![options(), options()]);
     let caret = EventKind::UiaTextSelectionChanged;
     served.heard(20, caret);
     served.heard(20, caret);

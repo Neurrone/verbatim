@@ -6,7 +6,7 @@ use std::time::Duration;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::{
-    Item, Outcome, Plan, RequestNumber, Tell, Told, Unanswered, fixtures, step,
+    Bound, EndReason, Item, Outcome, Plan, RequestNumber, Tell, Told, Unanswered, fixtures, step,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
@@ -694,16 +694,60 @@ fn an_older_result_forgets_no_newer_withdrawn_request() {
     assert_eq!(did(&mut rig), ["stop"]);
 }
 
-#[test]
-fn a_watch_is_never_checked() {
-    let mut rig = in_window(1);
-    focus(&mut rig, 1);
+/// Has the probe's record watch the focus.
+fn watch_focus(rig: &mut Rig) {
     rig.apply(|core| {
         let node = core.features.probe.node().expect("a focus");
         let follow = step::Follow::of(node, FollowGroup::Base, None);
         let call = core.call(APP, follow, RecordKey::Probe);
         core.features.probe.keep_follow(Some(call));
     });
+}
+
+#[test]
+fn a_watch_is_never_checked() {
+    let mut rig = in_window(1);
+    focus(&mut rig, 1);
+    watch_focus(&mut rig);
     rig.pass(CHECK * 2);
     assert_eq!(rig.checked, [[]; 0]);
+}
+
+/// Its reader's worker absorbs the wait, so the shell sends it to a window
+/// that is hung.
+#[test]
+fn a_watch_has_no_due_time_and_no_window_to_refuse_it_for() {
+    let mut rig = in_window(1);
+    focus(&mut rig, 1);
+    watch_focus(&mut rig);
+    assert_eq!(rig.took(), ["ask 40 Follow"]);
+    assert_eq!((rig.judged, rig.bound), (None, Some(Bound::Open)));
+}
+
+#[test]
+fn an_outpost_that_ends_a_watch_is_kept() {
+    let mut rig = in_window(1);
+    focus(&mut rig, 1);
+    watch_focus(&mut rig);
+    rig.took();
+    rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
+    assert_eq!(rig.took(), [""; 0]);
+    let why = Unanswered::Ended(EndReason::FollowEnded);
+    assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
+}
+
+#[test]
+fn a_withdrawn_watch_in_the_way_is_stopped_once() {
+    let mut rig = in_window(1);
+    focus(&mut rig, 1);
+    watch_focus(&mut rig);
+    rig.apply(|core| {
+        core.features.probe.keep_follow(None);
+        core.features.probe.keep_node(None);
+    });
+    did(&mut rig);
+    rig.goes_to(&[3]);
+    rig.step(Input::Probe(reads(3)));
+    rig.pass(SWITCHED);
+    assert_eq!(did(&mut rig), ["ask 40 Activate", "stop"]);
 }

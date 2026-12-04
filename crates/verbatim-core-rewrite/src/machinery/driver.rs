@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{Batch, Done, Following, MOST_ABANDONED, Malformed, StepOutcome};
+use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, StepOutcome};
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
     HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Role, Time, ToPeer,
@@ -20,8 +20,8 @@ use super::cx::Wanted;
 use super::keys::{HeldKey, Press, RELEASE_AFTER};
 use super::kinds::Kind;
 use super::links::{
-    self, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Opening, Out,
-    Owner, Peer, Posed, State, Unsent,
+    self, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Out, Owner, Peer,
+    Posed, State, Unsent,
 };
 use super::peers;
 use super::queue::{Front, WaitPoint, Waits};
@@ -273,6 +273,7 @@ impl Driver {
     #[must_use]
     pub fn dump(&self) -> Dump {
         let front = self.core.queue.front();
+        let requests = self.core.links.requests().into_iter();
         Dump {
             front: front.and_then(Front::point),
             awaited: front.and_then(|front| match front.run.waits {
@@ -281,7 +282,7 @@ impl Driver {
             }),
             paused: self.core.queue.paused(),
             waiting: self.core.queue.len(),
-            requests: self.core.links.awaited(),
+            requests: requests.map(|(number, _)| number).collect(),
             utterances: self.core.utterances.awaited(),
             held: self.core.links.held(),
         }
@@ -401,12 +402,6 @@ impl Driver {
             self.log(Decision::Late(number));
             return;
         };
-        let opens = |(_, out): &(&RequestNumber, &Out)| out.opening == Opening::Asked(number);
-        if let Some(follow) = up.out.iter().find(opens).map(|(follow, _)| *follow) {
-            self.count(from, Fate::Stepped);
-            self.opened(follow, answer.part);
-            return;
-        }
         let Some(out) = up.out.get(&number) else {
             self.count(from, Fate::Late);
             self.log(Decision::Late(number));
@@ -416,31 +411,17 @@ impl Driver {
         self.count(from, Fate::Stepped);
         match answer.part {
             Part::Item { item, .. } => self.item(number, item),
-            Part::Final(outcome) => self.settle(number, EndedBy::Peer(from), ending(outcome)),
-        }
-    }
-
-    /// The batch that opens `follow` was answered: the follow has its own
-    /// ending, unless it was never opened.
-    fn opened(&mut self, follow: RequestNumber, part: Part) {
-        if let Some(out) = self.core.links.out(follow) {
-            out.opening = Opening::Opened;
-        }
-        let step = match part {
-            Part::Final(outcome) => ending(outcome).map(|results| results.steps.into_iter().next()),
-            Part::Item { .. } => Err(Unanswered::Refused(Refusal::Malformed)),
-        };
-        let why = match step {
-            Ok(Some(StepOutcome::Done(Done::Follow(Following::Opened)))) => return,
-            Ok(Some(StepOutcome::Refused(_))) => Unanswered::Refused(Refusal::Unsupported),
-            Ok(Some(StepOutcome::NotThere(_))) => Unanswered::NotThere,
-            Ok(Some(StepOutcome::Failed)) => Unanswered::Ended(EndReason::FollowEnded),
-            Ok(Some(StepOutcome::Done(_) | StepOutcome::Skipped) | None) => {
-                Unanswered::Refused(Refusal::Malformed)
+            Part::Final(outcome) => {
+                let ending = ending(outcome);
+                let over = matches!(ending, Err(Unanswered::Ended(EndReason::FollowEnded)));
+                self.settle(number, EndedBy::Peer(from), ending);
+                // Nothing is heard without the desktop's follow, and the
+                // listener has no other.
+                if over && self.serving(Peer::Listener) == Some(from) {
+                    self.kill(from);
+                }
             }
-            Err(why) => why,
-        };
-        self.withdraw(follow, CancelReason::Withdrawn, why);
+        }
     }
 
     /// Judges a probed peer by how its probe ended.
@@ -606,18 +587,10 @@ impl Driver {
         reason: CancelReason,
     ) {
         if let Some(up) = sent_to.and_then(|generation| self.core.links.up(generation)) {
-            let batch = match out.opening {
-                Opening::None => Some(number),
-                Opening::Asked(batch) => Some(batch),
-                Opening::Opened => None,
-            };
-            if let (CancelReason::Withdrawn, Some(batch), Some(about)) =
-                (reason, batch, out.about())
-            {
-                up.withdrawn.push((batch, about));
-            }
-            if let Opening::Asked(batch) = out.opening {
-                up.cancels.push((batch, reason));
+            // A follow may be open, and have no call: stopping it then does
+            // nothing.
+            if let (CancelReason::Withdrawn, Some(about)) = (reason, out.about()) {
+                up.withdrawn.push((number, about));
             }
             up.cancels.push((number, reason));
         }
@@ -676,8 +649,8 @@ impl Driver {
         let asked = serving
             .ok_or(Unanswered::Ended(EndReason::PeerEnded))
             .and_then(|to| Ok((to, links::batch(posed.steps, &posed.names, to)?)));
-        let follow = posed.number != posed.sent_as;
-        let at = (!follow).then_some(due);
+        let follows = matches!(&asked, Ok((_, batch)) if batch.watch().is_some());
+        let at = (!follows).then_some(due);
         let named = posed.names.iter().flatten().next();
         let program = peer.role().and_then(Role::program);
         let program = program.or_else(|| named.and_then(|object| object.program()));
@@ -687,11 +660,6 @@ impl Driver {
             program,
             window: posed.window,
             sent: self.core.now,
-            opening: if follow {
-                Opening::Asked(posed.sent_as)
-            } else {
-                Opening::None
-            },
             due: None,
         };
         match asked {
@@ -700,7 +668,6 @@ impl Driver {
                 out.due = at.map(due);
                 let unsent = Unsent {
                     number: posed.number,
-                    sent_as: posed.sent_as,
                     bound: at.map_or(Bound::Open, Bound::At),
                     ask: Asked::Batch(batch),
                     out,
@@ -709,7 +676,7 @@ impl Driver {
             }
             Err(why) => {
                 if why == Unanswered::Refused(Refusal::Malformed) {
-                    self.log(Decision::Defect(Defect::Plan(posed.sent_as)));
+                    self.log(Decision::Defect(Defect::Plan(posed.number)));
                 }
                 self.deliver(out, posed.number, None, Err(why));
             }
@@ -732,7 +699,6 @@ impl Driver {
         let due = at.map(|at| self.core.timers.at(at, Timed::Request(number)));
         let unsent = Unsent {
             number,
-            sent_as: number,
             bound: at.map_or(Bound::Open, Bound::At),
             ask,
             out: Out {
@@ -741,7 +707,6 @@ impl Driver {
                 program: None,
                 window: None,
                 sent: self.core.now,
-                opening: Opening::None,
                 due,
             },
         };
@@ -760,14 +725,13 @@ impl Driver {
             return;
         }
         let Unsent {
-            number: ticket,
-            sent_as: number,
+            number,
             bound: due,
             ask,
             mut out,
         } = unsent;
         out.sent = self.core.now;
-        let window = out.window.filter(|_| out.opening == Opening::None);
+        let window = out.judged_by();
         let held = match window {
             // The shell may refuse to send it, so it tells the peer nothing
             // for certain.
@@ -776,10 +740,10 @@ impl Driver {
         };
         let Some(up) = self.core.links.up(generation) else {
             let ended = Unanswered::Ended(EndReason::PeerEnded);
-            self.deliver(out, ticket, None, Err(ended));
+            self.deliver(out, number, None, Err(ended));
             return;
         };
-        up.out.insert(ticket, out);
+        up.out.insert(number, out);
         let ask = Ask {
             number,
             due,

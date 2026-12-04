@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Op, StepOutcome, StepRefusal};
+use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, StepRefusal};
 use verbatim_model::peer::{
     Ask, Asked, CancelReason, EndReason, Id, Item, Outcome as Ending, Refusal, RequestNumber, Time,
     ToPeer, Told,
@@ -51,7 +51,7 @@ enum Request<E> {
     Looking(Watch),
     /// A batch at its `Barrier`.
     Held(Box<Run<E>>),
-    /// A follow of this node.
+    /// A follow of this node, from when it arrives.
     Following(Id),
 }
 
@@ -123,7 +123,23 @@ impl<E: Clone> Outpost<E> {
             }) => {
                 self.reader.held(&held);
                 match ask {
-                    Asked::Batch(batch) => self.advance(Run::new(number, due, batch), now),
+                    Asked::Batch(batch) => {
+                        match batch.watch() {
+                            Some(Followed::Object { node, .. }) => {
+                                // Core holds the node as long as the follow
+                                // lasts.
+                                let following = Request::Following(node.id());
+                                self.requests.insert(number, following);
+                            }
+                            // The desktop's, which is the listener's.
+                            Some(_) => {
+                                let refused = Ending::Refused(Refusal::Unsupported);
+                                return self.reader.end(number, refused);
+                            }
+                            None => {}
+                        }
+                        self.advance(Run::new(number, due, batch), now);
+                    }
                     Asked::Serve(_) | Asked::Listen => {
                         self.reader
                             .end(number, Ending::Refused(Refusal::Unsupported));
@@ -144,9 +160,6 @@ impl<E: Clone> Outpost<E> {
     /// the next others to the worker.
     fn advance(&mut self, mut run: Run<E>, now: Time) {
         let number = run.number;
-        for opened in std::mem::take(&mut run.opened) {
-            self.follow(opened);
-        }
         while let Some(op) = run.next() {
             if of_worker(op) {
                 self.reader.crew.give(self.reading, Job::Steps(run));
@@ -165,7 +178,7 @@ impl<E: Clone> Outpost<E> {
                     self.requests.insert(number, Request::Held(Box::new(run)));
                     return;
                 }
-                // The desktop's follow, which is the listener's.
+                // A change of the desktop's follow, which is the listener's.
                 (None, _) => StepOutcome::Refused(StepRefusal::Unsupported),
             };
             run.answer(outcome);
@@ -173,15 +186,29 @@ impl<E: Clone> Outpost<E> {
         self.reader.answer(self.reading, run);
     }
 
-    fn follow(&mut self, opened: Opened<E>) {
-        self.requests
-            .insert(opened.number, Request::Following(opened.node));
-        if !opened.elements.is_empty() {
-            let on = Registering::Elements(opened.elements, opened.group);
-            self.reader
-                .crew
-                .give(self.registering, Job::Register(opened.number, on));
+    /// Registers a follow on what the worker found, or ends it with why it
+    /// found nothing.
+    fn opened(&mut self, mut run: Run<E>) {
+        let number = run.number;
+        if !self.requests.contains_key(&number) {
+            return self.reader.crew.discard(self.reading, run);
         }
+        if let Some(Opened { elements, group }) = run.opened.take() {
+            // An MSAA object has none: the listener hears its events.
+            if !elements.is_empty() {
+                let on = Registering::Elements(elements, group);
+                let job = Job::Register(number, on);
+                self.reader.crew.give(self.registering, job);
+            }
+            return;
+        }
+        self.requests.remove(&number);
+        let why = match run.finish().pop() {
+            Some(StepOutcome::Refused(_)) => Ending::Refused(Refusal::Unsupported),
+            Some(StepOutcome::NotThere(_)) => Ending::NotThere,
+            _ => Ending::Ended(EndReason::FollowEnded),
+        };
+        self.reader.end(number, why);
     }
 
     /// Takes on each batch held at its `Barrier`, while no work is left.
@@ -221,6 +248,7 @@ impl<E: Clone> Outpost<E> {
 
     fn completed(&mut self, outcome: Outcome<E>, now: Time) {
         match outcome {
+            Outcome::Ran(run) if run.watch().is_some() => self.opened(run),
             Outcome::Ran(run) => match self.requests.remove(&run.number) {
                 // The key has shown no effect yet.
                 Some(Request::Looking(watch)) if run.place() == watch.step => {

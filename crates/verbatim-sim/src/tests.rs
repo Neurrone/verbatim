@@ -235,7 +235,7 @@ fn each_mistake_of_a_job_breaks_its_rule() {
 fn a_failing_run_shrinks_to_choices_that_replay_it() {
     let press: Option<PressJob> = Some(carries_across_ask);
     let profile = Profile { press, ..PLAIN };
-    let ran = seeded(27, profile);
+    let ran = seeded(5, profile);
     let least = shrunk(&ran, profile).to_string();
     // A key press, and a read that takes as long as a key is held.
     assert_eq!(least, "script 0 12, outposts 6");

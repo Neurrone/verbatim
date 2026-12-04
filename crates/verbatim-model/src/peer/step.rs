@@ -275,8 +275,8 @@ impl<S: PropertySet> Tree<S> {
     }
 }
 
-/// Opens a follow, a request of its own that lasts until what it follows is
-/// gone, its peer ends or its owner lets it go. Only a record asks one.
+/// A follow: a request that lasts until what it follows is gone, its peer
+/// ends or its owner lets it go. Only a record asks one.
 #[derive(Debug)]
 pub struct Follow(Followed);
 
@@ -297,17 +297,35 @@ impl Follow {
         Self(Followed::Desktop(filters))
     }
 
-    /// Changes the follow already open on this, which keeps its number.
-    #[must_use]
-    pub fn update(self) -> UpdateFollow {
-        UpdateFollow(self.0)
-    }
-
     pub(super) fn into_followed(self) -> Followed {
         self.0
     }
 }
 
-/// Changes a follow already open; answered once the change is made.
+/// Changes the filters of the open follow of the desktop.
 #[derive(Debug)]
-pub struct UpdateFollow(pub(super) Followed);
+pub struct ChangeFilters(batch::Filters);
+
+impl ChangeFilters {
+    /// Changes them to `filters`.
+    #[must_use]
+    pub const fn new(filters: batch::Filters) -> Self {
+        Self(filters)
+    }
+}
+
+impl Step for ChangeFilters {
+    type Answer = ();
+
+    fn op(self) -> Op {
+        let of = Followed::Filters(self.0);
+        batch::Follow { of }.into()
+    }
+
+    fn parse(done: Done) -> Result<(), Malformed> {
+        match done {
+            Done::Follow(()) => Ok(()),
+            _ => Err(Malformed::Kind),
+        }
+    }
+}

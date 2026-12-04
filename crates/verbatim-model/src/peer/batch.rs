@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::ids::{Anchor, Baseline, IdRef, Node, Token, names_no_ids};
-use super::message::{ProcessKey, RequestNumber, Time};
+use super::message::{ProcessKey, Time};
 pub use crate::batch::{
     Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
     MAX_FIND_MATCHES, MAX_NODES, MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, RangeText,
@@ -211,6 +211,9 @@ pub enum Followed {
     /// Every event of the desktop that passes these filters, of the
     /// listener alone.
     Desktop(Filters),
+    /// Nothing more: changes the filters of the open follow of the desktop,
+    /// and is answered at once.
+    Filters(Filters),
 }
 
 /// What the listener tells Core of.
@@ -220,8 +223,9 @@ pub struct Filters {
     pub kinds: Vec<EventKind>,
     /// The processes whose events are left out.
     pub ignored: Vec<Pid>,
-    /// The processes Core knows as the follow starts. A listener that
-    /// replaces another tells which of them have exited since.
+    /// The processes Core knows as the follow starts, which a change leaves
+    /// as they were. A listener that replaces another tells which of them
+    /// have exited since.
     pub known: Vec<ProcessKey>,
 }
 
@@ -335,14 +339,12 @@ steps! {
         /// The object.
         subject: Subject,
     } => Option<ActionName>,
-    /// Open a follow. At the listener alone, one that follows this already
-    /// is changed instead.
+    /// Follow something, or change what is followed: the one step of its
+    /// batch.
     Follow {
-        /// The number of the request it opens.
-        number: RequestNumber,
         /// What it follows.
         of: Followed,
-    } => Following,
+    } => (),
     /// The caret and the selection.
     Caret {
         /// The text subject.
@@ -584,15 +586,6 @@ pub struct Descended {
     pub nodes: Vec<Descendant>,
     /// Whether the walk visited every node it was asked to.
     pub complete: bool,
-}
-
-/// What a [`Follow`] did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Following {
-    /// It opened its request.
-    Opened,
-    /// It changed the follow that was open, and opened none.
-    Updated,
 }
 
 /// A selection's ends, held.
@@ -875,11 +868,13 @@ impl Batch {
     ///
     /// # Errors
     ///
-    /// When it has no steps or too many, a step is out of its bounds, or
-    /// one names a later step or a kind of answer an earlier one does not
+    /// When it has no steps or too many, a [`Follow`] is not its only step, a
+    /// step is out of its bounds, or one names a later step or a kind of answer an earlier one does not
     /// give.
     pub fn new(steps: Vec<BatchStep>) -> Result<Self, Malformed> {
-        if steps.is_empty() || steps.len() > MAX_STEPS {
+        let follows = steps.iter().any(|step| matches!(step.op, Op::Follow(_)));
+        let most = if follows { 1 } else { MAX_STEPS };
+        if steps.is_empty() || steps.len() > most {
             return Err(Malformed::StepCount);
         }
         for (place, step) in steps.iter().enumerate() {
@@ -908,6 +903,19 @@ impl Batch {
     #[must_use]
     pub fn steps(&self) -> &[BatchStep] {
         &self.steps
+    }
+
+    /// What it follows, if it opens a follow: its events are then its items,
+    /// and its one ending comes as the follow ends or cannot be opened.
+    #[must_use]
+    pub fn watch(&self) -> Option<&Followed> {
+        match self.steps.first().map(|step| &step.op) {
+            Some(Op::Follow(step)) => match &step.of {
+                of @ (Followed::Object { .. } | Followed::Desktop(_)) => Some(of),
+                Followed::Filters(_) => None,
+            },
+            _ => None,
+        }
     }
 }
 
@@ -1087,7 +1095,6 @@ pub struct Results {
 names_no_ids!(
     Check,
     Filters,
-    Following,
     FoundText,
     Located,
     Missing,

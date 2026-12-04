@@ -59,8 +59,10 @@ itself included for the requests it asks.
 
 A record holds a `Call` for a request and a `Due` for a time. Dropping either
 sends its number on a channel the driver reads, which ends the request or the
-timer. A follow's `Call` ends with the follow, not with the batch that opened
-it.
+timer. A follow's `Call` ends with the follow.
+
+A follow is a request with no due time, so no check judges it. If the listener
+ends the desktop's follow, Core ends the listener, which is then run again.
 
 A change asks first and stores the ticket in a second statement, since the
 ask borrows all of Core:

@@ -6,17 +6,21 @@ use served::{Served, focus, follow};
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Barrier, Done, Following, Missing, Op, Ping, Read, Results, StepOutcome, Vitals,
+    Barrier, Done, Filters, Follow, Followed, Missing, Op, Ping, Read, StepOutcome, StepRefusal,
+    Vitals,
 };
 use verbatim_model::peer::fixtures::{ended, request, result, text};
-use verbatim_model::peer::{Answer, CancelReason, EndReason, Id, IdRef, Item, Outcome, Part, Told};
+use verbatim_model::peer::{
+    Answer, CancelReason, EndReason, Id, IdRef, Item, Outcome, Part, Refusal, Told,
+};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::MsaaIds;
 use verbatim_model::tell::TellWindow;
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
 use verbatim_reader_rules_rewrite::event::acceptance;
-use verbatim_reader_rules_rewrite::platform::Platform;
+use verbatim_reader_rules_rewrite::platform::{CallError, Platform};
+use verbatim_reader_rules_rewrite::worker::Outcome as Worked;
 
 /// The reading worker, the registering one, and the first to replace one.
 const READING: u64 = 0;
@@ -46,12 +50,11 @@ fn not_there(number: u64) -> Did {
     Did::Sent(result(request(number), missing))
 }
 
-/// Follows the focus, read by request 1, as request 20, asked by request 2.
+/// Follows the focus, read by request 1, as request 20.
 fn following() -> (Served, Id) {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    let done = served.ask(2, vec![step(follow(&node, 20))]);
-    assert_eq!(text(&done), text(&[Done::Follow(Following::Opened)]));
+    served.follow(20, &node);
     served.bench.did();
     (served, node.id())
 }
@@ -211,7 +214,7 @@ fn a_hung_window_is_reported_and_its_event_told() {
         (EventKind::UiaTextChanged, Told::Followed { runtime_id })
     };
     let first = reports(&mut served);
-    assert_eq!(first.len(), 62);
+    assert_eq!(first.len(), 63);
     assert_eq!(text(&&first[..2]), text(&[report(), changed()]));
     let ack = served.bench.hold(64, &[node]);
     served.input(Input::Core(ack));
@@ -223,14 +226,11 @@ fn a_follow_tells_its_events_until_its_window_goes() {
     let mut served = Served::new(0);
     let node = served.focus(1);
     served.bench.did();
-    served.send(2, vec![step(follow(&node, 20))]);
-    served.work();
-    let opened = StepOutcome::Done(Done::Follow(Following::Opened));
+    served.follow(20, &node);
     assert_eq!(
         served.bench.did(),
         [
-            Did::Gave(READING, Given::Steps(2)),
-            Did::Sent(result(request(2), opened)),
+            Did::Gave(READING, Given::Steps(20)),
             Did::Gave(REGISTERING, Given::Register(20)),
         ]
     );
@@ -285,14 +285,192 @@ fn a_cancelled_follow_tells_no_more() {
     );
 }
 
+/// How far a follow has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// It waits for the reading worker, which is in a call for no one.
+    Waits,
+    /// The reading worker finds its elements.
+    Finds,
+    /// It is being registered.
+    Registers,
+    Open,
+}
+
+const STAGES: [Stage; 4] = [Stage::Waits, Stage::Finds, Stage::Registers, Stage::Open];
+
+/// Follows the focus as request 20, as far as `stage`.
+fn come_to(stage: Stage) -> Served {
+    let mut served = Served::new(0);
+    let node = served.focus(1);
+    if stage == Stage::Waits {
+        served.send(2, vec![step(read(&node))]);
+        let cancel = served.bench.cancel(2, CancelReason::Withdrawn);
+        served.input(Input::Core(cancel));
+    }
+    served.send(20, vec![step(follow(&node))]);
+    if matches!(stage, Stage::Registers | Stage::Open) {
+        let (worker, found) = served.bench.run(0).expect("a search");
+        served.input(Input::Completed(worker, found));
+    }
+    if stage == Stage::Open {
+        served.work();
+    }
+    served.bench.did();
+    served
+}
+
+/// A job given to the reading worker, or to the registering one.
+const fn reads(job: Given) -> Did {
+    Did::Gave(READING, job)
+}
+
+const fn registers(job: Given) -> Did {
+    Did::Gave(REGISTERING, job)
+}
+
+#[test]
+fn a_follow_goes_on_from_each_stage_until_it_is_open() {
+    let stages = [
+        vec![
+            reads(Given::Steps(20)),
+            // What the call for no one had read.
+            reads(Given::Release(1, 0)),
+            registers(Given::Register(20)),
+        ],
+        vec![registers(Given::Register(20))],
+        vec![],
+        vec![],
+    ];
+    for (stage, did) in STAGES.into_iter().zip(stages) {
+        let mut served = come_to(stage);
+        served.work();
+        assert_eq!(served.bench.did(), did, "{stage:?}");
+        served.heard(20, EventKind::UiaTextChanged);
+        assert_eq!(served.bench.sent().len(), 1, "{stage:?}");
+    }
+}
+
+/// What is asked of its process as a follow is let go of, and then as each
+/// job ends.
+type LetGo = (Vec<Did>, Vec<Did>);
+
+#[test]
+fn a_dropped_follow_sends_nothing_at_any_stage() {
+    let unregister = || registers(Given::Unregister(20));
+    let dropped = |finding: LetGo| -> [LetGo; 4] {
+        [
+            (vec![unregister()], vec![reads(Given::Release(1, 0))]),
+            finding,
+            (vec![], vec![unregister()]),
+            (vec![unregister()], vec![]),
+        ]
+    };
+    let withdrawn = (vec![unregister()], vec![reads(Given::Release(0, 1))]);
+    let abandoned = Did::Logged("an abandoned worker's answer");
+    let stopped = (
+        vec![Did::Started(NEXT), unregister()],
+        vec![Did::Ended(READING), abandoned],
+    );
+    for (reason, finding) in [
+        (CancelReason::Withdrawn, withdrawn),
+        (CancelReason::ForegroundStop, stopped),
+    ] {
+        for (stage, (at_once, then)) in STAGES.into_iter().zip(dropped(finding)) {
+            let mut served = come_to(stage);
+            let cancel = served.bench.cancel(20, reason);
+            served.input(Input::Core(cancel));
+            assert_eq!(served.bench.did(), at_once, "{reason:?} {stage:?}");
+            served.work();
+            assert_eq!(served.bench.did(), then, "{reason:?} {stage:?}");
+        }
+    }
+}
+
+#[test]
+fn a_follow_ends_once_as_its_window_goes_at_any_stage() {
+    let over = || {
+        let over = Outcome::Ended(EndReason::FollowEnded);
+        Did::Sent(ended(request(20), over))
+    };
+    let unregister = || registers(Given::Unregister(20));
+    let node = || reads(Given::Release(1, 0));
+    let found = || reads(Given::Release(0, 1));
+    let stages: [LetGo; 4] = [
+        (
+            vec![over(), unregister()],
+            // The first is what the call for no one had read.
+            vec![reads(Given::Steps(20)), node(), node(), found()],
+        ),
+        (vec![over(), unregister()], vec![node(), found()]),
+        (vec![over(), node()], vec![unregister()]),
+        (vec![over(), node(), unregister()], vec![]),
+    ];
+    for (stage, (at_once, then)) in STAGES.into_iter().zip(stages) {
+        let mut served = come_to(stage);
+        served.input(Input::Destroyed(WindowHandle(31)));
+        assert_eq!(served.bench.did(), at_once, "{stage:?}");
+        served.work();
+        assert_eq!(served.bench.did(), then, "{stage:?}");
+    }
+}
+
+#[test]
+fn a_follow_that_cannot_be_registered_ends() {
+    let mut served = come_to(Stage::Registers);
+    let (worker, _) = served.bench.run(0).expect("a registration");
+    let failed = Worked::Registered(request(20), Err(CallError::Failed));
+    served.input(Input::Completed(worker, failed));
+    let over = Outcome::Ended(EndReason::FollowEnded);
+    assert_eq!(
+        served.bench.did(),
+        [
+            Did::Sent(ended(request(20), over)),
+            registers(Given::Unregister(20))
+        ]
+    );
+}
+
+#[test]
+fn a_follow_whose_node_has_gone_ends_as_not_there() {
+    let mut served = Served::new(0);
+    let node = served.focus(1);
+    served.input(Input::Destroyed(WindowHandle(31)));
+    served.work();
+    served.bench.did();
+    served.follow(20, &node);
+    let gone = Did::Sent(ended(request(20), Outcome::NotThere));
+    assert_eq!(served.bench.did(), [reads(Given::Steps(20)), gone]);
+    // It has no record left to end.
+    served.input(Input::Destroyed(WindowHandle(31)));
+    assert_eq!(served.bench.did(), []);
+}
+
+#[test]
+fn an_outpost_follows_no_desktop() {
+    let filters = || Filters {
+        kinds: Vec::new(),
+        ignored: Vec::new(),
+        known: Vec::new(),
+    };
+    let follow = |of| vec![step(Op::Follow(Box::new(Follow { of })))];
+    let mut served = Served::new(0);
+    served.send(1, follow(Followed::Desktop(filters())));
+    let refused = Outcome::Refused(Refusal::Unsupported);
+    assert_eq!(served.bench.did(), [Did::Sent(ended(request(1), refused))]);
+    served.send(2, follow(Followed::Filters(filters())));
+    let refused = StepOutcome::Refused(StepRefusal::Unsupported);
+    assert_eq!(served.bench.did(), [Did::Sent(result(request(2), refused))]);
+}
+
 #[test]
 fn sixty_four_messages_wait_to_be_stepped_at_most() {
     let (mut served, node) = following();
-    // The batches that read the node and opened the follow were the first.
-    for _ in 2..64 {
+    // The read of the node was answered first.
+    for _ in 1..64 {
         served.heard(20, EventKind::UiaPropertyChanged);
     }
-    assert_eq!(served.bench.sent().len(), 62);
+    assert_eq!(served.bench.sent().len(), 63);
     served.heard(20, EventKind::UiaTextChanged);
     served.heard(20, EventKind::UiaTextSelectionChanged);
     // The newer of a kind replaces the older, and comes last.
@@ -319,7 +497,7 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
 fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     let mut served = Served::new(0);
     let node = served.focus(5);
-    served.send(1, vec![step(follow(&node, 20))]);
+    served.send(20, vec![step(follow(&node))]);
     served.bench.did();
     served.send(2, vec![step(Barrier {}.into())]);
     served.send(3, vec![step(Ping {}.into())]);
@@ -328,10 +506,7 @@ fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     served.input(Input::Completed(worker, read));
     assert_eq!(
         served.bench.did(),
-        [
-            answered(1, Done::Follow(Following::Opened)),
-            Did::Gave(REGISTERING, Given::Register(20)),
-        ]
+        [Did::Gave(REGISTERING, Given::Register(20))]
     );
     served.work();
     assert_eq!(served.bench.did(), [answered(2, Done::Barrier(()))]);
@@ -364,16 +539,15 @@ fn a_batch_answers_once_its_steps_are_done() {
     let mut served = Served::new(0);
     let node = served.focus(5);
     served.bench.did();
-    let steps = vec![step(Ping {}.into()), step(follow(&node, 20))];
+    let steps = vec![step(Ping {}.into()), step(read(&node))];
     served.send(1, steps);
     served.input(Input::Stalled(true));
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(1))]);
     served.work();
-    let steps = vec![
-        StepOutcome::Done(vitals(0)),
-        StepOutcome::Done(Done::Follow(Following::Opened)),
-    ];
-    let results = Outcome::Result(Results { steps });
-    let sent = served.bench.sent();
-    assert_eq!(text(&sent), text(&[ended(request(1), results)]));
+    let done = served.bench.result(1);
+    let [pinged, Done::Read(read)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    assert_eq!(text(pinged), text(&vitals(0)));
+    assert_ne!(read.node.id(), node.id());
 }

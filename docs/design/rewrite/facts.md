@@ -20,7 +20,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Which window is in front | Windows; Core keeps no copy | Windows | Core, which asks at its half-second check (Dickson, 2026-12-04); the listener, with each event | "The front window" |
 | An application's identity, creation time, sleep mode, hung windows and sound mark, backend verdicts, bars' last reported percentages, documents | its `Application` | its `Process` item's entry creates it; in-turn entries and wakes (a backend verdict by the job of the tell that carries it, a stall by a hung-window tell's job); its `ProcessExited` entry ends it | jobs; the hook view's publication (sleep) | "Core", `Application`; "The listener" |
 | The serving lifecycle of the listener, an application, a host | `Serving` in its peer record | the `PeerEnded` entry; the due's wake that asks `Serve` again | jobs | "Core", `Peers` |
-| The listener's desktop follow, and an update of it out | the listener's `Extra`: `Following { follow }` or `Updating { follow, update }` | the listener's start, which asks the follow and one update; a filter change, asking a `Follow` of the desktop again; the update's wake | jobs; readiness; the pipe's order for which filters a tell passed | "What each ask means" |
+| The listener's desktop follow, and an update of it out | the listener's `Extra`: `Following { follow }` or `Updating { follow, update }` | the listener's start, which asks the follow and one update; a filter change, asking a `Follow` of `Filters`; the update's wake | jobs; readiness; the pipe's order for which filters a tell passed | "What each ask means" |
 | Settings and the profile stack | `Settings` | in-turn jobs | jobs; the background-setting stamp (driver, at arrival); the listener's filters, sent | "Core", `Settings` |
 | Each feature's state (say-all with `held` and `spoken`, navigator, start marker, menus, typed word, elements list, the shell list's walk and items, extensions' lifecycle) | its record in `Features` | its jobs and wakes; the shell list's chosen row told by the GUI as an input | jobs; the say-all stamp at a key's arrival (driver) | the state plan, "Core: feature records"; "Who owns a request" |
 | Focus speech's tags | the focus-speech map | the focus job at its `Say`; the ending's wake removes | the `Cull` judgement in turn | the state plan, "Core: the focus" |
@@ -76,7 +76,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| The desktop follow's filters, with the processes Core held as it opened | the listener's `Following` | the follow's ask, and each later `Follow` of the desktop, applied in place in the reader step that reads it | the listener's root | "What each ask means" |
+| The desktop follow's filters, with the processes Core held as it opened | the listener's `Following` | the follow's ask, and each later `Follow` of `Filters`, applied in place in the reader step that reads it | the listener's root | "What each ask means" |
 | Event registration | `Registration` | the registering worker's completions | the root | "The listener" |
 | The pending-foreground hold | `PendingForeground` | the root, from what is in front as the callback or the hold's timer reads it | the root | "The listener" |
 | Per application: its process's creation time, worker slots, the probes begun in the last half second | `ListenedApp` | the root; the waiter's completion ends it | the root | "The listener" |

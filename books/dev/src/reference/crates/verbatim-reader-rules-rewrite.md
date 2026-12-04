@@ -37,9 +37,10 @@ each idle worker its next job.
 `Run` is one batch on its way: the steps' outcomes so far, and the objects
 kept for it. As it finishes, those its answer does not name are released. A worker's `Segment` runs the steps that read an application, and
 hands the run back at a step the root answers, which are `WaitForCaret`,
-`Ping`, `Barrier` and the desktop's `Follow`. It also hands it back before a step that
-acts on the application and after a follow, so that a `Cancel` is seen before
-the act, and the root has the follow before its first event. An act past its
+`Ping`, `Barrier` and a change of the desktop's filters. It also hands it back
+before a step that acts on the application, so that a `Cancel` is seen before
+the act. A follow is a batch's only step, and leaves what it found to register
+on in `Run::opened`. An act past its
 request's `due` is skipped with the steps after it.
 
 `Segment::look` is one look for a caret key's effect.

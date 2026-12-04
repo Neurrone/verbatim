@@ -166,7 +166,7 @@ fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) {
         panic!("{done:?}");
     };
     let (node, from) = (node.node.clone(), start.held.clone());
-    served.ask(2, vec![step(served::follow(&node, 20))]);
+    served.follow(20, &node);
     served.now = at;
     let wait = || {
         let wait = CaretWait {
@@ -488,7 +488,7 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
         panic!("{done:?}");
     };
     let screen = &screen[0].node;
-    served.ask(2, vec![step(served::follow(screen, 20))]);
+    served.follow(20, screen);
     let visible = || {
         step(Op::Visible(Box::new(Visible {
             subject: screen.into(),

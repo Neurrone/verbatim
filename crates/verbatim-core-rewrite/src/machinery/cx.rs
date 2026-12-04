@@ -20,10 +20,9 @@ pub(crate) type Access = Box<dyn FnOnce(&mut Turn<'_>) + Send>;
 /// Hands blocking work's ending to the job.
 pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, Unanswered>) + Send>;
 
-/// Makes a request, given its number with that of the follow it opens, and
-/// where a misread of its answers is noticed.
-pub(crate) type Pose =
-    Box<dyn FnOnce((RequestNumber, RequestNumber), Sender<Notice>) -> Posed<()> + Send>;
+/// Makes a request, given its number and where a misread of its answers is
+/// noticed.
+pub(crate) type Pose = Box<dyn FnOnce(RequestNumber, Sender<Notice>) -> Posed<()> + Send>;
 
 /// What a job may read from Core's records.
 #[cfg(not(feature = "sim"))]
@@ -128,8 +127,8 @@ impl Cx {
             Wanted::Ask(
                 at,
                 peer,
-                Box::new(move |numbers, notices| {
-                    Posed::new(batch, numbers, notices, move |outcome| {
+                Box::new(move |number, notices| {
+                    Posed::new(batch, number, notices, move |outcome| {
                         let _ = answer.send(outcome);
                     })
                 }),

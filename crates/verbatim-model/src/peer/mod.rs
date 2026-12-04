@@ -25,7 +25,7 @@ pub use message::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, EndReason, Handled, HeldView, Item,
     ItemSeq, Outcome, Part, ProcessKey, Program, Refusal, RequestNumber, Role, Time, ToPeer,
 };
-pub use plan::{Answers, Asks, EndsAt, Handle, Misread, OneShot, Plan, StepMiss, Unanswered};
+pub use plan::{Answers, Asks, Handle, Misread, OneShot, Plan, StepMiss, Unanswered};
 pub use position::{Counted, Fate, Position, WINDOW};
 pub use set::{PropertySet, property_set, props};
 pub use tell::{Checked, Kept, MergeKey, Merged, Tell, Told};

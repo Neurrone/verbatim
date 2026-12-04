@@ -8,8 +8,7 @@ use std::num::NonZeroU64;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Batch, BatchStep, Done, Followed, Following, Missing, NodeRead, Op, Results, StepOutcome,
-    Subject, Vitals,
+    Batch, BatchStep, Done, Followed, Missing, NodeRead, Op, Results, StepOutcome, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
@@ -128,7 +127,7 @@ fn names(op: &Op) -> Option<Id> {
         Op::Activate(activate) => about(&activate.subject),
         Op::Follow(follow) => match &follow.of {
             Followed::Object { node, .. } => Some(node.id()),
-            Followed::Desktop(_) => None,
+            Followed::Desktop(_) | Followed::Filters(_) => None,
         },
         _ => None,
     }
@@ -483,6 +482,10 @@ impl Fake {
             }
             return;
         }
+        if let Some(of) = batch.watch() {
+            self.watch(number, of, gone);
+            return;
+        }
         if self.is(Wrong::SaysAborted) {
             let aborted = Outcome::Ended(EndReason::Aborted(AbortedBy::Command));
             self.send(fixtures::ended(number, aborted));
@@ -499,6 +502,20 @@ impl Fake {
         self.send(fixtures::ended(number, Outcome::Result(Results { steps })));
     }
 
+    /// Opens the follow `number`, or ends it with its object gone.
+    fn watch(&mut self, number: RequestNumber, of: &Followed, gone: bool) {
+        if let Followed::Object { node, .. } = of {
+            let id = node.id();
+            if gone || !self.side.kept.contains_key(&id) || self.lost.contains(&id) {
+                self.send(fixtures::ended(number, Outcome::NotThere));
+            } else {
+                self.nodes.insert(number);
+            }
+        } else {
+            self.desktop = Some(number);
+        }
+    }
+
     /// What the step `op` answers.
     fn did_step(&mut self, op: &Op, gone: bool) -> StepOutcome {
         let named = names(op);
@@ -513,21 +530,15 @@ impl Fake {
                 stalled: false,
                 abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
             }),
-            Op::Follow(follow) if matches!(follow.of, Followed::Desktop(_)) => {
+            Op::Follow(_) => {
                 let open = self.desktop.filter(|open| self.side.open.contains(open));
-                Done::Follow(if open.is_some() {
-                    Following::Updated
-                } else {
-                    self.desktop = Some(follow.number);
-                    Following::Opened
-                })
+                if open.is_none() {
+                    return StepOutcome::NotThere(Missing::Object);
+                }
+                Done::Follow(())
             }
             _ if gone => return StepOutcome::NotThere(Missing::Object),
-            _ if self.is(Wrong::Malformed) => Done::Follow(Following::Opened),
-            Op::Follow(follow) => {
-                self.nodes.insert(follow.number);
-                Done::Follow(Following::Opened)
-            }
+            _ if self.is(Wrong::Malformed) => Done::Follow(()),
             Op::Read(read) => {
                 let runtime_id = named.and_then(|id| self.elements.get(&id));
                 let value = runtime_id.map(|(id, _)| PropertyValue::RuntimeId(id.clone()));

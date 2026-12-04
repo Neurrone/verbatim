@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use super::batch::{Batch, Done, Following, NodeRead, Op, Results, StepOutcome};
+use super::batch::{NodeRead, Results, StepOutcome};
 use super::ids::{Id, IdRef, Keeper, NamesIds};
 use super::message::{
     Answer, Asked, Handled, HeldView, Item, ItemSeq, Outcome, Part, RequestNumber, Time, ToPeer,
@@ -145,8 +145,6 @@ pub fn foreground(handle: u64) -> Tell {
 pub struct Side {
     /// The requests it has yet to end.
     pub open: BTreeSet<RequestNumber>,
-    /// The follow each batch it has yet to answer may open.
-    pub opens: BTreeMap<RequestNumber, RequestNumber>,
     /// The ids it keeps, each with the message that sent it.
     pub kept: BTreeMap<Id, Position>,
     /// Its count of its own messages.
@@ -159,7 +157,6 @@ impl Default for Side {
     fn default() -> Self {
         Self {
             open: BTreeSet::new(),
-            opens: BTreeMap::new(),
             kept: BTreeMap::new(),
             counted: Counted::default(),
             held: HeldView {
@@ -207,18 +204,11 @@ impl Side {
                     if let Some(wrong) = wrong {
                         return Err(wrong);
                     }
-                    if let Some(follow) = opened(batch) {
-                        self.open.insert(follow);
-                        self.opens.insert(ask.number, follow);
-                    }
                 }
             }
             ToPeer::Cancel(cancel) => {
                 for (number, _) in &cancel.cancelled {
                     self.open.remove(number);
-                    if let Some(follow) = self.opens.remove(number) {
-                        self.open.remove(&follow);
-                    }
                 }
             }
             ToPeer::Ack(_) => {}
@@ -235,18 +225,10 @@ impl Side {
                 self.kept.insert(brought.id(), sent);
             });
         }
-        let Part::Final(outcome) = &answer.part else {
-            return self.open.contains(&answer.number);
-        };
-        let follow = self.opens.remove(&answer.number);
-        let opened =
-            |step: &StepOutcome| matches!(step, StepOutcome::Done(Done::Follow(Following::Opened)));
-        let opened =
-            matches!(outcome, Outcome::Result(results) if results.steps.iter().any(opened));
-        if let (Some(follow), false) = (follow, opened) {
-            self.open.remove(&follow);
+        match answer.part {
+            Part::Item { .. } => self.open.contains(&answer.number),
+            Part::Final(_) => self.open.remove(&answer.number),
         }
-        self.open.remove(&answer.number)
     }
 
     /// Whether it may send no more until Core has stepped more of it.
@@ -254,13 +236,4 @@ impl Side {
     pub const fn full(&self) -> bool {
         self.counted.beyond(self.held.handled) >= WINDOW
     }
-}
-
-/// The follow `batch` opens.
-#[must_use]
-fn opened(batch: &Batch) -> Option<RequestNumber> {
-    batch.steps().iter().find_map(|step| match &step.op {
-        Op::Follow(follow) => Some(follow.number),
-        _ => None,
-    })
 }

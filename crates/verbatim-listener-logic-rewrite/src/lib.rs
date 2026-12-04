@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use verbatim_model::Pid;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Done, Filters, Follow, Followed, Following, Op, StepOutcome, StepRefusal,
+    Done, Filters, Follow, Followed, Missing, Op, StepOutcome, StepRefusal,
 };
 use verbatim_model::peer::{
     Ask, Asked, CancelReason, Checked, EndReason, Item, Outcome as Ending, ProcessKey, Refusal,
@@ -200,10 +200,17 @@ impl<E: Clone> Listener<E> {
             }) => {
                 self.reader.held(&held);
                 match ask {
-                    // Nothing is kept for a batch no worker has run.
-                    Asked::Batch(batch) => {
-                        self.advance(self.registering, Run::new(number, due, batch));
-                    }
+                    Asked::Batch(batch) => match batch.watch() {
+                        Some(Followed::Desktop(filters)) if self.desktop.is_none() => {
+                            self.follow(number, filters.clone());
+                        }
+                        Some(_) => {
+                            self.reader
+                                .end(number, Ending::Refused(Refusal::Unsupported));
+                        }
+                        // Nothing is kept for a batch no worker has run.
+                        None => self.advance(self.registering, Run::new(number, due, batch)),
+                    },
                     Asked::Serve(_) | Asked::Listen => {
                         self.reader
                             .end(number, Ending::Refused(Refusal::Unsupported));
@@ -229,7 +236,7 @@ impl<E: Clone> Listener<E> {
     /// application that has what it names.
     fn advance(&mut self, slot: Slot, mut run: Run<E>) {
         while let Some(op) = run.next() {
-            if of_worker(op) && !matches!(op, Op::Follow(_)) {
+            if of_worker(op) {
                 if let Some(slot) = self.reader.ids.slot(run.ids()) {
                     return self.reader.crew.give(slot, Job::Steps(run));
                 }
@@ -243,7 +250,7 @@ impl<E: Clone> Listener<E> {
                 return self.reader.crew.discard(slot, run);
             }
             let outcome = match (run.unrun(), op) {
-                (None, Op::Follow(step)) => self.follow(step),
+                (None, Op::Follow(step)) => self.change(step),
                 (None, Op::Ping(_)) => Some(StepOutcome::Done(Done::Ping(self.reader.vitals()))),
                 (None, Op::Barrier(_)) => {
                     let works = self.pending.until().is_some() || self.reader.crew.unfinished();
@@ -260,34 +267,34 @@ impl<E: Clone> Listener<E> {
         self.reader.answer(slot, run);
     }
 
-    /// Opens the desktop's follow, or takes its newer filters; `None` while
-    /// its registration is being made.
-    fn follow(&mut self, step: &Follow) -> Option<StepOutcome> {
-        let Followed::Desktop(filters) = &step.of else {
+    /// Opens the desktop's follow.
+    fn follow(&mut self, number: RequestNumber, filters: Filters) {
+        for process in &filters.known {
+            self.know(*process);
+        }
+        let job = Job::Register(number, Registering::Desktop);
+        self.reader.crew.give(self.registering, job);
+        self.desktop = Some(Desktop {
+            number,
+            filters,
+            registered: false,
+        });
+    }
+
+    /// Takes the newer filters of the desktop's follow; `None` while its
+    /// registration is being made.
+    fn change(&mut self, step: &Follow) -> Option<StepOutcome> {
+        let Followed::Filters(filters) = &step.of else {
             return Some(StepOutcome::Refused(StepRefusal::Unsupported));
         };
-        let filters = filters.clone();
-        let following = match &mut self.desktop {
+        Some(match &mut self.desktop {
             Some(desktop) if !desktop.registered => return None,
             Some(desktop) => {
-                desktop.filters = filters;
-                Following::Updated
+                desktop.filters = filters.clone();
+                StepOutcome::Done(Done::Follow(()))
             }
-            None => {
-                for process in &filters.known {
-                    self.know(*process);
-                }
-                let job = Job::Register(step.number, Registering::Desktop);
-                self.reader.crew.give(self.registering, job);
-                self.desktop = Some(Desktop {
-                    number: step.number,
-                    filters,
-                    registered: false,
-                });
-                Following::Opened
-            }
-        };
-        Some(StepOutcome::Done(Done::Follow(following)))
+            None => StepOutcome::NotThere(Missing::Object),
+        })
     }
 
     /// Ends the desktop's follow, if it has this number; whether it did.
@@ -296,12 +303,6 @@ impl<E: Clone> Listener<E> {
         if follow.is_some() {
             let job = Job::Unregister(number);
             self.reader.crew.give(self.registering, job);
-            // The updates that wait for its registration.
-            for (_, run) in self.waiting.values_mut() {
-                if matches!(run.next(), Some(Op::Follow(_))) {
-                    run.answer(StepOutcome::Failed);
-                }
-            }
         }
         follow.is_some()
     }

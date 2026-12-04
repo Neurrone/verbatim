@@ -236,7 +236,7 @@ The caps are constants and the pending counts are predicates over `waiting`. "Ru
 
 ## The listener
 
-- The desktop follow: a `Following { number, filters, next_item }` among the listener's requests, one per listener generation, its `filters` and registration updated in place by a later `Follow` of the desktop, whose own request is one-shot.
+- The desktop follow: a `Following { number, filters, next_item }` among the listener's requests, one per listener generation, its `filters` and registration updated in place by a later `Follow` of `Filters`, whose own request is one-shot.
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
 - `PendingForeground: Idle | Holding { window: WindowHandle, until: Due, held: NonEmpty<Tell> }`.
 - `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; the console thread map; identity.

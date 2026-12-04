@@ -97,14 +97,13 @@ impl<'a> Turn<'a> {
         key: RecordKey,
     ) -> Call<B::Answer> {
         let number = self.core.mint();
-        let opens = self.core.mint();
         let drops = self.core.timers.drops();
-        let posed = Posed::new(batch, (number, opens), drops.clone(), |outcome| {
+        let posed = Posed::new(batch, number, drops.clone(), |outcome| {
             let outcome: Result<B::Answer, Unanswered> = outcome;
             let outcome: AnyOutcome = Box::new(outcome);
             outcome
         });
-        let call = Call::new(posed.number, drops);
+        let call = Call::new(number, drops);
         self.emitted.push(Emit::Call(peer, key, posed));
         call
     }

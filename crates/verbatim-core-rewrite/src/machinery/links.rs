@@ -13,8 +13,8 @@ use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Batch, BatchStep, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    Asked, Asks, Bound, CancelReason, Counted, EndsAt, Handled, Id, NamesIds, Object,
-    PeerGeneration, Program, Refusal, RequestNumber, Role, Time, Unanswered,
+    Asked, Asks, Bound, CancelReason, Counted, Handled, Id, NamesIds, Object, PeerGeneration,
+    Program, Refusal, RequestNumber, Role, Time, Unanswered,
 };
 use verbatim_model::request::NodeWindow;
 
@@ -76,10 +76,7 @@ pub(super) const MOST_HELD: u32 = 3 * MAX_NODES;
 
 /// A request made and not yet sent.
 pub(crate) struct Posed<T> {
-    /// The number its ticket awaits: the follow it opens, or else its own.
     pub(super) number: RequestNumber,
-    /// The number it is sent under.
-    pub(super) sent_as: RequestNumber,
     pub(super) steps: Vec<BatchStep>,
     pub(super) names: Names,
     /// The window it is judged by: that of the first object it names with
@@ -89,11 +86,10 @@ pub(crate) struct Posed<T> {
 }
 
 impl<T> Posed<T> {
-    /// The request of `asked`, under the first number and opening a follow
-    /// under the second, whose outcome `deliver` hands on.
+    /// The request `number` of `asked`, whose outcome `deliver` hands on.
     pub(super) fn new<B: Asks>(
         asked: B,
-        (number, opens): (RequestNumber, RequestNumber),
+        number: RequestNumber,
         notices: Sender<Notice>,
         deliver: impl FnOnce(Result<B::Answer, Unanswered>) -> T + Send + 'static,
     ) -> Self {
@@ -101,16 +97,12 @@ impl<T> Posed<T> {
             mut steps,
             window,
             parse,
-        } = asked.prepare(opens);
+        } = asked.prepare();
         let mut names = Names::new();
         steps.names_ids(&mut |named| names.push(named.release()));
         let judged_by = names.iter().flatten().find_map(|object| object.window());
         Self {
-            number: match B::ENDS_AT {
-                EndsAt::Batch => number,
-                EndsAt::Follow => opens,
-            },
-            sent_as: number,
+            number,
             steps,
             names,
             window: judged_by.or(window),
@@ -171,17 +163,6 @@ pub(crate) enum Owner {
     Ping(PeerGeneration),
 }
 
-/// A follow's opening, whose batch is answered beside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Opening {
-    /// The request opens no follow.
-    None,
-    /// The batch that opens it is unanswered.
-    Asked(RequestNumber),
-    /// It was answered.
-    Opened,
-}
-
 /// A request out to a peer.
 pub(crate) struct Out {
     pub(super) owner: Owner,
@@ -192,7 +173,7 @@ pub(crate) struct Out {
     pub(super) window: Option<NodeWindow>,
     /// When it was sent, which one waiting for its peer has yet to be.
     pub(super) sent: Time,
-    pub(super) opening: Opening,
+    /// When Core stops waiting for it; `None` for one that lasts.
     pub(super) due: Option<Due>,
 }
 
@@ -212,10 +193,10 @@ impl Out {
         })
     }
 
-    /// Its window, unless it opens a follow: a follow has no due, and its
+    /// Its window, unless it has no due time, as a follow has none: its
     /// worker absorbs the wait.
     pub(super) fn judged_by(&self) -> Option<NodeWindow> {
-        self.window.filter(|_| self.opening == Opening::None)
+        self.window.filter(|_| self.due.is_some())
     }
 }
 
@@ -243,9 +224,7 @@ pub(super) enum Life {
 /// A request waiting for its peer to be ready.
 #[derive(Debug)]
 pub(super) struct Unsent {
-    /// The number its ticket awaits.
     pub(super) number: RequestNumber,
-    pub(super) sent_as: RequestNumber,
     pub(super) bound: Bound,
     pub(super) ask: Asked,
     pub(super) out: Out,
@@ -397,16 +376,6 @@ impl Links {
             .collect()
     }
 
-    /// The request `number`, once sent.
-    pub(super) fn out(&mut self, number: RequestNumber) -> Option<&mut Out> {
-        self.links
-            .values_mut()
-            .find_map(|link| match &mut link.state {
-                State::Up(up) => up.out.get_mut(&number),
-                State::Starting { .. } => None,
-            })
-    }
-
     /// Takes the request `number` out of its table, with the generation it
     /// was sent to, `None` for one never sent.
     pub(super) fn take(&mut self, number: RequestNumber) -> Option<(Out, Option<PeerGeneration>)> {
@@ -426,17 +395,6 @@ impl Links {
             }
         }
         None
-    }
-
-    /// The number of each, and of each batch that is to open a follow.
-    pub(super) fn awaited(&self) -> Vec<RequestNumber> {
-        let batch = |out: &Out| match out.opening {
-            Opening::Asked(batch) => Some(batch),
-            Opening::None | Opening::Opened => None,
-        };
-        let numbers = |(number, out): (_, &Out)| [Some(number), batch(out)];
-        let requests = self.requests().into_iter();
-        requests.flat_map(numbers).flatten().collect()
     }
 
     /// Every request out or waiting to be sent.

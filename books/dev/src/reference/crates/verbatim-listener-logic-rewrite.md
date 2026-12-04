@@ -10,9 +10,9 @@ that one is deleted. Its parts are
 it is next to be stepped with no input, and `dump` gives what a simulation
 checks.
 
-- The desktop's follow is one value, `Desktop`. A second `Follow` changes its
-  filters in place and keeps its number; one that comes before the
-  registration is made is answered once it is.
+- The desktop's follow is one value, `Desktop`. A second one is refused.
+  A `Follow` of `Filters` changes its filters in place, and waits for the
+  registration to be made.
 - Each application heard from through UI Automation has two workers, so that a
   stuck one holds up no other: one makes the calls for its events, the other reads its elements for
   Core. At most two reading workers are abandoned for each.

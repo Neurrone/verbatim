@@ -3,7 +3,7 @@
 mod steps;
 
 use super::batch::{
-    self, Ancestry, BatchStep, Check, Condition, Done, Following, Holds, Malformed, Point, PointOf,
+    self, Ancestry, BatchStep, Check, Condition, Done, Holds, Malformed, Point, PointOf,
     StepOutcome, StepPlace, StepRefusal, Subject, Vitals, WalkEnd,
 };
 use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
@@ -49,7 +49,7 @@ fn answer_telling<A: OneShot>(
     answer: Answer,
     misread: Misread,
 ) -> Result<A::Answer, Malformed> {
-    let prepared = asked.prepare(request(99));
+    let prepared = asked.prepare();
     let Part::Final(Outcome::Result(results)) = answer.part else {
         panic!("a result");
     };
@@ -64,7 +64,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     };
     let number = request(3);
     let node = sent::<Node>(7, 1);
-    let steps = step::Read::<Named>::of(&node).prepare(request(4)).steps;
+    let steps = step::Read::<Named>::of(&node).prepare().steps;
     let messages = [
         ToPeer::Ask(Ask {
             number,
@@ -133,7 +133,7 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     assert_eq!(object.strong_count(), 1);
     let read = step::Read::<Named>::of(&copy);
     drop(copy);
-    let mut steps = read.prepare(request(4)).steps;
+    let mut steps = read.prepare().steps;
     let mut names = Vec::new();
     steps.names_ids(&mut |named| names.extend(named.release()));
     assert_eq!(names.len(), 1);
@@ -251,7 +251,7 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
     let ask = || step::Read::<Named>::of(Subject::Focus);
     let malformed = |answer| answer_to(ask(), answer).unwrap_err();
     // Of another kind of step.
-    let other = StepOutcome::Done(Done::Follow(Following::Opened));
+    let other = StepOutcome::Done(Done::Follow(()));
     assert_eq!(malformed(result(number, other)), Malformed::Kind);
     // With other properties than the set's.
     let without = node_read(7, 1, PropertyValues::default());
@@ -263,18 +263,42 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
 }
 
 #[test]
-fn a_follow_names_the_request_it_opens_and_its_update_answers_at_once() {
-    let node_7 = sent::<Node>(7, 1);
-    let follow = || step::Follow::of(&node_7, FollowGroup::Base, None);
-    let opening = follow().prepare(request(4)).steps;
-    let batch::Op::Follow(opened) = &opening[0].op else {
-        panic!("a follow");
-    };
-    assert_eq!(opened.number, request(4));
-    let number = request(5);
-    let updated = StepOutcome::Done(Done::Follow(Following::Updated));
-    let answer = answer_to(follow().update(), result(number, updated));
+fn a_change_of_filters_is_answered_and_opens_no_follow() {
+    let change = || step::ChangeFilters::new(filters());
+    let changed = StepOutcome::Done(Done::Follow(()));
+    let answer = answer_to(change(), result(request(5), changed));
     assert_eq!(answer.unwrap(), Ok(()));
+    let batch = batch::Batch::new(change().prepare().steps).unwrap();
+    assert!(batch.watch().is_none());
+}
+
+#[test]
+fn a_follow_is_alone_in_its_batch() {
+    let follows: [fn() -> batch::Followed; 3] = [
+        || batch::Followed::Object {
+            node: sent(7, 1),
+            group: FollowGroup::Base,
+            extra: None,
+        },
+        || batch::Followed::Desktop(filters()),
+        || batch::Followed::Filters(filters()),
+    ];
+    for of in follows {
+        let follow = || batch::Op::from(batch::Follow { of: of() });
+        let ping = || batch::Op::from(step::Ping {});
+        assert!(batch::Batch::new(ops(vec![follow()])).is_ok());
+        for both in [vec![follow(), ping()], vec![ping(), follow()]] {
+            assert_eq!(refused(ops(both)), Malformed::StepCount);
+        }
+    }
+}
+
+fn filters() -> batch::Filters {
+    batch::Filters {
+        kinds: Vec::new(),
+        ignored: Vec::new(),
+        known: Vec::new(),
+    }
 }
 
 fn refused(steps: Vec<BatchStep>) -> Malformed {

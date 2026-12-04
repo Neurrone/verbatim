@@ -167,20 +167,17 @@ Owner::Record.1: Deliver<AnyOutcome> -- request-table
 Owner::Serve.0: PeerGeneration -- request-table
 Owner::Listen.0: PeerGeneration -- request-table
 Owner::Ping.0: PeerGeneration -- request-table
-Opening::Asked.0: RequestNumber -- request-table
 Out.owner: Owner -- request-table
 Out._names: Names -- handle
 Out.program: Option<Program> -- request-table
 Out.window: Option<NodeWindow> -- request-table
 Out.sent: Time -- request-table
-Out.opening: Opening -- request-table
 Out.due: Option<Due> -- request-table
 About.program: Program -- request-table
 About.window: NodeWindow -- request-table
 Life::Heard.0: Due -- handle
 Life::Probed.0: RequestNumber -- owner
 Unsent.number: RequestNumber -- request-table
-Unsent.sent_as: RequestNumber -- request-table
 Unsent.bound: Bound -- request-table
 Unsent.ask: Asked -- request-table
 Unsent.out: Out -- request-table
@@ -1405,8 +1402,6 @@ Reader.outbox: Outbox -- owner
 Found.nodes: Vec<Id> -- handle
 Found.points: Vec<(PointOf, Id)> -- handle
 Found.holds: bool -- owner
-Opened.number: RequestNumber -- owner
-Opened.node: Id -- owner
 Opened.elements: Vec<Transit<E>> -- handle
 Opened.group: FollowGroup -- owner
 Run.number: RequestNumber -- owner
@@ -1416,7 +1411,7 @@ Run.due: Bound -- owner
 Run.outcomes: Vec<StepOutcome> -- owner
 Run.found: Vec<Found> -- owner
 Run.kept: Vec<Id> -- owner
-Run.opened: Vec<Opened<E>> -- owner
+Run.opened: Option<Opened<E>> -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/worker.rs
 Job::Steps.0: Run<E> -- owner

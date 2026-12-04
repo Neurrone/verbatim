@@ -5,7 +5,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use verbatim_model::peer::batch::{Batch, Holds, Op, PointOf, StepOutcome, StepPlace, StepRefusal};
+use verbatim_model::peer::batch::{
+    Batch, Followed, Holds, Op, PointOf, StepOutcome, StepPlace, StepRefusal,
+};
 use verbatim_model::peer::{Bound, Id, NamesIds, RequestNumber};
 use verbatim_model::request::FollowGroup;
 
@@ -20,13 +22,9 @@ pub(crate) struct Found {
     pub(crate) holds: bool,
 }
 
-/// A follow a batch opened, whose registration is still to be made.
+/// What a follow found to register on.
 #[derive(Debug)]
 pub struct Opened<E> {
-    /// Its number.
-    pub number: RequestNumber,
-    /// The node it follows.
-    pub node: Id,
     /// The elements to register on, none for one whose events another
     /// reader hears.
     pub elements: Vec<Transit<E>>,
@@ -49,8 +47,8 @@ pub struct Run<E> {
     /// Every object kept for it. As it finishes, those its outcomes name are
     /// Core's, and the others are released ([`Self::unnamed`]).
     pub(crate) kept: Vec<Id>,
-    /// The follows opened since the root last took them.
-    pub opened: Vec<Opened<E>>,
+    /// What it found, if it opens a follow.
+    pub opened: Option<Opened<E>>,
 }
 
 impl<E> Run<E> {
@@ -67,8 +65,14 @@ impl<E> Run<E> {
             outcomes: Vec::new(),
             found: Vec::new(),
             kept: Vec::new(),
-            opened: Vec::new(),
+            opened: None,
         }
+    }
+
+    /// What it follows, if it opens a follow.
+    #[must_use]
+    pub fn watch(&self) -> Option<&Followed> {
+        self.batch.watch()
     }
 
     /// The ids its steps name.

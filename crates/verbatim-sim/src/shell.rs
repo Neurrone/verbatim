@@ -288,12 +288,7 @@ impl Sim {
         if let Some(how) = hung.map(|hung| format!("{hung:?} is awaited, its window hung")) {
             self.broke(Rule::DueTimes, how);
         }
-        // A batch stands for the follow it may open.
-        let mut open = self.peers.values().flat_map(|peer| {
-            let opens: Vec<_> = peer.side.opens.values().collect();
-            let open = peer.side.open.iter();
-            open.filter(move |number| !opens.contains(number))
-        });
+        let mut open = self.peers.values().flat_map(|peer| peer.side.open.iter());
         if let Some(number) = open.find(|number| !requests.contains(number)) {
             let how = format!("{number:?} is awaited no more, and its peer is not told");
             self.broke(Rule::SameRequests, how);

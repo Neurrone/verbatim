@@ -51,19 +51,20 @@ pub(crate) fn outpost(pid: Pid) -> Job {
     serves(Peer::Outpost(pid))
 }
 
-fn desktop() -> step::Follow {
-    step::Follow::desktop(Filters {
+fn filters() -> Filters {
+    Filters {
         kinds: vec![EventKind::UiaFocus],
         ignored: Vec::new(),
         known: Vec::new(),
-    })
+    }
 }
 
 /// Follows the desktop.
 pub(crate) fn follow() -> Job {
     Job::new("follow", |mut cx: Cx| async move {
         cx.apply(|core| {
-            let call = core.call(Peer::Listener, desktop(), RecordKey::Probe);
+            let follow = step::Follow::desktop(filters());
+            let call = core.call(Peer::Listener, follow, RecordKey::Probe);
             core.features.probe.keep_follow(Some(call));
         })
         .await;
@@ -75,7 +76,8 @@ pub(crate) fn follow() -> Job {
 pub(crate) fn updates() -> Job {
     Job::new("update", move |mut cx: Cx| async move {
         if cx.read(|core| core.features.probe.follows()).await {
-            let _ = cx.ask(Peer::Listener, desktop().update()).await;
+            let change = step::ChangeFilters::new(filters());
+            let _ = cx.ask(Peer::Listener, change).await;
         }
         Ended::Done
     })

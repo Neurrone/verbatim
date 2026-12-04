@@ -73,17 +73,16 @@
 //! }
 //! ```
 //!
-//! The same wait for the follow's update compiles, so it is the follow the
-//! compiler refuses above:
+//! The same wait for a change of its filters compiles, so it is the follow
+//! the compiler refuses above:
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, Peer};
-//! use verbatim_model::peer::{batch::Filters, step::Follow};
+//! use verbatim_model::peer::{batch::Filters, step::ChangeFilters};
 //!
 //! async fn job(mut cx: Cx) {
 //!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
-//!     let update = Follow::desktop(filters).update();
-//!     let _ = cx.ask(Peer::Listener, update).await;
+//!     let _ = cx.ask(Peer::Listener, ChangeFilters::new(filters)).await;
 //! }
 //! ```
 

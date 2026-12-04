@@ -9,11 +9,11 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    self, BatchStep, Condition, Done, Following, Malformed, Missing, Point, PointOf, Results,
-    StepOutcome, StepPlace, StepRefusal, Subject,
+    self, BatchStep, Condition, Done, Malformed, Missing, Point, PointOf, Results, StepOutcome,
+    StepPlace, StepRefusal, Subject,
 };
-use super::message::{EndReason, Refusal, RequestNumber};
-use super::step::{Follow, Step, UpdateFollow};
+use super::message::{EndReason, Refusal};
+use super::step::{Follow, Step};
 use crate::request::NodeWindow;
 
 /// Why a whole request has no result.
@@ -198,29 +198,17 @@ impl<A> fmt::Debug for Prepared<A> {
     }
 }
 
-/// Where a request's answer comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EndsAt {
-    /// Its batch's one `Final`.
-    Batch,
-    /// The ending of the follow it opens.
-    Follow,
-}
-
 /// What a request can ask: a [`Plan`], one lone step, or a [`Follow`].
 pub trait Asks: Sized {
     /// Its answer.
     type Answer: Send + 'static;
-    /// Where its answer comes from.
-    const ENDS_AT: EndsAt;
 
-    /// The request, with `opens` the number of the follow it opens, if it
-    /// opens one.
-    fn prepare(self, opens: RequestNumber) -> Prepared<Self::Answer>;
+    /// The request.
+    fn prepare(self) -> Prepared<Self::Answer>;
 }
 
-/// What a job may wait for: a request that ends with its batch. A follow
-/// does not, since the wait would last as long as it.
+/// What a job may wait for: a request that is answered. A follow is not, and
+/// the wait would last as long as it.
 pub trait OneShot: Asks {}
 
 /// A step's outcome as its answer or its miss.
@@ -239,9 +227,8 @@ fn outcome<T>(
 
 impl Asks for Plan {
     type Answer = Answers;
-    const ENDS_AT: EndsAt = EndsAt::Batch;
 
-    fn prepare(self, _opens: RequestNumber) -> Prepared<Answers> {
+    fn prepare(self) -> Prepared<Answers> {
         let Self {
             mark,
             steps,
@@ -280,9 +267,8 @@ fn lone(results: Results) -> Result<StepOutcome, Malformed> {
 
 impl<S: Step> Asks for S {
     type Answer = Result<S::Answer, StepMiss>;
-    const ENDS_AT: EndsAt = EndsAt::Batch;
 
-    fn prepare(self, _opens: RequestNumber) -> Prepared<Self::Answer> {
+    fn prepare(self) -> Prepared<Self::Answer> {
         Prepared {
             steps: vec![BatchStep {
                 op: self.op(),
@@ -296,44 +282,21 @@ impl<S: Step> Asks for S {
 
 impl<S: Step> OneShot for S {}
 
-/// The one step of a follow's batch.
-fn follow(number: RequestNumber, of: batch::Followed) -> Vec<BatchStep> {
-    vec![BatchStep {
-        op: batch::Follow { number, of }.into(),
-        when: None,
-    }]
-}
-
 impl Asks for Follow {
     /// A follow has no result: it only ends.
     type Answer = Infallible;
-    const ENDS_AT: EndsAt = EndsAt::Follow;
 
-    fn prepare(self, opens: RequestNumber) -> Prepared<Infallible> {
+    fn prepare(self) -> Prepared<Infallible> {
         Prepared {
-            steps: follow(opens, self.into_followed()),
+            steps: vec![BatchStep {
+                op: batch::Follow {
+                    of: self.into_followed(),
+                }
+                .into(),
+                when: None,
+            }],
             window: None,
             parse: Box::new(|_results, _misread| Err(Malformed::Kind)),
         }
     }
 }
-
-impl Asks for UpdateFollow {
-    type Answer = Result<(), StepMiss>;
-    const ENDS_AT: EndsAt = EndsAt::Batch;
-
-    fn prepare(self, opens: RequestNumber) -> Prepared<Self::Answer> {
-        Prepared {
-            steps: follow(opens, self.0),
-            window: None,
-            parse: Box::new(|results, _misread| {
-                outcome(lone(results)?, |done| match done {
-                    Done::Follow(Following::Updated) => Ok(()),
-                    _ => Err(Malformed::Kind),
-                })
-            }),
-        }
-    }
-}
-
-impl OneShot for UpdateFollow {}
