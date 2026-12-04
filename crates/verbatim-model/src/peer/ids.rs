@@ -98,6 +98,15 @@ kinds!(
     Token,
 );
 
+/// A kept selection's id: an [`Anchor`] that a comparison of selections, or
+/// a watch for a caret key, can start from.
+#[derive(Debug)]
+pub enum Baseline {}
+
+impl Kind for Baseline {
+    const KIND: IdKind = IdKind::Anchor;
+}
+
 /// Where an id stands in Core's records of the running entry's ids: the
 /// request whose answer brought it and its place in that answer's table.
 /// A plain value, which names nothing once its place is let go.

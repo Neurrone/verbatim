@@ -7,12 +7,15 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Following, Malformed, Results, StepOutcome};
+use verbatim_model::peer::batch::{
+    Done, Following, MOST_ABANDONED, Malformed, Results, StepOutcome,
+};
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
     HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Time, ToPeer,
     Unanswered, WINDOW, step,
 };
+use verbatim_model::request::NodeWindow;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::TellWindow;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId, WindowHandle};
@@ -40,9 +43,6 @@ pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
 
 /// How long a probed peer may stay silent before it is judged dead.
 pub(crate) const PROBED_FOR: Duration = Duration::from_secs(6);
-
-/// How many workers abandoned to calls that never returned end a peer.
-pub(crate) const MOST_ABANDONED: u32 = 8;
 
 /// How often the windows of the requests out are checked for a hang.
 pub(crate) const HANG_CHECK: Duration = Duration::from_millis(500);
@@ -446,6 +446,12 @@ impl Driver {
 
     fn finished(&mut self, from: PeerGeneration, number: RequestNumber, outcome: Outcome) {
         if let Some((out, _)) = self.core.links.take(number) {
+            if let (Some(window), Some(up)) = (out.window, self.core.links.up(from)) {
+                // A window's requests are answered in their order, so the
+                // calls of those before it have returned.
+                up.withdrawn
+                    .retain(|(withdrawn, of)| *withdrawn > number || of.handle != window.handle);
+            }
             self.deliver(out, number, Some(from), ending(outcome));
         }
     }
@@ -655,6 +661,24 @@ impl Driver {
         reason: CancelReason,
     ) {
         if let Some(generation) = sent_to {
+            let in_front = |window: &NodeWindow| {
+                let front = self.core.queue.foreground();
+                front.is_some_and(|front| front.holds(window))
+            };
+            let batch = match out.opening {
+                Opening::None => Some(number),
+                Opening::Asked(batch) => Some(batch),
+                Opening::Opened => None,
+            };
+            let left = out
+                .window
+                .filter(in_front)
+                .and_then(|window| Some((batch?, window)));
+            if let (CancelReason::Withdrawn, Some(left)) = (reason, left)
+                && let Some(up) = self.core.links.up(generation)
+            {
+                up.withdrawn.push(left);
+            }
             let cancels = self.cancels.entry(generation).or_default();
             if let Opening::Asked(batch) = out.opening {
                 cancels.push((batch, reason));
@@ -856,6 +880,7 @@ impl Driver {
             out: BTreeMap::new(),
             counted: Counted::default(),
             told: Handled::NoneYet,
+            withdrawn: Vec::new(),
             life: Life::Heard(self.core.timers.at(at, Timed::Silent(generation))),
         }
     }

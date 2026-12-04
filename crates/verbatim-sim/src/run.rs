@@ -73,6 +73,8 @@ pub enum Fault {
     Late,
     /// A read's call hung.
     Never,
+    /// The foreground left the window of a call Core had withdrawn.
+    Stopped,
     /// A read's object was gone.
     Gone,
     /// Core's timer and something else fell due together.
@@ -452,6 +454,7 @@ impl Sim {
                     self.start(PeerGeneration(served), stream);
                 }
                 Does::End(served) => self.end(PeerGeneration(served)),
+                Does::Stopped => drop(self.reached.insert(Fault::Stopped)),
                 Does::Broke(Broken { rule, how }) => self.broke(rule, how),
             }
         }

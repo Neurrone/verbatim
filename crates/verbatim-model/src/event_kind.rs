@@ -93,6 +93,8 @@ pub enum EventKind {
     /// (`docs/design/readers-tell-core-asks-build3.md`, "The outpost: change
     /// tells").
     TerminalChanged,
+    /// An event came from a window that does not respond.
+    HungWindow,
 }
 
 impl EventKind {
@@ -137,6 +139,7 @@ impl EventKind {
             Self::ConsoleUpdateScroll => &CONSOLE_UPDATE_SCROLL,
             Self::ConsoleLayout => &CONSOLE_LAYOUT,
             Self::TerminalChanged => &TERMINAL_CHANGED,
+            Self::HungWindow => &HUNG_WINDOW,
         }
     }
 }
@@ -157,6 +160,9 @@ pub enum Teller {
     ConsoleHost,
     /// An outpost, of the terminal Core names in `Follow`.
     OutpostTerminal,
+    /// The reader that hears the window's event: the focus listener, or an
+    /// outpost under a follow.
+    AnyReader,
 }
 
 /// The interface event a kind comes from, by the number Windows gives it.
@@ -181,6 +187,22 @@ pub enum Source {
     /// console events, or Windows Terminal's text-changed and caret
     /// events of its element.
     TerminalSignals,
+    /// Any event of a window that Windows says is hung.
+    HungWindow,
+}
+
+/// Which waiting event a newer one of the same kind replaces, at a reader
+/// as in Core's queue. NVDA keeps the older of two, and the newer is kept
+/// here (Dickson, 2026-11-28, `docs/parity/backends.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Merge {
+    /// None: each is spoken, or ends something, by itself.
+    Never,
+    /// One of the same object, and of the same property for a property's
+    /// change.
+    Object,
+    /// One of the same window.
+    Window,
 }
 
 /// One kind's entry: everything about it, declared in one place.
@@ -197,6 +219,15 @@ pub struct EventKindEntry {
     /// The properties its tell carries, read from the event's cache with
     /// no call. Empty for a `WinEvent`, which carries only ids.
     pub cached: &'static [PropertyId],
+    /// Which waiting event a newer one replaces.
+    pub merge: Merge,
+}
+
+impl EventKindEntry {
+    /// The kind with another rule for merging than its object's.
+    const fn merging(self, merge: Merge) -> Self {
+        Self { merge, ..self }
+    }
 }
 
 /// `WinEvent` constants, the numbers Windows' headers give them, so that
@@ -275,6 +306,7 @@ const fn kind(
         teller,
         source,
         cached,
+        merge: Merge::Object,
     }
 }
 
@@ -300,53 +332,63 @@ const fn console(event_kind: EventKind, name: &'static str, event: u32) -> Event
     )
 }
 
-const MSAA_FOCUS: EventKindEntry = hooked(EventKind::MsaaFocus, "focus", win_event::OBJECT_FOCUS);
+const MSAA_FOCUS: EventKindEntry =
+    hooked(EventKind::MsaaFocus, "focus", win_event::OBJECT_FOCUS).merging(Merge::Never);
 
 const FOREGROUND: EventKindEntry = hooked(
     EventKind::Foreground,
     "foreground",
     win_event::SYSTEM_FOREGROUND,
-);
+)
+.merging(Merge::Never);
 
 const SHELL_FOREGROUND: EventKindEntry = hooked(
     EventKind::ShellForeground,
     "shell foreground",
     win_event::SYSTEM_FOREGROUND,
-);
+)
+.merging(Merge::Never);
 
 const MENU_START: EventKindEntry = hooked(
     EventKind::MenuStart,
     "menu start",
     win_event::SYSTEM_MENUSTART,
-);
+)
+.merging(Merge::Never);
 
-const MENU_END: EventKindEntry = hooked(EventKind::MenuEnd, "menu end", win_event::SYSTEM_MENUEND);
+const MENU_END: EventKindEntry =
+    hooked(EventKind::MenuEnd, "menu end", win_event::SYSTEM_MENUEND).merging(Merge::Never);
 
 const POPUP_START: EventKindEntry = hooked(
     EventKind::PopupStart,
     "popup start",
     win_event::SYSTEM_MENUPOPUPSTART,
-);
+)
+.merging(Merge::Never);
 
 const POPUP_END: EventKindEntry = hooked(
     EventKind::PopupEnd,
     "popup end",
     win_event::SYSTEM_MENUPOPUPEND,
-);
+)
+.merging(Merge::Never);
 
 const SWITCH_END: EventKindEntry = hooked(
     EventKind::SwitchEnd,
     "switch end",
     win_event::SYSTEM_SWITCHEND,
-);
+)
+.merging(Merge::Never);
 
 const DESKTOP_SWITCH: EventKindEntry = hooked(
     EventKind::DesktopSwitch,
     "desktop switch",
     win_event::SYSTEM_DESKTOPSWITCH,
-);
+)
+.merging(Merge::Never);
 
-const ALERT: EventKindEntry = hooked(EventKind::Alert, "alert", win_event::SYSTEM_ALERT);
+const ALERT: EventKindEntry =
+    hooked(EventKind::Alert, "alert", win_event::SYSTEM_ALERT).merging(Merge::Never);
 
 const NAME_CHANGE: EventKindEntry = hooked(
     EventKind::NameChange,
@@ -400,7 +442,8 @@ const SHOW: EventKindEntry = hooked(EventKind::Show, "show", win_event::OBJECT_S
 
 const HIDE: EventKindEntry = hooked(EventKind::Hide, "hide", win_event::OBJECT_HIDE);
 
-const DESTROY: EventKindEntry = hooked(EventKind::Destroy, "destroy", win_event::OBJECT_DESTROY);
+const DESTROY: EventKindEntry =
+    hooked(EventKind::Destroy, "destroy", win_event::OBJECT_DESTROY).merging(Merge::Never);
 
 const SYSTEM_CARET: EventKindEntry = kind(
     EventKind::SystemCaret,
@@ -419,7 +462,8 @@ const UIA_FOCUS: EventKindEntry = kind(
     Teller::ListenerFocusHandler,
     Source::Uia(uia_event::FOCUS_CHANGED),
     UIA_FOCUS_CACHED,
-);
+)
+.merging(Merge::Never);
 
 const UIA_MENU_OPENED: EventKindEntry = kind(
     EventKind::UiaMenuOpened,
@@ -427,7 +471,8 @@ const UIA_MENU_OPENED: EventKindEntry = kind(
     Teller::ListenerGlobalGroup,
     Source::Uia(uia_event::MENU_OPENED),
     UIA_FOCUS_CACHED,
-);
+)
+.merging(Merge::Never);
 
 const UIA_ELEMENT_SELECTED: EventKindEntry = kind(
     EventKind::UiaElementSelected,
@@ -455,7 +500,8 @@ const UIA_WINDOW_OPENED: EventKindEntry = kind(
         PropertyId::ClassName,
         PropertyId::NativeWindow,
     ],
-);
+)
+.merging(Merge::Never);
 
 const UIA_NOTIFICATION: EventKindEntry = kind(
     EventKind::UiaNotification,
@@ -468,7 +514,8 @@ const UIA_NOTIFICATION: EventKindEntry = kind(
         PropertyId::NativeWindow,
         PropertyId::Process,
     ],
-);
+)
+.merging(Merge::Never);
 
 const UIA_PROGRESS: EventKindEntry = kind(
     EventKind::UiaProgress,
@@ -545,6 +592,15 @@ const TERMINAL_CHANGED: EventKindEntry = kind(
     &[],
 );
 
+const HUNG_WINDOW: EventKindEntry = kind(
+    EventKind::HungWindow,
+    "hung window",
+    Teller::AnyReader,
+    Source::HungWindow,
+    &[],
+)
+.merging(Merge::Window);
+
 /// The whole table, in [`EventKind`] order.
 pub const EVENT_KINDS: &[EventKindEntry] = &[
     MSAA_FOCUS,
@@ -584,6 +640,7 @@ pub const EVENT_KINDS: &[EventKindEntry] = &[
     CONSOLE_UPDATE_SCROLL,
     CONSOLE_LAYOUT,
     TERMINAL_CHANGED,
+    HUNG_WINDOW,
 ];
 
 #[cfg(test)]
@@ -592,7 +649,7 @@ mod tests {
 
     /// Every kind, listed by hand, so that a kind added to the enum and
     /// not to the table fails here.
-    const ALL: [EventKind; 37] = [
+    const ALL: [EventKind; 38] = [
         EventKind::MsaaFocus,
         EventKind::Foreground,
         EventKind::ShellForeground,
@@ -630,6 +687,7 @@ mod tests {
         EventKind::ConsoleUpdateScroll,
         EventKind::ConsoleLayout,
         EventKind::TerminalChanged,
+        EventKind::HungWindow,
     ];
 
     #[test]

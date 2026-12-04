@@ -18,8 +18,8 @@ pub mod tell;
 mod tests;
 
 pub use ids::{
-    Anchor, Id, IdKind, IdName, IdPlace, IdRef, Kind, Minted, NamesIds, NamesPlaces, Node,
-    PeerGeneration, SeenId, SeenPlace, Token,
+    Anchor, Baseline, Id, IdKind, IdName, IdPlace, IdRef, Kind, Minted, NamesIds, NamesPlaces,
+    Node, PeerGeneration, SeenId, SeenPlace, Token,
 };
 pub use message::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, EndReason, Handled, HeldView, Item,
@@ -28,4 +28,4 @@ pub use message::{
 pub use plan::{Answers, Asks, EndsAt, Handle, Misread, OneShot, Plan, StepMiss, Unanswered};
 pub use position::{Counted, Fate, Position, WINDOW};
 pub use set::{PropertySet, property_set, props};
-pub use tell::{Checked, Tell, Told};
+pub use tell::{Checked, MergeKey, Merged, Tell, Told};

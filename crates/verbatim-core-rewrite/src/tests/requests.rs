@@ -271,6 +271,38 @@ fn the_foreground_leaving_its_window_stops_a_request() {
     );
 }
 
+/// A worker may still be in the call of a request that was withdrawn.
+#[test]
+fn the_foreground_leaving_its_window_stops_a_withdrawn_requests_call() {
+    for answered in [false, true] {
+        let mut rig = Rig::new();
+        let follow = rig.listening();
+        rig.up(APP);
+        rig.foreground(follow, 1);
+        rig.took();
+        for withdrawn in [true, !answered] {
+            rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+            if withdrawn {
+                rig.pass(HANDLING_DEADLINE);
+            }
+        }
+        if answered {
+            rig.answer(APP, activated());
+        }
+        rig.took();
+        rig.foreground(follow, 3);
+        let stops: &[&str] = if answered {
+            &[]
+        } else {
+            &["cancel 40 ForegroundStop ForegroundStop"]
+        };
+        assert_eq!(rig.took(), stops);
+        rig.foreground(follow, 1);
+        rig.foreground(follow, 3);
+        assert_eq!(rig.took(), [""; 0], "each is stopped once");
+    }
+}
+
 #[test]
 fn a_records_request_wakes_it_with_each_ending() {
     let mut rig = Rig::new();

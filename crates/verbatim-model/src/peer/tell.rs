@@ -6,8 +6,8 @@ use verbatim_names_ids::NamesPlaces;
 
 use super::ids::{IdRef, Minted, Node, Token};
 use super::message::Time;
-use crate::event_kind::EventKind;
-use crate::property::{PropertyValues, RuntimeId};
+use crate::event_kind::{EventKind, Merge};
+use crate::property::{PropertyId, PropertyValues, RuntimeId};
 use crate::request::{MsaaIds, Probe};
 use crate::tell::{Payload, Read, TellWindow};
 use crate::{Pid, WindowHandle};
@@ -59,6 +59,64 @@ pub enum Told {
     Node(IdRef<Node>),
     /// An MSAA object.
     Msaa(MsaaIds),
+}
+
+/// What a waiting event and a newer one that replaces it share. The readers
+/// and Core's queue merge by it alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeKey {
+    kind: EventKind,
+    property: Option<PropertyId>,
+    of: Merged,
+}
+
+/// What events are merged by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Merged {
+    /// An element.
+    Element(RuntimeId),
+    /// An MSAA object.
+    Object(MsaaIds),
+    /// The one node of their follow.
+    Node,
+    /// A window.
+    Window(WindowHandle),
+}
+
+impl EventKind {
+    /// The key of an event of this kind, `None` for one never merged.
+    #[must_use]
+    pub fn merge_key(self, payload: &Payload, of: Merged) -> Option<MergeKey> {
+        let of = match (self.entry().merge, of) {
+            (Merge::Never, _) => return None,
+            (Merge::Window, Merged::Object(ids)) => Merged::Window(ids.window),
+            (Merge::Object | Merge::Window, of) => of,
+        };
+        let property = match payload {
+            Payload::PropertyChanged { property, .. } => Some(*property),
+            _ => None,
+        };
+        Some(MergeKey {
+            kind: self,
+            property,
+            of,
+        })
+    }
+}
+
+impl Tell {
+    /// The event's key, `None` for one never merged.
+    #[must_use]
+    pub fn merge_key(&self) -> Option<MergeKey> {
+        let of = match &self.object {
+            Told::Element { runtime_id, .. } | Told::Followed { runtime_id } => {
+                Merged::Element(runtime_id.clone())
+            }
+            Told::Msaa(ids) => Merged::Object(*ids),
+            Told::Node(_) => Merged::Node,
+        };
+        self.kind.merge_key(&self.payload, of)
+    }
 }
 
 /// What the listener found at an event's delivery, by the calls NVDA's
