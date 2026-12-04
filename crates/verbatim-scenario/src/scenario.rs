@@ -349,6 +349,7 @@ impl Scenario {
             return Err("there is no body step".to_owned());
         }
         scenario.closes_no_notepad()?;
+        scenario.focuses_no_item_by_front()?;
         Ok(scenario)
     }
 
@@ -373,6 +374,23 @@ impl Scenario {
             }
         }
         Ok(())
+    }
+
+    /// Refuses a step that waits for the focus File Explorer does not take:
+    /// its window is minimized and restored to bring it forward, after which
+    /// none of its items has the focus
+    /// (`books/dev/src/how-to/troubleshooting.md`).
+    fn focuses_no_item_by_front(&self) -> Result<(), String> {
+        let waits = |step: &&Step| {
+            step.actions().last() == Some(&Action::Front("explorer-folder"))
+                && matches!(step.until, Evidence::Focus(_))
+        };
+        self.steps.iter().find(waits).map_or(Ok(()), |step| {
+            Err(format!(
+                "{}: no item of a folder brought forward has the focus; close the window in front of it instead",
+                step.heading()
+            ))
+        })
     }
 
     fn header(&mut self, line: &str) -> Result<(), String> {
@@ -558,6 +576,10 @@ hold tab 3
             (
                 "fixture windows-terminal\nfixture notepad text=a.txt\nbody\nclose\n  until handled",
                 "step 1: close: Notepad may show another of its tabs as one closes, and the reader would say that",
+            ),
+            (
+                "fixture explorer-folder files=items\nbody\npress a\n  then front explorer-folder\n  until focus b",
+                "step 1: press a, then front explorer-folder: no item of a folder brought forward has the focus; close the window in front of it instead",
             ),
             (
                 "body\npress a\n  until soon",

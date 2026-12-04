@@ -65,7 +65,9 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
 - File Explorer (`Scenario::open_folder`) is launched without it and is
   not opened minimized, because a folder window the shell opens minimized
   has no keyboard focus in its file list once restored, so arrow keys say
-  nothing in NVDA or Verbatim. The shell opens it in front by its own
+  nothing in NVDA or Verbatim. One that had its focus loses it the same way
+  when it is minimized and restored, but not when the window in front of it
+  closes. The shell opens it in front by its own
   right, or restored and inactive, when it is brought forward as below.
 - A Settings page (`Scenario::open_settings_page`) opens minimized and
   inactive and is brought forward like the harness's own windows.

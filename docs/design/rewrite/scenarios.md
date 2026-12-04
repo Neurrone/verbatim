@@ -40,7 +40,7 @@ Each verb maps to one request the end-to-end agent already serves, so every run 
 - `invoke <automation id>` (planned): UI Automation's invoke on an element of the foreground window.
 - `focus <automation id>` (planned): set the focus to an element, as the harness's `FocusByAutomationId`.
 - `launch <image> [<argument>]...` (planned), with `launch-minimized` and `launch-without-foreground` as the harness launches terminals, mockapp and folders today.
-- `front <fixture>`: bring a fixture's window forward as its taskbar button does.
+- `front <fixture>`: bring a fixture's window forward by minimizing and restoring it. None of a File Explorer folder's items then has the focus, so the checker refuses one brought forward `until focus`; a folder comes forward with its focus when the window in front of it closes (Claude, 2026-12-05).
 - `close`: close the application in front, as the harness's cleanup closes it, which waits for it to exit. The checker refuses it of Notepad, whose other tabs would change what is said (Claude, 2026-12-04). Other endings, and hangs, are faults the simulator adds when the recording is replayed.
 - `write <path> <file>` (planned): write a file in the harness folder from a file beside the scenario.
 - `start-reader` and `quit-reader` (planned): only in the startup and exit scenario.
