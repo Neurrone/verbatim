@@ -289,3 +289,12 @@ script is run by its author before it is handed over:
   against deletion.
 - A full disk shows as a Windows "Low disk space" window, which the
   harness refuses to start beside; keep the C: drive above 15 GB free.
+
+**A subagent keeps waiting after its command has finished.** Waiting with a
+command that polls a log, or with several waits queued in one message, runs
+each to its time limit, because they run one after another and a `tail -f`
+does not end when the line it waits for has passed. Start anything longer
+than two minutes, `cargo xtask ci` included, in the background with
+`run_in_background`, do other work that does not touch what it builds, then
+end your turn with one line of text and no hand-back. Claude Code wakes you
+when the command ends, and your caller isn't told that you've finished.
