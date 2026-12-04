@@ -275,10 +275,8 @@ impl Recording {
                 }
                 lines
             }
-            Told::Helper { helper } => {
-                let process = capture.helped(helper);
-                vec![process.ok_or_else(|| format!("process {helper} cannot be read"))?]
-            }
+            // One that has exited since has no line.
+            Told::Helper { helper } => capture.helped(helper).into_iter().collect(),
         };
         self.write(&lines)
     }
