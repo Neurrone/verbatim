@@ -3,9 +3,9 @@
 
 use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Results, Vitals};
-use verbatim_model::peer::{Answer, HeldView, Item, Minted, Outcome as Ending, RequestNumber};
+use verbatim_model::peer::{Answer, HeldView, Id, Item, Minted, Outcome as Ending, RequestNumber};
 
-use crate::arena::{Made, Named};
+use crate::arena::Made;
 use crate::crew::{Crew, Slot, WorkerId};
 use crate::ids::Ids;
 use crate::outbox::Outbox;
@@ -28,6 +28,15 @@ pub enum Effect<E> {
     Await(Pid),
     /// Log something that was dropped.
     Log(&'static str),
+}
+
+/// A root's state, as a simulation checks it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dump {
+    /// The ids Core may hold, with whether each one's object is lost.
+    pub ids: Vec<(Id, bool)>,
+    /// How its process is.
+    pub vitals: Vitals,
 }
 
 /// The parts of a reader's root.
@@ -88,6 +97,15 @@ impl<E: Clone> Reader<E> {
     /// Drops what waits to be sent of a request Core awaits no more.
     pub fn forget(&mut self, number: RequestNumber) {
         self.outbox.cancel(number, &mut self.ids);
+    }
+
+    /// Its state.
+    #[must_use]
+    pub fn dump(&self) -> Dump {
+        Dump {
+            ids: self.ids.all().collect(),
+            vitals: self.vitals(),
+        }
     }
 
     /// What a `Barrier` answers.
@@ -181,12 +199,8 @@ impl<E: Clone> Reader<E> {
         while let Some(answer) = self.outbox.next(&mut self.ids) {
             self.effects.push(Effect::Send(answer));
         }
-        for (slot, named) in self.ids.take_released() {
-            let job = match named {
-                Named::Kept(key) => Job::Release(vec![key], Vec::new()),
-                Named::Lent(lent) => Job::Release(Vec::new(), vec![lent.element]),
-            };
-            self.crew.give(slot, job);
+        for (slot, release) in self.ids.take_released() {
+            self.crew.give(slot, release);
         }
         let ids = &self.ids;
         self.crew.dispatch(&mut self.effects, |run| {

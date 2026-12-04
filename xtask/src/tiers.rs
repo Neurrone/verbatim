@@ -546,7 +546,7 @@ pub fn check(root: &Path) -> Result<(BTreeSet<String>, Vec<String>), String> {
 }
 
 /// The features only tests and the simulator turn on.
-const TEST_FEATURES: &[&str] = &["sim", "fixtures"];
+const TEST_FEATURES: &[&str] = &["sim", "fixtures", "world"];
 
 /// Each product crate of `metadata` that turns a test feature on for the
 /// product, by a dependency or by default

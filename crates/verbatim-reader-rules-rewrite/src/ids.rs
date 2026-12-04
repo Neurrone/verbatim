@@ -7,15 +7,18 @@ use verbatim_model::peer::{HeldView, Id, IdKind, Minted, Position};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::NodeWindow;
 
-use crate::arena::{Identity, Lent, Made, Named};
+use crate::arena::{Identity, Key, Lent, Made, Named};
 use crate::crew::{Slot, WorkerId};
+use crate::platform::Transit;
+use crate::worker::Job;
 
 /// Where an id's object is.
 #[derive(Debug)]
 enum Backing<E> {
-    /// With the slot's worker, or in its root, which lends it; the slot
-    /// releases it.
-    At(Slot, Named<E>),
+    /// With the slot's worker.
+    Kept(Slot, Key),
+    /// With the root, which lends it, and the slot releases it.
+    Lent(Slot, Transit<E>),
     /// Gone, with its window or with the worker that had it.
     Lost,
 }
@@ -46,11 +49,21 @@ impl<E> Object<E> {
         }
     }
 
-    fn lose(&mut self) -> Option<(Slot, Named<E>)> {
+    /// Takes its object away, as the job that releases it.
+    fn lose(&mut self) -> Option<(Slot, Job<E>)> {
         match std::mem::replace(&mut self.backing, Backing::Lost) {
-            Backing::At(slot, named) => Some((slot, named)),
+            Backing::Kept(slot, key) => Some((slot, Job::Release(vec![key], Vec::new()))),
+            Backing::Lent(slot, element) => Some((slot, Job::Release(Vec::new(), vec![element]))),
             Backing::Lost => None,
         }
+    }
+}
+
+impl<E: Clone> Object<E> {
+    /// Its element with its window, which one the root keeps always has.
+    fn lent(&self, element: &Transit<E>) -> Option<Lent<E>> {
+        let element = element.clone();
+        self.window.map(|window| Lent { element, window })
     }
 }
 
@@ -59,8 +72,8 @@ impl<E> Object<E> {
 pub struct Ids<E> {
     objects: BTreeMap<Id, Object<E>>,
     next: u64,
-    /// What is to be released.
-    released: Vec<(Slot, Named<E>)>,
+    /// The releases to be given.
+    released: Vec<(Slot, Job<E>)>,
 }
 
 impl<E> Default for Ids<E> {
@@ -90,12 +103,12 @@ impl<E: Clone> Ids<E> {
             let object = Object::new(Backing::Lost, made.window, made.identity);
             return self.mint(made.kind, object);
         }
-        let backing = Backing::At(slot, Named::Kept(made.key));
+        let backing = Backing::Kept(slot, made.key);
         // PERF(port): a search of every object for each one made.
         let known = self.objects.iter_mut().find(|(id, object)| {
             let nodes = id.kind() == IdKind::Node && made.kind == IdKind::Node;
             let same = made.identity.is_some() && object.identity == made.identity;
-            nodes && same && matches!(object.backing, Backing::At(..))
+            nodes && same && !matches!(object.backing, Backing::Lost)
         });
         if let Some((id, object)) = known {
             self.released.extend(object.lose());
@@ -112,7 +125,7 @@ impl<E: Clone> Ids<E> {
     /// A token for an element its root keeps, which `slot` releases.
     pub fn keep(&mut self, slot: Slot, element: Lent<E>, runtime_id: RuntimeId) -> Minted {
         let window = Some(element.window);
-        let backing = Backing::At(slot, Named::Lent(element));
+        let backing = Backing::Lent(slot, element.element);
         let object = Object::new(backing, window, Some(runtime_id.into()));
         self.mint(IdKind::Token, object)
     }
@@ -123,8 +136,8 @@ impl<E: Clone> Ids<E> {
         let identity = Some(Identity::from(runtime_id.clone()));
         let objects = self.objects.iter();
         let kept = objects.filter_map(|(id, object)| match &object.backing {
-            Backing::At(_, Named::Lent(element)) if object.identity == identity => {
-                Some((*id, element.clone()))
+            Backing::Lent(_, element) if object.identity == identity => {
+                Some((*id, object.lent(element)?))
             }
             _ => None,
         });
@@ -140,14 +153,16 @@ impl<E: Clone> Ids<E> {
 
     /// What an id names to a worker.
     pub(crate) fn name(&self, id: Id) -> Option<Named<E>> {
-        match &self.objects.get(&id)?.backing {
-            Backing::At(_, named) => Some(named.clone()),
+        let object = self.objects.get(&id)?;
+        match &object.backing {
+            Backing::Kept(_, key) => Some(Named::Kept(*key)),
+            Backing::Lent(_, element) => object.lent(element).map(Named::Lent),
             Backing::Lost => None,
         }
     }
 
     /// Every id kept, with whether its object is lost.
-    pub fn all(&self) -> impl Iterator<Item = (Id, bool)> {
+    pub(crate) fn all(&self) -> impl Iterator<Item = (Id, bool)> {
         let objects = self.objects.iter();
         objects.map(|(id, object)| (*id, matches!(object.backing, Backing::Lost)))
     }
@@ -195,8 +210,7 @@ impl<E: Clone> Ids<E> {
     /// Marks an abandoned worker's objects lost. They end with it.
     pub(crate) fn lose_worker(&mut self, worker: WorkerId) {
         for object in self.objects.values_mut() {
-            if matches!(&object.backing, Backing::At(_, Named::Kept(key)) if key.worker() == worker)
-            {
+            if matches!(&object.backing, Backing::Kept(_, key) if key.worker() == worker) {
                 object.backing = Backing::Lost;
             }
         }
@@ -211,7 +225,7 @@ impl<E: Clone> Ids<E> {
         }
     }
 
-    pub(crate) fn take_released(&mut self) -> Vec<(Slot, Named<E>)> {
+    pub(crate) fn take_released(&mut self) -> Vec<(Slot, Job<E>)> {
         std::mem::take(&mut self.released)
     }
 }

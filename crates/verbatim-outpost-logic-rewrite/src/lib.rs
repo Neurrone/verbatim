@@ -19,7 +19,7 @@ use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{Heard, Object};
 use verbatim_reader_rules_rewrite::execute::of_worker;
-use verbatim_reader_rules_rewrite::reader::{Effect, Reader};
+use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Registering};
 
@@ -108,10 +108,10 @@ impl<E: Clone> Outpost<E> {
         due.min()
     }
 
-    /// The parts it shares with the listener.
+    /// Its state.
     #[must_use]
-    pub const fn reader(&self) -> &Reader<E> {
-        &self.reader
+    pub fn dump(&self) -> Dump {
+        self.reader.dump()
     }
 
     fn message(&mut self, message: ToPeer, now: Time) {

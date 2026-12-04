@@ -57,6 +57,10 @@ crates/verbatim-process/src/clock.rs 1
 crates/verbatim-process/src/overlapped.rs 1
 crates/verbatim-process/src/port_queue.rs 3
 crates/verbatim-process/src/transport.rs 1
+# reason: a test's workers all call the one replayed Windows.
+crates/verbatim-reader-rules-rewrite/src/bench.rs 1
+# reason: the same.
+crates/verbatim-reader-rules-rewrite/src/world.rs 1
 crates/verbatim-reader-rules/src/text/mod.rs 3
 crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2

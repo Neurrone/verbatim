@@ -69,6 +69,13 @@ changed crate's own guide leaves those claims stale.
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
   apply before reading: NVDA's class verdict and acceptance test, and the
   waits they share.
+- [verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md) — what
+  the rewrite's readers share: the calls they make, the step executor, and the
+  objects and messages of a root.
+- [verbatim-outpost-logic-rewrite](verbatim-outpost-logic-rewrite.md) — the
+  rewrite's reader of one application.
+- [verbatim-listener-logic-rewrite](verbatim-listener-logic-rewrite.md) — the
+  rewrite's reader of every application's events.
 - [verbatim-outpost-logic](verbatim-outpost-logic.md) — the outpost's
   reducer, a pure state machine.
 - [verbatim-listener-logic](verbatim-listener-logic.md) — the focus

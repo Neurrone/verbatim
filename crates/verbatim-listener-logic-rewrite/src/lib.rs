@@ -23,7 +23,7 @@ use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{About, CheckedEvent, EventCheck, Heard, Msaa, Object};
 use verbatim_reader_rules_rewrite::execute::of_worker;
 use verbatim_reader_rules_rewrite::platform::Transit;
-use verbatim_reader_rules_rewrite::reader::{Effect, Reader};
+use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Registering};
 
@@ -194,10 +194,10 @@ impl<E: Clone> Listener<E> {
         self.pending.until()
     }
 
-    /// The parts it shares with the outposts.
+    /// Its state.
     #[must_use]
-    pub const fn reader(&self) -> &Reader<E> {
-        &self.reader
+    pub fn dump(&self) -> Dump {
+        self.reader.dump()
     }
 
     fn message(&mut self, message: ToPeer) {

@@ -111,8 +111,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
         served.bench.did(),
         [Did::Started(NEXT), Did::Gave(NEXT, Given::Steps(3))]
     );
-    let lost: Vec<_> = served.outpost.reader().ids.all().collect();
-    assert_eq!(lost, [(node, true)]);
+    assert_eq!(served.outpost.dump().ids, [(node, true)]);
     served.work();
     assert_eq!(served.bench.did(), [not_there(3, node)]);
 
@@ -142,7 +141,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     served.input(Input::Core(ack));
     // Its record goes, and no worker is asked to release it.
     assert_eq!(served.bench.did(), []);
-    assert_eq!(served.outpost.reader().ids.all().count(), 0);
+    assert_eq!(served.outpost.dump().ids, []);
 }
 
 #[test]
