@@ -79,7 +79,9 @@ so one kept past its peer's end is answered "not there", unsent.
 A peer silent for 3 seconds is sent a `Barrier`, and one silent for 6 more,
 stalled, or with too many abandoned workers is ended. `Peers`, which only jobs
 change, says which peers Core wants: one that ends is run again at once after
-its first failure, then after a wait that doubles from 1 second to 30.
+its first failure, then after a wait that doubles from 1 second to 30. Asking
+for one already wanted (`Turn::serve`) does nothing, so neither a second
+process is started nor the wait cut short.
 
 A request withdrawn while its window is in front may still be in a call there.
 Its peer's `Generation` remembers it until a later answer for that window, and

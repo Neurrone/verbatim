@@ -126,8 +126,15 @@ impl<'a> Turn<'a> {
         self.emitted.push(Emit::Pass(key));
     }
 
-    /// Has the supervisor run `peer`.
+    /// Has the supervisor run `peer`, unless Core wants it run already.
     pub fn serve(&mut self, peer: Peer) {
+        if !self.core.peers.wants(peer) {
+            self.start(peer);
+        }
+    }
+
+    /// Has the supervisor run `peer` anew.
+    pub(super) fn start(&mut self, peer: Peer) {
         let now = self.core.now;
         let generation = PeerGeneration(self.core.mint());
         self.core.peers.served(peer, generation, now);

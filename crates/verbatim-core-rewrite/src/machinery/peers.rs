@@ -48,7 +48,7 @@ impl Entry for Job {
 pub(crate) async fn wake(peer: Peer, wake: Wake, mut cx: Cx) -> Ended {
     cx.apply(move |core| {
         if core.peers.waited_out(peer, wake) {
-            core.serve(peer);
+            core.start(peer);
         }
     })
     .await;
