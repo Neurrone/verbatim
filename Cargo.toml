@@ -79,6 +79,7 @@ mockapp = { path = "crates/mockapp" }
 verbatim-agent = { path = "crates/verbatim-agent" }
 verbatim-audio = { path = "crates/verbatim-audio" }
 verbatim-audio-wasapi = { path = "crates/verbatim-audio-wasapi" }
+verbatim-capture = { path = "crates/verbatim-capture" }
 verbatim-config = { path = "crates/verbatim-config" }
 verbatim-control = { path = "crates/verbatim-control" }
 verbatim-core = { path = "crates/verbatim-core" }
@@ -113,6 +114,7 @@ verbatim-synth-onecore = { path = "crates/verbatim-synth-onecore" }
 verbatim-uia = { path = "crates/verbatim-uia" }
 verbatim-uia-rops = { path = "crates/verbatim-uia-rops" }
 verbatim-win32 = { path = "crates/verbatim-win32" }
+verbatim-world = { path = "crates/verbatim-world" }
 
 # `windows-core` is a direct dependency because the `windows` crate's
 # `#[implement]` macro emits `::windows_core` paths that only resolve when
@@ -180,6 +182,7 @@ features = [
     "Win32_System_Performance",
     "Win32_System_Pipes",
     "Win32_System_Power",
+    "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_Services",
     "Win32_System_StationsAndDesktops",
@@ -191,6 +194,7 @@ features = [
     "Win32_UI_Accessibility",
     "Win32_UI_Controls",
     "Win32_UI_Controls_RichEdit",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_TextServices",
     "Win32_UI_WindowsAndMessaging",

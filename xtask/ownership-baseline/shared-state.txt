@@ -26,6 +26,9 @@ crates/verbatim-audio/src/notices.rs 4
 crates/verbatim-audio/src/silent.rs 1
 crates/verbatim-audio/src/sound.rs 1
 crates/verbatim-audio/src/wav.rs 1
+# reason: Windows calls a WinEvent callback with nothing of its caller's, so
+# the thread's own sink is the only hand-off.
+crates/verbatim-capture/src/hooks.rs 1
 crates/verbatim-control/src/server.rs 2
 crates/verbatim-core/src/batch.rs 2
 crates/verbatim-core/src/event_queue/driver.rs 3

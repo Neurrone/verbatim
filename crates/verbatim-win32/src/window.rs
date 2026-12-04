@@ -367,11 +367,7 @@ pub fn readability(handle: isize) -> Readability {
 /// caller that has just read `IsWindow` itself. Local calls.
 #[must_use]
 pub fn hang_state(handle: isize) -> Readability {
-    if ghost_window_from_hung_window().is_some_and(|ghost| {
-        // SAFETY: the function takes any window handle and returns null
-        // when no ghost window stands in for it.
-        !unsafe { ghost(hwnd(handle)) }.0.is_null()
-    }) {
+    if ghost_of(handle).is_some() {
         return Readability::Ghosted;
     }
     // SAFETY: IsHungAppWindow tolerates any handle.
@@ -379,6 +375,16 @@ pub fn hang_state(handle: isize) -> Readability {
         return Readability::Hung;
     }
     Readability::Readable
+}
+
+/// The ghost window that stands in for `handle`, none when none does. A
+/// local call.
+#[must_use]
+pub fn ghost_of(handle: isize) -> Option<isize> {
+    // SAFETY: the function takes any window handle and returns null when no
+    // ghost window stands in for it.
+    let ghost = unsafe { ghost_window_from_hung_window()?(hwnd(handle)) }.0 as isize;
+    (ghost != 0).then_some(ghost)
 }
 
 /// Why an event's own window, `handle`, cannot be read, or `None` when it

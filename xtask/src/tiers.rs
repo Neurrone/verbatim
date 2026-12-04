@@ -93,6 +93,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         &[
             "verbatim-app",
             "verbatim-audio-wasapi",
+            "verbatim-capture",
             "verbatim-control",
             "verbatim-ext",
             // Only tests build it: every fault point is behind `cfg(test)`

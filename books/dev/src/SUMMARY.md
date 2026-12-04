@@ -59,6 +59,7 @@
   - [verbatim-core-rewrite](reference/crates/verbatim-core-rewrite.md)
   - [verbatim-replay](reference/crates/verbatim-replay.md)
   - [verbatim-world](reference/crates/verbatim-world.md)
+  - [verbatim-capture](reference/crates/verbatim-capture.md)
   - [verbatim-reader-rules](reference/crates/verbatim-reader-rules.md)
   - [verbatim-outpost-logic](reference/crates/verbatim-outpost-logic.md)
   - [verbatim-listener-logic](reference/crates/verbatim-listener-logic.md)

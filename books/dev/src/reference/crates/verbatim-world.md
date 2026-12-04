@@ -6,6 +6,10 @@ The world server: it answers accessibility reads from a recorded world at a simu
 
 A world is JSON Lines. `crates/verbatim-world/src/format.rs` defines it, one type per line kind, and is the reference for a recorder. `World::load` refuses a line it does not know, a field left out, an unknown field, another format version, and a text whose offsets do not fit it.
 
+A capture reads every property of every element each time, so the header may hold the value of those left out (`defaults`), and a long text may have its units in one part only.
+
+`private` says why a world may not join the corpus: a path into somebody's profile folder, a password field's text, or clipboard text that no step typed. It refuses such a world and never edits it, since what the readers say over it would no longer be what was recorded.
+
 What a recorder must get right, since the server's answers rest on it:
 
 - A read or a text sample that an event caused begins at the event's arrival (`t0`). Of the reads begun by now, the server serves the one that ended last, and `element_read_ends` and `object_read_ends` say when that snapshot was complete, so a reader that reacts to an event reads what the recorder read for it, and never the state before it (Claude, 2026-12-04).

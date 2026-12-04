@@ -405,7 +405,8 @@ pub struct Element {
     pub raw_parent: Link<ElementId>,
     /// Its children in the raw view.
     pub raw_children: List<ElementId>,
-    /// Its properties, by UI Automation's name, such as `Name`.
+    /// Its properties, by UI Automation's name, such as `Name`, and a custom
+    /// one by its GUID.
     pub props: BTreeMap<String, Property>,
     /// Whether it supports each pattern, by UI Automation's name without the
     /// word "Pattern", such as `Text` and `Text2`.
@@ -632,7 +633,8 @@ pub struct MessageLine {
     pub sent: Option<Vec<u8>>,
     /// Its answer.
     pub answer: i64,
-    /// The bytes it wrote to the sender's buffer, `null` for a message with
+    /// The bytes it wrote to the sender's buffer, or to the two its
+    /// parameters name one after the other, `null` for a message with
     /// none.
     #[serde(deserialize_with = "required")]
     pub buffer: Option<Vec<u8>>,

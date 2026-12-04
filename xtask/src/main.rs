@@ -111,6 +111,7 @@ mod shapes;
 mod shared_state;
 mod tiers;
 mod waits;
+mod worlds;
 
 // The Windows-only commands' modules: each is gated whole, never single
 // functions inside it, so a Windows module never keeps a branch for
@@ -476,6 +477,8 @@ fn ci() -> ExitCode {
     check("long-lived state against its ledger", ledger::check(root));
     println!("xtask ci: sealed records");
     check("sealed records", sealing::check(root));
+    println!("xtask ci: recorded worlds");
+    check("recorded worlds", worlds::check(root));
     // The determinism rule needs the covered crates, which only the graph
     // the tier step read names.
     if let Some(covered) = covered {
