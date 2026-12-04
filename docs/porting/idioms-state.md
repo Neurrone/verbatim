@@ -18,11 +18,11 @@ struct EditFacts { selection: Selection, ime: Ime, protection: Protection }
 ### Time-bounded cache
 
 - NVDA: caches a value for a fixed time. `NVDAObjects/IAccessible/sysListView32.py:405` (0.25 s); `UIAHandler/__init__.py:1368` (0.5 s, `isUIAWindow`); `NVDAObjects/__init__.py:1450` (`_basicText`, 0.5 s).
-- Verbatim: read live at the decision. A cache becomes a record value with a `Due` only after a measurement shows a budget missed without it, marked `PERF(port)` until then (Claude, 2026-12-03: a cache is a second representation, paid for only with a measurement).
+- Verbatim: read live at the decision. A cache becomes a record value with a `Due` only after a measurement shows a budget missed without it, marked `PERF(port)` until then (Claude, 2026-12-03: a cache is a second representation, paid for only with a measurement). The exception is `isUIAWindow`, whose verdicts are kept as [the design](../design/rewrite/design.md#the-listener) says.
 - Trap: a cache in the listener and another in Core give two answers for one window at one moment.
 
 ```rust
-// PERF(port): UIAHandler/__init__.py 1368 caches isUIAWindow for 0.5 s; read live until a measurement says otherwise
+// PERF(port): NVDAObjects/__init__.py 1450 caches _basicText for 0.5 s; read live until a measurement says otherwise
 ```
 
 ### Weak table of live objects reused by event address

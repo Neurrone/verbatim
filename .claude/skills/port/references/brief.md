@@ -30,8 +30,7 @@ two, "does not apply" with its reason included:
 1. The rulings, ADRs and parity entries that apply, by name.
 2. If it copies or records what NVDA does: the output of
    `tools/nvda-headless/trace.py` for it.
-3. If it changes who owns or writes a fact, or the states something can be
-   in: the reviewed design.
+3. If that step calls for a design: the reviewed design.
 4. The kinds of test it gets, from the verification strategy.
 
 A message that gives an agent new work answers them again, because steps
@@ -51,9 +50,10 @@ unless the brief says so.
 
 ## Commit rule
 
-Commit on main without signing (`git commit --no-gpg-sign`), because signing
-needs a YubiKey touch. End the message with the two attribution lines given
-here in the brief.
+Leave a change that needed a design uncommitted, for its review (`CLAUDE.md`,
+"How work is done"). Commit any other on main without signing
+(`git commit --no-gpg-sign`), because signing needs a YubiKey touch. End the
+message with the two attribution lines given here in the brief.
 
 ## Cleanup
 

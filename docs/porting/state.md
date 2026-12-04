@@ -239,12 +239,12 @@ The caps are constants and the pending counts are predicates over `waiting`; eac
 - The desktop follow: a `Following { number, filters, next_item }` among the listener's requests, one per listener generation, its `filters` and registration updated in place by a later `Follow` of the desktop, whose own request is one-shot.
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
 - `PendingForeground: Idle | Holding { window: WindowHandle, until: Due, held: NonEmpty<Tell> }`.
-- `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; `coalesce` as a `Debounce`, which also coalesces hung-window reports by window; the console thread map; identity.
+- `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; the console thread map; identity.
 
 ## An outpost
 
 - The root's life: `enum Life { Serving, Releasing { until: Due }, Stopping { reason: StopReason } }`.
-- `Request: Queued | Running | Withdrawn | Waiting | Following`, with `opened`'s registrations `Asked | Made | Removed`.
+- `Request`: its states are in [the design](../design/rewrite/design.md#an-outpost).
 - An element:
   ```rust
   enum Element { Live { node, runtime_id, window, route, backing: Backing, sent: Sent, text: Text }, Lost { node } }

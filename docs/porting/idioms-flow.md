@@ -14,7 +14,7 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 /// editableText.py 181 to 192, _caretMovementScriptHelper
 let start = cx.ask(Stage::Start /* aborted by Command, Focus */, outpost, step::Read::<CaretStart>::of(node)).await;
 // a stage ended, or the stroke already sent or dropped (the key line read again): return, which lets the key go
-let watch = cx.apply(|core| { core.pass(held); core.call_watch(start) }).await;   // the stroke goes before the watch's Ask
+cx.apply(|core| core.pass(held)).await;   // the stroke goes before the watch's Ask
 let watched = cx.ask(
     Stage::Watch /* aborted by Command, Focus */,
     outpost,
@@ -316,7 +316,7 @@ let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus, Ends
 - Trap: dropping a message that carries a handle leaks it or releases it on the wrong thread.
 
 ```rust
-struct ListenedApp { /* .. */ coalesce: Debounce<Transit>, /* .. */ }
+fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting one with its key
 ```
 
 ### A host that reads its asker's state
@@ -348,7 +348,7 @@ action = "drop"
 ### Requested events
 
 - NVDA: an app module or overlay asks for background events of a kind from its process, removed when the process ends. `appModules/outlook.py:129`; `appModules/zoom.py:12`; `eventHandler.py:451`; `NVDAObjects/UIA/__init__.py:2737`.
-- Verbatim: an `accept` rule in the listener's desktop follow's filters, computed by Core from the registrations its records hold (the module's instance in `Application`), so the next follow, replacing it, leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
+- Verbatim: an `accept` rule in the listener's desktop follow's filters, computed by Core from the registrations its records hold (the module's instance in `Application`), so the follow's next update leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
 - Trap: a registration made as a side effect of building an object and undone by a clean-up function has two writers and leaks when the clean-up is missed.
 
 ```toml
@@ -362,11 +362,11 @@ action = "accept"
 ### Pump flush with a newest-first focus run
 
 - NVDA: each pump flushes the limiter and runs focus candidates newest first. `IAccessibleHandler/__init__.py:1019`; `IAccessibleHandler/orderedWinEventLimiter.py:82`.
-- Verbatim: `Queue` placement with its caps and the menu slot; a run is one job that tries candidates newest first, one ask each; run boundaries come from arrival times within `PUMP_WINDOW_US`.
+- Verbatim: `Queue` placement with its caps and the menu slot; each focus is a job of its own, grouped in rounds ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)).
 - Trap: limiting in the listener by its own cycle and again in Core gives two coalescers with different windows.
 
 ```rust
-struct Queue { waiting: VecDeque<Waiting>, front: Front, menu: MenuSlot }
+struct Queue { waiting: VecDeque<Waiting>, round: EntryId, front: Front, menu: MenuSlot, /* .. */ }
 ```
 
 ### Coalesce to the newest and act at the next cycle

@@ -17,7 +17,7 @@ $ARGUMENTS
 
 This is a redesign migration, not a source-to-source translation. NVDA is a behavioral and implementation reference; Verbatim deliberately has different architecture. Preserve behavior that Verbatim has chosen to match. In GPL-tier code, match NVDA's structure (names, order and control flow) so the port can be reviewed side by side with NVDA's source, except where the porting guide gives Verbatim's own expression. In the platform-neutral crates, write from the parity ledger and never from NVDA's code.
 
-A session runs the scope from research through design, judge, implementation, review, and documentation to a commit. The files under `references/` hold the checklists and templates; each phase says when to read one.
+A session runs the scope from research through design, judge, implementation, review, and documentation to a finished batch. The files under `references/` hold the checklists and templates; each phase says when to read one.
 
 ## Operating principles
 
@@ -25,7 +25,7 @@ The scope is Dickson's to set, and the session delivers it as given: a narrow re
 
 The requested scope defines what success means. The steps that reach it are chosen for safety: each leaves the repository coherent and tested.
 
-Divide the labour this way. The parent conversation reads the relevant sections of the durable docs, makes the design decisions (leaving to Dickson only those `CLAUDE.md`'s "Who decides" reserves for him), writes briefs, reads reports, decides, and has the work reviewed twice: the design before implementation (phase 4) and the implementation once it is complete (phase 9). Subagents commit their work as their brief says, and do the NVDA research, returning the causal path and the preserve, replace, and omit list rather than file contents; the implementation and test work; and the review. The parent does not run cargo build, test, clippy, or `cargo xtask ci` itself, does not read source files at length, and does not re-run what a subagent has reported, because in past sessions that, not the hand-offs, was where the tokens went. Research subagents that only read and summarize can be Sonnet; implementation and review subagents are Opus.
+Divide the labour this way. The parent conversation reads the relevant sections of the durable docs, makes the design decisions (leaving to Dickson only those `CLAUDE.md`'s "Who decides" reserves for him), writes briefs, reads reports, decides, and has the work reviewed twice: the design before implementation (phase 4) and the implementation once it is complete (phase 9). Subagents commit their work as their brief says, and do the NVDA research, returning the causal path and the preserve, replace, and omit list rather than file contents; the implementation and test work; and the review. The parent does not run cargo build, test, clippy, or `cargo xtask ci` itself, does not read source files at length, and does not re-run what a subagent has reported, because in past sessions that, not the hand-offs, was where the tokens went. `CLAUDE.md`'s "How work is done" says which model each subagent runs on.
 
 Write every brief from `references/brief.md`, and point it at the "How work is done" section of `CLAUDE.md`, because subagents see neither this conversation nor Claude's memory.
 
@@ -91,7 +91,7 @@ Before changing production behavior, settle two separate questions.
 
 Where the assertion runs: choose the kind of test by the rewrite's verification strategy (`docs/design/rewrite/design.md`, "Three kinds of test"), and assert the behaviour there once. Follow `books/dev/src/reference/testing.md` exactly. Run desktop-taking tests and NVDA captures as `CLAUDE.md`'s "How work is done" says.
 
-Where the expected value comes from: for anything spoken, a live NVDA capture (`cargo xtask nvda capture`, `books/dev/src/how-to/nvda.md`) taken before the expectation is written, with the attempts and the fall-back to NVDA's source that `CLAUDE.md`'s "How work is done" sets. Commit the capture beside the test that cites it. Never take it from Verbatim's current output, because an expectation copied from Verbatim records its old rule rather than NVDA's behaviour.
+Where the expected value comes from: for anything spoken, NVDA's speech, recorded with `cargo xtask scenario nvda` (`docs/design/rewrite/scenarios.md`) as `CLAUDE.md`'s "How work is done" says. `cargo xtask nvda capture` is only for exploring. Commit the recording with its scenario. Never take it from Verbatim's current output, because an expectation copied from Verbatim records its old rule rather than NVDA's behaviour.
 
 Performance has its own judge. An operation that makes calls into an application gets an exact call-count test in `crates/mockapp/tests/call_counts.rs`, because an exact count is a ratchet that fails CI when a later change adds a call; when the operation is on the event or speech path, its ledger entry names that test, with the minimum and the reasoning but not the count. A change that adds a thread, a timer or a message on the event or speech path is also measured as `books/dev/src/how-to/measuring.md`, "Measuring performance", prescribes, against the figures recorded before the change.
 
@@ -125,7 +125,7 @@ Review the scope once its implementation is complete and its judge passes, as on
 
 ## Phase 10: Close the scope
 
-The scope is delivered only when its behavior is implemented as confirmed at the start, its independent judge passes, the relevant documentation is current, every semantic-review finding is resolved or recorded, and every deliberate NVDA divergence it introduced is documented. Then commit, and the session ends there.
+The scope is delivered only when its behavior is implemented as confirmed at the start, its independent judge passes, the relevant documentation is current, every semantic-review finding is resolved or recorded, and every deliberate NVDA divergence it introduced is documented. Then finish the batch as `CLAUDE.md`'s "How work is done" says, and the session ends there.
 
 A scope left unfinished is the exception. When it happens, leave the repository coherent and record in the appropriate durable artifact the confirmed scope, the work order, completed and remaining steps, unresolved questions, tests or measurements still required, and the next dependency-ordered action, so that a fresh session can resume without the previous conversation.
 
