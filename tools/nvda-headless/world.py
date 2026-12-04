@@ -27,6 +27,8 @@ _library.verbatim_world_free.argtypes = (_Text,)
 _server = ctypes.c_void_p()
 #: The processes the world names.
 pids: set[int] = set()
+#: Those NVDA's in-process helper registered in, at any time, each with its creation time.
+helped: set[tuple[int, int]] = set()
 
 
 class Gone(ReturnHRESULT):
@@ -49,9 +51,8 @@ def open_world(lines: str) -> None:
 	if error:
 		raise ValueError(error)
 	processes = [entry["process"] for entry in map(json.loads, lines.splitlines()) if "process" in entry]
-	if any(process["helper"] == "registered" for process in processes):
-		raise ValueError("NVDA's in-process helper, which would give it typed characters, is not simulated")
 	pids.update(process["pid"] for process in processes)
+	helped.update((each["pid"], each["created"]) for each in processes if each["helper"] == "registered")
 
 
 def call(name: str | None = None, **request):

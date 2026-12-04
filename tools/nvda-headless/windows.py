@@ -179,6 +179,13 @@ def GetGUIThreadInfo(tid, info):
 
 
 @standin("user32")
+def PhysicalToLogicalPointForPerMonitorDPI(hwnd, point):
+	if world.read("header")["dpi"] != 96:
+		raise miss("PhysicalToLogicalPoint: at another DPI than 96 it depends on the window's DPI awareness")
+	return True
+
+
+@standin("user32")
 def GetSystemMetrics(index):
 	if index != 95:
 		raise miss(f"GetSystemMetrics: {index}")

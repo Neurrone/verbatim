@@ -8,6 +8,7 @@ import threading
 from collections import deque
 
 import clock
+import helper
 import mainloop
 import uia
 import windows
@@ -40,6 +41,8 @@ def _release() -> None:
 			((kind, what),) = item["what"].items()
 			if kind == "key":
 				_keys.append(what)
+				if not what["flags"] & 0x80:
+					_chars[what["vk"]] = what["chars"]
 			elif kind != "event":
 				for marker in markers:
 					marker(kind, what)
@@ -55,6 +58,7 @@ _WinEventProc = ctypes.WINFUNCTYPE(
 	None, *[ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_long, ctypes.c_long], *[ctypes.c_uint32] * 2
 )
 _hooks: dict[int, tuple] = {}
+FOREGROUND, FOCUS = 3, 0x8005
 
 
 @standin("user32")
@@ -67,6 +71,8 @@ def SetWinEventHook(first, last, module, callback, pid, tid, flags):
 
 def _win(event: dict) -> None:
 	id = event["object"]
+	if event["event"] in (FOREGROUND, FOCUS):
+		helper.focused(id["hwnd"])
 	for hook, (first, last, callback) in _hooks.items():
 		if first <= event["event"] <= last:
 			where = (id["hwnd"], id["object"], id["child"], event["thread"], event["time"])
@@ -174,6 +180,8 @@ def _deliver() -> None:
 
 _HookProc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_size_t, ctypes.c_size_t)
 _keyboard: dict[int, object] = {}
+#: What each key typed when it was last pressed, which it types again when NVDA sends it on.
+_chars: dict[int, str] = {}
 
 
 @standin("user32")
@@ -206,6 +214,8 @@ def GetMessageW(message, hwnd, first, last):
 			passed = {"vk": key["vk"], "extended": bool(key["flags"] & 1), "released": released}
 			if key["vk"] != VK_NONE:
 				world.did({"pass": passed})
+			if not released:
+				helper.typed(key["chars"])
 		if key["toggled"] is not None:
 			windows.toggled[key["vk"]] = key["toggled"]
 		windows.key = None
@@ -219,7 +229,7 @@ VK_NONE = 0xFF
 def keybd_event(vk, scan, flags, extra):
 	"""A key NVDA sends, such as one its script took first, which passes its own hook on its way."""
 	hook_flags = flags & 1 | (0x80 if flags & 2 else 0) | 0x10
-	_keys.append({"vk": vk, "scan": scan, "flags": hook_flags, "chars": "", "toggled": None})
+	_keys.append({"vk": vk, "scan": scan, "flags": hook_flags, "chars": _chars.get(vk, ""), "toggled": None})
 
 
 def start() -> None:
