@@ -197,7 +197,7 @@ cx.apply(|core| {
 ```rust
 let mut p = Plan::new();
 let (line, live) = (p.add(step::Ancestors { .. }), p.add(step::Test { .. }));
-cx.ask(Stage::Walk /* ends on PendingFocus */, outpost, p).await;
+cx.ask(Stage::Walk /* aborted by Focus */, outpost, p).await;
 ```
 
 ### Liveness override
@@ -307,7 +307,7 @@ let mode = cx.read(|core| core.settings.get(Setting::ParagraphStyle)).await;
 - Trap: a crossing per call multiplies latency by the walk's length.
 
 ```rust
-let found = cx.ask(Stage::Find /* ends on LaterKey */, outpost, step::Descendants { .. }).await?;
+let found = cx.ask(Stage::Find /* aborted by Command */, outpost, step::Descendants { .. }).await?;
 ```
 
 ### Fetch in one request

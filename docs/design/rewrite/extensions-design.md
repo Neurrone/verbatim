@@ -26,7 +26,7 @@ Decisions for Dickson, grouped (each set out in "Open questions" with options an
 
 1. Who calls hooks: Core (recommended), the outpost, or Core with direct reads by the host.
 2. The trust model (item 2): one contained process per extension with capabilities derived from imports (recommended), or the alternatives; the lock-screen rule over every read, context, call and effect; the context limited to the module's scope; a capability for commands bound to unmodified keys; and how far Report title and Report focus may read.
-3. The API as a public contract (item 1): the context argument, typed reads and text, the sixteen event kinds, following hooks, per-registration end causes and cancelled outcomes, spelling, the clipboard, settings, and the version policy, approved as one set or interface by interface.
+3. The API as a public contract (item 1): the context argument, typed reads and text, the sixteen event kinds, following hooks, per-registration abort causes and cancelled outcomes, spelling, the clipboard, settings, and the version policy, approved as one set or interface by interface.
 4. The protocol (item 4): the `Instance` standing step with its `Holding` item, the instance record as an owner of requests, the clipboard's answer, and the speech root asking stage hosts (also item 3).
 5. Long-running handlers: the three behaviours and which hook takes which, how a holding call meets a running command of the same instance, one read outstanding per instance rather than per extension, and what gives speech back from a stage that never answers.
 6. Scope (item 5): which of the extension interface's second set come with the extensions phase rather than the office phase: the speech-text stage, network imports, the data folder and timers.
@@ -52,7 +52,7 @@ Decisions for Dickson, grouped (each set out in "Open questions" with options an
 - Capability: a group of imports. A component's capabilities are read from its import list, never declared.
 - Layer: one of the three sources of behaviour for an application, highest first: a developer-folder module or the one installed extension that claims it, the built-in, and Core.
 
-The protocol's own terms (request, ticket, held view, generation, stage, end cause, record-owned request) are `design.md`'s.
+The protocol's own terms (request, ticket, held view, generation, stage, abort cause, record-owned request) are `design.md`'s.
 
 ## 1. What extensions must do
 
@@ -192,7 +192,7 @@ All are the existing protocol's (`design.md`, "The extensions phase: extensions"
 | A `Wants` item | none can arrive | none can arrive | in turn, parsed into a checked batch against the instance's scope; a refused step answered without sending; otherwise sent to the outpost as the call owner's request (stage `ext.read`), the entry's for a holding call and the record's for any other; the ids its answer returns are named by the entry's ids record for a holding call, and by the lane's `returned` for any other | the same |
 | A call's `Final` | none can arrive | none can arrive | a `Live` call's verdict to its owner, a `Cancelled` call's dropped as late; lane `Free`, dropping `returned`; the next due call sent | as in `Open`, then the old instance cancelled, `Instance` of `next_version` sent with the first due call, to `Open` |
 | A `Holding(ids)` item | none can arrive | none can arrive | `held` becomes those ids, less any Core never gave this instance | the same |
-| The call's owner cancels it (an end cause, the entry's end, the utterance's cut) | none is due | removed from `due`, resolved | due: removed unsent, resolved; running: `Cancel` sent, ticket resolved at once, the lane stays `Running` with the call `Cancelled` until its `Final` | the same |
+| The call's owner cancels it (an abort cause, the entry's end, the utterance's cut) | none is due | removed from `due`, resolved | due: removed unsent, resolved; running: `Cancel` sent, ticket resolved at once, the lane stays `Running` with the call `Cancelled` until its `Final` | the same |
 | The instance's `Final` | none can arrive | none can arrive | the running call and every due call resolved `Ended` in this transition; `held` dropped, so the next held view releases those ids; `dialog` closed with no answer; the breaker counts it unless `Cancelled`; to `Closed` | as in `Open`, then to `Open` with a new `Instance` if `due` is not empty, else `Closed` |
 | The host's end | nothing | nothing | as the instance's `Final`, the host generation's `Out` handing back every ticket | the same |
 | The application's process exits | the record is dropped with `Application` | due calls resolved `Ended`; dropped | `Cancel` of the instance and of the running call in the same step; every call resolved; dropped | the same |
@@ -239,7 +239,7 @@ Lifecycle states this adds to Core: the instance record's four variants, the lan
 | `Disabled` | by the user or by the breaker | enable, to `Loading` |
 
 - The rules come first because compiling the built-ins on a cold cache is slow. The 2026-11-09 design says it takes seconds, which has not been measured. Core takes no input until the built-in extension has left `Loading`, so the first focus is judged with the built-ins' rules.
-- A call due while its code is pending waits in its instance record's `Pending` variant, as any due call waits, with its owner's end causes still applying: a holding hook's entry ends on its declared causes, and a command's call runs when the code is ready, its speech judged then by the key fence [review S1]. Gesture bindings are published with the rules, so Verbatim+T and Verbatim+Tab are bound during the compile and their presses run once the code is ready. A failed compile resolves every waiting call `Ended`: a holding hook takes its cancelled outcome and a command says nothing, which is logged.
+- A call due while its code is pending waits in its instance record's `Pending` variant, as any due call waits, with its owner's abort causes still applying: a holding hook's entry ends on its declared causes, and a command's call runs when the code is ready, its speech judged then by the key fence [review S1]. Gesture bindings are published with the rules, so Verbatim+T and Verbatim+Tab are bound during the compile and their presses run once the code is ready. A failed compile resolves every waiting call `Ended`: a holding hook takes its cancelled outcome and a command says nothing, which is logged.
 - Reload in developer mode: the folder watch, debounce, full validation, and the instance records' reload rows above, so a call already running finishes or is cancelled and the next one runs on the new version, its state lost as in NVDA's reload. Speech: "Loaded <module>", "Reloaded <module>", "Reload of <module> failed" with the reason's first line (Dickson, 2026-11-09).
 - A failed built-in is spoken at once: "Built-in module <name> failed to load".
 
@@ -247,7 +247,7 @@ Lifecycle states this adds to Core: the instance record's four variants, the lan
 
 ### Registration and matching
 
-- A hook is registered in `module.toml` with its kinds, its backend, a matcher over the event's control, and, for a holding hook, its end causes and its cancelled outcome (section 11). Core calls nothing for an event no module handles.
+- A hook is registered in `module.toml` with its kinds, its backend, a matcher over the event's control, and, for a holding hook, its abort causes and its cancelled outcome (section 11). Core calls nothing for an event no module handles.
 - Core matches every registration (Claude, 2026-11-28). It keeps an index keyed by application identity and event kind; a tell finds its entries with one lookup, and with none the event has no extension stage. Reason: one owner judges every hook registration, so no reader judges from rule data on Core's behalf. The listener applies only the rules that drop or veto events, to save crossings (ADR 0003 allows drops on an event's own cached properties).
 - A hook's matcher names only what the event already carries, so matching makes no call [review M8]. The load check refuses any other property. What an event carries:
   - for every kind, the properties of the listener's cache request for that kind, which the listener's desktop follow's filters set: each property a registration names for a kind joins that kind's cache request while the registration is active, so UI Automation fetches it with the event rather than by a later call. The cost is a larger event, measured before the first built-in with a hook ships; it falls on every event of that kind while the registration is active, and the ledger names the registration that added it;
@@ -353,14 +353,14 @@ The stage is a step of the speech root's pipeline, not a queue in Core [review M
 From `extension-api-additions.md` ("What waits while a handler runs long"):
 
 - Hold: the queue's front entry waits for the answer, and every later key and event waits behind it. This is NVDA's behaviour, since its handlers run on its one main thread.
-- Hold ended by causes: the entry waits as in Hold, but its stage declares end causes. When one holds, Core cancels the call and goes on with the registration's cancelled outcome. A slow handler then delays only its own event, and only until the user does something else.
+- Hold ended by causes: the entry waits as in Hold, but its stage declares abort causes. When one holds, Core cancels the call and goes on with the registration's cancelled outcome. A slow handler then delays only its own event, and only until the user does something else.
 - Do not hold: the entry goes on with the default at once, the call runs beside the queue, and its answer can only add speech, judged in turn. This is open only to a hook whose answer cannot change the event's speech.
 
 ### Each registration declares its causes and its cancelled outcome
 
 Some hooks exist to act exactly when a focus is pending or a later event has arrived, so no one set of causes fits every hook [review M3]. A holding registration therefore declares:
 
-- `ends-on`: any of `later-key`, `pending-focus` and `committed` (`design.md`'s `LaterKey`, `PendingFocus`, `Committed`). Default `["later-key"]`: a key the user presses ends a slow hook, and nothing else does. A focus that arrives meanwhile does not, so a hook can see `pending.focus` and act on it, as NVDA's do.
+- `ends-on`: any of `later-key`, `pending-focus` and `committed` (`design.md`'s `Command`, `Focus`, `Committed`). Default `["later-key"]`: a key the user presses ends a slow hook, and nothing else does. A focus that arrives meanwhile does not, so a hook can see `pending.focus` and act on it, as NVDA's do.
 - `on-cancel`: `pass` (the default announcement goes on) or `drop` (nothing is said for the event). Default `pass`.
 
 The two NVDA cases, worked:
@@ -380,7 +380,7 @@ Recommended behaviour per hook (question 5):
 
 ### Cancellation
 
-- Core cancels a call by `Cancel` on the call's standing request: for a declared end cause, the entry's end, the instance's end, the order rule of section 6, or, for a transform, the speech root's cut. The owner's ticket is resolved at once; anything the call sends after that is dropped as late, except the instance's `Holding` item.
+- Core cancels a call by `Cancel` on the call's standing request: for a declared abort cause, the entry's end, the instance's end, the order rule of section 6, or, for a transform, the speech root's cut. The owner's ticket is resolved at once; anything the call sends after that is dropped as late, except the instance's `Holding` item.
 - At the host the cancellation is cooperative everywhere [review S2]. A guest suspended in a read, waiting in an import, or computing gets `cancelled` from that import or from its next one, and its code after it runs only to return. Its state is kept, so a key landing while a translator parses a response or while Calculator's hook computes loses nothing. Its computation until then counts against the compute bound. Reason: no forced re-creation, so state is never lost by timing, and replay need not model epoch ticks for a cancellation; Core's ticket is already resolved, so letting the guest finish costs only the lane.
 - A lane that reaches no cancellation point within the grace is abandoned (section 6).
 
@@ -625,7 +625,7 @@ NVDA's counterparts, counted with `wc -l`: `appModuleHandler.py` 952, `globalPlu
 - Records, Core: `Extensions` with its five-state value; an instance record per claiming module in `Application` with its four variants and the order rule, holding the list-dialog record now listed there; global instances in `Active`.
 - Records, hosts: `HostRoot` and `Lane` with its `Running` value, and no call queue.
 - Who owns a request: the instance record, for its non-holding calls and their reads and effects.
-- Queue: the stages `ext.call` and `ext.read`, with each registration's declared end causes and cancelled outcome; the context sent with each call, filtered by scope.
+- Queue: the stages `ext.call` and `ext.read`, with each registration's declared abort causes and cancelled outcome; the context sent with each call, filtered by scope.
 - Rules: the listener's part in the listener's desktop follow's filters, which also carry each kind's cache request grown by registrations; every other rule and every hook registration matched in Core.
 - The speech root: a stage step in its pipeline, and the speech root as an asker of stage hosts, beside the synthesizer's (Dickson's, items 3 and 4).
 - design.md's "The extensions phase: extensions" section: Core matching registrations; the costs of section 18; one read outstanding per instance, pending Dickson; the guide's "Where hooks run" and its single host clock replaced by section 11; the lock-screen rule at every send and arrival.
@@ -643,7 +643,7 @@ Status (Dickson, 2026-11-28):
 - Decided: question 1, Core calls every hook; question 4's first two points, the `Instance` standing step with its `Holding` item and the instance record as an owner of requests.
 - Decided later the same day: the speech-text stage in a host of its own, asked only by the speech pipeline (question 4's fourth point); and commands cancelled by holding hooks accepted and logged (question 5's second point).
 - Provisional for the prototype: questions 2, 3, 5, 6, 7, 8 and 9, question 4's remaining point (effects owned by their call with the clipboard's result kind), and the pending `on-node` parity difference (section 8), each on its recommended default. Each comes back to Dickson when its feature or third-party extensions arrive, and all before the API is frozen at 1.0.
-- The prototype's first extension steps: Report title, a command making one read; then File Explorer's tab switch, a hook (section 19). Report title proves the host, the `Instance` and `Call` steps, the context and one `Wants` with no queue held; the tab switch adds a holding hook, its end causes, the cache request and the crossing's measurement against D15.
+- The prototype's first extension steps: Report title, a command making one read; then File Explorer's tab switch, a hook (section 19). Report title proves the host, the `Instance` and `Call` steps, the context and one `Wants` with no queue held; the tab switch adds a holding hook, its abort causes, the cache request and the crossing's measurement against D15.
 
 1. Who calls hooks. Decided: Core (Dickson, 2026-11-28).
    - Core calls every hook, and reads go through Core (ADR 0003). One crossing per call, two per read; Core sees the queue's facts and decides what waits.

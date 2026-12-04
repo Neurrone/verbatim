@@ -767,6 +767,12 @@ that change what is spoken, from the pinned source:
   and a selected candidate is reported only when no focus is pending
   (`reportSelectedCandidate`, `NVDAObjects/IAccessible/mscandui.py` 16).
 
+Approved difference (Dickson, 2026-12-04), in the rewrite's Core: where
+NVDA runs its event queue inside a script, `flushQueue` takes the head of
+the queue `qsize() + 1` times (`queueHandler.py` 61 to 63), so one event
+that arrived meanwhile can run too. Verbatim runs only the entries that
+were waiting when the pump began.
+
 Verbatim: **partial**. Whether a focus is pending is judged by the one
 definition of a candidate's validity, the same rows its own turn runs
 (`crates/verbatim-core/src/focus/validity.rs`), over what waits behind

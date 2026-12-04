@@ -23,7 +23,7 @@ The hot path is these steps, and nothing else:
 
 1. Key intake. The keyboard hook's judgement (hold, pass or swallow), the gesture's resolution against the published map, the multi-press stamp, Core's line of keys (`Keys` in design-v2), the key fence that cuts speech, and cancel and pause.
 2. Caret and typing. A caret key held, passed after its read or at 150 ms, the outpost's caret watch, the caret read and the line, word or character spoken; selection with Shift; Backspace, Delete and Enter in a text field; typed character and word echo, terminals' typing echo included.
-3. Event intake. The listener's tell, coalescing and the window, the queue's placement and limiter, end causes, and the foreground stop.
+3. Event intake. The listener's tell, coalescing and the window, the queue's placement and limiter, abort causes, and the foreground stop.
 4. Event speech. Focus judging (validity, duplicates, pending focus), the focus read with its ancestry and line join, the announcement's composition (role, states, position, name, value, description), and Core's generic handling of every event kind it speaks: name, value, state and selection changes, notifications, toasts, progress bars, menus, alerts and live output in terminals.
 5. The speech pipeline. `Say`, the speech manager, the synthesizer, the mixer and the audio device.
 
@@ -153,7 +153,7 @@ What the host must do to stay fast:
 - Tiers (design-v2 888): Core moves from platform-neutral to GPL tier (Dickson, 2026-11-28); a guest tier is added for built-in modules, pending his licensing decision.
 - Records, Core: an `Extensions` record holding each extension's lifecycle as one state value (`Loading`, `RulesReady`, `Active`, `Failed`, `Disabled`, as `extensions.md` 2.2 tables it), the rule tables keyed by identity, the hook registrations and the gesture map's version. Each `Application` gains its instances' lane records: the ids each instance holds, which the held view names, and its call in flight. The list-dialog records already there stay.
 - Rules: design-v2's placement (the listener's part in the listener's desktop follow's filters, every other rule applied in Core to answers) replaces `extensions.md` section 4's placement of node rules in the outpost's worker. Rules are in the focus slice, since the Explorer world's staging windows and shell roots need them; the slice's Explorer behaviour is written as the Explorer built-in's rules, not as Core constants.
-- Queue: the stages `ext.call` and `ext.read` with their end causes; the pass-through command that does not hold the queue, if Dickson approves; hook-call arguments carrying the prefetched node and Core's queue facts.
+- Queue: the stages `ext.call` and `ext.read` with their abort causes; the pass-through command that does not hold the queue, if Dickson approves; hook-call arguments carrying the prefetched node and Core's queue facts.
 - The hot path: a section defining it as above, with the ledger check, beside "Checks from the first commit".
 - Adding a feature: two forms. A Core feature as today; an application's or a global command's feature as a module folder: `module.toml` with its rules, hooks and commands, the guest crate if it has code, its strings, a world with NVDA's app module or script as its oracle, and its parity entry.
 - Verification, "Extensions": built-ins compared with NVDA, third-party extensions replayed only.

@@ -5,7 +5,7 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 ## The layout
 
 - Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([the rewrite's design](../design/rewrite/design.md), "Source organization").
-- Core is a small `machinery/` part (the driver, the queue, tickets, end causes, the peer and application records, held views) and one `features/<area>/` folder per feature, named after the NVDA module it ports. Machinery holds no feature logic.
+- Core is a small `machinery/` part (the driver, the queue, tickets, abort causes, the peer and application records, held views) and one `features/<area>/` folder per feature, named after the NVDA module it ports. Machinery holds no feature logic.
 - A built-in extension lives in `extensions/builtin/<extension>/`, named after its application or its theme ([Extensions and built-ins](extensions.md)).
 - One central `features.rs`, written by hand, declares the enums features extend, each variant wrapping the feature's own type: the queue's `Job`, `Stage`, `RecordKey` and `FocusKind`, with the `Features` record and the command tables' registration. A new feature's 2 to 4 lines there are an allowed outside touch.
 - A feature folder holds its rules, its record, its own `Job` and `Stage` enums, its `FocusKind` variant's facts if it has any, its commands, its phrases, its record tests, and a `scenarios/` folder with each scenario file, its recordings and its snapshot. The scenario runner finds scenarios by walking `features/*/scenarios/` and the built-ins' `scenarios/` folders, so no registry is edited.

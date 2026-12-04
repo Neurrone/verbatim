@@ -152,8 +152,8 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `eventHandler.lastQueuedFocusObject` | computed over `Queue` and the committed focus at the decision, never stored ([idioms](idioms-focus.md)) |
 | `api.getForegroundObject()`, `winUser.getForegroundWindow()` | `Foreground`, read through `cx.read` |
 | `api.getNavigatorObject()`, `api.setNavigatorObject()` | the navigator record, read through `cx.read`, changed through its transition in `cx.apply` |
-| `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or `PendingFocus` on the stage when the check sits inside a wait ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
-| `scriptHandler.isScriptWaiting()` | the end cause `LaterKey` on the stage |
+| `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or `Focus` on the stage when the check sits inside a wait ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
+| `scriptHandler.isScriptWaiting()` | the abort cause `Command` on the stage |
 | `api.processPendingEvents()` | `cx.run_pending(Stage::Name)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
 | `queueHandler.queueFunction(..)` | `core.push(job)` inside `cx.apply`; a callback from a reader or the speech process is already an entry or a wake |
 | `core.callLater(..)`, `wx.CallLater(..)` | a `Due` inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |

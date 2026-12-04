@@ -149,7 +149,7 @@ struct Application {
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
-enum Serving<Extra> { Served(Extra), WaitingOut { until: Due } }   // the listener's, an application's and a host's one serving lifecycle, moved in turn
+enum Serving<Extra> { Served { by: PeerGeneration, extra: Extra }, WaitingOut { until: Due } }   // the listener's, an application's and a host's one serving lifecycle, moved in turn
 // the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Started, Ready, a Serve's Final before Ready, and the peer's end
 enum Link { Starting { pid: Started, waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each Ended and queues PeerEnded
 enum Started { NotYet, Pid(Pid) }
@@ -219,14 +219,14 @@ struct Queue { waiting: VecDeque<Waiting>, front: Front, paused: Vec<Paused>, me
 enum Waiting { Arrived(Job), Wake(Wake) }   // Wake: the machinery's own entry, seen by no feature hook
 struct Wake { key: RecordKey, cause: WakeCause }
 enum WakeCause { Answered { request: RequestNumber, outcome: Outcome }, Fired(TimerNumber), Spoken { utterance: UtteranceId, item: SpeechItem } }
-struct Paused { job: JobId, runs_left: u32 }   // a job that asked to run what's pending, its future held by the driver; runs_left starts at the entries waiting plus one, as NVDA's flushQueue; resumes when it is spent or the line is empty
+struct Paused { job: JobId, through: EntryId }   // a job that asked to run what's pending, its future held by the driver; through is the last EntryId given before the pause
 enum Front { Empty, Running { job: JobId, stage: FrontStage } }
 enum LastQueuedFocus { None, Told { token: Named<Token>, place: Place, role: Role, since: Fence } }   // NVDA's lastQueuedFocusObject, written at arrival
-enum FrontStage { Computing, Asking { stage: Stage, call: Ticket<..> }, Applying }   // the end causes are stage.ends_on()
+enum FrontStage { Computing, Asking { stage: Stage, call: Ticket<..> }, Applying }   // the abort causes are stage.aborted_by()
 enum MenuSlot { Empty, Held(Job) }
 ```
 
-The caps are constants and the pending counts are predicates over `waiting`; each job also has its ids record, an ordinary sealed record. "Run what's pending" pushes the running job on `paused` with its count of runs, the entries waiting then plus one; the head of the line runs that many times while the line is not empty, and the paused job resumes before anything else once they have ended, as NVDA's nested pump does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). `last_queued` is the driver's arrival bookkeeping, the one record it writes in `Queue` out of turn besides the line itself.
+The caps are constants and the pending counts are predicates over `waiting`; each job also has its ids record, an ordinary sealed record. "Run what's pending" pushes the running job on `paused` with the last entry that arrived before it; the entries up to that one run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). `last_queued` is the driver's arrival bookkeeping, the one record it writes in `Queue` out of turn besides the line itself.
 
 ## Core's process: its other roots
 

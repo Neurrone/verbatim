@@ -138,7 +138,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 - [ ] Setting `presentation/progressBarUpdates.speechPercentageInterval`, `integer(default=10)`. `nvda/source/config/configSpec.py:149`. port: progress bars. Not in Verbatim yet.
 - [ ] Setting `presentation/progressBarUpdates.beepPercentageInterval`, `integer(default=1)`. `nvda/source/config/configSpec.py:150`. covered: audio themes' sounds. Verbatim has it: test-coverage "Themes and sounds".
 - [ ] Setting `presentation/progressBarUpdates.beepMinHZ`, `integer(default=110)`. `nvda/source/config/configSpec.py:151`. covered: audio themes' sounds. Verbatim has it: test-coverage "Themes and sounds".
-- [ ] Setting `featureFlag.cancelExpiredFocusSpeech`, `integer(0, 2, default=0)`. `nvda/source/config/configSpec.py:370`. covered: Core's focus judging and end causes (parity/focus-events.md). Verbatim has it: test-coverage "Duplicate and ordered focus events".
+- [ ] Setting `featureFlag.cancelExpiredFocusSpeech`, `integer(0, 2, default=0)`. `nvda/source/config/configSpec.py:370`. covered: Core's focus judging and abort causes (parity/focus-events.md). Verbatim has it: test-coverage "Duplicate and ordered focus events".
 
 #### MSAA objects
 
