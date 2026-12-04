@@ -11,8 +11,8 @@ use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Op, StepOutcome, StepRefusal};
 use verbatim_model::peer::{
-    Ask, Asked, CancelReason, EndReason, Id, IdPlace, IdRef, Item, Outcome as Ending, Refusal,
-    RequestNumber, Tell, Time, ToPeer, Told,
+    Ask, Asked, CancelReason, EndReason, Id, Item, Outcome as Ending, Refusal, RequestNumber, Time,
+    ToPeer, Told,
 };
 use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
@@ -174,10 +174,8 @@ impl<E: Clone> Outpost<E> {
     }
 
     fn follow(&mut self, opened: Opened<E>) {
-        let node = self.reader.bring(self.reading, opened.node).id;
-        self.reader.ids.pin(node);
         self.requests
-            .insert(opened.number, Request::Following(node));
+            .insert(opened.number, Request::Following(opened.node));
         if !opened.elements.is_empty() {
             let on = Registering::Elements(opened.elements, opened.group);
             self.reader
@@ -249,8 +247,7 @@ impl<E: Clone> Outpost<E> {
     }
 
     fn unfollow(&mut self, number: RequestNumber) {
-        if let Some(Request::Following(node)) = self.requests.get(&number) {
-            self.reader.ids.unpin(*node);
+        if let Some(Request::Following(_)) = self.requests.get(&number) {
             self.requests.remove(&number);
             self.reader
                 .crew
@@ -271,11 +268,7 @@ impl<E: Clone> Outpost<E> {
         let requests = self.requests.iter();
         let ended = requests.filter_map(|(number, request)| match request {
             Request::Following(node) => {
-                let of = self
-                    .reader
-                    .ids
-                    .minted(*node)
-                    .and_then(|minted| minted.window);
+                let of = self.reader.ids.window(*node);
                 of.is_some_and(|of| of.handle == window).then_some(*number)
             }
             _ => None,
@@ -292,7 +285,7 @@ impl<E: Clone> Outpost<E> {
     fn heard(&mut self, follow: RequestNumber, window: TellWindow, heard: Heard<E>) {
         let Heard { about, object } = heard;
         let node = match self.requests.get(&follow) {
-            Some(Request::Following(node)) => self.reader.ids.minted(*node),
+            Some(Request::Following(node)) => self.reader.ids.reference(*node),
             _ => None,
         };
         let Some(node) = node else {
@@ -308,29 +301,21 @@ impl<E: Clone> Outpost<E> {
         }
         for request in self.requests.values_mut() {
             if let Request::Waiting(watch, _) | Request::Looking(watch) = request {
-                watch.heard(about.kind, node.id, about.at);
+                watch.heard(about.kind, node.id(), about.at);
             }
         }
-        let named = IdPlace {
-            of: follow.0,
-            at: 0,
-        };
-        let mut ids = Vec::new();
         let object = match object {
             Object::Uia {
                 element,
                 runtime_id,
             } => {
                 let caret = about.kind == EventKind::UiaTextSelectionChanged;
-                if let Some(window) = node.window.filter(|_| caret) {
+                if let Some(window) = self.reader.ids.window(node.id()).filter(|_| caret) {
                     // Core may read the caret in the element that told it.
                     let element = Lent { element, window };
                     let slot = self.registering;
-                    ids.push(self.reader.ids.keep(slot, element, runtime_id.clone()));
-                    Told::Element {
-                        token: IdRef::at(named),
-                        runtime_id,
-                    }
+                    let token = self.reader.ids.keep(slot, element, runtime_id.clone());
+                    Told::Element { token, runtime_id }
                 } else {
                     self.reader.crew.release(self.registering, vec![element]);
                     Told::Followed { runtime_id }
@@ -339,15 +324,11 @@ impl<E: Clone> Outpost<E> {
             Object::Msaa(msaa) => Told::Msaa(msaa.ids),
         };
         let object = if about.kind == EventKind::TerminalChanged {
-            ids.push(node);
-            Told::Node(IdRef::at(named))
+            Told::Node(node)
         } else {
             object
         };
-        let tell = Tell {
-            ids,
-            ..about.tell(object, window)
-        };
+        let tell = about.tell(object, window);
         self.reader.tell(follow, Item::Event(Box::new(tell)));
     }
 }

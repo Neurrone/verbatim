@@ -6,7 +6,7 @@ use super::batch::{
     self, Ancestry, BatchStep, Check, Condition, Done, Following, Holds, Malformed, Point, PointOf,
     StepOutcome, StepPlace, StepRefusal, Subject, Vitals, WalkEnd,
 };
-use super::fixtures::{ended, id, item, minted, node_read, request, result, tell, window};
+use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
 use super::plan::{Asks, OneShot, Plan, StepMiss};
 use super::set::{PropertySet, property_set, props};
 use super::*;
@@ -14,6 +14,8 @@ use crate::batch::Relation;
 use crate::event_kind::EventKind;
 use crate::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use crate::request::FollowGroup;
+use crate::tell::Read as Answered;
+use std::collections::BTreeSet;
 
 property_set! {
     /// What the tests read.
@@ -27,57 +29,47 @@ fn name(text: &str) -> PropertyValues {
     }])
 }
 
-fn read(number: RequestNumber) -> StepOutcome {
-    StepOutcome::Done(Done::Read(node_read(number, 1, name("Save"))))
-}
-
-fn node(number: u64) -> Minted {
-    minted(IdKind::Node, number, 1)
+fn read() -> StepOutcome {
+    StepOutcome::Done(Done::Read(node_read(7, 1, name("Save"))))
 }
 
 fn encoded(message: &impl serde::Serialize) -> String {
     serde_json::to_string(message).unwrap()
 }
 
-/// Every answer of a request, with the one result its parse gives.
-fn answer_to<A: OneShot>(
-    asked: A,
-    number: RequestNumber,
-    answer: Answer,
-) -> Result<A::Answer, Malformed> {
-    answer_telling(asked, number, answer, Box::new(|| panic!("a misread")))
+/// A request's answer, as its parse gives it.
+fn answer_to<A: OneShot>(asked: A, answer: Answer) -> Result<A::Answer, Malformed> {
+    answer_telling(asked, answer, Box::new(|| panic!("a misread")))
 }
 
 /// The same, which tells `misread` of one.
 fn answer_telling<A: OneShot>(
     asked: A,
-    number: RequestNumber,
     answer: Answer,
     misread: Misread,
 ) -> Result<A::Answer, Malformed> {
     let prepared = asked.prepare(request(99));
-    let Part::Final(Outcome::Result(results)) = answer.parse()?.part else {
+    let Part::Final(Outcome::Result(results)) = answer.part else {
         panic!("a result");
     };
-    (prepared.parse)(number, results, misread)
+    (prepared.parse)(results, misread)
 }
 
 #[test]
 fn each_message_core_sends_travels_and_returns_the_same() {
     let held = HeldView {
         handled: Handled::Through(Position(std::num::NonZeroU64::MIN)),
-        ids: vec![Id::mint(IdKind::Node, 7)],
+        ids: BTreeSet::from([Id::mint(Keeper::Root, 7)]),
     };
     let number = request(3);
-    let node = id::<Node>(request(2), 0);
+    let node = sent::<Node>(7, 1);
     let steps = step::Read::<Named>::of(&node).prepare(request(4)).steps;
-    let ids = vec![(node.place(), Id::mint(IdKind::Node, 7))];
     let messages = [
         ToPeer::Ask(Ask {
             number,
             due: Bound::At(Time(9)),
             held: held.clone(),
-            ask: Asked::Batch(batch::Batch::new(ids, steps).unwrap()),
+            ask: Asked::Batch(batch::Batch::new(steps).unwrap()),
         }),
         ToPeer::Cancel(Cancel {
             cancelled: vec![(number, CancelReason::ForegroundStop)],
@@ -87,16 +79,17 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     ];
     for message in messages {
         let text = encoded(&message);
-        assert_eq!(serde_json::from_str::<ToPeer>(&text).unwrap(), message);
+        let back: ToPeer = serde_json::from_str(&text).unwrap();
+        assert_eq!(encoded(&back), text);
     }
 }
 
 #[test]
 fn each_outcome_and_a_tell_travel_and_return_the_same() {
     let number = request(3);
-    let event = Item::Event(Box::new(tell(number, EventKind::UiaFocus, 5)));
+    let event = Item::Event(Box::new(tell(EventKind::UiaFocus, 5)));
     let answers = [
-        result(number, vec![node(7)], read(number)),
+        result(number, read()),
         ended(number, Outcome::Refused(Refusal::Unsupported)),
         ended(number, Outcome::NotThere),
         ended(number, Outcome::NotResponding),
@@ -106,20 +99,76 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     for answer in answers {
         let text = encoded(&answer);
         let back: Answer = serde_json::from_str(&text).unwrap();
-        assert_eq!(back.parse().unwrap(), answer);
+        assert_eq!(encoded(&back), text);
     }
 }
 
 #[test]
+fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
+    let reader = PeerGeneration(request(2));
+    let mut brought = Vec::new();
+    let event = Item::Event(Box::new(tell(EventKind::UiaFocus, 5)));
+    let told = item(request(3), 1, event).parse(reader, &mut brought);
+    let Part::Item {
+        item: Item::Event(event),
+        ..
+    } = told.part
+    else {
+        panic!("an event");
+    };
+    let Told::Element { token, .. } = &event.object else {
+        panic!("an element");
+    };
+    let [object] = brought.as_slice() else {
+        panic!("{brought:?}");
+    };
+    let held = object.upgrade().unwrap();
+    assert_eq!((held.id(), held.of()), (token.id(), reader));
+    assert_eq!(held.window(), Some(window(1)));
+    // Every copy shares the one record, which lives as long as any.
+    drop(held);
+    let copy = token.clone();
+    drop(event);
+    assert_eq!(object.strong_count(), 1);
+    let read = step::Read::<Named>::of(&copy);
+    drop(copy);
+    let mut steps = read.prepare(request(4)).steps;
+    let mut names = Vec::new();
+    steps.names_ids(&mut |named| names.extend(named.release()));
+    assert_eq!(names.len(), 1);
+    assert_eq!(object.strong_count(), 1);
+    drop(names);
+    assert_eq!(object.strong_count(), 0);
+    assert!(encoded(&steps).contains(r#"{"id":{"keeper":"Root","number":5},"window":null}"#));
+}
+
+/// An old focus has gone, and a selected item now has its runtime id.
+#[test]
+fn each_kept_element_answers_for_itself_alone() {
+    let held = |number, run| {
+        let mut element = sent::<Token>(number, 1);
+        element.names_ids(&mut |each| drop(each.hold(PeerGeneration(request(run)))));
+        element
+    };
+    let (gone, selected) = (Answered::Answered(false), Answered::Answered(true));
+    let kept: Kept = [(held(1, 2), gone), (held(2, 2), selected)]
+        .into_iter()
+        .collect();
+    assert_eq!(kept.of(&held(1, 2)), Some(gone));
+    assert_eq!(kept.of(&held(2, 2)), Some(selected));
+    assert_eq!(kept.of(&held(1, 4)), None, "of another run");
+}
+
+#[test]
 fn a_lone_step_answers_its_own_type_or_its_miss() {
-    let node_7 = id::<Node>(request(1), 0);
+    let node_7 = sent::<Node>(7, 1);
     let number = request(3);
     let ask = || step::Read::<Named>::of(&node_7);
-    let found = answer_to(ask(), number, result(number, vec![node(7)], read(number)));
+    let found = answer_to(ask(), result(number, read()));
     let found = found.unwrap().unwrap();
     assert_eq!(found.name().map(String::as_str), Some("Save"));
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
-    let refused = answer_to(ask(), number, result(number, vec![], refused));
+    let refused = answer_to(ask(), result(number, refused));
     assert_eq!(
         refused.unwrap().unwrap_err(),
         StepMiss::Refused(StepRefusal::Unsupported)
@@ -137,12 +186,11 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     });
     let number = request(3);
     let results = Outcome::Result(batch::Results {
-        ids: vec![node(7)],
-        steps: vec![read(number), StepOutcome::Failed],
+        steps: vec![read(), StepOutcome::Failed],
     });
-    let mut got = answer_to(plan, number, ended(number, results)).unwrap();
+    let mut got = answer_to(plan, ended(number, results)).unwrap();
     assert_eq!(got.get(parent).unwrap_err(), StepMiss::Failed);
-    assert_eq!(got.get(first).unwrap().node, Some(id(number, 0)));
+    assert_eq!(got.get(first).unwrap().node.id(), sent::<Node>(7, 1).id());
 }
 
 #[test]
@@ -158,10 +206,10 @@ fn a_handle_of_another_plan_names_and_reads_nothing() {
     };
     let number = request(3);
     let done = StepOutcome::Done(Done::Ping(vitals));
-    let answer = result(number, vec![], done);
+    let answer = result(number, done);
     let (misread, misreads) = std::sync::mpsc::channel();
     let misread = Box::new(move || misread.send(()).unwrap());
-    let mut got = answer_telling(mine, number, answer, misread).unwrap();
+    let mut got = answer_telling(mine, answer, misread).unwrap();
     assert_eq!(got.get(other).unwrap_err(), StepMiss::OtherPlan);
     assert_eq!(misreads.try_iter().count(), 1);
     assert_eq!(got.get(own).unwrap(), vitals);
@@ -171,43 +219,22 @@ fn a_handle_of_another_plan_names_and_reads_nothing() {
 fn an_answer_that_is_not_its_requests_is_malformed() {
     let number = request(3);
     let ask = || step::Read::<Named>::of(Subject::Focus);
-    let malformed = |answer| answer_to(ask(), number, answer).unwrap_err();
+    let malformed = |answer| answer_to(ask(), answer).unwrap_err();
     // Of another kind of step.
     let other = StepOutcome::Done(Done::Follow(Following::Opened));
-    assert_eq!(malformed(result(number, vec![], other)), Malformed::Kind);
+    assert_eq!(malformed(result(number, other)), Malformed::Kind);
     // With other properties than the set's.
-    let without = node_read(number, 1, PropertyValues::default());
+    let without = node_read(7, 1, PropertyValues::default());
     let without = StepOutcome::Done(Done::Read(without));
-    assert_eq!(
-        malformed(result(number, vec![node(7)], without)),
-        Malformed::Properties
-    );
-    // Naming an id the answer does not bring, one of another kind, and one
-    // of another answer.
-    assert_eq!(
-        malformed(result(number, vec![], read(number))),
-        Malformed::IdNamed
-    );
-    let token = vec![minted(IdKind::Token, 7, 1)];
-    assert_eq!(
-        malformed(result(number, token, read(number))),
-        Malformed::IdNamed
-    );
-    assert_eq!(
-        malformed(result(number, vec![node(7)], read(request(4)))),
-        Malformed::IdNamed
-    );
+    assert_eq!(malformed(result(number, without)), Malformed::Properties);
     // With another number of steps.
-    let none = Outcome::Result(batch::Results {
-        ids: vec![],
-        steps: vec![],
-    });
+    let none = Outcome::Result(batch::Results { steps: vec![] });
     assert_eq!(malformed(ended(number, none)), Malformed::StepCount);
 }
 
 #[test]
 fn a_follow_names_the_request_it_opens_and_its_update_answers_at_once() {
-    let node_7 = id::<Node>(request(1), 0);
+    let node_7 = sent::<Node>(7, 1);
     let follow = || step::Follow::of(&node_7, FollowGroup::Base, None);
     let opening = follow().prepare(request(4)).steps;
     let batch::Op::Follow(opened) = &opening[0].op else {
@@ -216,12 +243,12 @@ fn a_follow_names_the_request_it_opens_and_its_update_answers_at_once() {
     assert_eq!(opened.number, request(4));
     let number = request(5);
     let updated = StepOutcome::Done(Done::Follow(Following::Updated));
-    let answer = answer_to(follow().update(), number, result(number, vec![], updated));
+    let answer = answer_to(follow().update(), result(number, updated));
     assert_eq!(answer.unwrap(), Ok(()));
 }
 
 fn refused(steps: Vec<BatchStep>) -> Malformed {
-    batch::Batch::new(Vec::new(), steps).unwrap_err()
+    batch::Batch::new(steps).unwrap_err()
 }
 
 fn ops(ops: Vec<batch::Op>) -> Vec<BatchStep> {
@@ -244,10 +271,6 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
         set: Vec::new(),
     };
     assert_eq!(refused(ops(vec![depth.into()])), Malformed::Bounds);
-    let named = batch::Activate {
-        subject: (&id::<Node>(request(1), 0)).into(),
-    };
-    assert_eq!(refused(ops(vec![named.into()])), Malformed::IdNamed);
     // A step's own answer, and one that gives no nodes.
     let after = |of| {
         batch::Op::from(batch::Activate {
@@ -280,7 +303,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
 
 #[test]
 fn a_batch_that_breaks_a_rule_does_not_decode() {
-    let text = r#"{"ids":[],"steps":[]}"#;
+    let text = r#"{"steps":[]}"#;
     assert!(serde_json::from_str::<batch::Batch>(text).is_err());
 }
 
@@ -288,7 +311,7 @@ fn a_batch_that_breaks_a_rule_does_not_decode() {
 fn a_chunk_cut_inside_a_character_does_not_decode() {
     let chunk = |offset: u32| {
         format!(
-            r#"{{"unit":"Line","text":"é","start":{{"of":1,"at":0}},"offset":{offset},
+            r#"{{"unit":"Line","text":"é","start":{{"id":{{"keeper":"Root","number":1}},"window":null}},"offset":{offset},
             "languages":[],"formats":[],"first":true,"last":true,"truncated":false}}"#
         )
     };
@@ -306,11 +329,11 @@ fn a_walks_ancestors_are_parsed_with_their_set() {
     };
     let number = request(3);
     let done = Done::Ancestors(Ancestry {
-        ancestors: vec![node_read(number, 1, name("Desktop"))],
+        ancestors: vec![node_read(7, 1, name("Desktop"))],
         end: WalkEnd::Top,
     });
-    let answer = result(number, vec![node(7)], StepOutcome::Done(done));
-    let line = answer_to(ask, number, answer).unwrap().unwrap();
+    let answer = result(number, StepOutcome::Done(done));
+    let line = answer_to(ask, answer).unwrap().unwrap();
     assert_eq!(line.end, WalkEnd::Top);
     assert_eq!(line.ancestors[0].window, window(1));
     assert_eq!(
@@ -357,11 +380,11 @@ fn both_ends_count_the_same_positions_whatever_becomes_of_each_message() {
 #[test]
 fn a_reader_releases_only_what_core_had_stepped_and_names_nowhere() {
     let position = |at: u64| Position(std::num::NonZeroU64::new(at).unwrap());
-    let named = Id::mint(IdKind::Node, 1);
-    let left_out = Id::mint(IdKind::Node, 2);
+    let named = Id::mint(Keeper::Root, 1);
+    let left_out = Id::mint(Keeper::Root, 2);
     let mut view = HeldView {
         handled: Handled::Through(position(2)),
-        ids: vec![named],
+        ids: BTreeSet::from([named]),
     };
     assert!(view.keeps(named, position(1)));
     assert!(!view.keeps(left_out, position(2)));

@@ -23,8 +23,8 @@ each idle worker its next job.
   2026-12-04). A job for a slot that has ended gets a worker of its own, since
   an object is let go only on a worker. An abandoned worker's late answer is
   logged and the worker ended.
-- `Ids` is the objects Core holds ids of. A worker keeps the objects its
-  steps make, under a `Key` that names it; abandoning it loses them. An
+- `Ids` is the objects Core has references to. A worker keeps the objects its
+  steps read, each by an id of its own; abandoning it loses them. An
   event's element is kept by the root and lent to whichever worker reads it,
   so no worker's end loses it (Claude, 2026-12-04). An object is released
   when a held view leaves it out and nothing waits to bring it.
@@ -35,7 +35,7 @@ each idle worker its next job.
 ## Steps
 
 `Run` is one batch on its way: the steps' outcomes so far, and the objects
-they made. A worker's `Segment` runs the steps that read an application, and
+kept for it. As it finishes, those its answer does not name are released. A worker's `Segment` runs the steps that read an application, and
 hands the run back at a step the root answers, which are `WaitForCaret`,
 `Ping`, `Barrier` and the desktop's `Follow`. It also hands it back before a step that
 acts on the application and after a follow, so that a `Cancel` is seen before
@@ -44,8 +44,7 @@ request's `due` is skipped with the steps after it.
 
 `Segment::look` is one look for a caret key's effect.
 
-An MSAA object never takes the id of one kept before, because an address can be
-reused. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
+Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
 (`Finder::same`).
 
 `EventCheck` is the calls NVDA's handler makes as an event is delivered, in

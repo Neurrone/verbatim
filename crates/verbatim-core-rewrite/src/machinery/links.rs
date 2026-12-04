@@ -3,24 +3,24 @@
 //! (`docs/design/rewrite/design.md`, "Core").
 
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use verbatim_model::Pid;
-use verbatim_model::peer::batch::{Batch, BatchStep, Malformed, Results};
+use verbatim_model::peer::batch::{Batch, BatchStep, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    Asked, Asks, Bound, CancelReason, Counted, EndsAt, Handled, IdPlace, Minted, NamesPlaces,
+    Asked, Asks, Bound, CancelReason, Counted, EndsAt, Handled, Id, NamesIds, Object,
     PeerGeneration, Refusal, RequestNumber, Role, Time, Unanswered,
 };
 use verbatim_model::request::NodeWindow;
-use verbatim_names_ids::NamesIds;
 
-use super::ids::{EntryIds, NotSend};
 use super::tickets::{Due, Ends, Notice, Wake};
 use super::turn::after;
+use crate::core::NotSend;
 use crate::features::RecordKey;
 
 /// A process Core asks.
@@ -66,9 +66,13 @@ pub(crate) type Deliver<T> = Box<dyn FnOnce(Ending) -> Delivered<T> + Send>;
 /// A record's outcome, which its [`Call`](super::tickets::Call) reads.
 pub(crate) type AnyOutcome = Box<dyn Any + Send>;
 
-/// The ids a request's steps name, each as the entry that asked held it
-/// then; `None` for one let go.
-pub(crate) type Table = BTreeMap<IdPlace, Option<(PeerGeneration, Minted)>>;
+/// The objects a request's steps name; `None` for a reference that is not
+/// Core's own, which only a defect could give a job.
+pub(super) type Names = Vec<Option<Arc<Object>>>;
+
+/// How many objects of one reader Core holds before it is logged: one full
+/// read, the one it replaces, and everything else.
+pub(super) const MOST_HELD: u32 = 3 * MAX_NODES;
 
 /// A request made and not yet sent.
 pub(crate) struct Posed<T> {
@@ -77,35 +81,30 @@ pub(crate) struct Posed<T> {
     /// The number it is sent under.
     pub(super) sent_as: RequestNumber,
     pub(super) steps: Vec<BatchStep>,
-    pub(super) table: Table,
-    /// The window it is judged by: its first id's with one, or its own.
+    pub(super) names: Names,
+    /// The window it is judged by: that of the first object it names with
+    /// one, or its own.
     pub(super) window: Option<NodeWindow>,
     pub(super) deliver: Deliver<T>,
 }
 
 impl<T> Posed<T> {
-    /// The request of `asked` by the entry that holds `ids`, under the first
-    /// number and opening a follow under the second, whose outcome `deliver`
-    /// hands on.
+    /// The request of `asked`, under the first number and opening a follow
+    /// under the second, whose outcome `deliver` hands on.
     pub(super) fn new<B: Asks>(
         asked: B,
-        ids: &EntryIds,
         (number, opens): (RequestNumber, RequestNumber),
         notices: Sender<Notice>,
         deliver: impl FnOnce(Result<B::Answer, Unanswered>) -> T + Send + 'static,
     ) -> Self {
         let Prepared {
-            steps,
+            mut steps,
             window,
             parse,
         } = asked.prepare(opens);
-        let mut table = Table::new();
-        let mut judged_by = None;
-        steps.names_places(&mut |_, place| {
-            let held = ids.get(place);
-            judged_by = judged_by.or_else(|| held.and_then(|(_, minted)| minted.window));
-            table.insert(place, held);
-        });
+        let mut names = Names::new();
+        steps.names_ids(&mut |named| names.push(named.release()));
+        let judged_by = names.iter().flatten().find_map(|object| object.window());
         Self {
             number: match B::ENDS_AT {
                 EndsAt::Batch => number,
@@ -113,7 +112,7 @@ impl<T> Posed<T> {
             },
             sent_as: number,
             steps,
-            table,
+            names,
             window: judged_by.or(window),
             deliver: Box::new(move |ending| {
                 let mut malformed = None;
@@ -122,7 +121,7 @@ impl<T> Posed<T> {
                     let _ = notices.send(Notice::Misread(number));
                 });
                 let outcome = ending.and_then(|results| {
-                    parse(number, results, misread).map_err(|why| {
+                    parse(results, misread).map_err(|why| {
                         malformed = Some(why);
                         Unanswered::Refused(Refusal::Malformed)
                     })
@@ -136,23 +135,26 @@ impl<T> Posed<T> {
     }
 }
 
-/// The batch of `steps`, naming ids of `generation` alone.
+/// The batch of `steps`, which name objects of `generation` alone.
 ///
 /// # Errors
 ///
-/// "Not there" for an id let go or of another generation, and refused for a
-/// batch that breaks a rule of the protocol.
+/// "Not there" for an object of another generation, and refused for a batch
+/// that breaks a rule of the protocol.
 pub(super) fn batch(
     steps: Vec<BatchStep>,
-    table: Table,
+    names: &Names,
     generation: PeerGeneration,
 ) -> Result<Batch, Unanswered> {
-    let ids = table.into_iter().map(|(place, held)| match held {
-        Some((of, minted)) if of == generation => Ok((place, minted.id)),
-        _ => Err(Unanswered::NotThere),
-    });
-    let ids = ids.collect::<Result<_, _>>()?;
-    Batch::new(ids, steps).map_err(|_malformed| Unanswered::Refused(Refusal::Malformed))
+    let mut names = names.iter();
+    if !names.all(|object| {
+        object
+            .as_ref()
+            .is_some_and(|object| object.of() == generation)
+    }) {
+        return Err(Unanswered::NotThere);
+    }
+    Batch::new(steps).map_err(|_malformed| Unanswered::Refused(Refusal::Malformed))
 }
 
 /// Who awaits a request.
@@ -183,6 +185,8 @@ pub(super) enum Opening {
 /// A request out to a peer.
 pub(crate) struct Out {
     pub(super) owner: Owner,
+    /// The objects it names, which its reader keeps while it is out.
+    pub(super) _names: Names,
     pub(super) window: Option<NodeWindow>,
     pub(super) opening: Opening,
     pub(super) due: Option<Due>,
@@ -235,6 +239,19 @@ pub(crate) struct Generation {
     /// The requests it is to be told, at the end of the step, that Core no
     /// longer awaits.
     pub(super) cancels: Vec<(RequestNumber, CancelReason)>,
+    /// The record of each object it brought, while a reference to it lives.
+    pub(super) brought: Vec<Weak<Object>>,
+    /// Whether it was logged that Core holds too many.
+    pub(super) crowded: bool,
+}
+
+impl Generation {
+    /// The ids of its objects that Core holds a reference to. One that
+    /// arrived twice is held while either of its records lives.
+    pub(super) fn held(&self) -> BTreeSet<Id> {
+        let live = self.brought.iter().filter_map(Weak::upgrade);
+        live.map(|object| object.id()).collect()
+    }
 }
 
 /// Where a link's process stands.
@@ -257,15 +274,11 @@ pub(crate) struct Link {
 }
 
 /// The driver's links, by generation.
-#[derive(Debug, Default, NamesIds)]
+#[derive(Debug, Default)]
 pub(crate) struct Links {
     links: BTreeMap<PeerGeneration, Link>,
-    not_send: NotSend,
+    _not_send: NotSend,
 }
-
-// What a request's batch names is named by its owner, the entry's ids or
-// the record's call, so the links name nothing themselves.
-verbatim_model::names_no_ids!(Link, Peer);
 
 impl Links {
     pub(super) fn open(&mut self, generation: PeerGeneration, link: Link) {
@@ -304,6 +317,17 @@ impl Links {
                 State::Up(up) => Some(up),
                 State::Starting { .. } => None,
             })
+    }
+
+    /// How many of each generation's objects Core holds.
+    pub(super) fn held(&self) -> Vec<(PeerGeneration, usize)> {
+        let links = self.links.iter();
+        links
+            .filter_map(|(generation, link)| match &link.state {
+                State::Up(up) => Some((*generation, up.held().len())),
+                State::Starting { .. } => None,
+            })
+            .collect()
     }
 
     /// Takes what each generation is to be told that Core no longer awaits.
@@ -392,17 +416,17 @@ impl Links {
 }
 
 /// Core's view of whether a peer is served, changed only in turn.
-#[derive(Debug, NamesIds)]
+#[derive(Debug)]
 pub struct Serving {
     state: ServingState,
     /// When the supervisor was last asked to run it.
     since: Time,
     /// Its failures since the count last started again.
     failures: u32,
-    not_send: NotSend,
+    _not_send: NotSend,
 }
 
-#[derive(Debug, NamesIds)]
+#[derive(Debug)]
 enum ServingState {
     /// The supervisor was asked to run this generation of it.
     Served { by: PeerGeneration },
@@ -439,10 +463,10 @@ impl Serving {
 }
 
 /// The peers Core wants run.
-#[derive(Debug, Default, NamesIds)]
+#[derive(Debug, Default)]
 pub struct Peers {
     serving: BTreeMap<Peer, Serving>,
-    not_send: NotSend,
+    _not_send: NotSend,
 }
 
 impl Peers {
@@ -459,7 +483,7 @@ impl Peers {
             state: ServingState::Served { by },
             since: now,
             failures,
-            not_send: NotSend::default(),
+            _not_send: NotSend::default(),
         };
         self.serving.insert(peer, serving);
     }

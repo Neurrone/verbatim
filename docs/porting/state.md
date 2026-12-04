@@ -17,7 +17,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 - One owner and one representation per fact. Before adding a field, find the record that owns the fact; read it there or pass it in. A field that would copy a fact another record owns is not written. The state ledger (`xtask/src/ledger.rs`, its baseline in `xtask/ownership-baseline/state-ledger.txt`) lists every field of every root with its category, and a new root's fields admit no `known-copy`; classify each new field there when you add it.
 - A lifecycle is one enum whose variants carry the data valid in them, never flags, optional fields or stamps beside it. `Option<T>` stays only where `None` is a genuine value that is neither a lifecycle stage nor a miss; a `bool` stays only where it is orthogonal to every enum beside it, and even then a two-variant enum with names reads better.
 - No valid-looking value stands for "missing", "failed" or "not supported". A miss gets a named variant at the boundary where it is parsed.
-- Every record derives `NamesIds`, so the held view sees every id it names; ids are held only as `Named<Id>` in records and `IdRef` in a job.
+- A record keeps a reader's object as an `IdRef`, and the reader keeps the object while it does ([readers](readers.md#ids-in-answers)).
 - Records are sealed: private fields, data-carrying enums private to their module, named transitions, one `fixture` constructor per record module.
 
 ## Shared shapes
@@ -48,7 +48,7 @@ enum Committed {
     Detached { copied: CopiedLine, kind: FocusKind },   // after the outpost's generation ended: no ids
     Sleeping { restore: Box<Committed> },               // on the secure desktop; takes Live or Detached only
 }
-struct Focus { node: Named<NodeId>, line: Line, ids: FocusIds, kind: FocusKind }
+struct Focus { node: IdRef, line: Line, ids: FocusIds, kind: FocusKind }
 enum FocusKind {
     Edit(EditFacts),
     Document(DocumentFacts),       // classic Word, the office phase
@@ -72,7 +72,7 @@ struct TreeFacts { announced: LastReported<TreeStates> }
 - Each `FocusKind` variant's struct is owned by its feature's folder (`EditFacts` by `editable_text`, `TreeFacts` by the tree view's feature, `DocumentFacts` by the Word module), so a feature adds a field to its own struct, never a variant of `Committed`.
 - A focus not yet committed (today's `postponed`) belongs to the job that holds it, not beside the committed value.
 
-The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it. Its token stays held at the listener through `NamesIds`, after the entry that read it has ended, for the duplicate test.
+The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it. Its token stays held at the listener after the entry that read it has ended, for the duplicate test.
 
 Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each focus utterance's subject, its had-focus mark and its ancestors. The job adds an entry at its `Say`; the utterance's ending, an item of the speech process's `Listen` request that every utterance gets once, spoken or dropped, queues the record's wake, which removes it in turn. Its one effect is named `Cull`.
 
@@ -81,7 +81,7 @@ Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each foc
 - The navigator:
   ```rust
   enum Navigator { FollowingFocus, At(Review) }
-  struct Review { node: Named<NodeId>, point: Point }
+  struct Review { node: IdRef, point: Point }
   enum Point { Object, Text { range: HeldRange, column: Column, mode: ReviewMode, rebuild: Rebuild } }   // Object: NVDA's unset review position; HeldRange, Column and Rebuild: the text interface's (docs/design/rewrite/text-interface.md)
   ```
   The navigator saved at the lock lives in `Foreground`'s `Lock::Locked` ("Core: records outside `Application`"), so the lock and what it saved are one value.
@@ -93,8 +93,8 @@ Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each foc
   enum SayAll {
       Never,
       Idle(LastRun),
-      Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> },
-      Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> },
+      Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> },
+      Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<UtteranceId, Units> },
   }
   struct Units(Vec<(Mark, HeldRange)>)   // the utterance's units not yet reached, each range under its speech mark: one utterance may carry several units
   struct Held(Vec<(HeldRange, String)>)   // the units speaking without pauses holds back, each with its text not yet sent; at most 10, NVDA's MAX_BUFFERED_LINES
@@ -220,12 +220,12 @@ struct Wake { key: RecordKey, cause: WakeCause }
 enum WakeCause { Answered { request: RequestNumber, outcome: Outcome }, Fired(TimerNumber), Spoken { utterance: UtteranceId, item: SpeechItem } }
 struct Paused { job: JobId }   // a job that asked to run what's pending, its future held by the driver
 enum Front { Empty, Running { job: JobId, stage: FrontStage } }
-enum LastQueuedFocus { None, Told { token: Named<Token>, place: Place, role: Role, since: Fence } }   // NVDA's lastQueuedFocusObject, written at arrival
+enum LastQueuedFocus { None, Told { token: IdRef<Token>, place: Place, role: Role, since: Fence } }   // NVDA's lastQueuedFocusObject, written at arrival
 enum FrontStage { Computing, Asking { stage: Stage, call: Ticket<..> }, Applying }   // the abort causes are stage.aborted_by()
 enum MenuSlot { Empty, Held(Job) }
 ```
 
-The caps are constants and the pending counts are predicates over `waiting`; each job also has its ids record, an ordinary sealed record. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). `last_queued` is the driver's arrival bookkeeping, the one record it writes in `Queue` out of turn besides the line itself.
+The caps are constants and the pending counts are predicates over `waiting`. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). `last_queued` is the driver's arrival bookkeeping, the one record it writes in `Queue` out of turn besides the line itself.
 
 ## Core's process: its other roots
 

@@ -3,9 +3,8 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::{UtteranceId, UtteranceSegment};
-use verbatim_names_ids::NamesIds;
 
-use super::ids::NotSend;
+use crate::core::NotSend;
 use crate::features::RecordKey;
 
 /// What an utterance says.
@@ -39,7 +38,7 @@ impl From<String> for Speech {
 }
 
 /// What the speech process reports of an utterance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeechItem {
     /// It reached the mark of this number.
     Mark(u32),
@@ -48,11 +47,11 @@ pub enum SpeechItem {
 }
 
 /// Which record awaits each utterance's marks and ending.
-#[derive(Debug, Default, NamesIds)]
+#[derive(Debug, Default)]
 pub(crate) struct Utterances {
     last: u64,
     awaited: BTreeMap<u64, RecordKey>,
-    not_send: NotSend,
+    _not_send: NotSend,
 }
 
 impl Utterances {

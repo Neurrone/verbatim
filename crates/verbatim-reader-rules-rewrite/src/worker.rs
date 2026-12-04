@@ -1,11 +1,11 @@
 //! A worker: the jobs it runs, one at a time, over its own arena and
 //! platform. It decides nothing.
 
-use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
+use verbatim_model::peer::{Id, RequestNumber};
 use verbatim_model::request::FollowGroup;
 
-use crate::arena::{Arena, Key, Names};
+use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::event::{CheckedEvent, EventCheck};
 use crate::execute::{Segment, of_worker};
@@ -27,7 +27,7 @@ pub enum Job<E> {
     /// Remove a follow's registration.
     Unregister(RequestNumber),
     /// Release the worker's objects, and elements no worker keeps.
-    Release(Vec<Key>, Vec<Transit<E>>),
+    Release(Vec<Id>, Vec<Transit<E>>),
 }
 
 /// What a registration is on.
@@ -85,7 +85,7 @@ impl<P: Platform> Worker<P> {
         self.arena.len()
     }
 
-    /// Runs a job, whose batch names `names`. A hung call never returns from
+    /// Runs a job, whose batch is lent `names`. A hung call never returns from
     /// it. Every element lent for it is let go here, as the last reference to
     /// one may be, and that calls its application.
     #[expect(clippy::needless_pass_by_value, reason = "they are let go here")]
@@ -99,9 +99,11 @@ impl<P: Platform> Worker<P> {
                     names: &names,
                 };
                 if let Some(waited) = segment.look(&mut self.platform, look) {
-                    let effect = Done::WaitForCaret(Waited::Effect);
                     let found = Found {
-                        holds: waited == StepOutcome::Done(effect),
+                        holds: matches!(
+                            waited,
+                            StepOutcome::Done(Done::WaitForCaret(Waited::Effect))
+                        ),
                         ..Found::default()
                     };
                     run.answer_with(waited, found);
@@ -126,8 +128,8 @@ impl<P: Platform> Worker<P> {
                 self.platform.unregister(number);
                 Outcome::Done
             }
-            Job::Release(keys, elements) => {
-                self.arena.release(&keys);
+            Job::Release(ids, elements) => {
+                self.arena.release(&ids);
                 drop(elements);
                 Outcome::Done
             }
@@ -141,7 +143,7 @@ impl<P: Platform> Worker<P> {
             self.platform.run_segment(Segment { run, arena, names });
         }
         if run.next().is_none() {
-            self.arena.release(&std::mem::take(&mut run.spare));
+            self.arena.release(&run.unnamed());
         }
         run
     }

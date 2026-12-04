@@ -7,7 +7,6 @@ use std::task::{Context, Poll};
 
 use verbatim_model::peer::{OneShot, RequestNumber, Unanswered};
 
-use super::ids::{EntryIds, Held, LetGo};
 use super::links::{Peer, Posed};
 use super::tickets::Notice;
 use super::turn::Turn;
@@ -21,24 +20,24 @@ pub(crate) type Access = Box<dyn FnOnce(&mut Turn<'_>) + Send>;
 /// Hands blocking work's ending to the job.
 pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, Unanswered>) + Send>;
 
-/// Makes a request, given the entry's ids, the request's number with that of
-/// the follow it opens, and where a misread of its answers is noticed.
+/// Makes a request, given its number with that of the follow it opens, and
+/// where a misread of its answers is noticed.
 pub(crate) type Pose =
-    Box<dyn FnOnce(&EntryIds, (RequestNumber, RequestNumber), Sender<Notice>) -> Posed<()> + Send>;
+    Box<dyn FnOnce((RequestNumber, RequestNumber), Sender<Notice>) -> Posed<()> + Send>;
 
-/// What a job may read from Core's records. The simulator compares it with
-/// what the same read finds later.
+/// What a job may read from Core's records.
 #[cfg(not(feature = "sim"))]
 pub trait Readable: Send + 'static {}
 #[cfg(not(feature = "sim"))]
 impl<T: Send + 'static> Readable for T {}
 
-/// What a job may read from Core's records. The simulator compares it with
-/// what the same read finds later.
+/// What a job may read from Core's records. The simulator compares its text
+/// with that of what the same read finds later, since references cannot be
+/// compared.
 #[cfg(feature = "sim")]
-pub trait Readable: PartialEq + Send + 'static {}
+pub trait Readable: std::fmt::Debug + Send + 'static {}
 #[cfg(feature = "sim")]
-impl<T: PartialEq + Send + 'static> Readable for T {}
+impl<T: std::fmt::Debug + Send + 'static> Readable for T {}
 
 /// What a job asks of the driver.
 pub(crate) enum Wanted {
@@ -116,16 +115,6 @@ impl Cx {
         .await
     }
 
-    /// Lets go of an id, or of every id of a plan's answers.
-    pub async fn let_go(&mut self, what: impl LetGo) {
-        self.apply(|turn| {
-            if let Some(ids) = turn.ids() {
-                what.let_go(&mut Held(ids));
-            }
-        })
-        .await;
-    }
-
     /// Asks `peer`, waiting at `stage` for the answer or the request's other
     /// ending.
     ///
@@ -143,8 +132,8 @@ impl Cx {
             Wanted::Ask(
                 stage,
                 peer,
-                Box::new(move |ids, numbers, notices| {
-                    Posed::new(batch, ids, numbers, notices, move |outcome| {
+                Box::new(move |numbers, notices| {
+                    Posed::new(batch, numbers, notices, move |outcome| {
                         let _ = answer.send(outcome);
                     })
                 }),

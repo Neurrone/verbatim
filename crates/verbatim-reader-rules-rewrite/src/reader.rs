@@ -3,10 +3,11 @@
 
 use verbatim_model::peer::batch::{Results, Vitals};
 use verbatim_model::peer::{
-    Answer, CancelReason, HeldView, Id, Item, Minted, Outcome as Ending, ProcessKey, RequestNumber,
+    Answer, CancelReason, HeldView, Id, Item, NamesIds, Outcome as Ending, ProcessKey,
+    RequestNumber,
 };
 
-use crate::arena::{Made, Names};
+use crate::arena::Names;
 use crate::crew::{Crew, Slot, WorkerId};
 use crate::ids::Ids;
 use crate::outbox::Outbox;
@@ -20,7 +21,8 @@ pub enum Effect<E> {
     Send(Answer),
     /// Start a worker.
     Start(WorkerId),
-    /// Give an idle worker a job, with what its batch names.
+    /// Give an idle worker a job, with the elements its batch names that the
+    /// root lends.
     Job(WorkerId, Job<E>, Names<E>),
     /// End a worker, which releases this and then all it keeps.
     End(WorkerId, Outcome<E>),
@@ -80,18 +82,18 @@ impl<E: Clone> Reader<E> {
         self.outbox.end(number, outcome, &mut self.ids);
     }
 
-    /// Answers a batch whose every step has its outcome.
-    pub fn answer(&mut self, slot: Slot, run: Run<E>) {
+    /// Answers a batch whose every step has its outcome. Core now has what it
+    /// names, and `slot`, whose worker it ran on, releases the rest.
+    pub fn answer(&mut self, slot: Slot, mut run: Run<E>) {
         let number = run.number;
-        let (made, steps) = run.finish();
-        let ids = made.into_iter().map(|made| self.bring(slot, made));
-        let ids = ids.collect();
-        self.end(number, Ending::Result(Results { ids, steps }));
-    }
-
-    /// The id of an object a slot's worker made.
-    pub fn bring(&mut self, slot: Slot, made: Made) -> Minted {
-        self.ids.bring(slot, self.crew.worker(slot), made)
+        let unnamed = run.unnamed();
+        if !unnamed.is_empty() {
+            self.crew.give(slot, Job::Release(unnamed, Vec::new()));
+        }
+        let mut steps = run.finish();
+        let at = (slot, self.crew.worker(slot));
+        steps.names_ids(&mut |named| self.ids.bring(at, (named.id(), named.window())));
+        self.end(number, Ending::Result(Results { steps }));
     }
 
     /// Takes back a request Core awaits no more, with what waits to be sent
@@ -136,11 +138,7 @@ impl<E: Clone> Reader<E> {
             self.crew.give(slot, release);
         }
         let ids = &self.ids;
-        self.crew.dispatch(|run| {
-            let named = run.batch.ids().iter();
-            let named = named.filter_map(|(place, id)| Some((*place, ids.name(*id)?)));
-            named.collect()
-        });
+        self.crew.dispatch(|run| ids.lent(run.ids()));
         std::mem::take(&mut self.crew.effects)
     }
 }

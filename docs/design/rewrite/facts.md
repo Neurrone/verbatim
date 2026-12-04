@@ -24,7 +24,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Settings and the profile stack | `Settings` | in-turn jobs | jobs; the background-setting stamp (driver, at arrival); the listener's filters, sent | "Core", `Settings` |
 | Each feature's state (say-all with `held` and `spoken`, navigator, start marker, menus, typed word, elements list, the shell list's walk and items, extensions' lifecycle) | its record in `Features` | its jobs and wakes; the shell list's chosen row told by the GUI as an input | jobs; the say-all stamp at a key's arrival (driver) | the state plan, "Core: feature records"; "Who owns a request" |
 | Focus speech's tags | the focus-speech map | the focus job at its `Say`; the ending's wake removes | the `Cull` judgement in turn | the state plan, "Core: the focus" |
-| A running entry's ids | its ids record in `Queue` | `cx.ask` registers; `cx.let_go`; transitions move ids out | the held view | "Release by held views" |
+| Which objects of a reader Core holds | the references in records, jobs and requests | whatever copies or drops one | the held view | "References and held views" |
 
 ### Core: the driver's records, written out of turn
 
@@ -39,8 +39,8 @@ Every decision is made on facts its decider sees, in order, except where its row
 | A peer's "heard from" due | its `Generation` | every message the peer sends moves it | the liveness judge | "Liveness" |
 | The waiting line, the front, the paused stack, the menu slot, the round's last id | `Queue` | the driver: placement through `arrive`, drops, the jobs a newer one supersedes, ends of waiting entries, the front's start and end | `arrive` hooks through `QueueView`; abort causes; jobs through `queue_view()`; the front view | "Core's queue and its async rules" |
 | NVDA's last queued focus | `Queue.last_queued` | the driver as each focus tell arrives, skipping one below the lock screen while locked | `arrive`; the duplicate test; the held view | "Core", the last queued focus |
-| The key line: strokes, which of them were dropped, deferred transitions, Alt and toggle keys, say-all's carry-over, each held stroke's 150 ms release | `Keys` | the driver: a key's arrival, a release firing, `core.pass` when the closure returns, a held key its job let go, a switch away from the user's desktop, the hook's reset; the guardian's panic path takes it whole | jobs after a wait; the say-all stamp; the panic path; the terminal's monitor, told each key as it reaches the program | "What Core may ask"; "Core", `Keys`; the guardian, section 2.2 |
-| Whether a job may still pass its held key | the job, by owning the `HeldKey` | the job | nobody: its drop is a message to the driver | "What Core may ask" |
+| The key line: strokes, which of them were dropped, deferred transitions, Alt and toggle keys, say-all's carry-over, each held stroke's 150 ms release | `Keys` | the driver: a key's arrival, a release firing, `core.pass` when the closure returns, the end of its job, a switch away from the user's desktop, the hook's reset; the guardian's panic path takes it whole | jobs after a wait; the say-all stamp; the panic path; the terminal's monitor, told each key as it reaches the program | "What Core may ask"; "Core", `Keys`; the guardian, section 2.2 |
+| Whether a job may still pass its held key | the job's entry in `Queue`, which has the key | the driver | `core.key_state()`; its drop is a message to the driver | "What Core may ask" |
 | Stamps on an entry: key fence, Alt down, background setting, on the focus line, a key's script, sleep mode and `wasInSayAll` | the entry | the driver at arrival | the entry's job | async rule 8 |
 
 ### Core: monitors
@@ -49,7 +49,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|---|
 | Every terminal's model, for the terminal's life; the focused terminal's reading state, with its tickets and dues, and the keys that reached the program with their times | the terminal monitor | its handler alone, told focus changes and a terminal's end by jobs, and each key by the driver as it sends or passes it | jobs through `&Core` | "Core's state", monitors; "What Core may ask" |
 | An extension instance's lifecycle, lane with the ids a non-holding call's reads returned, due calls, `held` and dialog | the instance's monitor, in its `Application` or its extension's `Active` state | its handler, which judges nothing of Core's: calls due and results told by jobs; `held` from `Holding` items alone | jobs; the held view | extensions-design, "Records in Core", "Held views and generations" |
-| The ids a holding call's reads returned | its entry's ids record | `cx.ask`'s answers | the held view | "Release by held views" |
+| The objects a holding call's reads returned | its job | the answers of `cx.ask` | the held view | "References and held views" |
 
 ### Core's process: other roots and threads
 

@@ -1,67 +1,51 @@
-//! The ids of a reader's objects: what a reader mints, how a message and a
-//! job name them, and how a held view finds every one a record names
-//! (`docs/design/rewrite/design.md`, "Release by held views").
+//! References to a reader's objects (`docs/design/rewrite/design.md`,
+//! "References and held views").
 //!
-//! An answer brings its ids in one table, and its steps name them by their
-//! places in it, so registering what an answer brought reads one list.
+//! A reference carries its object's own id, wherever it stands. It has two
+//! private forms: as it travels, the id with the object's window; as Core
+//! holds it, a pointer to the one record its copies share. An answer's are
+//! turned into Core's as it arrives ([`Answer::parse`](super::Answer::parse)),
+//! and a question's back as it is sent ([`Reference::release`]).
 
 use std::fmt;
 use std::marker::PhantomData;
-use std::num::NonZeroU64;
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 
 use super::message::RequestNumber;
 use crate::request::NodeWindow;
 
-/// What kind of object an id names.
+/// Who keeps an object in a reader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum IdKind {
-    /// A node.
-    Node,
-    /// A position in a node's text.
-    Anchor,
-    /// An element kept for a tell.
-    Token,
+pub enum Keeper {
+    /// The worker that read it, by its number, never used again.
+    Worker(u64),
+    /// The reader's main thread, for an event's element.
+    Root,
 }
 
-/// An id a reader minted, unique in its kind for the reader's life.
+/// An object's id, never used again in its reader's life: who keeps it, and
+/// that keeper's count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Id {
-    kind: IdKind,
+    keeper: Keeper,
     number: u64,
 }
 
 impl Id {
-    /// The reader's own number `number` as an id. Only a reader mints one:
-    /// Core's ids come from its messages alone (`xtask/src/sealing.rs`).
+    /// The id of object `number` of `keeper`. Only a reader mints one
+    /// (`xtask/src/sealing.rs`).
     #[must_use]
-    pub const fn mint(kind: IdKind, number: u64) -> Self {
-        Self { kind, number }
+    pub const fn mint(keeper: Keeper, number: u64) -> Self {
+        Self { keeper, number }
     }
 
-    /// Its kind.
+    /// Who keeps the object.
     #[must_use]
-    pub const fn kind(self) -> IdKind {
-        self.kind
+    pub const fn keeper(self) -> Keeper {
+        self.keeper
     }
-
-    /// The reader's number for it.
-    #[must_use]
-    pub const fn number(self) -> u64 {
-        self.number
-    }
-}
-
-/// An id as a message brings it, with the nearest window of its object,
-/// which a request naming it is judged by; `None` for an object in no
-/// window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Minted {
-    /// The id.
-    pub id: Id,
-    /// Its object's nearest window.
-    pub window: Option<NodeWindow>,
 }
 
 /// The generation of a peer, the number of the `Serve` that began it, so
@@ -69,239 +53,255 @@ pub struct Minted {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PeerGeneration(pub RequestNumber);
 
-/// A kind of id, as a type.
-pub trait Kind: 'static {
-    /// The kind.
-    const KIND: IdKind;
-}
+/// Of a node.
+#[derive(Debug)]
+pub enum Node {}
 
-macro_rules! kinds {
-    ($($(#[$doc:meta])* $kind:ident),+ $(,)?) => {
-        $(
-            $(#[$doc])*
-            #[derive(Debug)]
-            pub enum $kind {}
+/// Of a position in a node's text.
+#[derive(Debug)]
+pub enum Anchor {}
 
-            impl Kind for $kind {
-                const KIND: IdKind = IdKind::$kind;
-            }
-        )+
-    };
-}
+/// Of an element kept for an event.
+#[derive(Debug)]
+pub enum Token {}
 
-kinds!(
-    /// A node's id.
-    Node,
-    /// A text position's id.
-    Anchor,
-    /// A kept element's id.
-    Token,
-);
-
-/// A kept selection's id: an [`Anchor`] that a comparison of selections, or
-/// a watch for a caret key, can start from.
+/// Of a kept selection, which a comparison of selections, or a watch for a
+/// caret key, can start from.
 #[derive(Debug)]
 pub enum Baseline {}
 
-impl Kind for Baseline {
-    const KIND: IdKind = IdKind::Anchor;
+/// An object as Core knows it: the record its references share. A reader
+/// keeps the object while one lives.
+#[derive(Debug)]
+pub struct Object {
+    id: Id,
+    window: Option<NodeWindow>,
+    of: PeerGeneration,
 }
 
-/// Where an id stands in Core's records of the running entry's ids: the
-/// request whose answer brought it and its place in that answer's table.
-/// A plain value, which names nothing once its place is let go.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct IdPlace {
-    /// The request, or the number Core gave an id it took from a record.
-    pub of: NonZeroU64,
-    /// The place in its table.
-    pub at: u16,
+impl Object {
+    /// Its id.
+    #[must_use]
+    pub const fn id(&self) -> Id {
+        self.id
+    }
+
+    /// Its nearest window, `None` for an object in no window.
+    #[must_use]
+    pub const fn window(&self) -> Option<NodeWindow> {
+        self.window
+    }
+
+    /// The run of the reader that keeps it.
+    #[must_use]
+    pub const fn of(&self) -> PeerGeneration {
+        self.of
+    }
 }
 
-/// An id a message names, by its place in the running entry's ids record.
-/// Neither `Copy` nor `Clone`, so letting it go uses it up.
+/// A reference as it travels.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+struct Sent {
+    id: Id,
+    /// None in a question, whose reader knows it.
+    window: Option<NodeWindow>,
+}
+
+#[derive(Clone)]
+enum Form {
+    Sent(Sent),
+    Held(Arc<Object>),
+}
+
+/// A reference to an object of any sort.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(from = "Sent", into = "Sent")]
+pub struct Reference(Form);
+
+impl From<Sent> for Reference {
+    fn from(sent: Sent) -> Self {
+        Self(Form::Sent(sent))
+    }
+}
+
+impl From<Reference> for Sent {
+    fn from(reference: Reference) -> Self {
+        Self {
+            id: reference.id(),
+            window: reference.window(),
+        }
+    }
+}
+
+impl Reference {
+    /// Its object's id.
+    #[must_use]
+    pub fn id(&self) -> Id {
+        match &self.0 {
+            Form::Sent(sent) => sent.id,
+            Form::Held(object) => object.id,
+        }
+    }
+
+    /// Its object's nearest window, when it carries one.
+    #[must_use]
+    pub fn window(&self) -> Option<NodeWindow> {
+        match &self.0 {
+            Form::Sent(sent) => sent.window,
+            Form::Held(object) => object.window,
+        }
+    }
+
+    /// The run of the reader that keeps its object, which Core alone knows.
+    fn of(&self) -> Option<PeerGeneration> {
+        match &self.0 {
+            Form::Sent(_) => None,
+            Form::Held(object) => Some(object.of),
+        }
+    }
+
+    /// Makes it Core's own, of an object of the reader `of`.
+    pub(super) fn hold(&mut self, of: PeerGeneration) -> Weak<Object> {
+        let object = Arc::new(Object {
+            id: self.id(),
+            window: self.window(),
+            of,
+        });
+        let held = Arc::downgrade(&object);
+        self.0 = Form::Held(object);
+        held
+    }
+
+    /// Makes it travel, in a question, and gives up the object that Core
+    /// held by it; `None` when it was not Core's own.
+    pub fn release(&mut self) -> Option<Arc<Object>> {
+        let sent = Sent {
+            id: self.id(),
+            window: None,
+        };
+        match std::mem::replace(&mut self.0, Form::Sent(sent)) {
+            Form::Held(object) => Some(object),
+            Form::Sent(_) => None,
+        }
+    }
+}
+
+impl fmt::Debug for Reference {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            Form::Sent(sent) => sent.fmt(formatter),
+            Form::Held(object) => write!(formatter, "{:?} of {:?}", object.id, object.of),
+        }
+    }
+}
+
+/// A reference to a reader's object of the sort `K`. Its copies share one
+/// record, and the reader keeps the object while Core has any of them. It
+/// cannot be compared, since each read of an object gives a new id.
 #[derive(Serialize, Deserialize)]
 #[serde(transparent, bound = "")]
 pub struct IdRef<K = Node> {
-    place: IdPlace,
+    reference: Reference,
     #[serde(skip)]
     kind: PhantomData<fn() -> K>,
 }
 
 impl<K> IdRef<K> {
-    /// The id at `place`: written by a reader into the answer that brings
-    /// it, and by Core's driver for an id a record names.
+    /// A reference as a reader sends it, with its object's nearest window.
+    /// Only a reader makes one (`xtask/src/sealing.rs`).
     #[must_use]
-    pub const fn at(place: IdPlace) -> Self {
+    pub const fn sent(id: Id, window: Option<NodeWindow>) -> Self {
         Self {
-            place,
+            reference: Reference(Form::Sent(Sent { id, window })),
             kind: PhantomData,
         }
     }
 
-    /// Its place.
+    /// Its object's id.
     #[must_use]
-    pub const fn place(&self) -> IdPlace {
-        self.place
+    pub fn id(&self) -> Id {
+        self.reference.id()
+    }
+
+    /// Whether `other` came of the same keeping of the same object.
+    pub(super) fn is(&self, other: &Self) -> bool {
+        let which = |each: &Self| (each.reference.of(), each.id());
+        which(self) == which(other)
+    }
+}
+
+impl<K> Clone for IdRef<K> {
+    fn clone(&self) -> Self {
+        Self {
+            reference: self.reference.clone(),
+            kind: PhantomData,
+        }
     }
 }
 
 impl<K> fmt::Debug for IdRef<K> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.place.fmt(formatter)
+        self.reference.fmt(formatter)
     }
 }
 
-impl<K> PartialEq for IdRef<K> {
-    fn eq(&self, other: &Self) -> bool {
-        self.place == other.place
+/// Takes each reference a message holds.
+pub type SeenRef<'a> = dyn FnMut(&mut Reference) + 'a;
+
+/// A message's type, which says which references its values hold. Derived
+/// with `#[derive(NamesIds)]`, whose every field's type must say so too;
+/// `names_no_ids!` declares a type that holds none.
+pub trait NamesIds {
+    /// Calls `seen` for each reference this value holds, in order.
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>);
+}
+
+impl<K> NamesIds for IdRef<K> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        seen(&mut self.reference);
     }
 }
 
-/// How a step names an id the running entry holds. A copy of its [`IdRef`]'s
-/// place, which Core resolves when it sends the step and answers "not
-/// there" once the place is let go.
-#[derive(Serialize, Deserialize)]
-#[serde(transparent, bound = "")]
-pub struct IdName<K = Node> {
-    place: IdPlace,
-    #[serde(skip)]
-    kind: PhantomData<fn() -> K>,
-}
-
-impl<K> IdName<K> {
-    /// The place it names.
-    #[must_use]
-    pub const fn place(&self) -> IdPlace {
-        self.place
-    }
-}
-
-impl<K> From<&IdRef<K>> for IdName<K> {
-    fn from(held: &IdRef<K>) -> Self {
-        Self {
-            place: held.place,
-            kind: PhantomData,
+impl<T: NamesIds> NamesIds for Option<T> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        if let Some(item) = self {
+            item.names_ids(seen);
         }
     }
 }
 
-impl<K> Clone for IdName<K> {
-    fn clone(&self) -> Self {
-        *self
+impl<T: NamesIds> NamesIds for Vec<T> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        for item in self {
+            item.names_ids(seen);
+        }
     }
 }
 
-impl<K> Copy for IdName<K> {}
-
-impl<K> fmt::Debug for IdName<K> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.place.fmt(formatter)
+impl<T: NamesIds> NamesIds for Box<T> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        (**self).names_ids(seen);
     }
 }
 
-impl<K> PartialEq for IdName<K> {
-    fn eq(&self, other: &Self) -> bool {
-        self.place == other.place
+impl<A: NamesIds, B: NamesIds> NamesIds for (A, B) {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        self.0.names_ids(seen);
+        self.1.names_ids(seen);
     }
 }
 
-/// Takes each id a record keeps, with its generation.
-pub type SeenId<'a> = dyn FnMut(PeerGeneration, Id) + 'a;
-
-/// Takes each place of an id table a message names, with its id's kind.
-pub type SeenPlace<'a> = dyn FnMut(IdKind, IdPlace) + 'a;
-
-/// A record's type, which says which ids its values keep. Derived with
-/// `#[derive(NamesIds)]`, whose every field's type must say so too;
-/// [`names_no_ids!`](crate::names_no_ids) declares a type that names none.
-/// An [`IdRef`] is no record's: it names an id only while its entry runs.
-pub trait NamesIds {
-    /// Calls `seen` for each id this value keeps, with its generation.
-    fn names_ids(&self, seen: &mut SeenId<'_>);
-}
-
-/// A message's type, which says which places of an id table its values
-/// name. Derived with `#[derive(NamesPlaces)]`, as [`NamesIds`] is.
-pub trait NamesPlaces {
-    /// Calls `seen` for each place this value names, with its id's kind.
-    fn names_places(&self, seen: &mut SeenPlace<'_>);
-}
-
-impl<K: Kind> NamesPlaces for IdRef<K> {
-    fn names_places(&self, seen: &mut SeenPlace<'_>) {
-        seen(K::KIND, self.place);
-    }
-}
-
-impl<K: Kind> NamesPlaces for IdName<K> {
-    fn names_places(&self, seen: &mut SeenPlace<'_>) {
-        seen(K::KIND, self.place);
-    }
-}
-
-/// Declares types whose values name no id.
-#[macro_export]
+/// Declares types whose values hold no reference.
 macro_rules! names_no_ids {
     ($($type:ty),+ $(,)?) => {
         $(
             impl $crate::peer::NamesIds for $type {
-                fn names_ids(&self, _seen: &mut $crate::peer::SeenId<'_>) {}
-            }
-
-            impl $crate::peer::NamesPlaces for $type {
-                fn names_places(&self, _seen: &mut $crate::peer::SeenPlace<'_>) {}
+                fn names_ids(&mut self, _seen: &mut $crate::peer::SeenRef<'_>) {}
             }
         )+
     };
 }
-
-/// Implements both traits for types that hold others, by each one's items.
-macro_rules! names_each {
-    ($name:ident, $method:ident, $seen:ident, $(($item:ident) $items:ty),+ $(,)?) => {
-        $(
-            impl<$item: $name> $name for $items {
-                fn $method(&self, seen: &mut $seen<'_>) {
-                    for item in self {
-                        item.$method(seen);
-                    }
-                }
-            }
-        )+
-
-        impl<K: $name, V: $name> $name for std::collections::BTreeMap<K, V> {
-            fn $method(&self, seen: &mut $seen<'_>) {
-                for (key, value) in self {
-                    key.$method(seen);
-                    value.$method(seen);
-                }
-            }
-        }
-
-        impl<T: $name + ?Sized> $name for Box<T> {
-            fn $method(&self, seen: &mut $seen<'_>) {
-                (**self).$method(seen);
-            }
-        }
-
-        impl<A: $name, B: $name> $name for (A, B) {
-            fn $method(&self, seen: &mut $seen<'_>) {
-                self.0.$method(seen);
-                self.1.$method(seen);
-            }
-        }
-    };
-}
-
-names_each!(
-    NamesIds,
-    names_ids,
-    SeenId,
-    (T) Option<T>,
-    (T) Vec<T>,
-    (T) std::collections::VecDeque<T>,
-);
-names_each!(NamesPlaces, names_places, SeenPlace, (T) Option<T>, (T) Vec<T>);
+pub(super) use names_no_ids;
 
 names_no_ids!(
     (),
@@ -309,19 +309,12 @@ names_no_ids!(
     u8,
     u16,
     u32,
-    u64,
-    usize,
     i32,
-    i64,
-    f64,
     String,
-    NonZeroU64,
     RequestNumber,
-    PeerGeneration,
     crate::ActionName,
     crate::Backend,
     crate::EditSelection,
-    crate::KeySeq,
     crate::LanguageRun,
     crate::FormatRun,
     crate::Pid,
@@ -330,7 +323,6 @@ names_no_ids!(
     crate::TextDetails,
     crate::TextMovement,
     crate::TextUnit,
-    crate::UtteranceId,
     crate::WindowHandle,
     crate::event_kind::EventKind,
     crate::matcher::Matcher,
@@ -341,9 +333,6 @@ names_no_ids!(
     crate::request::MsaaIds,
     crate::request::NodeWindow,
     crate::request::Probe,
-    crate::stroke::HeldStroke,
-    crate::stroke::SentTransition,
-    crate::stroke::Stroke,
     crate::tell::Payload,
     crate::tell::TellWindow,
 );

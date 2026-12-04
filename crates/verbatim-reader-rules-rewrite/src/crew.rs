@@ -156,9 +156,9 @@ impl<E> Crew<E> {
 
     /// Releases all that a batch holds, which is not to be answered.
     pub fn discard(&mut self, slot: Slot, run: Run<E>) {
-        let (keys, elements) = run.leavings();
-        if !keys.is_empty() || !elements.is_empty() {
-            self.give(slot, Job::Release(keys, elements));
+        let (ids, elements) = run.leavings();
+        if !ids.is_empty() || !elements.is_empty() {
+            self.give(slot, Job::Release(ids, elements));
         }
     }
 
@@ -263,7 +263,7 @@ impl<E> Crew<E> {
     }
 
     /// Gives each idle worker its next job, with what `names` says a batch
-    /// names.
+    /// is lent.
     pub(crate) fn dispatch(&mut self, names: impl Fn(&Run<E>) -> Names<E>) {
         let effects = &mut self.effects;
         self.posts.retain(|_, post| {

@@ -158,7 +158,7 @@ impl Sim {
     fn sends(
         &mut self,
         to: PeerGeneration,
-        message: ToPeer,
+        mut message: ToPeer,
         window: Option<WindowHandle>,
     ) -> Option<Input> {
         match &message {
@@ -183,7 +183,7 @@ impl Sim {
             ToPeer::Ack(_) => {}
         }
         if let Some(peer) = self.peers.get_mut(&to)
-            && let Err(how) = peer.side.read(&message)
+            && let Err(how) = peer.side.read(&mut message)
         {
             self.broke(Rule::Protocol, how);
         }
@@ -402,11 +402,10 @@ impl Sim {
                 _ => None,
             })
             .collect();
-        let nameless = probe.woke().contains(&Woke::Nameless);
-        let seen = probe.told().iter().copied();
+        let seen = probe.told().iter();
         // A disturbance tells of nothing.
-        let seen: Vec<_> = seen.filter(|told| told.to().is_some()).collect();
-        let mut ran = seen.iter().peekable();
+        let seen = seen.filter(|told| told.to().is_some());
+        let mut ran = seen.peekable();
         let lost = self
             .told
             .iter()
@@ -415,9 +414,6 @@ impl Sim {
         let told = lost.or_else(|| ran.next().map(|told| format!("{told:?} came out of turn")));
         if let Some(how) = told {
             self.broke(Rule::Told, how);
-        }
-        if nameless {
-            self.broke(Rule::Named, "a node the record just read has no id");
         }
         if ended.len() != self.awaited.len() || dump.utterances() > 0 {
             let how = format!("awaited {:?}, woken by {ended:?}", self.awaited);

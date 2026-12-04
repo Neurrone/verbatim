@@ -11,8 +11,7 @@
 //!   [`MACHINERY`] to the driver, unless it is one [`OPEN`] lists.
 //! - Each record of the roots carries the `NotSend` marker.
 //! - A module has at most one `fixture`.
-//! - Core mints no id, and only [`MACHINERY`] says by hand what ids a type
-//!   names.
+//! - Core mints no id and makes no reference.
 //!
 //! The model's messages are exempt: each is parsed into a record at the
 //! boundary.
@@ -154,10 +153,9 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
                     "{path}:{line}: Core mints no id: it takes each from the message that brings it"
                 ));
             }
-            let by_hand = text.contains("NamesIds for ") || text.contains("names_no_ids!");
-            if by_hand && !machinery {
+            if text.contains("IdRef::") && text.contains("::sent(") {
                 found.push(format!(
-                    "{path}:{line}: derive `NamesIds`, so that the held views miss no id"
+                    "{path}:{line}: Core makes no reference: it takes each from the message that brings it"
                 ));
             }
         }
@@ -240,9 +238,15 @@ mod tests {
             ),
             (
                 "enum Stage",
-                "impl NamesIds for Focus {}\nenum Stage",
-                5,
-                "derive",
+                "fn of(id: Id) -> IdRef {\n    IdRef::sent(id, None)\n}\nenum Stage",
+                6,
+                "Core makes",
+            ),
+            (
+                "enum Stage",
+                "fn of(id: Id) {\n    IdRef::<Node>::sent(id, None);\n}\nenum Stage",
+                6,
+                "Core makes",
             ),
         ] {
             let found = found(&FOCUS.replacen(from, to, 1));
@@ -252,6 +256,19 @@ mod tests {
                 "{found:#?}"
             );
         }
+    }
+
+    #[test]
+    fn a_name_like_a_references_passes() {
+        let found = found(&FOCUS.replace(
+            "enum Stage",
+            "fn of(speech: &Speech) {
+    speech.sent_as(IdRef::id);
+    Speech::at_mark(1);
+}
+enum Stage",
+        ));
+        assert_eq!(found, Vec::<String>::new());
     }
 
     #[test]

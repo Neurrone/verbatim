@@ -282,7 +282,7 @@ fn once(profile: Profile, chooser: Chooser) -> Ran {
 
 /// Whether a step names an id its reader had released.
 fn names_released(results: &Results) -> bool {
-    let released = |step: &StepOutcome| matches!(step, StepOutcome::NotThere(Missing::Id(_)));
+    let released = |step: &StepOutcome| matches!(step, StepOutcome::NotThere(Missing::Id));
     results.steps.iter().any(released)
 }
 
@@ -443,11 +443,11 @@ impl Sim {
         let Some(peer) = self.peers.get_mut(&generation) else {
             return;
         };
-        let Some((_, input)) = peer.from.pop_front() else {
+        let Some((_, mut input)) = peer.from.pop_front() else {
             return;
         };
         let mut ready = false;
-        match &input {
+        match &mut input {
             Input::Answer(_, answer) => {
                 let open = peer.side.open.contains(&answer.number);
                 peer.side.send(answer);
@@ -482,7 +482,12 @@ impl Sim {
                 self.free.push(*pid);
             }
             Item::Event(tell) => {
-                let to = tell.ids.first().map(|minted| minted.id.number());
+                let to = match &tell.object {
+                    verbatim_model::peer::Told::Element { token, .. } => {
+                        Some(format!("{:?} of {from:?}", token.id()))
+                    }
+                    _ => None,
+                };
                 let kind = tell.kind;
                 self.told.push((from, Told::new(kind, to)));
                 let awaited = self.core.dump().awaited();
@@ -781,6 +786,7 @@ impl Sim {
             8 => jobs::waits(Duration::from_millis(150)),
             9 => jobs::copies(stage, found),
             10 => jobs::says_for_record(found),
+            11 if tag == Tag::Command => jobs::compares(found),
             11 => jobs::updates(stage),
             12 | 13 => {
                 self.press(read);

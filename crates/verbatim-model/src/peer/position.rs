@@ -92,5 +92,3 @@ impl Counted {
         count(self.0).saturating_sub(count(handled))
     }
 }
-
-crate::names_no_ids!(Counted, Handled);

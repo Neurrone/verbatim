@@ -2002,7 +2002,6 @@ name = "verbatim-core-rewrite"
 version = "0.1.0"
 dependencies = [
  "verbatim-model",
- "verbatim-names-ids",
  "workspace-hack",
 ]
 

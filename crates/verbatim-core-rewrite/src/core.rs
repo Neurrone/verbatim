@@ -1,21 +1,24 @@
 //! Core's state: one root, whose records only the running job changes, and
 //! the driver's own, which the driver changes as things arrive.
 
+use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
 use verbatim_model::peer::{RequestNumber, Time};
-use verbatim_names_ids::NamesIds;
 
 use crate::features::Features;
-use crate::machinery::ids::NotSend;
-use crate::machinery::keys::KeyLine;
+use crate::machinery::keys::{KeyLine, KeyState};
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::{Queue, QueueView};
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
+/// Makes the type that holds it one a job cannot keep across a wait.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NotSend(PhantomData<*const ()>);
+
 /// Core's records.
-#[derive(Debug, NamesIds)]
+#[derive(Debug)]
 pub struct Core {
     pub(crate) peers: Peers,
     /// The features' records.
@@ -29,7 +32,7 @@ pub struct Core {
     /// The time of the step being taken.
     pub(crate) now: Time,
     last_request: NonZeroU64,
-    not_send: NotSend,
+    _not_send: NotSend,
 }
 
 impl Core {
@@ -44,7 +47,7 @@ impl Core {
             utterances: Utterances::default(),
             now,
             last_request: NonZeroU64::MIN,
-            not_send: NotSend::default(),
+            _not_send: NotSend::default(),
         }
     }
 
@@ -58,6 +61,14 @@ impl Core {
     #[must_use]
     pub const fn peers(&self) -> &Peers {
         &self.peers
+    }
+
+    /// What became of the running job's key, `None` if the hook held none. The
+    /// job asks again after a wait, since the key's time may have run out
+    /// meanwhile.
+    #[must_use]
+    pub fn key_state(&self) -> Option<KeyState> {
+        Some(self.keys.state(self.queue.key()?))
     }
 
     /// The keys not yet sent to the program.

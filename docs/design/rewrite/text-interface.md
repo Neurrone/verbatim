@@ -1,6 +1,6 @@
 # The text interface
 
-How Core's features and extensions read and move through text in the rewrite: NVDA's `TextInfo` (ranges, units, the caret and the selection, endpoints, comparison, formatting) over the batch's text steps. It is the skeleton phase's first design, done before the prototype's caret key, review key and say-all ([the skeleton phase](../../roadmap/skeleton.md)). Every choice here is Claude's (2026-12-04) unless marked otherwise; the new step, the new point and the removals it needs are approved (Dickson, 2026-12-04), as "Steps" lists. The rewrite's own rules, which this design follows, are [design.md](design.md)'s: above all "Core's state", "Core's queue and its async rules", "What Core may ask" and "Release by held views".
+How Core's features and extensions read and move through text in the rewrite: NVDA's `TextInfo` (ranges, units, the caret and the selection, endpoints, comparison, formatting) over the batch's text steps. It is the skeleton phase's first design, done before the prototype's caret key, review key and say-all ([the skeleton phase](../../roadmap/skeleton.md)). Every choice here is Claude's (2026-12-04) unless marked otherwise; the new step, the new point and the removals it needs are approved (Dickson, 2026-12-04), as "Steps" lists. The rewrite's own rules, which this design follows, are [design.md](design.md)'s: above all "Core's state", "Core's queue and its async rules", "What Core may ask" and "References and held views".
 
 NVDA is cited at the pinned commit `732d1ce2f`; a path is under `nvda/source/`.
 
@@ -17,15 +17,14 @@ NVDA is cited at the pinned commit `732d1ce2f`; a path is under `nvda/source/`.
 In Core's `machinery/text/`, GPL tier:
 
 ```rust
-pub struct TextInfo<'a> { obj: &'a IdRef, start: Endpoint<'a>, end: Endpoint<'a> }  // a job's range; not Clone: copy() is the one way
-pub enum Endpoint<'a> { Held(TextPos<'a>), Planned(StepRef, PointOf) }
-pub struct TextPos<'a> { place: &'a IdRef, anchor: u16, offset: u32 }               // Copy: an anchor of the place holding it, and an offset
+pub struct TextInfo { obj: IdRef, start: Endpoint, end: Endpoint }                   // a job's range
+pub enum Endpoint { Held(TextPos), Planned(StepRef, PointOf) }
+pub struct TextPos { anchor: IdRef<Anchor>, offset: u32 }                            // an anchor, and an offset in its chunk
 pub enum Position { Caret, Selection, First, Last, All }                            // NVDA's POSITION_* constants
 pub enum Which { StartToStart, StartToEnd, EndToStart, EndToEnd }                    // compareEndPoints' and setEndPoint's `which`
 pub enum Order { Before, Same, After }                                               // a comparison's answer
 
-pub struct HeldRange { start: HeldPos, end: HeldPos }                                // a record's range, its node held beside it
-pub struct HeldPos { anchor: Named<Anchor>, offset: u32 }
+pub struct HeldRange { start: TextPos, end: TextPos }                                // a record's range, its node held beside it
 pub enum Column { Kept(u32), OfRange }                                               // the review cursor's column, below
 pub struct Rebuild { route: Route, chars: u32 }                                      // where a lost review position is found again: the node's route and the start's character offset
 ```
@@ -38,14 +37,12 @@ pub struct Rebuild { route: Route, chars: u32 }                                 
 
 ### How a job holds anchors
 
-`IdRef` is the one handle kind: a place in the running entry's ids record, neither `Copy` nor `Clone`, consumed by `cx.let_go` (design.md, "A running entry's ids").
+`IdRef` is the one handle kind, for an anchor as for a node. It can be copied, and the reader keeps the anchor while any copy lives (design.md, "References and held views").
 
-- `cx.ask` of a plan registers in one place, owned by the `Answers` it returns, every anchor the answer returned and every held anchor the plan's steps named. `cx.hold(|core| ..)` registers a record's node and its range's anchors in places owned by the `Held` it returns, with the record's column.
-- A `TextInfo` borrows the place of its object and of each anchor, so `copy()` costs nothing and shares anchors, as NVDA's copies do. The compiler refuses `cx.let_go` of a place a live range still borrows, so no place is freed or reused while a range names it. Reason: NVDA copies ranges in nearly every script, which a handle that is not `Copy` could not follow without every `copy()` reaching the ids record; a borrow of the one handle kind gives the copy for free and keeps the reused-place failure (premortem.md, "a reused place names another id") closed.
-- A job lets go of an answer or a hold with `cx.let_go(got)`; its anchors are released at the next message to that reader unless a record names them. What a job has not let go is released when its entry ends.
-- A job that asks in a loop, as NVDA's `getTextInChunks` does (`textInfos/__init__.py` 642 to 660), keeps only its newest answer: it names its position in that answer with `got.keep(&info)`, a borrow-free index read back with `got.range(..)`, and lets go of the answer before it. Since each answer's place also holds the held anchors its plan named, the newest answer alone holds the position, and the job holds at most two answers' anchors at any time.
-- A job hands a range to a record through the record's transition inside `cx.apply`, `got.held(&info)` naming each anchor again as a `Named<Anchor>` there.
-- The bound this gives: the anchors a reader holds are those Core's records name (the navigator's range, the start marker's, say-all's reader position and its units not yet spoken) plus those of the places running entries have not let go, at most two answers in a loop. That keeps design.md's simulator invariant, "every reader's element count stays under a fixed figure", for any length of text; a loop that keeps every answer breaks it, which a long generated world finds.
+- `copy()` copies a range's references and makes no call, as NVDA's copies make none.
+- A job that asks in a loop, as NVDA's `getTextInChunks` does (`textInfos/__init__.py` 642 to 660), keeps its position and drops the answer before it, so that it holds at most two answers' anchors at any time.
+- A job hands a range to a record through the record's transition inside `cx.apply`, and reads one from a record with `cx.read`.
+- The bound this gives: the anchors a reader holds are those of Core's records (the navigator's range, the start marker's, say-all's reader position and its units not yet spoken) plus those of running jobs, at most two answers in a loop. That keeps design.md's simulator invariant, "every reader's element count stays under a fixed figure", for any length of text. A loop that keeps every answer breaks it, which a long generated world finds.
 
 ## The operations
 
@@ -56,8 +53,8 @@ Each NVDA operation, its method and what it sends. A method that sends adds its 
 | `obj.makeTextInfo(POSITION_CARET)`, `POSITION_SELECTION` | `t.make_text_info(obj, Position::Caret)`, `Position::Selection` | `Caret`, whose caret or selection ends become the endpoints; its answer says whether the provider gave a caret (today's `CaretAt.reported`), and with none it answers the text's start |
 | `makeTextInfo(POSITION_FIRST)`, `POSITION_LAST` | `Position::First`, `Last` | `Move` by `Document` from `TextPoint::Start` toward the start, or from `TextPoint::End` toward the end, whose landing is the edge held |
 | `makeTextInfo(POSITION_ALL)` | `Position::All` | the two moves above |
-| `makeTextInfo(bookmark)` | `cx.hold(..)` of the record's range | none |
-| `api.getReviewPosition()` | `held.review_position(t)`, after `cx.hold` of the navigator | none when the navigator holds a range; otherwise NVDA's make-from-object path (below), a `Caret` step |
+| `makeTextInfo(bookmark)` | `cx.read(..)` of the record's range | none |
+| `api.getReviewPosition()` | `held.review_position(t)`, after `cx.read` of the navigator | none when the navigator holds a range; otherwise NVDA's make-from-object path (below), a `Caret` step |
 | `info.copy()`, `info.bookmark` | `info.copy()` | none |
 | `info.collapse(end)` | `info.collapse(end)` | none |
 | `info.setEndPoint(other, which)` | `info.set_end_point(&other, which)` | none |
@@ -96,7 +93,7 @@ GPL-tier feature code keeps NVDA's names, order and control flow: each `TextInfo
 
 ```rust
 pub async fn script_review_next_line(cx: Cx) -> Ended {
-    let held = cx.hold(|core| core.navigator.review_position()).await;   // the navigator's node, and its range and column if it holds one
+    let held = cx.read(|core| core.navigator.review_position()).await;   // the navigator's node, and its range and column if it holds one
     let mut t = Plan::new();
     let mut orig_info = held.review_position(&mut t).copy();              // api.getReviewPosition()
     orig_info.collapse(false);
@@ -158,12 +155,12 @@ Each object's text is answered by one source in its reader, a `TextSource` (toda
 ## Extensions
 
 - An extension reads text through the same operations, sent as a `Wants` batch and checked against its capabilities (extensions-design.md, section 12): the steps of the operations table but `CompareSelection`, `WaitForCaret`, `MoveBySentence` and `ReadColours`, which serve Core's hot path. `ComparePoints` and `PointOf::ChunkEnd` are open to extensions.
-- The anchors an extension's text call returns sit in that call's entry's ids record and are released when the call ends, as any id a `Wants` read returns (design.md, "Release by held views"). A range an extension keeps past its call is moved into its lane's record, which holds a bounded number per instance, the bound decided with the extension interface. So an add-on that reads the line at each caret move holds no anchor between moves.
+- The anchors an extension's text call returns are held by that call's job and released when the call ends, as any object a `Wants` read returns (design.md, "References and held views"). A range an extension keeps past its call is moved into its lane's record, which holds a bounded number per instance, the bound decided with the extension interface. So an add-on that reads the line at each caret move holds no anchor between moves.
 - The guest-side form of the operations, and how many ranges a lane keeps, are part of the extension interface, a public contract, Dickson's in the extensions phase; it lowers through the same model code as Core's `TextInfo`.
 
 ## What the prototype needs, and what the product phase adds
 
-The prototype (the skeleton phase): `TextInfo` with `make_text_info`, `copy`, `collapse`, `set_end_point`, `expand`, `move_`, `move_end`, `compare_end_points`, `is_collapsed`, `text` and `update_caret`; `cx.hold`, `cx.let_go` of answers and the review position's lowering; `HeldRange` and `Column` in the navigator and say-all records; the UI Automation source by plain calls and remote programs, with the console's range rules; and the steps `Caret`, `ReadText`, `ReadRange`, `Move`, `Select`, `WaitForCaret`, and `ComparePoints` with `PointOf::ChunkEnd`.
+The prototype (the skeleton phase): `TextInfo` with `make_text_info`, `copy`, `collapse`, `set_end_point`, `expand`, `move_`, `move_end`, `compare_end_points`, `is_collapsed`, `text` and `update_caret`; the review position's lowering; `HeldRange` and `Column` in the navigator and say-all records; the UI Automation source by plain calls and remote programs, with the console's range rules; and the steps `Caret`, `ReadText`, `ReadRange`, `Move`, `Select`, `WaitForCaret`, and `ComparePoints` with `PointOf::ChunkEnd`.
 
 The product phase: the edit control's, Scintilla's, the object model's, IAccessible2's and the basic text's sources; `update_selection`, `CompareSelection` and the selection's reads; `MoveBySentence`; `point_at_start` with `Locate` for the location commands; `Visible`, `FindText` and `ReadColours` for the terminal; formatting read in review and say-all through `ReadText`'s details, with NVDA's formatting memory (below).
 
@@ -189,8 +186,7 @@ Requests are messages to a reader and back; calls are UI Automation calls in the
 
 Added and changed, in the state plan's form:
 
-- `HeldRange { start: HeldPos, end: HeldPos }`, `HeldPos { anchor: Named<Anchor>, offset: u32 }` and `Column`: the navigator's text point becomes `Point::Text { range: HeldRange, column: Column, mode: ReviewMode, rebuild: Rebuild }`, since NVDA's review position is a range, not a point (say-all's review reader sets it to a whole unit, `speech/sayAll.py` 444 to 445); `Point::Object` is NVDA's unset review position, made from the node when a press needs it. The start marker holds `HeldRange`s; say-all's record holds its node, its reader position and its units by speech mark. Each derives `NamesIds`.
-- The running entry's ids record holds the places of its answers and holds until the job lets go of them or the entry ends: a rule, no new state.
+- `HeldRange { start: TextPos, end: TextPos }` and `Column`: the navigator's text point becomes `Point::Text { range: HeldRange, column: Column, mode: ReviewMode, rebuild: Rebuild }`, since NVDA's review position is a range, not a point (say-all's review reader sets it to a whole unit, `speech/sayAll.py` 444 to 445); `Point::Object` is NVDA's unset review position, made from the node when a press needs it. The start marker holds `HeldRange`s; say-all's record holds its node, its reader position and its units by speech mark.
 - In the outpost, each `Element`'s `Text` keeps its source and the anchors Core may name, as today's text facts do.
 
 The navigator's text point, its one rule per input:
@@ -202,8 +198,8 @@ The navigator's text point, its one rule per input:
 
 Removed:
 
-- The outpost's forgetting of anchors once 64 newer were minted for a node, and Core's separate list of held anchors (`HeldAnchors`): anchors are released by held views, one rule for every id, and a job's by `cx.let_go` of its answers.
-- The batch's `spare` field, which kept a caret key's starting point held while another request was out: the caret key's entry's ids record names the point across its two requests.
+- The outpost's forgetting of anchors once 64 newer were minted for a node, and Core's separate list of held anchors (`HeldAnchors`): anchors are released by held views, one rule for every id, and a job's as it drops its answers.
+- The batch's `spare` field, which kept a caret key's starting point held while another request was out: the caret key's job has a reference to the point across its two requests.
 - Today's flat text answered in Core: the basic text's source answers it.
 - Today's review-text states beside the range (`ReviewText::Caret`, `Point`, `Flat` and `Unknown`, `crates/verbatim-core/src/state.rs` 190 to 214): `Point::Object` and `Point::Text` replace them, with the column in `Column`.
 - The callers of the wire's caret and selection points, each mapped to the plan: the caret's location (`caret_location.rs`), report current object's line at the caret (`navigator.rs`), say-all's start (`say_all.rs`) and the review presses (`review_text.rs`) become `Position::Caret`; the selection's text (`editing.rs`) becomes `Position::Selection`; the terminal model's (`terminal_model/review.rs`) goes with the model's review, which the provider's steps replace (the backends table).
@@ -226,7 +222,7 @@ Against NVDA's lines for the behaviour, estimates:
 
 | Part | Verbatim | NVDA |
 |---|---|---|
-| `TextInfo`, its endpoints and lowering, `cx.hold`, the review position's lowering and column, resolving answers to held ranges | 500 | `TextInfo` and `TextInfoEndpoint`, `textInfos/__init__.py` 344 to 994 and 1017 to 1083, with `api.getReviewPosition` and `review.getObjectPosition`: about 750 |
+| `TextInfo`, its endpoints and lowering, the review position's lowering and column, resolving answers to held ranges | 500 | `TextInfo` and `TextInfoEndpoint`, `textInfos/__init__.py` 344 to 994 and 1017 to 1083, with `api.getReviewPosition` and `review.getObjectPosition`: about 750 |
 | `ComparePoints` and `ChunkEnd` in the model, the shared executor and the remote program | 150 | the comparisons in each `TextInfo` class, counted above |
 | The basic text's source | 120 | `NVDAObjectTextInfo`, 26, on `OffsetsTextInfo`, which the edit control's source already ports |
 | IAccessible2's text source | 350 | `IA2TextTextInfo`, 280 |
@@ -254,6 +250,6 @@ The steps the interface uses, against today's (`crates/verbatim-model/src/batch.
 - A range as Core's own offsets, with text read whole into Core: rejected, since units are the provider's (Core never splits lines or words itself) and a document cannot be read whole.
 - Each NVDA operation as its own request: rejected, since a review key would cost three to five round trips where one batch, one remote program, does the work.
 - Answers kept as handles a job reads by place, with no `TextInfo` above them, as today's Core writes them: rejected, since feature code would no longer read line by line against NVDA's.
-- Handles to anchors and text objects of their own kind, copyable and kept until the job ends: rejected, since a job asking in a loop would hold every anchor it read and send them all in each held view, and a copyable handle beside `IdRef` names a place `cx.let_go` may free.
+- Handles to anchors and text objects of their own kind, copyable and kept until the job ends: rejected, since a job asking in a loop would hold every anchor it read and send them all in each held view.
 - An endpoint meaning "the text's start or end as it is when read": rejected, since a range kept at the end would follow new output where NVDA's stays.
 - The review position read from the caret at every caret event, as NVDA's `handleCaretMove` does: rejected, since an unset position read at the press costs no call per caret move and reads the caret the outpost finds, today's ruled behaviour.

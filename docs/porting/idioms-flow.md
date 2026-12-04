@@ -7,14 +7,14 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer is applied it passes the key with `core.pass(held)`, `held` being the key itself, which the job owns, so the driver's key line sends the stroke, and asks the watch, `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. The stages' abort causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a key so released says nothing. Any probe other than the caret is undecided (index, "Undecided").
+- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer is applied it passes the key with `core.pass()`, so the driver's key line sends the stroke, and asks the watch, `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. The stages' abort causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a key so released says nothing. Any probe other than the caret is undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 ```rust
 /// editableText.py 181 to 192, _caretMovementScriptHelper
 let start = cx.ask(Stage::Start /* aborted by Command, Focus */, outpost, step::Read::<CaretStart>::of(node)).await;
 // a stage ended, or the stroke already sent or dropped (the key line read again): return, which lets the key go
-cx.apply(|core| core.pass(held)).await;   // the stroke goes before the watch's Ask
+cx.apply(|core| core.pass()).await;   // the stroke goes before the watch's Ask
 let watched = cx.ask(
     Stage::Watch /* aborted by Command, Focus */,
     outpost,
@@ -32,7 +32,7 @@ cx.apply(|core| { core.review.caret_moved(found.caret); core.say(found.text) }).
 
 ```rust
 /// NVDAObjects/IAccessible/SysMonthCal32.py 21: send, then read the value
-cx.apply(|core| core.pass(held)).await;                                     // the stroke's SendInput is emitted as this closure returns
+cx.apply(|core| core.pass()).await;                                     // the stroke's SendInput is emitted as this closure returns
 let read = cx.ask(Stage::Read /* aborted by Command */, outpost, step::Read::<DayRead>::of(node)).await;   // its Ask follows the stroke
 ```
 
@@ -167,7 +167,7 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)).await {
 
 ```rust
 /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
-enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: Named<NodeId>, due: Due } }
+enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: IdRef, due: Due } }
 // the dialog's answer, in turn: Open -> Activating { item, due: core.due_in(Duration::from_millis(100), RecordKey::ElementsList) }
 // the elements list's wake, at its turn: Activating whose due.take_fired(wake) is Some -> Closed, then report and move to the item; anything else, nothing
 ```

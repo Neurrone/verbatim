@@ -3,7 +3,6 @@
 
 pub(crate) mod cx;
 pub(crate) mod driver;
-pub(crate) mod ids;
 pub(crate) mod keys;
 pub(crate) mod links;
 pub(crate) mod peers;

@@ -2,14 +2,12 @@
 //! driver's own records, and then runs the queue's jobs until each waits
 //! (`docs/design/rewrite/design.md`, "Core's queue and its async rules").
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{
-    Batch, Done, Following, MOST_ABANDONED, Malformed, Results, StepOutcome,
-};
+use verbatim_model::peer::batch::{Batch, Done, Following, MOST_ABANDONED, Malformed, StepOutcome};
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
     HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Time, ToPeer,
@@ -21,11 +19,10 @@ use verbatim_model::tell::{Payload, TellWindow};
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId, WindowHandle};
 
 use super::cx::Wanted;
-use super::ids::{EntryIds, named_of};
 use super::keys::{HeldKey, Press, RELEASE_AFTER};
 use super::links::{
-    self, Deliver, Delivered, Ending, Generation, Life, Link, Opening, Out, Owner, Peer, Posed,
-    State, Unsent,
+    self, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Opening, Out,
+    Owner, Peer, Posed, State, Unsent,
 };
 use super::peers;
 use super::queue::{Arrival, EndedWaiting, Entry, Foreground, Policy, Stay, Tag, Waits};
@@ -81,7 +78,7 @@ pub enum Input {
 }
 
 /// What the driver has Core's shell do, in order.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub enum Effect {
     /// Send a peer a message, unless this window of the request is hung.
     Send(PeerGeneration, ToPeer, Option<WindowHandle>),
@@ -124,6 +121,10 @@ pub enum Decision {
     Ended(Peer, PeerGeneration),
     /// A served process ended, for this reason.
     ServeEnded(PeerGeneration),
+    /// Core holds this many of a reader's objects, more than it should ever
+    /// need: references to them may be forgotten. Logged once for each run of
+    /// the reader.
+    ManyHeld(PeerGeneration, usize),
     /// A defect of Core's own.
     Defect(Defect),
 }
@@ -173,6 +174,8 @@ pub struct Dump {
     requests: Vec<RequestNumber>,
     /// How many utterances records await.
     utterances: usize,
+    /// How many of each reader's objects Core holds.
+    held: Vec<(PeerGeneration, usize)>,
 }
 
 impl Dump {
@@ -211,6 +214,12 @@ impl Dump {
     #[must_use]
     pub const fn utterances(&self) -> usize {
         self.utterances
+    }
+
+    /// How many of each reader's objects Core holds.
+    #[must_use]
+    pub fn held(&self) -> &[(PeerGeneration, usize)] {
+        &self.held
     }
 }
 
@@ -274,6 +283,7 @@ impl Driver {
             waiting: self.core.queue.len(),
             requests: self.core.links.awaited(),
             utterances: self.core.utterances.awaited(),
+            held: self.core.links.held(),
         }
     }
 
@@ -340,7 +350,7 @@ impl Driver {
             }
             Input::Worked(number, done) => self.worked(number, done),
             Input::Time => {}
-            Input::Probe(job) => self.arrive(job.into(), EntryIds::default()),
+            Input::Probe(job) => self.arrive(job.into(), None),
         }
     }
 
@@ -353,7 +363,7 @@ impl Driver {
             HeldKey::new(press.key, self.core.timers.drops())
         });
         if let Some(job) = job {
-            self.arrive(job.owning(held).into(), EntryIds::default());
+            self.arrive(job.into(), held);
         }
     }
 
@@ -363,7 +373,7 @@ impl Driver {
         }
     }
 
-    /// Sends the held key `key`, whose job let it go or whose time ran out.
+    /// Sends the held key `key`, whose job ended or whose time ran out.
     fn let_go(&mut self, key: KeySeq) {
         let sent = self.core.keys.let_go(key);
         self.send_keys(sent);
@@ -406,22 +416,11 @@ impl Driver {
             self.log(Decision::Late(number));
             return;
         }
-        match answer.parse() {
-            Err(malformed) => {
-                self.count(from, Fate::Refused);
-                self.log(Decision::Malformed(from, Some(malformed)));
-                let refused = Unanswered::Refused(Refusal::Malformed);
-                self.withdraw(number, CancelReason::Withdrawn, refused);
-            }
-            Ok(answer) => {
-                self.count(from, Fate::Stepped);
-                match answer.part {
-                    Part::Item { item, .. } => self.item(from, number, item),
-                    Part::Final(outcome) => {
-                        self.settle(number, EndedBy::Peer(from), ending(outcome));
-                    }
-                }
-            }
+        let answer = answer.parse(from, &mut up.brought);
+        self.count(from, Fate::Stepped);
+        match answer.part {
+            Part::Item { item, .. } => self.item(number, item),
+            Part::Final(outcome) => self.settle(number, EndedBy::Peer(from), ending(outcome)),
         }
     }
 
@@ -470,7 +469,7 @@ impl Driver {
         }
     }
 
-    fn item(&mut self, from: PeerGeneration, number: RequestNumber, mut item: Item) {
+    fn item(&mut self, number: RequestNumber, item: Item) {
         match item {
             // What it is asked waits for its `Ready`.
             Item::Started { .. } => {}
@@ -478,9 +477,7 @@ impl Driver {
             Item::Mark { utterance, mark } => self.spoken(utterance, SpeechItem::Mark(mark)),
             Item::Ended { utterance } => self.spoken(utterance, SpeechItem::Ended),
             Item::Event(_) | Item::Process { .. } | Item::ProcessExited { .. } => {
-                let mut ids = EntryIds::default();
-                if let Item::Event(tell) = &mut item {
-                    ids.bring(number, from, std::mem::take(&mut tell.ids));
+                if let Item::Event(tell) = &item {
                     if tell.kind == EventKind::Foreground
                         && let TellWindow::Found(facts) = &tell.window
                     {
@@ -499,7 +496,7 @@ impl Driver {
                     }
                 }
                 match features::told(item) {
-                    Some(job) => self.arrive(job, ids),
+                    Some(job) => self.arrive(job, None),
                     None => self.log(Decision::Untaken(number)),
                 }
             }
@@ -509,17 +506,17 @@ impl Driver {
     fn spoken(&mut self, utterance: UtteranceId, item: SpeechItem) {
         if let Some(key) = self.core.utterances.route(utterance, item) {
             let cause = WakeCause::Spoken { utterance, item };
-            self.wake(key, cause, EntryIds::default());
+            self.wake(key, cause);
         }
     }
 
-    fn wake(&mut self, key: RecordKey, cause: WakeCause, ids: EntryIds) {
+    fn wake(&mut self, key: RecordKey, cause: WakeCause) {
         let now = self.core.now;
-        self.core.queue.wake(Wake { key, cause }, ids, now);
+        self.core.queue.wake(Wake { key, cause }, now);
     }
 
-    /// Queues `job` as its `arrive` says.
-    fn arrive(&mut self, job: Job, ids: EntryIds) {
+    /// Queues `job` as its `arrive` says, with its press's key.
+    fn arrive(&mut self, job: Job, key: Option<HeldKey>) {
         match job.arrive(&self.core.queue_view()) {
             Arrival::Join(place) => {
                 if let (Some(tag), Policy::SupersedeQueued) = (job.tag(), job.policy()) {
@@ -527,7 +524,7 @@ impl Driver {
                         self.log(Decision::Superseded(tag));
                     }
                 }
-                self.core.queue.join(job, ids, place);
+                self.core.queue.join(job, key, place);
             }
             Arrival::Drop(reason) => self.log(Decision::Dropped(reason)),
         }
@@ -535,13 +532,13 @@ impl Driver {
 
     /// The foreground changed: each waiting entry is judged by it.
     fn foreground(&mut self, foreground: Foreground) {
-        let ended =
-            self.core
-                .queue
-                .end_waiting(|job, _ids| match job.foreground_changed(&foreground) {
-                    Stay::Stay => None,
-                    Stay::End(reason) => Some(EndedWaiting::Foreground(reason)),
-                });
+        let ended = self
+            .core
+            .queue
+            .end_waiting(|job| match job.foreground_changed(&foreground) {
+                Stay::Stay => None,
+                Stay::End(reason) => Some(EndedWaiting::Foreground(reason)),
+            });
         self.core.queue.foreground_told(foreground);
         self.ended_waiting(ended);
     }
@@ -555,7 +552,7 @@ impl Driver {
 
     fn fired(&mut self, timed: Timed, cause: WakeCause) {
         match timed {
-            Timed::Record(key) => self.wake(key, cause, EntryIds::default()),
+            Timed::Record(key) => self.wake(key, cause),
             Timed::Request(number) => {
                 self.withdraw(number, CancelReason::Withdrawn, Unanswered::NotResponding);
             }
@@ -682,31 +679,20 @@ impl Driver {
         out: Out,
         number: RequestNumber,
         from: Option<PeerGeneration>,
-        mut ending: Ending,
+        ending: Ending,
     ) {
-        let mut ids = EntryIds::default();
-        let brought = match &mut ending {
-            Ok(Results { ids, .. }) => std::mem::take(ids),
-            Err(_) => Vec::new(),
-        };
         match out.owner {
             Owner::Front(deliver) => {
-                if let (Some(from), Some(front)) = (from, self.core.queue.front_mut()) {
-                    front.ids.bring(number, from, brought);
-                }
                 self.refused(from, deliver(ending).malformed);
                 if let Some(front) = self.core.queue.front_mut() {
                     front.run.waits = Waits::Nothing;
                 }
             }
             Owner::Record(key, _, deliver) => {
-                if let Some(from) = from {
-                    ids.bring(number, from, brought);
-                }
                 let Delivered { outcome, malformed } = deliver(ending);
                 self.refused(from, malformed);
                 let request = number;
-                self.wake(key, WakeCause::Answered { request, outcome }, ids);
+                self.wake(key, WakeCause::Answered { request, outcome });
             }
             Owner::Serve(generation) => {
                 self.log(Decision::ServeEnded(generation));
@@ -738,11 +724,12 @@ impl Driver {
         let serving = self.core.links.serving(peer);
         let asked = serving
             .ok_or(Unanswered::Ended(EndReason::PeerEnded))
-            .and_then(|to| Ok((to, links::batch(posed.steps, posed.table, to)?)));
+            .and_then(|to| Ok((to, links::batch(posed.steps, &posed.names, to)?)));
         let follow = posed.number != posed.sent_as;
         let at = (!follow).then_some(due);
         let mut out = Out {
             owner: owner(posed.deliver),
+            _names: posed.names,
             window: posed.window,
             opening: if follow {
                 Opening::Asked(posed.sent_as)
@@ -794,6 +781,7 @@ impl Driver {
             ask,
             out: Out {
                 owner,
+                _names: Names::new(),
                 window: None,
                 opening: Opening::None,
                 due,
@@ -844,14 +832,22 @@ impl Driver {
             .push(Effect::Send(generation, ToPeer::Ask(ask), window));
     }
 
-    /// What Core's records name of `generation`'s as a message is sent it.
+    /// What Core holds of `generation`'s as a message is sent it.
     fn held(&mut self, generation: PeerGeneration) -> HeldView {
-        let ids = named_of(&self.core, generation);
-        let up = self.core.links.up(generation);
-        HeldView {
-            handled: up.map_or(Handled::NoneYet, |up| up.counted.through()),
-            ids,
+        let Some(up) = self.core.links.up(generation) else {
+            return HeldView {
+                handled: Handled::NoneYet,
+                ids: BTreeSet::new(),
+            };
+        };
+        up.brought.retain(|object| object.strong_count() > 0);
+        let ids = up.held();
+        let handled = up.counted.through();
+        let many = !u32::try_from(ids.len()).is_ok_and(|held| held <= MOST_HELD);
+        if many && !std::mem::replace(&mut up.crowded, true) {
+            self.log(Decision::ManyHeld(generation, ids.len()));
         }
+        HeldView { handled, ids }
     }
 
     /// The same, in a message sure to be sent.
@@ -873,6 +869,8 @@ impl Driver {
             told: Handled::NoneYet,
             withdrawn: Vec::new(),
             cancels: Vec::new(),
+            brought: Vec::new(),
+            crowded: false,
             life: Life::Heard(self.core.timers.at(at, Timed::Silent(generation))),
         }
     }
@@ -926,8 +924,8 @@ impl Driver {
         self.unserve(generation);
     }
 
-    /// A peer's generation ended: each request out to it is answered, and
-    /// each waiting entry that names its ids ends.
+    /// A peer's generation ended: each request out to it is answered. A job
+    /// that names one of its objects runs, and what it asks is not sent.
     fn end_generation(&mut self, generation: PeerGeneration) {
         let Some(Link { peer, state }) = self.core.links.close(generation) else {
             return;
@@ -948,15 +946,7 @@ impl Driver {
                 Err(Unanswered::Ended(EndReason::PeerEnded)),
             );
         }
-        let ended = self.core.queue.end_waiting(|_job, ids| {
-            ids.holds_of(generation)
-                .then_some(EndedWaiting::PeerEnded(generation))
-        });
-        self.ended_waiting(ended);
-        self.arrive(
-            peers::Job::Ended(peer, generation).into(),
-            EntryIds::default(),
-        );
+        self.arrive(peers::Job::Ended(peer, generation).into(), None);
     }
 
     /// Does what a job's change emitted, in order.
@@ -968,7 +958,7 @@ impl Driver {
                     let fence = front.map_or(KeySeq::NONE_YET, |front| front.fence);
                     self.effects.push(Effect::Say(utterance, fence, speech));
                 }
-                Emit::Push(job, ids) => self.arrive(job, ids),
+                Emit::Push(job) => self.arrive(job, None),
                 Emit::Call(peer, key, ends, posed) => {
                     let due = after(self.core.now, HANDLING_DEADLINE);
                     self.ask(peer, posed, due, |deliver| {
@@ -982,7 +972,7 @@ impl Driver {
                     }
                 }
                 Emit::Pass(key) => {
-                    let sent = self.core.keys.pass(key.number());
+                    let sent = self.core.keys.pass(key);
                     self.send_keys(sent);
                 }
             }

@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use verbatim_core_rewrite::features::RecordKey;
 use verbatim_core_rewrite::probe::{Job, Nothing, Stage};
-use verbatim_core_rewrite::{Clipboard, Cx, Ended, Ends, HeldKey, KeyState, Peer, Tag};
+use verbatim_core_rewrite::{Clipboard, Core, Cx, Ended, Ends, KeyState, Peer, Tag};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Subject};
+use verbatim_model::peer::set::{property_set, props};
 use verbatim_model::peer::{EndReason, IdRef, Node, Plan, Unanswered, fixtures, step};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{KeySeq, Pid};
@@ -124,7 +125,7 @@ pub(crate) async fn node(cx: &mut Cx, read: Read, found: &Reports) -> Option<IdR
     let step = step::Read::<Nothing>::of(Subject::Focus).with_node();
     let (asked, handle) = plan(read.window, step);
     match cx.ask(read.stage, read.peer, asked).await {
-        Ok(mut got) => got.get(handle).ok()?.node,
+        Ok(mut got) => Some(got.get(handle).ok()?.node),
         Err(why) => {
             judge(read.stage, why, found);
             None
@@ -150,21 +151,54 @@ pub(crate) fn reads(read: Read, found: Reports) -> Job {
                 cx.apply(move |core| {
                     let follow = step::Follow::of(&node, FollowGroup::Base, None);
                     let call = core.call(read.peer, follow, RecordKey::Probe, Ends::Never);
-                    let named = core.name(node);
-                    if named.is_none() {
-                        found.broke(Rule::Named, "a node just read has no id");
-                    }
-                    core.features.probe.commit(named, call);
+                    core.features.probe.commit(Some(node), call);
                 })
                 .await;
             }
-            (Some(node), Then::LetGo) => cx.let_go(node).await,
             (Some(node), Then::Activate) => {
                 if !activate(&mut cx, read, node).await {
                     found.broke(Rule::Named, "a node just read is not there");
                 }
             }
-            (None, _) => {}
+            (Some(_), Then::LetGo) | (None, _) => {}
+        }
+        Ended::Done
+    })
+}
+
+property_set! {
+    /// What tells one element from another.
+    struct Which, WhichFields { runtime_id: props::RuntimeId }
+}
+
+/// Asks about the elements of the last two events in one question, and
+/// compares each answer with its own event.
+pub(crate) fn compares(found: Reports) -> Job {
+    Job::new("compare", move |mut cx: Cx| async move {
+        let elements = cx
+            .read(|core| core.features.probe.elements().to_vec())
+            .await;
+        let mut plan = Plan::new();
+        let asked: Vec<_> = elements
+            .into_iter()
+            .map(|element| {
+                let read = plan.add(step::Read::<Which>::of(&element.0));
+                (read, element.1)
+            })
+            .collect();
+        if asked.is_empty() {
+            return Ended::Done;
+        }
+        // Another reader's, or one that has ended, is not there.
+        if let Ok(mut got) = cx.ask(Stage::Read, Peer::Listener, plan).await {
+            for (read, runtime_id) in asked {
+                if let Ok(read) = got.get(read)
+                    && read.runtime_id() != Some(&runtime_id)
+                {
+                    let how = format!("{read:?} answers for {runtime_id:?}");
+                    found.broke(Rule::Named, how);
+                }
+            }
         }
         Ended::Done
     })
@@ -191,8 +225,8 @@ pub(crate) fn calls(peer: Peer, window: u64, ends: Ends, awaits: Awaits, found: 
                 core.features.probe.keep_read(read);
                 return;
             }
-            let node = core.hold(|core| core.features.probe.node());
-            let subject = node.as_ref().map_or(Subject::Focus, Subject::from);
+            let node = core.features.probe.node();
+            let subject = node.map_or(Subject::Focus, Subject::from);
             let (asked, _) = plan(window, step::Activate { subject });
             let call = core.call(peer, asked, RecordKey::Probe, ends);
             if ends == Ends::Never {
@@ -266,42 +300,34 @@ impl Drop for Lasts {
     }
 }
 
-/// The job of the held key `key`: it passes the key after a read, unless the
-/// key has gone, or lets it go and reads again if `read` lets its node go. One that acts on its node first
-/// runs what is pending, as NVDA's pass-through script does.
+/// The job of the held key `key`, which reads and then never passes it, passes
+/// it and reads again, or first runs what is pending, as NVDA's pass-through
+/// script does.
 pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
     let lasts = Lasts(key, found.clone());
-    let script = move |mut cx: Cx, held: Option<HeldKey>| async move {
+    let script = move |mut cx: Cx| async move {
         let _lasts = lasts;
-        let subject = Subject::Focus;
-        let (asked, _) = plan(read.window, step::Activate { subject });
-        let _ = cx.ask(read.stage, read.peer, asked).await;
+        let asked = || {
+            let subject = Subject::Focus;
+            plan(read.window, step::Activate { subject }).0
+        };
+        let _ = cx.ask(read.stage, read.peer, asked()).await;
         match read.then {
-            Then::Keep => {}
-            Then::LetGo => {
-                drop(held);
-                let (asked, _) = plan(
-                    read.window,
-                    step::Activate {
-                        subject: Subject::Focus,
-                    },
-                );
-                let _ = cx.ask(read.stage, read.peer, asked).await;
-                return Ended::Done;
-            }
+            Then::Keep => return Ended::Done,
+            Then::LetGo => {}
             Then::Activate => cx.run_pending(read.stage).await,
         }
-        let state = cx.read(move |core| core.keys().state(key)).await;
-        if let (KeyState::Held, Some(held)) = (state, held) {
+        if cx.read(Core::key_state).await == Some(KeyState::Held) {
             cx.apply(move |core| {
-                core.pass(held);
+                core.pass();
                 found.tell(Report::Passes(key));
             })
             .await;
         }
+        let _ = cx.ask(read.stage, read.peer, asked()).await;
         Ended::Done
     };
-    let job = Job::of_key("caret key", script);
+    let job = Job::new("caret key", script);
     job.tagged(Tag::Command).leaving("left")
 }
 

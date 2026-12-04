@@ -26,9 +26,9 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 ## Ids in answers
 
-- `cx.ask` puts every id an answer returns in the running job's ids record and hands the job only `IdRef`s. A job keeps ids only as `IdRef`s; a record keeps them as `Named<Id>`, and every record derives `NamesIds`.
-- A job moves an id into a record through that record's transition inside `cx.apply`, in one step, so the id is never in neither; `cx.let_go` drops one the job no longer needs.
-- An id is held at its reader until a held view leaves it out; an id of an ended peer generation is answered "not there" by Core without sending.
+- An answer gives a reference, `IdRef`, for each object it names. A job or a record keeps one like any other value and can copy it. The reader keeps the object while any copy lives.
+- References cannot be compared, since each read of an object gives a new one. Compare runtime ids.
+- A question about an object of an ended reader is answered "not there" by Core without sending.
 
 ## Who owns a request
 

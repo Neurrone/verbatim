@@ -8,15 +8,12 @@ use verbatim_model::UtteranceId;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    AbortedBy, Answers, IdName, IdRef, NamesIds as _, NamesPlaces, Node, PropertySet, SeenPlace,
-    StepMiss, Tell, Token, Told, Unanswered,
+    AbortedBy, Answers, IdRef, Node, PropertySet, StepMiss, Tell, Token, Told, Unanswered,
 };
-use verbatim_model::property::{PropertyId, PropertyValues, SetMismatch};
-use verbatim_names_ids::NamesIds;
+use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId, SetMismatch};
 
+use crate::core::NotSend;
 use crate::machinery::cx::Cx;
-use crate::machinery::ids::{Named, NotSend};
-use crate::machinery::keys::HeldKey;
 use crate::machinery::queue::{
     Arrival, Ended, Entry, Foreground, Policy, QueueView, Running, Stay, Tag,
 };
@@ -24,7 +21,7 @@ use crate::machinery::speech::SpeechItem;
 use crate::machinery::tickets::{Call, Due, Wake};
 
 /// Where a probe waits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     /// Nothing aborts its read.
     Read,
@@ -53,7 +50,7 @@ impl Stage {
 }
 
 /// What a probe does when it runs.
-type Script = Box<dyn FnOnce(Cx, Option<HeldKey>) -> Running + Send>;
+type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
 
 /// How a probe arrives.
 type Arrive = Box<dyn Fn(&QueueView<'_>) -> Arrival + Send>;
@@ -65,16 +62,7 @@ pub struct Job {
     policy: Policy,
     arrive: Arrive,
     leaves: Option<&'static str>,
-    key: Option<HeldKey>,
-    names: Vec<IdName>,
     script: Script,
-}
-
-/// Its script is a closure, which cannot be searched, so its ids are listed.
-impl NamesPlaces for Job {
-    fn names_places(&self, seen: &mut SeenPlace<'_>) {
-        self.names.names_places(seen);
-    }
 }
 
 impl std::fmt::Debug for Job {
@@ -90,20 +78,10 @@ impl From<Job> for crate::features::Job {
 }
 
 impl Job {
-    /// The probe `name`, which runs `script`. It lets its key go as it
-    /// starts, if it is a press's.
+    /// The probe `name`, which runs `script`.
     pub fn new<F: Future<Output = Ended> + Send + 'static>(
         name: &'static str,
         script: impl FnOnce(Cx) -> F + Send + 'static,
-    ) -> Self {
-        Self::of_key(name, |cx, _key| script(cx))
-    }
-
-    /// The probe `name` of a press, which runs `script` with its key if the
-    /// hook held it.
-    pub fn of_key<F: Future<Output = Ended> + Send + 'static>(
-        name: &'static str,
-        script: impl FnOnce(Cx, Option<HeldKey>) -> F + Send + 'static,
     ) -> Self {
         Self {
             name,
@@ -111,9 +89,7 @@ impl Job {
             policy: Policy::KeepAll,
             arrive: Box::new(|queue| Arrival::Join(queue.back())),
             leaves: None,
-            key: None,
-            names: Vec::new(),
-            script: Box::new(move |cx, key| Box::pin(script(cx, key))),
+            script: Box::new(move |cx| Box::pin(script(cx))),
         }
     }
 
@@ -131,13 +107,6 @@ impl Job {
         self
     }
 
-    /// Names this node, as its script does.
-    #[must_use]
-    pub fn naming(mut self, node: &IdRef<Node>) -> Self {
-        self.names.push(node.into());
-        self
-    }
-
     /// Arrives as `arrive` says.
     #[must_use]
     pub fn arriving(mut self, arrive: impl Fn(&QueueView<'_>) -> Arrival + Send + 'static) -> Self {
@@ -149,12 +118,6 @@ impl Job {
     #[must_use]
     pub const fn leaving(mut self, reason: &'static str) -> Self {
         self.leaves = Some(reason);
-        self
-    }
-
-    /// Owns the held key of its press.
-    pub(crate) fn owning(mut self, key: Option<HeldKey>) -> Self {
-        self.key = key;
         self
     }
 }
@@ -177,7 +140,7 @@ impl Entry for Job {
     }
 
     fn run(self, cx: Cx) -> Running {
-        (self.script)(cx, self.key)
+        (self.script)(cx)
     }
 }
 
@@ -186,11 +149,11 @@ pub(crate) fn told(tell: Tell) -> Job {
     let focus = tell.kind == EventKind::UiaFocus;
     let job = Job::new("tell", move |mut cx: Cx| async move {
         cx.apply(move |core| {
-            let token = match tell.object {
-                Told::Element { token, .. } => core.name(token),
+            let element = match tell.object {
+                Told::Element { token, runtime_id } => Some((token, runtime_id)),
                 _ => None,
             };
-            core.features.probe.tell(tell.kind, token);
+            core.features.probe.tell(tell.kind, element);
         })
         .await;
         Ended::Done
@@ -204,18 +167,12 @@ pub(crate) fn disturbance() -> Job {
     Job::new("disturbance", |mut cx: Cx| async move {
         cx.apply(|core| {
             core.features.probe.tell(EventKind::Foreground, None);
+            core.features.probe.elements.clear();
             core.features.probe.keep_node(None);
         })
         .await;
         Ended::Done
     })
-}
-
-/// The number of the id `named` names.
-fn number(named: &Named<Token>) -> Option<u64> {
-    let mut found = None;
-    named.names_ids(&mut |_, id| found = Some(id.number()));
-    found
 }
 
 /// The read of a node and nothing else.
@@ -230,34 +187,35 @@ impl PropertySet for Nothing {
     }
 }
 
-/// An event told, with the number of its element's id, which names nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, NamesIds)]
+/// An event told, with its element as text, which keeps nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Happened {
     kind: EventKind,
-    to: Option<u64>,
+    to: Option<String>,
 }
 
 impl Happened {
-    /// The event of `kind` on the element numbered `to`.
+    /// The event of `kind` on the element whose reference shows as `to`.
     #[must_use]
-    pub const fn new(kind: EventKind, to: Option<u64>) -> Self {
+    pub const fn new(kind: EventKind, to: Option<String>) -> Self {
         Self { kind, to }
     }
 
-    /// The number of its element's id.
+    /// Its element.
     #[must_use]
-    pub const fn to(&self) -> Option<u64> {
-        self.to
+    pub fn to(&self) -> Option<&str> {
+        self.to.as_deref()
     }
 }
 
+/// An event's element, with its runtime id.
+pub type Element = (IdRef<Token>, RuntimeId);
+
 /// What a probe was woken with.
-#[derive(Clone, Debug, PartialEq, Eq, NamesIds)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Woke {
     /// Its request answered.
     Answered,
-    /// Its read answered with a node that has no id.
-    Nameless,
     /// Its request ended with no answer.
     Unanswered(Unanswered),
     /// Its follow ended.
@@ -271,16 +229,16 @@ pub enum Woke {
 }
 
 /// The probe's record.
-#[derive(Debug, Default, NamesIds)]
+#[derive(Debug, Default)]
 pub struct Probe {
     /// The events told, in order.
     told: Vec<Happened>,
     /// What woke it, in order.
     woke: Vec<Woke>,
-    /// The element of the last event.
-    token: Option<Named<Token>>,
+    /// The elements of the last two events, in order.
+    elements: Vec<Element>,
     /// A node it keeps.
-    node: Option<Named<Node>>,
+    node: Option<IdRef<Node>>,
     /// A request it awaits.
     call: Option<Call<Answers>>,
     /// A node it reads.
@@ -291,7 +249,7 @@ pub struct Probe {
     node_follow: Option<Call<Infallible>>,
     /// A time it awaits.
     due: Option<Due>,
-    not_send: NotSend,
+    _not_send: NotSend,
 }
 
 impl Probe {
@@ -301,15 +259,15 @@ impl Probe {
         &self.told
     }
 
-    /// The element of the last event.
+    /// The elements of the last two events, in order.
     #[must_use]
-    pub const fn token(&self) -> Option<&Named<Token>> {
-        self.token.as_ref()
+    pub fn elements(&self) -> &[Element] {
+        &self.elements
     }
 
     /// The node it keeps.
     #[must_use]
-    pub const fn node(&self) -> Option<&Named<Node>> {
+    pub const fn node(&self) -> Option<&IdRef<Node>> {
         self.node.as_ref()
     }
 
@@ -326,7 +284,7 @@ impl Probe {
     }
 
     /// Keeps this node in place of the last.
-    pub fn keep_node(&mut self, node: Option<Named<Node>>) {
+    pub fn keep_node(&mut self, node: Option<IdRef<Node>>) {
         self.node = node;
     }
 
@@ -358,7 +316,7 @@ impl Probe {
     }
 
     /// Keeps this node and its follow in place of the last.
-    pub fn commit(&mut self, node: Option<Named<Node>>, follow: Call<Infallible>) {
+    pub fn commit(&mut self, node: Option<IdRef<Node>>, follow: Call<Infallible>) {
         self.node = node;
         self.node_follow = Some(follow);
     }
@@ -369,10 +327,13 @@ impl Probe {
     }
 
     /// Takes an event.
-    fn tell(&mut self, kind: EventKind, token: Option<Named<Token>>) {
-        let to = token.as_ref().and_then(number);
+    fn tell(&mut self, kind: EventKind, element: Option<Element>) {
+        let to = element.as_ref().map(|element| format!("{:?}", element.0));
         self.told.push(Happened::new(kind, to));
-        self.token = token;
+        if self.elements.len() == 2 {
+            self.elements.remove(0);
+        }
+        self.elements.extend(element);
     }
 
     /// What `wake` brings the request or the time it still holds, and the
@@ -398,7 +359,7 @@ impl Probe {
         if let Some(read) = self.read.take_if(|read| read.woke(&wake)) {
             return match read.take(wake) {
                 Some(Ok(answer)) => {
-                    *node = answer.ok().and_then(|found| found.node);
+                    *node = answer.ok().map(|found| found.node);
                     Woke::Answered
                 }
                 Some(Err(why)) => Woke::Unanswered(why),
@@ -420,13 +381,9 @@ impl Probe {
 pub(crate) async fn wake(wake: Wake, mut cx: Cx) -> Ended {
     cx.apply(move |core| {
         let mut node = None;
-        let mut taken = core.features.probe.take(wake, &mut node);
-        if let Some(node) = node {
-            let named = core.name(node);
-            if named.is_none() {
-                taken = Woke::Nameless;
-            }
-            core.features.probe.keep_node(named);
+        let taken = core.features.probe.take(wake, &mut node);
+        if node.is_some() {
+            core.features.probe.keep_node(node);
         }
         core.features.probe.woke.push(taken);
     })

@@ -150,7 +150,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 - Trap: an end that depends on references dropping in another process arrives at an unknown time, or never.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<UtteranceId, Units> } }
 ```
 
 ### Reference count with a lock and an event wait
@@ -213,7 +213,7 @@ enum Target { Waitable(ProcessHandle), Unwaitable { created: Instant } }
 ### Object reference held across events
 
 - NVDA: keeps an object (the focus at a popup, a status bar, a navigation origin) and reads it later. `gui/__init__.py:154` and 184 (`prevFocus`); `appModules/code.py:84`; `appModules/eclipse.py:143`; `globalCommands.py:2880` (`_annotationNav`).
-- Verbatim: a record holds a `Named<NodeId>`, kept by the held view, only when a later read needs the object itself; otherwise it keeps a runtime identity, which the held view does not keep, and a later read of a gone object answers "not there" (Claude, 2026-12-03: whether a later read needs the object decides).
+- Verbatim: a record holds a `IdRef`, kept by the held view, only when a later read needs the object itself; otherwise it keeps a runtime identity, which the held view does not keep, and a later read of a gone object answers "not there" (Claude, 2026-12-03: whether a later read needs the object decides).
 - Trap: a copy of the object's values taken once and read later is stale; a handle held outside every record leaks the element.
 
 ```rust

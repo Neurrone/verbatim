@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
 use super::batch::{Batch, Done, Following, NodeRead, Op, Results, StepOutcome};
-use super::ids::{Id, IdKind, IdPlace, IdRef, Minted};
+use super::ids::{Id, IdRef, Keeper, NamesIds};
 use super::message::{
     Answer, Asked, Handled, HeldView, Item, ItemSeq, Outcome, Part, RequestNumber, Time, ToPeer,
 };
@@ -16,6 +16,12 @@ use crate::property::PropertyValues;
 use crate::request::NodeWindow;
 use crate::tell::{AcceptanceFacts, Payload, Relation, TellWindow, WindowFacet};
 use crate::{Pid, WindowHandle};
+
+/// A message as text, which tests compare: references cannot be compared.
+#[must_use]
+pub fn text(message: &impl std::fmt::Debug) -> String {
+    format!("{message:?}")
+}
 
 /// The request `number`, 1 for 0.
 #[must_use]
@@ -36,41 +42,26 @@ pub const fn window(handle: u64) -> NodeWindow {
     }
 }
 
-/// An id a reader mints for an object in window `handle`.
+/// A reference a reader sends, to its object `number` in window `handle`.
 #[must_use]
-pub const fn minted(kind: IdKind, number: u64, handle: u64) -> Minted {
-    Minted {
-        id: Id::mint(kind, number),
-        window: Some(window(handle)),
-    }
+pub const fn sent<K>(number: u64, handle: u64) -> IdRef<K> {
+    IdRef::sent(Id::mint(Keeper::Root, number), Some(window(handle)))
 }
 
-/// The id at `at` in the table of the answer to `of`.
+/// The read of node `number` in window `handle`.
 #[must_use]
-pub const fn id<K>(of: RequestNumber, at: u16) -> IdRef<K> {
-    IdRef::at(IdPlace { of: of.0, at })
-}
-
-/// The read of a node in window `handle`, the first id of its answer.
-#[must_use]
-pub fn node_read(of: RequestNumber, handle: u64, values: PropertyValues) -> NodeRead {
+pub const fn node_read(number: u64, handle: u64, values: PropertyValues) -> NodeRead {
     NodeRead {
-        node: Some(id(of, 0)),
+        node: sent(number, handle),
         window: window(handle),
         values,
     }
 }
 
-/// The result of `number`: one step's outcome, with the ids it brings.
+/// The result of `number`: one step's outcome.
 #[must_use]
-pub fn result(number: RequestNumber, ids: Vec<Minted>, step: StepOutcome) -> Answer {
-    ended(
-        number,
-        Outcome::Result(Results {
-            ids,
-            steps: vec![step],
-        }),
-    )
+pub fn result(number: RequestNumber, step: StepOutcome) -> Answer {
+    ended(number, Outcome::Result(Results { steps: vec![step] }))
 }
 
 /// The ending of `number`.
@@ -95,17 +86,16 @@ pub fn item(number: RequestNumber, seq: u32, item: Item) -> Answer {
 }
 
 /// An event of process 40, on an element the reader keeps as token
-/// `token`, told under the follow `of`.
+/// `token`.
 #[must_use]
-pub fn tell(of: RequestNumber, kind: EventKind, token: u64) -> Tell {
+pub fn tell(kind: EventKind, token: u64) -> Tell {
     Tell {
-        ids: vec![minted(IdKind::Token, token, 1)],
         kind,
         process: Pid(40),
         thread: 41,
         at: Time(0),
         object: Told::Element {
-            token: id(of, 0),
+            token: sent(token, 1),
             runtime_id: crate::property::RuntimeId(vec![42, 1]),
         },
         cached: PropertyValues::default(),
@@ -118,7 +108,7 @@ pub fn tell(of: RequestNumber, kind: EventKind, token: u64) -> Tell {
 
 /// A foreground event of window `handle`, owned by `owners`.
 #[must_use]
-pub fn foreground(of: RequestNumber, handle: u64, owners: &[u64]) -> Tell {
+pub fn foreground(handle: u64, owners: &[u64]) -> Tell {
     let facet = || WindowFacet {
         handle: WindowHandle(handle),
         class: "Window".to_owned(),
@@ -147,7 +137,7 @@ pub fn foreground(of: RequestNumber, handle: u64, owners: &[u64]) -> Tell {
     Tell {
         window: TellWindow::Found(Box::new(facts)),
         owners: owners.iter().copied().map(WindowHandle).collect(),
-        ..tell(of, EventKind::Foreground, handle.0)
+        ..tell(EventKind::Foreground, handle.0)
     }
 }
 
@@ -176,7 +166,7 @@ impl Default for Side {
             counted: Counted::default(),
             held: HeldView {
                 handled: Handled::NoneYet,
-                ids: Vec::new(),
+                ids: BTreeSet::new(),
             },
         }
     }
@@ -188,13 +178,14 @@ impl Side {
     /// # Errors
     ///
     /// How the message breaks the protocol.
-    pub fn read(&mut self, message: &ToPeer) -> Result<(), String> {
-        let held = match message {
+    pub fn read(&mut self, message: &mut ToPeer) -> Result<(), String> {
+        let held = match &*message {
             ToPeer::Ask(ask) => &ask.held,
             ToPeer::Cancel(cancel) => &cancel.held,
             ToPeer::Ack(held) => held,
         };
         self.held = held.clone();
+        let held = &self.held;
         self.kept.retain(|id, sent| held.keeps(*id, *sent));
         if let Some(id) = held.ids.iter().find(|id| !self.kept.contains_key(id)) {
             return Err(format!("Core names {id:?}, which was released"));
@@ -204,10 +195,19 @@ impl Side {
                 if !self.open.insert(ask.number) {
                     return Err(format!("{:?} was asked twice", ask.number));
                 }
-                if let Asked::Batch(batch) = &ask.ask {
-                    let mut named = batch.ids().iter().map(|(_, id)| id);
-                    if let Some(id) = named.find(|id| !held.ids.contains(id)) {
-                        return Err(format!("a batch names {id:?}, which Core's records do not"));
+                if let Asked::Batch(batch) = &mut ask.ask {
+                    let mut wrong = None;
+                    batch.names_ids(&mut |named| {
+                        if !held.ids.contains(&named.id()) {
+                            wrong =
+                                Some(format!("a batch names {named:?}, which Core does not hold"));
+                        }
+                        if named.release().is_some() {
+                            wrong = Some(format!("a batch carries Core's own {named:?}"));
+                        }
+                    });
+                    if let Some(wrong) = wrong {
+                        return Err(wrong);
                     }
                     if let Some(follow) = opened(batch) {
                         self.open.insert(follow);
@@ -230,25 +230,21 @@ impl Side {
 
     /// Counts `answer` as sent, keeping the ids it brings; whether its
     /// request was open.
-    pub fn send(&mut self, answer: &Answer) -> bool {
+    pub fn send(&mut self, answer: &mut Answer) -> bool {
         self.counted.count(Fate::Sent);
-        let ids: &[Minted] = match &answer.part {
-            Part::Final(Outcome::Result(results)) => &results.ids,
-            Part::Item {
-                item: Item::Event(tell),
-                ..
-            } => &tell.ids,
-            _ => &[],
-        };
         if let Handled::Through(sent) = self.counted.through() {
-            self.kept.extend(ids.iter().map(|minted| (minted.id, sent)));
+            answer.names_ids(&mut |brought| {
+                self.kept.insert(brought.id(), sent);
+            });
         }
         let Part::Final(outcome) = &answer.part else {
             return self.open.contains(&answer.number);
         };
         let follow = self.opens.remove(&answer.number);
-        let opened = StepOutcome::Done(Done::Follow(Following::Opened));
-        let opened = matches!(outcome, Outcome::Result(results) if results.steps.contains(&opened));
+        let opened =
+            |step: &StepOutcome| matches!(step, StepOutcome::Done(Done::Follow(Following::Opened)));
+        let opened =
+            matches!(outcome, Outcome::Result(results) if results.steps.iter().any(opened));
         if let (Some(follow), false) = (follow, opened) {
             self.open.remove(&follow);
         }

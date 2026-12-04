@@ -2,9 +2,10 @@
 //! whether it has changed since (`docs/design/rewrite/design.md`, "Core's
 //! queue and its async rules", rule 4).
 
-use std::any::Any;
+use std::any::type_name;
 use std::panic::Location;
 
+use super::cx::Readable;
 use crate::core::Core;
 
 /// What a job read and has not read again.
@@ -14,56 +15,36 @@ pub(super) struct Reads(Vec<Read>);
 /// One read of Core's records.
 pub(crate) struct Read {
     at: &'static Location<'static>,
-    fact: Box<dyn Again + Send>,
+    /// Makes it again, and gives what it finds as text.
+    find: Box<dyn Fn(&Core) -> String + Send>,
+    /// What it last found.
+    found: String,
     /// Whether it changed across a wait.
     changed: bool,
 }
 
-/// A read that can be made again.
-trait Again {
-    /// Makes it again, keeping what it finds; whether that is new.
-    fn again(&mut self, core: &Core) -> bool;
-    /// Whether it finds what another read found.
-    fn finds(&self, core: &Core, found: &dyn Any) -> bool;
-    /// What it last found.
-    fn found(&self) -> &dyn Any;
-}
-
-struct Fact<T, F> {
-    read: F,
-    found: T,
-}
-
-impl<T: PartialEq + 'static, F: Fn(&Core) -> T> Again for Fact<T, F> {
-    fn again(&mut self, core: &Core) -> bool {
-        let found = (self.read)(core);
-        let new = found != self.found;
-        self.found = found;
-        new
-    }
-
-    fn finds(&self, core: &Core, found: &dyn Any) -> bool {
-        found.downcast_ref() == Some(&(self.read)(core))
-    }
-
-    fn found(&self) -> &dyn Any {
-        &self.found
-    }
-}
-
 impl Read {
     /// The read `read`, made at `at`.
-    pub(super) fn new<T: PartialEq + Send + 'static>(
+    pub(super) fn new<T: Readable>(
         at: &'static Location<'static>,
         read: impl Fn(&Core) -> T + Send + 'static,
         core: &Core,
     ) -> Self {
-        let found = read(core);
+        let read = move |core: &Core| format!("{} {:?}", type_name::<T>(), read(core));
         Self {
             at,
-            fact: Box::new(Fact { read, found }),
+            found: read(core),
+            find: Box::new(read),
             changed: false,
         }
+    }
+
+    /// Makes it again, keeping what it finds; whether that is new.
+    fn again(&mut self, core: &Core) -> bool {
+        let found = (self.find)(core);
+        let new = found != self.found;
+        self.found = found;
+        new
     }
 }
 
@@ -72,7 +53,7 @@ impl Reads {
     /// again by it.
     pub(super) fn made(&mut self, read: Read, core: &Core) {
         self.0
-            .retain(|old| !(old.changed && old.fact.finds(core, read.fact.found())));
+            .retain(|old| !(old.changed && (old.find)(core) == read.found));
         self.0.push(read);
     }
 
@@ -80,14 +61,14 @@ impl Reads {
     /// wait.
     pub(super) fn resumed(&mut self, core: &Core) {
         for read in &mut self.0 {
-            read.changed |= read.fact.again(core);
+            read.changed |= read.again(core);
         }
     }
 
     /// The job stops, having itself made whatever changed since it went on.
     pub(super) fn stopped(&mut self, core: &Core) {
         for read in &mut self.0 {
-            read.fact.again(core);
+            read.again(core);
         }
     }
 

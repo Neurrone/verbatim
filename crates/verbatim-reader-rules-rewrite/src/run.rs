@@ -1,21 +1,21 @@
 //! A batch on its way through a reader: its steps in order, what each has
-//! answered, and the objects it brings. The root holds it between jobs and
+//! answered, and the objects kept for it. The root holds it between jobs and
 //! a worker while one runs.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use verbatim_model::peer::batch::{Batch, Holds, Op, PointOf, StepOutcome, StepPlace, StepRefusal};
-use verbatim_model::peer::{Bound, IdPlace, IdRef, RequestNumber};
+use verbatim_model::peer::{Bound, Id, NamesIds, RequestNumber};
 use verbatim_model::request::FollowGroup;
 
-use crate::arena::{Key, Made};
 use crate::platform::Transit;
 
 /// What a later step may name of a step.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Found {
-    pub(crate) nodes: Vec<Key>,
-    pub(crate) points: Vec<(PointOf, Key)>,
+    pub(crate) nodes: Vec<Id>,
+    pub(crate) points: Vec<(PointOf, Id)>,
     /// Whether a test of it holds.
     pub(crate) holds: bool,
 }
@@ -26,7 +26,7 @@ pub struct Opened<E> {
     /// Its number.
     pub number: RequestNumber,
     /// The node it follows.
-    pub node: Made,
+    pub node: Id,
     /// The elements to register on, none for one whose events another
     /// reader hears.
     pub elements: Vec<Transit<E>>,
@@ -40,13 +40,15 @@ pub struct Run<E> {
     /// Its request.
     pub number: RequestNumber,
     pub(crate) batch: Arc<Batch>,
+    /// What its steps name.
+    ids: Vec<Id>,
     /// How long Core awaits it: a step that acts does not run later.
     pub(crate) due: Bound,
     outcomes: Vec<StepOutcome>,
     pub(crate) found: Vec<Found>,
-    pub(crate) made: Vec<Made>,
-    /// Objects kept for a later step alone.
-    pub(crate) spare: Vec<Key>,
+    /// Every object kept for it. As it finishes, those its outcomes name are
+    /// Core's, and the others are released ([`Self::unnamed`]).
+    pub(crate) kept: Vec<Id>,
     /// The follows opened since the root last took them.
     pub opened: Vec<Opened<E>>,
 }
@@ -54,23 +56,25 @@ pub struct Run<E> {
 impl<E> Run<E> {
     /// A batch with every step still to run.
     #[must_use]
-    pub fn new(number: RequestNumber, due: Bound, batch: Batch) -> Self {
+    pub fn new(number: RequestNumber, due: Bound, mut batch: Batch) -> Self {
+        let mut ids = Vec::new();
+        batch.names_ids(&mut |named| ids.push(named.id()));
         Self {
             number,
             batch: Arc::new(batch),
+            ids,
             due,
             outcomes: Vec::new(),
             found: Vec::new(),
-            made: Vec::new(),
-            spare: Vec::new(),
+            kept: Vec::new(),
             opened: Vec::new(),
         }
     }
 
-    /// The batch.
+    /// The ids its steps name.
     #[must_use]
-    pub fn batch(&self) -> &Batch {
-        &self.batch
+    pub fn ids(&self) -> &[Id] {
+        &self.ids
     }
 
     /// Its next step, `None` once every one has an outcome.
@@ -104,9 +108,9 @@ impl<E> Run<E> {
     #[must_use]
     pub fn unrun(&self) -> Option<StepOutcome> {
         let when = self.batch.steps().get(self.place())?.when.as_ref()?;
-        match when.test {
+        match &when.test {
             Holds::Step { on, .. } => {
-                let runs = self.holds(on).is_some_and(|holds| holds != when.negated);
+                let runs = self.holds(*on).is_some_and(|holds| holds != when.negated);
                 (!runs).then_some(StepOutcome::Skipped)
             }
             // Such a step has no text to compare points in.
@@ -141,31 +145,26 @@ impl<E> Run<E> {
         self.outcomes.get(usize::from(of.0))
     }
 
-    /// Adds an object to the table the answer brings, and names it. `None`
-    /// when the table is full, which a batch's bounds leave no room for.
-    pub(crate) fn bring<K>(&mut self, made: Made) -> Option<IdRef<K>> {
-        let at = u16::try_from(self.made.len()).ok()?;
-        self.made.push(made);
-        Some(IdRef::at(IdPlace {
-            of: self.number.0,
-            at,
-        }))
+    /// Takes the objects kept for it that no outcome names, for the worker
+    /// that has them to release.
+    pub(crate) fn unnamed(&mut self) -> Vec<Id> {
+        let mut named = BTreeSet::new();
+        self.outcomes.names_ids(&mut |brought| {
+            named.insert(brought.id());
+        });
+        self.kept.extract_if(.., |id| !named.contains(id)).collect()
     }
 
     /// Everything it holds, to release when its answer is not to be sent.
     #[must_use]
-    pub fn leavings(self) -> (Vec<Key>, Vec<Transit<E>>) {
-        let opened = self.opened.iter().map(|opened| opened.node.key);
-        let made = self.made.iter().map(|made| made.key);
-        let keys = made.chain(opened).chain(self.spare).collect();
+    pub fn leavings(self) -> (Vec<Id>, Vec<Transit<E>>) {
         let follows = self.opened.into_iter().flat_map(|opened| opened.elements);
-        (keys, follows.collect())
+        (self.kept, follows.collect())
     }
 
-    /// What it answers: the objects in its table's order, and each step's
-    /// outcome.
+    /// What it answers.
     #[must_use]
-    pub fn finish(self) -> (Vec<Made>, Vec<StepOutcome>) {
-        (self.made, self.outcomes)
+    pub fn finish(self) -> Vec<StepOutcome> {
+        self.outcomes
     }
 }

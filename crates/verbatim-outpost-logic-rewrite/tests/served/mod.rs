@@ -7,7 +7,7 @@ use verbatim_model::peer::batch::{
     BatchStep, Done, Follow, Followed, Op, Point, Read, ReadText, Subject,
 };
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{Id, Minted, Time};
+use verbatim_model::peer::{IdRef, Time};
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::tell::{AcceptanceFacts, Payload, TellWindow};
@@ -19,7 +19,7 @@ use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
 use verbatim_world::{Deed, SimTime};
 
-const WORLD: &str =
+pub const WORLD: &str =
     include_str!("../../../verbatim-reader-rules-rewrite/tests/worlds/readers.jsonl");
 
 /// Reads the line at a point.
@@ -37,7 +37,7 @@ pub fn read_text(subject: Subject, at: Point) -> Op {
     }))
 }
 
-/// Reads the focus for its id alone.
+/// Reads the focus for a reference to it alone.
 pub fn focus() -> Op {
     Op::Read(Box::new(Read {
         subject: Subject::Focus,
@@ -45,11 +45,11 @@ pub fn focus() -> Op {
     }))
 }
 
-pub fn follow(subject: Subject, number: u64) -> Op {
+pub fn follow(node: &IdRef, number: u64) -> Op {
     Op::Follow(Box::new(Follow {
         number: request(number),
         of: Followed::Object {
-            subject,
+            node: node.clone(),
             group: FollowGroup::Base,
             extra: None,
         },
@@ -64,9 +64,14 @@ pub struct Served {
 
 impl Served {
     pub fn new(now: u64) -> Self {
+        Self::over("", now)
+    }
+
+    /// One whose world has these lines too.
+    pub fn over(more: &str, now: u64) -> Self {
         let mut served = Self {
             outpost: Outpost::default(),
-            bench: Bench::new(WORLD).expect("the world loads"),
+            bench: Bench::new(&format!("{WORLD}{more}")).expect("the world loads"),
             now,
         };
         served.input(Input::Due);
@@ -91,26 +96,28 @@ impl Served {
         self.work();
     }
 
-    pub fn send(&mut self, number: u64, ids: &[Id], steps: Vec<BatchStep>) {
-        let batch = self.bench.batch(number, ids, steps);
+    pub fn send(&mut self, number: u64, steps: Vec<BatchStep>) {
+        let batch = self.bench.batch(number, steps);
         self.input(Input::Core(batch));
     }
 
     /// Sends a batch, runs it, and takes its answer.
-    pub fn ask(
-        &mut self,
-        number: u64,
-        ids: &[Id],
-        steps: Vec<BatchStep>,
-    ) -> (Vec<Minted>, Vec<Done>) {
-        self.send(number, ids, steps);
+    pub fn ask(&mut self, number: u64, steps: Vec<BatchStep>) -> Vec<Done> {
+        self.send(number, steps);
         self.work();
         self.bench.result(number)
     }
 
-    /// Reads the focus, for its id.
-    pub fn focus(&mut self, number: u64) -> Id {
-        self.ask(number, &[], vec![step(focus())]).0[0].id
+    /// Reads the focus, for a reference to it.
+    ///
+    /// # Panics
+    ///
+    /// When it is not read.
+    pub fn focus(&mut self, number: u64) -> IdRef {
+        match self.ask(number, vec![step(focus())]).pop() {
+            Some(Done::Read(read)) => read.node,
+            done => panic!("{done:?}"),
+        }
     }
 
     /// An event of a follow, on the element focused in the world.

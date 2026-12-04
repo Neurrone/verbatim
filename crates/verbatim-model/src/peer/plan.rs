@@ -29,8 +29,6 @@ pub enum Unanswered {
     Ended(EndReason),
 }
 
-crate::names_no_ids!(Unanswered);
-
 /// Why one step has no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepMiss {
@@ -87,7 +85,7 @@ impl Plan {
         Self::default()
     }
 
-    /// Names the window the plan is judged by, when no id it names has one.
+    /// Names the window the plan is judged by, when no object it names has one.
     pub fn in_window(&mut self, window: NodeWindow) {
         self.window = Some(window);
     }
@@ -146,14 +144,13 @@ pub type Misread = Box<dyn Fn() + Send>;
 /// A plan's answers.
 pub struct Answers {
     mark: PlanMark,
-    number: RequestNumber,
     steps: Vec<Option<Result<Box<dyn Any + Send>, StepMiss>>>,
     misread: Misread,
 }
 
 impl fmt::Debug for Answers {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Answers({})", self.number.0)
+        write!(formatter, "{} answers", self.steps.len())
     }
 }
 
@@ -178,22 +175,16 @@ impl Answers {
             StepMiss::OtherPlan
         })
     }
-
-    /// The request they answer, under which its ids are kept.
-    #[must_use]
-    pub const fn number(&self) -> RequestNumber {
-        self.number
-    }
 }
 
 /// Parses a request's result into its answer.
-pub type Parse<A> = Box<dyn FnOnce(RequestNumber, Results, Misread) -> Result<A, Malformed> + Send>;
+pub type Parse<A> = Box<dyn FnOnce(Results, Misread) -> Result<A, Malformed> + Send>;
 
 /// What a request asks, ready to be sent.
 pub struct Prepared<A> {
     /// The steps.
     pub steps: Vec<BatchStep>,
-    /// The window it is judged by, when no id it names has one.
+    /// The window it is judged by, when no object it names has one.
     pub window: Option<NodeWindow>,
     /// The parse of its result.
     pub parse: Parse<A>,
@@ -258,14 +249,13 @@ impl Asks for Plan {
         Prepared {
             steps,
             window,
-            parse: Box::new(move |number, results, misread| {
+            parse: Box::new(move |results, misread| {
                 if results.steps.len() != parse.len() {
                     return Err(Malformed::StepCount);
                 }
                 let steps = results.steps.into_iter().zip(parse);
                 Ok(Answers {
                     mark,
-                    number,
                     steps: steps
                         .map(|(step, parse)| outcome(step, parse).map(Some))
                         .collect::<Result<_, _>>()?,
@@ -297,7 +287,7 @@ impl<S: Step> Asks for S {
                 when: None,
             }],
             window: None,
-            parse: Box::new(|_number, results, _misread| outcome(lone(results)?, S::parse)),
+            parse: Box::new(|results, _misread| outcome(lone(results)?, S::parse)),
         }
     }
 }
@@ -321,7 +311,7 @@ impl Asks for Follow {
         Prepared {
             steps: follow(opens, self.into_followed()),
             window: None,
-            parse: Box::new(|_number, _results, _misread| Err(Malformed::Kind)),
+            parse: Box::new(|_results, _misread| Err(Malformed::Kind)),
         }
     }
 }
@@ -334,7 +324,7 @@ impl Asks for UpdateFollow {
         Prepared {
             steps: follow(opens, self.0),
             window: None,
-            parse: Box::new(|_number, results, _misread| {
+            parse: Box::new(|results, _misread| {
                 outcome(lone(results)?, |done| match done {
                     Done::Follow(Following::Updated) => Ok(()),
                     _ => Err(Malformed::Kind),

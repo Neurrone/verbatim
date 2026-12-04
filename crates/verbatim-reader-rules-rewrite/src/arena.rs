@@ -1,43 +1,15 @@
-//! What a worker keeps: the objects it read, each behind a key. Nothing
-//! else of a worker outlives its job, and only its own jobs release them
-//! (`docs/design/rewrite/design.md`, "Reader reducers and workers").
+//! What a worker keeps: the objects it read, each by the id it gave it.
+//! Nothing else of a worker outlives its job, and only its own jobs release
+//! them (`docs/design/rewrite/design.md`, "Reader reducers and workers").
 
 use std::collections::BTreeMap;
 
-use verbatim_model::peer::{IdKind, IdPlace};
-use verbatim_model::property::RuntimeId;
+use verbatim_model::peer::{Id, Keeper};
 use verbatim_model::request::NodeWindow;
 
 use crate::crew::WorkerId;
 use crate::platform::{Platform, Transit};
 use crate::values::Object;
-
-/// A worker's name for an object it keeps, never used twice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Key(WorkerId, u64);
-
-impl Key {
-    /// The worker that keeps it.
-    #[must_use]
-    pub const fn worker(self) -> WorkerId {
-        self.0
-    }
-}
-
-/// An object a batch answers, before its root gives it an id.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Made {
-    /// What the worker keeps it behind.
-    pub key: Key,
-    /// What kind of id it takes.
-    pub kind: IdKind,
-    /// Its nearest window.
-    pub window: Option<NodeWindow>,
-    /// Its runtime id, by which its node keeps its id. An MSAA object has
-    /// none: Core asks which node it is, by NVDA's equality (Claude,
-    /// 2026-12-04).
-    pub runtime_id: Option<RuntimeId>,
-}
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
 /// drops none: it sends each to a worker to release.
@@ -49,18 +21,8 @@ pub struct Lent<E> {
     pub window: NodeWindow,
 }
 
-/// What an id names to a worker.
-#[derive(Clone, Debug)]
-pub enum Named<E> {
-    /// An object it keeps.
-    Kept(Key),
-    /// An element its root keeps.
-    Lent(Lent<E>),
-}
-
-/// The ids a batch names, by their places in it. A place it lacks names an
-/// object no longer kept.
-pub type Names<E> = BTreeMap<IdPlace, Named<E>>;
+/// The elements a batch names that its root lends.
+pub type Names<E> = BTreeMap<Id, Lent<E>>;
 
 /// A node, with its nearest window as it was when the node was read.
 #[derive(Debug)]
@@ -72,7 +34,7 @@ pub(crate) struct Node<P: Platform> {
     pub(crate) class: String,
 }
 
-/// What a key names.
+/// An object a worker keeps.
 #[derive(Debug)]
 pub(crate) enum Held<P: Platform> {
     Node(Node<P>),
@@ -113,7 +75,7 @@ impl<P: Platform> Clone for Held<P> {
 #[derive(Debug)]
 pub struct Arena<P: Platform> {
     worker: WorkerId,
-    held: BTreeMap<Key, Held<P>>,
+    held: BTreeMap<Id, Held<P>>,
     next: u64,
 }
 
@@ -128,33 +90,31 @@ impl<P: Platform> Arena<P> {
         }
     }
 
-    pub(crate) fn keep(&mut self, held: Held<P>) -> Key {
-        let key = Key(self.worker, self.next);
+    /// Keeps an object, under an id that it alone ever has.
+    pub(crate) fn keep(&mut self, held: Held<P>) -> Id {
+        let id = Id::mint(Keeper::Worker(self.worker.0), self.next);
         self.next += 1;
-        self.held.insert(key, held);
-        key
+        self.held.insert(id, held);
+        id
     }
 
-    pub(crate) fn get(&self, key: Key) -> Option<&Held<P>> {
-        self.held.get(&key)
-    }
-
-    /// What an id names.
-    pub(crate) fn named(&self, name: &Named<P::Element>) -> Option<Held<P>> {
-        match name {
-            Named::Kept(key) => self.get(*key).cloned(),
-            Named::Lent(lent) => Some(Held::Node(Node {
-                object: Object::Uia(lent.element.clone().arrive()),
-                window: lent.window,
-                class: String::new(),
-            })),
+    /// What an id names: an object it keeps, or one of `names`.
+    pub(crate) fn get(&self, id: Id, names: &Names<P::Element>) -> Option<Held<P>> {
+        if let Some(held) = self.held.get(&id) {
+            return Some(held.clone());
         }
+        let lent = names.get(&id)?;
+        Some(Held::Node(Node {
+            object: Object::Uia(lent.element.clone().arrive()),
+            window: lent.window,
+            class: String::new(),
+        }))
     }
 
-    /// Releases the objects behind `keys`.
-    pub fn release(&mut self, keys: &[Key]) {
-        for key in keys {
-            self.held.remove(key);
+    /// Releases the objects `ids` name.
+    pub fn release(&mut self, ids: &[Id]) {
+        for id in ids {
+            self.held.remove(id);
         }
     }
 

@@ -2,15 +2,15 @@
 //! job at a time when the test says, and the messages of its Core.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_model::peer::batch::{Batch, BatchStep, Done, Op, StepOutcome};
-use verbatim_model::peer::fixtures::request;
+use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
-    Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, IdName, IdPlace, IdRef,
-    Kind, Minted, Outcome as Ending, Part, Position, ProcessKey, ToPeer,
+    Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, Outcome as Ending,
+    Part, Position, ProcessKey, ToPeer,
 };
 use verbatim_world::{LoadError, Server, SimTime, World};
 
@@ -20,8 +20,9 @@ use crate::reader::Effect;
 use crate::worker::{Job, Outcome, Registering, Worker};
 use crate::world::{Element, WorldPlatform};
 
-/// An effect, as a test compares it.
-#[derive(Debug, PartialEq)]
+/// An effect, which a test compares by its text: a message holds references,
+/// which cannot be compared.
+#[derive(Debug)]
 pub enum Did {
     /// A message went to Core.
     Sent(Answer),
@@ -55,6 +56,12 @@ pub enum Given {
     Release(usize, usize),
 }
 
+impl PartialEq for Did {
+    fn eq(&self, other: &Self) -> bool {
+        text(self) == text(other)
+    }
+}
+
 impl Given {
     fn of(job: &Job<Element>) -> Self {
         match job {
@@ -65,32 +72,8 @@ impl Given {
                 Self::Register(number.0.get())
             }
             Job::Unregister(number) => Self::Unregister(number.0.get()),
-            Job::Release(keys, elements) => Self::Release(keys.len(), elements.len()),
+            Job::Release(ids, elements) => Self::Release(ids.len(), elements.len()),
         }
-    }
-}
-
-/// The name of an id, as a step of a test's message names it.
-///
-/// # Panics
-///
-/// When the id is of another kind.
-#[must_use]
-pub fn named<K: Kind>(id: &Id) -> IdName<K> {
-    assert_eq!(id.kind(), K::KIND);
-    IdName::from(&IdRef::at(place(*id)))
-}
-
-/// The place a test's message names an id by: its own number.
-///
-/// # Panics
-///
-/// When the number is past a place's end.
-#[must_use]
-pub fn place(id: Id) -> IdPlace {
-    IdPlace {
-        of: NonZeroU64::MIN,
-        at: u16::try_from(id.number()).expect("a test brings few ids"),
     }
 }
 
@@ -98,16 +81,6 @@ pub fn place(id: Id) -> IdPlace {
 #[must_use]
 pub const fn step(op: Op) -> BatchStep {
     BatchStep { op, when: None }
-}
-
-/// The id an answer names.
-///
-/// # Panics
-///
-/// When the answer has none there.
-#[must_use]
-pub fn id_of<K>(ids: &[Minted], named: &IdRef<K>) -> Id {
-    ids[usize::from(named.place().at)].id
 }
 
 /// A reader's workers, and what its root asked for.
@@ -133,7 +106,7 @@ impl Bench {
             server: Rc::new(RefCell::new(Server::new(World::load(world)?))),
             held: HeldView {
                 handled: Handled::NoneYet,
-                ids: Vec::new(),
+                ids: BTreeSet::new(),
             },
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
@@ -187,28 +160,34 @@ impl Bench {
         Some((id, worker.run(job, names)))
     }
 
+    /// How many objects a worker keeps.
+    #[must_use]
+    pub fn kept(&self, worker: u64) -> usize {
+        let worker = self.workers.get(&WorkerId(worker));
+        worker.map_or(0, Worker::kept)
+    }
+
     /// A batch.
     ///
     /// # Panics
     ///
     /// When it is malformed.
     #[must_use]
-    pub fn batch(&self, number: u64, ids: &[Id], steps: Vec<BatchStep>) -> ToPeer {
-        let ids = ids.iter().map(|id| (place(*id), *id)).collect();
+    pub fn batch(&self, number: u64, steps: Vec<BatchStep>) -> ToPeer {
         ToPeer::Ask(Ask {
             number: request(number),
             due: Bound::Open,
             held: self.held.clone(),
-            ask: Asked::Batch(Batch::new(ids, steps).expect("a batch")),
+            ask: Asked::Batch(Batch::new(steps).expect("a batch")),
         })
     }
 
-    /// Core has stepped this many messages, and names these ids.
+    /// Core has stepped this many messages, and holds these ids.
     pub fn hold(&mut self, stepped: u64, ids: &[Id]) -> ToPeer {
         let stepped = NonZeroU64::new(stepped).map(Position);
         self.held = HeldView {
             handled: stepped.map_or(Handled::NoneYet, Handled::Through),
-            ids: ids.to_vec(),
+            ids: ids.iter().copied().collect(),
         };
         ToPeer::Ack(self.held.clone())
     }
@@ -236,9 +215,8 @@ impl Bench {
     /// # Panics
     ///
     /// When it is not.
-    pub fn result(&mut self, number: u64) -> (Vec<Minted>, Vec<Done>) {
-        let sent = self.sent().pop().map(Answer::parse);
-        let answer = sent.expect("an answer").expect("it parses");
+    pub fn result(&mut self, number: u64) -> Vec<Done> {
+        let answer = self.sent().pop().expect("an answer");
         assert_eq!(answer.number, request(number), "{answer:?}");
         let Part::Final(Ending::Result(results)) = answer.part else {
             panic!("{answer:?}");
@@ -247,7 +225,7 @@ impl Bench {
             StepOutcome::Done(done) => done,
             missed => panic!("{missed:?}"),
         });
-        (results.ids, done.collect())
+        done.collect()
     }
 
     /// Checks that the world answered every read.

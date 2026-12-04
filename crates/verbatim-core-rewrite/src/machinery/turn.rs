@@ -3,11 +3,9 @@
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
-use verbatim_model::UtteranceId;
-use verbatim_model::peer::{Asks, IdRef, Kind, PeerGeneration, Time, Unanswered};
+use verbatim_model::peer::{Asks, PeerGeneration, Time, Unanswered};
+use verbatim_model::{KeySeq, UtteranceId};
 
-use super::ids::{EntryIds, Named};
-use super::keys::HeldKey;
 use super::links::{AnyOutcome, Peer, Posed};
 use super::speech::Speech;
 use super::tickets::{Call, Due, Ends, Timed};
@@ -18,11 +16,11 @@ use crate::features::{Job, RecordKey};
 /// sent for it sees every record as the change left it.
 pub(crate) enum Emit {
     Say(UtteranceId, Speech),
-    Push(Job, EntryIds),
+    Push(Job),
     Call(Peer, RecordKey, Ends, Posed<AnyOutcome>),
     Serve(Peer, PeerGeneration),
     Unserve(Peer),
-    Pass(HeldKey),
+    Pass(KeySeq),
 }
 
 /// Core's records in a job's turn, with what the job may emit.
@@ -59,11 +57,6 @@ impl<'a> Turn<'a> {
         }
     }
 
-    /// The running entry's ids.
-    pub(super) fn ids(&mut self) -> Option<&mut EntryIds> {
-        self.core.queue.front_mut().map(|front| &mut front.ids)
-    }
-
     /// The step's time.
     #[must_use]
     pub const fn now(&self) -> Time {
@@ -84,11 +77,9 @@ impl<'a> Turn<'a> {
         utterance
     }
 
-    /// Queues `job`, which holds the ids it names as the running one does.
+    /// Queues `job`.
     pub fn push(&mut self, job: impl Into<Job>) {
-        let job = job.into();
-        let ids = self.ids().map_or_default(|ids| ids.named_by(&job));
-        self.emitted.push(Emit::Push(job, ids));
+        self.emitted.push(Emit::Push(job.into()));
     }
 
     /// A time `delay` from now, at which the record `key` is woken.
@@ -109,25 +100,23 @@ impl<'a> Turn<'a> {
         let number = self.core.mint();
         let opens = self.core.mint();
         let drops = self.core.timers.drops();
-        let none = EntryIds::default();
-        let ids = self.core.queue.front().map_or(&none, |front| &front.ids);
-        let posed = Posed::new(batch, ids, (number, opens), drops.clone(), |outcome| {
+        let posed = Posed::new(batch, (number, opens), drops.clone(), |outcome| {
             let outcome: Result<B::Answer, Unanswered> = outcome;
             let outcome: AnyOutcome = Box::new(outcome);
             outcome
         });
-        let names = posed.table.values().flatten();
-        let names = names.map(|(of, minted)| (*of, minted.id));
-        let call = Call::new(posed.number, names.collect(), drops);
+        let call = Call::new(posed.number, drops);
         self.emitted.push(Emit::Call(peer, key, ends, posed));
         call
     }
 
-    /// Sends the program the held key `key`, ahead of what this change asks
-    /// next, with every key ahead of it and those behind it up to the next
-    /// held one.
-    pub fn pass(&mut self, key: HeldKey) {
-        self.emitted.push(Emit::Pass(key));
+    /// Sends the program the running job's key, if the hook held it, ahead of
+    /// what this change asks next, with every key ahead of it and those behind
+    /// it up to the next held one. A key its job does not pass goes as the job
+    /// ends.
+    pub fn pass(&mut self) {
+        let key = self.core.queue.key();
+        self.emitted.extend(key.map(Emit::Pass));
     }
 
     /// Has the supervisor run `peer`, unless Core wants it run already.
@@ -149,26 +138,6 @@ impl<'a> Turn<'a> {
     pub(crate) fn unserve(&mut self, peer: Peer) {
         self.core.peers.gone(peer);
         self.emitted.push(Emit::Unserve(peer));
-    }
-
-    /// Moves an id the job holds into a record's keeping; `None` when the
-    /// job let go of the answer that brought it.
-    #[must_use]
-    #[expect(clippy::needless_pass_by_value, reason = "the job gives the id up")]
-    pub fn name<K: Kind>(&mut self, held: IdRef<K>) -> Option<Named<K>> {
-        self.ids()?.name(held.place())
-    }
-
-    /// Holds for the job an id a record names, `named` finding it.
-    pub fn hold<K: Kind>(
-        &mut self,
-        named: impl FnOnce(&Core) -> Option<&Named<K>>,
-    ) -> Option<IdRef<K>> {
-        let number = self.core.mint();
-        let mut ids = std::mem::take(self.ids()?);
-        let held = named(self.core).map(|named| ids.hold(named, number));
-        *self.ids()? = ids;
-        held
     }
 }
 

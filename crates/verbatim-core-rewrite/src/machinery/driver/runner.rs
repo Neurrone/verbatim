@@ -9,7 +9,6 @@ use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 use super::{Decision, Defect, Driver, Effect, reason};
 use crate::features::{self, Stage};
 use crate::machinery::cx::{Cx, Wanted};
-use crate::machinery::ids::EntryIds;
 use crate::machinery::links::{Owner, Peer, Posed};
 use crate::machinery::queue::{Entry, Front, Resume, Run, Tag, Waits, Work};
 #[cfg(feature = "sim")]
@@ -57,7 +56,7 @@ impl Driver {
         let cx = Cx::new(self.wanted.0.clone());
         self.core.queue.begin(Front {
             fence: next.fence,
-            ids: next.ids,
+            key: next.key,
             stage: None,
             run: Run {
                 future: match next.work {
@@ -92,7 +91,7 @@ impl Driver {
             return;
         }
         let wanted = self.wanted.1.try_recv();
-        // A key the job let go is sent before what it asks next.
+        // What the job let go of is ended before what it asks next.
         self.take_notices();
         let Some(front) = self.core.queue.front_mut() else {
             return;
@@ -121,9 +120,7 @@ impl Driver {
                 if let Some(front) = self.core.queue.front_mut() {
                     front.run.waits = Waits::Answer(number);
                 }
-                let none = EntryIds::default();
-                let ids = self.core.queue.front().map_or(&none, |front| &front.ids);
-                let posed = pose(ids, (number, opens), self.core.timers.drops());
+                let posed = pose((number, opens), self.core.timers.drops());
                 self.ask_at(stage, peer, posed, due);
             }
             Ok(Wanted::Pending(stage, resume)) => {
@@ -302,7 +299,7 @@ impl Driver {
         self.judge_reads(Reads::stopped);
         if self.disturbs {
             for job in features::disturbances() {
-                self.arrive(job, EntryIds::default());
+                self.arrive(job, None);
             }
         }
     }

@@ -15,11 +15,13 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Activate, Done, Filters, Results, StepOutcome, Subject, Vitals};
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
-    Answer, Asked, Item, Outcome, PeerGeneration, Plan, RequestNumber, Time, ToPeer, fixtures, step,
+    Answer, Asked, Id, Item, NamesIds as _, Node, Outcome, PeerGeneration, Plan, RequestNumber,
+    Time, ToPeer, fixtures, step,
 };
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::{Pid, SegmentContent};
+use verbatim_model::{Pid, SegmentContent, WindowHandle};
 
+use crate::machinery::driver::SILENT_FOR;
 use crate::machinery::turn::after;
 use crate::probe::{Job, Stage};
 use crate::{Cx, Decision, Defect, Driver, Effect, Ended, Input, Peer, Speech, Turn};
@@ -46,6 +48,9 @@ struct Rig {
     silent: BTreeSet<PeerGeneration>,
     /// The pings the others have yet to answer.
     pings: Vec<(PeerGeneration, RequestNumber)>,
+    /// What the last batch sent names, and the window it is judged by.
+    named: Vec<Id>,
+    judged: Option<WindowHandle>,
     /// The last hang check asked, and the last blocking work.
     checked: Vec<RequestNumber>,
     work: Option<RequestNumber>,
@@ -64,6 +69,8 @@ impl Rig {
             defects: Vec::new(),
             silent: BTreeSet::new(),
             pings: Vec::new(),
+            named: Vec::new(),
+            judged: None,
             checked: Vec::new(),
             work: None,
         };
@@ -112,12 +119,18 @@ impl Rig {
 
     fn effect(&mut self, effect: Effect) -> Option<String> {
         Some(match effect {
-            Effect::Send(to, message, _) => {
+            Effect::Send(to, mut message, judged) => {
                 let peer = self.name(to);
                 let side = self.peers.entry(to).or_default();
-                side.read(&message).expect("the protocol's rules are kept");
+                side.read(&mut message)
+                    .expect("the protocol's rules are kept");
                 match message {
-                    ToPeer::Ask(ask) => {
+                    ToPeer::Ask(mut ask) => {
+                        if let Asked::Batch(batch) = &mut ask.ask {
+                            self.named.clear();
+                            batch.names_ids(&mut |named| self.named.push(named.id()));
+                        }
+                        self.judged = judged;
                         if kind(&ask.ask) == "Ping" && !self.silent.contains(&to) {
                             self.pings.push((to, ask.number));
                             return None;
@@ -208,13 +221,13 @@ impl Rig {
     /// The listener tells the event of `kind` on the element it keeps as
     /// `token`.
     fn tell(&mut self, follow: RequestNumber, kind: EventKind, token: u64) {
-        let tell = fixtures::tell(follow, kind, token);
+        let tell = fixtures::tell(kind, token);
         self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
     }
 
     /// The listener tells that window `handle` is in front.
     fn foreground(&mut self, follow: RequestNumber, handle: u64) {
-        let tell = fixtures::foreground(follow, handle, &[]);
+        let tell = fixtures::foreground(handle, &[]);
         self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
     }
 
@@ -227,9 +240,9 @@ impl Rig {
     }
 
     /// `from` sends `answer`, as its side of the protocol allows.
-    fn send(&mut self, from: PeerGeneration, answer: Answer) {
+    fn send(&mut self, from: PeerGeneration, mut answer: Answer) {
         // A test may answer a request that has ended.
-        let _ = self.peers.entry(from).or_default().send(&answer);
+        let _ = self.peers.entry(from).or_default().send(&mut answer);
         self.step(Input::Answer(from, answer));
     }
 
@@ -281,6 +294,23 @@ impl Rig {
         *side.open.iter().max().expect("a follow is open")
     }
 
+    /// The ids `peer` keeps, as of a message sent to it now.
+    fn kept(&mut self, peer: Peer) -> Vec<Id> {
+        let to = self.generation(peer);
+        self.silent.insert(to);
+        self.pass(SILENT_FOR);
+        self.answer(peer, vitals(false, 0));
+        self.asked.pop();
+        self.silent.remove(&to);
+        self.keeps(peer)
+    }
+
+    /// The ids `peer` keeps, as of the last message sent to it.
+    fn keeps(&self, peer: Peer) -> Vec<Id> {
+        let kept = &self.peers[&self.generation(peer)].kept;
+        kept.keys().copied().collect()
+    }
+
     /// What woke the probe's record, since this was last asked.
     fn woke(&mut self) -> Vec<crate::probe::Woke> {
         self.apply(|core| core.features.probe.take_woke())
@@ -322,15 +352,21 @@ fn plan(handle: u64) -> (Plan, verbatim_model::peer::Handle<Activate>) {
 /// Its answer.
 fn activated() -> Outcome {
     Outcome::Result(Results {
-        ids: Vec::new(),
         steps: vec![StepOutcome::Done(Done::Activate(None))],
     })
+}
+
+/// The ids of a reader's objects `numbers`.
+fn ids(numbers: &[u64]) -> Vec<Id> {
+    let sent = numbers
+        .iter()
+        .map(|number| fixtures::sent::<Node>(*number, 1));
+    sent.map(|sent| sent.id()).collect()
 }
 
 /// A ping's answer.
 fn vitals(stalled: bool, abandoned: u32) -> Outcome {
     Outcome::Result(Results {
-        ids: Vec::new(),
         steps: vec![StepOutcome::Done(Done::Ping(Vitals { stalled, abandoned }))],
     })
 }

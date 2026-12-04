@@ -8,7 +8,7 @@ license.workspace = true
 
 [dependencies]
 verbatim-core-rewrite = { workspace = true, features = ["sim"] }
-verbatim-model = { workspace = true, features = ["fixtures", "sim"] }
+verbatim-model = { workspace = true, features = ["fixtures"] }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [lints]
