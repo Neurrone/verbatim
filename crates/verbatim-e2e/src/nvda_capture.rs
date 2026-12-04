@@ -15,7 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use verbatim_scenario::scenario::{Action, Evidence, Step};
+use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
 use verbatim_scenario::speech::Line;
 use verbatim_world::format::{Key, Line as WorldLine};
 
@@ -102,25 +102,42 @@ impl Log {
     /// once it answers.
     fn received(&self, from: usize, step: &Step) -> bool {
         let since = &self.0[from..];
-        let pressed = since.iter().filter_map(|entry| match &entry.did {
-            Did::Key(_, _, flags, characters, ..) if flags & RELEASED == 0 => Some(characters),
-            _ => None,
+        let pressed: Vec<&str> = since
+            .iter()
+            .filter_map(|entry| match &entry.did {
+                Did::Key(_, _, flags, characters, ..) if flags & RELEASED == 0 => {
+                    Some(characters.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        let typed = pressed.concat();
+        let wanted = step.actions().map(|action| match action {
+            Action::Press(keys) => keys.iter().map(Keys::count).sum(),
+            Action::Hold(_, times) => *times as usize,
+            Action::Type(text) => text.chars().count(),
+            Action::Front(_) | Action::Close => 0,
         });
-        let input = match &step.action {
-            Action::Press(keys) => pressed.count() >= keys.count(),
-            Action::PressTwice(keys) => pressed.count() >= 2 * keys.count(),
-            // Only for some objects does a typed character come from NVDA's
-            // hook; for others its helper in the application sends it
-            // (`keyboardHandler.internal_keyDownEvent`,
-            // `shouldUseToUnicodeEx`). The keys always pass the hook.
-            Action::Type(typed) => pressed.cloned().collect::<String>().contains(typed),
-        };
+        // Only for some objects does a typed character come from NVDA's hook;
+        // for others its helper in the application sends it
+        // (`keyboardHandler.internal_keyDownEvent`, `shouldUseToUnicodeEx`).
+        // The keys always pass the hook.
+        let input = pressed.len() >= wanted.sum()
+            && step.actions().all(|action| match action {
+                Action::Type(text) => typed.contains(text),
+                _ => true,
+            });
         let event = match &step.until {
             // `eventHandler.executeEvent` runs each focus event, and its
             // object's `event_gainFocus` speaks it (`NVDAObjects/__init__.py`).
-            Evidence::Focus(name) => since
-                .iter()
-                .any(|entry| entry.did == Did::Event("gainFocus".to_owned(), Some(name.clone()))),
+            // It empties the name of a combo box's edit field
+            // (`NVDAObjects/IAccessible/__init__.py`, `_get_name`).
+            Evidence::Focus(name) => since.iter().any(|entry| match &entry.did {
+                Did::Event(event, Some(of)) => {
+                    event == "gainFocus" && (of == name || of.is_empty())
+                }
+                _ => false,
+            }),
             // A caret key's script waits for the caret itself
             // (`editableText.py`, `_caretMovementScriptHelper`), and a
             // terminal's text is read by a thread whose speech comes later
@@ -435,6 +452,14 @@ impl Nvda {
         Ok(())
     }
 
+    /// Waits until NVDA has said anything since `from` in the log. Answers
+    /// where what it does from now on starts.
+    pub(crate) fn speaking(&mut self, from: usize) -> io::Result<usize> {
+        self.hear(from, "")?;
+        self.take_arrived()?;
+        Ok(self.log.0.len())
+    }
+
     /// Exits NVDA, which exits when its capture is told no more, and takes
     /// what it did as it exited. One that does not, as with a message box
     /// open (`core.triggerNVDAExit`), is ended, and is an error.
@@ -505,6 +530,23 @@ mod tests {
         lines.push(r#"[6,"event",["gainFocus","alpha"]]"#);
         assert!(log(&lines).received(0, &tab));
         assert!(!log(&lines).received(1, &tab));
+
+        let twice = step("press a\n  then hold b 2", "handled");
+        let mut lines = vec![
+            r#"[1,"key",[65,30,16,"a",null,2]]"#,
+            r#"[3,"key",[66,48,16,"b",null,4]]"#,
+        ];
+        assert!(!log(&lines).received(0, &twice));
+        lines.push(r#"[5,"key",[66,48,16,"b",null,6]]"#);
+        assert!(log(&lines).received(0, &twice));
+
+        let field = step("press alt+n", "focus File name:");
+        let lines = [
+            r#"[1,"key",[164,56,16,"",null,2]]"#,
+            r#"[3,"key",[78,49,16,"n",null,4]]"#,
+            r#"[5,"event",["gainFocus",""]]"#,
+        ];
+        assert!(log(&lines).received(0, &field));
 
         let typing = step("type aB", "caret 2");
         let mut lines = vec![

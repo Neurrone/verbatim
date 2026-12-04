@@ -4,7 +4,7 @@ A scenario is one file that drives a run of an application: what is open, then k
 
 A scenario file is `<feature>/scenarios/<name>.scenario`, under Core's features (`crates/verbatim-core-rewrite/src/features`) or the built-in extensions. Its recordings and speech files are in the folder `<name>` beside it.
 
-- `scenario`: `Scenario::parse` gives a scenario or the line that makes it none. A `Scenario` can hold only what is valid, so every step has its evidence. `Step::marker` gives a step as a recording holds it, and `headings` names the steps as the speech files do.
+- `scenario`: `Scenario::parse` gives a scenario or the line that makes it none. A `Scenario` can hold only what is valid, so every step has its evidence, and `front` names a fixture the scenario has. A `Step` does one `Action`, `then` others, each once the reader speaks. `Step::marker` gives a step as a recording holds it, and `headings` names the steps as the speech files do.
 - `speech`: the lines a reader says (`Line`), and the files that hold them per step, `nvda.txt` (`Both` runs) and `snapshot.txt` (`Expected`).
 - `accept`: the snapshot made from what Verbatim said, and what a reviewer reads of it.
 - `files`: `walk` finds every scenario, and `check`, a step of `cargo xtask ci`, holds each to the design's "Checks on the files", such as a difference from NVDA's speech citing its parity entry.

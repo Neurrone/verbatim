@@ -32,19 +32,27 @@ Reason for this form over TOML or Rust: a step reads as what a person would do, 
 
 ### Steps
 
-Each verb maps to one request the end-to-end agent already serves, so every run drives the application identically. Input is sent only while the window the fixtures left in front is still in front, which is checked by its handle before each step; otherwise the run fails:
+Each verb maps to one request the end-to-end agent already serves, so every run drives the application identically. Input is sent only while a window the fixtures opened, or a dialog of one, is in front, which is checked before each input; otherwise the run fails:
 
-- `press <keys>`: one key combination, in today's key names (`downarrow`, `shift+rightarrow`, `numpaddelete`). `verbatim+<key>` is a reader gesture: the Verbatim modifier in Verbatim's runs, Insert in NVDA's, as compare mode presses it today.
-- `press-twice <keys>`: the combination pressed twice within the 500 ms multi-press timeout, one step, as a reader's double-press gesture.
+- `press <keys> [<keys>]...`: key combinations, in today's key names (`downarrow`, `shift+rightarrow`, `numpaddelete`), pressed back to back, so that a key comes before the reader has spoken of the one before, or a reader gesture is pressed twice. `verbatim+<key>` is a reader gesture: the Verbatim modifier in Verbatim's runs, Insert in NVDA's, as compare mode presses it today.
+- `hold <key> <times>`: one key held until Windows' default auto-repeat has pressed it that many times.
 - `type <text>`: typed text.
 - `invoke <automation id>` (planned): UI Automation's invoke on an element of the foreground window.
 - `focus <automation id>` (planned): set the focus to an element, as the harness's `FocusByAutomationId`.
 - `launch <image> [<argument>]...` (planned), with `launch-minimized` and `launch-without-foreground` as the harness launches terminals, mockapp and folders today.
-- `front <image>=<title>` (planned): bring a window forward as its taskbar button does.
-- `close <title>` (planned): close a window the scenario opened, by its handle, with `WM_CLOSE`.
+- `front <fixture>`: bring a fixture's window forward as its taskbar button does.
+- `close`: close the application in front, as the harness's cleanup closes it, which waits for it to exit. Other endings, and hangs, are faults the simulator adds when the recording is replayed.
 - `write <path> <file>` (planned): write a file in the harness folder from a file beside the scenario.
 - `start-reader` and `quit-reader` (planned): only in the startup and exit scenario.
 - `check <fact> <value>` (planned): a fact of Verbatim's own run that is not speech, such as `check exit-code 0` or `check toggled capslock on`. Checked in Verbatim's runs only, from a fixed list in the runner.
+
+A step can do more while the reader speaks: an indented line `then <verb> ...` below it does the next thing once the reader has begun to speak of what came before it. The whole is one step, with one evidence, since speech that is cut off cannot be told apart by what caused it (Claude, 2026-12-04):
+
+```text
+press verbatim+downarrow
+  then press control
+  until handled
+```
 
 A verb a converted scenario needs and this list lacks is added here, with its agent request, before that scenario converts.
 
@@ -70,7 +78,7 @@ Settling, per reader:
 
 - Verbatim's live run: once the evidence holds, the runner waits for the step's speech in one of the scenario's known worlds' snapshots (with `live.txt`'s spans, planned) to arrive, then for the control protocol's idle report for the step's input (Core has handled every key the harness numbered, has had every reader answer a `Barrier`, which a reader answers only after telling everything it held when the barrier arrived, and its queue and speech are done). This is today's harness: every step waits for its expected speech (`expect_sequence_within`, `crates/verbatim-e2e/src/speech.rs`) and then for idle, never for idle alone, since idle can come before a late event reaches Core, as a File Explorer focus 2.08 s late did (`docs/flaky-tests.md`, "UI Automation focus never delivered on GitHub's runner"). For `until handled` the idle report is the evidence. Speech beyond the snapshot falls into the next step's span, or the run's end, which also waits for idle, and fails there.
 - NVDA's runs: once the evidence holds, the capture loaded into NVDA reports when NVDA has executed the event that carries the evidence (the focus event for the element named, the caret script or caret event for the key, the foreground event for the window) or, for `until handled`, the script or pass-through of the step's input, and its event and speech queues are empty, as NVDA itself answers. The step ends after the settle time for its kind with nothing requested since. A late event therefore delays the end rather than slipping into the next step.
-- The settle time is measured, never chosen: the first batch's NVDA runs wait a long bound after each step, and the settle time for each step kind (by verb and evidence kind) is the longest gap the batch shows from the capture's report to that step's last speech, kept in the runner's table with the batch that measured it, and never under NVDA's 500 ms multi-press timeout, so that a key is not taken as a double press. A kind not yet measured waits 10 seconds, and its run prints the gap.
+- The settle time is measured, never chosen: the first batch's NVDA runs wait a long bound after each step, and the settle time for each step kind (by its last verb and evidence kind) is the longest gap the batch shows from the capture's report to that step's last speech, kept in the runner's table with the batch that measured it, and never under NVDA's 500 ms multi-press timeout, so that a key is not taken as a double press. A kind not yet measured waits 10 seconds, and its run prints the gap.
 - Before the body's first step, the runner waits for the setup's last step to settle, so that no setup speech is counted in the body.
 
 Each wait's timeout is the testing standard's ("Waits are for evidence"). A setup step whose evidence never comes is the harness's failure (the design's triage); a body step's is the scenario's.
@@ -88,7 +96,7 @@ A fixture is a named, common setup, implemented once in the runner in Rust with 
 - `settings-page uri=<ms-settings uri>` (planned): a page of the Settings app.
 - `mockapp mode=<mode>` (planned): mockapp in one of its scripted modes.
 
-Every window the harness opens has a title holding the harness marker and the run's token, as today. Both speech files write the token as `{run}`, found as written and as spoken, so that runs compare.
+A scenario has at most one fixture of each name. Every window the harness opens has a title holding the harness marker and the run's token, as today. Both speech files write the token as `{run}`, found as written and as spoken, so that runs compare.
 
 ### Worked example
 
@@ -216,7 +224,7 @@ The commands, all Windows-only except `replay` and `accept`:
 Today's 122 registry entries convert area by area, mechanically where they can, and none is deleted in the move without Dickson's approval (Dickson, 2026-11-21). The converter converts what it can map exactly and lists every scenario it cannot, with why, for an agent to finish by hand (Claude, 2026-12-04); it never writes a guess.
 
 1. A conversion run: each scenario runs once live with a conversion setting on, in which `Scenario`'s and `SpeechCollector`'s public methods log every action and assertion, in order, with the setup helper each came from. Before and after each step the agent reads the foreground window, the focused element's name and the caret.
-2. `cargo xtask scenario convert <name>` writes the scenario file from the log. A setup helper becomes its fixture; the rest of setup becomes setup steps; each body action becomes a step. Its `until` is the first of the foreground, the focus and the caret that changed in the step; when none did, `until next` if the step asserts no speech and `until handled` if it does; a reader gesture pressed twice inside the multi-press timeout becomes one `press-twice` step. Loops and helpers unroll, since bodies already never branch on Verbatim's answers.
+2. `cargo xtask scenario convert <name>` writes the scenario file from the log. A setup helper becomes its fixture; the rest of setup becomes setup steps; each body action becomes a step. Its `until` is the first of the foreground, the focus and the caret that changed in the step; when none did, `until next` if the step asserts no speech and `until handled` if it does; a reader gesture pressed twice inside the multi-press timeout becomes one `press` step of both. Loops and helpers unroll, since bodies already never branch on Verbatim's answers.
 3. Each step's assertions become the starting `snapshot.txt`: `expect` texts as `say` lines, `cut_off` as `cut`, the three exceptions' unasserted spans as `any` spans in `live.txt` with their `allowed-by`; `optional` and `optional_up_to` are not converted, and the converter lists each such scenario, whose run that omits or repeats the utterance becomes a known world of its own once captured; once the scenario's worlds exist, the snapshot takes the replay's exact speech. The startup speech each scenario asserts today is dropped, and kept only in the startup and exit scenario (Dickson, 2026-12-03). Each allowlisted difference in compare mode's list (`crates/verbatim-e2e/src/compare.rs`) becomes a `differs` line citing its parity entry.
 4. A table, written once and reviewed, maps each of today's scenario modules to its feature folder; the module's doc comment becomes the file's leading comment.
 5. Until its NVDA worlds exist, a converted scenario runs live against its starting snapshot. They are made in the next batch's NVDA runs (none for a terminal flood scenario); Verbatim's replay over them must equal the starting snapshot, and a difference is reviewed as any snapshot change.

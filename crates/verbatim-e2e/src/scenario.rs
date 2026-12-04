@@ -5286,6 +5286,7 @@ mod minimize_tests {
             hung: false,
             no_activate: false,
             hidden: false,
+            root_owner: 1,
         }
     }
 
@@ -5435,6 +5436,7 @@ mod minimize_tests {
             hung,
             no_activate: false,
             hidden: false,
+            root_owner: window,
         };
         let handles = |desktop: &ForegroundInfo| {
             let (windows, any_hung) = chain_windows(desktop);

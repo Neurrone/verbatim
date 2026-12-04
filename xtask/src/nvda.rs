@@ -1222,6 +1222,7 @@ mod tests {
             hung,
             no_activate: false,
             hidden: false,
+            root_owner: handle,
         }
     }
 

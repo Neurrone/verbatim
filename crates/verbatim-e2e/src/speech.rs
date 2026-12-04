@@ -1500,9 +1500,17 @@ impl SpeechCollector {
     /// workloads do. Every utterance is still read, timed and kept on the
     /// timeline, and unmatched ones are collected for
     /// [`Self::take_all_queued`] rather than failing the scenario, before
-    /// an input or at its end. Only the registry's `measure` group sets it.
+    /// an input or at its end. Only the registry's `measure` group sets it,
+    /// and a scenario file's live run, which holds all it heard to its
+    /// snapshot ([`Self::take_collected`]).
     pub fn collect_only(&mut self) {
         self.mode = Mode::CollectOnly;
+    }
+
+    /// What was said before the last input and is not yet taken, once this
+    /// scenario asserts no speech ([`Self::collect_only`]).
+    pub(crate) fn take_collected(&mut self) -> Vec<Heard> {
+        std::mem::take(&mut self.collected)
     }
 
     /// From now on this scenario runs against NVDA and asserts nothing

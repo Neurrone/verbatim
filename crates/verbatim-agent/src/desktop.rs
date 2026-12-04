@@ -28,11 +28,11 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic,
-    IsWindowVisible, PostMessageW, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOWMINNOACTIVE,
-    SendMessageTimeoutW, SetForegroundWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND,
-    WS_EX_NOACTIVATE, WS_MINIMIZEBOX,
+    EnumWindows, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId,
+    IsHungAppWindow, IsIconic, IsWindowVisible, PostMessageW, SMTO_ABORTIFHUNG, SW_RESTORE,
+    SW_SHOWMINNOACTIVE, SendMessageTimeoutW, SetForegroundWindow, ShowWindowAsync, WM_CLOSE,
+    WM_COMMAND, WS_EX_NOACTIVATE, WS_MINIMIZEBOX,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -544,6 +544,8 @@ pub(crate) fn window_info(window: HWND) -> WindowInfo {
         no_activate: no_activate(window),
         // SAFETY: tolerates any handle.
         hidden: !unsafe { IsWindowVisible(window) }.as_bool(),
+        // SAFETY: tolerates any handle.
+        root_owner: unsafe { GetAncestor(window, GA_ROOTOWNER) }.0 as u64,
     }
 }
 
@@ -815,6 +817,7 @@ mod tests {
                         hung: false,
                         no_activate: false,
                         hidden: false,
+                        root_owner: listed,
                     },
                     WindowInfo {
                         window: listed,
@@ -827,6 +830,7 @@ mod tests {
                         hung: false,
                         no_activate: false,
                         hidden: false,
+                        root_owner: listed,
                     },
                 ],
             }

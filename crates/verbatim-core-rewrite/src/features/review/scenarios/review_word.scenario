@@ -9,5 +9,5 @@ press numpad5
   until handled
 press numpad6
   until handled
-press-twice numpad5
+press numpad5 numpad5
   until handled

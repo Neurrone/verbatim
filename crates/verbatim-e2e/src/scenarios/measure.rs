@@ -857,8 +857,8 @@ const HELD_REPEAT_ROUNDS: usize = 3;
 
 /// Windows' default keyboard auto-repeat: the first repeat 500 ms after the
 /// press, then about 30 a second.
-const REPEAT_DELAY_MS: u32 = 500;
-const REPEAT_INTERVAL_MS: u32 = 33;
+pub(crate) const REPEAT_DELAY_MS: u32 = 500;
+pub(crate) const REPEAT_INTERVAL_MS: u32 = 33;
 
 /// The repeats in a hold of about one second: the release comes
 /// 500 + 15 × 33 = 995 ms after the press.

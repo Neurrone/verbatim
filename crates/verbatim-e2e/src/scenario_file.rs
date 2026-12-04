@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::{Action, Evidence, Fixture, Step, Text};
+use verbatim_scenario::scenario::{Action, Evidence, Fixture, Keys, Step, Text};
 use verbatim_scenario::speech::{self, Both, Expected, Line, Steps, listed};
 
 use crate::artifacts;
@@ -19,6 +19,7 @@ use crate::registry::ScenarioState;
 use crate::scenario::{
     Document, Scenario, WINDOW_TIMEOUT, harness_marker, run_token, workspace_root,
 };
+use crate::scenarios::measure::{REPEAT_DELAY_MS, REPEAT_INTERVAL_MS};
 use crate::scenarios::{terminal, text_box};
 use crate::speech::{Heard, STEP_TIMEOUT};
 
@@ -96,20 +97,27 @@ pub(crate) fn open(
     found: &Found,
     scenario: &mut Scenario,
     hear: &mut dyn FnMut(&mut Scenario, &str) -> io::Result<()>,
-) -> io::Result<Front> {
+) -> io::Result<Windows> {
+    let mut windows = Windows::default();
     for fixture in &found.scenario.fixtures {
-        open_one(found, fixture, scenario, hear)?;
+        let name = match fixture {
+            Fixture::Notepad(_) => found.scenario.name.clone(),
+            // No two windows share a title.
+            _ => format!("{}-{}", found.scenario.name, fixture.name()),
+        };
+        open_one(found, fixture, &name, scenario, hear)?;
+        windows.add(scenario, fixture.name(), harness_marker(&name))?;
     }
-    Front::of(scenario, &harness_marker(&found.scenario.name))
+    Ok(windows)
 }
 
 fn open_one(
     found: &Found,
     fixture: &Fixture,
+    name: &str,
     scenario: &mut Scenario,
     hear: &mut dyn FnMut(&mut Scenario, &str) -> io::Result<()>,
 ) -> io::Result<()> {
-    let name = &found.scenario.name;
     match fixture {
         Fixture::Notepad(text) => {
             scenario.bring_document_forward(name)?;
@@ -176,42 +184,96 @@ fn list(folder: &Path, under: &str, items: &mut Vec<String>) -> io::Result<()> {
     Ok(())
 }
 
-/// The window a scenario's input goes to, by its handle, since File Explorer
-/// retitles its window as it navigates.
+/// The windows the fixtures opened, to which alone a scenario's input goes.
+#[derive(Debug, Default)]
+pub(crate) struct Windows(Vec<Window>);
+
 #[derive(Debug)]
-pub(crate) struct Front {
-    window: u64,
+struct Window {
+    fixture: &'static str,
+    /// What its title held when it opened. File Explorer retitles its window
+    /// as it navigates.
+    title: String,
+    /// Its handle.
+    root_owner: u64,
 }
 
-impl Front {
-    /// The window in front, which is titled with `marker`.
-    fn of(scenario: &mut Scenario, marker: &str) -> io::Result<Self> {
+impl Windows {
+    /// Adds the window in front, which `fixture` opened titled with `title`.
+    fn add(
+        &mut self,
+        scenario: &mut Scenario,
+        fixture: &'static str,
+        title: String,
+    ) -> io::Result<()> {
         let front = scenario.agent().foreground_info()?.foreground;
         match front {
-            Some(front) if front.title.contains(marker) => Ok(Self {
-                window: front.window,
-            }),
+            Some(front) if front.title.contains(&title) => {
+                self.0.push(Window {
+                    fixture,
+                    title,
+                    root_owner: front.root_owner,
+                });
+                Ok(())
+            }
             other => Err(io::Error::other(format!(
-                "the window in front is not titled {marker:?}: {other:?}"
+                "the window in front is not titled {title:?}: {other:?}"
             ))),
         }
     }
 
-    /// Does `step`, and waits for its evidence. This alone sends a scenario's
-    /// input, and only to this window while it is in front.
-    pub(crate) fn step(&self, step: &Step, scenario: &mut Scenario) -> io::Result<()> {
-        let front = scenario.agent().foreground_info()?.foreground;
-        if front.as_ref().map(|front| front.window) != Some(self.window) {
-            return Err(io::Error::other(format!(
-                "another window is in front, so no input was sent: {front:?}"
-            )));
+    /// Does `step`, and waits for its evidence. `speaking` waits for the
+    /// reader to speak of what the step did last.
+    pub(crate) fn step(
+        &self,
+        step: &Step,
+        scenario: &mut Scenario,
+        speaking: &mut dyn FnMut(&mut Scenario) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.act(&step.action, scenario)?;
+        for action in &step.then {
+            speaking(scenario)?;
+            self.act(action, scenario)?;
         }
-        match &step.action {
-            Action::Press(keys) => scenario.send_keys(&[&keys.pressed()]),
-            Action::PressTwice(keys) => scenario.send_keys(&[&keys.pressed(), &keys.pressed()]),
-            Action::Type(text) => scenario.type_text(text),
-        }?;
         held(&step.until, scenario)
+    }
+
+    /// Does `action`. This alone sends a scenario's input, and only while one
+    /// of these windows, or a dialog of one, is in front.
+    fn act(&self, action: &Action, scenario: &mut Scenario) -> io::Result<()> {
+        let front = scenario.agent().foreground_info()?.foreground;
+        let owner = front.as_ref().map(|front| front.root_owner);
+        let mut windows = self.0.iter();
+        let window = windows
+            .find(|window| Some(window.root_owner) == owner)
+            .ok_or_else(|| {
+                io::Error::other(format!(
+                    "another window is in front, so no input was sent: {front:?}"
+                ))
+            })?;
+        match action {
+            Action::Press(keys) => {
+                let keys: Vec<String> = keys.iter().map(Keys::pressed).collect();
+                scenario.send_keys(&keys.iter().map(String::as_str).collect::<Vec<_>>())
+            }
+            Action::Hold(key, times) => scenario
+                .repeat_key(
+                    &key.pressed(),
+                    REPEAT_DELAY_MS,
+                    REPEAT_INTERVAL_MS,
+                    times - 1,
+                )
+                .map(drop),
+            Action::Type(text) => scenario.type_text(text),
+            Action::Front(fixture) => {
+                let mut windows = self.0.iter();
+                let window = windows
+                    .find(|window| window.fixture == *fixture)
+                    .ok_or_else(|| io::Error::other(format!("{fixture} opened no window")))?;
+                scenario.bring_window_forward(&window.title)
+            }
+            Action::Close => scenario.close_launched(&window.title),
+        }
     }
 }
 
@@ -244,7 +306,7 @@ fn held(until: &Evidence, scenario: &mut Scenario) -> io::Result<()> {
 #[derive(Debug)]
 pub struct Live {
     found: &'static Found,
-    front: Front,
+    windows: Windows,
     /// `None` until the scenario has one.
     snapshot: Option<Steps<Expected>>,
     /// NVDA's worlds whose snapshot the run has said so far, from 0.
@@ -262,14 +324,15 @@ impl Live {
         } else {
             None
         };
-        let front = open(found, scenario, &mut |scenario, text| {
+        scenario.speech().collect_only();
+        let windows = open(found, scenario, &mut |scenario, text| {
             while !says(&scenario.speech().take_next(STEP_TIMEOUT).text, text) {}
             scenario.take_until_idle();
             Ok(())
         })?;
         Ok(Self {
             found,
-            front,
+            windows,
             snapshot,
             worlds: vec![0, 1],
             said: Vec::new(),
@@ -280,12 +343,20 @@ impl Live {
     pub(crate) fn walk(&mut self, scenario: &mut Scenario) {
         for step in &self.found.scenario.steps {
             let heading = step.heading();
-            self.front
-                .step(step, scenario)
+            let mut heard = Vec::new();
+            let speaking = &mut |scenario: &mut Scenario| {
+                heard.extend(scenario.speech().take_collected());
+                heard.push(scenario.speech().take_next(STEP_TIMEOUT));
+                Ok(())
+            };
+            self.windows
+                .step(step, scenario, speaking)
                 .map_err(|error| error.to_string())
-                .and_then(|()| self.hear(&heading, scenario))
+                .and_then(|()| self.hear(&heading, heard, scenario))
                 .unwrap_or_else(|problem| panic!("{heading}: {problem}"));
         }
+        let late = scenario.take_all_queued();
+        assert!(late.is_empty(), "said after the last step: {late:?}");
         assert!(
             self.snapshot.is_some(),
             "{} has no {}: what this run said is in its artifacts, {SAID}, for cargo xtask scenario accept {}",
@@ -295,9 +366,16 @@ impl Live {
         );
     }
 
-    /// Takes one step's speech, keeps it among the artifacts, and holds it to
-    /// the snapshot of some world that the steps before it met too.
-    fn hear(&mut self, heading: &str, scenario: &mut Scenario) -> Result<(), String> {
+    /// Takes the rest of one step's speech after what was `heard` as it was
+    /// done, keeps it among the artifacts, and holds it to the snapshot of
+    /// some world that the steps before it met too.
+    fn hear(
+        &mut self,
+        heading: &str,
+        mut heard: Vec<Heard>,
+        scenario: &mut Scenario,
+    ) -> Result<(), String> {
+        heard.extend(scenario.speech().take_collected());
         let expected = match &self.snapshot {
             None => None,
             Some(steps) => {
@@ -305,7 +383,6 @@ impl Live {
                 Some(&step.ok_or("the snapshot does not have it")?.1.speech.0)
             }
         };
-        let mut heard: Vec<Heard> = Vec::new();
         while let Some(expected) = expected {
             let lines: Vec<Line> = heard.iter().map(|said| line(said, None)).collect();
             let worlds = self.worlds.iter();

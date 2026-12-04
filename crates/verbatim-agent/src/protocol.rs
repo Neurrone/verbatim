@@ -96,10 +96,12 @@ use serde::{Deserialize, Serialize};
 /// reading took in [`ProcessDiagnostics::elapsed_ms`]; version 37 added
 /// [`RunnerLoad::services`], so a busy `svchost.exe` is named by the
 /// services it runs; version 38 added [`Request::CaretOffset`] and
-/// [`Request::FocusNamed`], on which a scenario file's steps end. A test run
+/// [`Request::FocusNamed`], on which a scenario file's steps end; version 39
+/// added [`WindowInfo::root_owner`], so a dialog a scenario opened is known
+/// as its application's. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 38;
+pub const AGENT_PROTOCOL_VERSION: u32 = 39;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`]), in milliseconds.
@@ -1241,6 +1243,9 @@ pub struct WindowInfo {
     /// Manager (`books/dev/src/how-to/troubleshooting.md`).
     #[serde(default)]
     pub hidden: bool,
+    /// The window that owns it at the root of its chain of owners, or its own
+    /// handle when none does: a dialog's is the window it was opened from.
+    pub root_owner: u64,
 }
 
 /// One thread's wait chain, as [`Request::WaitChains`] reports it.
@@ -1893,6 +1898,7 @@ mod tests {
             hung: false,
             no_activate: false,
             hidden: false,
+            root_owner: 0x0004_0a2e,
         };
         let messages = [
             Frame::Reply {

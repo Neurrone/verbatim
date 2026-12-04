@@ -52,6 +52,17 @@ pub enum Fixture {
 }
 
 impl Fixture {
+    /// Its name, which `front` takes.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Notepad(_) => "notepad",
+            Self::TextBox(_) => "text-box",
+            Self::WindowsTerminal => "windows-terminal",
+            Self::ExplorerFolder(_) => "explorer-folder",
+        }
+    }
+
     fn parse(written: &str) -> Result<Self, String> {
         let (name, argument) = head(written);
         let argument = argument
@@ -111,36 +122,75 @@ impl Keys {
     }
 }
 
-/// What a step does, each a key press or more.
+/// One thing a step does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// `press`.
-    Press(Keys),
-    /// `press-twice`, within the multi-press timeout.
-    PressTwice(Keys),
+    /// `press`: the combinations, back to back.
+    Press(Vec<Keys>),
+    /// `hold`: a key held until its auto-repeat has pressed it this many
+    /// times.
+    Hold(Keys, u32),
     /// `type`.
     Type(String),
+    /// `front`: brings the named fixture's window forward, as its taskbar
+    /// button does.
+    Front(&'static str),
+    /// `close`: closes the application in front.
+    Close,
 }
 
 impl Action {
-    fn parse(line: &str) -> Result<Self, String> {
+    fn parse(line: &str, fixtures: &[Fixture]) -> Result<Self, String> {
         let (verb, rest) = head(line);
         match verb {
-            "press" => Keys::parse(rest).map(Self::Press),
-            "press-twice" => Keys::parse(rest).map(Self::PressTwice),
+            "press" => {
+                let keys = rest.split(' ').map(Keys::parse);
+                keys.collect::<Result<_, _>>().map(Self::Press)
+            }
+            "hold" => {
+                let (key, times) = head(rest);
+                let keys = Keys::parse(key)?;
+                match times.parse() {
+                    Ok(times) if times > 1 && keys.count() == 1 => Ok(Self::Hold(keys, times)),
+                    _ => Err(format!("{rest:?} is not one key and how often it repeats")),
+                }
+            }
             "type" => text::read(rest).map(Self::Type),
-            _ => Err(format!("no step is named {verb:?}")),
+            "front" => fixtures
+                .iter()
+                .map(Fixture::name)
+                .find(|name| *name == rest)
+                .map(Self::Front)
+                .ok_or_else(|| format!("no fixture opens {rest:?}")),
+            "close" if rest.is_empty() => Ok(Self::Close),
+            _ => Err(format!("{line:?} is no step")),
         }
     }
 
-    /// Its verb and its argument, as the scenario and the recording's
-    /// markers hold them.
+    /// Its verb.
     #[must_use]
-    pub fn words(&self) -> (&'static str, String) {
+    pub fn verb(&self) -> &'static str {
         match self {
-            Self::Press(keys) => ("press", keys.0.clone()),
-            Self::PressTwice(keys) => ("press-twice", keys.0.clone()),
-            Self::Type(typed) => ("type", text::write(typed)),
+            Self::Press(_) => "press",
+            Self::Hold(..) => "hold",
+            Self::Type(_) => "type",
+            Self::Front(_) => "front",
+            Self::Close => "close",
+        }
+    }
+}
+
+impl fmt::Display for Action {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.verb())?;
+        match self {
+            Self::Press(keys) => keys
+                .iter()
+                .try_for_each(|keys| write!(formatter, " {}", keys.0)),
+            Self::Hold(keys, times) => write!(formatter, " {} {times}", keys.0),
+            Self::Type(typed) => write!(formatter, " {}", text::write(typed)),
+            Self::Front(fixture) => write!(formatter, " {fixture}"),
+            Self::Close => Ok(()),
         }
     }
 }
@@ -210,21 +260,35 @@ pub struct Step {
     pub n: u32,
     /// What it does.
     pub action: Action,
+    /// What it does next, each once the reader speaks of the one before.
+    pub then: Vec<Action>,
     /// What ends it.
     pub until: Evidence,
 }
 
 impl Step {
+    /// All it does, in order.
+    pub fn actions(&self) -> impl Iterator<Item = &Action> {
+        std::iter::once(&self.action).chain(&self.then)
+    }
+
+    /// All it does, as the recording's markers and the speech files hold it.
+    fn words(&self) -> String {
+        let actions: Vec<_> = self.actions().map(ToString::to_string).collect();
+        actions.join(", then ")
+    }
+
     /// Its marker in a recording, its input sent at `t`.
     #[must_use]
     pub fn marker(&self, t: WorldTime) -> format::Step {
-        let (action, target) = self.action.words();
+        let words = self.words();
+        let (action, target) = head(&words);
         format::Step {
             t,
             n: self.n,
             part: Part::Body,
             action: action.to_owned(),
-            target,
+            target: target.to_owned(),
             until: Some(self.until.to_string()),
         }
     }
@@ -232,8 +296,7 @@ impl Step {
     /// Its heading in a speech file.
     #[must_use]
     pub fn heading(&self) -> String {
-        let (action, target) = self.action.words();
-        format!("step {}: {action} {target}", self.n)
+        format!("step {}: {}", self.n, self.words())
     }
 }
 
@@ -259,18 +322,27 @@ impl Scenario {
             scenario.header(line).map_err(at(number))?;
         }
         while let Some((number, line)) = lines.next() {
-            let action = Action::parse(line).map_err(at(number))?;
-            let until = lines.next().and_then(|(number, line)| {
-                let until = line
-                    .strip_prefix(' ')?
-                    .trim_start()
-                    .strip_prefix("until ")?;
-                Some(Evidence::parse(until).map_err(at(number)))
-            });
+            let parse = |line| Action::parse(line, &scenario.fixtures);
+            let action = parse(line).map_err(at(number))?;
+            let mut then = Vec::new();
+            let until = loop {
+                let below = lines
+                    .next()
+                    .and_then(|(number, line)| Some((number, line.strip_prefix(' ')?.trim_start())))
+                    .ok_or_else(|| at(number)("the step has no until".to_owned()))?;
+                match (below.0, head(below.1)) {
+                    (number, ("then", next)) => then.push(parse(next).map_err(at(number))?),
+                    (number, ("until", until)) => {
+                        break Evidence::parse(until).map_err(at(number))?;
+                    }
+                    (number, _) => return Err(at(number)("this is no then or until".to_owned())),
+                }
+            };
             scenario.steps.push(Step {
                 n: u32::try_from(scenario.steps.len() + 1).map_err(|error| error.to_string())?,
                 action,
-                until: until.ok_or_else(|| at(number)("the step has no until".to_owned()))??,
+                then,
+                until,
             });
         }
         if scenario.steps.is_empty() {
@@ -291,7 +363,13 @@ impl Scenario {
             "parity" => self.parity.push(rest.to_owned()),
             "local-only" if self.local_only.is_none() => self.local_only = Some(rest.to_owned()),
             "local-only" => return Err("this field comes once".to_owned()),
-            "fixture" => self.fixtures.push(Fixture::parse(rest)?),
+            "fixture" => {
+                let fixture = Fixture::parse(rest)?;
+                if self.fixtures.iter().any(|old| old.name() == fixture.name()) {
+                    return Err("this fixture comes once".to_owned());
+                }
+                self.fixtures.push(fixture);
+            }
             _ => return Err(format!("no field is named {field:?}")),
         }
         Ok(())
@@ -336,8 +414,12 @@ body
 type " a"
   until caret 2
 
-press-twice verbatim+t
+press verbatim+t verbatim+t
   until handled
+hold tab 3
+  then front notepad
+  then close
+  until focus alpha
 "#;
 
     #[test]
@@ -363,17 +445,29 @@ press-twice verbatim+t
         );
         assert_eq!(
             scenario.headings(),
-            ["step 1: type \" a\"", "step 2: press-twice verbatim+t"]
+            [
+                "step 1: type \" a\"",
+                "step 2: press verbatim+t verbatim+t",
+                "step 3: hold tab 3, then front notepad, then close",
+            ]
         );
         assert_eq!(scenario.steps[0].until, Evidence::Caret(2));
-        let Action::PressTwice(keys) = &scenario.steps[1].action else {
+        let Action::Press(keys) = &scenario.steps[1].action else {
             panic!("a double press");
         };
-        assert_eq!((keys.pressed().as_str(), keys.count()), ("insert+t", 2));
+        assert_eq!(keys.len(), 2);
+        assert_eq!(
+            (keys[0].pressed().as_str(), keys[0].count()),
+            ("insert+t", 2)
+        );
+        assert_eq!(
+            scenario.steps[2].then,
+            [Action::Front("notepad"), Action::Close]
+        );
         let marker = scenario.steps[1].marker(WorldTime(5));
         assert_eq!(
             serde_json::to_string(&marker).expect("a line"),
-            r#"{"t":5,"n":2,"part":"body","action":"press-twice","target":"verbatim+t","until":"handled"}"#
+            r#"{"t":5,"n":2,"part":"body","action":"press","target":"verbatim+t verbatim+t","until":"handled"}"#
         );
     }
 
@@ -416,7 +510,27 @@ press-twice verbatim+t
                 "local-only a\nlocal-only b",
                 "line 2: this field comes once",
             ),
-            ("body\nclose x", "line 2: no step is named \"close\""),
+            ("body\nclose x", "line 2: \"close x\" is no step"),
+            (
+                "body\nhold shift+tab 3",
+                "line 2: \"shift+tab 3\" is not one key and how often it repeats",
+            ),
+            (
+                "body\nhold tab 1",
+                "line 2: \"tab 1\" is not one key and how often it repeats",
+            ),
+            (
+                "body\nfront notepad",
+                "line 2: no fixture opens \"notepad\"",
+            ),
+            (
+                "body\npress a\n  and press b",
+                "line 3: this is no then or until",
+            ),
+            (
+                "fixture windows-terminal\nfixture windows-terminal",
+                "line 2: this fixture comes once",
+            ),
             (
                 "body\npress a\n  until soon",
                 "line 3: \"soon\" is no evidence",

@@ -53,7 +53,7 @@ fn artifacts_of(name: &str, run: u8) -> PathBuf {
 const WORLD: &str = "world.jsonl";
 
 /// How long NVDA says nothing after it has handled a step for the step to be
-/// over, by the step's verb and its evidence's kind: the longest gap measured
+/// over, by the step's last verb and its evidence's kind: the longest gap measured
 /// for them, and never under [`SHORTEST`].
 const SETTLE: &[(&str, &str, Duration)] = &[];
 
@@ -116,15 +116,16 @@ impl Run {
     fn step(
         &mut self,
         step: &Step,
-        act: &mut dyn FnMut(&Step) -> io::Result<()>,
+        act: &mut dyn FnMut(&Step, &mut Nvda) -> io::Result<()>,
     ) -> io::Result<Range<usize>> {
         self.refuse_late_speech()?;
         let from = self.from;
         let marker = WorldLine::Step(step.marker(self.now()));
         self.recorder.input.tell(&marker)?;
-        act(step)?;
+        act(step, &mut self.nvda)?;
         let evidence_t = self.now();
-        let (verb, kind) = (step.action.words().0, step.until.kind());
+        let verb = step.then.last().unwrap_or(&step.action).verb();
+        let kind = step.until.kind();
         let measured = SETTLE
             .iter()
             .find(|known| (known.0, known.1) == (verb, kind));
@@ -153,7 +154,7 @@ impl Run {
     /// Walks the scenario's steps, each done by what `open` answers once it
     /// has opened the fixtures, and ends both processes. It leaves NVDA's log
     /// and its speech in `dir`.
-    fn record<A: FnMut(&Step) -> io::Result<()>>(
+    fn record<A: FnMut(&Step, &mut Nvda) -> io::Result<()>>(
         mut self,
         scenario: &File,
         dir: &Path,
@@ -175,7 +176,7 @@ impl Run {
     }
 
     /// Answers where in NVDA's log each step's speech is.
-    fn walk<A: FnMut(&Step) -> io::Result<()>>(
+    fn walk<A: FnMut(&Step, &mut Nvda) -> io::Result<()>>(
         &mut self,
         scenario: &File,
         open: impl FnOnce(&mut Self) -> io::Result<A>,
@@ -252,8 +253,14 @@ fn recorded(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::R
     }
     run.tell_reader(ReaderEvent::Ready)?;
     run.record(&found.scenario, dir, |run| {
-        let front = scenario_file::open(found, scenario, &mut |_, text| run.hear(text))?;
-        Ok(move |step: &Step| front.step(step, scenario))
+        let windows = scenario_file::open(found, scenario, &mut |_, text| run.hear(text))?;
+        Ok(move |step: &Step, nvda: &mut Nvda| {
+            let mut from = nvda.log.0.len();
+            windows.step(step, scenario, &mut |_| {
+                from = nvda.speaking(from)?;
+                Ok(())
+            })
+        })
     })
 }
 
@@ -483,7 +490,7 @@ mod tests {
             let recorded = run.record(scenario, &folder.0, |run| {
                 plugin.say(1, "Inner not selected 1 of 4");
                 run.hear("Inner")?;
-                Ok(move |step: &Step| {
+                Ok(move |step: &Step, _: &mut Nvda| {
                     plugin.send(r#"[1,"key",[40,80,17,"",null,2]]"#);
                     let Evidence::Focus(name) = &step.until else {
                         panic!("a focus");
@@ -556,7 +563,7 @@ mod tests {
             format!(r#"[4,"answer",[{number},{}]]"#, number == 4)
         });
         let recorded = run.record(&scenario, &folder.0, |_| {
-            Ok(move |_: &Step| {
+            Ok(move |_: &Step, _: &mut Nvda| {
                 plugin.send(KEY);
                 plugin.send(r#"[2,"say",[1,"Working on it..."]]"#);
                 Ok(())
@@ -579,7 +586,7 @@ mod tests {
             quiet(number)
         });
         let recorded = run.record(&scenario, &folder.0, |_| {
-            Ok(move |_: &Step| {
+            Ok(move |_: &Step, _: &mut Nvda| {
                 plugin.send(KEY);
                 Ok(())
             })
@@ -589,12 +596,27 @@ mod tests {
     }
 
     #[test]
+    fn a_step_goes_on_once_nvda_speaks_again() {
+        let folder = Folder::new("then");
+        let (mut run, mut plugin) = run(&folder, |_, number| quiet(number));
+        plugin.say(1, "one");
+        let from = run.nvda.speaking(0).expect("it speaks");
+        plugin.say(2, "two");
+        run.nvda.speaking(from).expect("it speaks again");
+        let said = run.nvda.log.speech(from..run.nvda.log.0.len());
+        assert!(
+            said.contains(&speech::Line::Say("two".to_owned())),
+            "{said:?}"
+        );
+    }
+
+    #[test]
     fn a_run_whose_nvda_ends_fails_at_once() {
         let folder = Folder::new("ended");
         let scenario = File::parse("x", ONE_STEP).expect("parses");
         let (run, plugin) = run(&folder, |_, number| quiet(number));
         let recorded = run.record(&scenario, &folder.0, |_| {
-            Ok(move |_: &Step| plugin.0.shutdown(Shutdown::Both))
+            Ok(move |_: &Step, _: &mut Nvda| plugin.0.shutdown(Shutdown::Both))
         });
         let error = recorded.expect_err("no NVDA").to_string();
         assert_eq!(error, "NVDA's process ended");
