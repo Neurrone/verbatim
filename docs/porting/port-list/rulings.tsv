@@ -968,14 +968,31 @@ control	gui/addonGui.py	ErrorAddonInstallDialog: OK	extensions
 control	gui/addonGui.py	IncompatibleAddonsDialog: About add-on	extensions		
 control	gui/addonGui.py	IncompatibleAddonsDialog: Close	extensions		
 control	gui/addonGui.py	IncompatibleAddonsDialog: Incompatible add-ons	extensions		
+control	gui/addonStoreGui/controls/details.py	AddonDetails: descriptionTextCtrl	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/details.py	AddonDetails: otherDetailsTextCtrl	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/details.py	AddonDetails: self._actionsLabelText	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: About add-on	extensions		
 control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: No	extensions		
 control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: Remember this choice for subsequent add-ons	extensions		
 control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: Yes	extensions		
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Close	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Open Add-on Store	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Update (and enable) all or Update all	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: addonsList	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: About add-on	installation		
 control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Add-ons	installation		
 control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Cancel	installation		
 control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Continue	installation		
+control	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog: Don't show this message again	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog: OK	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Channel:	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Enabled/disabled:	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Include incompatible add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Install from external source	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Sort by column:	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: addonListTabs	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: addonListView	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: searchFilterCtrl	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 control	gui/configManagement.py	FactoryResetUndoDialog: Undo	configurability		
 control	gui/configProfiles.py	NewProfileDialog: Profile name:	configurability		
 control	gui/configProfiles.py	NewProfileDialog: Use this profile for:	configurability		
@@ -1012,6 +1029,11 @@ control	gui/logViewer.py	LogViewer: outputCtrl	installation
 control	gui/nvdaControls.py	_ContinueCancelDialog: Cancel	product		
 control	gui/nvdaControls.py	_ContinueCancelDialog: Continue	product		
 control	gui/settingsDialogs.py	AddSymbolDialog: Symbol:	configurability		
+control	gui/settingsDialogs.py	AddonStorePanel: Allow automatic updates to install incompatible add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/settingsDialogs.py	AddonStorePanel: Automatic updates:	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/settingsDialogs.py	AddonStorePanel: Change	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/settingsDialogs.py	AddonStorePanel: Default update channel:	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+control	gui/settingsDialogs.py	AddonStorePanel: mirrorURLTextBox	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 control	gui/settingsDialogs.py	AdvancedPanel: I understand that changing these settings may cause NVDA to function incorrectly.	product		
 control	gui/settingsDialogs.py	AdvancedPanel: Restore defaults	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Attempt to cancel speech for expired focus events:	product		
@@ -1257,6 +1279,9 @@ control	gui/speechDict.py	DictionaryEntryDialog: Comment	configurability
 control	gui/speechDict.py	DictionaryEntryDialog: Pattern	configurability		
 control	gui/speechDict.py	DictionaryEntryDialog: Replacement	configurability		
 control	gui/speechDict.py	DictionaryEntryDialog: Type	configurability		
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: No	installation	out	Usage statistics sent to NV Access, out of scope (Dickson, 2026-12-04)
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: Remind me later	installation	out	Usage statistics sent to NV Access, out of scope (Dickson, 2026-12-04)
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: Yes	installation	out	Usage statistics sent to NV Access, out of scope (Dickson, 2026-12-04)
 control	gui/startupDialogs.py	LauncherDialog: Continue running	installation		
 control	gui/startupDialogs.py	LauncherDialog: Create portable copy	installation		
 control	gui/startupDialogs.py	LauncherDialog: Exit	installation		
@@ -1306,8 +1331,12 @@ dialog	gui/__init__.py	MainFrame	product
 dialog	gui/addonGui.py	ConfirmAddonInstallDialog	extensions		
 dialog	gui/addonGui.py	ErrorAddonInstallDialog	extensions		
 dialog	gui/addonGui.py	IncompatibleAddonsDialog	extensions		
+dialog	gui/addonStoreGui/controls/details.py	AddonDetails	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 dialog	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons	extensions		
+dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 dialog	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog	installation		
+dialog	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 dialog	gui/configManagement.py	FactoryResetUndoDialog	configurability		
 dialog	gui/configProfiles.py	NewProfileDialog	configurability		
 dialog	gui/configProfiles.py	ProfilesDialog	configurability		
@@ -1326,6 +1355,7 @@ dialog	gui/nvdaControls.py	DPIScaledDialog	product
 dialog	gui/nvdaControls.py	MessageDialog	product		
 dialog	gui/nvdaControls.py	_ContinueCancelDialog	product		
 dialog	gui/settingsDialogs.py	AddSymbolDialog	configurability		
+dialog	gui/settingsDialogs.py	AddonStorePanel	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 dialog	gui/settingsDialogs.py	AdvancedPanel	product		
 dialog	gui/settingsDialogs.py	AudioPanel	product		
 dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog	braille		
@@ -1362,6 +1392,7 @@ dialog	gui/speechDict.py	DictionaryDialog	configurability
 dialog	gui/speechDict.py	DictionaryEntryDialog	configurability		
 dialog	gui/speechDict.py	TemporaryDictionaryDialog	configurability		
 dialog	gui/speechDict.py	VoiceDictionaryDialog	configurability		
+dialog	gui/startupDialogs.py	AskAllowUsageStatsDialog	installation	out	Usage statistics sent to NV Access, out of scope (Dickson, 2026-12-04)
 dialog	gui/startupDialogs.py	LauncherDialog	installation		
 dialog	gui/startupDialogs.py	WelcomeDialog	installation		
 dialog	pythonConsole.py	ConsoleUI	console		
@@ -3072,6 +3103,7 @@ menu item	_remoteClient/menu.py	RemoteMenu.__init__: Mute remote	remote
 menu item	_remoteClient/menu.py	RemoteMenu.__init__: Remote Access	remote		
 menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send clipboard	remote		
 menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send control+alt+delete	remote		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Add-on store	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/__init__.py	SysTrayIcon.__init__: Braille viewer	braille		
 menu item	gui/__init__.py	SysTrayIcon.__init__: Create portable copy	installation		
 menu item	gui/__init__.py	SysTrayIcon.__init__: Donate	installation		
@@ -3107,6 +3139,37 @@ menu item	gui/__init__.py	SysTrayIcon._appendPendingUpdateSection: Install pendi
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Default dictionary	configurability		
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Temporary dictionary	configurability		
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Voice dictionary	configurability		
+menu item	gui/addonStoreGui/controls/actions.py	_ActionsContextMenuP._insertToContextMenu: action.displayName	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Cancel install of selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Disable selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Enable selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Install selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Remove selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Retry installing selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update (and enable) selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_MonoActionsContextMenu._appendUpdateChannelSubMenu: Update channel	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/controls/actions.py	_UpdateChannelSubMenu._insertToContextMenu: action.displayName	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Cancel install	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Community reviews	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Disable	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Enable	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Enable (override incompatibility)	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Help	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Homepage	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Install	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Install (override incompatibility)	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: License	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Remove	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Replace	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Retry install	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Source Code	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (and enable)	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (and enable, override incompatibility)	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (override incompatibility)	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: VirusTotal scan results	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: What's new	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Delete	configurability		
 menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Manual deactivate or Manual activate	configurability		
 menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: New	configurability		
@@ -3137,6 +3200,13 @@ message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIP: IndeterminateProgre
 message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPFail: MessageBox Unable to contact portcheck server, please manually retrieve your IP address	remote		
 message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Retrieved external IP, but port {port} is most likely not currently forwarded.	remote		
 message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Successfully retrieved IP address. Port {port} is open.	remote		
+message dialog	addonStore/dataManager.py	_DataManager._do_displayError: DisplayableError displayMessage	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Add-on not supported %s	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Failed to open add-on package file at {filePath} - missing file or invalid file format	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	addonStore/install.py	installAddon: DisplayableError Failed to install add-on from %s	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Add-on download not safe: checksum failed for {name}	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Unable to download add-on: {name}	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Unable to save add-on as a file: {name}	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 message dialog	appModules/outlook.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Outlook...	office		
 message dialog	appModules/poedit.py	AppModule._reportControlScriptHelper: browseableMessage obj.name.replace(LEFT_TO_RIGHT_EMBEDDING, '')	extensions		
 message dialog	appModules/powerpnt.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Powerpoint...	office		
@@ -3155,7 +3225,21 @@ message dialog	gui/addonGui.py	_performExternalAddonBundleInstall: messageBox Fa
 message dialog	gui/addonGui.py	installAddon: messageBox Failed to open add-on package file at %s - missing file or invalid file format	extensions		
 message dialog	gui/addonGui.py	installAddon: messageBox You are about to install version {newVersion} of {summary}, which appears to be already installed. Would you still like to update? or A version of this add-on is already installed. Would you like to update {summary} version {curVersion} to version {newVersion}?	extensions		
 message dialog	gui/addonGui.py	promptUserForRestart: messageBox Changes were made to add-ons. You must restart NVDA for these changes to take effect. Would you like to restart now?	extensions		
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog.onClose: IndeterminateProgressDialog gui.IndeterminateProgressDialog(self, AddonStoreDialog._installationPromptTitle, AddonStoreDialog._installationPromptMsg(nAddonsPendingInstall))	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog.onClose: messageBox AddonStoreDialog._cancelInstallationPromptMsg(numInProgress)	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 message dialog	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog.onContinue: messageBox '\n\n'.join(messageStrings)	installation		
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldEnableWhenAddonTooOldDialog: ErrorAddonInstallDialogWithYesNoButtons Enable add-on: Warning: add-on is incompatible: {name} {version}. Check for an updated version of this add-on if possible. This add-on was last tested with NVDA {lastTestedNVDAVersion}. NVDA requires this add-on to be tested with NVDA {nvdaVersion} or higher. Enabling may cause unstable behavior in NVDA. Proceed with enabling anyway?	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldInstallWhenAddonTooOldDialog: ErrorAddonInstallDialogWithYesNoButtons Install add-on: Warning: add-on is incompatible: {name} {version}. Check for an updated version of this add-on if possible. This add-on was last tested with NVDA {lastTestedNVDAVersion}. NVDA requires this add-on to be tested with NVDA {nvdaVersion} or higher. Installation may cause unstable behavior in NVDA. Proceed with installation anyway?	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldProceedToRemoveAddonDialog: ErrorAddonInstallDialogWithYesNoButtons Remove add-on: Are you sure you wish to remove the {addon} add-on from NVDA? This cannot be undone.	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldProceedWhenInstalledAddonVersionUnknown: ErrorAddonInstallDialogWithYesNoButtons Install add-on: Warning: add-on installation may result in downgrade: {name}. The installed add-on version cannot be compared with the add-on store version. Installed version: {oldVersion}. Available version: {version}. Proceed with installation anyway?	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showAddonInfo: messageBox '\n'.join(message)	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showAddonRequiresNVDAUpdateDialog: ErrorAddonInstallDialog Add-on installation failure: Installation of {summary} {version} has been blocked. The minimum NVDA version required for this add-on is {minimumNVDAVersion}, your current NVDA version is {NVDAVersion}	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showConfirmAddonInstallDialog: ConfirmAddonInstallDialog Add-on Installation: Are you sure you want to install this add-on? Only install add-ons from trusted sources. Addon: {summary} {version}	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.onClose: IndeterminateProgressDialog gui.IndeterminateProgressDialog(self, self._installationPromptTitle, self._installationPromptMsg(nAddonsPendingInstall))	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.onClose: messageBox self._cancelInstallationPromptMsg(numInProgress)	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.openExternalInstall: FileDialog Choose Add-on Package File	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._handleEnableDisable: DisplayableError self._enableErrorMessage or self._disableErrorMessage	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+message dialog	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: browseableMessage markdown(str(cast(_AddonStoreModel, aVM.model).changelog))	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox Error creating profile - probably read only file system.	configurability		
 message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox That profile already exists. Please choose a different name.	configurability		
 message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox This trigger is already associated with another profile. If you continue, it will be removed from that profile and associated with this one. Are you sure you want to continue?	configurability		
@@ -3188,6 +3272,7 @@ message dialog	gui/installerGui.py	doInstall: MessageBox The installation is una
 message dialog	gui/installerGui.py	doInstall: messageBox The installation of NVDA failed. Please check the Log Viewer for more information.	installation		
 message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: messageBox Error saving log: %s	installation		
 message dialog	gui/logViewer.py	activate: messageBox Log is unavailable	installation		
+message dialog	gui/settingsDialogs.py	AddonStorePanel.onChangeMirrorURL: _SetURLDialog Set Add-on Store Mirror Server	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 message dialog	gui/settingsDialogs.py	AudioPanel.isValid: _validationErrorMessageBox At least one sound split mode has to be checked.	product		
 message dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog.onOk: messageBox Could not load the {display} display.	braille		
 message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onChangeMirrorURL: _SetURLDialog Set NVDA Update Mirror	product		
