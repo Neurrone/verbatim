@@ -30,18 +30,19 @@ impl<T> Timeline<T> {
 
     /// What held at `at`, of something that no read found.
     pub(crate) fn at(&self, at: WorldTime) -> Result<&T, Why> {
-        self.read(at, None, |_| false)
+        self.read(at, None, |_, _| false)
     }
 
     /// Of the reads begun by `at`, the one that ended last. A read that
     /// spans `untaken`, when the recorded reader did what this one has still
     /// to do, does not count yet; the answer before it is stale when the
-    /// thing `raised` an event after that read began.
+    /// thing `raised` an event after that read, given its start and what it
+    /// found, began.
     pub(crate) fn read(
         &self,
         at: WorldTime,
         untaken: Option<WorldTime>,
-        raised: impl Fn(WorldTime) -> bool,
+        raised: impl Fn(WorldTime, &T) -> bool,
     ) -> Result<&T, Why> {
         if self.0.is_empty() {
             return Err(Why::NeverRecorded);
@@ -51,7 +52,7 @@ impl<T> Timeline<T> {
         let counted = begun.iter().filter(|entry| counts(entry.0));
         let last = counted.max_by_key(|entry| entry.0.1);
         let (times, fact) = last.ok_or(Why::NotYetRecorded)?;
-        if begun.iter().any(|entry| !counts(entry.0)) && raised(times.0) {
+        if begun.iter().any(|entry| !counts(entry.0)) && raised(times.0, fact) {
             return Err(Why::Stale);
         }
         Ok(fact)
@@ -82,7 +83,7 @@ impl<K: Ord, T> Timelines<K, T> {
         key: &K,
         at: WorldTime,
         untaken: Option<WorldTime>,
-        raised: impl Fn(WorldTime) -> bool,
+        raised: impl Fn(WorldTime, &T) -> bool,
     ) -> Result<&T, Why> {
         self.of(key)?.read(at, untaken, raised)
     }
@@ -102,7 +103,7 @@ impl<K: Ord, T> Timelines<K, T> {
         untaken: Option<WorldTime>,
     ) -> impl Iterator<Item = &T> {
         let lines = self.0.values();
-        lines.filter_map(move |line| line.read(at, untaken, |_| false).ok())
+        lines.filter_map(move |line| line.read(at, untaken, |_, _| false).ok())
     }
 }
 

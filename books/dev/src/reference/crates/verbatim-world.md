@@ -13,7 +13,7 @@ An element is named by its runtime id. One with no runtime id has a name of its 
 What a recorder must get right, since the server's answers rest on it:
 
 - A read of any kind that an event caused begins at the event's arrival (`t0`). Of the reads begun by now, the server serves the one that ended last, and `element_read_ends` and `object_read_ends` say when a reader's own read of it ends, which takes no longer than the recorder's calls did (`began`), so a reader that reacts to an event reads what the recorder read for it, and never the state before it (Claude, 2026-12-04).
-- A read that spans a key press or an action this reader has still to take does not count yet, and the read before it answers. That answer is a `stale` miss when the thing raised an event after that earlier read began.
+- A read that spans a key press or an action this reader has still to take does not count yet, and the read before it answers. That answer is a `stale` miss when the thing raised an event after that earlier read began: after its calls did (`began`), for an element or an MSAA object.
 - The snapshot served answers alone: a fact it leaves out is a miss, even where an older snapshot had it.
 - A key line's `passed` is when the reader that ran let the key reach the application, and an `act` line is anything else that reader did to it. Its `event` is when the action's target first raised an event after it, which ends the time a reader has to do the same.
 - What arrived with a UI Automation event is written on the event. The recorder's later read never stands in for it.
@@ -27,6 +27,7 @@ Each read is a method of `Server` that takes the simulated time and answers, or 
 - A cache is a value the caller keeps and passes back. It answers from the recorder's read that answered when it was built, and one that came with an event holds only what arrived with it. Reading what its request did not ask for is a miss.
 - A tree walk looks no further than it must, so an unread part of the tree that cannot change the answer is no miss.
 - A recorded fact that names something gone since, or a list of children that a later read contradicts, is stale, and reading it is a miss.
+- A window's `EM_GETSEL` answer is stale once the window has said, after it was read, that its text's selection changed, because an edit control can close before the recorder reads the new one. Other messages are not, since a recorder writes an answer again only when it changed.
 - A range is offsets into the text it was made on. When the text has changed before the range's end, what becomes of the range is the provider's own, so using it is a miss.
 
 ## Events, keys and the reader's own actions
@@ -51,6 +52,9 @@ Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verba
 ## Limits
 
 - Text is UI Automation's only. Text through IAccessibleText, an edit control or the text object model has no line yet; a window's recorded messages are served.
+- Only elements and MSAA objects have `began`, so an event between the one that caused a read and the read's calls can still make a right answer about text, a window, the foreground, the focus or a message a `stale` miss.
+- When a window gives a new element, the recorder writes the old one's last properties again with a new `began`, so an old answer can look fresh.
+- The `review_word` recordings hold no text lines, so no review feature can be replayed over them until they are made again.
 - Finding text, a point's range, a range's rectangles, and finding elements by condition are not served.
 - A foreground change the recording does not hold is a miss: the design's model of forcing the foreground after a popup waits for the recording its rule must name.
 - `GetParent`'s documentation says it fails for a window whose owner is a pop-up; the server gives the owner.

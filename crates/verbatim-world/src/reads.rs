@@ -351,6 +351,9 @@ reads! {
 const FOREGROUND: u32 = 0x3;
 const FOCUSED: u32 = 0x8005;
 const DESKTOP_SWITCH: u32 = 0x20;
+/// The `WinEvent` of a text's selection, and the message that asks for it.
+const SELECTED: u32 = 0x8014;
+const EM_GETSEL: u32 = 176;
 
 fn by_window(kind: &EventKind, hwnd: Hwnd) -> bool {
     matches!(kind, EventKind::Win { object, .. } if object.hwnd == hwnd)
@@ -431,7 +434,10 @@ impl<'a> View<'a> {
     }
 
     fn element(&self, id: &ElementId) -> Answer<&'a Element> {
-        let raised = |t| self.raised(t, |kind| by_element(kind, id));
+        let raised = |t, read: &Option<Element>| {
+            let began = read.as_ref().and_then(|read| read.began);
+            self.raised(began.unwrap_or(t), |kind| by_element(kind, id))
+        };
         let elements = &self.world.elements;
         let element = elements.read(id, self.at, self.untaken, raised)?;
         element.as_ref().ok_or(Refusal::Gone)
@@ -474,7 +480,7 @@ impl<'a> View<'a> {
             matches!(kind, EventKind::Uia { signal: Signal::Event(name), .. }
                 if name == "AutomationFocusChanged")
         };
-        let raised = |t| self.raised(t, moved);
+        let raised = |t, _: &_| self.raised(t, moved);
         let focused = self.world.focus.read(self.at, self.untaken, raised)?;
         still(&self.element(focused))?;
         Ok(focused.clone())
@@ -743,7 +749,7 @@ impl<'a> View<'a> {
 impl<'a> View<'a> {
     fn text_of(&self, id: &ElementId) -> Answer<&'a Text> {
         self.element(id)?;
-        let raised = |t| self.raised(t, |kind| by_element(kind, id));
+        let raised = |t, _: &_| self.raised(t, |kind| by_element(kind, id));
         let texts = &self.world.texts;
         Ok(texts.read(id, self.at, self.untaken, raised)?)
     }
@@ -895,7 +901,7 @@ impl<'a> View<'a> {
             by_window(kind, *hwnd)
                 && matches!(kind, EventKind::Win { object, .. } if object.object == 0)
         };
-        let raised = |t| self.raised(t, by_itself);
+        let raised = |t, _: &_| self.raised(t, by_itself);
         let windows = &self.world.windows;
         let window = windows.read(hwnd, self.at, self.untaken, raised)?;
         window.as_ref().ok_or(Refusal::Gone)
@@ -921,7 +927,7 @@ impl<'a> View<'a> {
     }
 
     fn foreground(&self) -> Answer<&'a Foreground> {
-        let raised = |t| self.raised(t, |kind| is_one_of(kind, &[FOREGROUND, FOCUSED]));
+        let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[FOREGROUND, FOCUSED]));
         let foreground = &self.world.foreground;
         Ok(foreground.read(self.at, self.untaken, raised)?)
     }
@@ -944,7 +950,7 @@ impl<'a> View<'a> {
             self.existing(foreground.hwnd)?;
             return Ok(foreground.gui_thread);
         }
-        let raised = |t| self.raised(t, |kind| is_one_of(kind, &[FOCUSED]));
+        let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[FOCUSED]));
         let threads = &self.world.threads;
         Ok(threads.read(tid, self.at, self.untaken, raised)?.gui_thread)
     }
@@ -1003,9 +1009,14 @@ impl<'a> View<'a> {
         sent: &Option<Vec<u8>>,
     ) -> Answer<MessageAnswer> {
         let key = (*hwnd, *msg, *wparam, *lparam, sent.clone());
-        let raised = |t| self.raised(t, |kind| by_window(kind, *hwnd));
+        let raised = |t, _: &_| self.raised(t, |kind| by_window(kind, *hwnd));
         let messages = &self.world.messages;
         let line = messages.read(&key, self.at, self.untaken, raised)?;
+        // An edit control can close before its moved selection is read again.
+        let selected = |kind: &EventKind| by_window(kind, *hwnd) && is_one_of(kind, &[SELECTED]);
+        if *msg == EM_GETSEL && self.raised(line.ended.unwrap_or(line.t), selected) {
+            return Err(Why::Stale.into());
+        }
         Ok(MessageAnswer {
             answer: line.answer,
             buffer: line.buffer.clone(),
@@ -1014,12 +1025,12 @@ impl<'a> View<'a> {
 
     fn process(&self, pid: &u32) -> Answer<Process> {
         let processes = &self.world.processes;
-        let process = processes.read(pid, self.at, self.untaken, |_| false)?;
+        let process = processes.read(pid, self.at, self.untaken, |_, _| false)?;
         Ok(process.clone())
     }
 
     fn input_desktop(&self) -> Answer<Desktop> {
-        let raised = |t| self.raised(t, |kind| is_one_of(kind, &[DESKTOP_SWITCH]));
+        let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[DESKTOP_SWITCH]));
         let desktop = &self.world.desktop;
         Ok(desktop.read(self.at, self.untaken, raised)?.clone())
     }
@@ -1035,7 +1046,10 @@ impl<'a> View<'a> {
             EventKind::Win { object, .. } => object == id,
             EventKind::Uia { .. } => false,
         };
-        let raised = |t| self.raised(t, by_object);
+        let raised = |t, read: &Option<Msaa>| {
+            let began = read.as_ref().and_then(|read| read.began);
+            self.raised(began.unwrap_or(t), by_object)
+        };
         let objects = &self.world.objects;
         let object = objects.read(id, self.at, self.untaken, raised)?;
         object.as_ref().ok_or(Refusal::Gone)
