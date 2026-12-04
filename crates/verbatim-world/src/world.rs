@@ -28,7 +28,7 @@ impl<T> Timeline<T> {
         self.0.insert(place, (times, fact));
     }
 
-    /// What held at `at`, of something recorded at single times.
+    /// What held at `at`, of something that no read found.
     pub(crate) fn at(&self, at: WorldTime) -> Result<&T, Why> {
         self.read(at, None, |_| false)
     }
@@ -75,10 +75,6 @@ impl<K: Ord, T> Timelines<K, T> {
 
     fn of(&self, key: &K) -> Result<&Timeline<T>, Why> {
         self.0.get(key).ok_or(Why::NeverRecorded)
-    }
-
-    pub(crate) fn at(&self, key: &K, at: WorldTime) -> Result<&T, Why> {
-        self.of(key)?.at(at)
     }
 
     pub(crate) fn read(
@@ -225,22 +221,30 @@ impl World {
     fn add(&mut self, line: Line) -> Result<(), String> {
         match line {
             Line::Header(_) => return Err("a second header".to_owned()),
-            Line::Process(line) => self.processes.put(line.pid, once(line.t), line),
-            Line::Window(line) => self.windows.put(line.hwnd, once(line.t), Some(line)),
-            Line::Foreground(line) => self.foreground.put(once(line.t), line),
-            Line::Thread(line) => self.threads.put(line.tid, once(line.t), line),
-            Line::Desktop(line) => self.desktop.put(once(line.t), line),
+            Line::Process(line) => self
+                .processes
+                .put(line.pid, found(line.t, line.ended)?, line),
+            Line::Window(line) => {
+                self.windows
+                    .put(line.hwnd, found(line.t, line.ended)?, Some(line));
+            }
+            Line::Foreground(line) => self.foreground.put(found(line.t, line.ended)?, line),
+            Line::Thread(line) => self.threads.put(line.tid, found(line.t, line.ended)?, line),
+            Line::Desktop(line) => self.desktop.put(found(line.t, line.ended)?, line),
             Line::Element(line) => {
                 read_in_order(line.t0, line.t1)?;
                 self.elements
                     .put(line.id.clone(), ReadTimes(line.t0, line.t1), Some(*line));
             }
-            Line::Focus(line) => self.focus.put(once(line.t), line.id),
-            Line::Gone(line) => match line.what {
-                Subject::Element(id) => self.elements.put(id, once(line.t), None),
-                Subject::Object(id) => self.objects.put(id, once(line.t), None),
-                Subject::Window(id) => self.windows.put(id, once(line.t), None),
-            },
+            Line::Focus(line) => self.focus.put(found(line.t, line.ended)?, line.id),
+            Line::Gone(line) => {
+                let times = found(line.t, line.ended)?;
+                match line.what {
+                    Subject::Element(id) => self.elements.put(id, times, None),
+                    Subject::Object(id) => self.objects.put(id, times, None),
+                    Subject::Window(id) => self.windows.put(id, times, None),
+                }
+            }
             Line::Msaa(line) => {
                 read_in_order(line.t0, line.t1)?;
                 self.objects
@@ -254,7 +258,7 @@ impl World {
             Line::Message(line) => {
                 let sent = line.sent.clone();
                 let key = (line.hwnd, line.msg, line.wparam, line.lparam, sent);
-                self.messages.put(key, once(line.t), line);
+                self.messages.put(key, found(line.t, line.ended)?, line);
             }
             Line::Event(line) => self.events.push(line),
             Line::Key(line) => {
@@ -278,7 +282,7 @@ impl World {
             Line::Step(line) => self.script.push((line.t, What::Step(line))),
             Line::End(line) => self.script.push((line.t, What::End(line))),
             Line::Reader(line) => self.script.push((line.t, What::Reader(line))),
-            Line::Clipboard(line) => self.clipboard.put(once(line.t), line),
+            Line::Clipboard(line) => self.clipboard.put(ReadTimes(line.t, line.t), line),
         }
         Ok(())
     }
@@ -307,13 +311,15 @@ impl World {
     }
 }
 
-fn parse(index: usize, line: &str) -> Result<Line, LoadError> {
+pub(crate) fn parse(index: usize, line: &str) -> Result<Line, LoadError> {
     serde_json::from_str(line).map_err(|error| LoadError::Line(index + 1, error.to_string()))
 }
 
-/// The times of a fact recorded at a single one.
-fn once(t: WorldTime) -> ReadTimes {
-    ReadTimes(t, t)
+/// The times of the read that found a fact of one line.
+fn found(t: WorldTime, ended: Option<WorldTime>) -> Result<ReadTimes, String> {
+    let ended = ended.unwrap_or(t);
+    read_in_order(t, ended)?;
+    Ok(ReadTimes(t, ended))
 }
 
 fn read_in_order(from: WorldTime, to: WorldTime) -> Result<(), String> {

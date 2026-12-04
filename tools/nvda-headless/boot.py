@@ -1,11 +1,13 @@
 """Starts NVDA's own code headless, over the world that is open, in the order `core.main` starts it."""
 
+import inspect
 import logging
 import os
 import platform
 import socket
 import sys
 import tempfile
+import traceback
 import types
 from pathlib import Path
 
@@ -18,7 +20,10 @@ folder = tempfile.TemporaryDirectory()
 
 def prepare() -> None:
 	"""What must come before anything of NVDA's, or comtypes, is imported."""
-	sys.dont_write_bytecode = True
+	sys.pycache_prefix = str(Path(__file__).parents[2] / "target" / "nvda-headless")
+	# Python's own function, which NVDA calls as many modules load to learn its caller. It reads every frame's source,
+	# which took most of a start, and NVDA needs only the frame.
+	inspect.stack = lambda: [types.SimpleNamespace(frame=frame) for frame, _ in traceback.walk_stack(sys._getframe(1))]
 	# NVDA's own modules come from its pinned source, everything else from the installed NVDA of that commit.
 	sys.path.insert(0, str(NVDA))
 	sys.path.append(str(INSTALLED / "library.zip"))
@@ -33,7 +38,7 @@ def prepare() -> None:
 	import gate
 	import leaks
 
-	leaks.install([NVDA, INSTALLED, Path(folder.name)])
+	leaks.install([NVDA, INSTALLED, Path(folder.name), Path(sys.pycache_prefix)])
 	gate.install()
 	import clock
 

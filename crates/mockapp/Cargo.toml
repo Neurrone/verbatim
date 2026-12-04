@@ -25,6 +25,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 tracing.workspace = true
+verbatim-capture.workspace = true
 verbatim-core.workspace = true
 verbatim-ia2.workspace = true
 verbatim-listener.workspace = true
@@ -34,6 +35,7 @@ verbatim-reader-rules.workspace = true
 verbatim-uia.workspace = true
 verbatim-uia-rops.workspace = true
 verbatim-win32.workspace = true
+verbatim-world.workspace = true
 
 [features]
 # The fault points of the outpost's worker, shutdown and caret watches, of
@@ -193,6 +195,10 @@ harness = false
 
 [[test]]
 name = "uia_tree"
+harness = false
+
+[[test]]
+name = "world_capture"
 harness = false
 
 [[test]]

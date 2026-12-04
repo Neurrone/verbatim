@@ -12,7 +12,8 @@
 //! (`xtask/src/shapes.rs`), and that the pure owners name nothing impure
 //! (`xtask/src/ownership.rs`), that shared state matches its baseline
 //! (`xtask/src/shared_state.rs`) and long-lived state its ledger
-//! (`xtask/src/ledger.rs`), then the documentation check. On Windows it
+//! (`xtask/src/ledger.rs`), then the check of the scenario files and the
+//! documentation check. On Windows it
 //! then runs the workspace-hack checks, rustfmt, and clippy (warnings
 //! denied) and unit tests for the whole workspace; on any other host,
 //! clippy for [`LINUX_CRATES`] alone, then their unit tests instrumented
@@ -54,6 +55,10 @@
 //! `nvda` builds the NVDA transcript add-on, captures what NVDA speaks, and
 //! compares an end-to-end scenario with NVDA (`books/dev/src/how-to/nvda.md`).
 //! See `xtask/src/nvda.rs`.
+//!
+//! `scenario nvda` records NVDA's two runs of a scenario file, and `scenario
+//! accept` writes a scenario's snapshot (`docs/design/rewrite/scenarios.md`).
+//! See `xtask/src/scenario.rs`.
 //!
 //! `e2e-group` prints the end-to-end scenarios of one of the CI `e2e`
 //! job's groups, and `e2e-durations` rewrites the table of scenario
@@ -111,6 +116,7 @@ mod shapes;
 mod shared_state;
 mod tiers;
 mod waits;
+mod worlds;
 
 // The Windows-only commands' modules: each is gated whole, never single
 // functions inside it, so a Windows module never keeps a branch for
@@ -137,6 +143,8 @@ mod park;
 mod perf;
 #[cfg(windows)]
 mod record;
+#[cfg(windows)]
+mod scenario;
 #[cfg(windows)]
 mod trace;
 
@@ -166,6 +174,7 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-listener-logic",
     "verbatim-listener-logic-rewrite",
     "verbatim-replay",
+    "verbatim-scenario",
     "verbatim-sim",
     "xtask",
 ];
@@ -204,6 +213,8 @@ fn main() -> ExitCode {
         Some("demo") => demo::run(&args[1..]),
         #[cfg(windows)]
         Some("nvda") => nvda::run(&args[1..]),
+        #[cfg(windows)]
+        Some("scenario") => scenario::run(&args[1..]),
         #[cfg(windows)]
         Some("e2e") => local_e2e::run(&args[1..]),
         #[cfg(windows)]
@@ -261,6 +272,10 @@ fn usage() {
     #[cfg(windows)]
     eprintln!(
         "  demo  record one scenario on this machine as a video in videos/tests, or a demonstration in videos/demos (cargo xtask demo <scenario> [--name <name>])"
+    );
+    #[cfg(windows)]
+    eprintln!(
+        "  scenario  nvda <name>...: record NVDA's two runs of scenario files; accept <name>: write its snapshot from its last live run"
     );
     #[cfg(windows)]
     eprintln!(
@@ -480,6 +495,8 @@ fn ci() -> ExitCode {
     check("long-lived state against its ledger", ledger::check(root));
     println!("xtask ci: sealed records");
     check("sealed records", sealing::check(root));
+    println!("xtask ci: recorded worlds");
+    check("recorded worlds", worlds::check(root));
     // The determinism rule needs the covered crates, which only the graph
     // the tier step read names.
     if let Some(covered) = covered {
@@ -489,6 +506,16 @@ fn ci() -> ExitCode {
             ownership::determinism(root, &covered),
         );
     }
+    println!("xtask ci: scenario files");
+    check(
+        "scenario files",
+        verbatim_scenario::files::check(root).map_err(|problems| {
+            problems.join(
+                "
+",
+            )
+        }),
+    );
     println!("xtask ci: documents' links and paths");
     if docs::run() != ExitCode::SUCCESS {
         check(

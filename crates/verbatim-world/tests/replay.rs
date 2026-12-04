@@ -365,6 +365,56 @@ fn review_reads_units_by_the_providers_boundaries() {
 }
 
 #[test]
+fn a_unit_outside_the_part_its_starts_were_read_in_is_a_miss() {
+    // Three lines at 0, 9 and 16, of which the last two were read.
+    let part = r#""line":{"part":{"span":[9,23],"starts":[9,16]}}"#;
+    let mut server = open(&CONSOLE.replace(r#""line":{"starts":[0,9,16]}"#, part));
+    let now = SimTime(150_000);
+    let document = server.document_range(now, id("buffer")).expect("a text");
+    let at = |start, end| Range {
+        span: Span(start, end),
+        ..document.clone()
+    };
+    let mut expanded = |from| {
+        let range = server.expand(now, from, Unit::Line);
+        range.map(|range| range.span)
+    };
+    assert_eq!(expanded(at(10, 10)), Ok(Span(9, 16)));
+    assert_eq!(expanded(at(23, 23)), Ok(Span(16, 23)));
+    assert_eq!(expanded(at(8, 8)), miss(Why::UnitNotRecorded));
+    let mut moved = |from, count| {
+        let moved = server.move_range(now, from, Unit::Line, count);
+        moved.map(|moved| (moved.range.span, moved.moved))
+    };
+    assert_eq!(moved(at(16, 23), -1), Ok((Span(9, 16), -1)));
+    assert_eq!(moved(at(16, 23), -2), miss(Why::UnitNotRecorded));
+    assert_eq!(moved(at(2, 2), 1), miss(Why::UnitNotRecorded));
+    // The part ends where the text does, so there is no more to read.
+    assert_eq!(moved(at(16, 23), 1), Ok((Span(16, 23), 0)));
+}
+
+#[test]
+fn a_property_left_out_is_the_worlds_default() {
+    let defaults = r#""custom_annotations":{},"defaults":{"HelpText":{"plain":{"text":""},"ex":"not_supported"}}"#;
+    let mut server = open(&EXPLORER.replace(r#""custom_annotations":{}"#, defaults));
+    let mut help = |access| {
+        let name = "HelpText".to_owned();
+        server.property(SimTime(0), id("more"), name, access)
+    };
+    assert_eq!(help(Access::Plain), Ok(text("")));
+    assert_eq!(help(Access::IgnoreDefault), Ok(Value::NotSupported));
+    let help = "HelpText".to_owned();
+    let request = CacheRequest {
+        properties: [help.clone()].into(),
+        patterns: [].into(),
+    };
+    let more = server.build_cache(SimTime(0), id("more"), request);
+    let more = more.expect("a cache");
+    let cached = server.cached_property(SimTime(0), more, help, Access::Plain);
+    assert_eq!(cached, Ok(text("")));
+}
+
+#[test]
 fn console_output_is_read_and_a_range_before_it_still_holds() {
     let mut server = open(CONSOLE);
     let buffer = || id("buffer");
@@ -427,7 +477,7 @@ fn a_world_is_refused_rather_than_repaired() {
     // A recorded "none" is written, never left out.
     let why = refused(r#"{"clipboard":{"t":0}}"#);
     assert!(why.starts_with("missing field `text`"), "{why}");
-    let why = refused(r#"{"clipboard":{"t":0,"text":null,"more":1}}"#);
+    let why = refused(r#"{"clipboard":{"t":0,"text":"none","more":1}}"#);
     assert!(why.starts_with("unknown field `more`"), "{why}");
     let why = refused(r#"{"display":{"t":0}}"#);
     assert!(why.starts_with("unknown variant `display`"), "{why}");

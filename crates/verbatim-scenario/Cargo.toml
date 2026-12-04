@@ -1,0 +1,16 @@
+[package]
+name = "verbatim-scenario"
+description = "The scenario file, the speech files written beside it, and the checks that hold them together"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+verbatim-input.workspace = true
+verbatim-world.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

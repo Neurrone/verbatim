@@ -79,6 +79,7 @@ mockapp = { path = "crates/mockapp" }
 verbatim-agent = { path = "crates/verbatim-agent" }
 verbatim-audio = { path = "crates/verbatim-audio" }
 verbatim-audio-wasapi = { path = "crates/verbatim-audio-wasapi" }
+verbatim-capture = { path = "crates/verbatim-capture" }
 verbatim-config = { path = "crates/verbatim-config" }
 verbatim-control = { path = "crates/verbatim-control" }
 verbatim-core = { path = "crates/verbatim-core" }
@@ -105,6 +106,7 @@ verbatim-process = { path = "crates/verbatim-process" }
 verbatim-reader-rules = { path = "crates/verbatim-reader-rules" }
 verbatim-reader-rules-rewrite = { path = "crates/verbatim-reader-rules-rewrite" }
 verbatim-replay = { path = "crates/verbatim-replay" }
+verbatim-scenario = { path = "crates/verbatim-scenario" }
 verbatim-speech = { path = "crates/verbatim-speech" }
 verbatim-supervisor = { path = "crates/verbatim-supervisor" }
 verbatim-synth-capture = { path = "crates/verbatim-synth-capture" }
@@ -164,6 +166,7 @@ features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
+    "Win32_NetworkManagement_NetManagement",
     "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_Security_Authorization",
@@ -183,6 +186,7 @@ features = [
     "Win32_System_Performance",
     "Win32_System_Pipes",
     "Win32_System_Power",
+    "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_Services",
     "Win32_System_StationsAndDesktops",
@@ -194,6 +198,7 @@ features = [
     "Win32_UI_Accessibility",
     "Win32_UI_Controls",
     "Win32_UI_Controls_RichEdit",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_TextServices",
     "Win32_UI_WindowsAndMessaging",

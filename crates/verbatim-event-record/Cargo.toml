@@ -10,6 +10,7 @@ license.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 verbatim-agent.workspace = true
+verbatim-capture.workspace = true
 verbatim-control.workspace = true
 verbatim-ia2.workspace = true
 verbatim-process.workspace = true

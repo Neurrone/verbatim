@@ -152,7 +152,7 @@ fn value(value: Recorded) -> Call<Value> {
         Recorded::I4s(values) => Value::I4s(values),
         Recorded::R8s(values) => Value::R8s(values),
         Recorded::Mixed => Value::Mixed,
-        Recorded::Element(_) | Recorded::Elements(_) | Recorded::Failed(_) => {
+        Recorded::Element(_) | Recorded::Elements(_) | Recorded::Failed(_) | Recorded::Other(_) => {
             return Err(CallError::Failed);
         }
     })

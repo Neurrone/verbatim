@@ -851,6 +851,33 @@ pub(crate) fn expect_second_windows_terminal_prompt_read(
     }
 }
 
+/// Lets the shell in `directory`, whose window is titled `title`, write its
+/// first prompt, and has cleanup wait for it to exit. The go file makes the
+/// shell write it: in compare mode a step of its own, apart from the
+/// window's announcement.
+///
+/// # Errors
+///
+/// Returns an error if a file cannot be written, or the shell does not write
+/// its own in time.
+pub(crate) fn show_first_prompt(
+    scenario: &mut Scenario,
+    title: &str,
+    directory: &str,
+) -> io::Result<()> {
+    scenario.begin_action("let the shell write its first prompt", "");
+    scenario.write_agent_file(&format!(r"{directory}\{GO_FILE}"), b"")?;
+    scenario.wait_for_agent_file(&format!(r"{directory}\{READY_FILE}"), READY_TIMEOUT)?;
+    let shell =
+        scenario.wait_for_agent_file(&format!(r"{directory}\{SHELL_PID_FILE}"), READY_TIMEOUT)?;
+    let shell = String::from_utf8_lossy(&shell)
+        .trim()
+        .parse()
+        .map_err(io::Error::other)?;
+    scenario.expect_exit_at_cleanup(title, shell);
+    Ok(())
+}
+
 /// [`expect_prompt_read`] with the announcement's utterances given as
 /// [`Expected`], and `before_prompt` expected ahead of the first prompt in
 /// the same sequence.
@@ -878,15 +905,7 @@ fn prompt_read(
             .subscribe_events()
             .expect("subscribes to Verbatim's events")
     });
-    // The go file makes the shell write its first prompt: in compare mode
-    // a step of its own, apart from the window's announcement.
-    scenario.begin_action("let the shell write its first prompt", "");
-    scenario
-        .write_agent_file(&format!(r"{directory}\{GO_FILE}"), b"")
-        .expect("writes the go file");
-    scenario
-        .wait_for_agent_file(&format!(r"{directory}\{READY_FILE}"), READY_TIMEOUT)
-        .expect("the shell shows its first prompt");
+    show_first_prompt(scenario, title, directory).expect("the shell shows its first prompt");
     let mut prompt = before_prompt.to_vec();
     prompt.push(heard(PROMPT));
     scenario.speech().expect_sequence(&prompt);
@@ -894,14 +913,6 @@ fn prompt_read(
         wait_for_caret_on(events, PROMPT, STEP_TIMEOUT)
             .expect("Core receives the caret on the prompt");
     }
-    let shell = scenario
-        .wait_for_agent_file(&format!(r"{directory}\{SHELL_PID_FILE}"), READY_TIMEOUT)
-        .expect("the shell writes its process id");
-    let shell: u32 = String::from_utf8_lossy(&shell)
-        .trim()
-        .parse()
-        .expect("the shell's process id is a number");
-    scenario.expect_exit_at_cleanup(title, shell);
     scenario
         .send_gesture("kb:numpad8")
         .expect("sends the read-line gesture");

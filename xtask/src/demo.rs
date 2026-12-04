@@ -34,23 +34,17 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
             eprintln!("xtask demo: {error}");
             eprintln!("usage: cargo xtask demo <scenario> [--name <name>]");
             eprintln!("demonstrations, recorded into videos/demos:");
-            for def in registry::SCENARIOS
-                .iter()
-                .filter(|def| is_demonstration(def))
-            {
+            for def in registry::every().filter(is_demonstration) {
                 eprintln!("  {}", def.name);
             }
             eprintln!("test scenarios, recorded into videos/tests:");
-            for def in registry::SCENARIOS
-                .iter()
-                .filter(|def| !is_demonstration(def))
-            {
+            for def in registry::every().filter(|def| !is_demonstration(def)) {
                 eprintln!("  {}", def.name);
             }
             return ExitCode::from(2);
         }
     };
-    match record(scenario, &name) {
+    match record(&scenario, &name) {
         Ok(path) => {
             println!("xtask demo: saved {}", path.display());
             println!(
@@ -80,7 +74,7 @@ fn folder(def: &ScenarioDef) -> &'static str {
 }
 
 /// The scenario and the video's file name, without its extension.
-fn parse(args: &[String]) -> Result<(&'static ScenarioDef, String), String> {
+fn parse(args: &[String]) -> Result<(ScenarioDef, String), String> {
     let mut scenario = None;
     let mut name = None;
     let mut args = args.iter();
@@ -98,7 +92,7 @@ fn parse(args: &[String]) -> Result<(&'static ScenarioDef, String), String> {
     let def =
         registry::find(&scenario).ok_or_else(|| format!("no scenario is named {scenario}"))?;
     let name = name.unwrap_or_else(|| {
-        let stem = if is_demonstration(def) {
+        let stem = if is_demonstration(&def) {
             def.name.strip_prefix("demo_").unwrap_or(def.name)
         } else {
             def.name
@@ -189,7 +183,7 @@ mod tests {
         let scenario = registry::SCENARIOS[0].name;
         let (def, name) = parse(&args(&[scenario])).expect("parses");
         assert_eq!(name, scenario.replace('_', "-"));
-        assert_eq!(folder(def), "tests");
+        assert_eq!(folder(&def), "tests");
         let (_, name) = parse(&args(&[scenario, "--name", "reading-settings"])).expect("parses");
         assert_eq!(name, "reading-settings");
         assert!(parse(&args(&[scenario, "--name", "../escape"])).is_err());
@@ -199,7 +193,7 @@ mod tests {
     #[test]
     fn a_demonstration_goes_in_demos_without_its_prefix() {
         let (def, name) = parse(&args(&["demo_notepad_editing"])).expect("parses");
-        assert_eq!(folder(def), "demos");
+        assert_eq!(folder(&def), "demos");
         assert_eq!(name, "notepad-editing");
     }
 }

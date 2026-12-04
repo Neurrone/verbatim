@@ -3,7 +3,6 @@
 //! sentences (`books/dev/src/reference/crates/verbatim-event-record.md`).
 
 mod behind;
-mod hooks;
 mod line;
 mod print;
 mod record;

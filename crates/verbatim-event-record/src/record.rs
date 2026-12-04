@@ -11,6 +11,9 @@ use std::sync::{Arc, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use verbatim_capture::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
+use verbatim_ia2::event_clock;
+use verbatim_ia2::event_thread::EVENT_THREAD_PRIORITY;
 use verbatim_process::report_error;
 use verbatim_uia::{Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia, WindowLookup};
 use verbatim_win32::window::{
@@ -23,9 +26,9 @@ use windows::Win32::System::SystemInformation::GetSystemTime;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_CONSOLE_CARET, EVENT_CONSOLE_LAYOUT, EVENT_CONSOLE_UPDATE_REGION,
-    EVENT_CONSOLE_UPDATE_SCROLL, EVENT_CONSOLE_UPDATE_SIMPLE, EVENT_OBJECT_CREATE,
-    EVENT_OBJECT_DESCRIPTIONCHANGE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_FOCUS, EVENT_OBJECT_HIDE,
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_REORDER,
+    EVENT_CONSOLE_UPDATE_SCROLL, EVENT_CONSOLE_UPDATE_SIMPLE, EVENT_MAX, EVENT_MIN,
+    EVENT_OBJECT_CREATE, EVENT_OBJECT_DESCRIPTIONCHANGE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_FOCUS,
+    EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_REORDER,
     EVENT_OBJECT_SELECTION, EVENT_OBJECT_SELECTIONADD, EVENT_OBJECT_SELECTIONREMOVE,
     EVENT_OBJECT_SELECTIONWITHIN, EVENT_OBJECT_SHOW, EVENT_OBJECT_STATECHANGE,
     EVENT_OBJECT_TEXTSELECTIONCHANGED, EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_VALUECHANGE,
@@ -35,7 +38,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{AgileReference, BOOL};
 
-use crate::hooks::{Hook, RawEvent, Sink, spawn_hook_thread};
 use crate::line::{EventData, header};
 use crate::steps::{self, Agent, Step, StepsThread};
 use crate::stop_key::{self, STOP_KEY_ID};
@@ -306,6 +308,9 @@ fn agile(element: &IUIAutomationElement) -> Result<AgileReference<IUIAutomationE
     AgileReference::new(element).map_err(|error| format!("could not move an element: {error}"))
 }
 
+/// What one hook does with each event.
+type EventSink = Box<dyn Fn(RawEvent)>;
+
 /// Installs the target's hook and the desktop's focus hook on the
 /// `WinEvent` thread, sending the watcher the target's window changes.
 fn start_hooks(
@@ -316,15 +321,31 @@ fn start_hooks(
 ) -> Result<(), String> {
     let arrivals = Arc::clone(arrivals);
     let early = Arc::clone(early);
-    spawn_hook_thread(target.pid(), move || {
+    let focus = Hook {
+        first: EVENT_OBJECT_FOCUS,
+        last: EVENT_OBJECT_FOCUS,
+        pid: 0,
+    };
+    // The target's hook comes first, so that a window shown while the
+    // desktop's is installed is not missed.
+    let target_hook = Hook {
+        first: EVENT_MIN,
+        last: EVENT_MAX,
+        pid: target.pid(),
+    };
+    let make_sink = move || -> Sink {
         let target_sink = target_sink(target, Arc::clone(&arrivals), early, changes);
         let focus_sink = focus_sink(target, arrivals);
-        let sink: Sink = Box::new(move |raw: RawEvent| match raw.hook {
-            Hook::Target => target_sink(raw),
-            Hook::Focus => focus_sink(raw),
-        });
-        sink
-    })
+        Box::new(move |heard| match heard {
+            // The target's own focus events reach the desktop's hook as well,
+            // as the listener's one hook receives them once.
+            Heard::Event(raw) if raw.hook == 1 => focus_sink(raw),
+            Heard::Event(raw) if raw.event != EVENT_OBJECT_FOCUS => target_sink(raw),
+            Heard::Event(_) | Heard::Clipboard => {}
+        })
+    };
+    let hooks = vec![target_hook, focus];
+    spawn_hook_thread(EVENT_THREAD_PRIORITY, hooks, false, make_sink)
 }
 
 /// What the target's hook does with each event, which is never focus: the
@@ -334,7 +355,7 @@ fn target_sink(
     arrivals: Arc<Arrivals>,
     early: Arc<EarlyEnd>,
     changes: Sender<WindowChange>,
-) -> Sink {
+) -> EventSink {
     Box::new(move |raw: RawEvent| {
         let window_object = raw.object == OBJID_WINDOW.0 && raw.child == CHILDID_SELF;
         let destroyed = raw.event == EVENT_OBJECT_DESTROY && window_object;
@@ -346,7 +367,7 @@ fn target_sink(
         arrivals.arrive(Message::Event(Box::new(EventArrival {
             data: msaa_line(raw, true, Some(target.pid())),
             focus: None,
-            raised_ms_ago: Some(raw.raised_ms_ago),
+            raised_ms_ago: Some(event_clock().wrapping_sub(raw.time)),
         })));
         match target {
             Target::Window { hwnd, .. } => {
@@ -375,7 +396,7 @@ fn shows_window(event: u32, window_object: bool) -> bool {
 }
 
 /// What the desktop's focus hook does with each focus event.
-fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> Sink {
+fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> EventSink {
     Box::new(move |raw: RawEvent| {
         let provider = verbatim_win32::provider::serving_process(
             &verbatim_win32::window_facts::SystemReads,
@@ -396,7 +417,7 @@ fn focus_sink(target: Target, arrivals: Arc<Arrivals>) -> Sink {
         arrivals.arrive(Message::Event(Box::new(EventArrival {
             data: msaa_line(raw, in_target, provider),
             focus,
-            raised_ms_ago: Some(raw.raised_ms_ago),
+            raised_ms_ago: Some(event_clock().wrapping_sub(raw.time)),
         })));
     })
 }

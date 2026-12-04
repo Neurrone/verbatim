@@ -10,7 +10,8 @@ use serde_json::Value as Json;
 use crate::clock::{Deed, SimTime};
 use crate::format::{
     Caret, Clipboard, Desktop, Element, ElementId, EventKind, Foreground, GuiThread, Header, Hwnd,
-    Link, List, Msaa, MsaaProps, ObjectId, Process, Property, Span, Unit, Value, Window, WorldTime,
+    Link, List, Msaa, MsaaProps, ObjectId, Process, Property, Signal, Span, Unit, Value, Window,
+    WorldTime,
 };
 use crate::server::{Missed, Server};
 use crate::text::{Endpoint, Moved, Range, Text};
@@ -344,6 +345,19 @@ reads! {
     object_focus(object: ObjectId) -> Option<ObjectId>;
 }
 
+/// The `WinEvent`s of the foreground, a focus and the input desktop.
+const FOREGROUND: u32 = 0x3;
+const FOCUSED: u32 = 0x8005;
+const DESKTOP_SWITCH: u32 = 0x20;
+
+fn by_window(kind: &EventKind, hwnd: Hwnd) -> bool {
+    matches!(kind, EventKind::Win { object, .. } if object.hwnd == hwnd)
+}
+
+fn is_one_of(kind: &EventKind, events: &[u32]) -> bool {
+    matches!(kind, EventKind::Win { event, .. } if events.contains(event))
+}
+
 fn by_element(kind: &EventKind, id: &ElementId) -> bool {
     matches!(kind, EventKind::Uia { sender, .. } if sender == id)
 }
@@ -436,7 +450,12 @@ impl<'a> View<'a> {
     }
 
     fn focused(&self) -> Answer<ElementId> {
-        let focused = self.world.focus.at(self.at)?;
+        let moved = |kind: &EventKind| {
+            matches!(kind, EventKind::Uia { signal: Signal::Event(name), .. }
+                if name == "AutomationFocusChanged")
+        };
+        let raised = |t| self.raised(t, moved);
+        let focused = self.world.focus.read(self.at, self.untaken, raised)?;
         still(&self.element(focused))?;
         Ok(focused.clone())
     }
@@ -468,8 +487,19 @@ impl<'a> View<'a> {
     }
 
     fn property(&self, id: &ElementId, name: &str, access: &Access) -> Answer<Value> {
-        let property = self.element(id)?.props.get(name);
-        Ok(property.ok_or(Why::PropertyNotRecorded)?.read(*access))
+        self.value(&self.element(id)?.props, name, *access)
+    }
+
+    /// A property among those one read found.
+    fn value(
+        &self,
+        props: &BTreeMap<String, Property>,
+        name: &str,
+        access: Access,
+    ) -> Answer<Value> {
+        let default = || self.world.header.defaults.get(name);
+        let property = props.get(name).or_else(default);
+        Ok(property.ok_or(Why::PropertyNotRecorded)?.read(access))
     }
 
     fn pattern(&self, id: &ElementId, name: &str) -> Answer<bool> {
@@ -502,8 +532,7 @@ impl<'a> View<'a> {
         if !cached.request.properties.contains(name) {
             return Err(Why::NotCached.into());
         }
-        let property = self.values(cached)?.0.get(name);
-        Ok(property.ok_or(Why::PropertyNotRecorded)?.read(*access))
+        self.value(self.values(cached)?.0, name, *access)
     }
 
     fn cached_pattern(&self, cached: &Cached, name: &str) -> Answer<bool> {
@@ -830,7 +859,14 @@ impl<'a> View<'a> {
 )]
 impl<'a> View<'a> {
     fn window_line(&self, hwnd: &Hwnd) -> Answer<&'a Window> {
-        let window = self.world.windows.at(hwnd, self.at)?;
+        // Its children's events say nothing of it.
+        let by_itself = |kind: &EventKind| {
+            by_window(kind, *hwnd)
+                && matches!(kind, EventKind::Win { object, .. } if object.object == 0)
+        };
+        let raised = |t| self.raised(t, by_itself);
+        let windows = &self.world.windows;
+        let window = windows.read(hwnd, self.at, self.untaken, raised)?;
         window.as_ref().ok_or(Refusal::Gone)
     }
 
@@ -854,7 +890,9 @@ impl<'a> View<'a> {
     }
 
     fn foreground(&self) -> Answer<&'a Foreground> {
-        Ok(self.world.foreground.at(self.at)?)
+        let raised = |t| self.raised(t, |kind| is_one_of(kind, &[FOREGROUND, FOCUSED]));
+        let foreground = &self.world.foreground;
+        Ok(foreground.read(self.at, self.untaken, raised)?)
     }
 
     fn foreground_window(&self) -> Answer<Option<Hwnd>> {
@@ -875,7 +913,9 @@ impl<'a> View<'a> {
             self.existing(foreground.hwnd)?;
             return Ok(foreground.gui_thread);
         }
-        Ok(self.world.threads.at(tid, self.at)?.gui_thread)
+        let raised = |t| self.raised(t, |kind| is_one_of(kind, &[FOCUSED]));
+        let threads = &self.world.threads;
+        Ok(threads.read(tid, self.at, self.untaken, raised)?.gui_thread)
     }
 
     fn window_parent(&self, hwnd: &Hwnd) -> Answer<Option<Hwnd>> {
@@ -932,7 +972,9 @@ impl<'a> View<'a> {
         sent: &Option<Vec<u8>>,
     ) -> Answer<MessageAnswer> {
         let key = (*hwnd, *msg, *wparam, *lparam, sent.clone());
-        let line = self.world.messages.at(&key, self.at)?;
+        let raised = |t| self.raised(t, |kind| by_window(kind, *hwnd));
+        let messages = &self.world.messages;
+        let line = messages.read(&key, self.at, self.untaken, raised)?;
         Ok(MessageAnswer {
             answer: line.answer,
             buffer: line.buffer.clone(),
@@ -940,15 +982,21 @@ impl<'a> View<'a> {
     }
 
     fn process(&self, pid: &u32) -> Answer<Process> {
-        Ok(self.world.processes.at(pid, self.at)?.clone())
+        let processes = &self.world.processes;
+        let process = processes.read(pid, self.at, self.untaken, |_| false)?;
+        Ok(process.clone())
     }
 
     fn input_desktop(&self) -> Answer<Desktop> {
-        Ok(self.world.desktop.at(self.at)?.clone())
+        let raised = |t| self.raised(t, |kind| is_one_of(kind, &[DESKTOP_SWITCH]));
+        let desktop = &self.world.desktop;
+        Ok(desktop.read(self.at, self.untaken, raised)?.clone())
     }
 
     fn clipboard(&self) -> Answer<Clipboard> {
-        Ok(self.world.clipboard.at(self.at)?.clone())
+        let clipboard = self.world.clipboard.at(self.at)?;
+        clipboard.text.read()?;
+        Ok(clipboard.clone())
     }
 
     fn msaa(&self, id: &ObjectId) -> Answer<&'a Msaa> {

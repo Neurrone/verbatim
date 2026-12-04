@@ -1,0 +1,10 @@
+# A command's output, read as the terminal shows it.
+parity docs/parity/terminals.md#new-terminal-output
+local-only its snapshot awaits its first NVDA runs and live run
+fixture windows-terminal
+
+body
+type echo hello
+  until last-line ready>echo hello
+press enter
+  until last-line ready>

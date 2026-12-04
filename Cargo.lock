@@ -1053,6 +1053,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "verbatim-capture",
  "verbatim-core",
  "verbatim-faults",
  "verbatim-ia2",
@@ -1065,6 +1066,7 @@ dependencies = [
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
+ "verbatim-world",
  "windows",
  "windows-core",
  "workspace-hack",
@@ -1942,6 +1944,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-capture"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "verbatim-model",
+ "verbatim-process",
+ "verbatim-win32",
+ "verbatim-world",
+ "windows",
+ "windows-core",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-config"
 version = "0.1.0"
 dependencies = [
@@ -2005,6 +2023,8 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-replay",
+ "verbatim-scenario",
+ "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2015,6 +2035,7 @@ dependencies = [
  "clap",
  "serde_json",
  "verbatim-agent",
+ "verbatim-capture",
  "verbatim-control",
  "verbatim-ia2",
  "verbatim-process",
@@ -2274,6 +2295,16 @@ dependencies = [
  "verbatim-core",
  "verbatim-model",
  "verbatim-speech",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-scenario"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "verbatim-input",
+ "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2723,8 +2754,10 @@ dependencies = [
  "verbatim-e2e",
  "verbatim-model",
  "verbatim-outpost",
+ "verbatim-scenario",
  "verbatim-term-sim",
  "verbatim-uia",
+ "verbatim-world",
  "windows",
  "workspace-hack",
 ]

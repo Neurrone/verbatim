@@ -4,16 +4,25 @@
 //! Every field is required. A fact the recorder looked for and did not
 //! find is written as one (`null`, `"none"`, `false`); a fact it did not
 //! look for is written as `"unrecorded"` or an incomplete list, or its
-//! name is left out of a map, and reading it is a miss. The one field that
-//! may be left out is [`Property::remote`].
+//! name is left out of a map, and reading it is a miss. The fields that may
+//! be left out are [`Property::remote`], [`Header::defaults`] and the
+//! `ended` of a line with one time.
+//!
+//! A line that a read found has that read's own times: its start is when the
+//! event that caused it arrived, or when it began for one that no event did.
+//!
+//! An element's name is its runtime id's numbers with dots between them in
+//! a captured world, so that whatever watched the reader can name what the
+//! reader acted on (Claude, 2026-12-04).
 //!
 //! Where the design's line kinds left a detail open, the form here was
 //! chosen (Claude, 2026-12-04): the `act`, `focus` and `thread` lines,
 //! [`Key::passed`], [`Act::event`], [`Foreground::tid`],
 //! [`MessageLine::sent`], [`Gone`] naming a window or an MSAA object as well
-//! as an element, [`TextLine::embedded`], [`TextLine::end`], and a UI
-//! Automation event's sender and what arrived with it sitting inside its
-//! kind.
+//! as an element, [`TextLine::embedded`], [`TextLine::end`],
+//! [`Header::defaults`], [`Value::Other`], [`Signal::Structure`],
+//! [`Boundaries::Part`], and a UI Automation event's sender and what arrived
+//! with it sitting inside its kind.
 
 use std::collections::BTreeMap;
 
@@ -137,6 +146,12 @@ pub struct Header {
     pub custom_properties: BTreeMap<String, i32>,
     /// The same for custom annotation types.
     pub custom_annotations: BTreeMap<String, i32>,
+    /// What a property left out of an element's `props` or an event's
+    /// `cached` is. A recorder reads every property each time, and nearly
+    /// all of them are ones the element does not support; a world with none
+    /// here leaves out what was not read.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub defaults: BTreeMap<String, Property>,
 }
 
 /// A process.
@@ -145,6 +160,9 @@ pub struct Header {
 pub struct Process {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The process id.
     pub pid: u32,
     /// The system's creation time, telling a reused id apart.
@@ -197,6 +215,9 @@ pub enum Helper {
 pub struct Window {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The window.
     pub hwnd: Hwnd,
     /// Its class.
@@ -241,6 +262,9 @@ pub struct Window {
 pub struct Foreground {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The window, `null` when there is none.
     #[serde(deserialize_with = "required")]
     pub hwnd: Option<Hwnd>,
@@ -280,6 +304,9 @@ pub struct GuiThread {
 pub struct Thread {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The thread.
     pub tid: u32,
     /// Its GUI state.
@@ -292,6 +319,9 @@ pub struct Thread {
 pub struct Desktop {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// Its name.
     pub input_desktop: String,
     /// Whether the session is locked.
@@ -326,6 +356,8 @@ pub enum Value {
     Mixed,
     /// The call failed with this `HRESULT`.
     Failed(i32),
+    /// A variant of another type, by its `VARTYPE`, its contents not kept.
+    Other(u16),
 }
 
 /// A property's value on each access path.
@@ -392,9 +424,11 @@ pub struct Element {
     pub raw_parent: Link<ElementId>,
     /// Its children in the raw view.
     pub raw_children: List<ElementId>,
-    /// Its properties, by UI Automation's name, such as `Name`.
+    /// Its properties, by UI Automation's name, such as `Name`, and a custom
+    /// one by its GUID.
     pub props: BTreeMap<String, Property>,
-    /// Whether it supports each pattern, by UI Automation's name.
+    /// Whether it supports each pattern, by UI Automation's name without the
+    /// word "Pattern", such as `Text` and `Text2`.
     pub patterns: BTreeMap<String, bool>,
 }
 
@@ -404,6 +438,9 @@ pub struct Element {
 pub struct Focus {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The element.
     pub id: ElementId,
 }
@@ -414,6 +451,9 @@ pub struct Focus {
 pub struct Gone {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// What.
     pub what: Subject,
 }
@@ -568,6 +608,14 @@ pub enum Boundaries {
     Whole,
     /// The units' starts, the first at 0.
     Starts(Vec<u32>),
+    /// The starts of the units in one part of the text. A read that leaves
+    /// the part is a miss.
+    Part {
+        /// The part, which begins and ends where a unit does.
+        span: Span,
+        /// The starts, the first at the part's.
+        starts: Vec<u32>,
+    },
 }
 
 /// A provider's rule for the end of its text.
@@ -596,6 +644,9 @@ pub struct Embedded {
 pub struct MessageLine {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The window.
     pub hwnd: Hwnd,
     /// The message.
@@ -610,7 +661,8 @@ pub struct MessageLine {
     pub sent: Option<Vec<u8>>,
     /// Its answer.
     pub answer: i64,
-    /// The bytes it wrote to the sender's buffer, `null` for a message with
+    /// The bytes it wrote to the sender's buffer, or to the two its
+    /// parameters name one after the other, `null` for a message with
     /// none.
     #[serde(deserialize_with = "required")]
     pub buffer: Option<Vec<u8>>,
@@ -667,6 +719,13 @@ pub enum Signal {
         name: String,
         /// Its new value.
         value: Value,
+    },
+    /// The element's structure changed.
+    Structure {
+        /// How, by UI Automation's number.
+        change: i32,
+        /// The runtime id that came with it, of the child it is about.
+        runtime_id: Vec<i32>,
     },
     /// A notification.
     Notification {
@@ -824,7 +883,7 @@ pub enum ReaderEvent {
 pub struct Clipboard {
     /// When it changed.
     pub t: WorldTime,
-    /// Its text, `null` when it holds none.
-    #[serde(deserialize_with = "required")]
-    pub text: Option<String>,
+    /// Its text, `"none"` when it holds none, and `"unrecorded"` for a
+    /// change that another followed before the recorder read it.
+    pub text: Link<String>,
 }
