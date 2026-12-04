@@ -15,7 +15,7 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::{Bound, IdKind, IdName, IdPlace};
 use verbatim_model::property::{PropertyId, PropertyValues};
 
-use crate::arena::{Arena, Held, Key, Made, Node};
+use crate::arena::{Arena, Held, Key, Made, Names, Node};
 use crate::node::Finder;
 use crate::platform::{self, CallError, Platform, Transit};
 use crate::run::{Found, Opened, Run};
@@ -42,6 +42,8 @@ const fn acts(op: &Op) -> bool {
 pub struct Segment<'a, P: Platform> {
     pub(crate) run: &'a mut Run<P::Element>,
     pub(crate) arena: &'a mut Arena<P>,
+    /// What its batch names.
+    pub(crate) names: &'a Names<P::Element>,
 }
 
 /// Why a step has no answer.
@@ -121,7 +123,7 @@ impl<P: Platform> Segment<'_, P> {
         Finder {
             platform,
             arena: self.arena,
-            names: &self.run.names,
+            names: self.names,
         }
     }
 
@@ -209,14 +211,20 @@ impl<P: Platform> Segment<'_, P> {
             }
             Op::IsOneOf(step) => {
                 let node = self.one(platform, &step.subject)?;
-                let names = step.equal.iter().chain(&step.at_address);
+                let equal = step.equal.iter().map(|name| (name, false));
+                let names = equal.chain(step.at_address.iter().map(|name| (name, true)));
                 let mut which = None;
-                for (place, name) in (0..).zip(names) {
+                for (place, (name, at_address)) in (0..).zip(names) {
                     // A node no longer kept is none the subject is.
                     let Some(Held::Node(known)) = self.held(name.place()) else {
                         continue;
                     };
-                    if self.finder(platform).same(&node, &known)? {
+                    let mut finder = self.finder(platform);
+                    if if at_address {
+                        finder.at_address(&node, &known)?
+                    } else {
+                        finder.same(&node, &known)?
+                    } {
                         which = Some(place);
                         break;
                     }
@@ -258,7 +266,7 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     fn held(&self, place: IdPlace) -> Option<Held<P>> {
-        self.arena.named(self.run.names.get(&place)?)
+        self.arena.named(self.names.get(&place)?)
     }
 
     /// What a message's id names.
@@ -379,7 +387,7 @@ impl<P: Platform> Segment<'_, P> {
         Made {
             kind: IdKind::Node,
             window: Some(node.window),
-            identity: self.finder(platform).identity(&node.object),
+            runtime_id: self.finder(platform).runtime_id(&node.object),
             key: self.arena.keep(Held::Node(node)),
         }
     }

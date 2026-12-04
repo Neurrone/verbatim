@@ -10,13 +10,13 @@ use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{Id, Minted, Time};
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
-use verbatim_model::tell::{Payload, TellWindow};
+use verbatim_model::tell::{AcceptanceFacts, Payload, TellWindow};
 use verbatim_model::{Pid, TextDetails, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, step};
 use verbatim_reader_rules_rewrite::event::{About, Heard, Object};
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
-use verbatim_reader_rules_rewrite::world::Element;
+use verbatim_reader_rules_rewrite::world::{Element, stepping};
 use verbatim_world::{Deed, SimTime};
 
 const WORLD: &str =
@@ -75,7 +75,7 @@ impl Served {
     }
 
     pub fn input(&mut self, input: Input<Element>) {
-        let effects = self.outpost.step(input, Time(self.now));
+        let effects = stepping(|| self.outpost.step(input, Time(self.now)));
         self.bench.take(effects);
     }
 
@@ -117,6 +117,18 @@ impl Served {
     pub fn heard(&mut self, follow: u64, kind: EventKind) {
         let mut platform = self.bench.platform(self.now);
         let element = platform.focused(&[]).expect("a focus");
+        self.heard_of(follow, kind, element, None);
+    }
+
+    /// An event of a follow on `element`, whose window may be hung.
+    pub fn heard_of(
+        &mut self,
+        follow: u64,
+        kind: EventKind,
+        element: Element,
+        hung: Option<Box<AcceptanceFacts>>,
+    ) {
+        let mut platform = self.bench.platform(self.now);
         let runtime_id = platform.runtime_id(&element).expect("an id");
         self.input(Input::Heard(
             request(follow),
@@ -125,10 +137,10 @@ impl Served {
                 about: About {
                     kind,
                     process: Pid(8120),
-                    identity: "notepad".to_owned(),
+                    running: None,
                     thread: 8124,
                     at: Time(self.now),
-                    hung: false,
+                    hung,
                     cached: PropertyValues::default(),
                     payload: Payload::None,
                 },

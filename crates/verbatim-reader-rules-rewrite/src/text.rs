@@ -85,7 +85,7 @@ const fn range_unit(unit: TextUnit) -> Result<RangeUnit, Miss> {
 
 /// A byte offset or length as a message carries it. What is measured is
 /// bounded far below the type's end.
-fn small(number: usize) -> u32 {
+pub(crate) fn small(number: usize) -> u32 {
     u32::try_from(number).unwrap_or(u32::MAX)
 }
 

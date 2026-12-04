@@ -1,10 +1,14 @@
 //! A reader's workers: one job at a time each, the rest waiting at its
-//! slot in order.
+//! slot in order. It alone knows where a request's job is.
 
 use std::collections::{BTreeMap, VecDeque};
 
-use verbatim_model::peer::RequestNumber;
+use verbatim_model::peer::batch::MOST_ABANDONED;
+use verbatim_model::peer::{CancelReason, RequestNumber};
 
+use crate::arena::Names;
+use crate::event::EventCheck;
+use crate::platform::Transit;
 use crate::reader::Effect;
 use crate::run::Run;
 use crate::worker::{Job, Outcome};
@@ -20,8 +24,12 @@ pub struct WorkerId(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Idle,
-    /// Its job is this request's, or no request's.
-    Busy(Option<RequestNumber>),
+    /// Its job is no request's.
+    Busy,
+    /// Its job is this request's.
+    Running(RequestNumber),
+    /// Its job is this request's, which Core awaits no more.
+    Withdrawn(RequestNumber),
 }
 
 #[derive(Debug)]
@@ -36,18 +44,26 @@ struct Post<E> {
 /// A reader's workers.
 #[derive(Debug)]
 pub struct Crew<E> {
+    /// How many workers of a slot may be abandoned, for a reader of many
+    /// applications, which one of them must not end. `None` for a reader
+    /// that Core replaces once it has abandoned [`MOST_ABANDONED`].
+    pub most_abandoned: Option<usize>,
     next: u64,
+    /// The slots that have a worker.
     posts: BTreeMap<Slot, Post<E>>,
     /// Those whose calls have not returned, with the slots they were at.
     abandoned: BTreeMap<WorkerId, Slot>,
+    pub(crate) effects: Vec<Effect<E>>,
 }
 
 impl<E> Default for Crew<E> {
     fn default() -> Self {
         Self {
+            most_abandoned: None,
             next: 0,
             posts: BTreeMap::new(),
             abandoned: BTreeMap::new(),
+            effects: Vec::new(),
         }
     }
 }
@@ -60,30 +76,34 @@ const fn request<E>(job: &Job<E>) -> Option<RequestNumber> {
 }
 
 impl<E> Crew<E> {
-    fn start(&mut self, effects: &mut Vec<Effect<E>>) -> WorkerId {
+    fn start(&mut self) -> WorkerId {
         let worker = WorkerId(self.next);
         self.next += 1;
-        effects.push(Effect::Start(worker));
+        self.effects.push(Effect::Start(worker));
         worker
     }
 
-    /// A slot with a new worker.
-    pub(crate) fn open(&mut self, effects: &mut Vec<Effect<E>>) -> Slot {
-        let worker = self.start(effects);
-        // No two slots begin with one worker.
-        let slot = Slot(worker.0);
+    fn man(&mut self, slot: Slot, worker: WorkerId, closing: bool) {
         let post = Post {
             worker,
             stage: Stage::Idle,
             jobs: VecDeque::new(),
-            closing: false,
+            closing,
         };
         self.posts.insert(slot, post);
+    }
+
+    /// A slot with a new worker.
+    pub fn open(&mut self) -> Slot {
+        let worker = self.start();
+        // No two slots begin with one worker.
+        let slot = Slot(worker.0);
+        self.man(slot, worker, false);
         slot
     }
 
     /// Ends a slot's worker once the jobs it has are done.
-    pub(crate) fn close(&mut self, slot: Slot) {
+    pub fn close(&mut self, slot: Slot) {
         if let Some(post) = self.posts.get_mut(&slot) {
             post.closing = true;
         }
@@ -95,8 +115,12 @@ impl<E> Crew<E> {
     }
 
     /// Gives a slot a job, the rest of a batch that has begun before the
-    /// others.
-    pub(crate) fn give(&mut self, slot: Slot, job: Job<E>) {
+    /// others. One whose worker has ended gets another for it.
+    pub fn give(&mut self, slot: Slot, job: Job<E>) {
+        if !self.posts.contains_key(&slot) {
+            let worker = self.start();
+            self.man(slot, worker, true);
+        }
         if let Some(post) = self.posts.get_mut(&slot) {
             if matches!(&job, Job::Steps(run) if run.has_begun()) {
                 post.jobs.push_front(job);
@@ -106,77 +130,142 @@ impl<E> Crew<E> {
         }
     }
 
-    /// Takes back a request's job that waits, and its slot.
-    pub(crate) fn take(&mut self, number: RequestNumber) -> Option<(Slot, Run<E>)> {
-        self.posts.iter_mut().find_map(|(slot, post)| {
+    /// Gives a slot the calls of an event, in place of those that wait of an
+    /// event it replaces.
+    pub fn check(&mut self, slot: Slot, check: EventCheck<E>) {
+        let key = check.merge_key();
+        if key.is_some() {
+            let jobs = self.posts.get_mut(&slot).map(|post| &mut post.jobs);
+            let older = jobs.and_then(|jobs| {
+                let older =
+                    |job: &Job<E>| matches!(job, Job::Check(older) if older.merge_key() == key);
+                let place = jobs.iter().position(older)?;
+                jobs.remove(place)
+            });
+            if let Some(Job::Check(older)) = older {
+                self.release(slot, older.leavings());
+            }
+        }
+        self.give(slot, Job::Check(Box::new(check)));
+    }
+
+    /// Releases elements no one keeps.
+    pub fn release(&mut self, slot: Slot, elements: Vec<Transit<E>>) {
+        self.give(slot, Job::Release(Vec::new(), elements));
+    }
+
+    /// Releases all that a batch holds, which is not to be answered.
+    pub fn discard(&mut self, slot: Slot, run: Run<E>) {
+        let (keys, elements) = run.leavings();
+        if !keys.is_empty() || !elements.is_empty() {
+            self.give(slot, Job::Release(keys, elements));
+        }
+    }
+
+    /// The requests at a slot that Core awaits.
+    #[must_use]
+    pub fn requests(&self, slot: Slot) -> Vec<RequestNumber> {
+        let Some(post) = self.posts.get(&slot) else {
+            return Vec::new();
+        };
+        let running = match post.stage {
+            Stage::Running(number) => Some(number),
+            _ => None,
+        };
+        running
+            .into_iter()
+            .chain(post.jobs.iter().filter_map(request))
+            .collect()
+    }
+
+    /// Takes a request's job back, or leaves it to its worker to finish for
+    /// no one. A foreground stop, of a request withdrawn before too, abandons
+    /// that worker to its call, and gives it.
+    pub(crate) fn withdraw(
+        &mut self,
+        number: RequestNumber,
+        reason: CancelReason,
+    ) -> Option<WorkerId> {
+        let mut posts = self.posts.iter_mut();
+        let (slot, waiting) = posts.find_map(|(slot, post)| {
+            if matches!(post.stage, Stage::Running(own) | Stage::Withdrawn(own) if own == number) {
+                post.stage = Stage::Withdrawn(number);
+                return Some((*slot, None));
+            }
             let mut jobs = post.jobs.iter();
             let place = jobs.position(|job| request(job) == Some(number))?;
-            match post.jobs.remove(place)? {
-                Job::Steps(run) | Job::Look(run, _) => Some((*slot, run)),
-                _ => None,
+            Some((*slot, post.jobs.remove(place)))
+        })?;
+        match waiting {
+            Some(Job::Steps(run) | Job::Look(run, _)) => {
+                self.discard(slot, run);
+                None
             }
+            _ if reason == CancelReason::ForegroundStop && self.may_abandon(slot) => {
+                let worker = self.start();
+                let post = self.posts.get_mut(&slot)?;
+                post.stage = Stage::Idle;
+                let old = std::mem::replace(&mut post.worker, worker);
+                self.abandoned.insert(old, slot);
+                Some(old)
+            }
+            _ => None,
+        }
+    }
+
+    fn may_abandon(&self, slot: Slot) -> bool {
+        self.most_abandoned.is_none_or(|most| {
+            let of_slot = self.abandoned.values().filter(|of| **of == slot);
+            of_slot.count() < most && self.abandoned() + 1 < MOST_ABANDONED
         })
     }
 
-    /// The slot whose worker runs this request.
-    pub(crate) fn running(&self, number: RequestNumber) -> Option<Slot> {
-        let mut posts = self.posts.iter();
-        let found = posts.find(|(_, post)| post.stage == Stage::Busy(Some(number)));
-        found.map(|(slot, _)| *slot)
+    /// How many workers are abandoned.
+    pub(crate) fn abandoned(&self) -> u32 {
+        u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX)
     }
 
-    /// Replaces a slot's worker, whose call has not returned. The jobs
-    /// waiting go to the new one.
-    pub(crate) fn abandon(&mut self, slot: Slot, effects: &mut Vec<Effect<E>>) -> Option<WorkerId> {
-        let worker = self.start(effects);
-        let post = self.posts.get_mut(&slot)?;
-        post.stage = Stage::Idle;
-        let old = std::mem::replace(&mut post.worker, worker);
-        self.abandoned.insert(old, slot);
-        Some(old)
-    }
-
-    /// How many workers are abandoned, in all or of one slot.
-    pub(crate) fn abandoned(&self, of: Option<Slot>) -> usize {
-        let slots = self.abandoned.values();
-        slots
-            .filter(|slot| of.is_none_or(|of| of == **slot))
-            .count()
-    }
-
-    /// What a worker's job gave. An abandoned worker releases it and ends.
-    pub(crate) fn completed(
+    /// What a worker's job gave, `None` when no one awaits it. An abandoned
+    /// worker releases it and ends.
+    pub fn completed(
         &mut self,
         worker: WorkerId,
         outcome: Outcome<E>,
-        effects: &mut Vec<Effect<E>>,
     ) -> Option<(Slot, Outcome<E>)> {
         let mut posts = self.posts.iter_mut();
-        if let Some((slot, post)) = posts.find(|(_, post)| post.worker == worker) {
-            post.stage = Stage::Idle;
-            return Some((*slot, outcome));
+        let Some((slot, post)) = posts.find(|(_, post)| post.worker == worker) else {
+            self.abandoned.remove(&worker);
+            self.effects.push(Effect::End(worker, outcome));
+            self.effects
+                .push(Effect::Log("an abandoned worker's answer"));
+            return None;
+        };
+        let slot = *slot;
+        let stage = std::mem::replace(&mut post.stage, Stage::Idle);
+        match outcome {
+            Outcome::Ran(run) if matches!(stage, Stage::Withdrawn(_)) => {
+                self.discard(slot, run);
+                None
+            }
+            outcome => Some((slot, outcome)),
         }
-        self.abandoned.remove(&worker);
-        effects.push(Effect::End(worker, outcome));
-        None
     }
 
-    /// Gives each idle worker its next job, which `ready` readies.
-    pub(crate) fn dispatch(
-        &mut self,
-        effects: &mut Vec<Effect<E>>,
-        mut ready: impl FnMut(&mut Run<E>),
-    ) {
+    /// Gives each idle worker its next job, with what `names` says a batch
+    /// names.
+    pub(crate) fn dispatch(&mut self, names: impl Fn(&Run<E>) -> Names<E>) {
+        let effects = &mut self.effects;
         self.posts.retain(|_, post| {
             if post.stage != Stage::Idle {
                 return true;
             }
-            if let Some(mut job) = post.jobs.pop_front() {
-                if let Job::Steps(run) | Job::Look(run, _) = &mut job {
-                    ready(run);
-                }
-                post.stage = Stage::Busy(request(&job));
-                effects.push(Effect::Job(post.worker, job));
+            if let Some(job) = post.jobs.pop_front() {
+                let (stage, names) = match &job {
+                    Job::Steps(run) | Job::Look(run, _) => (Stage::Running(run.number), names(run)),
+                    _ => (Stage::Busy, Names::new()),
+                };
+                post.stage = stage;
+                effects.push(Effect::Job(post.worker, job, names));
             } else if post.closing {
                 effects.push(Effect::End(post.worker, Outcome::Done));
                 return false;

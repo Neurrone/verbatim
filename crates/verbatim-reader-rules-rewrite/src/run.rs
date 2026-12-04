@@ -8,7 +8,7 @@ use verbatim_model::peer::batch::{Batch, Holds, Op, PointOf, StepOutcome, StepPl
 use verbatim_model::peer::{Bound, IdPlace, IdRef, RequestNumber};
 use verbatim_model::request::FollowGroup;
 
-use crate::arena::{Key, Made, Named, Names};
+use crate::arena::{Key, Made};
 use crate::platform::Transit;
 
 /// What a later step may name of a step.
@@ -40,8 +40,6 @@ pub struct Run<E> {
     /// Its request.
     pub number: RequestNumber,
     pub(crate) batch: Arc<Batch>,
-    /// The ids it names, as its root found them when its job was given.
-    pub names: Names<E>,
     /// How long Core awaits it: a step that acts does not run later.
     pub(crate) due: Bound,
     outcomes: Vec<StepOutcome>,
@@ -60,7 +58,6 @@ impl<E> Run<E> {
         Self {
             number,
             batch: Arc::new(batch),
-            names: Names::new(),
             due,
             outcomes: Vec::new(),
             found: Vec::new(),
@@ -159,12 +156,8 @@ impl<E> Run<E> {
         let opened = self.opened.iter().map(|opened| opened.node.key);
         let made = self.made.iter().map(|made| made.key);
         let keys = made.chain(opened).chain(self.spare).collect();
-        let lent = self.names.into_values().filter_map(|name| match name {
-            Named::Kept(_) => None,
-            Named::Lent(lent) => Some(lent.element),
-        });
         let follows = self.opened.into_iter().flat_map(|opened| opened.elements);
-        (keys, lent.chain(follows).collect())
+        (keys, follows.collect())
     }
 
     /// What it answers: the objects in its table's order, and each step's

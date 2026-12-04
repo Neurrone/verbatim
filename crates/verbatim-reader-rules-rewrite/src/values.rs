@@ -6,7 +6,6 @@ use verbatim_model::property::{
     MsaaRead, Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
     UiaConversion,
 };
-use verbatim_model::request::HeldIds;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
 use crate::platform::{Access, Call, CallError, Field, Platform, Value};
@@ -504,12 +503,7 @@ impl<P: Platform> Msaa<'_, P> {
             MsaaRead::FocusedWithin => Some(PropertyValue::Flag(self.focused_within()?)),
             MsaaRead::Address => {
                 let ids = self.platform.object_ids(self.object);
-                ids.map(|ids| {
-                    PropertyValue::MsaaAddress(HeldIds {
-                        event: Some(ids),
-                        held_child: ids.child,
-                    })
-                })
+                Some(PropertyValue::MsaaAddress(ids))
             }
             // TODO(port): an edit control's text (the editable text phase).
             MsaaRead::TextSummary => None,
@@ -525,13 +519,13 @@ impl<P: Platform> Msaa<'_, P> {
         let Some(facts) = self.platform.window(self.window) else {
             return Err(CallError::Gone);
         };
-        let Some(ids) = self.platform.object_ids(self.object) else {
-            return Ok(None);
-        };
-        if !facts.class.contains("SysTreeView32") || ids.child <= 0 {
+        // NVDA asks by the child id of the event.
+        let ids = self.platform.object_ids(self.object);
+        let child = ids.event.map_or(ids.held_child, |event| event.child);
+        if !facts.class.contains("SysTreeView32") || child <= 0 {
             return Ok(None);
         }
-        let child = u64::from(ids.child.cast_unsigned());
+        let child = u64::from(child.cast_unsigned());
         let item = self
             .platform
             .message(self.window, FROM_CHILD_ID, child, 0)?;

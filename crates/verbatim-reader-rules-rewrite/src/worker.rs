@@ -5,7 +5,7 @@ use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::{Done, StepOutcome, Waited};
 use verbatim_model::request::FollowGroup;
 
-use crate::arena::{Arena, Key};
+use crate::arena::{Arena, Key, Names};
 use crate::crew::WorkerId;
 use crate::event::{CheckedEvent, EventCheck};
 use crate::execute::{Segment, of_worker};
@@ -85,14 +85,18 @@ impl<P: Platform> Worker<P> {
         self.arena.len()
     }
 
-    /// Runs a job. A hung call never returns from it.
-    pub fn run(&mut self, job: Job<P::Element>) -> Outcome<P::Element> {
+    /// Runs a job, whose batch names `names`. A hung call never returns from
+    /// it. Every element lent for it is let go here, as the last reference to
+    /// one may be, and that calls its application.
+    #[expect(clippy::needless_pass_by_value, reason = "they are let go here")]
+    pub fn run(&mut self, job: Job<P::Element>, names: Names<P::Element>) -> Outcome<P::Element> {
         match job {
-            Job::Steps(run) => Outcome::Ran(self.steps(run)),
+            Job::Steps(run) => Outcome::Ran(self.steps(run, &names)),
             Job::Look(mut run, look) => {
                 let segment = Segment {
                     run: &mut run,
                     arena: &mut self.arena,
+                    names: &names,
                 };
                 if let Some(waited) = segment.look(&mut self.platform, look) {
                     let effect = Done::WaitForCaret(Waited::Effect);
@@ -101,7 +105,7 @@ impl<P: Platform> Worker<P> {
                         ..Found::default()
                     };
                     run.answer_with(waited, found);
-                    run = self.steps(run);
+                    run = self.steps(run, &names);
                 }
                 Outcome::Ran(run)
             }
@@ -130,16 +134,15 @@ impl<P: Platform> Worker<P> {
         }
     }
 
-    fn steps(&mut self, mut run: Run<P::Element>) -> Run<P::Element> {
+    fn steps(&mut self, mut run: Run<P::Element>, names: &Names<P::Element>) -> Run<P::Element> {
         if run.next().is_some_and(of_worker) {
             let arena = &mut self.arena;
             let run = &mut run;
-            self.platform.run_segment(Segment { run, arena });
+            self.platform.run_segment(Segment { run, arena, names });
         }
         if run.next().is_none() {
             self.arena.release(&std::mem::take(&mut run.spare));
         }
-        run.names.clear();
         run
     }
 }

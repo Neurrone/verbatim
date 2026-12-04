@@ -42,13 +42,9 @@ pub enum Input<E> {
     Due,
 }
 
-/// A request Core awaits, or whose worker still runs.
+/// A request Core awaits that is more than a job.
 #[derive(Debug)]
 enum Request<E> {
-    /// A batch with a job given or running.
-    Running,
-    /// A batch Core awaits no more, whose job runs.
-    Withdrawn,
     /// A batch between two looks for a key's effect.
     Waiting(Watch, Box<Run<E>>),
     /// A batch whose look is given or running.
@@ -70,8 +66,8 @@ impl<E: Clone> Default for Outpost<E> {
     fn default() -> Self {
         let mut reader = Reader::default();
         Self {
-            reading: reader.open(),
-            registering: reader.open(),
+            reading: reader.crew.open(),
+            registering: reader.crew.open(),
             reader,
             requests: BTreeMap::new(),
         }
@@ -84,8 +80,8 @@ impl<E: Clone> Outpost<E> {
         match input {
             Input::Core(message) => self.message(message, now),
             Input::Completed(worker, outcome) => {
-                if let Some((slot, outcome)) = self.reader.completed(worker, outcome) {
-                    self.completed(slot, outcome, now);
+                if let Some((_, outcome)) = self.reader.crew.completed(worker, outcome) {
+                    self.completed(outcome, now);
                 }
             }
             Input::Heard(follow, window, heard) => self.heard(follow, window, heard),
@@ -150,14 +146,14 @@ impl<E: Clone> Outpost<E> {
         }
         while let Some(op) = run.next() {
             if of_worker(op) {
-                self.requests.insert(number, Request::Running);
-                self.reader.give(self.reading, Job::Steps(run));
+                self.reader.crew.give(self.reading, Job::Steps(run));
                 return;
             }
             let outcome = match (run.unrun(), op) {
                 (Some(outcome), _) => outcome,
                 (None, Op::WaitForCaret(step)) => {
-                    let waiting = Request::Waiting(Watch::new(&step.wait, now), Box::new(run));
+                    let watch = Watch::new(step, run.batch(), now);
+                    let waiting = Request::Waiting(watch, Box::new(run));
                     self.requests.insert(number, waiting);
                     return;
                 }
@@ -167,7 +163,6 @@ impl<E: Clone> Outpost<E> {
             };
             run.answer(outcome);
         }
-        self.requests.remove(&number);
         self.reader.answer(self.reading, run);
     }
 
@@ -179,6 +174,7 @@ impl<E: Clone> Outpost<E> {
         if !opened.elements.is_empty() {
             let on = Registering::Elements(opened.elements, opened.group);
             self.reader
+                .crew
                 .give(self.registering, Job::Register(opened.number, on));
         }
     }
@@ -194,12 +190,12 @@ impl<E: Clone> Outpost<E> {
             if let Some(Request::Waiting(mut watch, run)) = self.requests.remove(&number) {
                 let look = watch.look(now);
                 self.requests.insert(number, Request::Looking(watch));
-                self.reader.give(self.reading, Job::Look(*run, look));
+                self.reader.crew.give(self.reading, Job::Look(*run, look));
             }
         }
     }
 
-    fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) {
+    fn completed(&mut self, outcome: Outcome<E>, now: Time) {
         match outcome {
             Outcome::Ran(run) => match self.requests.remove(&run.number) {
                 // The key has shown no effect yet.
@@ -210,8 +206,7 @@ impl<E: Clone> Outpost<E> {
                     let waiting = Request::Waiting(watch, Box::new(run));
                     self.requests.insert(number, waiting);
                 }
-                Some(Request::Running | Request::Looking(_)) => self.advance(run, now),
-                _ => self.reader.discard(slot, run),
+                _ => self.advance(run, now),
             },
             Outcome::Registered(number, Err(_)) => {
                 if matches!(self.requests.get(&number), Some(Request::Following(_))) {
@@ -230,35 +225,21 @@ impl<E: Clone> Outpost<E> {
     }
 
     fn unfollow(&mut self, number: RequestNumber) {
-        if let Some(Request::Following(node)) = self.requests.remove(&number) {
-            self.reader.ids.unpin(node);
-            self.reader.give(self.registering, Job::Unregister(number));
+        if let Some(Request::Following(node)) = self.requests.get(&number) {
+            self.reader.ids.unpin(*node);
+            self.requests.remove(&number);
+            self.reader
+                .crew
+                .give(self.registering, Job::Unregister(number));
         }
     }
 
     fn cancel(&mut self, number: RequestNumber, reason: CancelReason) {
-        // What waits to be sent crossed the `Cancel`, as what was sent did.
-        self.reader.forget(number);
-        match self.requests.get(&number) {
-            None | Some(Request::Withdrawn) => {}
-            Some(Request::Following(_)) => self.unfollow(number),
-            Some(Request::Waiting(..)) => {
-                if let Some(Request::Waiting(_, run)) = self.requests.remove(&number) {
-                    self.reader.discard(self.reading, *run);
-                }
-            }
-            Some(Request::Running | Request::Looking(_)) => {
-                if let Some((slot, run)) = self.reader.take(number) {
-                    self.requests.remove(&number);
-                    self.reader.discard(slot, run);
-                } else if reason == CancelReason::ForegroundStop {
-                    self.requests.remove(&number);
-                    self.reader.abandon(self.reading);
-                } else {
-                    self.requests.insert(number, Request::Withdrawn);
-                }
-            }
+        self.unfollow(number);
+        if let Some(Request::Waiting(_, run)) = self.requests.remove(&number) {
+            self.reader.crew.discard(self.reading, *run);
         }
+        self.reader.cancel(number, reason);
     }
 
     fn destroyed(&mut self, window: WindowHandle) {
@@ -277,12 +258,12 @@ impl<E: Clone> Outpost<E> {
         for number in ended.collect::<Vec<_>>() {
             self.end_follow(number);
         }
-        self.reader.ids.lose_windows(|of| of.handle == window);
+        self.reader
+            .ids
+            .lose(|_, of| of.is_some_and(|of| of.handle == window));
     }
 
-    /// Tells Core an event of a follow.
-    // TODO(port): the report of a hung window's event, which is told all the
-    // same (the product phase's hung applications).
+    /// Tells Core an event of a follow, and that its window is hung.
     fn heard(&mut self, follow: RequestNumber, window: TellWindow, heard: Heard<E>) {
         let Heard { about, object } = heard;
         let node = match self.requests.get(&follow) {
@@ -291,14 +272,18 @@ impl<E: Clone> Outpost<E> {
         };
         let Some(node) = node else {
             if let Object::Uia { element, .. } = object {
-                self.reader.release(self.registering, element);
+                self.reader.crew.release(self.registering, vec![element]);
             }
-            self.reader.log("an event of a follow that has ended");
+            self.reader
+                .effect(Effect::Log("an event of a follow that has ended"));
             return;
         };
+        if let Some(hang) = about.hang() {
+            self.reader.tell(follow, Item::Event(Box::new(hang)));
+        }
         for request in self.requests.values_mut() {
             if let Request::Waiting(watch, _) | Request::Looking(watch) = request {
-                watch.heard(about.at);
+                watch.heard(about.kind, node.id, about.at);
             }
         }
         let named = IdPlace {
@@ -322,7 +307,7 @@ impl<E: Clone> Outpost<E> {
                         runtime_id,
                     }
                 } else {
-                    self.reader.release(self.registering, element);
+                    self.reader.crew.release(self.registering, vec![element]);
                     Told::Followed { runtime_id }
                 }
             }
@@ -336,16 +321,7 @@ impl<E: Clone> Outpost<E> {
         };
         let tell = Tell {
             ids,
-            kind: about.kind,
-            process: about.process,
-            thread: about.thread,
-            at: about.at,
-            object,
-            cached: about.cached,
-            payload: about.payload,
-            window,
-            owners: Vec::new(),
-            checked: None,
+            ..about.tell(object, window)
         };
         self.reader.tell(follow, Item::Event(Box::new(tell)));
     }

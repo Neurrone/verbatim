@@ -10,12 +10,13 @@ use std::collections::BTreeMap;
 use verbatim_model::Pid;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Done, Filters, Followed, Following, Op, StepOutcome, StepRefusal,
+    Done, Filters, Follow, Followed, Following, Op, StepOutcome, StepRefusal,
 };
 use verbatim_model::peer::{
-    Ask, Asked, CancelReason, Checked, EndReason, IdPlace, IdRef, Item, Outcome as Ending, Refusal,
-    RequestNumber, Tell, Time, ToPeer, Told,
+    Ask, Asked, CancelReason, Checked, EndReason, IdPlace, IdRef, Item, Outcome as Ending,
+    ProcessKey, Refusal, RequestNumber, Tell, Time, ToPeer, Told,
 };
+use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{Probe, probe_stands};
 use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
@@ -32,7 +33,7 @@ use self::foreground::Pending;
 
 /// How many of an application's reading workers may be abandoned to calls
 /// that never return.
-const MAX_ABANDONED: usize = 2;
+const MOST_ABANDONED_EACH: usize = 2;
 
 /// What the listener takes.
 #[derive(Debug)]
@@ -44,51 +45,39 @@ pub enum Input<E> {
     /// An event.
     Heard(Heard<E>),
     /// A process exited.
-    Exited(Pid),
+    Exited(ProcessKey),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
     /// What was due is.
     Due,
 }
 
-/// A batch Core awaits, or whose worker still runs.
-#[derive(Debug)]
-enum Request<E> {
-    /// Its job, over this application's elements, is given or running.
-    Running(Pid),
-    /// Core awaits it no more, and its job runs.
-    Withdrawn,
-    /// Its next step is a `Barrier`, behind held events.
-    Barrier(Run<E>),
-}
-
 /// The desktop's follow.
 #[derive(Debug)]
-enum Desktop<E> {
-    /// Core has asked none.
-    None,
-    /// Its registration is being made. The updates wait for it, in order.
-    Registering {
-        number: RequestNumber,
-        filters: Filters,
-        updates: Vec<(Run<E>, Filters)>,
-    },
-    /// Events are heard.
-    Following {
-        number: RequestNumber,
-        filters: Filters,
-    },
+struct Desktop {
+    number: RequestNumber,
+    filters: Filters,
+    /// Whether its registration is made.
+    registered: bool,
 }
 
-/// An application whose events are heard.
+/// The workers of an application whose elements are heard of.
 #[derive(Debug)]
-struct ListenedApp {
+struct Workers {
     /// Where the calls are made as its events are delivered.
     check: Slot,
-    /// Where its elements are read for Core.
+    /// Where its elements are read for Core, and released.
     reading: Slot,
     /// The probes of the last half second.
     probes: Vec<Probe>,
+}
+
+/// An application Core knows.
+#[derive(Debug)]
+struct ListenedApp {
+    /// When its process was created.
+    created: Option<u64>,
+    workers: Option<Workers>,
 }
 
 /// The listener's root.
@@ -96,8 +85,10 @@ struct ListenedApp {
 pub struct Listener<E> {
     reader: Reader<E>,
     registering: Slot,
-    requests: BTreeMap<RequestNumber, Request<E>>,
-    desktop: Desktop<E>,
+    /// The batches whose next step must wait, each with the slot of what it
+    /// has brought.
+    waiting: BTreeMap<RequestNumber, (Slot, Run<E>)>,
+    desktop: Option<Desktop>,
     apps: BTreeMap<Pid, ListenedApp>,
     pending: Pending<(About, Msaa)>,
 }
@@ -105,37 +96,44 @@ pub struct Listener<E> {
 impl<E: Clone> Default for Listener<E> {
     fn default() -> Self {
         let mut reader = Reader::default();
+        reader.crew.most_abandoned = Some(MOST_ABANDONED_EACH);
         Self {
-            registering: reader.open(),
+            registering: reader.crew.open(),
             reader,
-            requests: BTreeMap::new(),
-            desktop: Desktop::None,
+            waiting: BTreeMap::new(),
+            desktop: None,
             apps: BTreeMap::new(),
             pending: Pending::Clear,
         }
     }
 }
 
-/// Whether NVDA drops a `WinEvent` by what came with it
-/// (`IAccessibleHandler/internalWinEventHandler.py`).
-fn dropped(kind: EventKind, msaa: &Msaa) -> bool {
+/// Whether NVDA takes a `WinEvent`, by what came with it
+/// (`IAccessibleHandler/internalWinEventHandler.py`). It takes an event of a
+/// window's own object as its client object's.
+fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
     const WINDOW: i32 = 0;
     const CLIENT: i32 = -4;
     const CURSOR: i32 = -9;
-    let ids = msaa.ids;
-    let class = match &msaa.window {
-        TellWindow::Found(facts) => facts.window.class.as_str(),
-        // A destroyed window's facts may have gone with it.
-        _ if kind == EventKind::Destroy => "",
-        _ => return true,
+    let ids = &mut msaa.ids;
+    let of_window = ids.object == WINDOW && ids.child == 0;
+    if kind == EventKind::Destroy {
+        return of_window;
+    }
+    let TellWindow::Found(facts) = &msaa.window else {
+        return false;
     };
-    class == "MSNHiddenWindowClass"
-        || match kind {
-            EventKind::Destroy => ids.object != WINDOW || ids.child != 0,
-            EventKind::NameChange => ids.object == CURSOR,
-            EventKind::Show => ids.object != CLIENT && ids.object <= 0,
-            _ => false,
-        }
+    let taken = match kind {
+        EventKind::NameChange => ids.object != CURSOR,
+        // A window's is taken of the one in front alone (ADR 0003).
+        EventKind::Show if of_window => msaa.front == Some(ids.window),
+        EventKind::Show => ids.object == CLIENT || ids.object > 0,
+        _ => true,
+    };
+    if of_window {
+        ids.object = CLIENT;
+    }
+    taken && facts.window.class != "MSNHiddenWindowClass"
 }
 
 /// Whether an event of this kind is dropped when its window is hung.
@@ -151,30 +149,13 @@ const fn hang_tested(kind: EventKind) -> bool {
     )
 }
 
-/// An event with no id and nothing found.
-fn tell(about: About, object: Told, window: TellWindow) -> Tell {
-    Tell {
-        ids: Vec::new(),
-        kind: about.kind,
-        process: about.process,
-        thread: about.thread,
-        at: about.at,
-        object,
-        cached: about.cached,
-        payload: about.payload,
-        window,
-        owners: Vec::new(),
-        checked: None,
-    }
-}
-
 impl<E: Clone> Listener<E> {
     /// Takes an input, and says what to do.
     pub fn step(&mut self, input: Input<E>, now: Time) -> Vec<Effect<E>> {
         match input {
             Input::Core(message) => self.message(message),
             Input::Completed(worker, outcome) => {
-                if let Some((slot, outcome)) = self.reader.completed(worker, outcome) {
+                if let Some((slot, outcome)) = self.reader.crew.completed(worker, outcome) {
                     self.completed(slot, outcome, now);
                 }
             }
@@ -185,6 +166,9 @@ impl<E: Clone> Listener<E> {
         }
         let due = self.pending.due(now);
         self.tell_held(due);
+        for (slot, run) in std::mem::take(&mut self.waiting).into_values() {
+            self.advance(slot, run);
+        }
         self.reader.finish()
     }
 
@@ -210,7 +194,10 @@ impl<E: Clone> Listener<E> {
             }) => {
                 self.reader.held(&held);
                 match ask {
-                    Asked::Batch(batch) => self.advance(Run::new(number, due, batch)),
+                    // A batch no worker has run brings nothing.
+                    Asked::Batch(batch) => {
+                        self.advance(self.registering, Run::new(number, due, batch));
+                    }
                     Asked::Serve(_) | Asked::Listen => {
                         self.reader
                             .end(number, Ending::Refused(Refusal::Unsupported));
@@ -219,7 +206,11 @@ impl<E: Clone> Listener<E> {
             }
             ToPeer::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
-                    self.cancel(number, reason);
+                    self.unfollow(number);
+                    if let Some((slot, run)) = self.waiting.remove(&number) {
+                        self.reader.crew.discard(slot, run);
+                    }
+                    self.reader.cancel(number, reason);
                 }
                 self.reader.held(&cancel.held);
             }
@@ -227,24 +218,14 @@ impl<E: Clone> Listener<E> {
         }
     }
 
-    /// The application whose elements a batch names.
-    fn app_of(&self, run: &Run<E>) -> Option<Pid> {
-        let mut named = run.batch().ids().iter();
-        named.find_map(|(_, id)| self.reader.ids.minted(*id)?.window?.process)
-    }
-
-    /// Takes a batch on: answers the steps that are the root's, and gives
-    /// the others to its application's reading worker.
-    fn advance(&mut self, mut run: Run<E>) {
-        let number = run.number;
+    /// Takes a batch on, which `slot` has run so far: answers the steps that
+    /// are the root's, and gives the others to the worker that reads for the
+    /// application its ids are of.
+    fn advance(&mut self, slot: Slot, mut run: Run<E>) {
         while let Some(op) = run.next() {
-            if of_worker(op) {
-                let process = self.app_of(&run);
-                let app = process.and_then(|process| Some((process, self.apps.get(&process)?)));
-                if let Some((process, app)) = app {
-                    self.requests.insert(number, Request::Running(process));
-                    self.reader.give(app.reading, Job::Steps(run));
-                    return;
+            if of_worker(op) && !matches!(op, Op::Follow(_)) {
+                if let Some(slot) = self.reader.ids.slot(run.batch()) {
+                    return self.reader.crew.give(slot, Job::Steps(run));
                 }
                 // It reads what it heard, and nothing else.
                 let ending = if run.batch().ids().is_empty() {
@@ -252,256 +233,187 @@ impl<E: Clone> Listener<E> {
                 } else {
                     Ending::NotThere
                 };
-                self.requests.remove(&number);
-                self.reader.end(number, ending);
-                return;
+                self.reader.end(run.number, ending);
+                return self.reader.crew.discard(slot, run);
             }
             let outcome = match (run.unrun(), op) {
-                (Some(outcome), _) => outcome,
+                (None, Op::Follow(step)) => self.follow(step),
+                // TODO(port): a `Barrier` that waits for the checks begun
+                // before it, once the message says whether it is to.
                 (None, Op::Barrier(_)) => {
-                    if self.pending.until().is_some() {
-                        self.requests.insert(number, Request::Barrier(run));
-                        return;
-                    }
-                    StepOutcome::Done(Done::Barrier(self.reader.vitals()))
+                    let held = self.pending.until().is_some();
+                    (!held).then(|| StepOutcome::Done(Done::Barrier(self.reader.vitals())))
                 }
-                (None, Op::Follow(step)) => match &step.of {
-                    Followed::Desktop(filters) => {
-                        let (follow, filters) = (step.number, filters.clone());
-                        match self.follow(follow, filters, run) {
-                            Some((answered, outcome)) => {
-                                run = answered;
-                                outcome
-                            }
-                            None => return,
-                        }
-                    }
-                    Followed::Object { .. } => StepOutcome::Refused(StepRefusal::Unsupported),
-                },
-                (None, _) => StepOutcome::Refused(StepRefusal::Unsupported),
+                (outcome, _) => outcome.or(Some(StepOutcome::Refused(StepRefusal::Unsupported))),
+            };
+            let Some(outcome) = outcome else {
+                self.waiting.insert(run.number, (slot, run));
+                return;
             };
             run.answer(outcome);
         }
-        let app = match self.requests.remove(&number) {
-            Some(Request::Running(process)) => self.apps.get(&process),
-            _ => None,
-        };
-        // A batch no worker ran brings no object.
-        let slot = app.map_or(self.registering, |app| app.reading);
         self.reader.answer(slot, run);
     }
 
-    /// Opens the desktop's follow, or takes its newer filters. An update
-    /// before the registration is made waits for it.
-    fn follow(
-        &mut self,
-        number: RequestNumber,
-        filters: Filters,
-        run: Run<E>,
-    ) -> Option<(Run<E>, StepOutcome)> {
-        let opened = match &mut self.desktop {
-            Desktop::None => {
-                let job = Job::Register(number, Registering::Desktop);
-                self.reader.give(self.registering, job);
-                self.desktop = Desktop::Registering {
-                    number,
-                    filters,
-                    updates: Vec::new(),
-                };
-                Following::Opened
-            }
-            Desktop::Registering { updates, .. } => {
-                updates.push((run, filters));
-                return None;
-            }
-            Desktop::Following { filters: own, .. } => {
-                *own = filters;
+    /// Opens the desktop's follow, or takes its newer filters; `None` while
+    /// its registration is being made.
+    fn follow(&mut self, step: &Follow) -> Option<StepOutcome> {
+        let Followed::Desktop(filters) = &step.of else {
+            return Some(StepOutcome::Refused(StepRefusal::Unsupported));
+        };
+        let filters = filters.clone();
+        let following = match &mut self.desktop {
+            Some(desktop) if !desktop.registered => return None,
+            Some(desktop) => {
+                desktop.filters = filters;
                 Following::Updated
             }
+            None => {
+                for process in &filters.known {
+                    self.know(*process);
+                }
+                let job = Job::Register(step.number, Registering::Desktop);
+                self.reader.crew.give(self.registering, job);
+                self.desktop = Some(Desktop {
+                    number: step.number,
+                    filters,
+                    registered: false,
+                });
+                Following::Opened
+            }
         };
-        Some((run, StepOutcome::Done(Done::Follow(opened))))
+        Some(StepOutcome::Done(Done::Follow(following)))
     }
 
-    fn registered(&mut self, made: bool) {
-        match std::mem::replace(&mut self.desktop, Desktop::None) {
-            Desktop::Registering {
-                number,
-                filters,
-                updates,
-            } => {
-                if made {
-                    self.desktop = Desktop::Following { number, filters };
-                } else {
-                    self.reader.give(self.registering, Job::Unregister(number));
-                    self.reader
-                        .end(number, Ending::Ended(EndReason::FollowEnded));
-                }
-                for (mut run, newer) in updates {
-                    let outcome = if let Desktop::Following { filters, .. } = &mut self.desktop {
-                        *filters = newer;
-                        StepOutcome::Done(Done::Follow(Following::Updated))
-                    } else {
-                        StepOutcome::Failed
-                    };
-                    run.answer(outcome);
-                    self.advance(run);
+    /// Ends the desktop's follow, if it has this number; whether it did.
+    fn unfollow(&mut self, number: RequestNumber) -> bool {
+        let follow = self.desktop.take_if(|desktop| desktop.number == number);
+        if follow.is_some() {
+            let job = Job::Unregister(number);
+            self.reader.crew.give(self.registering, job);
+            // The updates that wait for its registration.
+            for (_, run) in self.waiting.values_mut() {
+                if matches!(run.next(), Some(Op::Follow(_))) {
+                    run.answer(StepOutcome::Failed);
                 }
             }
-            desktop => self.desktop = desktop,
         }
+        follow.is_some()
     }
 
     fn completed(&mut self, slot: Slot, outcome: Outcome<E>, now: Time) {
         match outcome {
-            Outcome::Ran(run) => {
-                if let Some(Request::Running(_)) = self.requests.get(&run.number) {
-                    self.advance(run);
-                } else {
-                    self.requests.remove(&run.number);
-                    self.reader.discard(slot, run);
+            Outcome::Ran(run) => self.advance(slot, run),
+            Outcome::Checked(checked) => self.checked(slot, *checked, now),
+            Outcome::Registered(number, Ok(())) => {
+                let desktop = self.desktop.as_mut();
+                if let Some(desktop) = desktop.filter(|desktop| desktop.number == number) {
+                    desktop.registered = true;
                 }
             }
-            Outcome::Checked(checked) => self.checked(slot, *checked, now),
-            Outcome::Registered(number, made) => {
-                // One made for a follow that has ended says nothing of a
-                // later one.
-                if self.number() == Some(number) {
-                    self.registered(made.is_ok());
+            Outcome::Registered(number, Err(_)) => {
+                if self.unfollow(number) {
+                    let over = Ending::Ended(EndReason::FollowEnded);
+                    self.reader.end(number, over);
                 }
             }
             Outcome::Done => {}
         }
     }
 
-    fn cancel(&mut self, number: RequestNumber, reason: CancelReason) {
-        self.reader.forget(number);
-        if self.number() == Some(number) {
-            self.reader.give(self.registering, Job::Unregister(number));
-            let desktop = std::mem::replace(&mut self.desktop, Desktop::None);
-            if let Desktop::Registering { updates, .. } = desktop {
-                for (mut run, _) in updates {
-                    run.answer(StepOutcome::Failed);
-                    self.advance(run);
-                }
-            }
-        }
-        if let Desktop::Registering { updates, .. } = &mut self.desktop {
-            updates.retain(|(run, _)| run.number != number);
-        }
-        match self.requests.get(&number) {
-            None | Some(Request::Withdrawn) => {}
-            Some(Request::Barrier(_)) => {
-                self.requests.remove(&number);
-            }
-            Some(Request::Running(_)) => {
-                if let Some((slot, run)) = self.reader.take(number) {
-                    self.requests.remove(&number);
-                    self.reader.discard(slot, run);
-                    return;
-                }
-                let stopped = self.reader.running(number);
-                let stopped = stopped.filter(|_| reason == CancelReason::ForegroundStop);
-                match stopped {
-                    Some(slot) if self.reader.abandoned(slot) < MAX_ABANDONED => {
-                        self.requests.remove(&number);
-                        self.reader.abandon(slot);
-                    }
-                    _ => {
-                        self.requests.insert(number, Request::Withdrawn);
-                    }
-                }
-            }
-        }
-    }
-
-    /// The number of the desktop's follow.
-    const fn number(&self) -> Option<RequestNumber> {
-        match &self.desktop {
-            Desktop::None => None,
-            Desktop::Registering { number, .. } | Desktop::Following { number, .. } => {
-                Some(*number)
-            }
-        }
-    }
-
     /// The follow's number, for an event that passes its filters.
-    fn passes(&self, about: &About) -> Option<RequestNumber> {
-        let (Desktop::Registering {
-            number, filters, ..
+    fn passes(&self, kind: EventKind, process: Pid) -> Option<RequestNumber> {
+        let desktop = self.desktop.as_ref()?;
+        let filters = &desktop.filters;
+        let passes = filters.kinds.contains(&kind) && !filters.ignored.contains(&process);
+        passes.then_some(desktop.number)
+    }
+
+    /// Whether Core is told of an event. It knows the event's process first,
+    /// unless that had ended as the event arrived.
+    fn awaits(&mut self, about: &About) -> bool {
+        let passes = self.passes(about.kind, about.process);
+        if let (Some(number), Some(running)) = (passes, &about.running) {
+            let process = ProcessKey {
+                pid: about.process,
+                created: running.created,
+            };
+            if self.know(process) {
+                let identity = running.identity.clone();
+                let item = Item::Process { process, identity };
+                self.reader.tell(number, item);
+            }
         }
-        | Desktop::Following { number, filters }) = &self.desktop
-        else {
-            return None;
-        };
-        let passes =
-            filters.kinds.contains(&about.kind) && !filters.ignored.contains(&about.process);
-        passes.then_some(*number)
+        passes.is_some() && self.apps.contains_key(&about.process)
+    }
+
+    /// Watches a process for its exit; whether it is a new one. The process
+    /// that had its id has then exited.
+    fn know(&mut self, process: ProcessKey) -> bool {
+        let ProcessKey { pid, created } = process;
+        match self.apps.get(&pid).map(|app| app.created) {
+            Some(known) if known == created => return false,
+            Some(created) => self.exited(ProcessKey { pid, created }),
+            None => {}
+        }
+        let workers = None;
+        self.apps.insert(pid, ListenedApp { created, workers });
+        self.reader.effect(Effect::Await(process));
+        true
     }
 
     fn heard(&mut self, heard: Heard<E>, now: Time) {
-        let Heard { about, object } = heard;
-        // TODO(port): the report of the hung window (the product phase's
-        // hung applications), which no message carries yet.
-        let hung = about.hung && hang_tested(about.kind);
-        let passes = self.passes(&about).filter(|_| !hung);
-        match (passes, object) {
+        let Heard { about, mut object } = heard;
+        let taken = match &mut object {
+            Object::Uia { .. } => true,
+            Object::Msaa(msaa) => takes(about.kind, msaa),
+        };
+        let awaited = taken && self.awaits(&about);
+        let hang = about.hang().filter(|_| hang_tested(about.kind));
+        match (object, hang) {
             (
-                Some(number),
                 Object::Uia {
                     element,
                     runtime_id,
                 },
-            ) => {
-                self.know(number, &about);
-                self.check(about, element, runtime_id);
-            }
-            (Some(number), Object::Msaa(msaa)) if !dropped(about.kind, &msaa) => {
-                self.know(number, &about);
+                None,
+            ) if awaited => self.check(about, element, runtime_id),
+            (Object::Msaa(msaa), None) if awaited => {
                 let event = (about.kind, msaa.ids.window);
                 let front = msaa.front;
                 let told = self.pending.place(event, front, now, (about, *msaa));
                 self.tell_held(told);
             }
-            (_, Object::Uia { element, .. }) => self.reader.release(self.registering, element),
-            (_, Object::Msaa(_)) => {}
+            (object, hang) => {
+                if let Some(hang) = hang.filter(|_| awaited) {
+                    self.tell(hang);
+                }
+                if let Object::Uia { element, .. } = object {
+                    self.reader.crew.release(self.registering, vec![element]);
+                }
+            }
         }
     }
 
-    /// Tells Core of a process before the first event naming it.
-    fn know(&mut self, number: RequestNumber, about: &About) {
-        if !self.apps.contains_key(&about.process) {
-            let app = ListenedApp {
-                check: self.reader.open(),
-                reading: self.reader.open(),
-                probes: Vec::new(),
-            };
-            self.apps.insert(about.process, app);
-            self.reader.await_exit(about.process);
-            let item = Item::Process {
-                pid: about.process,
-                identity: about.identity.clone(),
-            };
-            self.reader.tell(number, item);
-        }
-    }
-
-    fn check(
-        &mut self,
-        about: About,
-        element: Transit<E>,
-        runtime_id: verbatim_model::property::RuntimeId,
-    ) {
-        let Some(app) = self.apps.get(&about.process) else {
-            return;
+    /// Has the calls made that NVDA's handler for an event makes.
+    fn check(&mut self, about: About, element: Transit<E>, runtime_id: RuntimeId) {
+        let crew = &mut self.reader.crew;
+        let Some(app) = self.apps.get_mut(&about.process) else {
+            return crew.release(self.registering, vec![element]);
         };
+        let workers = app.workers.get_or_insert_with(|| Workers {
+            check: crew.open(),
+            reading: crew.open(),
+            probes: Vec::new(),
+        });
         let check = EventCheck {
             kept: self.reader.ids.kept(&runtime_id),
-            probes: app.probes.clone(),
+            probes: workers.probes.clone(),
             about,
             element,
             runtime_id,
         };
-        self.reader.give(app.check, Job::Check(Box::new(check)));
+        crew.check(workers.check, check);
     }
 
     /// Tells Core an event whose calls are made.
@@ -510,37 +422,41 @@ impl<E: Clone> Listener<E> {
             mut about,
             runtime_id,
             element,
+            place: of,
             window,
             probe,
             keyboard_focus,
             kept,
             previous_sibling,
         } = checked;
-        if let Some(app) = self.apps.get_mut(&about.process) {
-            app.probes
-                .retain(|old| probe_stands(old.began_us, now.0) && Some(*old) != probe);
-            app.probes.extend(probe);
-        }
-        let number = self.passes(&about);
+        let number = self.passes(about.kind, about.process);
+        let app = self.apps.get_mut(&about.process);
+        let workers = app.and_then(|app| app.workers.as_mut());
+        // One that has exited since has other workers, or none.
+        let workers = workers.filter(|workers| workers.check == slot);
+        let (Some(number), Some(workers)) = (number, workers) else {
+            return self.reader.crew.release(slot, vec![element]);
+        };
+        workers
+            .probes
+            .retain(|old| probe_stands(old.began_us, now.0) && Some(*old) != probe);
+        workers.probes.extend(probe);
         // A progress bar's change is spoken from what came with it.
-        let keeps = number.is_some() && about.kind != EventKind::UiaProgress;
-        let token = match element {
-            Ok(lent) if keeps => Some(self.reader.ids.keep(slot, lent, runtime_id.clone())),
-            Ok(Lent { element, .. }) | Err(element) => {
-                self.reader.release(slot, element);
-                None
-            }
-        };
-        let Some(number) = number else {
-            return;
-        };
+        let of = of.filter(|_| about.kind != EventKind::UiaProgress);
         let place = |at| IdPlace { of: number.0, at };
-        let mut ids = Vec::from_iter(token);
-        let object = if ids.is_empty() {
-            Told::Followed { runtime_id }
-        } else {
+        let mut ids = Vec::new();
+        let object = if let Some(window) = of {
+            let lent = Lent { element, window };
+            let token = self
+                .reader
+                .ids
+                .keep(workers.reading, lent, runtime_id.clone());
+            ids.push(token);
             let token = IdRef::at(place(0));
             Told::Element { token, runtime_id }
+        } else {
+            self.reader.crew.release(slot, vec![element]);
+            Told::Followed { runtime_id }
         };
         let mut still = Vec::new();
         for (id, focus) in kept {
@@ -559,64 +475,51 @@ impl<E: Clone> Listener<E> {
             kept: still,
             previous_sibling,
         };
-        let tell = Tell {
+        self.tell(Tell {
             ids,
             checked: Some(checked),
-            ..tell(about, object, window)
-        };
-        self.reader.tell(number, Item::Event(Box::new(tell)));
+            ..about.tell(object, window)
+        });
+    }
+
+    /// Tells Core an event, unless its application has exited.
+    fn tell(&mut self, tell: Tell) {
+        let number = self.passes(tell.kind, tell.process);
+        if let Some(number) = number.filter(|_| self.apps.contains_key(&tell.process)) {
+            self.reader.tell(number, Item::Event(Box::new(tell)));
+        }
     }
 
     /// Tells Core the MSAA events whose foreground has come, or whose wait
-    /// is over, and then answers the barriers behind them.
+    /// is over.
     fn tell_held(&mut self, held: Vec<(About, Msaa)>) {
         for (about, msaa) in held {
-            if let Some(number) = self.passes(&about) {
-                let tell = Tell {
-                    owners: msaa.owners,
-                    ..tell(about, Told::Msaa(msaa.ids), msaa.window)
-                };
-                self.reader.tell(number, Item::Event(Box::new(tell)));
-            }
-        }
-        if self.pending.until().is_none() {
-            let requests = self.requests.iter();
-            let behind = requests.filter(|(_, request)| matches!(request, Request::Barrier(_)));
-            let behind: Vec<_> = behind.map(|(number, _)| *number).collect();
-            for number in behind {
-                if let Some(Request::Barrier(run)) = self.requests.remove(&number) {
-                    self.advance(run);
-                }
-            }
+            self.tell(Tell {
+                owners: msaa.owners,
+                ..about.tell(Told::Msaa(msaa.ids), msaa.window)
+            });
         }
     }
 
-    fn exited(&mut self, process: Pid) {
-        let Some(app) = self.apps.remove(&process) else {
+    /// Drops all that was of a process, then tells Core that it exited.
+    fn exited(&mut self, process: ProcessKey) {
+        let ProcessKey { pid, created } = process;
+        if self.apps.get(&pid).map(|app| app.created) != Some(created) {
             return;
-        };
-        let requests = self.requests.iter();
-        let ended = requests.filter_map(|(number, request)| match request {
-            Request::Running(of) if *of == process => Some(*number),
-            _ => None,
-        });
-        for number in ended.collect::<Vec<_>>() {
-            if let Some((slot, run)) = self.reader.take(number) {
-                self.requests.remove(&number);
-                self.reader.discard(slot, run);
-            } else {
-                self.requests.insert(number, Request::Withdrawn);
-            }
-            self.reader.end(number, Ending::NotThere);
         }
-        self.reader
-            .ids
-            .lose_windows(|window| window.process == Some(process));
-        self.reader.close(app.check);
-        self.reader.close(app.reading);
-        if let Some(number) = self.number() {
-            self.reader
-                .tell(number, Item::ProcessExited { pid: process });
+        let app = self.apps.remove(&pid);
+        if let Some(Workers { check, reading, .. }) = app.and_then(|app| app.workers) {
+            for number in self.reader.crew.requests(reading) {
+                self.reader.cancel(number, CancelReason::Withdrawn);
+                self.reader.end(number, Ending::NotThere);
+            }
+            self.reader.ids.lose(|slot, _| slot == reading);
+            self.reader.crew.close(check);
+            self.reader.crew.close(reading);
+        }
+        if let Some(desktop) = &self.desktop {
+            let gone = Item::ProcessExited { pid };
+            self.reader.tell(desktop.number, gone);
         }
     }
 }

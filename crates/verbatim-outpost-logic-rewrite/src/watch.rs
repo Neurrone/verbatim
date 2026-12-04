@@ -1,8 +1,9 @@
 //! When a caret key's effect is looked for: at once, then at intervals, and
 //! soon after an event of the text (`docs/parity/text.md`).
 
-use verbatim_model::peer::Time;
-use verbatim_model::peer::batch::CaretWait;
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::{Batch, Subject, WaitForCaret};
+use verbatim_model::peer::{Id, Time};
 use verbatim_reader_rules_rewrite::worker::Look;
 
 /// How long after the key an event of the text is its effect.
@@ -17,7 +18,8 @@ pub(crate) struct Watch {
     passed_at: Time,
     poll_us: u64,
     ends: Time,
-    events: bool,
+    /// The node whose events are the key's effect, if any are.
+    node: Option<Id>,
     word: bool,
     /// When it looks next.
     pub(crate) next: Time,
@@ -31,12 +33,20 @@ const fn after(time: Time, by: u64) -> Time {
 
 impl Watch {
     /// A watch that looks at once.
-    pub(crate) fn new(wait: &CaretWait, now: Time) -> Self {
+    pub(crate) fn new(step: &WaitForCaret, batch: &Batch, now: Time) -> Self {
+        let wait = &step.wait;
+        let node = match &step.subject {
+            Subject::Node(name) if wait.events => {
+                let mut ids = batch.ids().iter();
+                ids.find_map(|(place, id)| (*place == name.place()).then_some(*id))
+            }
+            _ => None,
+        };
         Self {
             passed_at: wait.passed_at,
             poll_us: u64::from(wait.poll_us),
             ends: after(wait.passed_at, u64::from(wait.bound_us)),
-            events: wait.events,
+            node,
             word: wait.effect.unit,
             next: now,
             brought: false,
@@ -53,10 +63,15 @@ impl Watch {
         Look { word, last }
     }
 
-    /// Takes an event of the text: one soon after the key brings the next
-    /// look forward.
-    pub(crate) fn heard(&mut self, at: Time) {
-        if self.events && at >= self.passed_at && at <= after(self.passed_at, EVENT_US) {
+    /// Takes an event of a followed node: one of the text's caret or content
+    /// soon after the key brings the next look forward.
+    pub(crate) fn heard(&mut self, kind: EventKind, node: Id, at: Time) {
+        let of_text = matches!(
+            kind,
+            EventKind::UiaTextSelectionChanged | EventKind::UiaTextChanged
+        );
+        let soon = at >= self.passed_at && at <= after(self.passed_at, EVENT_US);
+        if of_text && soon && self.node == Some(node) {
             self.brought = true;
             self.next = at;
         }

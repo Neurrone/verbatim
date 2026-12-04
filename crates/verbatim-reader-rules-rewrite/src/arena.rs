@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use verbatim_model::peer::{IdKind, IdPlace};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{MsaaIds, NodeWindow};
+use verbatim_model::request::NodeWindow;
 
 use crate::crew::WorkerId;
 use crate::platform::{Platform, Transit};
@@ -24,27 +24,6 @@ impl Key {
     }
 }
 
-/// What tells an object from others, when anything does.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Identity {
-    /// A UI Automation element's runtime id.
-    Uia(Vec<i32>),
-    /// An MSAA object's ids: window, object and child.
-    Msaa(u64, i32, i32),
-}
-
-impl From<RuntimeId> for Identity {
-    fn from(id: RuntimeId) -> Self {
-        Self::Uia(id.0)
-    }
-}
-
-impl From<MsaaIds> for Identity {
-    fn from(ids: MsaaIds) -> Self {
-        Self::Msaa(ids.window.0, ids.object, ids.child)
-    }
-}
-
 /// An object a batch answers, before its root gives it an id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Made {
@@ -54,8 +33,10 @@ pub struct Made {
     pub kind: IdKind,
     /// Its nearest window.
     pub window: Option<NodeWindow>,
-    /// What tells it from others.
-    pub identity: Option<Identity>,
+    /// Its runtime id, by which its node keeps its id. An MSAA object has
+    /// none: Core asks which node it is, by NVDA's equality (Claude,
+    /// 2026-12-04).
+    pub runtime_id: Option<RuntimeId>,
 }
 
 /// An element its root keeps, as it lends it to a worker. A root opens and

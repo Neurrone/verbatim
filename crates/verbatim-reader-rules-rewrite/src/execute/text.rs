@@ -6,42 +6,26 @@ use verbatim_model::peer::batch::{
     CaretAt, Chunk, Chunks, Done, HeldSelection, Moved, Op, Order, Point, PointOf, RangeText,
     StepRefusal, Through, VisibleText,
 };
-use verbatim_model::peer::{Anchor, IdKind, IdRef};
+use verbatim_model::peer::{IdKind, IdRef};
 use verbatim_model::{TerminalText, TextUnit};
 
 use super::{Answered, Segment, UNSUPPORTED, Unanswered};
 use crate::arena::{Held, Key, Made, Node};
 use crate::platform::{End, Platform};
 use crate::run::Found;
-use crate::text::{Text, Unit};
+use crate::text::{Text, Unit, small};
 use crate::values::Object;
-
-/// The subject has no text interface.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct NoText;
-
-impl From<NoText> for Unanswered {
-    fn from(NoText: NoText) -> Self {
-        Self::Refused(StepRefusal::NoText)
-    }
-}
 
 /// A node's text.
 pub(crate) fn text_of<'a, P: Platform>(
     platform: &'a mut P,
     node: &'a Node<P>,
-) -> Result<Text<'a, P>, NoText> {
+) -> Answered<Text<'a, P>> {
     match &node.object {
         Object::Uia(element) => Ok(Text { platform, element }),
         // TODO(port): an edit control's text (the product phase).
-        Object::Msaa(_) => Err(NoText),
+        Object::Msaa(_) => Err(Unanswered::Refused(StepRefusal::NoText)),
     }
-}
-
-/// A byte count as a message carries it. Each is bounded far below the
-/// type's end.
-fn small(number: usize) -> u32 {
-    u32::try_from(number).unwrap_or(u32::MAX)
 }
 
 /// A place in a text, the start of no chunk.
@@ -267,13 +251,13 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// Keeps a place in a node's text for the answer.
-    fn anchor(&mut self, node: &Node<P>, held: Held<P>) -> Answered<(Key, IdRef<Anchor>)> {
+    fn anchor<K>(&mut self, node: &Node<P>, held: Held<P>) -> Answered<(Key, IdRef<K>)> {
         let key = self.arena.keep(held);
         let made = Made {
             key,
             kind: IdKind::Anchor,
             window: Some(node.window),
-            identity: None,
+            runtime_id: None,
         };
         Ok((key, self.run.bring(made).ok_or(Unanswered::Failed)?))
     }

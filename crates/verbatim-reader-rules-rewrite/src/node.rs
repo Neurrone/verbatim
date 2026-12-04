@@ -3,11 +3,11 @@
 
 use verbatim_model::peer::batch::{Known, Relation, Route, WalkEnd, WindowOf};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{MsaaIds, NodeWindow, RouteStep};
+use verbatim_model::request::{HeldIds, MsaaIds, NodeWindow, RouteStep};
 use verbatim_model::{Backend, WindowHandle};
 
-use crate::arena::{Arena, Held, Identity, Names, Node};
-use crate::platform::{Ancestor, Call, CallError, Condition, Platform, Value, Walk};
+use crate::arena::{Arena, Held, Names, Node};
+use crate::platform::{Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk};
 use crate::values::{Object, own_window, uia};
 
 /// `OBJID_CLIENT`.
@@ -19,6 +19,17 @@ fn windows() -> Condition {
     Condition::Not(Box::new(none))
 }
 
+/// The window at the top above another. The desktop has none above it, and is
+/// its own top.
+pub(crate) fn top<P: Platform>(
+    platform: &mut P,
+    window: WindowHandle,
+    which: Ancestor,
+) -> Option<WindowHandle> {
+    let above = platform.ancestor(window, which);
+    above.or_else(|| platform.desktop().filter(|desktop| *desktop == window))
+}
+
 /// A window's place among others, and its class.
 ///
 /// # Errors
@@ -26,19 +37,14 @@ fn windows() -> Condition {
 /// [`CallError::Gone`] when it does not exist.
 pub fn place<P: Platform>(platform: &mut P, handle: WindowHandle) -> Call<(NodeWindow, String)> {
     let facts = platform.window(handle).ok_or(CallError::Gone)?;
-    let desktop = platform.desktop() == Some(handle);
-    // The desktop has no window above it, and is its own top.
-    let mut above = |which| match platform.ancestor(handle, which) {
-        None if desktop => Ok(handle),
-        above => above.ok_or(CallError::Gone),
-    };
+    let mut above = |which| top(platform, handle, which).ok_or(CallError::Gone);
     let window = NodeWindow {
         handle,
         top_level: above(Ancestor::Root)?,
         root_owner: above(Ancestor::RootOwner)?,
+        desktop: platform.desktop() == Some(handle),
         process: facts.process,
         thread: facts.thread,
-        desktop,
     };
     Ok((window, facts.class))
 }
@@ -94,7 +100,7 @@ impl<P: Platform> Finder<'_, P> {
     pub(crate) fn node(&mut self, object: Object<P>) -> Call<Node<P>> {
         let window = match &object {
             Object::Uia(element) => nearest_window(self.platform, element)?,
-            Object::Msaa(object) => self.platform.object_ids(object).map(|ids| ids.window),
+            Object::Msaa(object) => Some(self.platform.object_window(object)?),
         };
         self.node_in(object, window.ok_or(CallError::Failed)?)
     }
@@ -222,14 +228,14 @@ impl<P: Platform> Finder<'_, P> {
         Err(CallError::Gone)
     }
 
-    /// What tells a node from others.
-    pub(crate) fn identity(&mut self, object: &Object<P>) -> Option<Identity> {
+    /// An element's runtime id, `None` for one with none.
+    pub(crate) fn runtime_id(&mut self, object: &Object<P>) -> Option<RuntimeId> {
         match object {
             Object::Uia(element) => {
                 let id = self.platform.runtime_id(element).ok()?;
-                (!id.0.is_empty()).then(|| id.into())
+                (!id.0.is_empty()).then_some(id)
             }
-            Object::Msaa(object) => self.platform.object_ids(object).map(Into::into),
+            Object::Msaa(_) => None,
         }
     }
 
@@ -282,11 +288,10 @@ impl<P: Platform> Finder<'_, P> {
                 let Some(parent) = self.platform.object_parent(object)? else {
                     return Ok(None);
                 };
-                let own = self.platform.object_ids(object).ok_or(CallError::Failed)?;
                 let all = self.platform.object_children(&parent)?;
                 let mut at = None;
                 for (place, child) in all.iter().enumerate() {
-                    if self.platform.object_ids(child) == Some(own) {
+                    if self.equal(object, child) {
                         at = Some(place);
                     }
                 }
@@ -348,16 +353,14 @@ impl<P: Platform> Finder<'_, P> {
     }
 
     fn met(&mut self, node: &Node<P>, until: &[Known]) -> Call<Option<u32>> {
-        let identity = self.identity(&node.object);
+        let runtime_id = self.runtime_id(&node.object);
         let own = match &node.object {
             Object::Uia(element) => own_window(self.platform, element),
             Object::Msaa(_) => None,
         };
         for (place, known) in (0..).zip(until) {
             let met = match known {
-                Known::Runtime(RuntimeId(id)) => {
-                    matches!(&identity, Some(Identity::Uia(own)) if own == id)
-                }
+                Known::Runtime(id) => runtime_id.as_ref() == Some(id),
                 Known::Window(window) => own == Some(*window),
                 Known::Node(name) => {
                     let name = self.names.get(&name.place());
@@ -378,11 +381,49 @@ impl<P: Platform> Finder<'_, P> {
     pub(crate) fn same(&mut self, one: &Node<P>, other: &Node<P>) -> Call<bool> {
         match (&one.object, &other.object) {
             (Object::Uia(one), Object::Uia(other)) => self.platform.same(one, other),
-            (Object::Msaa(one), Object::Msaa(other)) => {
-                let ids = self.platform.object_ids(one);
-                Ok(ids.is_some() && ids == self.platform.object_ids(other))
-            }
+            (Object::Msaa(one), Object::Msaa(other)) => Ok(self.equal(one, other)),
             _ => Ok(false),
         }
+    }
+
+    /// Whether two nodes are at one address: a runtime id, or an event's ids.
+    pub(crate) fn at_address(&mut self, one: &Node<P>, other: &Node<P>) -> Call<bool> {
+        match (&one.object, &other.object) {
+            (Object::Msaa(one), Object::Msaa(other)) => {
+                let event = self.platform.object_ids(one).event;
+                Ok(event.is_some() && event == self.platform.object_ids(other).event)
+            }
+            _ => self.same(one, other),
+        }
+    }
+
+    /// NVDA's equality of two MSAA objects (`IAccessible._isEqual`).
+    // TODO(port): `IAccessible2`'s unique id, its second step (the product
+    // phase).
+    fn equal(&mut self, one: &P::Object, other: &P::Object) -> bool {
+        let (ids, others) = (
+            self.platform.object_ids(one),
+            self.platform.object_ids(other),
+        );
+        if ids.held_child != others.held_child {
+            return false;
+        }
+        if self.platform.same_object(one, other) {
+            return true;
+        }
+        let child = |ids: HeldIds| ids.event.map_or(ids.held_child, |event| event.child);
+        let objects = ids.event.zip(others.event);
+        child(ids) == child(others)
+            && objects.is_none_or(|(one, other)| {
+                (one.window, one.object) == (other.window, other.object)
+            })
+            && self.platform.object_window(one) == self.platform.object_window(other)
+            && self.platform.object_identity(one) == self.platform.object_identity(other)
+            // A field that cannot be read is one NVDA's object lacks.
+            && [Field::Location, Field::Role, Field::Name]
+                .into_iter()
+                .all(|field| {
+                    self.platform.field(one, field).ok() == self.platform.field(other, field).ok()
+                })
     }
 }

@@ -269,6 +269,7 @@ impl Rig {
             let filters = Filters {
                 kinds: vec![EventKind::UiaFocus],
                 ignored: Vec::new(),
+                known: Vec::new(),
             };
             let follow = step::Follow::desktop(filters);
             let key = crate::features::RecordKey::Probe;

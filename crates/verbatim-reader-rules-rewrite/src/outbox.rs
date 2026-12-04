@@ -4,15 +4,11 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU32;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{
-    Answer, Counted, Fate, Handled, Item, ItemSeq, Minted, Outcome, Part, RequestNumber, Told,
+    Answer, Counted, Fate, Handled, Item, ItemSeq, MergeKey, Minted, Outcome, Part, RequestNumber,
     WINDOW,
 };
-use verbatim_model::property::PropertyId;
-use verbatim_model::tell::Payload;
 
-use crate::arena::Identity;
 use crate::ids::Ids;
 
 /// A message waiting for room.
@@ -31,45 +27,12 @@ impl Content {
         }
     }
 
-    /// What a newer event replaces this one by: the same change of the same
-    /// object. NVDA keeps the older of two, and the newer is kept here
-    /// (Dickson, 2026-11-28, `docs/parity/backends.md`).
-    fn key(&self) -> Option<(EventKind, Option<PropertyId>, Identity)> {
-        let Self::Item(Item::Event(tell)) = self else {
-            return None;
-        };
-        // Each of these is spoken, or ends something, by itself.
-        let alone = matches!(
-            tell.kind,
-            EventKind::MsaaFocus
-                | EventKind::UiaFocus
-                | EventKind::Foreground
-                | EventKind::ShellForeground
-                | EventKind::MenuStart
-                | EventKind::MenuEnd
-                | EventKind::PopupStart
-                | EventKind::PopupEnd
-                | EventKind::SwitchEnd
-                | EventKind::DesktopSwitch
-                | EventKind::Alert
-                | EventKind::Destroy
-                | EventKind::UiaMenuOpened
-                | EventKind::UiaWindowOpened
-                | EventKind::UiaNotification
-        );
-        let object = match &tell.object {
-            Told::Element { runtime_id, .. } | Told::Followed { runtime_id } => {
-                runtime_id.clone().into()
-            }
-            Told::Msaa(ids) => (*ids).into(),
-            // The one node of its follow.
-            Told::Node(_) => Identity::Uia(Vec::new()),
-        };
-        let property = match &tell.payload {
-            Payload::PropertyChanged { property, .. } => Some(*property),
+    /// What a newer event replaces this one by.
+    fn key(&self) -> Option<MergeKey> {
+        match self {
+            Self::Item(Item::Event(tell)) => tell.merge_key(),
             _ => None,
-        };
-        (!alone).then_some((tell.kind, property, object))
+        }
     }
 }
 

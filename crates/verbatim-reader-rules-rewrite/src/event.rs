@@ -4,16 +4,16 @@
 //! find.
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Id, Time};
+use verbatim_model::peer::{Id, MergeKey, Merged, Tell, Time, Told};
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
-use verbatim_model::request::{MsaaIds, Probe, probe_stands};
+use verbatim_model::request::{MsaaIds, NodeWindow, Probe, probe_stands};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read, Relation, TellWindow, WindowFacet};
 use verbatim_model::{Pid, Role, WindowHandle};
 
 use crate::arena::Lent;
-use crate::node::{backend_by_class, has_usable_provider, nearest_window, place};
+use crate::node::{backend_by_class, has_usable_provider, nearest_window, place, top};
 use crate::platform::{Access, Ancestor, Condition, Platform, Transit, Value, Walk};
 use crate::values::{self, uia};
 
@@ -34,19 +34,67 @@ pub struct About {
     pub kind: EventKind,
     /// The process that serves the object.
     pub process: Pid,
-    /// Its executable's name.
+    /// What Windows says of that process, `None` once it has ended.
     // PERF(port): read again for each event, as the callback keeps nothing.
-    pub identity: String,
+    pub running: Option<Running>,
     /// The thread that raised it, 0 when none is known.
     pub thread: u32,
     /// When it arrived.
     pub at: Time,
-    /// Whether its window was hung then.
-    pub hung: bool,
+    /// Its window, if that was hung then.
+    pub hung: Option<Box<AcceptanceFacts>>,
     /// The properties its kind caches.
     pub cached: PropertyValues,
     /// What its kind brings beyond them.
     pub payload: Payload,
+}
+
+/// A process that had not ended as an event arrived.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Running {
+    /// When it was created ([`verbatim_model::peer::ProcessKey`]).
+    pub created: Option<u64>,
+    /// Its executable's name, empty for one that Windows lets no one open.
+    pub identity: String,
+}
+
+impl About {
+    /// The event as Core is told it, with no id and nothing found.
+    #[must_use]
+    pub fn tell(self, object: Told, window: TellWindow) -> Tell {
+        Tell {
+            ids: Vec::new(),
+            kind: self.kind,
+            process: self.process,
+            thread: self.thread,
+            at: self.at,
+            object,
+            cached: self.cached,
+            payload: self.payload,
+            window,
+            owners: Vec::new(),
+            checked: None,
+        }
+    }
+
+    /// The report that its window is hung, if it is. No reader keeps a mark
+    /// of one: Core alone judges when a stall begins and ends.
+    #[must_use]
+    pub fn hang(&self) -> Option<Tell> {
+        let facts = self.hung.clone()?;
+        let about = Self {
+            kind: EventKind::HungWindow,
+            cached: PropertyValues::default(),
+            payload: Payload::None,
+            ..self.clone()
+        };
+        let window = Told::Msaa(MsaaIds {
+            window: facts.window.handle,
+            object: 0,
+            child: 0,
+        });
+        Some(about.tell(window, TellWindow::Found(facts)))
+    }
 }
 
 /// The object an event names.
@@ -98,9 +146,11 @@ pub struct CheckedEvent<E> {
     pub about: About,
     /// The runtime id of the element it names.
     pub runtime_id: RuntimeId,
-    /// The element, for its root to keep, when it is in a window.
-    pub element: Result<Lent<E>, Transit<E>>,
-    /// Its nearest window.
+    /// The element.
+    pub element: Transit<E>,
+    /// Its nearest window, in which its root can keep it.
+    pub place: Option<NodeWindow>,
+    /// That window's facts.
     pub window: TellWindow,
     /// The probe of its window that stands, when its class does not say.
     pub probe: Option<Probe>,
@@ -110,6 +160,20 @@ pub struct CheckedEvent<E> {
     pub kept: Vec<(Id, Read<bool>)>,
     /// Whether it has a previous sibling, when read.
     pub previous_sibling: Option<Read<bool>>,
+}
+
+impl<E> EventCheck<E> {
+    /// What a newer event replaces it by.
+    pub(crate) fn merge_key(&self) -> Option<MergeKey> {
+        let element = Merged::Element(self.runtime_id.clone());
+        self.about.kind.merge_key(&self.about.payload, element)
+    }
+
+    /// The elements it holds, to release when its calls are not made.
+    pub(crate) fn leavings(self) -> Vec<Transit<E>> {
+        let kept = self.kept.into_iter().map(|(_, kept)| kept.element);
+        kept.chain([self.element]).collect()
+    }
 }
 
 impl<E: Clone> EventCheck<E> {
@@ -124,7 +188,8 @@ impl<E: Clone> EventCheck<E> {
             EventKind::UiaFocus | EventKind::UiaMenuOpened
         );
         let mut found = CheckedEvent {
-            element: Err(self.element.clone()),
+            element: self.element.clone(),
+            place: None,
             window: TellWindow::NoWindow,
             about: self.about.clone(),
             runtime_id: self.runtime_id.clone(),
@@ -153,10 +218,7 @@ impl<E: Clone> EventCheck<E> {
             found.kept = kept.collect();
         }
         found.window = acceptance(platform, window);
-        if let Ok((window, _)) = place(platform, window) {
-            let element = self.element.clone();
-            found.element = Ok(Lent { element, window });
-        }
+        found.place = place(platform, window).ok().map(|(window, _)| window);
         if focus {
             self.focus_reads(platform, &element, &mut found);
         }
@@ -248,6 +310,25 @@ fn facet<P: Platform>(platform: &mut P, handle: WindowHandle) -> Option<WindowFa
     })
 }
 
+/// The window an MSAA event is taken to name, with its facts: the desktop for
+/// none, and for one that has gone with the menu, the popup or the switcher
+/// that ended (`IAccessibleHandler/internalWinEventHandler.py` 112 to 136).
+pub fn named_window<P: Platform>(
+    platform: &mut P,
+    kind: EventKind,
+    window: Option<WindowHandle>,
+) -> Option<(WindowHandle, TellWindow)> {
+    let ends = matches!(
+        kind,
+        EventKind::SwitchEnd | EventKind::MenuEnd | EventKind::PopupEnd
+    );
+    let window = match window {
+        Some(window) if !ends || platform.window(window).is_some() => window,
+        _ => platform.desktop()?,
+    };
+    Some((window, acceptance(platform, window)))
+}
+
 /// The facts Core's acceptance test judges a window by, from calls to
 /// Windows alone. A window that does not exist is none.
 pub fn acceptance<P: Platform>(platform: &mut P, window: WindowHandle) -> TellWindow {
@@ -261,8 +342,8 @@ fn facts<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<Acceptan
     /// Windows' own null handle, as the facts name no window.
     const NONE: WindowHandle = WindowHandle(0);
     let own = platform.window(window)?;
-    let root = platform.ancestor(window, Ancestor::Root)?;
-    let root_owner = platform.ancestor(window, Ancestor::RootOwner)?;
+    let root = top(platform, window, Ancestor::Root)?;
+    let root_owner = top(platform, window, Ancestor::RootOwner)?;
     let parent = platform.ancestor(window, Ancestor::Parent);
     let foreground = platform.foreground().unwrap_or(NONE);
     let foregrounds = platform.ancestor(foreground, Ancestor::RootOwner);

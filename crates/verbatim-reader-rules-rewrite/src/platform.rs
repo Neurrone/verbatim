@@ -7,7 +7,7 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::{RequestNumber, Time};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{FollowGroup, MsaaIds};
+use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::execute::Segment;
@@ -294,8 +294,14 @@ pub trait Platform: Sized {
 
     /// The MSAA object an event names.
     fn object(&mut self, ids: MsaaIds) -> Call<Self::Object>;
-    /// The ids an object is reached at, `None` for one with none.
-    fn object_ids(&mut self, object: &Self::Object) -> Option<MsaaIds>;
+    /// The window an object is in.
+    fn object_window(&mut self, object: &Self::Object) -> Call<WindowHandle>;
+    /// The ids an object is held by.
+    fn object_ids(&mut self, object: &Self::Object) -> HeldIds;
+    /// An object's identity string, `None` for one with none.
+    fn object_identity(&mut self, object: &Self::Object) -> Option<Vec<u8>>;
+    /// Whether two are one COM object.
+    fn same_object(&mut self, one: &Self::Object, other: &Self::Object) -> bool;
     /// A field of an object.
     fn field(&mut self, object: &Self::Object, field: Field) -> Call<Value>;
     /// An object's parent.

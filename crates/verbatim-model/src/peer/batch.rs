@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesPlaces;
 
 use super::ids::{Anchor, Baseline, Id, IdName, IdPlace, IdRef, Minted, NamesPlaces, Node, Token};
-use super::message::{RequestNumber, Time};
+use super::message::{ProcessKey, RequestNumber, Time};
 pub use crate::batch::{
     Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
     MAX_FIND_MATCHES, MAX_NODES, MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, RangeText,
@@ -219,6 +219,9 @@ pub struct Filters {
     pub kinds: Vec<EventKind>,
     /// The processes whose events are left out.
     pub ignored: Vec<Pid>,
+    /// The processes Core knows as the follow starts. A listener that
+    /// replaces another tells which of them have exited since.
+    pub known: Vec<ProcessKey>,
 }
 
 /// Declares the steps: each one's fields and its answer.

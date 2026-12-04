@@ -3,11 +3,12 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_model::peer::batch::Batch;
 use verbatim_model::peer::{HeldView, Id, IdKind, Minted, Position};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::NodeWindow;
 
-use crate::arena::{Identity, Key, Lent, Made, Named};
+use crate::arena::{Key, Lent, Made, Named};
 use crate::crew::{Slot, WorkerId};
 use crate::platform::Transit;
 use crate::worker::Job;
@@ -27,7 +28,7 @@ enum Backing<E> {
 struct Object<E> {
     backing: Backing<E>,
     window: Option<NodeWindow>,
-    identity: Option<Identity>,
+    runtime_id: Option<RuntimeId>,
     /// The last message that brought it.
     sent: Option<Position>,
     /// How many unsent messages and follows name it.
@@ -38,12 +39,12 @@ impl<E> Object<E> {
     const fn new(
         backing: Backing<E>,
         window: Option<NodeWindow>,
-        identity: Option<Identity>,
+        runtime_id: Option<RuntimeId>,
     ) -> Self {
         Self {
             backing,
             window,
-            identity,
+            runtime_id,
             sent: None,
             pins: 0,
         }
@@ -100,14 +101,14 @@ impl<E: Clone> Ids<E> {
     /// newer object.
     pub(crate) fn bring(&mut self, slot: Slot, worker: Option<WorkerId>, made: Made) -> Minted {
         if worker != Some(made.key.worker()) {
-            let object = Object::new(Backing::Lost, made.window, made.identity);
+            let object = Object::new(Backing::Lost, made.window, made.runtime_id);
             return self.mint(made.kind, object);
         }
         let backing = Backing::Kept(slot, made.key);
         // PERF(port): a search of every object for each one made.
         let known = self.objects.iter_mut().find(|(id, object)| {
             let nodes = id.kind() == IdKind::Node && made.kind == IdKind::Node;
-            let same = made.identity.is_some() && object.identity == made.identity;
+            let same = made.runtime_id.is_some() && object.runtime_id == made.runtime_id;
             nodes && same && !matches!(object.backing, Backing::Lost)
         });
         if let Some((id, object)) = known {
@@ -119,24 +120,26 @@ impl<E: Clone> Ids<E> {
                 window: made.window,
             };
         }
-        self.mint(made.kind, Object::new(backing, made.window, made.identity))
+        self.mint(
+            made.kind,
+            Object::new(backing, made.window, made.runtime_id),
+        )
     }
 
     /// A token for an element its root keeps, which `slot` releases.
     pub fn keep(&mut self, slot: Slot, element: Lent<E>, runtime_id: RuntimeId) -> Minted {
         let window = Some(element.window);
         let backing = Backing::Lent(slot, element.element);
-        let object = Object::new(backing, window, Some(runtime_id.into()));
+        let object = Object::new(backing, window, Some(runtime_id));
         self.mint(IdKind::Token, object)
     }
 
     /// The elements kept for tells that have this runtime id.
     #[must_use]
     pub fn kept(&self, runtime_id: &RuntimeId) -> Vec<(Id, Lent<E>)> {
-        let identity = Some(Identity::from(runtime_id.clone()));
         let objects = self.objects.iter();
         let kept = objects.filter_map(|(id, object)| match &object.backing {
-            Backing::Lent(_, element) if object.identity == identity => {
+            Backing::Lent(_, element) if object.runtime_id.as_ref() == Some(runtime_id) => {
                 Some((*id, object.lent(element)?))
             }
             _ => None,
@@ -149,6 +152,16 @@ impl<E: Clone> Ids<E> {
     pub fn minted(&self, id: Id) -> Option<Minted> {
         let window = self.objects.get(&id)?.window;
         Some(Minted { id, window })
+    }
+
+    /// The slot that has what a batch names, `None` when all of it is gone.
+    #[must_use]
+    pub fn slot(&self, batch: &Batch) -> Option<Slot> {
+        let mut named = batch.ids().iter();
+        named.find_map(|(_, id)| match self.objects.get(id)?.backing {
+            Backing::Kept(slot, _) | Backing::Lent(slot, _) => Some(slot),
+            Backing::Lost => None,
+        })
     }
 
     /// What an id names to a worker.
@@ -216,10 +229,13 @@ impl<E: Clone> Ids<E> {
         }
     }
 
-    /// Marks lost, and releases, the objects in the windows `gone` names.
-    pub fn lose_windows(&mut self, gone: impl Fn(&NodeWindow) -> bool) {
+    /// Marks lost, and releases, the objects whose slot or window `gone`
+    /// names.
+    pub fn lose(&mut self, gone: impl Fn(Slot, Option<&NodeWindow>) -> bool) {
         for object in self.objects.values_mut() {
-            if object.window.as_ref().is_some_and(&gone) {
+            if let Backing::Kept(slot, _) | Backing::Lent(slot, _) = object.backing
+                && gone(slot, object.window.as_ref())
+            {
                 self.released.extend(object.lose());
             }
         }

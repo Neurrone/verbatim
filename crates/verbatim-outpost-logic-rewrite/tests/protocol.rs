@@ -11,8 +11,12 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::fixtures::{ended, request, result};
 use verbatim_model::peer::{Answer, CancelReason, EndReason, Id, Item, Outcome, Part, Told};
 use verbatim_model::property::RuntimeId;
+use verbatim_model::request::MsaaIds;
+use verbatim_model::tell::TellWindow;
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given, named, place, step};
+use verbatim_reader_rules_rewrite::event::acceptance;
+use verbatim_reader_rules_rewrite::platform::Platform;
 
 /// The reading worker, the registering one, and the first to replace one.
 const READING: u64 = 0;
@@ -145,6 +149,75 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
 }
 
 #[test]
+fn a_foreground_stop_abandons_the_worker_of_a_request_withdrawn_before() {
+    let mut served = Served::new(0);
+    served.send(1, &[], vec![step(focus())]);
+    served.send(2, &[], vec![step(focus())]);
+    for (number, reason) in [
+        (1, CancelReason::Withdrawn),
+        (2, CancelReason::ForegroundStop),
+        (1, CancelReason::ForegroundStop),
+    ] {
+        let cancel = served.bench.cancel(number, reason);
+        served.input(Input::Core(cancel));
+    }
+    served.send(3, &[], vec![step(focus())]);
+    assert_eq!(
+        served.bench.did(),
+        [
+            Did::Gave(READING, Given::Steps(1)),
+            Did::Started(NEXT),
+            Did::Gave(NEXT, Given::Steps(3)),
+        ]
+    );
+}
+
+#[test]
+fn a_hung_window_is_reported_and_its_event_told() {
+    let (mut served, node) = following();
+    let mut platform = served.bench.platform(0);
+    let window = WindowHandle(31);
+    let TellWindow::Found(hung) = acceptance(&mut platform, window) else {
+        panic!("the window is there");
+    };
+    // Core has stepped nothing, so the reports past the first few wait.
+    for _ in 0..70 {
+        let element = platform.focused(&[]).expect("a focus");
+        let (kind, hung) = (EventKind::UiaTextChanged, Some(hung.clone()));
+        served.heard_of(20, kind, element, hung);
+    }
+    let reports = |served: &mut Served| {
+        let sent = served.bench.sent().into_iter();
+        let told = sent.filter_map(|answer| match answer.part {
+            Part::Item {
+                item: Item::Event(tell),
+                ..
+            } => Some((tell.kind, tell.object)),
+            _ => None,
+        });
+        told.collect::<Vec<_>>()
+    };
+    let report = || {
+        let ids = MsaaIds {
+            window,
+            object: 0,
+            child: 0,
+        };
+        (EventKind::HungWindow, Told::Msaa(ids))
+    };
+    let changed = || {
+        let runtime_id = RuntimeId(vec![42, 31]);
+        (EventKind::UiaTextChanged, Told::Followed { runtime_id })
+    };
+    let first = reports(&mut served);
+    assert_eq!(first.len(), 63);
+    assert_eq!(first[..2], [report(), changed()]);
+    let ack = served.bench.hold(64, &[node]);
+    served.input(Input::Core(ack));
+    assert_eq!(reports(&mut served), [report(), changed()]);
+}
+
+#[test]
 fn a_follow_tells_its_events_until_its_window_goes() {
     let mut served = Served::new(0);
     let steps = vec![step(follow(Subject::Focus, 20))];
@@ -220,7 +293,7 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
     let (mut served, node) = following();
     // The batch that opened the follow was the first.
     for _ in 1..64 {
-        served.heard(20, EventKind::Alert);
+        served.heard(20, EventKind::UiaPropertyChanged);
     }
     assert_eq!(served.bench.sent().len(), 63);
     served.heard(20, EventKind::UiaTextChanged);

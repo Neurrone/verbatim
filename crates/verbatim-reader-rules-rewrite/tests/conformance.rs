@@ -3,7 +3,7 @@
 #![cfg(feature = "world")]
 
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::MsaaIds;
+use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::Bench;
 use verbatim_reader_rules_rewrite::platform::{
@@ -176,6 +176,11 @@ fn msaa_objects_are_read_by_their_ids() {
         object: -4,
         child,
     };
+    // An object reached from another has no event's ids.
+    let reached = |held_child| HeldIds {
+        event: None,
+        held_child,
+    };
     let tree = platform.object(ids(0)).expect("a tree view");
     assert_eq!(platform.field(&tree, Field::Name), Ok(text("Folders")));
     assert_eq!(platform.field(&tree, Field::Role), Ok(Value::I4(35)));
@@ -186,13 +191,13 @@ fn msaa_objects_are_read_by_their_ids() {
         .iter()
         .map(|child| platform.object_ids(child))
         .collect();
-    assert_eq!(children, [Some(ids(5)), Some(ids(6))]);
+    assert_eq!(children, [reached(5), reached(6)]);
     let focus = platform.object_focus(&tree).expect("a focus").expect("one");
-    assert_eq!(platform.object_ids(&focus), Some(ids(5)));
+    assert_eq!(platform.object_ids(&focus), reached(5));
     let parent = platform
         .object_parent(&focus)
         .expect("a parent")
         .expect("one");
-    assert_eq!(platform.object_ids(&parent), Some(ids(0)));
+    assert_eq!(platform.object_ids(&parent), reached(0));
     assert!(matches!(platform.object(ids(9)), Err(CallError::Failed)));
 }

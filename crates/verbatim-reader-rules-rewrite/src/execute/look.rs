@@ -23,10 +23,8 @@ impl<P: Platform> Segment<'_, P> {
             return Some(StepOutcome::Failed);
         };
         let shown = self.one(platform, &step.subject).and_then(|node| {
-            let start = match self.named(&step.wait.from)? {
-                Held::Point { at, .. } => at,
-                Held::Selection(range) => range,
-                Held::Node(_) => return Err(Unanswered::Failed),
+            let Held::Selection(start) = self.named(&step.wait.from)? else {
+                return Err(Unanswered::Failed);
             };
             effect(
                 &mut text_of(platform, &node)?,
@@ -45,8 +43,7 @@ impl<P: Platform> Segment<'_, P> {
     }
 }
 
-/// Whether the caret shows a key's effect, against where it was: its range,
-/// or the selection's.
+/// Whether the caret shows a key's effect, against the selection as it was.
 fn effect<P: Platform>(
     text: &mut Text<'_, P>,
     start: &P::Range,

@@ -1,13 +1,13 @@
 //! The platform over the world server: every call answered from a recorded
 //! world, as Windows answers the ones it stands for.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use verbatim_model::peer::{RequestNumber, Time};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{FollowGroup, MsaaIds};
+use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_world::format::{Action, ElementId, Hwnd, ObjectId, Unit, Value as Recorded};
 use verbatim_world::{
@@ -77,11 +77,50 @@ fn property(id: i32) -> Call<String> {
     named(PROPERTIES, id).ok_or(CallError::Failed)
 }
 
+thread_local! {
+    /// Whether a root steps on this thread.
+    static STEPS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Steps a root, on whose thread no element may be let go: a release can wait
+/// for its application.
+pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
+    STEPS.set(true);
+    let stepped = step();
+    STEPS.set(false);
+    stepped
+}
+
+/// What every copy of an element shares, as they share a COM object.
+#[derive(Debug)]
+struct Reference;
+
+impl Drop for Reference {
+    fn drop(&mut self) {
+        let here = STEPS.get() && !std::thread::panicking();
+        assert!(!here, "an element was released on its root's thread");
+    }
+}
+
 /// An element as a reader holds it.
 #[derive(Clone, Debug)]
 pub struct Element {
     id: ElementId,
     cache: Cached,
+    _shared: Rc<Reference>,
+}
+
+/// An MSAA object as a reader holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Object {
+    id: ObjectId,
+    /// Whether it was acquired by an event's ids. One reached from another
+    /// has none.
+    event: bool,
+}
+
+const fn reached(id: ObjectId) -> Object {
+    Object { id, event: false }
 }
 
 /// One worker's platform.
@@ -175,7 +214,7 @@ const fn object(ids: MsaaIds) -> ObjectId {
     }
 }
 
-const fn ids(object: &ObjectId) -> MsaaIds {
+const fn ids(object: ObjectId) -> MsaaIds {
     MsaaIds {
         window: WindowHandle(object.hwnd.0),
         object: object.object,
@@ -207,27 +246,18 @@ impl WorldPlatform {
     fn hold(&self, id: ElementId, cache: &[i32]) -> Call<Element> {
         let request = request(cache);
         let cache = self.read(|server, now| server.build_cache(now, id.clone(), request))?;
-        Ok(Element { id, cache })
-    }
-
-    /// The sender of an event the server released, with `cache` as it
-    /// arrived.
-    ///
-    /// # Errors
-    ///
-    /// [`CallError::Failed`] when the event has none.
-    pub fn sender(&mut self, event: usize, cache: &[i32]) -> Call<Element> {
-        let request = request(cache);
-        let cache = self.read(|server, now| server.event_sender(now, event, request))?;
-        let id = cache.element.clone();
-        Ok(Element { id, cache })
+        Ok(Element {
+            id,
+            cache,
+            _shared: Rc::new(Reference),
+        })
     }
 }
 
 impl Platform for WorldPlatform {
     type Element = Element;
     type Range = Range;
-    type Object = ObjectId;
+    type Object = Object;
 
     fn now(&mut self) -> Time {
         Time(self.now.0)
@@ -472,19 +502,38 @@ impl Platform for WorldPlatform {
         Ok(answer.answer)
     }
 
-    fn object(&mut self, ids: MsaaIds) -> Call<ObjectId> {
+    fn object(&mut self, ids: MsaaIds) -> Call<Object> {
         let id = object(ids);
-        self.read(|server, now| server.object(now, object(ids)))?;
-        Ok(id)
+        self.read(|server, now| server.object(now, id))?;
+        let event = true;
+        Ok(Object { id, event })
     }
 
-    fn object_ids(&mut self, object: &ObjectId) -> Option<MsaaIds> {
-        Some(ids(object))
+    fn object_window(&mut self, object: &Object) -> Call<WindowHandle> {
+        Ok(WindowHandle(object.id.hwnd.0))
     }
 
-    fn field(&mut self, object: &ObjectId, field: Field) -> Call<Value> {
-        let object = *object;
-        let fields = self.read(|server, now| server.object(now, object))?;
+    fn object_ids(&mut self, object: &Object) -> HeldIds {
+        let ids = ids(object.id);
+        HeldIds {
+            event: object.event.then_some(ids),
+            held_child: ids.child,
+        }
+    }
+
+    fn object_identity(&mut self, _: &Object) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// A world records no COM object, and an application may make one for
+    /// each call.
+    fn same_object(&mut self, _: &Object, _: &Object) -> bool {
+        false
+    }
+
+    fn field(&mut self, object: &Object, field: Field) -> Call<Value> {
+        let id = object.id;
+        let fields = self.read(|server, now| server.object(now, id))?;
         value(match field {
             Field::Role => fields.role,
             Field::State => fields.states,
@@ -496,18 +545,21 @@ impl Platform for WorldPlatform {
         })
     }
 
-    fn object_parent(&mut self, object: &ObjectId) -> Call<Option<ObjectId>> {
-        let object = *object;
-        self.read(|server, now| server.object_parent(now, object))
+    fn object_parent(&mut self, object: &Object) -> Call<Option<Object>> {
+        let id = object.id;
+        let parent = self.read(|server, now| server.object_parent(now, id))?;
+        Ok(parent.map(reached))
     }
 
-    fn object_children(&mut self, object: &ObjectId) -> Call<Vec<ObjectId>> {
-        let object = *object;
-        self.read(|server, now| server.object_children(now, object))
+    fn object_children(&mut self, object: &Object) -> Call<Vec<Object>> {
+        let id = object.id;
+        let children = self.read(|server, now| server.object_children(now, id))?;
+        Ok(children.into_iter().map(reached).collect())
     }
 
-    fn object_focus(&mut self, object: &ObjectId) -> Call<Option<ObjectId>> {
-        let object = *object;
-        self.read(|server, now| server.object_focus(now, object))
+    fn object_focus(&mut self, object: &Object) -> Call<Option<Object>> {
+        let id = object.id;
+        let focus = self.read(|server, now| server.object_focus(now, id))?;
+        Ok(focus.map(reached))
     }
 }

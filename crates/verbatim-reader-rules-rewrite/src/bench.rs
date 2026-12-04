@@ -6,15 +6,15 @@ use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Batch, BatchStep, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{
     Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, IdName, IdPlace, IdRef,
-    Kind, Minted, Outcome as Ending, Part, Position, ToPeer,
+    Kind, Minted, Outcome as Ending, Part, Position, ProcessKey, ToPeer,
 };
 use verbatim_world::{LoadError, Server, SimTime, World};
 
+use crate::arena::Names;
 use crate::crew::WorkerId;
 use crate::reader::Effect;
 use crate::worker::{Job, Outcome, Registering, Worker};
@@ -32,7 +32,7 @@ pub enum Did {
     /// This worker was ended.
     Ended(u64),
     /// This process's exit is awaited.
-    Awaits(Pid),
+    Awaits(ProcessKey),
     /// This was logged.
     Logged(&'static str),
 }
@@ -118,7 +118,7 @@ pub struct Bench {
     /// What the test's next message says Core holds.
     pub held: HeldView,
     workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
-    jobs: VecDeque<(WorkerId, Job<Element>)>,
+    jobs: VecDeque<(WorkerId, Job<Element>, Names<Element>)>,
     did: Vec<Did>,
 }
 
@@ -159,9 +159,9 @@ impl Bench {
                     self.workers.insert(id, worker);
                     Did::Started(id.0)
                 }
-                Effect::Job(id, job) => {
+                Effect::Job(id, job, names) => {
                     let given = Given::of(&job);
-                    self.jobs.push_back((id, job));
+                    self.jobs.push_back((id, job, names));
                     Did::Gave(id.0, given)
                 }
                 Effect::End(id, _) => {
@@ -181,10 +181,10 @@ impl Bench {
 
     /// Runs the job given first, at `now`, and says what its worker posts.
     pub fn run(&mut self, now: u64) -> Option<(WorkerId, Outcome<Element>)> {
-        let (id, job) = self.jobs.pop_front()?;
+        let (id, job, names) = self.jobs.pop_front()?;
         let worker = self.workers.get_mut(&id)?;
         worker.platform.now = SimTime(now);
-        Some((id, worker.run(job)))
+        Some((id, worker.run(job, names)))
     }
 
     /// A batch.
