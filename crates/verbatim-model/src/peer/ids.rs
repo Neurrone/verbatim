@@ -342,6 +342,7 @@ names_no_ids!(
     crate::request::NodeWindow,
     crate::request::Probe,
     crate::stroke::HeldStroke,
+    crate::stroke::SentTransition,
     crate::stroke::Stroke,
     crate::tell::Payload,
     crate::tell::TellWindow,

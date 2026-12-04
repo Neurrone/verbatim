@@ -39,6 +39,7 @@ impl Sim {
             }
             self.log.push(format!("{:?} {input:?}", self.now));
             let aborts = self.aborts(&input);
+            let before = self.core.dump().awaited();
             let effects = self.core.step(input, self.now);
             self.log.push(format!("{effects:?}"));
             self.take_reports();
@@ -50,12 +51,14 @@ impl Sim {
                     format!("{number:?} waits on past a {cause:?}"),
                 );
             }
-            // A job asks and waits, so what it let go it let go before.
+            // A job asks and waits, so what it let go it let go before. One asked
+            // in an earlier step may have waited for its peer to start.
             let awaited = self.core.dump().awaited();
+            let awaited = awaited.filter(|_| awaited != before);
             let mut asked = false;
             for effect in effects {
                 match &effect {
-                    Effect::Send(_, ToPeer::Ask(ask), _) => asked |= Some(ask.number) == awaited,
+                    Effect::Send(_, ToPeer::Ask(ask), _) => asked |= awaited == Some(ask.number),
                     Effect::SendKeys(keys) if asked => {
                         self.broke(Rule::Keys, format!("{keys:?} follow a later request"));
                     }

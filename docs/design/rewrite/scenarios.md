@@ -156,6 +156,8 @@ In the scenario's folder, committed:
 - `<name>/world-verbatim.jsonl` (planned): only where Verbatim's own world is used (below), taken from a live run.
 - `<name>/variant-<what differs>/` (planned): a variant recording, made when a live run met a new world (the design's triage), holding that live run's `world-verbatim.jsonl`, its `snapshot.txt`, and an `nvda.txt` from headless NVDA on that world, since live NVDA cannot be put into it, which says so in its first line.
 
+Before committing a recording, read its worlds and `nvda.txt` for private names, those of drives, folders and files included, because no check finds them all.
+
 In `target/e2e-artifacts`, not committed, in `<name>` for the live run and `<name>-nvda-1` and `<name>-nvda-2` for NVDA's: the video, the timeline, the logs, the trace dumps, NVDA's raw speech stream with times, and the live run's captured world. Losing one fails the run, as today.
 
 ### The speech files

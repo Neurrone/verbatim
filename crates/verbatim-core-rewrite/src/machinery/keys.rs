@@ -89,13 +89,11 @@ enum InLine {
         stroke: HeldStroke,
         release: Due,
     },
-    /// A held key let go behind another that holds the line.
-    Passed(HeldStroke),
+    /// A key that goes once no held key is ahead of it.
+    Follows(SentTransition),
     /// A held key that will never be sent. It holds nothing, and stays for
     /// its job to find until the job lets it go.
     Dropped(KeySeq),
-    /// A key that came behind a held one.
-    Deferred { stroke: Stroke, pressed: bool },
 }
 
 /// The line of keys.
@@ -130,17 +128,16 @@ impl KeyLine {
 
     /// The hook deferred a key behind a held one; what may go now.
     pub(super) fn defer(&mut self, stroke: Stroke, pressed: bool) -> Vec<SentTransition> {
-        self.line.push_back(InLine::Deferred { stroke, pressed });
+        let key = SentTransition::Deferred { stroke, pressed };
+        self.line.push_back(InLine::Follows(key));
         self.ready()
     }
 
     /// The running job passes `key`, and with it every held key ahead, each
     /// a paused job's; what may go now, up to the next held key.
     pub(super) fn pass(&mut self, key: KeySeq) -> Vec<SentTransition> {
-        if self.state(key) == KeyState::Held {
-            self.release(|held| held <= key);
-        }
-        self.let_go(key)
+        self.release(|held| held <= key);
+        self.ready()
     }
 
     /// The job of `key` let it go, or its time ran out; what may go now.
@@ -157,7 +154,7 @@ impl KeyLine {
             if let InLine::Held { key, stroke, .. } = place
                 && which(*key)
             {
-                *place = InLine::Passed(stroke.clone());
+                *place = InLine::Follows(SentTransition::Held(stroke.clone()));
             }
         }
     }
@@ -179,10 +176,7 @@ impl KeyLine {
         for place in std::mem::take(&mut self.line) {
             held |= matches!(place, InLine::Held { .. });
             match place {
-                InLine::Passed(stroke) if !held => sent.push(SentTransition::Held(stroke)),
-                InLine::Deferred { stroke, pressed } if !held => {
-                    sent.push(SentTransition::Deferred { stroke, pressed });
-                }
+                InLine::Follows(key) if !held => sent.push(key),
                 place => self.line.push_back(place),
             }
         }

@@ -81,6 +81,12 @@ reach it.
 - The peers answer whatever they are asked, with no world behind them. They
   refuse nothing, send no `Process`, and answer batches of one step.
 - Elements found by an abandoned worker are not lost.
+- `Rule::Processes` can fail a run where Core does as it should, rarely and
+  with faults on alone (seeds 9398 and 25720). While a job is stuck, an
+  application exits and a new one takes its process id, so the outpost Core runs
+  for the old one reads the new one. The job for the old one's exit, queued all
+  along, then ends that outpost, and the next job runs another. Only Core's
+  queue tells this from a working process ended for nothing.
 - The design's other invariants, on registrations, `Release` jobs, worker
   generations and recordings, need the readers' own roots and recorded worlds.
 - The world-change check compares the values of reads, so it misses a carried

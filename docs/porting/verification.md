@@ -27,8 +27,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 - Locally: the record tests, the simulator, and the replay of only the recordings the change touches; end-to-end runs only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions. The full corpus replays, and every scenario runs live, on every push to GitHub, so keep recordings and scenarios short.
 - A miss on a new recording blocks the feature's commit ([the design's "World capture"](../design/rewrite/design.md#world-capture)).
-- A live run whose speech differs from the snapshot, where the replay of that run's captured world reproduces it, has met a new world: a rare situation becomes a new recording with a reviewed expectation; drift is re-recorded. Ordering differences with the same speech are ignored.
-- A live failure the replay does not reproduce follows the triage path in [the design's "Scenarios and recordings"](../design/rewrite/design.md#scenarios-and-recordings); it is never rerun on chance.
+- A live run's two checks, and what to do when one fails or the run meets a new world, are in [the design's "Scenarios and recordings"](../design/rewrite/design.md#scenarios-and-recordings); a failure is never rerun on chance.
 - A failure is grouped by where speech first differs; a failing generated world is shrunk and its seed stored with the commit.
 
 ## The scenario format

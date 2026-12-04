@@ -160,10 +160,8 @@ HeldKey.drops: Drops -- handle
 InLine::Held.key: KeySeq -- owner
 InLine::Held.stroke: HeldStroke -- owner
 InLine::Held.release: Due -- handle
-InLine::Passed.0: HeldStroke -- owner
+InLine::Follows.0: SentTransition -- owner
 InLine::Dropped.0: KeySeq -- owner
-InLine::Deferred.pressed: bool -- owner
-InLine::Deferred.stroke: Stroke -- owner
 KeyLine.line: VecDeque<InLine> -- owner
 KeyLine.not_send: NotSend -- handle
 

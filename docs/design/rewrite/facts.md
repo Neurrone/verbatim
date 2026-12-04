@@ -6,7 +6,7 @@ Terms are the design's ("Terms"). "In turn" means written by the running job thr
 
 ## Findings
 
-No decision is made on a fact its decider cannot see. Three rows rest on a view that can lag, and say so: the hook's permit and stamps (the one listed exception, [key holding](../../../books/dev/src/explanation/design/key-holding.md)), and the hook's bypass, which needs nothing of Core's. Two things are open, each for its phase: how a Windows Terminal tab's end is observed, and the wait by which a holding extension call's entry takes the call's items (design.md, "Open").
+Every decision is made on facts its decider sees, in order, except where its row in section 2 says otherwise. Two things are open, each for its phase: how a Windows Terminal tab's end is observed, and the wait by which a holding extension call's entry takes the call's items (design.md, "Open").
 
 ## 1. Facts
 
@@ -16,7 +16,8 @@ No decision is made on a fact its decider cannot see. Three rows rest on a view 
 |---|---|---|---|---|
 | The committed focus: node, line, ids, `FocusKind` facts | `Versions` | the focus job's commit; each focus kind's feature jobs for its own facts; the `PeerEnded` entry's detach | jobs; the `Committed` abort cause (driver); the held view (driver); the hook view's publication | "Core", `Versions` |
 | The committed focus's follow | its `Call` in `Versions` | the commit's transition; the driver resolves its ticket | the committed focus's wake | "What each ask means" |
-| The foreground applied, the input desktop, the lock state and what it saved, the plain object's facts | `Foreground` | foreground, desktop and lock entries | jobs; `PlainAnswerer`; the driver, with the waiting entries: the last queued focus's lock-screen test and `ForegroundLeft` | "Core", `Foreground` |
+| The foreground applied, the input desktop, the lock state and what it saved, the plain object's facts | `Foreground` | foreground, desktop and lock entries | jobs; `PlainAnswerer`; the driver, with the waiting entries: the last queued focus's lock-screen test | "Core", `Foreground` |
+| Which window is in front | Windows; Core keeps no copy | Windows | Core, which is to ask at its half-second check (Dickson, 2026-12-04) | this row |
 | An application's identity, creation time, sleep mode, hung windows and sound mark, backend verdicts, bars' last reported percentages, documents | its `Application` | its `Process` item's entry creates it; in-turn entries and wakes (a backend verdict by the job of the tell that carries it, a stall by a hung-window tell's job); its `ProcessExited` entry ends it | jobs; the hook view's publication (sleep) | "Core", `Application`; "The listener" |
 | The serving lifecycle of the listener, an application, a host | `Serving` in its peer record | the `PeerEnded` entry; the due's wake that asks `Serve` again | jobs | "Core", `Peers` |
 | The listener's desktop follow, and an update of it out | the listener's `Extra`: `Following { follow }` or `Updating { follow, update }` | the listener's start, which asks the follow and one update; a filter change, asking a `Follow` of the desktop again; the update's wake | jobs; readiness; the pipe's order for which filters a tell passed | "What each ask means" |
@@ -108,9 +109,9 @@ No decision is made on a fact its decider cannot see. Three rows rest on a view 
 |---|---|---|---|
 | A ticket resolves, once | driver | the answer, a cancel, the peer's end, the shell's refusal | yes: all are driver inputs or its own records |
 | A timer fires | driver | the step's `now`; the timer table | yes |
-| An abort cause ends the front's request | driver | the waiting line (`Command`, `Focus`); `Versions` (`Committed`, judged only after "run what's pending"); the newest foreground told, waiting or applied (`ForegroundLeft`) | yes: a window's root rides on the tell or answer naming it, and the foreground's owner chain on the foreground tell |
+| An abort cause ends the front's request | driver | the waiting line (`Command`, `Focus`); `Versions` (`Committed`, judged only after "run what's pending"); which window is in front (`ForegroundLeft`) | yes, but for the window in front, which is as old as its read; a window's root rides on the tell or answer naming it |
 | An entry's place: join, supersede, drop | driver, through `arrive`, the tag and the policy | the waiting line, the front view, the last queued focus | yes |
-| A waiting entry ended at a foreground change | driver, through `foreground_changed` | the newest foreground told | yes |
+| A waiting entry ended at a foreground change | driver, through `foreground_changed` | the window the foreground tell names | yes |
 | A waiting entry ended at a peer's end | driver | the ids it names, the ended generation | yes |
 | The last queued focus skips a focus below the lock screen | driver | the newest lock state told, waiting or applied | yes |
 | A generation ends, or a peer that never became ready | driver | the pipe's end of file after every earlier message; the liveness judge's due and vitals; before `Ready`, the `Serve`'s `Final`, with nothing sent to the peer | not always: an answer still in the peer's pipe is read after the due is judged ("Liveness") |
