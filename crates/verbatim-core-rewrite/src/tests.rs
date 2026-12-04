@@ -4,6 +4,7 @@
 
 mod front;
 mod keys;
+mod kinds;
 mod peers;
 mod queue;
 mod requests;
@@ -13,19 +14,22 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Activate, Done, Filters, Results, StepOutcome, Subject, Vitals};
+use verbatim_model::peer::batch::{
+    Activate, CaretAt, CaretWait, Done, EffectTest, Filters, MIN_POLL_US, Results, StepOutcome,
+    Subject, Vitals,
+};
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
-    Answer, Asked, Id, Item, NamesIds as _, Node, Outcome, PeerGeneration, Plan, RequestNumber,
-    Time, ToPeer, fixtures, step,
+    Answer, Asked, Baseline, Id, IdRef, Item, NamesIds as _, Node, Outcome, PeerGeneration, Plan,
+    RequestNumber, Time, ToPeer, fixtures, step,
 };
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::{Pid, SegmentContent, WindowHandle};
+use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
 
 use crate::machinery::driver::SILENT_FOR;
 use crate::machinery::turn::after;
-use crate::probe::{Job, Stage};
-use crate::{Cx, Decision, Defect, Driver, Effect, Ended, InUse, Input, Peer, Speech, Turn};
+use crate::probe::Job;
+use crate::{Cx, Decision, Defect, Driver, Effect, Ended, InUse, Input, Peer, Press, Speech, Turn};
 
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(Pid(40));
@@ -404,14 +408,82 @@ fn vitals(stalled: bool, abandoned: u32) -> Outcome {
 }
 
 /// Asks `peer` about window `handle`, and says how that ended.
-async fn ask(mut cx: Cx, stage: Stage, peer: Peer, handle: u64) -> Ended {
+async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Ended {
     let (plan, activate) = plan(handle);
-    let said = match cx.ask(stage, peer, plan).await {
+    let said = match cx.ask(peer, plan).await {
         Ok(mut got) => format!("{:?}", got.get(activate)),
         Err(why) => format!("{why:?}"),
     };
     cx.apply(move |core| core.say(said)).await;
     Ended::Done
+}
+
+/// Has the application read where its caret is.
+async fn baseline(cx: &mut Cx) -> IdRef<Baseline> {
+    let caret = step::Caret {
+        subject: Subject::Focus,
+        adopt: None,
+        char_offset: false,
+    };
+    let found = cx.ask(APP, caret).await;
+    found.expect("answered").expect("read").held
+}
+
+/// Its answer.
+fn caret_read() -> Outcome {
+    let caret = CaretAt {
+        caret: fixtures::sent(1, 1),
+        selection: None,
+        held: fixtures::sent(2, 1),
+        offsets: None,
+        reported: true,
+        char_offset: None,
+    };
+    Outcome::Result(Results {
+        steps: vec![StepOutcome::Done(Done::Caret(caret))],
+    })
+}
+
+/// The watch of the application's caret as it moves from `from`.
+fn caret_watch(from: IdRef<Baseline>) -> step::WaitForCaret {
+    let wait = CaretWait {
+        from,
+        line: String::new(),
+        offset: 0,
+        word: None,
+        effect: EffectTest {
+            unit: true,
+            line: true,
+        },
+        passed_at: Time(0),
+        poll_us: MIN_POLL_US,
+        bound_us: 0,
+        events: false,
+    };
+    let subject = Subject::Focus;
+    step::WaitForCaret { subject, wait }
+}
+
+/// Watches the application's caret move from `from`, and says how that ended.
+async fn watch(cx: &mut Cx, from: IdRef<Baseline>) {
+    let said = match cx.ask(APP, caret_watch(from)).await {
+        Ok(watched) => format!("{watched:?}"),
+        Err(why) => format!("{why:?}"),
+    };
+    cx.apply(move |core| core.say(said)).await;
+}
+
+/// Reads where the caret is, and then watches it.
+async fn watches(mut cx: Cx) -> Ended {
+    let from = baseline(&mut cx).await;
+    watch(&mut cx, from).await;
+    Ended::Done
+}
+
+/// A press that no key is held for.
+fn unheld(rig: &mut Rig, job: Job) {
+    let press = Press::new(KeySeq::new(9), None, rig.now);
+    rig.step(Input::Pressed(press, Some(job)));
 }
 
 /// A probe that only says `text`.

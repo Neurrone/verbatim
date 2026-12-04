@@ -1,6 +1,7 @@
 //! What a job holds: its way to Core's records and its waits, each a
 //! request the driver answers between two polls.
 
+use std::panic::Location;
 use std::pin::Pin;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
@@ -12,7 +13,6 @@ use super::tickets::Notice;
 use super::turn::Turn;
 use super::work::{Blocking, ShellWork, WorkDone};
 use crate::core::Core;
-use crate::features::Stage;
 
 /// A read or a change of Core's records.
 pub(crate) type Access = Box<dyn FnOnce(&mut Turn<'_>) + Send>;
@@ -39,14 +39,14 @@ pub trait Readable: std::fmt::Debug + Send + 'static {}
 #[cfg(feature = "sim")]
 impl<T: std::fmt::Debug + Send + 'static> Readable for T {}
 
-/// What a job asks of the driver.
+/// What a job asks of the driver, with the line of code that waits.
 pub(crate) enum Wanted {
     Access(Access),
     #[cfg(feature = "sim")]
     Read(Box<dyn FnOnce(&Core) -> super::reads::Read + Send>),
-    Ask(Stage, Peer, Pose),
-    Pending(Stage, Sender<()>),
-    Work(Stage, ShellWork, Worked),
+    Ask(&'static Location<'static>, Peer, Pose),
+    Pending(&'static Location<'static>, Sender<()>),
+    Work(&'static Location<'static>, ShellWork, Worked),
 }
 
 /// A job's context.
@@ -93,7 +93,7 @@ impl Cx {
         &mut self,
         read: impl Fn(&Core) -> T + Send + 'static,
     ) -> impl Future<Output = T> {
-        let at = std::panic::Location::caller();
+        let at = Location::caller();
         self.want(move |answer| {
             Wanted::Read(Box::new(move |core| {
                 let _ = answer.send(read(core));
@@ -115,22 +115,18 @@ impl Cx {
         .await
     }
 
-    /// Asks `peer`, waiting at `stage` for the answer or the request's other
-    /// ending.
-    ///
-    /// # Errors
-    ///
-    /// How it ended with no result.
-    pub async fn ask<B: OneShot + Send + 'static>(
+    /// Asks `peer`, and waits for the answer or the request's other ending:
+    /// an error says how it ended with no result.
+    #[track_caller]
+    pub fn ask<B: OneShot + Send + 'static>(
         &mut self,
-        stage: impl Into<Stage>,
         peer: Peer,
         batch: B,
-    ) -> Result<B::Answer, Unanswered> {
-        let stage = stage.into();
-        self.want(|answer| {
+    ) -> impl Future<Output = Result<B::Answer, Unanswered>> {
+        let at = Location::caller();
+        self.want(move |answer| {
             Wanted::Ask(
-                stage,
+                at,
                 peer,
                 Box::new(move |numbers, notices| {
                     Posed::new(batch, numbers, notices, move |outcome| {
@@ -139,31 +135,28 @@ impl Cx {
                 }),
             )
         })
-        .await
     }
 
     /// Runs what waits in the queue, as NVDA's event pump does, before
     /// going on.
-    pub async fn run_pending(&mut self, stage: impl Into<Stage>) {
-        let stage = stage.into();
-        self.want(|answer| Wanted::Pending(stage, answer)).await;
+    #[track_caller]
+    pub fn run_pending(&mut self) -> impl Future<Output = ()> {
+        let at = Location::caller();
+        self.want(move |answer| Wanted::Pending(at, answer))
     }
 
-    /// Waits for blocking work of Core's own side.
-    ///
-    /// # Errors
-    ///
-    /// When it had not started in time, or the user left what it was about.
-    pub async fn blocking<W: Blocking>(
+    /// Waits for blocking work of Core's own side: an error says that it had
+    /// not started in time, or that the user left what it was about.
+    #[track_caller]
+    pub fn blocking<W: Blocking>(
         &mut self,
-        stage: impl Into<Stage>,
         work: W,
-    ) -> Result<W::Done, Unanswered> {
-        let stage = stage.into();
+    ) -> impl Future<Output = Result<W::Done, Unanswered>> {
+        let at = Location::caller();
         let work = work.work();
-        self.want(|answer| {
+        self.want(move |answer| {
             Wanted::Work(
-                stage,
+                at,
                 work,
                 Box::new(move |outcome| {
                     let malformed = Unanswered::Refused(verbatim_model::peer::Refusal::Malformed);
@@ -172,6 +165,5 @@ impl Cx {
                 }),
             )
         })
-        .await
     }
 }

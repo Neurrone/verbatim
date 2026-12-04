@@ -18,18 +18,19 @@ use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId, WindowHandle};
 
 use super::cx::Wanted;
 use super::keys::{HeldKey, Press, RELEASE_AFTER};
+use super::kinds::Kind;
 use super::links::{
     self, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Opening, Out,
     Owner, Peer, Posed, State, Unsent,
 };
 use super::peers;
-use super::queue::{Arrival, Entry, Policy, Tag, Waits};
+use super::queue::{Front, WaitPoint, Waits};
 use super::speech::{Speech, SpeechItem};
 use super::tickets::{Notice, Timed, Timers, Wake, WakeCause};
 use super::turn::{Emit, after};
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
-use crate::features::{self, Job, RecordKey, Stage, probe};
+use crate::features::{self, Job, RecordKey, probe};
 
 mod check;
 mod runner;
@@ -113,12 +114,10 @@ pub enum Decision {
     Malformed(PeerGeneration, Option<Malformed>),
     /// An item no feature takes.
     Untaken(RequestNumber),
-    /// An arriving entry was dropped.
-    Dropped(&'static str),
-    /// A newer job with this tag replaced a queued one.
-    Superseded(Tag),
-    /// The front's read was aborted.
-    Aborted(Stage, AbortedBy),
+    /// A newer event of this watch replaced a waiting one.
+    Replaced(RequestNumber),
+    /// This caret watch was ended, by this.
+    Aborted(RequestNumber, AbortedBy),
     /// The user had left what this request or blocking work was about.
     Left(RequestNumber),
     /// A peer's generation ended.
@@ -143,9 +142,9 @@ pub enum Defect {
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
     /// A job acted on what it had read here, which changed across its wait
-    /// at this stage.
+    /// there.
     #[cfg(feature = "sim")]
-    Carried(&'static std::panic::Location<'static>, Option<Stage>),
+    Carried(&'static std::panic::Location<'static>, Option<WaitPoint>),
 }
 
 /// Core's driver.
@@ -164,12 +163,12 @@ pub struct Driver {
 /// What a dump shows of the driver.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Dump {
-    /// The stage the front entry waits at.
-    front: Option<Stage>,
+    /// Where the front entry waits.
+    front: Option<WaitPoint>,
     /// The request it awaits.
     awaited: Option<RequestNumber>,
-    /// The stages of the jobs paused under it, the last to resume first.
-    paused: Vec<Option<Stage>>,
+    /// Where the jobs paused under it wait, the first to resume first.
+    paused: Vec<WaitPoint>,
     /// How many entries wait.
     waiting: usize,
     /// The requests out, whoever owns them, with each batch that is to open a
@@ -182,9 +181,9 @@ pub struct Dump {
 }
 
 impl Dump {
-    /// The stage the front entry waits at.
+    /// Where the front entry waits.
     #[must_use]
-    pub const fn front(&self) -> Option<Stage> {
+    pub const fn front(&self) -> Option<WaitPoint> {
         self.front
     }
 
@@ -194,9 +193,9 @@ impl Dump {
         self.awaited
     }
 
-    /// The stages of the jobs paused under it, the last to resume first.
+    /// Where the jobs paused under it wait, the first to resume first.
     #[must_use]
-    pub fn paused(&self) -> &[Option<Stage>] {
+    pub fn paused(&self) -> &[WaitPoint] {
         &self.paused
     }
 
@@ -273,16 +272,14 @@ impl Driver {
     /// What a dump shows.
     #[must_use]
     pub fn dump(&self) -> Dump {
-        let mut paused = self.core.queue.paused_stages();
-        paused.reverse();
         let front = self.core.queue.front();
         Dump {
-            front: front.and_then(|front| front.stage),
+            front: front.and_then(Front::point),
             awaited: front.and_then(|front| match front.run.waits {
-                Waits::Answer(number) => Some(number),
+                Waits::Answer(number) | Waits::CaretWatch(number) => Some(number),
                 Waits::Nothing | Waits::Work(..) => None,
             }),
-            paused,
+            paused: self.core.queue.paused(),
             waiting: self.core.queue.len(),
             requests: self.core.links.awaited(),
             utterances: self.core.utterances.awaited(),
@@ -349,7 +346,7 @@ impl Driver {
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(number, done) => self.worked(number, done),
             Input::Time => {}
-            Input::Probe(job) => self.arrive(job.into(), None),
+            Input::Probe(job) => self.arrive(Kind::Other, job.into(), None),
         }
     }
 
@@ -362,7 +359,7 @@ impl Driver {
             HeldKey::new(press.key, self.core.timers.drops())
         });
         if let Some(job) = job {
-            self.arrive(job.into(), held);
+            self.arrive(Kind::Command, job.into(), held);
         }
     }
 
@@ -491,8 +488,9 @@ impl Driver {
                             .retain(|(_, about)| Some(about.program) != gone);
                     }
                 }
+                let kind = Kind::told(number, &item);
                 match features::told(item) {
-                    Some(job) => self.arrive(job, None),
+                    Some(job) => self.arrive(kind, job, None),
                     None => self.log(Decision::Untaken(number)),
                 }
             }
@@ -507,23 +505,22 @@ impl Driver {
     }
 
     fn wake(&mut self, key: RecordKey, cause: WakeCause) {
-        let now = self.core.now;
-        self.core.queue.wake(Wake { key, cause }, now);
+        self.core.queue.wake(Wake { key, cause });
     }
 
-    /// Queues `job` as its `arrive` says, with its press's key.
-    fn arrive(&mut self, job: Job, key: Option<HeldKey>) {
-        match job.arrive(&self.core.queue_view()) {
-            Arrival::Join(place) => {
-                if let (Some(tag), Policy::SupersedeQueued) = (job.tag(), job.policy()) {
-                    for _ in 0..self.core.queue.supersede(tag) {
-                        self.log(Decision::Superseded(tag));
-                    }
+    /// Queues `job`, with its press's key, and drops those it replaces.
+    fn arrive(&mut self, kind: Kind, job: Job, key: Option<HeldKey>) {
+        let replaced = self.core.queue.replace(&kind);
+        match kind {
+            Kind::Event(watch, _) => {
+                for _ in 0..replaced {
+                    self.log(Decision::Replaced(watch));
                 }
-                self.core.queue.join(job, key, place);
             }
-            Arrival::Drop(reason) => self.log(Decision::Dropped(reason)),
+            // It replaces none.
+            Kind::Command | Kind::Focus | Kind::Other => {}
         }
+        self.core.queue.join(kind, job, key);
     }
 
     // Timers and dropped tickets.
@@ -908,7 +905,11 @@ impl Driver {
                 Err(Unanswered::Ended(EndReason::PeerEnded)),
             );
         }
-        self.arrive(peers::Job::Ended(peer, generation).into(), None);
+        self.arrive(
+            Kind::Other,
+            peers::Job::Ended(peer, generation).into(),
+            None,
+        );
     }
 
     /// Does what a job's change emitted, in order.
@@ -920,7 +921,7 @@ impl Driver {
                     let fence = front.map_or(KeySeq::NONE_YET, |front| front.fence);
                     self.effects.push(Effect::Say(utterance, fence, speech));
                 }
-                Emit::Push(job) => self.arrive(job, None),
+                Emit::Push(job) => self.arrive(Kind::Other, job, None),
                 Emit::Call(peer, key, posed) => {
                     let due = after(self.core.now, HANDLING_DEADLINE);
                     self.ask(peer, posed, due, |deliver| Owner::Record(key, deliver));

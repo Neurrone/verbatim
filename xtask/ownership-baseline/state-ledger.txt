@@ -64,15 +64,11 @@ Core._not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/features.rs
 Job::Peers.0: peers::Job -- owner
 Job::Probe.0: probe::Job -- owner
-Stage::Probe.0: probe::Stage -- owner
 RecordKey::Peer.0: Peer -- owner
 Features.probe: probe::Probe -- owner
 
 ## crates/verbatim-core-rewrite/src/features/probe.rs
 Job.name: &'static str -- owner
-Job.tag: Option<Tag> -- owner
-Job.policy: Policy -- owner
-Job.arrive: Arrive -- handle
 Job.script: Script -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<String> -- owner
@@ -94,12 +90,12 @@ Probe._not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/machinery/cx.rs
 Wanted::Access.0: Access -- handle
 Wanted::Read.0: Box<dyn FnOnce(&Core) -> super::reads::Read + Send> -- handle
-Wanted::Ask.0: Stage -- owner
+Wanted::Ask.0: &'static Location<'static> -- owner
 Wanted::Ask.1: Peer -- owner
 Wanted::Ask.2: Pose -- handle
-Wanted::Pending.0: Stage -- owner
+Wanted::Pending.0: &'static Location<'static> -- owner
 Wanted::Pending.1: Sender<()> -- handle
-Wanted::Work.0: Stage -- owner
+Wanted::Work.0: &'static Location<'static> -- owner
 Wanted::Work.1: ShellWork -- owner
 Wanted::Work.2: Worked -- handle
 
@@ -123,9 +119,8 @@ Decision::Late.0: RequestNumber -- owner
 Decision::Malformed.0: PeerGeneration -- owner
 Decision::Malformed.1: Option<Malformed> -- owner
 Decision::Untaken.0: RequestNumber -- owner
-Decision::Dropped.0: &'static str -- owner
-Decision::Superseded.0: Tag -- owner
-Decision::Aborted.0: Stage -- owner
+Decision::Replaced.0: RequestNumber -- owner
+Decision::Aborted.0: RequestNumber -- owner
 Decision::Aborted.1: AbortedBy -- owner
 Decision::Left.0: RequestNumber -- owner
 Decision::Ended.0: Peer -- owner
@@ -137,7 +132,7 @@ Decision::Defect.0: Defect -- owner
 Defect::Plan.0: RequestNumber -- owner
 Defect::Misread.0: RequestNumber -- owner
 Defect::Carried.0: &'static std::panic::Location<'static> -- owner
-Defect::Carried.1: Option<Stage> -- owner
+Defect::Carried.1: Option<WaitPoint> -- owner
 Driver.core: Core -- owner
 Driver.wanted: (Sender<Wanted>, Receiver<Wanted>) -- handle
 Driver.notices: Receiver<Notice> -- handle
@@ -159,6 +154,10 @@ InLine::Follows.0: SentTransition -- owner
 InLine::Dropped.0: KeySeq -- owner
 KeyLine.line: VecDeque<InLine> -- owner
 KeyLine._not_send: NotSend -- handle
+
+## crates/verbatim-core-rewrite/src/machinery/kinds.rs
+Kind::Event.0: RequestNumber -- owner
+Kind::Event.1: Option<MergeKey> -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/links.rs
 Peer::Outpost.0: Pid -- owner
@@ -214,12 +213,13 @@ Job::Ended.1: PeerGeneration -- owner
 Job::Exited.0: Pid -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/queue.rs
+WaitPoint.job: &'static str -- owner
+WaitPoint.at: &'static Location<'static> -- owner
 EntryId.0: u64 -- owner
-Place.arrived: Time -- owner
 Work::Job.0: Job -- owner
 Work::Wake.0: Wake -- owner
 Waiting.id: EntryId -- owner
-Waiting.place: Place -- owner
+Waiting.kind: Kind -- owner
 Waiting.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
 Waiting.key: Option<HeldKey> -- owner
 Waiting.work: Work -- owner
@@ -228,11 +228,13 @@ Run.waits: Waits -- owner
 Run.began: Option<Time> -- owner
 Run.reads: super::reads::Reads -- owner
 Waits::Answer.0: RequestNumber -- owner
+Waits::CaretWatch.0: RequestNumber -- owner
 Waits::Work.0: RequestNumber -- owner
 Waits::Work.1: Worked -- handle
 Front.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
 Front.key: Option<HeldKey> -- owner
-Front.stage: Option<Stage> -- owner
+Front.job: &'static str -- owner
+Front.at: Option<&'static Location<'static>> -- owner
 Front.run: Run -- owner
 Paused.front: Front -- owner
 Paused.resume: Resume -- handle
@@ -1101,6 +1103,14 @@ Counted.0: Handled -- owner
 Found.node: IdRef<Node> -- owner
 Found.window: NodeWindow -- owner
 Found.read: S -- owner
+
+## crates/verbatim-model/src/peer/tell.rs
+MergeKey.kind: EventKind -- owner
+MergeKey.property: Option<PropertyId> -- owner
+MergeKey.of: Merged -- owner
+Merged::Element.0: RuntimeId -- owner
+Merged::Object.0: MsaaIds -- owner
+Merged::Window.0: WindowHandle -- owner
 
 ## crates/verbatim-outpost-logic-rewrite/src/lib.rs
 Request::Waiting.0: Watch -- owner

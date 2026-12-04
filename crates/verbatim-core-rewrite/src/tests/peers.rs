@@ -10,14 +10,13 @@ use verbatim_model::peer::{EndReason, Item, Outcome, fixtures};
 use super::{APP, OTHER, Rig, activated, ask, just_under, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::turn::after;
-use crate::probe::Stage;
 use crate::{Decision, Effect, Ended, Input, Peer};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
     let mut rig = Rig::new();
     rig.apply(|core| core.serve(APP));
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
     rig.ready(APP);
     assert_eq!(rig.took(), ["ask 40 Activate"]);
@@ -30,7 +29,7 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.up(OTHER);
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.took();
     let number = rig.last(APP);
     rig.send(rig.generation(OTHER), fixtures::ended(number, activated()));
@@ -44,7 +43,7 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
 fn a_request_unsent_at_its_due_time_is_never_sent() {
     let mut rig = Rig::new();
     rig.apply(|core| core.serve(APP));
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.took();
     rig.pass(verbatim_model::HANDLING_DEADLINE);
     assert_eq!(
@@ -60,7 +59,7 @@ fn a_request_unsent_at_its_due_time_is_never_sent() {
 fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
     let mut rig = Rig::new();
     rig.apply(|core| core.serve(APP));
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.took();
     let fail = |rig: &mut Rig| {
         let serve = rig.generation(APP).0;
@@ -88,7 +87,7 @@ fn a_peer_served_twice_is_run_once_and_answers_both_who_asked() {
     for _ in 0..2 {
         rig.probe(|mut cx| async move {
             cx.apply(|core| core.serve(APP)).await;
-            ask(cx, Stage::Read, APP, 1).await
+            ask(cx, APP, 1).await
         });
     }
     assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
@@ -159,7 +158,7 @@ fn a_new_generation_starts_afresh() {
     rig.step(Input::Answer(old, late));
     rig.ready(Peer::Listener);
     assert_eq!(rig.apply(|core| core.features.probe.told().len()), 1);
-    rig.probe(|cx| ask(cx, Stage::Read, Peer::Listener, 1));
+    rig.probe(|cx| ask(cx, Peer::Listener, 1));
     let new = rig.generation(Peer::Listener);
     let held = verbatim_model::peer::HeldView {
         handled: verbatim_model::peer::Handled::NoneYet,
@@ -173,7 +172,7 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.tell(follow, EventKind::UiaFocus, 7);
     rig.step(Input::Probe(says("naming none")));
     rig.took();
@@ -209,7 +208,7 @@ fn an_old_generations_id_is_not_there_and_is_not_sent() {
         let activate = verbatim_model::peer::step::Activate {
             subject: (&token).into(),
         };
-        let got = cx.ask(Stage::Read, Peer::Listener, activate).await;
+        let got = cx.ask(Peer::Listener, activate).await;
         cx.apply(move |core| core.say(format!("{got:?}"))).await;
         Ended::Done
     });
@@ -312,7 +311,7 @@ fn an_applications_exit_lets_go_of_its_outpost() {
 fn a_message_of_an_ended_generation_is_dropped() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     let (outpost, number) = (rig.generation(APP), rig.last(APP));
     rig.step(Input::PipeEnded(outpost));
     rig.pass(Duration::ZERO);
@@ -321,7 +320,7 @@ fn a_message_of_an_ended_generation_is_dropped() {
     rig.step(Input::Answer(outpost, fixtures::ended(number, activated())));
     assert_eq!(rig.took(), [""; 0]);
     assert_eq!(rig.decisions.last(), Some(&Decision::Late(number)));
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     let held = &rig.peers[&rig.generation(APP)].held;
     assert_eq!(held.handled, verbatim_model::peer::Handled::NoneYet);
 }
@@ -342,7 +341,7 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
 fn a_second_ready_changes_nothing() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.ready(APP);
     rig.took();
     rig.answer(APP, activated());
@@ -365,7 +364,7 @@ fn an_old_outposts_end_is_not_its_successors() {
     rig.step(Input::PipeEnded(old));
     rig.pass(Duration::from_secs(1));
     assert_eq!(rig.took(), [""; 0], "no third is run");
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.answer(APP, activated());
     assert_eq!(rig.took(), ["ask 40 Activate", "say Ok(None)"]);
     rig.step(Input::PipeEnded(new));

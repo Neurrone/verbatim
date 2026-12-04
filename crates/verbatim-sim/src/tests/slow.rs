@@ -1,5 +1,5 @@
 use verbatim_core_rewrite::features::RecordKey;
-use verbatim_core_rewrite::probe::{Job, Nothing, Stage, Woke};
+use verbatim_core_rewrite::probe::{Job, Nothing, Woke};
 use verbatim_core_rewrite::{Cx, Ended, Peer};
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step;
@@ -45,7 +45,6 @@ fn read(window: u64, then: Then) -> Read {
     Read {
         peer: Peer::Outpost(APPS[0]),
         window,
-        stage: Stage::Read,
         then,
     }
 }
@@ -117,7 +116,7 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
             core.features.probe.keep_read(older);
         })
         .await;
-        let read = cx.ask(Stage::Read, Peer::Listener, reads(1)).await;
+        let read = cx.ask(Peer::Listener, reads(1)).await;
         cx.apply(move |core| core.say(format!("{}", read.is_ok())))
             .await;
         Ended::Done

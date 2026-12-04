@@ -12,10 +12,10 @@ use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
-use super::{APP, OTHER, Rig, activated, ask, just_under, plan, says};
+use super::{APP, OTHER, Rig, activated, ask, caret_read, just_under, plan, says, watches};
 use crate::features::RecordKey;
 use crate::machinery::driver::CHECK;
-use crate::probe::{Job, Nothing, Stage, Woke};
+use crate::probe::{Job, Nothing, Woke};
 use crate::{Clipboard, Cx, Ended, Input, Peer, WorkDone, WorkFailed};
 
 /// How long the rules have to act after the user goes to another window.
@@ -38,7 +38,7 @@ fn did(rig: &mut Rig) -> Vec<String> {
 /// Reads window `window`, and says nothing of it.
 fn reads(window: u64) -> Job {
     Job::new("reads", move |mut cx: Cx| async move {
-        let _ = cx.ask(Stage::Read, APP, plan(window).0).await;
+        let _ = cx.ask(APP, plan(window).0).await;
         Ended::Done
     })
 }
@@ -46,7 +46,7 @@ fn reads(window: u64) -> Job {
 /// Copies, and says how that went if it ended by itself.
 async fn copy(mut cx: Cx) -> Ended {
     let copying = Clipboard::write("text".to_owned());
-    if let Ok(copied) = cx.blocking(Stage::Read, copying).await {
+    if let Ok(copied) = cx.blocking(copying).await {
         cx.apply(move |core| core.say(format!("{copied:?}"))).await;
     }
     Ended::Done
@@ -56,7 +56,7 @@ async fn copy(mut cx: Cx) -> Ended {
 fn focus_of(rig: &mut Rig, peer: Peer, window: u64) {
     rig.probe(move |mut cx: Cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
-        let found = cx.ask(Stage::Read, peer, read).await;
+        let found = cx.ask(peer, read).await;
         let node = found.expect("answered").expect("read").node;
         cx.apply(move |core| core.features.probe.keep_node(Some(node)))
             .await;
@@ -104,6 +104,19 @@ fn a_stuck_read_ends_after_the_user_leaves() {
     rig.goes_to(&[3]);
     rig.pass(SWITCHED);
     assert!(did(&mut rig).contains(&"say next".to_owned()));
+}
+
+#[test]
+fn a_stuck_caret_watch_ends_after_the_user_leaves() {
+    let mut rig = in_window(1);
+    rig.probe(watches);
+    rig.answer(APP, caret_read());
+    did(&mut rig);
+    rig.pass(CHECK * 2);
+    assert_eq!(did(&mut rig), [""; 0]);
+    rig.goes_to(&[3]);
+    rig.pass(CHECK);
+    assert_eq!(did(&mut rig), ["say Left"]);
 }
 
 #[test]
@@ -213,13 +226,13 @@ fn another_kind_of_wait_starts_the_time_again() {
         rig.up(APP);
         rig.goes_to(&[1]);
         rig.probe(move |mut cx: Cx| async move {
-            let _ = cx.ask(Stage::Read, APP, plan(1).0).await;
+            let _ = cx.ask(APP, plan(1).0).await;
             if pumps {
-                cx.run_pending(Stage::Read).await;
+                cx.run_pending().await;
             } else {
-                let _ = cx.blocking(Stage::Read, Clipboard::read()).await;
+                let _ = cx.blocking(Clipboard::read()).await;
             }
-            let _ = cx.ask(Stage::Read, APP, plan(1).0).await;
+            let _ = cx.ask(APP, plan(1).0).await;
             cx.apply(|core| core.say("over")).await;
             Ended::Done
         });
@@ -295,7 +308,7 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
         if let Some(window) = focused {
             focus(&mut rig, window);
         }
-        rig.probe(move |cx| ask(cx, Stage::Read, APP, read));
+        rig.probe(move |cx| ask(cx, APP, read));
         rig.took();
         match front {
             Some(window) => rig.goes_to(&[window]),
@@ -317,8 +330,8 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
 #[test]
 fn a_job_waiting_in_line_behind_a_slow_read_still_reads() {
     let mut rig = in_window(1);
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
-    rig.probe(|cx| ask(cx, Stage::Read, OTHER, 5));
+    rig.probe(|cx| ask(cx, APP, 1));
+    rig.probe(|cx| ask(cx, OTHER, 5));
     rig.goes_to(&[3]);
     rig.took();
     rig.pass(CHECK);
@@ -334,7 +347,7 @@ fn a_job_waiting_in_line_behind_a_slow_read_still_reads() {
 fn giving_up_ends_no_records_request() {
     let mut rig = in_window(1);
     call(&mut rig, 1);
-    rig.probe(|cx| ask(cx, Stage::Read, OTHER, 1));
+    rig.probe(|cx| ask(cx, OTHER, 1));
     rig.goes_to(&[3]);
     rig.took();
     rig.pass(SWITCHED);
@@ -349,7 +362,7 @@ fn a_wait_is_given_half_a_second_of_its_own() {
     let mut rig = in_window(3);
     call(&mut rig, 3);
     rig.pass(CHECK / 2);
-    rig.probe(|cx| ask(cx, Stage::Read, OTHER, 1));
+    rig.probe(|cx| ask(cx, OTHER, 1));
     rig.took();
     rig.pass(CHECK / 2);
     assert_eq!(rig.checked.len(), 1);
@@ -364,7 +377,7 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     rig.listening();
     rig.probe(|mut cx: Cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus);
-        let _ = cx.ask(Stage::Read, APP, read).await;
+        let _ = cx.ask(APP, read).await;
         Ended::Done
     });
     rig.pass(just_under(HANDLING_DEADLINE));
@@ -381,7 +394,7 @@ fn a_switch_ends_no_healthy_copy() {
     let mut rig = in_window(1);
     focus(&mut rig, 1);
     rig.probe(|mut cx: Cx| async move {
-        let _ = cx.ask(Stage::Read, APP, plan(1).0).await;
+        let _ = cx.ask(APP, plan(1).0).await;
         copy(cx).await
     });
     rig.pass(CHECK * 3 + CHECK / 2);
@@ -417,7 +430,7 @@ fn work_with_no_focus_ends_at_the_deadline() {
 fn a_check_waits_for_the_last_ones_answer() {
     let mut rig = in_window(1);
     rig.stalled = true;
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.pass(CHECK * 5);
     assert_eq!(rig.checked.len(), 1);
     rig.answer_check();
@@ -434,7 +447,7 @@ fn a_checks_answer_is_taken_in_order() {
     for (hung, said) in [(false, "say Left"), (true, "say NotResponding")] {
         let mut rig = in_window(3);
         call(&mut rig, 1);
-        rig.probe(|cx| ask(cx, Stage::Read, APP, 5));
+        rig.probe(|cx| ask(cx, APP, 5));
         rig.took();
         if hung {
             rig.hung.push(fixtures::window(5).handle);
@@ -605,9 +618,7 @@ fn asks_of(rig: &mut Rig, which: usize) {
     rig.probe(move |mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let subject = (&elements.await[which].0).into();
-        let _ = cx
-            .ask(Stage::Read, Peer::Listener, step::Activate { subject })
-            .await;
+        let _ = cx.ask(Peer::Listener, step::Activate { subject }).await;
         Ended::Done
     });
 }

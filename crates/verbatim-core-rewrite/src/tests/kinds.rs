@@ -1,0 +1,194 @@
+//! The kinds of job, against each other and against what a job may wait for.
+
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::{AbortedBy, Item, RequestNumber, Tell, fixtures};
+use verbatim_model::property::PropertyId;
+use verbatim_model::tell::Payload;
+
+use super::{
+    APP, Rig, activated, ask, baseline, caret_read, caret_watch, plan, says, unheld, watch, watches,
+};
+use crate::machinery::kinds::Kind;
+use crate::probe::Job;
+use crate::{Clipboard, Cx, Decision, Ended, Input};
+
+/// One of each kind, the events of the watch `follow`.
+fn kinds(follow: RequestNumber) -> [Kind; 4] {
+    let name = Item::Event(Box::new(fixtures::tell(EventKind::NameChange, 1)));
+    [
+        Kind::Command,
+        Kind::Focus,
+        Kind::told(follow, &name),
+        Kind::Other,
+    ]
+}
+
+/// A job of `kind` arrives as it would from outside.
+fn arrives(rig: &mut Rig, follow: RequestNumber, kind: &Kind) {
+    match kind {
+        Kind::Command => unheld(rig, says("command")),
+        Kind::Focus => rig.tell(follow, EventKind::UiaFocus, 1),
+        Kind::Event(..) => rig.tell(follow, EventKind::NameChange, 1),
+        Kind::Other => rig.step(Input::Probe(says("other"))),
+    }
+}
+
+/// Waits for an answer of the application's.
+async fn reads(cx: Cx) -> Ended {
+    ask(cx, APP, 1).await
+}
+
+/// Waits for blocking work.
+async fn works(mut cx: Cx) -> Ended {
+    let _ = cx.blocking(Clipboard::read()).await;
+    Ended::Done
+}
+
+/// Waits for what is pending, which waits for an answer.
+async fn pumps(mut cx: Cx) -> Ended {
+    cx.apply(|core| core.push(Job::new("pumped", reads))).await;
+    cx.run_pending().await;
+    Ended::Done
+}
+
+#[test]
+fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
+    for older in 0..4 {
+        for newer in 0..4 {
+            let mut rig = Rig::new();
+            let follow = rig.listening();
+            rig.up(APP);
+            rig.probe(reads);
+            let (older, newer) = (&kinds(follow)[older], &kinds(follow)[newer]);
+            arrives(&mut rig, follow, older);
+            arrives(&mut rig, follow, newer);
+            let waiting = rig.driver.dump().waiting();
+            let logged = std::mem::take(&mut rig.decisions);
+            if let (Kind::Event(..), Kind::Event(..)) = (older, newer) {
+                assert_eq!((waiting, logged), (1, vec![Decision::Replaced(follow)]));
+            } else {
+                assert_eq!((waiting, logged), (2, vec![]), "{older:?}, {newer:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
+    type Waits = fn(&mut Rig);
+    let waits: [(&str, Waits); 4] = [
+        ("caret watch", |rig| {
+            rig.probe(watches);
+            rig.answer(APP, caret_read());
+        }),
+        ("read", |rig| rig.probe(reads)),
+        ("work", |rig| rig.probe(works)),
+        ("paused", |rig| rig.probe(pumps)),
+    ];
+    for (name, wait) in waits {
+        for kind in 0..4 {
+            let mut rig = Rig::new();
+            let follow = rig.listening();
+            rig.up(APP);
+            wait(&mut rig);
+            let kind = &kinds(follow)[kind];
+            let by = match kind {
+                Kind::Command => Some(AbortedBy::Command),
+                Kind::Focus => Some(AbortedBy::Focus),
+                Kind::Event(..) | Kind::Other => None,
+            };
+            let before = rig.driver.dump();
+            rig.took();
+            arrives(&mut rig, follow, kind);
+            let after = rig.driver.dump();
+            if let Some(by) = by.filter(|_| name == "caret watch") {
+                let ended = before.awaited().expect("it awaits the watch");
+                assert_eq!(rig.decisions, [Decision::Aborted(ended, by)]);
+                assert_eq!(rig.took()[0], format!("say Ended(Aborted({by:?}))"));
+                assert!(rig.idle());
+            } else {
+                assert_eq!(rig.decisions, [], "{name}, {kind:?}");
+                assert_eq!(after.front(), before.front(), "{name}, {kind:?}");
+                assert_eq!(after.awaited(), before.awaited(), "{name}, {kind:?}");
+                assert_eq!(after.paused(), before.paused(), "{name}, {kind:?}");
+                assert_eq!(after.waiting(), 1, "{name}, {kind:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_caret_watch_need_not_be_its_questions_first_step() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.probe(|mut cx| async move {
+        let from = baseline(&mut cx).await;
+        let (mut plan, _) = plan(1);
+        plan.add(caret_watch(from));
+        let ended = cx.ask(APP, plan).await.map(|_answers| ());
+        cx.apply(move |core| core.say(format!("{ended:?}"))).await;
+        Ended::Done
+    });
+    rig.answer(APP, caret_read());
+    assert_eq!(rig.took(), ["ask 40 Caret", "ask 40 Activate WaitForCaret"]);
+    unheld(&mut rig, says("command"));
+    assert_eq!(rig.took()[0], "say Err(Ended(Aborted(Command)))");
+}
+
+/// As NVDA does, it names the command, whichever came first.
+#[test]
+fn a_command_is_named_before_a_focus() {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.up(APP);
+    rig.probe(watches);
+    arrives(&mut rig, follow, &Kind::Focus);
+    arrives(&mut rig, follow, &Kind::Command);
+    rig.took();
+    rig.answer(APP, caret_read());
+    assert_eq!(rig.took()[0], "say Ended(Aborted(Command))");
+}
+
+#[test]
+fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.probe(|mut cx| async move {
+        let from = baseline(&mut cx).await;
+        cx.apply(|core| core.push(Job::new("pumped", reads))).await;
+        cx.run_pending().await;
+        watch(&mut cx, from).await;
+        Ended::Done
+    });
+    rig.answer(APP, caret_read());
+    unheld(&mut rig, says("command"));
+    assert_eq!(rig.took(), ["ask 40 Caret", "ask 40 Activate"]);
+    rig.answer(APP, activated());
+    let did = ["say Ok(None)", "say Ended(Aborted(Command))", "say command"];
+    assert_eq!(rig.took(), did);
+}
+
+#[test]
+fn an_event_replaces_only_one_of_its_watch_and_key() {
+    let told = |watch, tell: Tell| Kind::told(watch, &Item::Event(Box::new(tell)));
+    let changed = |property| {
+        let payload = Payload::PropertyChanged {
+            property,
+            value: None,
+        };
+        Tell {
+            payload,
+            ..fixtures::tell(EventKind::UiaPropertyChanged, 1)
+        }
+    };
+    let watch = fixtures::request(1);
+    let name = told(watch, changed(PropertyId::Name));
+    assert!(name.replaces(&told(watch, changed(PropertyId::Name))));
+    let others = [
+        told(fixtures::request(2), changed(PropertyId::Name)),
+        told(watch, changed(PropertyId::Value)),
+    ];
+    assert!(others.iter().all(|other| !name.replaces(other)));
+    let foreground = told(watch, fixtures::foreground(1));
+    assert!(!foreground.replaces(&foreground.clone()));
+}

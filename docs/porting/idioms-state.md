@@ -197,7 +197,7 @@ cx.apply(|core| {
 ```rust
 let mut p = Plan::new();
 let (line, live) = (p.add(step::Ancestors { .. }), p.add(step::Test { .. }));
-cx.ask(Stage::Walk /* aborted by Focus */, outpost, p).await;
+cx.ask(outpost, p).await;
 ```
 
 ### Liveness override
@@ -307,7 +307,7 @@ let mode = cx.read(|core| core.settings.get(Setting::ParagraphStyle)).await;
 - Trap: a crossing per call multiplies latency by the walk's length.
 
 ```rust
-let found = cx.ask(Stage::Find /* aborted by Command */, outpost, step::Descendants { .. }).await?;
+let found = cx.ask(outpost, step::Descendants { .. }).await?;
 ```
 
 ### Fetch in one request
@@ -320,7 +320,7 @@ let found = cx.ask(Stage::Find /* aborted by Command */, outpost, step::Descenda
 property_set! {
     pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
 }
-let read: Result<FocusRead, StepMiss> = cx.ask(Stage::Read, outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
+let read: Result<FocusRead, StepMiss> = cx.ask(outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
 ```
 
 ### Remote program that resumes after the instruction limit

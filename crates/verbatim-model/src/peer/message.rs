@@ -209,8 +209,8 @@ pub enum EndReason {
     Aborted(AbortedBy),
 }
 
-/// What aborts the front entry's read: a condition over Core's state, judged
-/// when a stage asks and after every step while it waits.
+/// What ends the running job's caret watch: a waiting job, judged as it asks
+/// and while it waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum AbortedBy {
     /// A queued command.

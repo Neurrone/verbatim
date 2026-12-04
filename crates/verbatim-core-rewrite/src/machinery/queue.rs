@@ -3,17 +3,19 @@
 //! its async rules"). Core's records change only in a job at the front.
 
 use std::collections::VecDeque;
+use std::panic::Location;
 use std::pin::Pin;
 use std::sync::mpsc::Sender;
 
 use verbatim_model::KeySeq;
-use verbatim_model::peer::{RequestNumber, Time};
+use verbatim_model::peer::{AbortedBy, RequestNumber, Time};
 
 use super::cx::{Cx, Worked};
 use super::keys::HeldKey;
+use super::kinds::Kind;
 use super::tickets::Wake;
 use crate::core::NotSend;
-use crate::features::{Job, Stage};
+use crate::features::Job;
 
 /// How a job ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,69 +24,44 @@ pub enum Ended {
     Done,
 }
 
+/// Where a job waits: its name, and the line of code.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct WaitPoint {
+    job: &'static str,
+    at: &'static Location<'static>,
+}
+
+impl WaitPoint {
+    /// The job's name.
+    #[must_use]
+    pub const fn job(&self) -> &'static str {
+        self.job
+    }
+
+    /// The line of code.
+    #[must_use]
+    pub const fn at(&self) -> &'static Location<'static> {
+        self.at
+    }
+}
+
+impl std::fmt::Debug for WaitPoint {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} at {}", self.job, self.at)
+    }
+}
+
 /// An entry's number, counted up as entries arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) struct EntryId(u64);
 
-/// Where an entry stands in the waiting line: behind every one that arrived
-/// before it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Place {
-    /// When it arrived.
-    pub(super) arrived: Time,
-}
-
-/// What becomes of an arriving entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Arrival {
-    /// It joins the line.
-    Join(Place),
-    /// It is dropped, for this reason.
-    Drop(&'static str),
-}
-
-/// What a job is to the jobs around it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tag {
-    /// A command, or a key that a script sending its own key has queued.
-    Command,
-    /// A focus that counts as pending.
-    Focus,
-    /// The mouse's move.
-    MouseMove,
-}
-
-/// What a job does, as it arrives, to the queued jobs with its tag.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Policy {
-    /// It keeps them all.
-    KeepAll,
-    /// It replaces those that are not of the current round, taking its own
-    /// place at the back of the line.
-    SupersedeQueued,
-}
-
 /// A job's future, which may hold no fact of a record's.
 pub type Running = Pin<Box<dyn Future<Output = Ended> + Send>>;
 
-/// A kind of entry: its hooks, judged by the driver as things arrive, and
-/// its job.
+/// An entry: its name and its job.
 pub trait Entry: Sized {
-    /// What it is to the jobs around it, read from it; `None` for a job
-    /// that aborts and replaces none.
-    fn tag(&self) -> Option<Tag> {
-        None
-    }
-
-    /// What it does to the queued jobs with its tag.
-    fn policy(&self) -> Policy {
-        Policy::KeepAll
-    }
-
-    /// What becomes of it as it arrives, the jobs it replaces still queued.
-    fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
-        Arrival::Join(queue.back())
-    }
+    /// Its name in logs and dumps.
+    fn name(&self) -> &'static str;
 
     /// Its job.
     fn run(self, cx: Cx) -> Running;
@@ -95,7 +72,7 @@ pub trait Entry: Sized {
 pub(crate) enum Work {
     /// A feature's job.
     Job(Job),
-    /// A record's wake, which no hook sees.
+    /// A record's wake.
     Wake(Wake),
 }
 
@@ -103,7 +80,7 @@ pub(crate) enum Work {
 #[derive(Debug)]
 pub(crate) struct Waiting {
     pub(super) id: EntryId,
-    pub(super) place: Place,
+    pub(super) kind: Kind,
     pub(super) fence: KeySeq,
     /// Its press's, if the hook held it.
     pub(super) key: Option<HeldKey>,
@@ -128,6 +105,9 @@ pub(super) enum Waits {
     Nothing,
     /// The answer of this request.
     Answer(RequestNumber),
+    /// The answer of this request, which watches the caret: a command or a
+    /// focus that waits ends it.
+    CaretWatch(RequestNumber),
     /// Blocking work.
     Work(RequestNumber, Worked),
 }
@@ -136,7 +116,7 @@ impl std::fmt::Debug for Run {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self.waits {
             Waits::Nothing => "Run",
-            Waits::Answer(_) => "Run(awaits an answer)",
+            Waits::Answer(_) | Waits::CaretWatch(_) => "Run(awaits an answer)",
             Waits::Work(..) => "Run(awaits blocking work)",
         })
     }
@@ -147,8 +127,18 @@ impl std::fmt::Debug for Run {
 pub(crate) struct Front {
     pub(super) fence: KeySeq,
     pub(super) key: Option<HeldKey>,
-    pub(super) stage: Option<Stage>,
+    pub(super) job: &'static str,
+    /// Where it last waited, `None` until it has.
+    pub(super) at: Option<&'static Location<'static>>,
     pub(super) run: Run,
+}
+
+impl Front {
+    /// Where it waits, `None` until it has.
+    pub(super) fn point(&self) -> Option<WaitPoint> {
+        let job = self.job;
+        self.at.map(|at| WaitPoint { job, at })
+    }
 }
 
 /// A job paused while what was pending runs.
@@ -178,44 +168,43 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// The line as `arrive` hooks and jobs see it at `now`.
-    pub(crate) const fn view(&self, now: Time) -> QueueView<'_> {
-        QueueView { queue: self, now }
-    }
-
-    fn entry(&mut self, work: Work, key: Option<HeldKey>, now: Time) -> Waiting {
+    fn push(&mut self, kind: Kind, work: Work, key: Option<HeldKey>) {
         self.last = EntryId(self.last.0.saturating_add(1));
-        Waiting {
+        self.waiting.push_back(Waiting {
             id: self.last,
-            place: Place { arrived: now },
+            kind,
             fence: self.newest_key,
             key,
             work,
-        }
+        });
     }
 
     /// Queues a wake behind every entry.
-    pub(super) fn wake(&mut self, wake: Wake, now: Time) {
-        let entry = self.entry(Work::Wake(wake), None, now);
-        self.waiting.push_back(entry);
+    pub(super) fn wake(&mut self, wake: Wake) {
+        self.push(Kind::Other, Work::Wake(wake), None);
     }
 
-    /// Queues `job` at `place`, with its press's key.
-    pub(super) fn join(&mut self, job: Job, key: Option<HeldKey>, place: Place) {
-        let entry = self.entry(Work::Job(job), key, place.arrived);
-        self.waiting.push_back(entry);
+    /// Queues `job` behind every entry, with its press's key.
+    pub(super) fn join(&mut self, kind: Kind, job: Job, key: Option<HeldKey>) {
+        self.push(kind, Work::Job(job), key);
     }
 
-    /// Drops the queued jobs with this tag that are not of the current
-    /// round; how many there were.
-    pub(super) fn supersede(&mut self, tag: Tag) -> usize {
+    /// Drops the waiting jobs that one of kind `newer` replaces, none of them
+    /// of the current round; how many there were.
+    pub(super) fn replace(&mut self, newer: &Kind) -> usize {
         let before = self.waiting.len();
         let round = self.round;
-        self.waiting.retain(|entry| match &entry.work {
-            Work::Job(job) => entry.id <= round || job.tag() != Some(tag),
-            Work::Wake(_) => true,
-        });
+        self.waiting
+            .retain(|entry| entry.id <= round || !newer.replaces(&entry.kind));
         before.saturating_sub(self.waiting.len())
+    }
+
+    /// What the waiting entries end a caret watch as. A command is named
+    /// before a focus, as NVDA checks it first (`editableText.py`, 94 and
+    /// 97).
+    pub(super) fn ends_watch(&self) -> Option<AbortedBy> {
+        let waiting = self.waiting.iter();
+        waiting.filter_map(|entry| entry.kind.ends_watch()).min()
     }
 
     /// Takes the first entry, the current round's alone under a paused job,
@@ -290,53 +279,14 @@ impl Queue {
         self.front.as_mut()
     }
 
-    pub(super) fn paused_stages(&self) -> Vec<Option<Stage>> {
-        self.paused
-            .iter()
-            .map(|paused| paused.front.stage)
-            .collect()
+    /// Where the paused jobs wait, the first to resume first.
+    pub(super) fn paused(&self) -> Vec<WaitPoint> {
+        let paused = self.paused.iter().rev();
+        paused.filter_map(|paused| paused.front.point()).collect()
     }
 
     /// A key was pressed: what arrives from now on is fenced by it.
     pub(super) fn pressed(&mut self, key: KeySeq) {
         self.newest_key = self.newest_key.max(key);
-    }
-}
-
-/// The waiting line, as an entry's `arrive` and a job see it.
-#[derive(Clone, Copy, Debug)]
-pub struct QueueView<'a> {
-    queue: &'a Queue,
-    now: Time,
-}
-
-impl<'a> QueueView<'a> {
-    /// The waiting entries, oldest first. Wakes are not among them.
-    pub fn waiting(&self) -> impl DoubleEndedIterator<Item = (&'a Place, &'a Job)> + use<'a> {
-        self.queue
-            .waiting
-            .iter()
-            .filter_map(|entry| match &entry.work {
-                Work::Job(job) => Some((&entry.place, job)),
-                Work::Wake(_) => None,
-            })
-    }
-
-    /// The place behind every waiting entry.
-    #[must_use]
-    pub const fn back(&self) -> Place {
-        Place { arrived: self.now }
-    }
-
-    /// The stage the front entry waits at.
-    #[must_use]
-    pub fn front(&self) -> Option<Stage> {
-        self.queue.front.as_ref().and_then(|front| front.stage)
-    }
-
-    /// Whether a job with this tag is queued.
-    #[must_use]
-    pub fn queued(&self, tag: Tag) -> bool {
-        self.waiting().any(|(_, job)| job.tag() == Some(tag))
     }
 }

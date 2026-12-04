@@ -7,10 +7,7 @@ use verbatim_core_rewrite::probe::Woke;
 use verbatim_core_rewrite::{
     Decision, Defect, Effect, InUse, Input, KeyState, Peer, ShellWork, SpeechItem, WorkDone,
 };
-use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{
-    AbortedBy, Asked, Bound, Item, Part, PeerGeneration, RequestNumber, Time, ToPeer, fixtures,
-};
+use verbatim_model::peer::{Asked, Bound, PeerGeneration, RequestNumber, Time, ToPeer, fixtures};
 use verbatim_model::{KeySeq, UtteranceId, WindowHandle};
 
 use crate::Process;
@@ -37,20 +34,11 @@ impl Sim {
                 self.broke(Rule::Wakes, format!("woken with the next timer at {due:?}"));
             }
             self.log.push(format!("{:?} {input:?}", self.now));
-            let aborts = self.aborts(&input);
             self.judged = matches!(input, Input::Checked(..)).then(|| (self.read, self.focus()));
             let before = self.core.dump().awaited();
             let effects = self.core.step(input, self.now);
             self.log.push(format!("{effects:?}"));
             self.take_reports();
-            if let Some((number, cause)) = aborts
-                && self.core.dump().requests().contains(&number)
-            {
-                self.broke(
-                    Rule::Aborts,
-                    format!("{number:?} waits on past a {cause:?}"),
-                );
-            }
             // A job asks and waits, so what it let go it let go before. One asked
             // in an earlier step may have waited for its peer to start.
             let awaited = self.core.dump().awaited();
@@ -68,33 +56,6 @@ impl Sim {
             }
         }
         self.check();
-    }
-
-    /// The read of the running job's that `input` must end, and why.
-    fn aborts(&self, input: &Input) -> Option<(RequestNumber, AbortedBy)> {
-        let dump = self.core.dump();
-        let number = dump.awaited()?;
-        let cause = match input {
-            // Another job than the simulator's may be no command.
-            Input::Pressed(..) if self.profile.press.is_none() => AbortedBy::Command,
-            Input::Answer(from, answer) => {
-                let Part::Item {
-                    item: Item::Event(tell),
-                    ..
-                } = &answer.part
-                else {
-                    return None;
-                };
-                let open = &self.peers.get(from)?.side.open;
-                match tell.kind {
-                    EventKind::UiaFocus if open.contains(&answer.number) => AbortedBy::Focus,
-                    _ => return None,
-                }
-            }
-            _ => return None,
-        };
-        let declared = dump.front()?.aborted_by().contains(&cause);
-        declared.then_some((number, cause))
     }
 
     /// Does `effect`, and returns what Core's shell says of it at once.

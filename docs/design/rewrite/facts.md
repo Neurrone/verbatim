@@ -14,7 +14,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| The committed focus: node, line, ids, `FocusKind` facts | `Versions` | the focus job's commit; each focus kind's feature jobs for its own facts; the `PeerEnded` entry's detach | jobs; the `Committed` abort cause (driver); the held view (driver); the hook view's publication | "Core", `Versions` |
+| The committed focus: node, line, ids, `FocusKind` facts | `Versions` | the focus job's commit; each focus kind's feature jobs for its own facts; the `PeerEnded` entry's detach | jobs; the held view (driver); the hook view's publication | "Core", `Versions` |
 | The committed focus's follow | its `Call` in `Versions` | the commit's transition; the driver resolves its ticket | the committed focus's wake | "What each ask means" |
 | The foreground applied, the input desktop, the lock state and what it saved, the plain object's facts | `Foreground` | foreground, desktop and lock entries | jobs; `PlainAnswerer`; the driver, with the waiting entries: the last queued focus's lock-screen test | "Core", `Foreground` |
 | Which window is in front | Windows; Core keeps no copy | Windows | Core, which asks at its half-second check (Dickson, 2026-12-04); the listener, with each event | "The front window" |
@@ -37,8 +37,8 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Peer links: starting, requests waiting for `Ready`, the generation | `Links` | `Ready`, a `Serve`'s `Final` while starting, the pipe's end of file, the liveness judge | the driver; `cx.ask` for "not there" unsent | "Core", `Links` |
 | Withdrawn requests whose calls may still run | the generation's `withdrawn` in `Links` | the driver: a withdrawal enters; a later result about the program, the program's exit or a stop removes | the driver, to send the foreground stop | "The front window" |
 | A peer's "heard from" due | its `Generation` | every message the peer sends moves it | the liveness judge | "Liveness" |
-| The waiting line, the front, the paused stack, the menu slot, the round's last id | `Queue` | the driver: placement through `arrive`, drops, the jobs a newer one supersedes, ends of waiting entries, the front's start and end | `arrive` hooks through `QueueView`; abort causes; jobs through `queue_view()`; the front view | "Core's queue and its async rules" |
-| NVDA's last queued focus | `Queue.last_queued` | the driver as each focus tell arrives, skipping one below the lock screen while locked | `arrive`; the duplicate test; the held view | "Core", the last queued focus |
+| The waiting line, the front, the paused stack, the menu slot, the round's last id | `Queue` | the driver: arrivals, the events a newer one replaces, the front's start and end | what ends a caret watch; the front view | "Core's queue and its async rules" |
+| NVDA's last queued focus | `Queue.last_queued` | the driver as each focus tell arrives, skipping one below the lock screen while locked | the cap's exemption; the duplicate test; the held view | "Core", the last queued focus |
 | The key line: strokes, which of them were dropped, deferred transitions, Alt and toggle keys, say-all's carry-over, each held stroke's 150 ms release | `Keys` | the driver: a key's arrival, a release firing, `core.pass` when the closure returns, the end of its job, a switch away from the user's desktop, the hook's reset; the guardian's panic path takes it whole | jobs after a wait; the say-all stamp; the panic path; the terminal's monitor, told each key as it reaches the program | "What Core may ask"; "Core", `Keys`; the guardian, section 2.2 |
 | Whether a job may still pass its held key | the job's entry in `Queue`, which has the key | the driver | `core.key_state()`; its drop is a message to the driver | "What Core may ask" |
 | Stamps on an entry: key fence, Alt down, background setting, on the focus line, a key's script, sleep mode and `wasInSayAll` | the entry | the driver at arrival | the entry's job | async rule 8 |
@@ -108,8 +108,8 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|
 | A ticket resolves, once | driver | the answer, a cancel, the peer's end, the shell's refusal | yes: all are driver inputs or its own records |
 | A timer fires | driver | the step's `now`; the timer table | yes |
-| An abort cause ends the front's request | driver | the waiting line (`Command`, `Focus`); `Versions` (`Committed`, judged only after "run what's pending") | yes |
-| An entry's place: join, supersede, drop | driver, through `arrive`, the tag and the policy | the waiting line, the front view, the last queued focus | yes |
+| A command or focus ends the front's caret watch | driver | the waiting line | yes |
+| An event replaces a waiting one | driver, by their kinds | the waiting line and its round | yes |
 | Give up the running job's wait; stop a request in a newer one's way | driver | the check's `InUse`; the requests' windows and programs; the announced focus | yes, but for what is in use, which is as old as its read |
 | A waiting entry ended at a peer's end | driver | the ids it names, the ended generation | yes |
 | The last queued focus skips a focus below the lock screen | driver | the newest lock state told, waiting or applied | yes |

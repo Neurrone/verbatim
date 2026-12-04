@@ -8,8 +8,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_core_rewrite::probe::{self, Happened as Told, Stage};
-use verbatim_core_rewrite::{Driver, Input, Peer, Tag};
+use verbatim_core_rewrite::probe::{self, Happened as Told};
+use verbatim_core_rewrite::{Driver, Input, Peer};
 use verbatim_model::peer::batch::{Missing, Results, StepOutcome};
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
@@ -815,27 +815,27 @@ impl Sim {
         };
         let (pid, windows) = (self.apps[app].pid, self.apps[app].windows);
         let mut draw = |below| self.chooser.draw(Stream::Script, below);
-        let stage = [Stage::Read, Stage::Caret][draw(2) as usize];
+        // The recorded choices of `fixed()` draw one here.
+        let _ = draw(2);
         let window = windows[draw(2) as usize];
         let read = Read {
             peer: Peer::Outpost(pid),
             window,
-            stage,
             then: [Then::Keep, Then::LetGo, Then::Activate][draw(3) as usize],
         };
-        let tag = [Tag::MouseMove, Tag::Command][draw(2) as usize];
+        let other = draw(2) == 1;
         let awaits = [Awaits::Answer, Awaits::Node, Awaits::Nothing][draw(3) as usize];
         let found = self.found.0.clone();
         let job = match kind {
             1..=3 => jobs::reads(read, found),
             4 | 5 => jobs::calls(read.peer, window, awaits),
-            6 => jobs::pumps(read, tag == Tag::Command, found),
-            7 => jobs::supersedes(tag, 3),
+            6 => jobs::pumps(read, other, found),
+            7 => jobs::burst(3),
             8 => jobs::waits(Duration::from_millis(150)),
-            9 => jobs::copies(stage, found),
+            9 => jobs::copies(found),
             10 => jobs::says_for_record(found),
-            11 if tag == Tag::Command => jobs::compares(found),
-            11 => jobs::updates(stage),
+            11 if other => jobs::compares(found),
+            11 => jobs::updates(),
             12 | 13 => {
                 self.press(read);
                 return;

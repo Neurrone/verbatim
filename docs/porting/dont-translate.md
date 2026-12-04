@@ -7,7 +7,7 @@ Part of [the porting guide](readme.md). NVDA mechanisms that are replaced rather
 | The event pump and its queues: `queueHandler`, `core`'s main loop, `api.processPendingEvents` | Core's queue and driver; a nested pump is the "run what's pending" wait ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
 | `queueHandler.queueFunction`, `wx.CallAfter` | a job queued from a transition, or a `Say` from a job ([idioms](idioms-focus.md#queuing-speech-to-the-event-queue-from-a-handler)) |
 | `core.callLater`, `wx.CallLater`, `wx.Timer`, `time.sleep` in a handler | a `Due` in the owning record's variant, or the outpost's bounded poll inside one request ([idioms](idioms-flow.md#one-shot-delayed-call)) |
-| `isScriptWaiting`, `eventHandler.isPendingEvents` | a predicate over Core's queue, or an abort cause on the stage ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
+| `isScriptWaiting`, `eventHandler.isPendingEvents` | a predicate over Core's queue, or nothing inside a caret watch ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | Python's dynamic overlay classes: `chooseNVDAObjectOverlayClasses`, `findOverlayClasses`, `initOverlayClass` | a pure classification in Core over a typed read, `FocusKind`, and node rules for app modules ([idioms](idioms-focus.md#overlay-chosen-by-predicates)) |
 | `AutoPropertyObject` and `_get_` properties that read when accessed | per-read types fetched in one batch ([idioms](idioms-state.md#property-memoised-on-the-object)) |
 | `NVDAObject` instances held as live objects, and weak tables of them | ids held by records and released by held views ([readers](readers.md#ids-in-answers)) |

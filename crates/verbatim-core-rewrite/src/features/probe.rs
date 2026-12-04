@@ -8,54 +8,22 @@ use verbatim_model::UtteranceId;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    AbortedBy, Answers, IdRef, Node, PropertySet, StepMiss, Tell, Token, Told, Unanswered,
+    Answers, IdRef, Node, PropertySet, StepMiss, Tell, Token, Told, Unanswered,
 };
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId, SetMismatch};
 
 use crate::core::NotSend;
 use crate::machinery::cx::Cx;
-use crate::machinery::queue::{Arrival, Ended, Entry, Policy, QueueView, Running, Tag};
+use crate::machinery::queue::{Ended, Entry, Running};
 use crate::machinery::speech::SpeechItem;
 use crate::machinery::tickets::{Call, Due, Wake};
-
-/// Where a probe waits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stage {
-    /// Nothing aborts its read.
-    Read,
-    /// A queued command or focus does, as a caret key's.
-    Caret,
-}
-
-impl From<Stage> for crate::features::Stage {
-    fn from(stage: Stage) -> Self {
-        Self::Probe(stage)
-    }
-}
-
-impl Stage {
-    /// What aborts its read.
-    #[must_use]
-    pub const fn aborted_by(self) -> &'static [AbortedBy] {
-        match self {
-            Self::Read => &[],
-            Self::Caret => &[AbortedBy::Command, AbortedBy::Focus],
-        }
-    }
-}
 
 /// What a probe does when it runs.
 type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
 
-/// How a probe arrives.
-type Arrive = Box<dyn Fn(&QueueView<'_>) -> Arrival + Send>;
-
 /// A probe.
 pub struct Job {
     name: &'static str,
-    tag: Option<Tag>,
-    policy: Policy,
-    arrive: Arrive,
     script: Script,
 }
 
@@ -79,46 +47,14 @@ impl Job {
     ) -> Self {
         Self {
             name,
-            tag: None,
-            policy: Policy::KeepAll,
-            arrive: Box::new(|queue| Arrival::Join(queue.back())),
             script: Box::new(move |cx| Box::pin(script(cx))),
         }
-    }
-
-    /// Has this tag.
-    #[must_use]
-    pub const fn tagged(mut self, tag: Tag) -> Self {
-        self.tag = Some(tag);
-        self
-    }
-
-    /// Replaces the queued jobs with its tag.
-    #[must_use]
-    pub const fn superseding(mut self) -> Self {
-        self.policy = Policy::SupersedeQueued;
-        self
-    }
-
-    /// Arrives as `arrive` says.
-    #[must_use]
-    pub fn arriving(mut self, arrive: impl Fn(&QueueView<'_>) -> Arrival + Send + 'static) -> Self {
-        self.arrive = Box::new(arrive);
-        self
     }
 }
 
 impl Entry for Job {
-    fn tag(&self) -> Option<Tag> {
-        self.tag
-    }
-
-    fn policy(&self) -> Policy {
-        self.policy
-    }
-
-    fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
-        (self.arrive)(queue)
+    fn name(&self) -> &'static str {
+        self.name
     }
 
     fn run(self, cx: Cx) -> Running {
@@ -128,8 +64,7 @@ impl Entry for Job {
 
 /// The probe of an event: its record keeps the event's kind and element.
 pub(crate) fn told(tell: Tell) -> Job {
-    let focus = tell.kind == EventKind::UiaFocus;
-    let job = Job::new("tell", move |mut cx: Cx| async move {
+    Job::new("tell", move |mut cx: Cx| async move {
         cx.apply(move |core| {
             let element = match tell.object {
                 Told::Element { token, runtime_id } => Some((token, runtime_id)),
@@ -139,8 +74,7 @@ pub(crate) fn told(tell: Tell) -> Job {
         })
         .await;
         Ended::Done
-    });
-    if focus { job.tagged(Tag::Focus) } else { job }
+    })
 }
 
 /// The probe that changes each fact of the record a job may read.

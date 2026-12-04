@@ -146,7 +146,7 @@ impl Driver {
         let left = |window: &NodeWindow| in_use.is_some_and(|in_use| !in_use.holds(window));
         match run.waits {
             Waits::Nothing => {}
-            Waits::Answer(number) => {
+            Waits::Answer(number) | Waits::CaretWatch(number) => {
                 let judged = self.core.links.judged().into_iter();
                 let mut own = judged.filter(|(each, _)| *each == number);
                 let left = own.next().is_some_and(|(_, window)| left(&window))

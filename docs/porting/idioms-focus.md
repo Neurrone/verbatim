@@ -7,12 +7,12 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Last queued focus against the focus executed
 
 - NVDA: keeps the last focus queued apart from the focus executed; some rules judge one, some the other. `eventHandler.py:40` and 183; `UIAHandler/__init__.py:902`.
-- Verbatim: two named facts. The committed focus is in `Versions`, written by the commit in turn; NVDA's last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives, as NVDA writes it, and read through `QueueView::last_queued_focus`. Each rule says which it judges, and keeps NVDA's choice: the duplicate test judges the last queued focus (`IAccessibleHandler/__init__.py:773`), uTorrent's acceptance the executed one (`appModules/utorrent.py:26`).
+- Verbatim: two named facts. The committed focus is in `Versions`, written by the commit in turn; NVDA's last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives, as NVDA writes it. Each rule says which it judges, and keeps NVDA's choice: the duplicate test judges the last queued focus (`IAccessibleHandler/__init__.py:773`), uTorrent's acceptance the executed one (`appModules/utorrent.py:26`).
 - Trap: storing the last queued focus beside the queue is a second representation of it; a reader holding either is guessing.
 
 ```rust
 /// IAccessibleHandler/__init__.py 773: judged against the last queued focus
-let duplicate = cx.read(|core| core.queue_view().last_queued_focus().same_as(&self.tell)).await;
+let duplicate = cx.read(|core| core.queue.last_queued_focus().same_as(&self.tell)).await;
 ```
 
 ### Focus redirect property before the commit
@@ -23,7 +23,7 @@ let duplicate = cx.read(|core| core.queue_view().last_queued_focus().same_as(&se
 
 ```rust
 /// eventHandler.py 330 to 332: follow focusRedirect before the commit
-let target = cx.ask(Stage::Redirect /* aborted by Focus */, outpost, step::Related { .. }).await?;
+let target = cx.ask(outpost, step::Related { .. }).await?;
 ```
 
 ### Focus bounce: a focus handler hands focus to another object
@@ -40,12 +40,12 @@ cx.apply(|core| core.push(FocusJob::from_child(child))).await;
 ### Event re-raised or promoted to another event
 
 - NVDA: a handler queues or executes a different event: a selection promoted to focus, a text change queuing a caret event unless one is pending, a script re-queued, a fake gain focus after an action. `appModules/mmc.py:31`; `appModules/powerpnt.py:448`; `appModules/explorer.py:484` to 497; `NVDAObjects/UIA/wordDocument.py:1055`; `NVDAObjects/UIA/__init__.py:2786`; `UIAHandler/__init__.py:1491`; `browseMode.py:2042`; `globalCommands.py:2561`.
-- Verbatim: a pushed job; "unless one is pending" is the new job's `arrive` returning `Drop` when one is queued, since NVDA keeps the queued event (`NVDAObjects/UIA/wordDocument.py` 1060, `winConsoleHandler.py` 169). An extension's event to its own module is a pushed job too, never a direct call inside the guest; a fake focus after an action is a `Due`, then a focus job (Claude, 2026-12-03: one path for every event, so the queue's order holds).
+- Verbatim: a pushed job; "unless one is pending" is a rule of the new job's kind, not built yet, which drops it when one is queued, since NVDA keeps the queued event (`NVDAObjects/UIA/wordDocument.py` 1060, `winConsoleHandler.py` 169). An extension's event to its own module is a pushed job too, never a direct call inside the guest; a fake focus after an action is a `Due`, then a focus job (Claude, 2026-12-03: one path for every event, so the queue's order holds).
 - Trap: a direct call skips the queue's order; an event re-raised in a reader is a second source Core cannot tell from the application's.
 
 ```rust
 /// NVDAObjects/UIA/wordDocument.py 1060: a text change queues a caret event unless one is pending
-cx.apply(|core| core.push(CaretEvent { node: self.node })).await;   // its arrive drops it when one for this node is queued
+cx.apply(|core| core.push(CaretEvent { node: self.node })).await;   // dropped when one for this node is queued
 ```
 
 ### Redirect an event to the existing focus object
@@ -79,7 +79,7 @@ cx.apply(|core| core.push(FocusJob::retake())).await;
 let mut p = Plan::new();
 let line = p.add(step::Ancestors { .. });
 let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
-let got = cx.ask(Stage::Walk /* aborted by Focus */, outpost, p).await?;
+let got = cx.ask(outpost, p).await?;
 ```
 
 ### Live system read at judgement time
@@ -198,7 +198,7 @@ fn find_overlay_classes(read: &FocusRead) -> FocusKind { /* NVDA's predicates, i
 let mut p = Plan::new();
 let read = p.add(step::Read::<FocusRead>::of(node));
 let target = p.add(step::Related { .. });
-let got = cx.ask(Stage::Walk, outpost, p).await?;   // got.get(read) and got.get(target), each a Result<_, StepMiss>
+let got = cx.ask(outpost, p).await?;   // got.get(read) and got.get(target), each a Result<_, StepMiss>
 ```
 
 ### Object that rewrites another's presentation
@@ -218,7 +218,7 @@ fn announce_line(line: &Line) -> Words { /* the worksheet rule reads the parent 
 - Trap: the outpost caching the flag holds a copy of an extension's rule.
 
 ```rust
-cx.ask(Stage::Read, outpost, step::ReadText { .. }).await;   // the rule's field travels in the step
+cx.ask(outpost, step::ReadText { .. }).await;   // the rule's field travels in the step
 ```
 
 ### Gestures bound per object class
@@ -251,11 +251,11 @@ action = "drop"
 ### Module hook run as a stage of a Core loop or command
 
 - NVDA: a Core loop or command calls a module's method: say-all and caret movement call `turnPage`, the status bar command calls `_get_statusBar`. `speech/sayAll.py:274`; `appModules/code.py:84`.
-- Verbatim: a holding hook called as a stage of Core's own job, ending on that job's causes; the `status-bar` hook returns a node or none.
+- Verbatim: a holding hook called as a step of Core's own job, which a command does not end; the `status-bar` hook returns a node or none.
 - Trap: a module that drives say-all's page turns itself becomes a second say-all owner.
 
 ```rust
-let status = cx.ask(Stage::StatusBar /* aborted by Command */, host, call).await;
+let status = cx.ask(host, call).await;
 ```
 
 ## Handler chains and extension points
@@ -267,7 +267,7 @@ let status = cx.ask(Stage::StatusBar /* aborted by Command */, host, call).await
 - Trap: calling the next layer from inside a hook in another process nests crossings and holds the job across them.
 
 ```rust
-let verdict = cx.ask(Stage::OnEvent /* aborted by Command */, host, call).await;   // pass, drop, replace or rewrite
+let verdict = cx.ask(host, call).await;   // pass, drop, replace or rewrite
 ```
 
 ### Action registry run in the notifier's flow

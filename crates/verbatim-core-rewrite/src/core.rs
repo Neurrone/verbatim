@@ -9,7 +9,7 @@ use verbatim_model::peer::{RequestNumber, Time};
 use crate::features::Features;
 use crate::machinery::keys::{KeyLine, KeyState};
 use crate::machinery::links::{Links, Peers};
-use crate::machinery::queue::{Queue, QueueView};
+use crate::machinery::queue::Queue;
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
@@ -75,11 +75,5 @@ impl Core {
     #[must_use]
     pub const fn keys(&self) -> &KeyLine {
         &self.keys
-    }
-
-    /// The waiting line.
-    #[must_use]
-    pub const fn queue_view(&self) -> QueueView<'_> {
-        self.queue.view(self.now)
     }
 }

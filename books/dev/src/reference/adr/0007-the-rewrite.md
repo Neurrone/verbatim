@@ -130,8 +130,8 @@ Goals served: correctness and one way per pattern, at some cost to readable feat
 - At once, as ADR 0003 ruled for answers, timers, foreground and lock changes, readers' ends, a desktop switch and the speech cut: the inbox edits Core's records while a job may be waiting on them. Rejected: this was the one source found of a record changing under a waiting job, and NVDA's own state does not change while a script runs.
 - Taken at once, applied in turn, as NVDA does. Taken (Dickson, 2026-12-03 for the cut and the desktop switch; 2026-12-04 for the rest):
   - A key's speech cut is a queued job, as NVDA queues it (`nvda/source/inputCore.py` 594 to 603), and say-all stops inside that job.
-  - A desktop switch becomes a queued focus. It ends the running job's wait through the existing pending-focus abort cause, with no new hook.
-  - A record's answer or due becomes a wake, and a foreground or lock change, a reader's end and a speech mark become entries, each applied at its turn. The front's own answer, abort causes, the driver's ends of a peer generation and a held key's 150 ms release act at once on the driver's own records, and the two monitors keep their rulings ("Values that go stale across a wait").
+  - A desktop switch becomes a queued focus. It ends a caret watch as any focus does, and no other wait, with no new hook.
+  - A record's answer or due becomes a wake, and a foreground or lock change, a reader's end and a speech mark become entries, each applied at its turn. The front's own answer, a caret watch's end, the driver's ends of a peer generation and a held key's 150 ms release act at once on the driver's own records, and the two monitors keep their rulings ("Values that go stale across a wait").
 
 Goals served: correctness against NVDA, and one way per pattern.
 

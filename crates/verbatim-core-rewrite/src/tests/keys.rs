@@ -11,8 +11,8 @@ use verbatim_model::tell::Payload;
 
 use super::{APP, OTHER, Rig, activated, ask, says};
 use crate::features::RecordKey;
-use crate::probe::{Job, Stage};
-use crate::{Arrival, Core, Cx, Defect, Ended, Input, KeyState, Peer, Press, Tag};
+use crate::probe::Job;
+use crate::{Core, Cx, Defect, Ended, Input, KeyState, Peer, Press};
 
 fn stroke(vk: u16) -> Stroke {
     Stroke {
@@ -49,7 +49,7 @@ pub(super) fn press(rig: &mut Rig, key: u16, job: Job) {
 /// watch.
 fn caret() -> Job {
     Job::new("caret", |mut cx: Cx| async move {
-        let _ = cx.ask(Stage::Read, APP, super::plan(1).0).await;
+        let _ = cx.ask(APP, super::plan(1).0).await;
         let state = cx.read(Core::key_state).await;
         let state = state.expect("it is held");
         cx.apply(move |core| {
@@ -69,7 +69,7 @@ fn busy() -> Rig {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.up(OTHER);
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.took();
     rig
 }
@@ -103,19 +103,22 @@ fn a_press_no_job_handles_is_sent_at_once() {
     assert_eq!(rig.took(), ["keys held 1"]);
 }
 
-/// The two jobs wait behind a third, and the second's is replaced.
+/// The first key's job runs what is pending before it passes its key, and the
+/// second's ends meanwhile.
 #[test]
 fn a_key_let_go_behind_an_unsent_one_goes_with_it_in_press_order() {
     let mut rig = busy();
-    press(&mut rig, 1, caret());
-    press(&mut rig, 2, caret().tagged(Tag::MouseMove));
-    let newest = says("newest").tagged(Tag::MouseMove).superseding();
-    rig.step(Input::Probe(newest));
+    press(&mut rig, 1, pumps());
+    press(&mut rig, 2, says("second"));
     assert_eq!(rig.took(), [""; 0]);
     rig.answer(APP, activated());
-    rig.took();
-    rig.answer(APP, activated());
-    assert_eq!(rig.took()[0], "keys held 1, held 2");
+    let did = [
+        "say Ok(None)",
+        "say second",
+        "keys held 1, held 2",
+        "say resumed",
+    ];
+    assert_eq!(rig.took(), did);
 }
 
 #[test]
@@ -125,37 +128,36 @@ fn a_deferred_key_with_none_held_ahead_of_it_goes_at_once() {
     assert_eq!(rig.took(), ["keys down 65"]);
 }
 
-/// Ends without passing its key.
-fn returns() -> Job {
-    Job::new("returns", |mut cx: Cx| async move {
-        let _ = cx.ask(Stage::Read, APP, super::plan(1).0).await;
+/// As NVDA's pass-through script does, runs what is pending before it passes
+/// its key.
+fn pumps() -> Job {
+    Job::new("pumps", |mut cx: Cx| async move {
+        cx.run_pending().await;
+        cx.apply(|core| {
+            core.pass();
+            core.say("resumed");
+        })
+        .await;
         Ended::Done
     })
 }
 
-/// One job is dropped on arrival, one is replaced, and one returns early.
+/// Ends without passing its key.
+fn returns() -> Job {
+    Job::new("returns", |mut cx: Cx| async move {
+        let _ = cx.ask(APP, super::plan(1).0).await;
+        Ended::Done
+    })
+}
+
 #[test]
-fn a_key_is_sent_in_the_step_that_drops_its_job() {
+fn a_key_is_sent_in_the_step_that_ends_its_job() {
     let mut rig = busy();
-    press(
-        &mut rig,
-        1,
-        says("dropped").arriving(|_| Arrival::Drop("dropped")),
-    );
+    press(&mut rig, 1, returns());
+    rig.answer(APP, activated());
+    assert_eq!(rig.took(), ["say Ok(None)", "ask 40 Activate"]);
+    rig.answer(APP, activated());
     assert_eq!(rig.took(), ["keys held 1"]);
-    press(&mut rig, 2, caret().tagged(Tag::MouseMove));
-    assert_eq!(rig.took(), [""; 0]);
-    let newest = says("newest").tagged(Tag::MouseMove).superseding();
-    rig.step(Input::Probe(newest));
-    assert_eq!(rig.took(), ["keys held 2"]);
-    press(&mut rig, 3, returns());
-    rig.answer(APP, activated());
-    assert_eq!(
-        rig.took(),
-        ["say Ok(None)", "say newest", "ask 40 Activate"]
-    );
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["keys held 3"]);
 }
 
 #[test]
@@ -163,7 +165,7 @@ fn a_key_let_go_is_sent_before_the_request_asked_next() {
     let mut rig = busy();
     press(&mut rig, 1, returns());
     rig.answer(APP, activated());
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.took();
     rig.answer(APP, activated());
     assert_eq!(rig.took(), ["keys held 1", "ask 40 Activate"]);
@@ -172,7 +174,7 @@ fn a_key_let_go_is_sent_before_the_request_asked_next() {
             core.pass();
         })
         .await;
-        ask(cx, Stage::Read, APP, 1).await
+        ask(cx, APP, 1).await
     });
     rig.answer(APP, activated());
     rig.took();
@@ -187,7 +189,7 @@ type End = fn(&mut Rig);
 /// Each way its job can end sends the key once, and the next job runs.
 #[test]
 fn a_key_goes_once_however_its_job_ends() {
-    let endings: [(&str, End); 8] = [
+    let endings: [(&str, End); 6] = [
         ("ends", |rig| press(rig, 1, says("ends"))),
         ("passes and ends", |rig| press(rig, 1, caret())),
         ("passes twice", |rig| {
@@ -203,14 +205,6 @@ fn a_key_goes_once_however_its_job_ends() {
                 Ended::Done
             });
             press(rig, 1, twice);
-        }),
-        ("dropped as it arrives", |rig| {
-            press(rig, 1, says("").arriving(|_| Arrival::Drop("dropped")));
-        }),
-        ("replaced", |rig| {
-            press(rig, 1, caret().tagged(Tag::MouseMove));
-            let newest = says("newest").tagged(Tag::MouseMove).superseding();
-            rig.step(Input::Probe(newest));
         }),
         ("waits for nothing", |rig| {
             rig.defects.push(Defect::StrayWait);
@@ -233,7 +227,7 @@ fn a_key_goes_once_however_its_job_ends() {
         let mut rig = Rig::new();
         rig.up(APP);
         rig.up(OTHER);
-        rig.probe(|cx| ask(cx, Stage::Read, OTHER, 1));
+        rig.probe(|cx| ask(cx, OTHER, 1));
         end(&mut rig);
         rig.step(Input::Probe(says("next")));
         rig.answer(OTHER, activated());
@@ -263,7 +257,7 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
     rig.up(APP);
     rig.up(OTHER);
     rig.tell(follow, EventKind::UiaFocus, 7);
-    rig.probe(|cx| ask(cx, Stage::Read, OTHER, 1));
+    rig.probe(|cx| ask(cx, OTHER, 1));
     let named = Job::new("caret", |mut cx: Cx| async move {
         let token = cx
             .read(|core| core.features.probe.elements().to_vec())
@@ -271,7 +265,7 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
         let activate = step::Activate {
             subject: (&token[0].0).into(),
         };
-        let got = cx.ask(Stage::Read, Peer::Listener, activate).await;
+        let got = cx.ask(Peer::Listener, activate).await;
         if got.is_ok() {
             cx.apply(|core| {
                 core.pass();
@@ -289,21 +283,10 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
     assert_eq!(rig.took(), ["ask Supervisor Serve Listener"]);
 }
 
-/// As NVDA's pass-through script does, the first job runs what is pending
-/// before it sends its key.
 #[test]
 fn a_passed_key_takes_a_paused_jobs_key_along() {
     let mut rig = busy();
-    let pumps = Job::new("pumps", |mut cx: Cx| async move {
-        cx.run_pending(Stage::Read).await;
-        cx.apply(|core| {
-            core.pass();
-            core.say("resumed");
-        })
-        .await;
-        Ended::Done
-    });
-    press(&mut rig, 1, pumps);
+    press(&mut rig, 1, pumps());
     press(&mut rig, 2, caret());
     rig.answer(APP, activated());
     rig.took();

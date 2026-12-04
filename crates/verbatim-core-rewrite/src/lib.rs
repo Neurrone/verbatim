@@ -11,7 +11,7 @@
 //!
 //! async fn job(mut cx: Cx) -> Ended {
 //!     let now = cx.apply(|core| core.now()).await;
-//!     cx.run_pending(verbatim_core_rewrite::probe::Stage::Read).await;
+//!     cx.run_pending().await;
 //!     let _ = now;
 //!     Ended::Done
 //! }
@@ -28,7 +28,7 @@
 //!
 //! async fn job(mut cx: Cx) -> Ended {
 //!     let fact = NotSend::default();
-//!     cx.run_pending(verbatim_core_rewrite::probe::Stage::Read).await;
+//!     cx.run_pending().await;
 //!     let _ = fact;
 //!     Ended::Done
 //! }
@@ -51,11 +51,11 @@
 //! Nor does a job that joins two waits:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, probe::Stage};
+//! use verbatim_core_rewrite::Cx;
 //!
 //! async fn job(mut cx: Cx) {
-//!     let first = cx.run_pending(Stage::Read);
-//!     let second = cx.run_pending(Stage::Read);
+//!     let first = cx.run_pending();
+//!     let second = cx.run_pending();
 //!     first.await;
 //!     second.await;
 //! }
@@ -64,12 +64,12 @@
 //! Nor a job that waits for a follow, which a record alone may ask:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Peer, probe::Stage};
+//! use verbatim_core_rewrite::{Cx, Peer};
 //! use verbatim_model::peer::{batch::Filters, step::Follow};
 //!
 //! async fn job(mut cx: Cx) {
 //!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
-//!     let _ = cx.ask(Stage::Read, Peer::Listener, Follow::desktop(filters)).await;
+//!     let _ = cx.ask(Peer::Listener, Follow::desktop(filters)).await;
 //! }
 //! ```
 //!
@@ -77,13 +77,13 @@
 //! compiler refuses above:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Peer, probe::Stage};
+//! use verbatim_core_rewrite::{Cx, Peer};
 //! use verbatim_model::peer::{batch::Filters, step::Follow};
 //!
 //! async fn job(mut cx: Cx) {
 //!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
 //!     let update = Follow::desktop(filters).update();
-//!     let _ = cx.ask(Stage::Read, Peer::Listener, update).await;
+//!     let _ = cx.ask(Peer::Listener, update).await;
 //! }
 //! ```
 
@@ -137,7 +137,7 @@ pub use machinery::cx::{Cx, Readable};
 pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, InUse, Input};
 pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
-pub use machinery::queue::{Arrival, Ended, Entry, Place, Policy, QueueView, Tag};
+pub use machinery::queue::{Ended, Entry, WaitPoint};
 pub use machinery::speech::{Speech, SpeechItem};
 pub use machinery::tickets::{Call, Due, Wake};
 pub use machinery::turn::Turn;

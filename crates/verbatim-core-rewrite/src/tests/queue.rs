@@ -2,13 +2,15 @@
 
 use std::time::Duration;
 
-use super::{APP, Rig, activated, ask, says};
-use crate::probe::{Job, Stage};
-use crate::{Arrival, Decision, Defect, Ended, Input, Tag};
+use verbatim_model::event_kind::EventKind;
+
+use super::{APP, Rig, activated, ask, ids, says};
+use crate::probe::{Happened, Job};
+use crate::{Defect, Ended, Input, Peer};
 
 /// A probe that waits for an answer of the application's.
 fn holding() -> Job {
-    Job::new("holding", |cx| ask(cx, Stage::Read, APP, 1))
+    Job::new("holding", |cx| ask(cx, APP, 1))
 }
 
 #[test]
@@ -23,92 +25,60 @@ fn entries_run_one_at_a_time_in_arrival_order() {
     assert_eq!(rig.took(), ["say Ok(None)", "say second", "say third"]);
 }
 
-/// It takes its own place, behind what arrived between the two.
-#[test]
-fn a_job_that_supersedes_replaces_every_queued_job_with_its_tag() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    // The running job has the tag too, and is never removed.
-    rig.step(Input::Probe(holding().tagged(Tag::MouseMove)));
-    for (text, tag) in [
-        ("first", Tag::MouseMove),
-        ("between", Tag::Focus),
-        ("second", Tag::MouseMove),
-    ] {
-        rig.step(Input::Probe(says(text).tagged(tag)));
-    }
-    let newest = says("newest").tagged(Tag::MouseMove).superseding();
-    rig.step(Input::Probe(newest));
-    rig.step(Input::Probe(says("kept").tagged(Tag::MouseMove)));
-    rig.took();
-    rig.answer(APP, activated());
-    assert_eq!(
-        rig.took(),
-        ["say Ok(None)", "say between", "say newest", "say kept"]
-    );
-    let superseded = Decision::Superseded(Tag::MouseMove);
-    assert_eq!(rig.decisions, [superseded, superseded]);
+/// The events told, as they show.
+fn told(rig: &Rig) -> Vec<Happened> {
+    rig.driver.core().features.probe.told().to_vec()
 }
 
-/// The round that begins as the first job of a pair starts holds the second.
-#[test]
-fn a_steady_pair_of_superseding_jobs_both_run() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    let pair = |rig: &mut Rig| {
-        for (name, tag) in [("A", Tag::MouseMove), ("B", Tag::Focus)] {
-            let reads = Job::new(name, move |mut cx| async move {
-                cx.apply(move |core| core.say(name)).await;
-                ask(cx, Stage::Read, APP, 1).await
-            });
-            rig.step(Input::Probe(reads.tagged(tag).superseding()));
-        }
-    };
-    pair(&mut rig);
-    for _ in 0..6 {
-        pair(&mut rig);
-        rig.answer(APP, activated());
-    }
-    let took = rig.took();
-    let ran: Vec<_> = took
-        .iter()
-        .filter(|it| ["say A", "say B"].contains(&it.as_str()))
-        .collect();
-    assert_eq!(
-        ran,
-        [
-            "say A", "say A", "say B", "say A", "say B", "say A", "say B"
-        ]
-    );
+/// The name changes of the listener's elements `tokens`, as they show.
+fn names(rig: &Rig, tokens: &[u64]) -> Vec<Happened> {
+    let listener = rig.generation(Peer::Listener);
+    let names = ids(tokens).into_iter().map(|id| {
+        let element = format!("{id:?} of {listener:?}");
+        Happened::new(EventKind::NameChange, Some(element))
+    });
+    names.collect()
 }
 
 #[test]
-fn a_job_dropped_at_its_arrival_supersedes_none() {
+fn a_newer_event_takes_the_last_place() {
     let mut rig = Rig::new();
+    let follow = rig.listening();
     rig.up(APP);
     rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(says("kept").tagged(Tag::MouseMove)));
-    let dropped = says("dropped").tagged(Tag::MouseMove).superseding();
-    let dropped = dropped.arriving(|_queue| Arrival::Drop("a test's"));
-    rig.step(Input::Probe(dropped));
+    rig.tell(follow, EventKind::NameChange, 1);
+    let between = Job::new("between", |mut cx| async move {
+        let told = cx.read(|core| core.features.probe.told().len()).await;
+        cx.apply(move |core| core.say(format!("{told} told"))).await;
+        Ended::Done
+    });
+    rig.step(Input::Probe(between));
+    rig.tell(follow, EventKind::NameChange, 2);
     rig.took();
     rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say kept"]);
+    assert_eq!(rig.took(), ["say Ok(None)", "say 0 told"]);
+    assert_eq!(told(&rig), names(&rig, &[2]));
 }
 
+/// So a steady stream of events never keeps one of their jobs from running.
 #[test]
-fn an_entry_dropped_at_its_arrival_never_runs() {
+fn an_event_of_the_current_round_is_not_replaced() {
     let mut rig = Rig::new();
-    let dropped = says("dropped").arriving(|_queue| Arrival::Drop("a test's"));
-    rig.step(Input::Probe(dropped));
-    assert_eq!(rig.took(), [""; 0]);
-    assert_eq!(rig.decisions, [Decision::Dropped("a test's")]);
+    let follow = rig.listening();
+    rig.up(APP);
+    rig.step(Input::Probe(holding()));
+    rig.step(Input::Probe(holding()));
+    rig.tell(follow, EventKind::NameChange, 1);
+    rig.answer(APP, activated());
+    rig.tell(follow, EventKind::NameChange, 2);
+    rig.answer(APP, activated());
+    assert_eq!(told(&rig), names(&rig, &[1, 2]));
 }
 
 /// Pumps once the running job ends, then says "resumed".
 fn pumping() -> Job {
     Job::new("pumping", |mut cx| async move {
-        cx.run_pending(Stage::Read).await;
+        cx.run_pending().await;
         cx.apply(|core| core.say("resumed")).await;
         Ended::Done
     })
@@ -148,20 +118,18 @@ fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
 #[test]
 fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
     let mut rig = Rig::new();
+    let follow = rig.listening();
     rig.up(APP);
     rig.step(Input::Probe(holding()));
     rig.step(Input::Probe(pumping()));
     rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(says("older").tagged(Tag::Focus)));
+    rig.tell(follow, EventKind::NameChange, 1);
     rig.answer(APP, activated());
-    let newer = says("newer").tagged(Tag::Focus).superseding();
-    rig.step(Input::Probe(newer));
+    rig.tell(follow, EventKind::NameChange, 2);
     rig.took();
     rig.answer(APP, activated());
-    assert_eq!(
-        rig.took(),
-        ["say Ok(None)", "say older", "say resumed", "say newer"]
-    );
+    assert_eq!(rig.took(), ["say Ok(None)", "say resumed"]);
+    assert_eq!(told(&rig), names(&rig, &[1, 2]));
 }
 
 /// What arrives while the inner pump runs waits for both jobs to go on.
@@ -190,7 +158,7 @@ fn a_pump_inside_a_pump_resumes_first() {
     rig.step(Input::Probe(holding()));
     for name in ["outer", "inner"] {
         rig.probe(move |mut cx| async move {
-            cx.run_pending(Stage::Read).await;
+            cx.run_pending().await;
             cx.apply(move |core| core.say(name)).await;
             Ended::Done
         });
@@ -210,14 +178,20 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     rig.up(APP);
     rig.probe(|mut cx| async move {
         cx.apply(|core| core.push(holding())).await;
-        cx.run_pending(Stage::Caret).await;
+        cx.run_pending().await;
         cx.apply(|core| core.say("resumed")).await;
         Ended::Done
     });
     assert_eq!(rig.took(), ["ask 40 Activate"]);
     let dump = rig.driver.dump();
-    assert_eq!(dump.front(), Some(Stage::Read.into()));
-    assert_eq!(dump.paused(), [Some(Stage::Caret.into())]);
+    let front = dump.front().expect("a job runs");
+    assert_eq!(front.job(), "holding");
+    assert!(front.at().file().ends_with("tests.rs"), "{front:?}");
+    let [paused] = dump.paused() else {
+        panic!("one is paused");
+    };
+    assert_eq!(paused.job(), "probe");
+    assert!(paused.at().file().ends_with("queue.rs"), "{paused:?}");
     rig.answer(APP, activated());
     assert_eq!(rig.took(), ["say Ok(None)", "say resumed"]);
 }
@@ -235,9 +209,8 @@ fn a_job_waiting_on_anything_but_its_context_is_ended() {
     assert_eq!(rig.defects, []);
 }
 
-/// A wake joins the line, where no hook sees it or ends it.
 #[test]
-fn a_wake_waits_its_turn_unseen() {
+fn a_wake_waits_its_turn() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.apply(|core| {
@@ -248,7 +221,6 @@ fn a_wake_waits_its_turn_unseen() {
     rig.step(Input::Probe(holding()));
     rig.pass(Duration::from_millis(20));
     assert_eq!(rig.driver.dump().waiting(), 1);
-    assert_eq!(rig.driver.core().queue_view().waiting().count(), 0);
     rig.answer(APP, activated());
     assert_eq!(rig.woke(), [crate::probe::Woke::Fired]);
 }

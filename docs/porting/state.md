@@ -215,13 +215,13 @@ One front by construction:
 
 ```rust
 struct Queue { waiting: VecDeque<Waiting>, round: EntryId, front: Front, paused: Vec<Paused>, menu: MenuSlot, last_queued: LastQueuedFocus }
-enum Waiting { Arrived(Job), Wake(Wake) }   // Wake: the machinery's own entry, seen by no feature hook
+enum Waiting { Arrived(Job), Wake(Wake) }   // Wake: the machinery's own entry, which no job replaces
 struct Wake { key: RecordKey, cause: WakeCause }
 enum WakeCause { Answered { request: RequestNumber, outcome: Outcome }, Fired(TimerNumber), Spoken { utterance: UtteranceId, item: SpeechItem } }
 struct Paused { job: JobId }   // a job that asked to run what's pending, its future held by the driver
-enum Front { Empty, Running { job: JobId, stage: FrontStage } }
+enum Front { Empty, Running { job: JobId, waits: Waits } }
 enum LastQueuedFocus { None, Told { token: IdRef<Token>, place: Place, role: Role, since: Fence } }   // NVDA's lastQueuedFocusObject, written at arrival
-enum FrontStage { Computing, Asking { stage: Stage, call: Ticket<..> }, Applying }   // the abort causes are stage.aborted_by()
+enum Waits { Nothing, Answer(RequestNumber), CaretWatch(RequestNumber), Work(RequestNumber, Worked) }   // a waiting command or focus ends a caret watch alone
 enum MenuSlot { Empty, Held(Job) }
 ```
 

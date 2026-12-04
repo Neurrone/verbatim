@@ -152,9 +152,9 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `eventHandler.lastQueuedFocusObject` | computed over `Queue` and the committed focus at the decision, never stored ([idioms](idioms-focus.md)) |
 | `api.getForegroundObject()`, `winUser.getForegroundWindow()` | `Foreground`, read through `cx.read` |
 | `api.getNavigatorObject()`, `api.setNavigatorObject()` | the navigator record, read through `cx.read`, changed through its transition in `cx.apply` |
-| `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or `Focus` on the stage when the check sits inside a wait ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
-| `scriptHandler.isScriptWaiting()` | the abort cause `Command` on the stage |
-| `api.processPendingEvents()` | `cx.run_pending(Stage::Name)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
+| `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or nothing inside a caret watch, which a waiting focus ends by itself ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
+| `scriptHandler.isScriptWaiting()` | nothing inside a caret watch, which a waiting command ends by itself |
+| `api.processPendingEvents()` | `cx.run_pending()` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
 | `queueHandler.queueFunction(..)` | `core.push(job)` inside `cx.apply`; a callback from a reader or the speech process is already an entry or a wake |
 | `core.callLater(..)`, `wx.CallLater(..)` | a `Due` inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |
 | `ui.message(..)`, `speech.speakMessage(..)` | `core.say(msg!(..))` inside `cx.apply` |
@@ -167,7 +167,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `obj.setFocus()` | no step yet: `TODO(port): needs a step that sets the focus` |
 | `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `Plan` ([Text operations](#text-operations)) |
 | a key passed with `gesture.send()`, then a poll for the caret | `WaitForCaret` in one request to the outpost ([idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)) |
-| `api.copyToClip(..)` | `cx.blocking(Stage::Name, Clipboard::Write(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
+| `api.copyToClip(..)` | `cx.blocking(Clipboard::Write(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
 | `config.conf[..]` | the `Settings` record read at the job's turn; the settings a read needs travel in its request |
 
 ## Text operations

@@ -4,13 +4,16 @@
 use std::task::{Context, Poll, Waker};
 
 use verbatim_model::HANDLING_DEADLINE;
+use verbatim_model::peer::batch::Op;
 use verbatim_model::peer::{AbortedBy, CancelReason, EndReason, RequestNumber, Time, Unanswered};
 
 use super::{Decision, Defect, Driver, Effect};
-use crate::features::{self, Stage};
+use crate::features;
 use crate::machinery::cx::{Cx, Wanted};
+#[cfg(feature = "sim")]
+use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Owner, Peer, Posed};
-use crate::machinery::queue::{Entry, Front, Resume, Run, Tag, Waits, Work};
+use crate::machinery::queue::{Entry, Front, Resume, Run, Waits, Work};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
 use crate::machinery::turn::{Turn, after};
@@ -52,10 +55,15 @@ impl Driver {
             return false;
         };
         let cx = Cx::new(self.wanted.0.clone());
+        let job = match &next.work {
+            Work::Job(job) => job.name(),
+            Work::Wake(_) => "wake",
+        };
         self.core.queue.begin(Front {
             fence: next.fence,
             key: next.key,
-            stage: None,
+            job,
+            at: None,
             run: Run {
                 future: match next.work {
                     Work::Job(job) => job.run(cx),
@@ -110,26 +118,32 @@ impl Driver {
                 let emitted = turn.emitted;
                 self.emit(emitted);
             }
-            Ok(Wanted::Ask(stage, peer, pose)) => {
-                front.stage = Some(stage);
+            Ok(Wanted::Ask(at, peer, pose)) => {
+                front.at = Some(at);
                 let began = *front.run.began.get_or_insert(self.core.now);
                 let due = after(began, HANDLING_DEADLINE);
                 let (number, opens) = (self.core.mint(), self.core.mint());
-                if let Some(front) = self.core.queue.front_mut() {
-                    front.run.waits = Waits::Answer(number);
-                }
                 let posed = pose((number, opens), self.core.timers.drops());
-                self.ask_at(stage, peer, posed, due);
+                let mut steps = posed.steps.iter();
+                let watches = steps.any(|step| matches!(step.op, Op::WaitForCaret(_)));
+                if let Some(front) = self.core.queue.front_mut() {
+                    front.run.waits = if watches {
+                        Waits::CaretWatch(number)
+                    } else {
+                        Waits::Answer(number)
+                    };
+                }
+                self.ask_at(peer, posed, due);
             }
-            Ok(Wanted::Pending(stage, resume)) => {
-                front.stage = Some(stage);
+            Ok(Wanted::Pending(at, resume)) => {
+                front.at = Some(at);
                 front.run.began = None;
                 #[cfg(feature = "sim")]
                 self.before_pause();
                 self.core.queue.pause(Resume(resume));
             }
-            Ok(Wanted::Work(stage, work, deliver)) => {
-                front.stage = Some(stage);
+            Ok(Wanted::Work(at, work, deliver)) => {
+                front.at = Some(at);
                 front.run.began = Some(self.core.now);
                 let number = self.core.mint();
                 if let Some(front) = self.core.queue.front_mut() {
@@ -145,13 +159,12 @@ impl Driver {
         }
     }
 
-    /// Asks for the front entry, unless its chain's due time has passed or a
-    /// cause that aborts its stage's reads holds already.
-    fn ask_at(&mut self, stage: Stage, peer: Peer, posed: Posed<()>, due: Time) {
-        let mut causes = stage.aborted_by().iter().copied();
-        let why = if let Some(cause) = causes.find(|cause| self.holds(*cause)) {
-            self.log(Decision::Aborted(stage, cause));
-            Unanswered::Ended(EndReason::Aborted(cause))
+    /// Asks for the front entry, unless its chain's due time has passed or
+    /// something that ends its caret watch waits already.
+    fn ask_at(&mut self, peer: Peer, posed: Posed<()>, due: Time) {
+        let why = if let Some((number, by)) = self.ends_watch() {
+            self.log(Decision::Aborted(number, by));
+            Unanswered::Ended(EndReason::Aborted(by))
         } else if due <= self.core.now {
             Unanswered::NotResponding
         } else {
@@ -164,31 +177,22 @@ impl Driver {
         }
     }
 
-    /// Whether `cause` holds.
-    fn holds(&self, cause: AbortedBy) -> bool {
-        let tag = match cause {
-            AbortedBy::Command => Tag::Command,
-            AbortedBy::Focus => Tag::Focus,
+    /// The caret watch the front entry waits for, with what ends it.
+    fn ends_watch(&self) -> Option<(RequestNumber, AbortedBy)> {
+        let Waits::CaretWatch(number) = self.core.queue.front()?.run.waits else {
+            return None;
         };
-        self.core.queue_view().queued(tag)
+        Some((number, self.core.queue.ends_watch()?))
     }
 
-    /// Aborts what the front entry waits for if a cause its stage declares
-    /// holds; whether one did.
+    /// Ends the front entry's caret watch if something that waits ends it;
+    /// whether it did.
     fn aborted(&mut self) -> bool {
-        let Some(front) = self.core.queue.front() else {
+        let Some((number, by)) = self.ends_watch() else {
             return false;
         };
-        let (Some(stage), Waits::Answer(number)) = (front.stage, &front.run.waits) else {
-            return false;
-        };
-        let number = *number;
-        let mut causes = stage.aborted_by().iter().copied();
-        let Some(cause) = causes.find(|cause| self.holds(*cause)) else {
-            return false;
-        };
-        self.log(Decision::Aborted(stage, cause));
-        let why = Unanswered::Ended(EndReason::Aborted(cause));
+        self.log(Decision::Aborted(number, by));
+        let why = Unanswered::Ended(EndReason::Aborted(by));
         self.withdraw(number, CancelReason::Withdrawn, why);
         true
     }
@@ -236,7 +240,7 @@ impl Driver {
         self.judge_reads(Reads::stopped);
         if self.disturbs {
             for job in features::disturbances() {
-                self.arrive(job, None);
+                self.arrive(Kind::Other, job, None);
             }
         }
     }
@@ -249,7 +253,7 @@ fn carried(front: &mut Front, wanted: &Wanted) -> Vec<Effect> {
         return Vec::new();
     }
     let carried = front.run.reads.carried().into_iter();
-    let defects = carried.map(|at| Defect::Carried(at, front.stage));
+    let defects = carried.map(|at| Defect::Carried(at, front.point()));
     defects
         .map(|defect| Effect::Log(Decision::Defect(defect)))
         .collect()

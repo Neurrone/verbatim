@@ -176,10 +176,9 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 - Likely and bad: low for the built-ins, medium for third-party modules registering `on-event` widely; the command says nothing.
 - Mitigation: a command cancelled by the order rule is logged under its module and counted in the timeline; an invariant that commands complete would fail by design [review S3]. Whether to bound such cancellations is Dickson's.
 
-### Abort causes declared wrongly, and re-asks on a held cause
+### A caret watch asked again while a waiting job ends it
 
-- A stage that omits `Command` holds the queue to its due; one that declares `Focus` ends at once while focuses pend. The stage enum's `aborted_by` checks the name, not the meaning. Mitigation: the simulator runs each declared and undeclared cause against every stage, judged by the comparison, and the stage list records why each is declared.
-- A cause that already holds ends the wait in the same step (line 383). An entry that asks again under the same stage, as the M5 loop's shape allows (line 995), spins inside one poll and freezes Core [review, missing class 1]. Mitigation: the driver refuses a second ask under one stage in one poll after a cause ended the first, as a panic in tests and an `Ended` in the product, and a stage may be re-entered only after an input.
+- A waiting command or focus ends a caret watch in the step it is asked in, so a job that asks again in a loop never waits and freezes Core [review, missing class 1]. Mitigation: the guardian restarts a stuck Core.
 
 ### Cancellation exported to extension authors, and imports that outlive their call
 
@@ -264,7 +263,7 @@ The first draft's semantic-coverage check, one live test per world-server operat
 
 ## Interactions between mechanisms
 
-- Records owning requests, abort causes and async rule 4: a record's answer can make an abort cause true, change a fact the front read and push an entry in one step. Each is checked alone; the interleaving mode checks them together.
+- Records owning requests and async rule 4: a record's answer can change a fact the front read and push an entry in one step. Each is checked alone; the interleaving mode checks them together.
 - A record's rule keyed to another feature's stage: a record-owned answer judges from the front view's kind and stage (line 368), and stages are strings (line 302), so renaming or adding a stage in the review press silently changes the terminal record's judgement [review, missing class 3]. Mitigation: the front view exposes stages as an enum generated from the stage lists, and a record matches it exhaustively, so a new stage fails to compile in each record that judges stages.
 - A foreground stop for a record's stuck request (line 364) abandons the worker, losing the focus line's elements on it, so a background terminal read can make the next focus repeat the window's title. The simulator should combine abandonment during a record request with a focus change in one profile, and the reused-runtime-id fault with the join by runtime id.
 - Held views and extensions: an instance's `held` comes from the host's report, Core's view from its records, and an abandoned lane loses its handles; the derive and record bounds cover Core's side, the extensions design's quiet-world invariant the host's.

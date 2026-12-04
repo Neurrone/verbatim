@@ -26,6 +26,10 @@ impl From<Job> for crate::features::Job {
 }
 
 impl Entry for Job {
+    fn name(&self) -> &'static str {
+        "peers"
+    }
+
     fn run(self, mut cx: Cx) -> Running {
         Box::pin(async move {
             cx.apply(move |core| match self {

@@ -39,16 +39,21 @@ fences its speech, and its press's key if the hook held it. "Run what's pending"
 moves the front onto the paused jobs and begins a round, and resumes it once
 none of the round waits.
 
-A job says what it is to the jobs around it by its `Tag`, and whether it
-replaces a queued one with the same tag by its `Policy`. It replaces none of
-the current round, which is what was queued when the round began. A read's stage
-declares what aborts it: a queued job with a tag.
+The driver gives each job a `Kind` as it joins the line, from how it arrived.
+`machinery/kinds.rs` holds the kinds and what each does to the jobs already
+there: which waiting jobs it replaces, none of them of the current round, which
+is what was queued when the round began, and whether it ends a caret watch. The
+driver knows a caret watch by its `WaitForCaret` step. The design's rule 7 gives
+the whole table.
+
+Logs and dumps say where a job waits by a `WaitPoint`: the job's name, and the
+line of code that called `Cx::ask`, `Cx::run_pending` or `Cx::blocking`.
 
 ## Requests and wakes
 
 `Links` holds one link for each generation of a peer, with the requests out
 to it. A request leaves that table once, by its answer, its time running out,
-what its stage says aborts it, a check, its owner dropping it or its peer
+a command or focus that ends a caret watch, a check, its owner dropping it or its peer
 ending, and each of those hands its owner the one ending, the driver
 itself included for the requests it asks.
 

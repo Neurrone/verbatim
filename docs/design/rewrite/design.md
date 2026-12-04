@@ -110,7 +110,7 @@ One recorder in the readers, at two levels (the trace and world capture), replac
 - Worker: a thread that takes a job, makes the job's calls, and posts a completion stamped with its worker generation. It keeps no state between jobs, except the COM objects it acquired, in its arena.
 - Arena: a worker's table from id to the COM object it got. The root holds only the id.
 - Worker generation: the number of one worker thread's life. Abandoning a worker starts a new generation, and a completion from an old one is dropped by its stamp.
-- Stage: a named point where a Core job waits, a variant of its feature's `Stage` enum, such as the focus feature's `Stage::Walk`. It shows in dumps and decision logs.
+- Wait point: where a Core job waits: its job's name and the line of code. It shows in dumps and decision logs.
 - Fact type: a type in Core's records, owned by Core, and `!Send`.
 - Entry type: data owned by one queue entry, such as a parsed tell. It is `Send` and not `Clone`.
 - World: a world capture or a generated model of what Windows and the applications answered and raised over time. It is served to both screen readers.
@@ -128,7 +128,7 @@ One recorder in the readers, at two levels (the trace and world capture), replac
 - Monitor: a record that NVDA, or a ruling, keeps outside the queue, whose handlers run out of turn. There are two: the terminal monitor, every terminal's model with the focused terminal's reading state, and, from the extensions phase, an extension instance's call lane ("Core's state").
 - Tag: what a job is to the jobs around it, an enum read from the job, such as `Command` or `Focus`.
 - Round: the entries that were queued when the round began, none of which a newer job replaces, as NVDA replaces nothing its limiter has flushed ("Core's queue and its async rules").
-- Abort cause: what can abort the front entry's read: a queued job with a tag, such as `Command` or `Focus`, or a fact, such as `Committed`.
+- Caret watch: a question with a `WaitForCaret` step, the one wait that a waiting command or focus ends ("Core's queue and its async rules", rule 7).
 - Front view: a read-only, `Send` summary of the front entry for other code: its kind, its stage and its stamped facts.
 - Replay class: how a piece of NVDA's code runs over a world. R1 runs as it is; R2 needs a named stand-in; R3 needs the simulated clock or a thread-order seam; R4 needs Windows to react to NVDA's own actions; R5 is native or in-process code; R6 is not needed for speech. The NVDA inventories define these.
 - Strict stand-in: a stand-in module or object that raises on any attribute or call it does not implement, as against a stub that accepts everything.
@@ -187,7 +187,7 @@ pub enum Outcome { Result(Results), Refused(Refusal), NotThere, NotResponding, E
   - A follow has one ticket of its own (Claude, 2026-12-04). Only a record asks one, with `core.call`, and a plan that holds a `Follow` holds no other standing step; `cx.ask` takes no plan holding a standing step, by its type, since a job's wait would last as long as the follow. The `Call` that `core.call` returns resolves at the follow's ending, never at the batch's `Final`, which says only that a follow was opened and which the driver keeps in the `Out` half, with no wake. A `Final` that says none was opened ends the ticket at once, with that outcome (Claude, 2026-12-04). The follow's own `Final` (its reader ended it, a failed registration included) or the peer's end resolves the ticket, and that ending is the outcome its wake carries. Dropping the `Call` cancels the batch and its follow in one `Cancel`. A reader answers every standing request it was asked to open with exactly one `Final`. Reason: a batch's ticket that resolved at the batch's `Final` left the follow opened inside it with no owner, so a replaced commit could not cancel it and its items became entries for a control that no longer had the focus.
   - The listener's desktop-wide subscription is a `Follow` whose subject is the desktop, opened in a batch to the listener when its generation is ready, with the listener's filters (Claude, 2026-12-04): the event kinds, the process ids to ignore (the harness's included), the drops on an event's own cached properties that ADR 0003 allows, and, with extensions, the rule tables' listener part. Only the listener accepts that subject and those filters. There is one per listener generation, and it is never replaced.
   - A change of the desktop's filters updates that follow in place (Dickson, 2026-12-04; Dickson, 2026-11-28, for the filters): Core asks the listener a `Follow` of the desktop again, with the new filters. A `Follow` naming an element the listener already follows updates that follow in place: it never ends the follow, which keeps its number and its ticket, and it opens none. The listener answers the update once the event registration it needs, and any asked before it, is made, and applies its filters in the step that answers. So the update is one-shot: its batch's `Final` is its one answer, its step's answer saying no follow was opened, and the driver resolves its `Call` there, after the ordinary due time of a request, the one exception to a follow's own ticket above (Claude, 2026-12-04). The listener's record asks it with `core.call` and holds its `Call` until that `Final`, beside the follow's own; a newer change replaces the update out, and the listener, reading its `Cancel` and the newer `Follow` in order, applies the newer filters last. When a listener generation is ready, the record asks its desktop follow and one update of it with the same filters; that update's answer says the registration is made, which readiness waits for ("Core"), with no second outcome for the follow's own ticket (Claude, 2026-12-04). Every tell the listener sent before that answer was judged under the old filters and every one after under the new, so the pipe's order says which filters a tell passed, with no number on the tell, and the rule-table "generation" of the extensions design is the request number of the update that set it, in force from its answer. Each event is told under the one follow, and no tell is dropped as late at a filter change. Reason: a replacing follow let an event told under the old number, before the listener read the new one, reach Core after the old number's ticket had gone, so a focus during a filter change was dropped unspoken; an update that is itself a `Follow` adds no batch step.
-  - Following the committed focus has one form (Dickson, 2026-12-04): committing a focus opens its follow and drops the old one, in the commit's one transition. The transition asks the follow as a record request, `core.call(outpost, step::Follow::of(node), RecordKey::Focus)`, whose `Call` the committed value in `Versions` holds; replacing that value drops the old `Call`, whose `Cancel` ends the old follow at the end of the same step. So no follow on the focus ends before its successor commits, a focus job withdrawn before its commit leaves the committed focus's follow running, and a focus follow names no follow it replaces. Its items are tells, each an entry placed through `arrive` like any tell; only its ending queues the committed focus's wake. That wake takes the ending and asks nothing again (Claude, 2026-12-04): the peer's end is the `PeerEnded` entry's to handle, so the peer's end has one path, and a follow its reader ended has lost its element, which a later focus replaces. A follow's registration is exempt from the shell's hang refusal (rule 5 of "Core's queue and its async rules"), since its bound is `Open` and the registering worker absorbs the wait, so a commit into a window that has just hung still follows its focus. Reason: a follow ended by its successor's ask leaves the committed focus unfollowed whenever that successor is withdrawn before its commit, so the still-focused control's changes go untold.
+  - Following the committed focus has one form (Dickson, 2026-12-04): committing a focus opens its follow and drops the old one, in the commit's one transition. The transition asks the follow as a record request, `core.call(outpost, step::Follow::of(node), RecordKey::Focus)`, whose `Call` the committed value in `Versions` holds; replacing that value drops the old `Call`, whose `Cancel` ends the old follow at the end of the same step. So no follow on the focus ends before its successor commits, a focus job withdrawn before its commit leaves the committed focus's follow running, and a focus follow names no follow it replaces. Its items are tells, each an entry like any tell; only its ending queues the committed focus's wake. That wake takes the ending and asks nothing again (Claude, 2026-12-04): the peer's end is the `PeerEnded` entry's to handle, so the peer's end has one path, and a follow its reader ended has lost its element, which a later focus replaces. A follow's registration is exempt from the shell's hang refusal (rule 5 of "Core's queue and its async rules"), since its bound is `Open` and the registering worker absorbs the wait, so a commit into a window that has just hung still follows its focus. Reason: a follow ended by its successor's ask leaves the committed focus unfollowed whenever that successor is withdrawn before its commit, so the still-focused control's changes go untold.
   - Limit: a change of the control between the focus's read and its `Follow` is not told, and no extra read looks for one (Dickson, 2026-12-04).
   - Limit: an item the old focus's follow sent before its outpost read the `Cancel` reaches Core as late and is dropped. It costs nothing that matters, since every handler of a focus follow's item judges whether its node is still the committed focus, and after the commit it is not.
   - A destroyed window (Claude, 2026-12-04): a reused window handle needs no check, because a handle's value recurs only after about 65,536 reuses of its slot (Dickson, 2026-11-07). As its `EVENT_OBJECT_DESTROY` hook tells that a window is destroyed, the outpost's root marks every element in it `Lost`, releasing each backing by a `Release` job to the worker whose arena holds it, so a read naming one answers "not there", and drops each `Lost` record when a held view leaves it out, as for an abandoned worker's elements ("References and held views"); a read already queued or running then fails by itself. Core sends nothing at a destruction; the `Application` record's destroy transition drops the window's facts and changes no ticket, since a follow on the window is its owner's (the committed focus's in `Versions`, the terminal's at its monitor) and ends when its reader, its element gone, answers the follow's `Final`, which its owner's wake takes; the held views release its ids.
@@ -215,7 +215,7 @@ pub enum Outcome { Result(Results), Refused(Refusal), NotThere, NotResponding, E
 - Dickson approves every new batch step (Dickson, 2026-12-03). A feature adds none when an existing step fits.
 - An act's remote program ends after the act, and when the program fails the ordinary-call fallback runs the act again, which is harmless for Select; whether a non-repeatable act such as Invoke may run twice is decided again when one is added (Dickson, 2026-11-21).
 - Every key has one sender, Core's process, as today (Dickson, 2026-12-04): the keyboard hook holds a caret key, Core reads the caret, Core sends the key from its key line through the shell's `SendInput`, and Core polls through the outpost's watch. The outpost sends no key. Reason: two senders of one key stream reorder keys (Down, `a`, Down typed fast put the `a` on the line below, since the outpost sent the second Down before Core sent the `a` deferred behind the first), and a mechanism that let the outpost send the held key failed three review rounds. This reverses the ruling of 2026-12-03 that the outpost sends the held caret key.
-  - The caret key is two requests, as today's watch is ([key holding](../../../books/dev/src/explanation/design/key-holding.md)): its starting read, which gives the starting point, then, in the step that answer is applied, the key passed (`core.pass()` on `Turn`, which the driver applies to its key line when the closure returns, emitting at once the `SendInput` of the stroke with every transition deferred behind it up to the next unsent held stroke) and the watch asked, `WaitForCaret` from that point with the reads after it. The shell applies a step's effects in the order emitted, so the stroke is sent before the watch's `Ask` is written, and the watch's checks start after the key. Both stages are aborted by `Command` and `Focus`; a key whose stage ends before the watch is asked is passed silently, its stroke sent the same way.
+  - The caret key is two requests, as today's watch is ([key holding](../../../books/dev/src/explanation/design/key-holding.md)): its starting read, which gives the starting point, then, in the step that answer is applied, the key passed (`core.pass()` on `Turn`, which the driver applies to its key line when the closure returns, emitting at once the `SendInput` of the stroke with every transition deferred behind it up to the next unsent held stroke) and the watch asked, `WaitForCaret` from that point with the reads after it. The shell applies a step's effects in the order emitted, so the stroke is sent before the watch's `Ask` is written, and the watch's checks start after the key. A waiting command or focus ends the watch alone.
   - The driver keeps a held key with its press's job, in the queue, as the press arrives (Claude, 2026-12-04, in place of Dickson's ruling of that day that the job owns it as a value; pending Dickson). No job or record has the key itself, so none can keep it too long.
     - `core.pass()` sends the running job's key before anything the same change asks next, and with it every held key ahead, each of which a paused job has. So a later key's watch never starts before its key is sent.
     - A key its job does not pass goes as the job ends, alone and in the same step, behind any earlier key still held. So a key whose job returns early, is dropped on arrival, is replaced or is ended while it waits is never late.
@@ -243,10 +243,10 @@ pub enum Outcome { Result(Results), Refused(Refusal), NotThere, NotResponding, E
 Each process turns a message into a sealed record once, in its intake.
 
 - A message that does not parse is refused and logged, never defaulted.
-- An answer is matched to its request by the peer it came from first, then by number. An answer for a number its peer's record does not hold is late: it is logged and its content is dropped, and nothing is sent back (Dickson, 2026-12-04). Every way Core stops holding a number already tells the reader: the peer's `Final` and the peer's end need nothing, and every other ending (a due, an abort cause, a ticket's drop) sends a `Cancel` at the end of its step, a batch's naming every standing request opened inside it; pipes neither drop nor reorder, so every late message crossed a `Cancel` already on its way, and the reader stops at that `Cancel`. The simulator checks the invariant this rests on: no number leaves an `Out` table without a `Final`, the peer's end, a `Cancel` sent, or the shell's refusal to send it.
+- An answer is matched to its request by the peer it came from first, then by number. An answer for a number its peer's record does not hold is late: it is logged and its content is dropped, and nothing is sent back (Dickson, 2026-12-04). Every way Core stops holding a number already tells the reader: the peer's `Final` and the peer's end need nothing, and every other ending (a due, a caret watch's end, a ticket's drop) sends a `Cancel` at the end of its step, a batch's naming every standing request opened inside it; pipes neither drop nor reorder, so every late message crossed a `Cancel` already on its way, and the reader stops at that `Cancel`. The simulator checks the invariant this rests on: no number leaves an `Out` table without a `Final`, the peer's end, a `Cancel` sent, or the shell's refusal to send it.
 - Typed answers (Dickson, 2026-11-28): one crate, shared by Core and the readers, defines each step kind with its answer type. The readers' executors are typed, a step in and its answer out, and Core's parser is derived from the same definition, so a batch and the parse of its answer cannot disagree. Only a corrupted or hostile message is a run-time error, refused at the boundary; an example is a meeting point that names no ancestor Core sent.
 - A job builds a batch from typed steps, in one form, the plan (Claude, 2026-12-04). The shared step list defines each step as a type in its `step` module, named after today's `Op` variant (`step::Read<S>`, `step::Related`, `step::Ancestors<S>`, `step::Activate` and the rest), implementing `Step`, whose associated `Answer` is the step's answer type. A read step is generic over its per-read type ("Properties"), so `step::Read::of(node)` sends that type's properties and answers that type.
-  - A batch is a `Plan`: `plan.add(step)` returns a `Handle<S>`, typed by its step, and a later step may name an earlier step's points through its handle. The text interface's `TextInfo` methods add their steps to the same `Plan` ([text-interface.md](text-interface.md)); there is no second batch type. A lone step is a plan of one, so `cx.ask(stage, peer, step)` is the same mechanism with its one answer handed back directly.
+  - A batch is a `Plan`: `plan.add(step)` returns a `Handle<S>`, typed by its step, and a later step may name an earlier step's points through its handle. The text interface's `TextInfo` methods add their steps to the same `Plan` ([text-interface.md](text-interface.md)); there is no second batch type. A lone step is a plan of one, so `cx.ask(peer, step)` is the same mechanism with its one answer handed back directly.
   - One miss rule, at two levels. The request's ending is `Unanswered`, for the whole plan: `cx.ask` returns `Result<Answers, Unanswered>`. Each step's own outcome is `got.get(handle) -> Result<S::Answer, StepMiss>`, with `StepMiss` today's per-step outcomes besides a result (`Refused(StepRefusal)`, `NotThere(Missing)`, `Failed`, `Skipped`). A lone step answers `Result<Result<S::Answer, StepMiss>, Unanswered>`. So a step that missed loses no other step's answer, and NVDA's `try` around one read is a match on that step's outcome.
   - A handle carries its plan's mark, so reading it from another plan's answers is not a wrong answer: `got.get` passes it up as `StepMiss::OtherPlan`, which the driver logs as a defect and the simulator fails the run on. A later step names an earlier one through the plan, `plan.result(&handle)` or `plan.point(&handle, of)`, where another plan's handle names no step, so the plan is refused unsent and logged as a defect (Claude, 2026-12-04).
   - Reason: one form serves both the steps that name each other's points, which a tuple fixed at compile time cannot write as NVDA's code changes ranges in place, and the ones that do not; and the per-step outcome is the one the readers already answer.
@@ -256,7 +256,7 @@ Each process turns a message into a sealed record once, in its intake.
   let mut p = Plan::new();
   let read = p.add(step::Read::<FocusRead>::of(node));
   let target = p.add(step::Related { .. });
-  let got = cx.ask(Stage::Redirect, outpost, p).await?;    // the focus feature's stage, aborted by Focus
+  let got = cx.ask(outpost, p).await?;
   let (read, target) = (got.get(read), got.get(target));   // each a Result<_, StepMiss>: a gone redirect target keeps the focus read
   ```
 
@@ -306,12 +306,12 @@ Each process has one root, and one record per owner. An owner's end drops its re
 
 - Only the running job writes Core's records, through `cx.apply`.
 - Out of turn, only the driver writes, and only its own records: the tickets and the `Out` tables, the timer table, the utterances records await, the peers' links and generations and their ends, the shell's hang gate, and the queue's arrival bookkeeping (each entry's place, NVDA's last queued focus, which NVDA also writes at arrival, and the key line, `Keys`, the order of input, Dickson, 2026-12-04). Reason: a record written by two writers, one of them out of turn, is the copied-fact class the rewrite exists to remove, and NVDA's own state does not change while a script runs.
-- Every input is taken at once and applied in turn. A tell or a key becomes a queue entry in the step it arrives, placed through its `arrive`. The answer of a request a record owns, a due a record holds, and an item of an utterance a record awaits each queue one wake: an entry of the machinery's own kind, `Wake { key: RecordKey, cause: WakeCause }`, naming that record and what woke it, `Answered { request, outcome }`, `Fired(timer)` or `Spoken { utterance, item }` (Claude, 2026-12-04).
-- A wake cannot be dropped, replaced or reordered: no feature hook sees it (no `arrive`, no tag), it joins the back of the waiting line, and no peer's end ends it. An object of an ended generation in its outcome is answered "not there" when a job asks with it. Each resolution queues its own wake, in arrival order, as NVDA queues each callback.
+- Every input is taken at once and applied in turn. A tell or a key becomes a queue entry in the step it arrives, at the back of the line. The answer of a request a record owns, a due a record holds, and an item of an utterance a record awaits each queue one wake: an entry of the machinery's own kind, `Wake { key: RecordKey, cause: WakeCause }`, naming that record and what woke it, `Answered { request, outcome }`, `Fired(timer)` or `Spoken { utterance, item }` (Claude, 2026-12-04).
+- A wake cannot be dropped, replaced or reordered: no job replaces it, it joins the back of the waiting line, and no peer's end ends it. An object of an ended generation in its outcome is answered "not there" when a job asks with it. Each resolution queues its own wake, in arrival order, as NVDA queues each callback.
 - At its turn a wake runs the record kind's `wake` job with the wake. Its first `cx.apply` matches the record on its current variant and takes the outcome from the wake when that variant still holds the request or timer the wake names: `call.take(wake)` when the variant's `Call` is that request's, `due.take_fired(wake)` when its `Due` is that timer's; a speech item is taken when the record's map still names its utterance. Each yields the outcome at most once, since the wake is consumed. A variant left meanwhile dropped its ticket or due, so the wake names a request or timer the record no longer holds and does nothing. A record that is gone is a valid state with a named arm, not a defect. So every request and every due has exactly one answer path by construction: its outcome is taken once, or found unclaimed by its wake.
 - The outcome travels in the wake; the driver keeps no resolved outcome, since a resolved ticket leaves its `Out` table and a fired timer leaves the timer table, and the record holds only its `Call<A>` or `Due`, so no flag beside a lifecycle says "answered". Reason: a wake that named only its record could not carry what a speech item says, and kept outcomes in two tables.
-- The front's own request is not a wake: its answer resumes the front job in the step it arrives, since that job is the one running. Abort causes, the driver's ends of a peer generation and a held key's 150 ms release also act at once, on the driver's records.
-- A standing request's items go by its kind (Claude, 2026-12-04): a follow's items are tells, each an entry placed through its `arrive`, whoever owns the follow; a `Serve`'s `Ready` moves the driver's `Link`; `Listen`'s items queue the wake of the record that awaits the utterance ("Items"); and a host call's items go to its owner, the front entry for a holding call and the instance's lane for any other ("The extensions phase: extensions"). Of a record's own requests, only the ending queues a wake.
+- The front's own request is not a wake: its answer resumes the front job in the step it arrives, since that job is the one running. A caret watch's end, the driver's ends of a peer generation and a held key's 150 ms release also act at once, on the driver's records.
+- A standing request's items go by its kind (Claude, 2026-12-04): a follow's items are tells, each an entry, whoever owns the follow; a `Serve`'s `Ready` moves the driver's `Link`; `Listen`'s items queue the wake of the record that awaits the utterance ("Items"); and a host call's items go to its owner, the front entry for a holding call and the instance's lane for any other ("The extensions phase: extensions"). Of a record's own requests, only the ending queues a wake.
 - Two monitors keep out-of-turn handlers, each listed in `machinery/` with its ruling:
   - the terminal monitor, one record of `Core`'s, holding every terminal's model and the focused terminal's reading state: NVDA reads a terminal on a monitor thread of its own as changes come and queues only the speech, and a read held behind the queue's front would speak output that NVDA's cut silences (ADR 0003, Dickson, 2026-11-16; `docs/parity/terminals.md`);
   - from the extensions phase, an extension instance's call lane, which only carries its calls: a host's read must not wait behind the entry whose hook asked it (ADR 0003, Dickson, 2026-11-16).
@@ -397,7 +397,7 @@ The shell's own roots (the speech process, the audio thread, the hook thread, th
   - Its waiting events are merged before the calls for them are made, in the check worker's queue, and again while they wait for room in the window. What merges, and by what key, is the model's table beside the event kinds, which the readers and Core both read (Claude, 2026-12-04).
 - The hang check on arrival stays in the callback: it reads `IsHungAppWindow` and stamps the answer on the `Transit` as a fact, and the root drops the event. On the check worker it would sit behind a job that may be stuck on the same hung application. The callback still makes no decision (Claude, 2026-11-28).
 - The hung fact is three facts, each with one owner and one reader, none judged from another's copy: the window's state as an event arrives (stamped by the callback, judged by the listener's root for that event only); whether the window is in a stall, with the recovery set and the sound's once-per-stall mark, Core's own `Hung` in `Application`; and the shell's live check before a send, which becomes an input to Core. The callback and the shell read `IsHungAppWindow` at different times on purpose: each judges the moment it acts.
-- The listener reports every event it drops for a hung window, each a hung-window tell, and keeps no mark of a report made; reports are merged by window, waiting at the listener as any tell is and in Core's queue by the tell's tag, so a burst from one hung window is one waiting entry, and Core alone judges when a stall begins and ends (Dickson, 2026-12-04): a report while `Hung` is `Responding` starts a stall and owes the sound; one while `Stalled` adds the window. Reason: a mark in the listener ended by nothing it could see left a second stall of the same window unreported once Core's half-second check had seen the first end.
+- The listener reports every event it drops for a hung window, each a hung-window tell, and keeps no mark of a report made; reports are merged by window, waiting at the listener as any tell is and in Core's queue by the event's kind, so a burst from one hung window is one waiting entry, and Core alone judges when a stall begins and ends (Dickson, 2026-12-04): a report while `Hung` is `Responding` starts a stall and owes the sound; one while `Stalled` adds the window. Reason: a mark in the listener ended by nothing it could see left a second stall of the same window unreported once Core's half-second check had seen the first end.
 - `WorkerSlot`, one enum: `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`. The cap of two abandoned reading threads per application is a count over this record.
 - The process's exit is a completion from the waiter worker. It drops `ListenedApp` and tells Core `ProcessExited { pid }` on the desktop follow, after which nothing of that process is told. Its tokens' objects are released by `Release` jobs to their own workers, which end once their jobs are done; a token belongs to the process its event came from, whatever process its window is of. Core's requests for that process are answered `NotThere`.
 - The listener walks a kept element's ancestors by plain calls ("What Core may ask").
@@ -447,20 +447,21 @@ The shell's own roots (the speech process, the audio thread, the hook thread, th
 
 Core's jobs are async functions run one at a time from its queue; the compiler splits them at each wait. Features wait only through `cx.ask` and Core's approved waits, tests drive whole jobs, and the driver's step-runner is one small module, so a later switch to explicit state machines stays cheap (Dickson, 2026-12-03). Two waits besides `cx.ask` are approved: "run what's pending", NVDA's nested event pump, and a wait for blocking work on Core's own side, the clipboard and slow shell calls (Dickson, 2026-12-03).
 
-"Run what's pending" nests, as NVDA's pump does (Dickson, 2026-12-04): NVDA's `api.processPendingEvents` calls the pump inside the running script (`api.py` 381 to 396, `queueHandler.py` 61 to 69), so the events it runs finish, their own pumps included, before the script goes on. The paused job leaves the front onto a stack of paused jobs kept by the driver outside the waiting line; the entries waiting then run in order, each a front of its own, and nothing that arrives later does (Dickson, 2026-12-04). The pause begins a round (rule 7), and the paused job resumes before anything else once no waiting entry, the menu slot's included, is of the round. It holds no id of its own: a job paused inside the pump begins a later round, which holds whatever the outer one still waits for. NVDA's `flushQueue` takes the head `qsize() + 1` times (`queueHandler.py` 61 to 63), so it can also run one event that arrived meanwhile; not matching that is an approved difference ([focus parity](../../parity/focus-events.md#while-a-focus-is-pending)). No `arrive` hook is run for the paused job. A pumped job that pumps pushes itself on the stack above, and resumes first. The queue keeps one front. Any record may change across this wait, since the jobs it runs write Core's records, so a job reads every fact after it; the world-change check (rule 4) catches a value carried across it.
+"Run what's pending" nests, as NVDA's pump does (Dickson, 2026-12-04): NVDA's `api.processPendingEvents` calls the pump inside the running script (`api.py` 381 to 396, `queueHandler.py` 61 to 69), so the events it runs finish, their own pumps included, before the script goes on. The paused job leaves the front onto a stack of paused jobs kept by the driver outside the waiting line; the entries waiting then run in order, each a front of its own, and nothing that arrives later does (Dickson, 2026-12-04). The pause begins a round (rule 7), and the paused job resumes before anything else once no waiting entry, the menu slot's included, is of the round. It holds no id of its own: a job paused inside the pump begins a later round, which holds whatever the outer one still waits for. NVDA's `flushQueue` takes the head `qsize() + 1` times (`queueHandler.py` 61 to 63), so it can also run one event that arrived meanwhile; not matching that is an approved difference ([focus parity](../../parity/focus-events.md#while-a-focus-is-pending)). A pumped job that pumps pushes itself on the stack above, and resumes first. The queue keeps one front. Any record may change across this wait, since the jobs it runs write Core's records, so a job reads every fact after it; the world-change check (rule 4) catches a value carried across it.
 
 The waits' call forms (Claude, 2026-12-03). Each is a method of `Cx` taking `&mut self`, so the borrow checker gives a job one wait at a time and it cannot join two:
 
 ```rust
 impl Cx {
-    async fn ask<B: Batch>(&mut self, stage: impl Into<Stage>, peer: Peer, batch: B) -> Result<B::Answer, Unanswered>;
-    async fn run_pending(&mut self, stage: impl Into<Stage>);
-    async fn blocking<W: Blocking>(&mut self, stage: impl Into<Stage>, work: W) -> Result<W::Done, Unanswered>;
+    fn ask<B: OneShot>(&mut self, peer: Peer, batch: B) -> impl Future<Output = Result<B::Answer, Unanswered>>;
+    fn run_pending(&mut self) -> impl Future<Output = ()>;
+    fn blocking<W: Blocking>(&mut self, work: W) -> impl Future<Output = Result<W::Done, Unanswered>>;
 }
 enum Unanswered { Refused(Refusal), NotThere, NotResponding, Ended(EndReason) }   // the outcomes besides a result
 ```
 
-- `run_pending` names its stage, for dumps, and declares no abort cause, since it holds no request. It returns once every entry that waited has ended, run or not, at once if none did. The job holds no obligation across it, checked as `Done` checks it, but may keep its held key, as NVDA's pass-through script does.
+- Each takes its caller's line of code, which logs and dumps show with the job's name.
+- `run_pending` returns once every entry that waited has ended, run or not, at once if none did. The job holds no obligation across it, checked as `Done` checks it, but may keep its held key, as NVDA's pass-through script does.
 - `blocking` sends `work` as a shell step; Core's shell runs it on a worker off Core's thread through `Io` and answers it as a shell input, and the simulator's `Io` answers it from the world (its `clipboard` lines). It ends through one ticket, as `cx.ask` does, but its endings follow the work, since a worker cannot be stopped once it acts (Claude, 2026-12-04):
   - The work carries a `not_after`, Core's due for it, as an outpost's act steps do ("An outpost"). The worker checks it before acting; work not started by then is not done and answers `NotStarted`, which resolves the ticket `NotResponding`. So Core's due ends only work that has not begun, and Core never resolves the ticket by its own clock.
   - Once started, the wait ends only by the work's completion, so the job speaks the true result, as NVDA's synchronous `copyToClip` reports it (`api.py` 399 to 425). Core gives it up once the user has left the focus's window ("The front window"): the shell abandons the worker, and the job is told `Left`. A completion after that is logged and dropped by its number.
@@ -472,10 +473,10 @@ enum Unanswered { Refused(Refusal), NotThere, NotResponding, Ended(EndReason) } 
 ```rust
 /// NVDAObjects/IAccessible/__init__.py 2025 to 2040, event_alert
 if cx.read(|core| core.queue.pending_focus()).await {
-    cx.run_pending(Stage::Pump).await;
+    cx.run_pending().await;
 }
 /// api.py 399, copyToClip
-let copied = cx.blocking(Stage::Copy, Clipboard::Write(text)).await;
+let copied = cx.blocking(Clipboard::Write(text)).await;
 cx.apply(|core| core.say(match copied {
     Ok(Ok(())) => msg!("copied", "Copied to clipboard"),
     Ok(Err(_)) | Err(_) => msg!("copy-failed", "Unable to copy"),
@@ -485,11 +486,11 @@ cx.apply(|core| core.say(match copied {
 The rules:
 
 1. Entries are async functions. The front entry alone may have an entry-owned request out; a record may own one too, as "Who owns a request" says.
-2. Each wait names its stage: `cx.ask(Stage::Walk, peer, batch).await`, a variant of the feature's own `Stage` enum, in its folder (Claude, 2026-12-04). The enum declares, once, what aborts each stage's read in a `const fn aborted_by(self) -> &'static [AbortedBy]` ("Ending the front's request"), so one stage cannot carry two sets of causes, and `features.rs` wraps each feature's enum in Core's `Stage`. Dumps show each entry's stage, the request out and the answers so far, and decision logs carry the stage. A job that asks again after its read was aborted is judged afresh. No count bounds it: a job that never waits is an infinite loop, which the guardian's restart of a stuck Core covers (Dickson, 2026-12-04).
+2. Logs and dumps say where a job waits by its name and the line of code, which each wait takes from its caller. A job that asks again after its caret watch ended is judged afresh. No count bounds it: a job that never waits is an infinite loop, which the guardian's restart of a stuck Core covers (Dickson, 2026-12-04).
 3. Fact types are `!Send`, and entry futures must be `Send`, so holding a fact across a wait fails to compile.
    - Every fact type carries a `NotSend` marker, a zero-sized `PhantomData<*const ()>`. The queue stores `Pin<Box<dyn Future<Output = Ended> + Send>>`.
    - `Cx` is `Send` and holds only the entry's id. Core's state is reached only through `cx.read(|core| ...)` and `cx.apply(|core| ...)`, closures whose result must be `Send`. Each is an await point: the closure goes to the driver, which runs it with Core's context passed explicitly as `&mut`, between polls, and resumes the entry with the result. The closure never sees `cx`, so a nested access is a borrow-checker error, not a run-time panic. There is no thread-local and no `scoped-tls` (Dickson, 2026-11-28).
-   - The closures' arguments (Claude, 2026-12-03). `cx.read` passes `&Core`, which can neither speak nor queue. `cx.apply` passes `&mut Turn<'_>`, the driver's in-turn context, which dereferences to `Core` and adds `say(speech) -> UtteranceId` and `say_for(key, speech)`, `push(job)`, `now() -> Instant`, `due_in(delay, key) -> Due`, `call(peer, batch, key, ends) -> Call<A>` ("Who owns a request"), `tell(monitor, input)` ("Core's state") and `pass()`, which sends the running job's held key when the closure returns, its strokes' `SendInput` emitted before any later effect of the step ("What Core may ask"). The driver stamps each `Say` with the entry's fence and, when the closure returns, places each pushed job in push order through its `arrive`. A record's transition neither speaks nor pushes: it returns the `Job` it wants queued, the `#[must_use]` enum of `features.rs`, and the code that called it pushes it, so only `Turn` and a monitor's handler emit. Reason: the effects stay with the driver, which owns the fence and the placement, and a read cannot emit, by its type.
+   - The closures' arguments (Claude, 2026-12-03). `cx.read` passes `&Core`, which can neither speak nor queue. `cx.apply` passes `&mut Turn<'_>`, the driver's in-turn context, which dereferences to `Core` and adds `say(speech) -> UtteranceId` and `say_for(key, speech)`, `push(job)`, `now() -> Instant`, `due_in(delay, key) -> Due`, `call(peer, batch, key, ends) -> Call<A>` ("Who owns a request"), `tell(monitor, input)` ("Core's state") and `pass()`, which sends the running job's held key when the closure returns, its strokes' `SendInput` emitted before any later effect of the step ("What Core may ask"). The driver stamps each `Say` with the entry's fence and, when the closure returns, queues each pushed job in push order. A record's transition neither speaks nor pushes: it returns the `Job` it wants queued, the `#[must_use]` enum of `features.rs`, and the code that called it pushes it, so only `Turn` and a monitor's handler emit. Reason: the effects stay with the driver, which owns the fence and the order, and a read cannot emit, by its type.
 
      ```rust
      /// globalCommands.py 147 to 166, toggleBooleanValue, as script_toggleReportLinkType calls it
@@ -506,60 +507,50 @@ The rules:
    - At every "run what's pending", the simulator also queues, before the pause takes effect, a job that changes each fact the paused job read before it, so a value carried across the pump is caught on every run, not only on a seed that happens to queue one (Claude, 2026-12-04).
    - At each decision, which is an apply, an ask or blocking work (Claude, 2026-12-04), the simulator runs each read the job made before its latest wait again, against Core's current state, and compares the results. The queue's waiting line counts as empty for this (Claude, 2026-12-04), since what a job reads of it says only whether to run what is pending, which empties it. A read whose result changed, and which the job did not make again after the wait, is a violation; reads of the entry's own data or of what the request sent are not logged.
    - Nothing is kept by hand: there are no per-accessor versions to bump, so no transition can blind the check by forgetting one.
-   - A violation names the read's call site, the stage and the decision.
+   - A violation names the read's call site and where the job last waited.
 5. Every wait ends through its request's single ending. `cx.ask` resolves only from its ticket, which resolves exactly once, by one of four endings:
    - the peer's answer;
-   - Core's `Cancel`: the due time, the driver's half-second check, which finds the request's window hung, the user gone from it or the request in a newer one's way, or an abort cause, each resolving the ticket at once in Core, the peer's later answer then dropped as late;
+   - Core's `Cancel`: the due time, the driver's half-second check, which finds the request's window hung, the user gone from it or the request in a newer one's way, or the end of a caret watch, each resolving the ticket at once in Core, the peer's later answer then dropped as late;
    - the peer's end;
    - the shell's refusal to send: the shell checks `IsHungAppWindow`, after mapping a ghost to the window it stands for, before it sends a request, and a refusal comes back as a `RefusedHung` input in the same step's effects, which resolves the ticket `NotResponding` and never reaches the peer. The check is the shell's by ADR 0003's ruling, which has Core's shell check before a request is sent and the outpost make no check of its own before a call ("A frozen window", Dickson, 2026-11-13 and 2026-11-21), so the refusal is an input Core sees in order with the rest; its placement is a ruling, not a saving. A follow's registration is not checked, since its bound is `Open` and the registering worker absorbs the wait ("What each ask means", Claude, 2026-12-04).
 
    Dropping the ticket answers `Ended`. There is no other path, so no paused function outlives its entry.
 6. Checkpoints are the entry's start plus the inputs since. Replay rebuilds a paused entry by running it again from that state with the recorded answers. A dump's window always starts at the oldest unfinished entry's checkpoint, which bounds the problem of replaying a paused entry to the size of the recorder's ring.
-7. The queue has general hooks only. Each entry kind implements one trait:
+7. A job has a kind, which the driver gives it as it joins the line, from how it arrived (`machinery/kinds.rs`). A job does not know its own kind, so a feature's author cannot get wrong what it does to the others (grouping jobs by kind agreed, Dickson, 2026-12-04).
 
-   ```rust
-   trait Entry: Send {
-       fn tag(&self) -> Option<Tag>;                         // Command, Focus, MouseMove
-       fn policy(&self) -> Policy;                           // KeepAll, the default, or SupersedeQueued
-       fn arrive(&self, q: &QueueView) -> Arrival;           // Join(Place), Drop(reason)
-       async fn run(self, cx: Cx) -> Ended;
-   }
-   ```
+   | Kind | Which job |
+   |---|---|
+   | `Command` | A key press's |
+   | `Focus` | A UI Automation focus event's |
+   | `Event` | Any other event's |
+   | `Other` | Every other: a job a job pushed, a wake, a program's exit, a reader's end |
 
-   There are two hooks, `arrive` and `run`, the job's tag and policy, and what aborts each stage's read (Dickson, 2026-12-04):
-   - A job's tag says what it is to the jobs around it. It is read from the job, never a copy stored beside it. The policy `SupersedeQueued` replaces every queued job with the same tag that is not of the current round; `KeepAll` keeps them. A running job is never removed: its read is aborted and it finishes. This is the one way to replace a waiting job; `arrive` keeps the drops and the placement.
+   What a new job does to those already there:
+
+   | New job | To a waiting job | To the running job's caret watch |
+   |---|---|---|
+   | `Command` | Nothing | Ends it, as `AbortedBy::Command` |
+   | `Focus` | Nothing | Ends it, as `AbortedBy::Focus` |
+   | `Event` | Replaces an `Event` of the same watch with the same `MergeKey`, unless that one is of the current round | Nothing |
+   | `Other` | Nothing | Nothing |
+
+   - Every new job joins the back of the line, one that replaces another included. Nothing else that runs, waits for blocking work or is paused is changed by a new job.
+   - `Command` is for what NVDA's `isScriptWaiting` would count: a command, or a typed key waiting behind a caret key, which NVDA queues with a sending script to keep its order (`scriptHandler.py` 230 to 253 and 333 to 334; `inputCore.py` 629 to 630 and 642 to 646; [text parity](../../parity/text.md)). A modifier alone never counts, so the job of its speech cut gets another kind when that is built.
+   - A caret watch is a question with a `WaitForCaret` step, which the driver recognises by itself ("Ending a caret watch").
    - Rounds, as NVDA's (Dickson, 2026-12-04). NVDA merges duplicates only among the events its limiter is still collecting, the newest going to the back, and replaces nothing once it is in the event queue (`IAccessibleHandler/orderedWinEventLimiter.py` 43 to 128; `core.py` 1025 to 1027; `queueHandler.py` 61 to 69).
-     - The queue keeps one fact, the last id of the current round. A superseding job replaces only jobs past it, and takes its own id, at the back.
+     - The queue keeps one fact, the last id of the current round. A newer event replaces only jobs past it.
      - A round begins when the next entry to start is past the current one, and when a job runs what's pending, as `api.processPendingEvents` flushes the limiter (`api.py` 381 to 396). Its last id is the last one given at that moment.
      - So a steady stream of replacements never keeps a queued job from running, and nothing replaces what a pump waits for.
-   - `arrive` is judged first, so a job it drops replaces none. A replaced job is logged and dropped (Claude, 2026-12-04).
-   - The cap on focuses keeps the newest four, as NVDA's limiter does as it flushes (`orderedWinEventLimiter.py` 115), so it is judged not by `arrive`, which can drop only the newcomer, but by the older focus's own job: at its turn it ends unread when `FOCUS_CAP` newer focuses of its round are queued (Claude, 2026-12-04).
-   - Two tags are built with the limiter: a focus's carries its element, so that a newer focus of the element replaces an older one while any focus still aborts, and a change's carries its element and kind.
-   - A job that ends without running is logged and dropped, with no hook of its own (Dickson, 2026-12-04). Dropping it lets go of what it owns, so a held key is sent ("What Core may ask"), and it writes no record of Core's.
+   - A job that ends without running is logged and dropped, with no hook of its own (Dickson, 2026-12-04). Dropping it lets go of what it owns, and it writes no record of Core's.
    - A waiting entry that names an ended peer generation's objects runs, and what it asks about them is answered "not there" and not sent (Claude, 2026-12-04). Because Core knows which run of a reader each object is of, a new listener can never resolve an old listener's token to another element.
    - The readers' endings, re-takes, starts and recoveries are the driver's `PeerEnded` entry and the peer and `Application` records' transitions, in turn, that push entries; say-all's joining is the say-all record's wake at a speech mark; ticks are a `Due` in the record that owns the timer; and the driver stamps each `Say` with its entry's fence, which is the entry's own data.
 
-   `QueueView`'s reads (Claude, 2026-12-03): `arrive` sees the waiting line, the front view and NVDA's last queued focus, and nothing else of Core. `QueueView` borrows `Queue`, whose arrival bookkeeping keeps NVDA's last queued focus, written by the driver as each focus tell arrives, as NVDA writes it at queueing (`eventHandler.py` 173 to 183); it outlives its entry, since the cap's exemption judges it at placement (`IAccessibleHandler/__init__.py` 1025 to 1035), after the focus has run and committed (Claude, 2026-12-04).
-
-   ```rust
-   impl QueueView<'_> {
-       fn waiting(&self) -> impl DoubleEndedIterator<Item = (&Place, &Job)>;           // arrived entries, oldest first
-       fn round(&self) -> impl DoubleEndedIterator<Item = (&Place, &Job)>;             // those of the current round, built with the limiter
-       fn menu(&self) -> Option<(&Place, &Job)>;                                      // the menu slot's entry
-       fn front(&self) -> &FrontView;
-       fn last_queued_focus(&self) -> LastQueuedFocus<'_>;  // the queue's arrival bookkeeping: the newest focus told
-   }
-   ```
-
-   The caps are `Queue`'s constants (`FOCUS_CAP`, `THREAD_CAP`). A count against a cap and the place to join are each an iterator expression over `waiting()`, and a predicate that both an `arrive` and an abort cause use is one function taking `&QueueView`, which `core.queue_view()` also gives a job; `last_queued_focus` is that one function for every rule that judges NVDA's last queued focus, the cap's exemption and the duplicate test among them. A paused job is not listed, as NVDA's running script is not in its queue. Reason: `Queue` stays the line's one representation, read through a borrow, with no count or slot kept beside it.
-
-   ```rust
-   /// mouseHandler.py 109 and 277: the newest move of those past the round
-   const fn tag(&self) -> Option<Tag> { Some(Tag::MouseMove) }
-   const fn policy(&self) -> Policy { Policy::SupersedeQueued }
-   ```
-
-   NVDA's pump acts on the latest position (`mouseHandler.py` 277 to 282), and one move of the round and one past it can be queued at once. So at its turn a move's job takes the position of the newest move queued, read through `core.queue_view()`, or its own when none is, and ends when the mouse's record says that position was reported already (Claude, 2026-12-04).
+   Menu openings, unchecked classic focuses, classic menus, mouse moves and desktop switches get kinds or rules with the features that handle them. The rules those features build:
+   - Only a focus event that counts as pending joins as a `Focus`. One for the control that already has the focus, for an element that is not native, or in a window that is not accepted does not count. Until the focus feature is built, every UI Automation focus event joins as one.
+   - The cap on unchecked classic focuses keeps the newest four, as NVDA's limiter does as it flushes (`orderedWinEventLimiter.py` 115), so it is judged by the older focus's own job: at its turn it ends unread when `FOCUS_CAP` newer ones of its round are queued (Claude, 2026-12-04). A checked focus is never dropped.
+   - A newer unchecked classic focus of an element replaces an older one of it.
+   - NVDA's last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives, as NVDA writes it at queueing (`eventHandler.py` 173 to 183). It outlives its entry, since the cap's exemption judges it (`IAccessibleHandler/__init__.py` 1025 to 1035) after the focus has run and committed (Claude, 2026-12-04).
+   - NVDA's pump acts on the latest mouse position (`mouseHandler.py` 277 to 282), and one move of the round and one past it can be queued at once. So at its turn a move's job takes the position of the newest move queued, or its own when none is, and ends when the mouse's record says that position was reported already (Claude, 2026-12-04).
 8. A fact may be stamped on an entry at arrival only when the rule it feeds is judged at arrival, in NVDA or by a ruling; every other fact is read live when it is judged. The stamps, each with its source:
    - the key fence (the newest key number), ruled in ADR 0003, "Keys and commands": speech is cut against the keys pressed before the event;
    - Alt down at arrival, for the switcher's rules, which judge the event against the keyboard state when it came;
@@ -567,7 +558,7 @@ The rules:
    - whether the element is on the focus line as it arrives, for stale changes after a report of the focus;
    - at a key's arrival, what NVDA's `executeGesture` judges on the hook thread (`keyboardHandler.py` 312; `inputCore.py` 564 to 581): the script the key resolves to, as the map version the hook resolved it under; the sleep mode the hook applied from Core's published view; and whether say-all was running, computed by the driver from the say-all record with the modifier carry-over in the key line, as NVDA's `wasInSayAll` and `lastModifierWasInSayAll`, so a caret key's `willSayAllResume` (`scriptHandler.py` 256 to 261) judges say-all as it was at the press, not after the key's own cut stopped it ([the flow idioms](../../porting/idioms-flow.md#hook-thread-read-of-main-thread-state-at-the-press)).
 
-   Not stamped, and judged live at placement, as NVDA does: the cap's exemption, which NVDA computes from `lastQueuedFocusObject` at the pump (`IAccessibleHandler/__init__.py` 1025 to 1035) and `arrive` reads as `QueueView::last_queued_focus`, and the entry's place. A stamp is a value, never an id, so it names nothing the held view must keep. The world-change check treats a stamp as a read at arrival, changes the stamped fact between arrival and the decision, and the comparison with NVDA, which judges at its own point, decides whether the stamp was allowed (Claude, 2026-11-28).
+   The cap's exemption is not stamped. It is judged live, as NVDA computes it from `lastQueuedFocusObject` at the pump (`IAccessibleHandler/__init__.py` 1025 to 1035). A stamp is a value, never an id, so it names nothing the held view must keep. The world-change check treats a stamp as a read at arrival, changes the stamped fact between arrival and the decision, and the comparison with NVDA, which judges at its own point, decides whether the stamp was allowed (Claude, 2026-11-28).
 9. Obligations as types, for the known cross-record pairs only (Dickson, 2026-11-28). Where a first transition must be followed by a second in another record (the list is closed; a held key passed to a terminal, the one pair found, needs no token, since the driver tells the terminal of every key it sends), the first returns an obligation token, a `#[must_use]` value neither `Clone` nor `Copy`, and only the second consumes it. An entry can return `Done` only with no obligation held, so a two-step change cannot stop after its first step, an early `?` included. The tokens sit beside its entry in the queue.
 10. What a job carries across a wait is not sealed to a list of carriable types (Dickson, 2026-12-03): queue first removes the one harmful case found, a record edited out of turn under a waiting job, and the world-change check covers the monitors and "run what's pending".
 
@@ -575,16 +566,16 @@ Core's thread runs `Core::step(input, now) -> Effects`. An input is an `Answer` 
 
 ### Input handled out of turn
 
-(Dickson, 2026-12-04) ADR 0003's "handled at once" becomes "taken at once, applied in turn". Every input is taken in the step it arrives: a tell or key becomes an entry, a record's answer or due becomes a wake, and the driver resolves tickets, judges abort causes, ends peer generations and releases the keys behind a sent stroke at once, on its own records. Core's records change only in turn, as NVDA's state changes only in its queue:
+(Dickson, 2026-12-04) ADR 0003's "handled at once" becomes "taken at once, applied in turn". Every input is taken in the step it arrives: a tell or key becomes an entry, a record's answer or due becomes a wake, and the driver resolves tickets, ends caret watches, ends peer generations and releases the keys behind a sent stroke at once, on its own records. Core's records change only in turn, as NVDA's state changes only in its queue:
 
 - A key's speech cut is a queued job (NVDA `inputCore.py` 594 to 603), and say-all stops inside it (Dickson, 2026-12-03).
-- A desktop switch becomes a queued focus, and it ends the running job's wait through the existing `Focus` abort cause, with no new hook (Dickson, 2026-12-03).
+- A desktop switch becomes a queued focus, and it ends a caret watch as any focus does, with no new hook (Dickson, 2026-12-03). That is built with the feature that handles it.
 - A foreground change, a lock change, a reader's start or end, a window's destruction, a speech mark and an utterance's ending are each an entry or a wake, applied in turn.
 - The two monitors ("Core's state") are the exception, each by its ruling.
 
 ### Who owns a request
 
-A request is owned by what asked it, for as long as it is pending: a job's ask by the running job, in the stage that awaits it; a record's ask by the variant of that record that awaits it (Dickson, 2026-12-03). This is the one statement of the rule; the porting guide and the state plan point here. The request's lifecycle (the ask, the ticket and its endings) is Core's one shared mechanism, in `machinery/`, and no feature writes its own (Claude, 2026-12-03).
+A request is owned by what asked it, for as long as it is pending: a job's ask by the running job; a record's ask by the variant of that record that awaits it (Dickson, 2026-12-03). This is the one statement of the rule; the porting guide and the state plan point here. The request's lifecycle (the ask, the ticket and its endings) is Core's one shared mechanism, in `machinery/`, and no feature writes its own (Claude, 2026-12-03).
 
 The records that ask in the planned phases, each with the ruling that keeps its read out of the front's turn:
 
@@ -618,20 +609,14 @@ How a record owns a request:
 - A record request has no checkpoint of its own; its record is in the dump's snapshot, and the terminal models stay serialisable behind their `Arc` (Dickson, 2026-10-26).
 - The control plane's reads (Claude, 2026-12-04): Core's state for control protocol version 5 (`FocusReport`, the stream of executed entries and of dropped, merged, given-up and refused tells, the idle report) is a read-only snapshot taken between two steps, from `Process::dump` and the decision log's `Log` effects, so Core has one producer for the trace, the comparison and the control plane. The tree dump is a request a shell record owns; its answer writes no record of Core's and is handed to the shell in the step it arrives, outside the event queue as version 5 requires.
 
-### Ending the front's request
+### Ending a caret watch
 
-(Dickson, 2026-11-28 and 2026-12-04) A read's stage declares what aborts it, `aborted_by`, one list of two kinds: a tag, which holds while a job with it is queued, and a fact.
+Rule 7 of "Core's queue and its async rules" says which jobs end one. It is a condition over the waiting line, not an event: NVDA's caret watch checks at every poll whether a script is waiting and whether a focus is pending (`nvda/source/editableText.py` 94 and 97), and an edge would miss the key that arrived while the caret key still waited behind a focus.
 
-An abort cause is a condition over Core's state, not an event. NVDA's caret watch checks at every poll whether a script is waiting and whether a focus is pending (`nvda/source/editableText.py` 94 and 97); an edge would miss the key that arrived while the caret key still waited behind a focus.
-
-- The causes, each a predicate:
-  - `Command`: a job tagged `Command` is queued. The jobs that carry the tag are the ones NVDA's `isScriptWaiting` would count: a command, or a key other than a modifier while a script that sends its own key (a caret key, an intercepted command in NVDA's terms) is running or waiting, which NVDA queues with a sending script to keep its order (`scriptHandler.py` 230 to 253 and 333 to 334; `inputCore.py` 629 to 630 and 642 to 646; [text parity](../../parity/text.md)). So a typed key behind a caret key counts, and a modifier alone never does.
-  - `Focus`: a job tagged `Focus` is queued, which a focus that counts as pending carries and an unconfirmed MSAA focus does not.
-  - `Committed`: `Versions` has committed a focus newer than the front's. Only the running job writes `Versions`, so this can hold only when a stage asks after "run what's pending", and it is judged only then.
-- The driver evaluates the front's declared causes when the stage asks, and again at the end of every step while that stage waits. A cause that holds when the stage asks resolves the front's ticket `Ended(Aborted(cause))` unsent: no `Ask` and no `Cancel` go out, so no reader starts work that would be abandoned at once; the wait ends at once, as NVDA's first poll would end it. A cause that comes to hold while the stage waits ends the wait: Core sends `Cancel(reason)` and resolves the ticket `Ended(Aborted(cause))` in the same step.
-- The running job is never removed: its `run` continues with that outcome and decides, for example passing the held key silently or speaking the unit it has.
-- Only the front's request is ended through its ticket by a cause, never a record's. The cost is the declared predicates evaluated once per step while such a stage or ticket waits, reads of the queue and the driver's tickets with no call or wake.
-- Users of it: caret keys (the editable-text feature's `Stage::Start` and `Stage::Watch`, its starting read and its watch, each aborted by `Command` and `Focus`), the confirmation of an unconfirmed MSAA focus, Enter, Backspace and Delete in a text field, and a desktop switch's queued focus.
+- The driver judges it when the job asks, and again as the job would go on waiting. One that a waiting job already ends is never sent, as NVDA's first poll would end it. Otherwise Core sends `Cancel`, and the wait ends `Ended(Aborted(..))` in the same step.
+- With both a command and a focus waiting, the command is named, since NVDA checks it first.
+- The running job is never removed: it goes on with that outcome and decides, for example saying nothing.
+- A record's request is never ended so.
 
 ### The front window
 
@@ -702,8 +687,8 @@ The same shape in the listener, each outpost, the supervisor and the hosts:
 - A batch cancelled while it runs, or answered after Core let go of it, leaves no standing request, registration or unsent id at its reader once the world is quiet.
 - Every request has exactly one ending, whether an entry or a record owns it. At the end of a run, no `Out` record outlives its peer or its owner, and no request ended twice.
 - Every utterance Core sent has exactly one `Ended` from the speech process, spoken or dropped, so at the end of a run no driver route and no record's map names an utterance (Claude, 2026-12-04).
-- An abort cause ends only a stage that declares it, and never a record's request.
-- A wait is given up only as "The front window" says. With no faults, a read for a live window is sent and answered, unless a cause or a check ends it.
+- A waiting command or focus ends only a caret watch, and never a record's request.
+- A wait is given up only as "The front window" says. With no faults, a read for a live window is sent and answered, unless a check ends it.
 - An id named in an `Ask` is one in its held view. No `NotThere` answers an id Core has a reference to, unless the world removed the element or the id was lost with an abandoned worker.
 - With the world quiet and a message sent, every reader's element count equals the ids in the last held view plus those sent after its `handled` position, less the elements marked `Lost`, so nothing leaks. A long generated world also asserts that every reader's element count stays under a fixed figure.
 - COM releases happen only in `Release` jobs. Structurally there is no other path, and the simulator counts them.
@@ -1018,7 +1003,7 @@ The trace is the first level of the one recorder (Dickson, 2026-11-28):
 - Sealing, beside the ledger: every field of a type the ledger reaches is private; an enum that carries data is private to its module, wrapped by a sealed struct; each record module has at most one `fixture`; no struct literal of a ledger type appears outside its module. Message types in the model crate are exempt, since they are parsed into records at the boundary.
 - The `!Send` rule: every ledger type in Core carries the `NotSend` marker, the queue's future bound is `Send`, and a `compile_fail` doctest holds a fact across a wait and must fail to compile.
 - Only the running job and the driver write Core's records, and each monitor's handler only its own: Core's records are reached out of turn only through the driver's own fields and each listed monitor's handler, whose argument is that record alone ("Core's state").
-- Stage names: each feature's `Stage` enum, its abort causes declared once, and dumps print every paused entry's stage.
+- Wait points: dumps print where every paused job waits.
 - Tiers (`xtask/src/tiers.rs`): the model crate and the world server platform-neutral; Core and the logic crates holding the executors and reader reducers GPL logic, with no Windows crate; the shells Windows GPL; the NVDA harness test tooling, outside the product. No `sim` or `fixtures` feature reaches the product binaries.
 - The existing checks stay: no sleeps in tests (`xtask/src/waits.rs`), the documentation check, Clippy pedantic, and the determinism `clippy.toml` extended to the logic crates.
 - Every check prints one line per failure, starting with the check's name and the file and line it found, so a grep of the output lists every failure (Claude, 2026-12-03).
@@ -1043,7 +1028,6 @@ A feature lives in its folder ("Source organization"): its rules, its record if 
 
 ```rust
 pub enum Job { EditableText(editable_text::Job), SayAll(say_all::Job), Terminal(terminal::Job), /* .. */ }      // #[must_use]
-pub enum Stage { EditableText(editable_text::Stage), SayAll(say_all::Stage), Terminal(terminal::Stage), /* .. */ }
 pub enum RecordKey { SayAll, ElementsList, Bar(RuntimeId), /* .. */ }       // a record holding tickets or dues; addresses only
 pub enum FocusKind { Edit(editable_text::EditFacts), TreeItem(tree_view::TreeFacts), /* .. */ Other }
 pub struct Features { say_all: say_all::SayAll, elements_list: browse_mode::ElementsList, /* .. */ }   // one field per feature record, so a job writes core.say_all
@@ -1052,13 +1036,12 @@ entries!(Job { EditableText, SayAll, Terminal, /* .. */ });                 // a
 ```
 
 - `Job`: each feature's own job enum, whose variants implement `Entry`; `From` is written for each, and `Entry` is delegated over the variants by the small `macro_rules!`.
-- `Stage`: each feature's own stage enum, with its abort causes declared once in its `aborted_by` ("Core's queue and its async rules", rule 2).
 - `RecordKey`: the records that hold a ticket or a due, each variant carrying only an address, which the driver keeps on the ticket or timer and dispatches the wake to; a monitor's key routes to its handler instead.
 - `FocusKind`: each focus kind's facts, the last variant `Other`.
 - `Features`: the feature records. The machinery's records (`peers`, `queue`, `versions`, `foreground`, `keys`, `settings`) are `Core`'s own fields.
 - `COMMANDS`: each module's fixed table, joined into the command table in its order.
 
-`#[derive(NamesIds)]` stays in one procedural-macro crate, since a message's references must all be found. Reason: every enum the driver dispatches over is closed, so dumps, replay, tags and exhaustive matches stay checked, and each is plain Rust that a search and go-to-definition find; once stages are each feature's enum and no answer or timer is dispatched by a trait, a macro would save only these lines.
+`#[derive(NamesIds)]` stays in one procedural-macro crate, since a message's references must all be found. Reason: every enum the driver dispatches over is closed, so dumps, replay, tags and exhaustive matches stay checked, and each is plain Rust that a search and go-to-definition find; once no answer or timer is dispatched by a trait, a macro would save only these lines.
 
 ### Properties
 
@@ -1077,7 +1060,7 @@ entries!(Job { EditableText, SayAll, Terminal, /* .. */ });                 // a
       /// What the focus read asks of the new focus.
       pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
   }
-  let read: Result<FocusRead, StepMiss> = cx.ask(Stage::Read, outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
+  let read: Result<FocusRead, StepMiss> = cx.ask(outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
   ```
 - So adding a property is a table line, its parse in each backend's one parse at the boundary, and its matrix cells, plus its rule and its test.
 
@@ -1093,7 +1076,7 @@ entries!(Job { EditableText, SayAll, Terminal, /* .. */ });                 // a
 
 Speak a UI Automation toggle button's pressed state. NVDA says "More options toggle button pressed" when the button's toggle state is on. The change: `ToggleToggleState` in the property table if not there (a shared declaration); the outpost's parse of the property into `State::Pressed`; and in Core's announcement feature, the role rule that makes a toggle button with a toggle state say "toggle button", the state's place in `STATE_ORDER`, the `msg!` phrase "pressed", one record test from the `Node` fixture, and a scenario in Explorer with its recording and snapshot.
 
-Speak the focus's new name when it changes. NVDA's `event_nameChange` speaks the name when the object is the focus (`NVDAObjects/__init__.py` 1409 to 1411). The change: `Name` added to the properties the focus feature's `Follow` step registers, data in the focus feature; and a new entry kind, `NameChanged`, which supersedes a queued `NameChanged` of the same node, by a tag of the node and the kind, if the parity entry says NVDA does, whose `run` reads `cx.read(|c| c.versions.is_committed(node))` and says the name through the announcement feature's name-only function with no read, since the item carries the value; its line in `features.rs`; a record test; and a scenario in which an application renames its focused button.
+Speak the focus's new name when it changes. NVDA's `event_nameChange` speaks the name when the object is the focus (`NVDAObjects/__init__.py` 1409 to 1411). The change: `Name` added to the properties the focus feature's `Follow` step registers, data in the focus feature; and a new job for the event, an `Event`, which the shared code merges with an older one of the same node, whose `run` reads `cx.read(|c| c.versions.is_committed(node))` and says the name through the announcement feature's name-only function with no read, since the item carries the value; its line in `features.rs`; a record test; and a scenario in which an application renames its focused button.
 
 ## Guards from the pre-mortem
 
@@ -1104,7 +1087,6 @@ Speak the focus's new name when it changes. NVDA's `event_nameChange` speaks the
 - the position accounting table ("Parsing at the boundary");
 - the ticket's drop answering its request and a reference's drop ("Who owns a request", "References and held views");
 - interleaving and the window's liveness invariant ("The simulator");
-- stages as an enum ("Core's queue and its async rules", rule 2);
 - the `Cancel` before an act and `not_after` ("An outpost");
 - the common dump window and the mid-run dump's replay ("The trace");
 - the long world's element-count assertion ("Invariants, checked every run");
@@ -1195,7 +1177,7 @@ The skeleton with the focus slice, all estimates:
 | Part | Lines |
 |---|---|
 | Model: messages, steps, tells, held views | 900 |
-| Core: peer and application records, queue, async driver, wakes and the two monitors' dispatch, stages, tickets, abort causes, the plain answerer | 2,900 |
+| Core: peer and application records, queue, async driver, wakes and the two monitors' dispatch, kinds, tickets, the plain answerer | 2,900 |
 | Core: the focus slice (judging, line, announcement, foreground) | 2,300 |
 | Outpost: root, workers, executor generic over `Platform`, `Withdrawn` | 2,350 |
 | Listener: root, `ListenedApp`, pending foreground, executor | 1,800 |
@@ -1228,6 +1210,7 @@ The experiments' own code is the start of the harness line: 11,379 lines of Pyth
 
 ## Limits
 
+- A focus that arrives during the reads after the caret has moved ends them, where NVDA says the line first, since it checks for a pending focus only before those reads (`NVDAObjects/behaviors.py` 254 to 257). It is rare, and the editable text feature settles it.
 - World capture samples an application's state after each event, so a value that changes for less time than one read lasts is lost. Generated worlds cover those races, judged by NVDA's own code.
 - NVDA's polls after a key observe the application's reaction to a key NVDA let through. A world can only replay the reaction it recorded, so a key that NVDA blocks but the recording delivered makes the rest of that world diverge; only a live run shows the difference.
 - Remote operations are never run in the replay; the contract suite proves the ordinary-call path against the real core instead. For NVDA they matter only in Word and in browse mode's heading search.

@@ -88,6 +88,7 @@ reach it.
 - No fake plays an extension host: the protocol has no such role yet.
 - A run checks that Core gives up no wait too early. Core's unit tests check that it
   gives one up in time, and which calls it stops.
+- No job here asks for a caret watch, so a run ends none. Core's unit tests do.
 - The peers answer whatever they are asked, with no world behind them. They
   refuse nothing and send no `Process`.
 - `Rule::Processes` can fail a run where Core does as it should, rarely and

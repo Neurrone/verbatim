@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use verbatim_core_rewrite::probe::{Job, Stage};
+use verbatim_core_rewrite::probe::Job;
 use verbatim_core_rewrite::{Core, Cx, Ended, KeyState, Peer};
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step;
@@ -151,7 +151,7 @@ fn carries_across_ask(_key: KeySeq, _found: Reports) -> Job {
         let subject = Subject::Focus;
         let (asked, _) = jobs::plan(1, step::Activate { subject });
         let peer = Peer::Outpost(APPS[0]);
-        let _ = cx.ask(Stage::Read, peer, asked).await;
+        let _ = cx.ask(peer, asked).await;
         if state == Some(KeyState::Held) {
             cx.apply(|core| {
                 core.pass();
@@ -166,7 +166,7 @@ fn carries_across_ask(_key: KeySeq, _found: Reports) -> Job {
 fn carries_across_pending(_key: KeySeq, _found: Reports) -> Job {
     Job::new("carries", |mut cx: Cx| async move {
         let told = cx.read(|core| core.features.probe.told().len()).await;
-        cx.run_pending(Stage::Read).await;
+        cx.run_pending().await;
         cx.apply(move |core| core.say(format!("{told} told"))).await;
         Ended::Done
     })
@@ -179,7 +179,6 @@ fn asks_another_peer(_key: KeySeq, found: Reports) -> Job {
         let read = |peer| Read {
             peer,
             window: 1,
-            stage: Stage::Read,
             then: Then::Activate,
         };
         if let Some(node) = jobs::node(&mut cx, read(one), &found).await {
