@@ -242,6 +242,12 @@ fn program(name: &str) -> Command {
     command
 }
 
+/// Whether an NVDA runs.
+pub(crate) fn is_running() -> io::Result<bool> {
+    let mut check = program("nvda_noUIAccess.exe");
+    Ok(check.arg("--check-running").status()?.success())
+}
+
 /// Starts NVDA with `arguments`. It has UI access, so only the shell can
 /// start it, as its own slave asks it to (`nvda_slave.pyw`, `launchNVDA`).
 fn launch(arguments: &[&Path]) -> io::Result<()> {
@@ -264,17 +270,8 @@ impl Nvda {
     ///
     /// # Errors
     ///
-    /// Returns an error when an NVDA runs already, which this one would end,
-    /// or when it does not start.
+    /// Returns an error when it does not start.
     pub(crate) fn start(folder: &Path, recorder: Input, timeline: Timeline) -> io::Result<Self> {
-        let running = program("nvda_noUIAccess.exe")
-            .arg("--check-running")
-            .status()?;
-        if running.success() {
-            return Err(io::Error::other(
-                "an NVDA is running, which the recording's would end: exit it first",
-            ));
-        }
         let plugins = folder.join(r"scratchpad\globalPlugins");
         fs::create_dir_all(&plugins)?;
         fs::write(folder.join("nvda.ini"), SETTINGS)?;

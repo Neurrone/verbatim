@@ -312,6 +312,8 @@ Public API:
   queued before it are written, never with the shutdown message; one
   written at once supersedes it. The supervisor's writer and the tests'
   stand-ins for the listener keep the same slot.
+- `instance` — whether a Verbatim runs in this session, by the mutex it
+  holds.
 - `held` — processes held open by handle, so a pid names one process and
   no other while held. `Target::open(pid)` holds a target application
   (`NotHeld` when it has exited or cannot be opened), with `has_exited`

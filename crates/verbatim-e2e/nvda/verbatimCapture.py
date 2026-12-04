@@ -24,7 +24,7 @@ sent is `[count, kind, value]`, with `count` the performance counter:
   speech still to be heard.
 
 A line the runner sends is a number to answer. NVDA exits when the connection
-ends, however the runner did.
+ends, however the runner did, or when it cannot be made.
 """
 
 import ctypes
@@ -202,8 +202,17 @@ def _serve():
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
-		global _connection
 		super().__init__()
+		try:
+			self._start()
+		except Exception:
+			# The runner has gone, as when it was stopped while NVDA loaded, and
+			# nothing else would end NVDA.
+			core.triggerNVDAExit()
+			raise
+
+	def _start(self):
+		global _connection
 		with open(os.path.join(os.path.dirname(__file__), "port")) as port:
 			_connection = socket.create_connection(("127.0.0.1", int(port.read())))
 		# NVDA gives every socket a timeout at startup, which would end an idle read.

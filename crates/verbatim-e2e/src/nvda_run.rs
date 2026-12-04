@@ -13,12 +13,13 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
+use verbatim_process::instance;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::{Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both};
 use verbatim_world::format::{Line as WorldLine, Reader, ReaderEvent, StepEnd, WorldTime};
 
-use crate::nvda_capture::Nvda;
+use crate::nvda_capture::{self, Nvda};
 use crate::recorder::{Clock, Recorder};
 use crate::scenario::{Scenario, workspace_root};
 use crate::speech::{FrameSource, RequestSink, SpeechCollector};
@@ -28,6 +29,10 @@ use crate::{artifacts, compare, scenario_file};
 /// The environment variable that makes a scenario file's test one of NVDA's
 /// runs: 1 or 2.
 pub const ENV: &str = "VERBATIM_E2E_NVDA_RUN";
+
+/// The environment variable that names the commit the recorder was built
+/// from.
+pub const COMMIT_ENV: &str = "VERBATIM_E2E_RECORDER_COMMIT";
 
 /// Which of NVDA's runs is asked for.
 ///
@@ -229,10 +234,72 @@ pub fn record(found: &'static Found, run: u8) -> io::Result<()> {
     }
 }
 
+/// The lock keys, by the names the agent and a person know them.
+const LOCKS: [(&str, &str); 3] = [
+    ("capslock", "Caps Lock"),
+    ("numlock", "Num Lock"),
+    ("scrolllock", "Scroll Lock"),
+];
+
+/// What keeps a recording from starting.
+#[derive(Default)]
+struct Preflight {
+    /// An NVDA runs, which the recording's would end.
+    nvda: bool,
+    /// A Verbatim runs, whose reads and held keys the world would hold.
+    verbatim: bool,
+    /// The lock keys that are on. A world has every one off until a key line
+    /// says otherwise.
+    locks: Vec<&'static str>,
+}
+
+impl Preflight {
+    fn read(scenario: &mut Scenario) -> io::Result<Self> {
+        let mut locks = Vec::new();
+        for (key, name) in LOCKS {
+            if scenario.key_toggled(key)? {
+                locks.push(name);
+            }
+        }
+        Ok(Self {
+            nvda: nvda_capture::is_running()?,
+            verbatim: instance::is_running()?,
+            locks,
+        })
+    }
+
+    /// Refuses the recording, saying all there is to do, one thing to a line.
+    fn check(&self) -> io::Result<()> {
+        let running = [(self.nvda, "NVDA"), (self.verbatim, "Verbatim")];
+        let running = running.iter().filter(|(running, _)| *running);
+        let mut wrong: Vec<String> = running
+            .map(|(_, reader)| format!("{reader} is running. Exit it."))
+            .collect();
+        wrong.extend(
+            self.locks
+                .iter()
+                .map(|key| format!("{key} is on. Turn it off.")),
+        );
+        if wrong.is_empty() {
+            return Ok(());
+        }
+        Err(io::Error::other(format!(
+            "the recording did not start.\n{}\nThen run the command again.",
+            wrong.join("\n")
+        )))
+    }
+}
+
 fn recorded(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result<()> {
+    Preflight::read(scenario)?.check()?;
+    let commit = std::env::var(COMMIT_ENV).map_err(|error| {
+        io::Error::other(format!(
+            "{COMMIT_ENV}: {error}. cargo xtask scenario nvda sets it, so record with that."
+        ))
+    })?;
     let mut command = recorder();
     command
-        .args(["record", "--commit", &commit()?, "--output"])
+        .args(["record", "--commit", &commit, "--output"])
         .arg(dir.join(WORLD));
     let (recorder, clock) = Recorder::start(&mut command)?;
     recorder.input.tell(&reader(clock, ReaderEvent::Started))?;
@@ -248,7 +315,7 @@ fn recorded(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::R
     let version = &run.nvda.version;
     if let (pin, Some(false) | None) = compare::submodule_pin(&workspace_root(), version) {
         return Err(io::Error::other(format!(
-            "the installed NVDA is {version}, not the pinned build {pin}"
+            "the installed NVDA is {version}, but recordings are made with {pin}. Install that build, then run the command again."
         )));
     }
     run.tell_reader(ReaderEvent::Ready)?;
@@ -269,20 +336,6 @@ fn recorder() -> Command {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map_or_else(|| workspace_root().join("target"), PathBuf::from);
     Command::new(target.join(r"debug\verbatim-recorder.exe"))
-}
-
-/// The commit the recorder was built from.
-fn commit() -> io::Result<String> {
-    use std::os::windows::process::CommandExt as _;
-    let output = Command::new("git")
-        .creation_flags(crate::CREATE_NO_WINDOW)
-        .args(["rev-parse", "HEAD"])
-        .current_dir(workspace_root())
-        .output()?;
-    if !output.status.success() {
-        return Err(io::Error::other("git could not name the commit"));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// Takes both runs' worlds and speech into the scenario's folder, once the
@@ -475,6 +528,24 @@ mod tests {
         found.expect("the scenario's file")
     }
 
+    #[test]
+    fn a_recording_is_refused_with_all_there_is_to_do() {
+        assert!(Preflight::default().check().is_ok());
+        let both = Preflight {
+            nvda: true,
+            verbatim: true,
+            locks: vec!["Num Lock"],
+        };
+        assert_eq!(
+            both.check().expect_err("refused").to_string(),
+            "the recording did not start.\n\
+             NVDA is running. Exit it.\n\
+             Verbatim is running. Exit it.\n\
+             Num Lock is on. Turn it off.\n\
+             Then run the command again."
+        );
+    }
+
     const ONE_STEP: &str = "body\npress a\n  until handled";
     const KEY: &str = r#"[1,"key",[65,30,16,"a",null,2]]"#;
 
@@ -599,15 +670,12 @@ mod tests {
     fn a_step_goes_on_once_nvda_speaks_again() {
         let folder = Folder::new("then");
         let (mut run, mut plugin) = run(&folder, |_, number| quiet(number));
-        plugin.say(1, "one");
+        plugin.send(r#"[2,"say",[1,"one"]]"#);
         let from = run.nvda.speaking(0).expect("it speaks");
-        plugin.say(2, "two");
-        run.nvda.speaking(from).expect("it speaks again");
-        let said = run.nvda.log.speech(from..run.nvda.log.0.len());
-        assert!(
-            said.contains(&speech::Line::Say("two".to_owned())),
-            "{said:?}"
-        );
+        plugin.send(r#"[3,"say",[2,"two"]]"#);
+        let end = run.nvda.speaking(from).expect("it speaks again");
+        let said = run.nvda.log.speech(from..end);
+        assert_eq!(said, [speech::Line::Cut("two".to_owned())]);
     }
 
     #[test]

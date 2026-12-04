@@ -5,7 +5,7 @@
 use std::fs;
 use std::process::{Command, ExitCode};
 
-use verbatim_e2e::nvda_run::{self, ENV};
+use verbatim_e2e::nvda_run::{self, COMMIT_ENV, ENV};
 use verbatim_e2e::{artifacts, scenario_file};
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::{accept, speech};
@@ -47,6 +47,8 @@ fn find(name: &str) -> Result<&'static Found, String> {
 /// its folder.
 fn nvda(found: &[&Found]) -> Result<(), String> {
     let root = workspace_root();
+    // Read as the recorder is built, since a later commit is not its.
+    let commit = commit()?;
     agent::build(root)?;
     let built = Command::new(env!("CARGO"))
         .args(["build", "--package", "verbatim-capture"])
@@ -68,6 +70,7 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
                 .arg("--nocapture")
                 .env(verbatim_e2e::ENDPOINT_ENV, agent::ENDPOINT)
                 .env(ENV, run)
+                .env(COMMIT_ENV, &commit)
                 .current_dir(root)
                 .status()
                 .map_err(|error| error.to_string())?;
@@ -79,6 +82,19 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
         println!("xtask scenario: wrote {}", found.folder().display());
     }
     Ok(())
+}
+
+/// The commit checked out.
+fn commit() -> Result<String, String> {
+    let output = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(workspace_root())
+        .output()
+        .map_err(|error| format!("git: {error}"))?;
+    if !output.status.success() {
+        return Err("git could not name the commit".to_owned());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// Writes the scenario's snapshot from what Verbatim said in its last live

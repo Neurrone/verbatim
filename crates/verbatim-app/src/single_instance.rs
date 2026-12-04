@@ -32,6 +32,7 @@ use std::io;
 
 use std::path::Path;
 
+use verbatim_process::instance;
 use windows::Win32::Foundation::{
     CloseHandle, HANDLE, HWND, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
@@ -44,10 +45,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilter, FindWindowExW, GetWindowThreadProcessId, MB_OK, MSGFLT_ADD,
     MessageBoxW, PostMessageW, WM_QUIT,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR, w};
-
-/// The named mutex serializing startup.
-const MUTEX_NAME: PCWSTR = w!(r"Local\Verbatim");
+use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 /// How long a running instance gets to exit after `WM_QUIT` (Dickson,
 /// 2026-10-10; NVDA's is 4000).
@@ -169,7 +167,7 @@ pub fn acquire_replacing() -> io::Result<InstanceGuard> {
 
     // SAFETY: a constant name and default security; the handle is owned
     // by the returned guard, or closed below.
-    let mutex = unsafe { CreateMutexW(None, false, MUTEX_NAME) }
+    let mutex = unsafe { CreateMutexW(None, false, instance::MUTEX) }
         .map_err(|error| io::Error::other(format!("creating startup mutex: {error}")))?;
     // SAFETY: waiting on the mutex handle just created.
     let wait = unsafe { WaitForSingleObject(mutex, MUTEX_WAIT_MS) };
