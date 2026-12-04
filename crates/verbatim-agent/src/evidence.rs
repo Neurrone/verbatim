@@ -14,11 +14,12 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationTextPattern, IUIAutomationTextRange,
     TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, UIA_E_ELEMENTNOTAVAILABLE,
-    UIA_TextPatternId,
 };
 use windows::core::HRESULT;
 
-use crate::focus::{FocusHandler, focus_wake, found, text_handlers, through_uia, until_found};
+use crate::focus::{
+    FocusHandler, focus_wake, focused_text, found, text_handlers, through_uia, until_found,
+};
 
 fn automation() -> io::Result<IUIAutomation> {
     // SAFETY: initializes COM on this thread; a thread already in another
@@ -40,14 +41,7 @@ fn automation() -> io::Result<IUIAutomation> {
 pub fn caret_offset(want: u32, timeout: Duration) -> io::Result<u32> {
     through_uia("CaretOffset", || {
         let automation = automation()?;
-        // SAFETY: plain COM calls on live interfaces.
-        let focus = unsafe { automation.GetFocusedElement() }.map_err(io::Error::other)?;
-        // SAFETY: as above.
-        let pattern: IUIAutomationTextPattern = found(
-            unsafe { focus.GetCurrentPatternAs(UIA_TextPatternId) },
-            "GetCurrentPatternAs for the text pattern",
-            || "the focused element has no text pattern".to_owned(),
-        )?;
+        let (focus, pattern) = focused_text(&automation, timeout)?;
         let (handlers, wakes) = text_handlers(&automation, &focus)?;
         let mut last = None;
         let met = until_found(

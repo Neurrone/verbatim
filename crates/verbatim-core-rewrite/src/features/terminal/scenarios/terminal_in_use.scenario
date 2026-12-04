@@ -1,6 +1,8 @@
 # Windows Terminal while a command writes a line each second: the line
 # reviewed, speech cut off, another window and back, then a cleared screen
-# reviewed. The key held in Notepad gives the command time to write there.
+# reviewed. Each line has three characters, since NVDA says no shorter one. The
+# key held in Notepad gives the command time to write there, and is one NVDA does
+# not send on, since it ignores keys that come as it sends one.
 parity docs/parity/terminals.md#the-review-cursor-while-output-is-written
 parity docs/parity/terminals.md#windows-and-tabs
 local-only its snapshot awaits its first NVDA runs and live run
@@ -8,16 +10,18 @@ fixture notepad text="alpha beta"
 fixture windows-terminal
 
 body
-type 1..9|%{$_;sleep 1}
-  until last-line ready> 1..9|%{$_;sleep 1}
+type 101..109|%{$_;sleep 1}
+  until last-line ready> 101..109|%{$_;sleep 1}
 press enter
   then press numpad8
   then press control
   then front notepad
-  then hold rightarrow 60
+  then hold numpad6 60
   then front windows-terminal
   until last-line ready>
 type cls
   until last-line ready> cls
-press enter numpad8
+press enter
   until last-line ready>
+press numpad8
+  until handled
