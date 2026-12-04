@@ -1,0 +1,20 @@
+# The focus moving through a File Explorer folder's items, and into a folder
+# and back.
+parity docs/parity/focus-announcement.md#focus-announcement-content-and-property-order
+parity docs/parity/focus-context.md#focus-ancestry-context
+local-only its snapshot awaits its first NVDA runs and live run
+fixture explorer-folder files=items
+
+body
+press downarrow
+  until focus alpha
+press downarrow
+  until focus beta
+press uparrow
+  until focus alpha
+press uparrow
+  until focus Inner
+press enter
+  until focus delta
+press backspace
+  until focus Inner
