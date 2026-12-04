@@ -167,10 +167,10 @@ KeyLine.not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/links.rs
 Peer::Outpost.0: Pid -- owner
-Owner::Front.0: Deliver -- request-table
+Owner::Front.0: Deliver<()> -- request-table
 Owner::Record.0: RecordKey -- request-table
 Owner::Record.1: Ends -- request-table
-Owner::Record.2: Deliver -- request-table
+Owner::Record.2: Deliver<AnyOutcome> -- request-table
 Owner::Serve.0: PeerGeneration -- request-table
 Owner::Listen.0: PeerGeneration -- request-table
 Owner::Barrier.0: PeerGeneration -- request-table

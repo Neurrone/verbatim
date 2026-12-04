@@ -24,13 +24,13 @@ use super::cx::Wanted;
 use super::ids::{EntryIds, named_of};
 use super::keys::{Press, RELEASE_AFTER};
 use super::links::{
-    self, Delivered, Ending, Generation, Life, Link, Opening, Out, Owner, Peer, Posed, State,
-    Unsent,
+    self, Deliver, Delivered, Ending, Generation, Life, Link, Opening, Out, Owner, Peer, Posed,
+    State, Unsent,
 };
 use super::peers;
 use super::queue::{Arrival, EndedWaiting, Entry, Foreground, Policy, Stay, Tag, Waits};
 use super::speech::{Speech, SpeechItem};
-use super::tickets::{Due, Ends, Notice, Timed, Timers, Wake, WakeCause};
+use super::tickets::{Due, Notice, Timed, Timers, Wake, WakeCause};
 use super::turn::{Emit, EndCx, after};
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
@@ -330,9 +330,7 @@ impl Driver {
             Input::KeysReset => self.core.keys.reset(),
             // It was never sent, so there is nothing to cancel.
             Input::RefusedHung(number) => {
-                if let Some((out, _)) = self.core.links.take(number) {
-                    self.deliver(out, number, None, Err(Unanswered::NotResponding));
-                }
+                self.settle(number, EndedBy::Shell, Err(Unanswered::NotResponding));
             }
             Input::Hung(numbers) => {
                 for number in numbers {
@@ -413,7 +411,9 @@ impl Driver {
                 self.count(from, Fate::Stepped);
                 match answer.part {
                     Part::Item { item, .. } => self.item(from, number, item),
-                    Part::Final(outcome) => self.finished(from, number, outcome),
+                    Part::Final(outcome) => {
+                        self.settle(number, EndedBy::Peer(from), ending(outcome));
+                    }
                 }
             }
         }
@@ -440,18 +440,6 @@ impl Driver {
             Err(why) => why,
         };
         self.withdraw(follow, CancelReason::Withdrawn, why);
-    }
-
-    fn finished(&mut self, from: PeerGeneration, number: RequestNumber, outcome: Outcome) {
-        if let Some((out, _)) = self.core.links.take(number) {
-            if let (Some(window), Some(up)) = (out.window, self.core.links.up(from)) {
-                // A window's requests are answered in their order, so the
-                // calls of those before it have returned.
-                up.withdrawn
-                    .retain(|(withdrawn, of)| *withdrawn > number || of.handle != window.handle);
-            }
-            self.deliver(out, number, Some(from), ending(outcome));
-        }
     }
 
     /// Judges a probed peer by how its probe ended.
@@ -607,6 +595,7 @@ impl Driver {
         while let Ok(notice) = self.notices.try_recv() {
             match notice {
                 Notice::Due(timer) => self.core.timers.cancel(timer),
+                // Its record has let it go, so there is no one to answer.
                 Notice::Call(number) => {
                     if let Some((out, sent_to)) = self.core.links.take(number) {
                         self.cancel(&out, number, sent_to, CancelReason::Withdrawn);
@@ -621,10 +610,33 @@ impl Driver {
 
     /// Ends the request `number` from Core's side.
     fn withdraw(&mut self, number: RequestNumber, reason: CancelReason, why: Unanswered) {
-        if let Some((out, sent_to)) = self.core.links.take(number) {
-            self.cancel(&out, number, sent_to, reason);
-            self.deliver(out, number, None, Err(why));
-        }
+        self.settle(number, EndedBy::Core(reason), Err(why));
+    }
+
+    /// Ends the request `number`, if it is out, and hands its owner that
+    /// ending.
+    fn settle(&mut self, number: RequestNumber, by: EndedBy, ending: Ending) {
+        let Some((out, sent_to)) = self.core.links.take(number) else {
+            return;
+        };
+        let from = match by {
+            EndedBy::Peer(from) => {
+                if let (Some(window), Some(up)) = (out.window, self.core.links.up(from)) {
+                    // A window's requests are answered in their order, so the
+                    // calls of those before it have returned.
+                    up.withdrawn.retain(|(withdrawn, of)| {
+                        *withdrawn > number || of.handle != window.handle
+                    });
+                }
+                Some(from)
+            }
+            EndedBy::Core(reason) => {
+                self.cancel(&out, number, sent_to, reason);
+                None
+            }
+            EndedBy::Shell => None,
+        };
+        self.deliver(out, number, from, ending);
     }
 
     /// Has the peer told, at the end of the step, that Core no longer
@@ -679,8 +691,7 @@ impl Driver {
                 if let (Some(from), Some(front)) = (from, self.core.queue.front_mut()) {
                     front.ids.bring(number, from, brought);
                 }
-                let delivered = deliver(ending);
-                self.refused(from, &delivered);
+                self.refused(from, deliver(ending).malformed);
                 if let Some(front) = self.core.queue.front_mut() {
                     front.run.waits = Waits::Nothing;
                 }
@@ -689,12 +700,10 @@ impl Driver {
                 if let Some(from) = from {
                     ids.bring(number, from, brought);
                 }
-                let delivered = deliver(ending);
-                self.refused(from, &delivered);
-                if let Some(outcome) = delivered.outcome {
-                    let request = number;
-                    self.wake(key, WakeCause::Answered { request, outcome }, ids);
-                }
+                let Delivered { outcome, malformed } = deliver(ending);
+                self.refused(from, malformed);
+                let request = number;
+                self.wake(key, WakeCause::Answered { request, outcome }, ids);
             }
             Owner::Serve(generation) => {
                 self.log(Decision::ServeEnded(generation));
@@ -708,14 +717,21 @@ impl Driver {
         }
     }
 
-    fn refused(&mut self, from: Option<PeerGeneration>, delivered: &Delivered) {
-        if let (Some(from), Some(malformed)) = (from, delivered.malformed) {
+    fn refused(&mut self, from: Option<PeerGeneration>, malformed: Option<Malformed>) {
+        if let (Some(from), Some(malformed)) = (from, malformed) {
             self.log(Decision::Malformed(from, Some(malformed)));
         }
     }
 
-    /// Asks `peer` what the front entry or a record of its turn posed.
-    fn ask(&mut self, peer: Peer, posed: Posed, due: Time, owned_by: Option<(RecordKey, Ends)>) {
+    /// Asks `peer` what the front entry or a record of its turn posed, whose
+    /// outcome `owner` takes.
+    fn ask<T>(
+        &mut self,
+        peer: Peer,
+        posed: Posed<T>,
+        due: Time,
+        owner: impl FnOnce(Deliver<T>) -> Owner,
+    ) {
         let serving = self.core.links.serving(peer);
         let asked = serving
             .ok_or(Unanswered::Ended(EndReason::PeerEnded))
@@ -723,10 +739,7 @@ impl Driver {
         let follow = posed.number != posed.sent_as;
         let at = (!follow).then_some(due);
         let mut out = Out {
-            owner: match owned_by {
-                Some((key, ends)) => Owner::Record(key, ends, posed.deliver),
-                None => Owner::Front(posed.deliver),
-            },
+            owner: owner(posed.deliver),
             window: posed.window,
             opening: if follow {
                 Opening::Asked(posed.sent_as)
@@ -812,6 +825,8 @@ impl Driver {
             None => self.tell_held(generation),
         };
         let Some(up) = self.core.links.up(generation) else {
+            let ended = Unanswered::Ended(EndReason::PeerEnded);
+            self.deliver(out, ticket, None, Err(ended));
             return;
         };
         up.out.insert(ticket, out);
@@ -953,7 +968,9 @@ impl Driver {
                 Emit::Push(job) => self.arrive(job, EntryIds::default()),
                 Emit::Call(peer, key, ends, posed) => {
                     let due = after(self.core.now, HANDLING_DEADLINE);
-                    self.ask(peer, posed, due, Some((key, ends)));
+                    self.ask(peer, posed, due, |deliver| {
+                        Owner::Record(key, ends, deliver)
+                    });
                 }
                 Emit::Serve(peer, generation) => self.serve(peer, generation),
                 Emit::Unserve(peer) => {
@@ -991,6 +1008,17 @@ impl Driver {
             self.effects.push(Effect::WakeAt(wake_at));
         }
     }
+}
+
+/// What ended a request.
+#[derive(Clone, Copy)]
+enum EndedBy {
+    /// Its peer answered it.
+    Peer(PeerGeneration),
+    /// The shell did not send it.
+    Shell,
+    /// Core no longer awaits it, for this reason, which its peer is told.
+    Core(CancelReason),
 }
 
 /// How a request ended, by its outcome.

@@ -148,7 +148,7 @@ impl Driver {
 
     /// Asks for the front entry, unless its chain's due time has passed or a
     /// cause that aborts its stage's reads holds already.
-    fn ask_at(&mut self, stage: Stage, peer: Peer, posed: Posed, due: Time) {
+    fn ask_at(&mut self, stage: Stage, peer: Peer, posed: Posed<()>, due: Time) {
         let window = posed.window;
         let mut causes = stage.aborted_by().iter().copied();
         let why = if let Some(cause) = causes.find(|cause| self.holds(*cause, window)) {
@@ -157,7 +157,7 @@ impl Driver {
         } else if due <= self.core.now {
             Unanswered::NotResponding
         } else {
-            self.ask(peer, posed, due, None);
+            self.ask(peer, posed, due, Owner::Front);
             return;
         };
         (posed.deliver)(Err(why));

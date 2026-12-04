@@ -7,7 +7,7 @@ use verbatim_model::peer::{Asks, IdRef, Kind, PeerGeneration, Time, Unanswered};
 use verbatim_model::{KeySeq, UtteranceId};
 
 use super::ids::{EntryIds, Named};
-use super::links::{Peer, Posed};
+use super::links::{AnyOutcome, Peer, Posed};
 use super::speech::Speech;
 use super::tickets::{Call, Due, Ends, Timed};
 use crate::core::Core;
@@ -18,7 +18,7 @@ use crate::features::{Job, RecordKey};
 pub(crate) enum Emit {
     Say(UtteranceId, Speech),
     Push(Job),
-    Call(Peer, RecordKey, Ends, Posed),
+    Call(Peer, RecordKey, Ends, Posed<AnyOutcome>),
     Serve(Peer, PeerGeneration),
     Unserve(Peer),
     Pass(KeySeq),
@@ -110,8 +110,8 @@ impl<'a> Turn<'a> {
         let ids = self.core.queue.front().map_or(&none, |front| &front.ids);
         let posed = Posed::new(batch, ids, (number, opens), drops.clone(), |outcome| {
             let outcome: Result<B::Answer, Unanswered> = outcome;
-            let outcome: Box<dyn std::any::Any + Send> = Box::new(outcome);
-            Some(outcome)
+            let outcome: AnyOutcome = Box::new(outcome);
+            outcome
         });
         let names = posed.table.values().flatten();
         let names = names.map(|(of, minted)| (*of, minted.id));

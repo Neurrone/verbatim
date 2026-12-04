@@ -24,7 +24,7 @@ pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, Unanswered>) + Send>;
 /// Makes a request, given the entry's ids, the request's number with that of
 /// the follow it opens, and where a misread of its answers is noticed.
 pub(crate) type Pose =
-    Box<dyn FnOnce(&EntryIds, (RequestNumber, RequestNumber), Sender<Notice>) -> Posed + Send>;
+    Box<dyn FnOnce(&EntryIds, (RequestNumber, RequestNumber), Sender<Notice>) -> Posed<()> + Send>;
 
 /// What a job may read from Core's records. The simulator compares it with
 /// what the same read finds later.
@@ -146,7 +146,6 @@ impl Cx {
                 Box::new(move |ids, numbers, notices| {
                     Posed::new(batch, ids, numbers, notices, move |outcome| {
                         let _ = answer.send(outcome);
-                        None
                     })
                 }),
             )
