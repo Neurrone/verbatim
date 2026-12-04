@@ -100,14 +100,18 @@ impl Choices {
     }
 
     /// The smallest choices found that still fail as `fails` says, by
-    /// deleting and lowering them.
-    pub(crate) fn shrunk(self, fails: impl Fn(&Self) -> bool) -> Self {
+    /// deleting and lowering them. `fails` says nothing once it is to stop.
+    pub(crate) fn shrunk(self, fails: impl Fn(&Self) -> Option<bool>) -> Self {
         let mut least = self.trimmed();
         loop {
             let before = least.clone();
             for (stream, _) in STREAMS {
-                least.delete(stream, &fails);
-                least.lower(stream, &fails);
+                let Some(()) = least
+                    .delete(stream, &fails)
+                    .and_then(|()| least.lower(stream, &fails))
+                else {
+                    return least;
+                };
             }
             if least == before {
                 return least;
@@ -119,7 +123,7 @@ impl Choices {
         self.0.get(&stream).map_or(0, Vec::len)
     }
 
-    fn delete(&mut self, stream: Stream, fails: impl Fn(&Self) -> bool) {
+    fn delete(&mut self, stream: Stream, fails: impl Fn(&Self) -> Option<bool>) -> Option<()> {
         let mut size = self.len(stream).next_power_of_two();
         while size > 0 {
             let mut end = self.len(stream);
@@ -128,28 +132,33 @@ impl Choices {
                 let less = self.with(stream, |list| drop(list.drain(start..end)));
                 // One act's choices are few, and start at any place.
                 let next = if size <= 16 { end - 1 } else { start };
-                if fails(&less) {
+                if fails(&less)? {
                     *self = less;
                 }
                 end = next.min(self.len(stream));
             }
             size /= 2;
         }
+        Some(())
     }
 
-    fn lower(&mut self, stream: Stream, fails: impl Fn(&Self) -> bool) {
+    fn lower(&mut self, stream: Stream, fails: impl Fn(&Self) -> Option<bool>) -> Option<()> {
         for at in 0..self.len(stream) {
             while let Some(value) = self.0.get(&stream).and_then(|list| list.get(at).copied()) {
                 let lowered = [0, value / 2, value.saturating_sub(1)].into_iter();
-                let mut lowered = lowered
-                    .filter(|lower| *lower < value)
-                    .map(|lower| self.with(stream, |list| list[at] = lower));
-                match lowered.find(&fails) {
-                    Some(less) => *self = less,
-                    None => break,
+                let mut less = None;
+                for lower in lowered.filter(|lower| *lower < value) {
+                    let with = self.with(stream, |list| list[at] = lower);
+                    if fails(&with)? {
+                        less = Some(with);
+                        break;
+                    }
                 }
+                let Some(less) = less else { break };
+                *self = less;
             }
         }
+        Some(())
     }
 }
 

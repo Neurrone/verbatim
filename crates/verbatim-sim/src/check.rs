@@ -3,20 +3,43 @@
 //! the ways a peer can be made to break it.
 
 use std::fmt;
+use std::sync::mpsc::Sender;
+
+use verbatim_model::peer::RequestNumber;
+use verbatim_model::{KeySeq, UtteranceId};
 
 /// A rule a run keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
-    /// Once all is quiet, a peer has open exactly the requests Core awaits.
+    /// Core awaits each request it sent until its peer answers or ends, or
+    /// Core cancels it. Once all is quiet, the peer's side agrees.
     SameRequests,
     /// A request ends once.
     OneEnding,
-    /// No request outlives its due time.
+    /// No request outlives its due time, or its window's hang by a second.
     DueTimes,
     /// Every utterance ends once.
     Utterances,
-    /// A cause aborts only the stages that declare it.
+    /// A key reaches the program once, in the order pressed, as soon as it is
+    /// passed, and after 150 ms at the latest.
+    Keys,
+    /// Whatever the record awaits wakes it.
+    Woken,
+    /// Every event Core took reaches its job with its element, in order,
+    /// unless its reader has ended.
+    Told,
+    /// What waited when a job pumped has run when the job goes on.
+    Pumped,
+    /// Blocking work answers the job that began it.
+    Work,
+    /// A read ends by the causes its owner declares, as soon as one holds,
+    /// and by no other.
     Aborts,
+    /// Core ends no process that works, and once all is quiet only those it
+    /// uses run.
+    Processes,
+    /// Core neither panics nor runs for ever.
+    Panics,
     /// Core asks by the protocol's rules, and a reader keeps every id Core's
     /// records name.
     Protocol,
@@ -44,6 +67,38 @@ pub enum Rule {
 /// The most objects Core's records name: the probe's record keeps a node and
 /// a token, and its request names a node.
 pub const MOST_KEPT: usize = 3;
+
+/// What a job tells the simulator.
+#[derive(Debug)]
+pub enum Report {
+    /// It found a rule broken.
+    Broke(Broken),
+    /// It passed a held key.
+    Passed(KeySeq),
+    /// The record awaits this utterance.
+    Awaits(UtteranceId),
+    /// The record's request declares that nothing aborts it.
+    Never(RequestNumber),
+    /// Its blocking work answered this.
+    Worked(Option<String>),
+}
+
+/// Where a job tells the simulator.
+#[derive(Clone, Debug)]
+pub struct Reports(pub(crate) Sender<Report>);
+
+impl Reports {
+    /// Tells it `report`.
+    pub(crate) fn tell(&self, report: Report) {
+        // With the run over there is no one to tell.
+        let _ = self.0.send(report);
+    }
+
+    /// Tells it that `rule` was broken.
+    pub(crate) fn broke(&self, rule: Rule, how: impl Into<String>) {
+        self.tell(Report::Broke(Broken::new(rule, how)));
+    }
+}
 
 /// A rule a run broke, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -698,7 +698,7 @@ The same shape in the listener, each outpost, the supervisor and the hosts:
 - World events, from the application model: an element gone between two calls; a focus event late, repeated, or from a second runtime identity; a reused runtime id; a window that hangs; floods at measured rates.
 - Timers falling due together.
 - The world-change check of Core's async rule 4.
-- The interleaving mode: record answers and arrivals delivered on both sides of each front wait, such as terminal output during a review press.
+- Interleaving: an application's events arrive on both sides of the answers Core awaits, such as terminal output during a review press, because a call may itself raise one (Claude, 2026-12-04).
 
 ### Invariants, checked every run
 
@@ -1107,7 +1107,7 @@ Speak the focus's new name when it changes. NVDA's `event_nameChange` speaks the
 - the cited recording for every generated-world rule ("Line coverage and generated inputs");
 - the position accounting table ("Parsing at the boundary");
 - the ticket's drop answering its request and `IdRef`'s consumption ("Who owns a request", "Release by held views");
-- the interleaving mode and the window's liveness invariant ("The simulator");
+- interleaving and the window's liveness invariant ("The simulator");
 - stages as a generated enum and the refused second ask ("Core's queue and its async rules", rule 2);
 - the `Cancel` before an act and `not_after` ("An outpost");
 - the common dump window and the mid-run dump's replay ("The trace");
