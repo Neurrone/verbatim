@@ -1,6 +1,6 @@
 //! Core's machinery against scripted peers. [`Rig`] stands in for Core's
-//! shell and for every peer: it keeps each peer's side of the protocol, so
-//! a request or a cancel that breaks it fails whichever test sent it.
+//! shell and for every peer, each with its [`Side`] of the protocol, so a
+//! request or a cancel that breaks it fails whichever test sent it.
 
 mod keys;
 mod peers;
@@ -12,12 +12,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{
-    Activate, Batch, Done, Filters, Op, Results, StepOutcome, Subject, Vitals,
-};
+use verbatim_model::peer::batch::{Activate, Done, Filters, Results, StepOutcome, Subject, Vitals};
+use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
-    Answer, Asked, Counted, Fate, Handled, HeldView, Id, Item, Minted, Outcome, Part,
-    PeerGeneration, Plan, Position, RequestNumber, Time, ToPeer, fixtures, step,
+    Answer, Asked, Item, Outcome, PeerGeneration, Plan, RequestNumber, Time, ToPeer, fixtures, step,
 };
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{Pid, SegmentContent};
@@ -30,57 +28,11 @@ use crate::{Cx, Decision, Defect, Driver, Effect, Ended, Input, Peer, Speech, Tu
 const APP: Peer = Peer::Outpost(Pid(40));
 const OTHER: Peer = Peer::Outpost(Pid(50));
 
-/// A peer's side of its pipe.
-#[derive(Default)]
-struct Fake {
-    /// The requests it has yet to end.
-    open: BTreeSet<RequestNumber>,
-    /// The ids it keeps, each with the message that sent it.
-    kept: BTreeMap<Id, Position>,
-    counted: Counted,
-}
-
-impl Fake {
-    fn read(&mut self, message: &ToPeer) {
-        let held = match message {
-            ToPeer::Ask(ask) => &ask.held,
-            ToPeer::Cancel(cancel) => &cancel.held,
-            ToPeer::Ack(held) => held,
-        };
-        self.kept.retain(|id, sent| held.keeps(*id, *sent));
-        match message {
-            ToPeer::Ask(ask) => {
-                assert!(self.open.insert(ask.number), "a number asked twice");
-                if let Asked::Batch(batch) = &ask.ask {
-                    for (_, id) in batch.ids() {
-                        assert!(self.kept.contains_key(id), "{id:?} was released");
-                    }
-                    self.open.extend(opened(batch));
-                }
-            }
-            ToPeer::Cancel(cancel) => {
-                for (number, _) in &cancel.cancelled {
-                    self.open.remove(number);
-                }
-            }
-            ToPeer::Ack(_) => {}
-        }
-    }
-}
-
-/// The follow `batch` opens.
-fn opened(batch: &Batch) -> Option<RequestNumber> {
-    batch.steps().iter().find_map(|step| match &step.op {
-        Op::Follow(follow) => Some(follow.number),
-        _ => None,
-    })
-}
-
 /// Core with its shell and its peers scripted.
 struct Rig {
     driver: Driver,
     now: Time,
-    peers: BTreeMap<PeerGeneration, Fake>,
+    peers: BTreeMap<PeerGeneration, Side>,
     /// Every request sent, in order.
     asked: Vec<(PeerGeneration, RequestNumber)>,
     /// The time Core last asked to be woken.
@@ -90,8 +42,6 @@ struct Rig {
     decisions: Vec<Decision>,
     /// The defects a test expects.
     defects: Vec<Defect>,
-    /// The last held view sent each peer.
-    held: BTreeMap<PeerGeneration, HeldView>,
     /// The peers that answer no barrier by themselves.
     silent: BTreeSet<PeerGeneration>,
     /// The barriers the others have yet to answer.
@@ -112,7 +62,6 @@ impl Rig {
             did: Vec::new(),
             decisions: Vec::new(),
             defects: Vec::new(),
-            held: BTreeMap::new(),
             silent: BTreeSet::new(),
             barriers: Vec::new(),
             checked: Vec::new(),
@@ -165,10 +114,10 @@ impl Rig {
         Some(match effect {
             Effect::Send(to, message, _) => {
                 let peer = self.name(to);
-                self.peers.entry(to).or_default().read(&message);
+                let side = self.peers.entry(to).or_default();
+                side.read(&message).expect("the protocol's rules are kept");
                 match message {
                     ToPeer::Ask(ask) => {
-                        self.held.insert(to, ask.held);
                         if kind(&ask.ask) == "Barrier" && !self.silent.contains(&to) {
                             self.barriers.push((to, ask.number));
                             return None;
@@ -177,15 +126,11 @@ impl Rig {
                         format!("ask {peer} {}", kind(&ask.ask))
                     }
                     ToPeer::Cancel(cancel) => {
-                        self.held.insert(to, cancel.held);
                         let reasons = cancel.cancelled.iter().map(|(_, reason)| reason);
                         let reasons: Vec<_> = reasons.map(|it| format!("{it:?}")).collect();
                         format!("cancel {peer} {}", reasons.join(" "))
                     }
-                    ToPeer::Ack(held) => {
-                        self.held.insert(to, held);
-                        format!("ack {peer}")
-                    }
+                    ToPeer::Ack(_) => format!("ack {peer}"),
                 }
             }
             Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
@@ -283,23 +228,8 @@ impl Rig {
 
     /// `from` sends `answer`, as its side of the protocol allows.
     fn send(&mut self, from: PeerGeneration, answer: Answer) {
-        let fake = self.peers.entry(from).or_default();
-        fake.counted.count(Fate::Sent);
-        let Handled::Through(sent) = fake.counted.through() else {
-            panic!("a message was counted");
-        };
-        let ids: &[Minted] = match &answer.part {
-            Part::Final(Outcome::Result(results)) => &results.ids,
-            Part::Item {
-                item: Item::Event(tell),
-                ..
-            } => &tell.ids,
-            _ => &[],
-        };
-        fake.kept.extend(ids.iter().map(|minted| (minted.id, sent)));
-        if matches!(answer.part, Part::Final(_)) {
-            fake.open.remove(&answer.number);
-        }
+        // A test may answer a request that has ended.
+        let _ = self.peers.entry(from).or_default().send(&answer);
         self.step(Input::Answer(from, answer));
     }
 
@@ -346,8 +276,8 @@ impl Rig {
             core.features.probe.keep_follow(Some(call));
         });
         assert_eq!(self.took(), ["ask Listener Follow"]);
-        let fake = &self.peers[&self.generation(Peer::Listener)];
-        *fake.open.iter().max().expect("a follow is open")
+        let side = &self.peers[&self.generation(Peer::Listener)];
+        *side.open.iter().max().expect("a follow is open")
     }
 
     /// What woke the probe's record, since this was last asked.

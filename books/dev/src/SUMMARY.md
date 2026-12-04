@@ -57,6 +57,7 @@
   - [verbatim-synth-host](reference/crates/verbatim-synth-host.md)
   - [verbatim-core](reference/crates/verbatim-core.md)
   - [verbatim-core-rewrite](reference/crates/verbatim-core-rewrite.md)
+  - [verbatim-sim](reference/crates/verbatim-sim.md)
   - [verbatim-replay](reference/crates/verbatim-replay.md)
   - [verbatim-world](reference/crates/verbatim-world.md)
   - [verbatim-reader-rules-rewrite](reference/crates/verbatim-reader-rules-rewrite.md)

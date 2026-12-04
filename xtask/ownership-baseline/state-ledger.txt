@@ -85,11 +85,13 @@ Probe.token: Option<Named<Token>> -- owner
 Probe.node: Option<Named<Node>> -- owner
 Probe.call: Option<Call<Answers>> -- handle
 Probe.follow: Option<Call<Infallible>> -- handle
+Probe.node_follow: Option<Call<Infallible>> -- handle
 Probe.due: Option<Due> -- handle
 Probe.not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/cx.rs
 Wanted::Access.0: Access -- handle
+Wanted::Read.0: Box<dyn FnOnce(&Core) -> super::reads::Read + Send> -- handle
 Wanted::Ask.0: Stage -- owner
 Wanted::Ask.1: Peer -- owner
 Wanted::Ask.2: Pose -- handle
@@ -130,6 +132,8 @@ Decision::ServeEnded.0: PeerGeneration -- owner
 Decision::Defect.0: Defect -- owner
 Defect::Plan.0: RequestNumber -- owner
 Defect::Misread.0: RequestNumber -- owner
+Defect::Carried.0: &'static std::panic::Location<'static> -- owner
+Defect::Carried.1: Option<Stage> -- owner
 Driver.core: Core -- owner
 Driver.wanted: (Sender<Wanted>, Receiver<Wanted>) -- handle
 Driver.notices: Receiver<Notice> -- handle
@@ -137,6 +141,7 @@ Driver.hang: Option<Due> -- handle
 Driver.cancels: BTreeMap<PeerGeneration, Vec<(RequestNumber, CancelReason)>> -- owner
 Driver.wake_at: Option<Time> -- own-outbound-record
 Driver.effects: Vec<Effect> -- owner
+Driver.disturbs: bool -- configuration
 
 ## crates/verbatim-core-rewrite/src/machinery/ids.rs
 NotSend.0: PhantomData<*const ()> -- handle
@@ -221,6 +226,7 @@ Waiting.work: Work -- owner
 Run.future: Running -- handle
 Run.waits: Waits -- owner
 Run.due: Option<Time> -- owner
+Run.reads: super::reads::Reads -- owner
 Waits::Answer.0: RequestNumber -- owner
 Waits::Work.0: RequestNumber -- owner
 Waits::Work.1: Option<WindowHandle> -- ordered-snapshot Queue.foreground, as the work began
@@ -240,6 +246,12 @@ Queue.paused: Vec<Paused> -- owner
 Queue.newest_key: KeySeq -- owner
 Queue.foreground: Option<Foreground> -- owner
 Queue.not_send: NotSend -- handle
+
+## crates/verbatim-core-rewrite/src/machinery/reads.rs
+Reads.0: Vec<Read> -- owner
+Read.at: &'static Location<'static> -- owner
+Read.fact: Box<dyn Again + Send> -- ordered-snapshot Core, as the job read it
+Read.changed: bool -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/speech.rs
 Speech.0: Vec<UtteranceSegment> -- owner

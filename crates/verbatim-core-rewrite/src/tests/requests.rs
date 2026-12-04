@@ -466,8 +466,8 @@ fn a_reader_keeps_what_core_names_and_nothing_else() {
         ask(cx, Stage::Read, APP, 1).await
     });
     let kept = |rig: &Rig| -> Vec<u64> {
-        let fake = &rig.peers[&rig.generation(APP)];
-        fake.kept.keys().map(|id| id.number()).collect()
+        let side = &rig.peers[&rig.generation(APP)];
+        side.kept.keys().map(|id| id.number()).collect()
     };
     let first = node_answer(&rig, 1);
     rig.answer(APP, first);
@@ -623,8 +623,8 @@ fn a_full_window_is_acknowledged() {
     assert_eq!(rig.took(), [""; 0]);
     rig.tell(follow, EventKind::UiaFocus, WINDOW);
     assert_eq!(rig.took(), ["ack Listener"]);
-    let fake = &rig.peers[&rig.generation(Peer::Listener)];
-    assert_eq!(fake.kept.len(), 1, "the record names the last alone");
+    let side = &rig.peers[&rig.generation(Peer::Listener)];
+    assert_eq!(side.kept.len(), 1, "the record names the last alone");
 }
 
 /// An ask the shell refuses to send tells the reader nothing.

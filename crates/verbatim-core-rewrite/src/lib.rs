@@ -156,7 +156,7 @@ mod tests;
 
 pub use core::Core;
 pub use features::probe;
-pub use machinery::cx::Cx;
+pub use machinery::cx::{Cx, Readable};
 pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, Input};
 pub use machinery::ids::{Named, NotSend};
 pub use machinery::keys::{KeyLine, Press};

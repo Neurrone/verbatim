@@ -1,0 +1,219 @@
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::Sender;
+
+use verbatim_core_rewrite::probe::{Job, Stage};
+use verbatim_core_rewrite::{Cx, Ended, Peer};
+use verbatim_model::KeySeq;
+use verbatim_model::peer::batch::Subject;
+use verbatim_model::peer::step;
+
+use crate::jobs::{Read, Then};
+use crate::{
+    Broken, Choices, Fault, PressJob, Profile, Rule, Wrong, jobs, replayed, seeded, shrunk,
+};
+
+const PLAIN: Profile = Profile {
+    acts: 40,
+    faults: false,
+    interleaved: false,
+    wrong: None,
+    press: None,
+};
+const FAULTS: Profile = Profile {
+    faults: true,
+    ..PLAIN
+};
+const INTERLEAVED: Profile = Profile {
+    interleaved: true,
+    ..FAULTS
+};
+const LONG: Profile = Profile {
+    acts: 2_000,
+    ..INTERLEAVED
+};
+
+/// The choices that once broke a rule, each with its profile.
+const fn fixed() -> &'static [(Profile, &'static str)] {
+    &[]
+}
+
+/// Runs each seed, and fails with the shrunk choices of the first that
+/// breaks a rule, as a line of [`fixed`].
+fn run(test: &str, name: &str, profile: Profile, seeds: Range<u64>) -> BTreeSet<Fault> {
+    let mut reached = BTreeSet::new();
+    for seed in seeds {
+        let ran = seeded(seed, profile);
+        if let Some(broken) = &ran.broken {
+            panic!(
+                "seed {seed} broke {broken}\n\
+                 add to fixed():\n({name}, \"{}\"),\n\
+                 then run: cargo test -p verbatim-sim fixed_choices_keep_the_rules\n\
+                 and: cargo test -p verbatim-sim {test}",
+                shrunk(&ran, profile)
+            );
+        }
+        reached.extend(ran.reached);
+    }
+    reached
+}
+
+#[test]
+fn fixed_choices_keep_the_rules() {
+    for (profile, choices) in fixed() {
+        let choices: Choices = choices.parse().expect("a line a failure printed");
+        assert_eq!(replayed(&choices, *profile).broken, None, "{choices}");
+    }
+}
+
+#[test]
+fn plain_runs_keep_the_rules() {
+    run("plain_runs_keep_the_rules", "PLAIN", PLAIN, 0..150);
+}
+
+#[test]
+fn faults_keep_the_rules() {
+    run("faults_keep_the_rules", "FAULTS", FAULTS, 0..150);
+}
+
+#[test]
+fn interleaved_faults_keep_the_rules_and_every_kind_is_reached() {
+    let test = "interleaved_faults_keep_the_rules_and_every_kind_is_reached";
+    let reached = run(test, "INTERLEAVED", INTERLEAVED, 0..150);
+    let every = [
+        Fault::EndedUnready,
+        Fault::EndedAsked,
+        Fault::Frozen,
+        Fault::Exited,
+        Fault::Reused,
+        Fault::Refused,
+        Fault::Late,
+        Fault::Never,
+        Fault::Gone,
+        Fault::Together,
+        Fault::Between,
+    ];
+    assert_eq!(reached, BTreeSet::from(every));
+}
+
+#[test]
+fn a_long_run_keeps_the_rules() {
+    run("a_long_run_keeps_the_rules", "LONG", LONG, 0..3);
+}
+
+/// The first rule broken by the seeds' runs.
+fn first_broken(profile: Profile) -> Option<Rule> {
+    let mut broken = (0..60).filter_map(|seed| seeded(seed, profile).broken);
+    broken.next().map(|broken| broken.rule)
+}
+
+#[test]
+fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
+    let found = [
+        (Wrong::KeepsCancelled, Rule::SameRequests),
+        (Wrong::AnswersTwice, Rule::OneEnding),
+        (Wrong::LosesUtterances, Rule::Utterances),
+        (Wrong::EndsUtterancesTwice, Rule::Utterances),
+        (Wrong::SaysAborted, Rule::Aborts),
+        (Wrong::ReleasesAll, Rule::Protocol),
+        (Wrong::ReleasesNothing, Rule::Released),
+        (Wrong::KeepsUnsent, Rule::Leaks),
+        (Wrong::Miscounts, Rule::Windows),
+        (Wrong::Malformed, Rule::Defects),
+        (Wrong::WakesEarly, Rule::Wakes),
+        (Wrong::NeverWakes, Rule::Wakes),
+        (Wrong::WakesLate, Rule::DueTimes),
+        (Wrong::LosesWork, Rule::Drains),
+    ];
+    for (wrong, rule) in found {
+        // Only a hung call is still awaited at its due time.
+        let faults = wrong == Wrong::WakesLate;
+        let wrong = Some(wrong);
+        let profile = Profile {
+            faults,
+            wrong,
+            ..PLAIN
+        };
+        assert_eq!(first_broken(profile), Some(rule), "{wrong:?}");
+    }
+}
+
+/// Acts after a slow read on whether `key` was held before it.
+fn carries_across_ask(key: KeySeq, _found: Sender<Broken>) -> Job {
+    Job::new("carries", move |mut cx: Cx| async move {
+        let held = cx.read(move |core| core.keys().holds(key)).await;
+        let subject = Subject::Focus;
+        let (asked, _) = jobs::plan(40, step::Activate { subject });
+        let peer = Peer::Outpost(jobs::APPS[0]);
+        let _ = cx.ask(Stage::Read, peer, asked).await;
+        if held {
+            cx.apply(move |core| core.pass(key)).await;
+        }
+        Ended::Done
+    })
+}
+
+/// Acts after running what is pending on what was told before it.
+fn carries_across_pending(_key: KeySeq, _found: Sender<Broken>) -> Job {
+    Job::new("carries", |mut cx: Cx| async move {
+        let told = cx.read(|core| core.features.probe.told().len()).await;
+        cx.run_pending(Stage::Read).await;
+        cx.apply(move |core| core.say(format!("{told} told"))).await;
+        Ended::Done
+    })
+}
+
+/// Asks one application's outpost about a node of another's.
+fn asks_another_peer(_key: KeySeq, found: Sender<Broken>) -> Job {
+    Job::new("astray", move |mut cx: Cx| async move {
+        let [one, other] = jobs::APPS.map(Peer::Outpost);
+        let read = |peer| Read {
+            peer,
+            window: 40,
+            stage: Stage::Read,
+            then: Then::Activate,
+        };
+        if let Some(node) = jobs::node(&mut cx, read(one), &found).await {
+            jobs::activate(&mut cx, read(other), node, &found).await;
+        }
+        Ended::Done
+    })
+}
+
+/// Says something else in every run.
+fn counts_runs(_key: KeySeq, _found: Sender<Broken>) -> Job {
+    static RUNS: AtomicU32 = AtomicU32::new(0);
+    Job::new("counts", |mut cx: Cx| async move {
+        let run = RUNS.fetch_add(1, Ordering::Relaxed);
+        cx.apply(move |core| core.say(format!("{run}"))).await;
+        Ended::Done
+    })
+}
+
+#[test]
+fn each_mistake_of_a_job_breaks_its_rule() {
+    let found: [(PressJob, Rule); 4] = [
+        (asks_another_peer, Rule::Named),
+        (carries_across_ask, Rule::Carried),
+        (carries_across_pending, Rule::Carried),
+        (counts_runs, Rule::Determinism),
+    ];
+    for (press, rule) in found {
+        let press = Some(press);
+        assert_eq!(first_broken(Profile { press, ..PLAIN }), Some(rule));
+    }
+}
+
+#[test]
+fn a_failing_run_shrinks_to_choices_that_replay_it() {
+    let press: Option<PressJob> = Some(carries_across_ask);
+    let profile = Profile { press, ..PLAIN };
+    let ran = seeded(1, profile);
+    let least = shrunk(&ran, profile).to_string();
+    // A key press, and a message that takes longer than a key is held.
+    assert_eq!(least, "script 0 12, shell 0 4");
+    let again: Choices = least.parse().expect("its own notation");
+    let rule = replayed(&again, profile).broken.map(|broken| broken.rule);
+    assert_eq!(rule, Some(Rule::Carried));
+}

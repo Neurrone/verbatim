@@ -335,6 +335,17 @@ impl Links {
         None
     }
 
+    /// The number of each, and of each batch that is to open a follow.
+    pub(super) fn awaited(&self) -> Vec<RequestNumber> {
+        let batch = |out: &Out| match out.opening {
+            Opening::Asked(batch) => Some(batch),
+            Opening::None | Opening::Opened => None,
+        };
+        let numbers = |(number, out): (_, &Out)| [Some(number), batch(out)];
+        let requests = self.requests().into_iter();
+        requests.flat_map(numbers).flatten().collect()
+    }
+
     /// Every request out or waiting to be sent.
     pub(super) fn requests(&self) -> Vec<(RequestNumber, &Out)> {
         let mut requests = Vec::new();

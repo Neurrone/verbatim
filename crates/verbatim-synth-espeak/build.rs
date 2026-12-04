@@ -13,10 +13,10 @@
 //! player, and asynchronous output are off, so nothing beyond the C runtime
 //! the Rust build already uses is needed.
 //!
-//! When `VERBATIM_ESPEAK_DIR` is set and the submodule is checked out at a
-//! commit with no changes to its tracked files, the build goes to a fixed
-//! directory under it, `<commit>-<architecture>`, shared by every target
-//! directory and worktree as `VERBATIM_WX_DIR` is for wxWidgets: once
+//! When the submodule is checked out at a commit with no changes to its
+//! tracked files, the build goes to a fixed directory,
+//! `<commit>-<architecture>`, under `VERBATIM_ESPEAK_DIR` or else
+//! `espeak-ng` in the main tree's `target`, shared by every worktree: once
 //! built, it holds only `lib`, `espeak-ng-data` and a stamp file naming the
 //! recipe, and a lock file serializes builds that start at the same time.
 //! CI caches it, keyed on the submodule's commit. Otherwise the build goes
@@ -28,6 +28,8 @@ use std::process::Command;
 
 #[path = "../../build-support/artifact_dir.rs"]
 mod artifact_dir;
+#[path = "../../build-support/native_dir.rs"]
+mod native_dir;
 
 /// Bumped whenever the recipe changes, so a shared build made by an older
 /// recipe is redone rather than reused.
@@ -59,7 +61,6 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed={}", source.join(watched).display());
     }
-    println!("cargo:rerun-if-env-changed=VERBATIM_ESPEAK_DIR");
 
     let built = if let Some(dir) = shared_dir(&source) {
         shared(&source, &dir)
@@ -105,12 +106,12 @@ struct Built {
     data: PathBuf,
 }
 
-/// The shared directory for this source and architecture, when
-/// `VERBATIM_ESPEAK_DIR` is set and the source is a commit with no changes
-/// to its tracked files: a changed source is built in the crate's own
-/// output directory, so it never replaces or reuses the commit's build.
+/// The shared directory for this source and architecture, when the source
+/// is a commit with no changes to its tracked files: a changed source is
+/// built in the crate's own output directory, so it never replaces or
+/// reuses the commit's build.
 fn shared_dir(source: &Path) -> Option<PathBuf> {
-    let root = PathBuf::from(std::env::var_os("VERBATIM_ESPEAK_DIR")?);
+    let root = native_dir::native_dir("VERBATIM_ESPEAK_DIR", "espeak-ng");
     let git = |args: &[&str]| -> Option<String> {
         let output = Command::new("git")
             .args(args)
@@ -131,7 +132,7 @@ fn shared_dir(source: &Path) -> Option<PathBuf> {
     ])?;
     if !changes.is_empty() {
         println!(
-            "cargo:warning=eSpeak NG's source has changes, so it is built in this crate's output directory, not under VERBATIM_ESPEAK_DIR"
+            "cargo:warning=eSpeak NG's source has changes, so it is built in this crate's output directory, not the shared one"
         );
         return None;
     }

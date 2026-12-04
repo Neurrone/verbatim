@@ -12,9 +12,8 @@ builds:
 git submodule update --init third_party/espeak-ng
 ```
 
-A new git worktree lacks the `third_party/espeak-ng` submodule, so run
-`git -C <worktree> submodule update --init third_party/espeak-ng` before
-building there.
+A new git worktree needs none of this once the hook under
+["Worktrees"](#worktrees) is installed.
 
 The `nvda` submodule is reference material and stays optional; the
 command above fetches only eSpeak NG. Building eSpeak NG also needs CMake
@@ -25,13 +24,11 @@ also builds static wxWidgets 3.3.3 for the GUI: it downloads the release's
 source archive, checks its hash, and builds wxWidgets' base and core
 libraries with CMake, using Ninja on x64 when it is on `PATH`. That takes
 about a minute and a half on the development machine and happens once per
-architecture: the result is kept in `target/wxwidgets`, or under
-`VERBATIM_WX_DIR` when that is set, and reused by every later build
+architecture: the result is kept in the main tree's `target/wxwidgets`, or
+under `VERBATIM_WX_DIR` when that is set, and reused by every later build
 (`books/dev/src/reference/crates/verbatim-gui.md` has the details). eSpeak NG's own build
-takes about a minute per target directory, unless `VERBATIM_ESPEAK_DIR`
-names a folder: then it is built once per submodule commit and
-architecture under that folder and reused by every target directory and
-worktree (`books/dev/src/reference/crates/verbatim-synth-espeak.md`). GitHub Actions fetches
+takes about a minute, once per submodule commit and architecture, and is
+kept beside it in `target/espeak-ng` or under `VERBATIM_ESPEAK_DIR` (`books/dev/src/reference/crates/verbatim-synth-espeak.md`). GitHub Actions fetches
 the eSpeak NG submodule in every job and caches both builds.
 
 `cargo xtask ci` also needs `cargo-hakari`, which checks the workspace-hack
@@ -99,7 +96,7 @@ the end-to-end suite's own build relinks. On Linux, where the `ci-linux` job run
 documentation check, then Clippy and unit tests only for the crates in
 `LINUX_CRATES` (`xtask/src/main.rs`): the platform-neutral tier, the
 logic crates (`verbatim-core`, `verbatim-core-rewrite`, `verbatim-reader-rules`, `verbatim-outpost-logic` and
-`verbatim-listener-logic`) and xtask, the tests instrumented as the
+`verbatim-listener-logic`), the simulator (`verbatim-sim`) and xtask, the tests instrumented as the
 unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level's
 gate"), so the Linux job also installs cargo-llvm-cov.
 rustfmt and the workspace-hack checks run only on Windows, since they read
@@ -309,51 +306,35 @@ build (`cargo build --workspace --all-targets` and
 and 1.2 GB incremental state; full debug info and a test binary per
 scenario made it 9.6 GB.
 
-Several worktrees building at once (for example, parallel agents) each
-build into their own `target` directory; do not point them at one shared
-`CARGO_TARGET_DIR`. On a shared one, workspace crates from different
-checkouts overwrite each other's output, every switch between checkouts
-recompiles them all, and the suite stages Verbatim from the worktree's own
-`target\debug`, not the shared one. Share wxWidgets and eSpeak NG, by
-setting `VERBATIM_WX_DIR` and `VERBATIM_ESPEAK_DIR` each to one directory
-for all of them, and share compiled third-party crates through sccache
-(below). A worktree's build is
-used for one piece of work, so build it with `CARGO_INCREMENTAL=0`, which
-leaves out the incremental state (about half of a worktree's target
-directory, 2.7 of 5.4 GB measured on 2026-10-29), and delete its target
-directory when the worktree is removed: on 2026-10-29 four kept worktree
-target directories and the main one filled the development machine's disk. A worktree whose path
-is deep (such as one under `.claude\worktrees`) needs `VERBATIM_ESPEAK_DIR`
-set to a short path, or else `CMAKE_GENERATOR=Ninja`, since MSBuild's
-tracking files in eSpeak NG's CMake build exceed the path length limit
-under the worktree's own target directory. On a 16 GB machine, build
-with `-j 4`, and never build while end-to-end scenarios run: a build
-alongside a run once ran memory out and the run was killed.
-A second worktree's build needs about 5.5 GB once `cargo xtask ci` has
-run in it.
+### Worktrees
 
-Worktree builds share compiled third-party crates through sccache
-(0.19.0, `cargo install sccache --locked`) as the compiler wrapper. A
-builder sets, in its own environment only:
+A new worktree builds at once, with no other setup. Git's post-checkout
+hook runs `tools/worktree-setup.sh`, which clones the eSpeak NG submodule
+from the main tree's copy and copies the main tree's builds of third-party
+crates, so that Cargo compiles only this repository's own. On a Dev Drive
+the copies take seconds and share their disk space with the originals.
+Install the hook once per clone, by adding this line to
+`.git/hooks/post-checkout`:
 
 ```
-RUSTC_WRAPPER=sccache
-SCCACHE_CACHE_SIZE=5G
-CARGO_INCREMENTAL=0
-VERBATIM_WX_DIR=<one folder for every worktree>
-VERBATIM_ESPEAK_DIR=<one short folder for every worktree>
+[ ! -f tools/worktree-setup.sh ] || sh tools/worktree-setup.sh "$@"
 ```
 
-and builds into the worktree's own `target`, with `CARGO_TARGET_DIR`
-unset: sccache hashes that variable as it is, so worktrees that each set
-their own target directory never share an entry. With these, a second
-worktree's cold `cargo build --workspace --all-targets -j 4` took 115
-seconds against 148 for the first, every third-party crate (155 of 237
-cacheable compilations) coming from the cache, and the cache held 477 MB
-after two worktrees' builds (2026-11-04). Workspace crates never hit
-across worktrees, since their paths differ, and executables, test
-binaries and procedural macros are never cached, as sccache cannot cache
-anything the linker makes. The main checkout keeps its incremental
-builds and so does not use sccache, which refuses incremental builds.
-Cached third-party libraries keep the first worktree's folder as their
-compilation directory in debug information, which no lookup uses.
+wxWidgets and eSpeak NG are built once, in the main tree's `target`, and
+every worktree uses them.
+
+- Each worktree builds into its own `target`. On a shared
+  `CARGO_TARGET_DIR`, crates from different checkouts overwrite each
+  other's output, and the suite stages Verbatim from the worktree's own
+  `target\debug`.
+- This repository's own crates are never copied, because some hold their
+  tree's path, and their tests would read the main tree's files.
+- If a copied crate fails to load, the main tree was building it during
+  the copy: run `cargo clean -p <crate>`.
+- Build with `CARGO_INCREMENTAL=0`, since a worktree serves one piece of
+  work and incremental state is about half of its own build.
+- Git removes a worktree that has a submodule only with
+  `git worktree remove --force`, which also deletes its `target`.
+- On a 16 GB machine, build with `-j 4`, and never build while end-to-end
+  scenarios run: a build alongside a run once ran memory out and the run
+  was killed.

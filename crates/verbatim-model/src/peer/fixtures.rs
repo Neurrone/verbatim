@@ -1,11 +1,15 @@
 //! One constructor per message a test sends, so that a field added to one
 //! changes one place.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use super::batch::{NodeRead, Results, StepOutcome};
+use super::batch::{Batch, Done, Following, NodeRead, Op, Results, StepOutcome};
 use super::ids::{Id, IdKind, IdPlace, IdRef, Minted};
-use super::message::{Answer, Item, ItemSeq, Outcome, Part, RequestNumber, Time};
+use super::message::{
+    Answer, Asked, Handled, HeldView, Item, ItemSeq, Outcome, Part, RequestNumber, Time, ToPeer,
+};
+use super::position::{Counted, Fate, Position, WINDOW};
 use super::tell::{Tell, Told};
 use crate::event_kind::EventKind;
 use crate::property::PropertyValues;
@@ -145,4 +149,124 @@ pub fn foreground(of: RequestNumber, handle: u64, owners: &[u64]) -> Tell {
         owners: owners.iter().copied().map(WindowHandle).collect(),
         ..tell(of, EventKind::Foreground, handle.0)
     }
+}
+
+/// A peer's side of its pipe, kept by the protocol's rules, for what stands
+/// in for a peer.
+#[derive(Debug)]
+pub struct Side {
+    /// The requests it has yet to end.
+    pub open: BTreeSet<RequestNumber>,
+    /// The follow each batch it has yet to answer may open.
+    opens: BTreeMap<RequestNumber, RequestNumber>,
+    /// The ids it keeps, each with the message that sent it.
+    pub kept: BTreeMap<Id, Position>,
+    /// Its count of its own messages.
+    pub counted: Counted,
+    /// The last held view it received.
+    pub held: HeldView,
+}
+
+impl Default for Side {
+    fn default() -> Self {
+        Self {
+            open: BTreeSet::new(),
+            opens: BTreeMap::new(),
+            kept: BTreeMap::new(),
+            counted: Counted::default(),
+            held: HeldView {
+                handled: Handled::NoneYet,
+                ids: Vec::new(),
+            },
+        }
+    }
+}
+
+impl Side {
+    /// Takes a message of Core's, releasing what it no longer names.
+    ///
+    /// # Errors
+    ///
+    /// How the message breaks the protocol.
+    pub fn read(&mut self, message: &ToPeer) -> Result<(), String> {
+        let held = match message {
+            ToPeer::Ask(ask) => &ask.held,
+            ToPeer::Cancel(cancel) => &cancel.held,
+            ToPeer::Ack(held) => held,
+        };
+        self.held = held.clone();
+        self.kept.retain(|id, sent| held.keeps(*id, *sent));
+        if let Some(id) = held.ids.iter().find(|id| !self.kept.contains_key(id)) {
+            return Err(format!("Core names {id:?}, which was released"));
+        }
+        match message {
+            ToPeer::Ask(ask) => {
+                if !self.open.insert(ask.number) {
+                    return Err(format!("{:?} was asked twice", ask.number));
+                }
+                if let Asked::Batch(batch) = &ask.ask {
+                    let mut named = batch.ids().iter().map(|(_, id)| id);
+                    if let Some(id) = named.find(|id| !held.ids.contains(id)) {
+                        return Err(format!("a batch names {id:?}, which Core's records do not"));
+                    }
+                    if let Some(follow) = opened(batch) {
+                        self.open.insert(follow);
+                        self.opens.insert(ask.number, follow);
+                    }
+                }
+            }
+            ToPeer::Cancel(cancel) => {
+                for (number, _) in &cancel.cancelled {
+                    self.open.remove(number);
+                    if let Some(follow) = self.opens.remove(number) {
+                        self.open.remove(&follow);
+                    }
+                }
+            }
+            ToPeer::Ack(_) => {}
+        }
+        Ok(())
+    }
+
+    /// Counts `answer` as sent, keeping the ids it brings; whether its
+    /// request was open.
+    pub fn send(&mut self, answer: &Answer) -> bool {
+        self.counted.count(Fate::Sent);
+        let ids: &[Minted] = match &answer.part {
+            Part::Final(Outcome::Result(results)) => &results.ids,
+            Part::Item {
+                item: Item::Event(tell),
+                ..
+            } => &tell.ids,
+            _ => &[],
+        };
+        if let Handled::Through(sent) = self.counted.through() {
+            self.kept.extend(ids.iter().map(|minted| (minted.id, sent)));
+        }
+        let Part::Final(outcome) = &answer.part else {
+            return self.open.contains(&answer.number);
+        };
+        let follow = self.opens.remove(&answer.number);
+        let opened = StepOutcome::Done(Done::Follow(Following::Opened));
+        let opened = matches!(outcome, Outcome::Result(results) if results.steps.contains(&opened));
+        if let (Some(follow), false) = (follow, opened) {
+            self.open.remove(&follow);
+        }
+        self.open.remove(&answer.number)
+    }
+
+    /// Whether it may send no more until Core has stepped more of it.
+    #[must_use]
+    pub const fn full(&self) -> bool {
+        self.counted.beyond(self.held.handled) >= WINDOW
+    }
+}
+
+/// The follow `batch` opens.
+#[must_use]
+fn opened(batch: &Batch) -> Option<RequestNumber> {
+    batch.steps().iter().find_map(|step| match &step.op {
+        Op::Follow(follow) => Some(follow.number),
+        _ => None,
+    })
 }
