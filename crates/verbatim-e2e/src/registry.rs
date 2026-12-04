@@ -90,6 +90,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Mutex, PoisonError};
 
 use verbatim_config::Settings;
+use verbatim_scenario::files::Found;
 
 use crate::artifacts::{self, OutpostCrash, ScenarioSummary};
 use crate::compare::{self, ReportHeader};
@@ -117,6 +118,7 @@ use crate::scenarios::{
     verbatim_lifecycle,
 };
 use crate::speech::{FailurePoint, SpeechFailure};
+use crate::{nvda_run, scenario_file};
 
 /// Environment variable that, set to `1`, says the run is not on a Windows
 /// 11 desktop, so the local-only scenarios ([`ScenarioDef::local_only`])
@@ -203,6 +205,8 @@ pub enum ScenarioState {
         /// The folder, on the agent's machine, holding the files it uses.
         directory: String,
     },
+    /// A scenario file's run.
+    File(Box<scenario_file::Live>),
 }
 
 /// A scenario's setup: declares and creates whatever state its body needs
@@ -251,12 +255,17 @@ pub struct ScenarioDef {
     /// before Verbatim starts ([`crate::scenario::Document`]); `None` for
     /// most.
     pub document: Option<fn() -> Document>,
-    /// Its setup.
-    pub setup: Setup,
-    /// Its body.
-    pub body: Body,
-    /// Its teardown.
-    pub teardown: Teardown,
+    /// What it does.
+    pub steps: Steps,
+}
+
+/// What a scenario does.
+#[derive(Debug, Clone, Copy)]
+pub enum Steps {
+    /// Its setup, its body and its teardown.
+    Code(Setup, Body, Teardown),
+    /// What its file says.
+    File(&'static Found),
 }
 
 impl ScenarioDef {
@@ -278,9 +287,71 @@ impl ScenarioDef {
             local_only: None,
             expected_fallback: None,
             document: None,
-            setup,
-            body,
-            teardown,
+            steps: Steps::Code(setup, body, teardown),
+        }
+    }
+
+    /// The scenario of a file.
+    #[must_use]
+    pub fn of_file(found: &'static Found) -> Self {
+        use verbatim_scenario::scenario::Group as FileGroup;
+        let scenario = &found.scenario;
+        Self {
+            name: &scenario.name,
+            group: match scenario.group {
+                FileGroup::Suite => Group::Suite,
+                FileGroup::Demo => Group::Demo,
+                FileGroup::Measure => Group::Measure,
+            },
+            compare: Compare::Refused(
+                "its file drives NVDA's recording runs (cargo xtask scenario nvda)",
+            ),
+            settings: None,
+            local_only: scenario.local_only.as_deref(),
+            expected_fallback: None,
+            document: None,
+            steps: Steps::File(found),
+        }
+    }
+
+    /// Applies its settings to the fixed ones.
+    fn configure(&self, settings: &mut Settings) {
+        if let Some(configure) = self.settings {
+            configure(settings);
+        }
+        if let Steps::File(found) = self.steps {
+            scenario_file::configure(&found.scenario, settings);
+        }
+    }
+
+    /// The document it edits in Notepad.
+    fn opened(&self) -> io::Result<Option<Document>> {
+        match self.steps {
+            Steps::Code(..) => Ok(self.document.map(|document| document())),
+            Steps::File(found) => scenario_file::document(found),
+        }
+    }
+
+    fn set_up(&self, scenario: &mut Scenario) -> io::Result<ScenarioState> {
+        match self.steps {
+            Steps::Code(setup, ..) => setup(scenario),
+            Steps::File(found) => scenario_file::Live::set_up(found, scenario)
+                .map(|live| ScenarioState::File(Box::new(live))),
+        }
+    }
+
+    fn walk(&self, scenario: &mut Scenario, state: &mut ScenarioState) {
+        match (self.steps, state) {
+            (Steps::Code(_, body, _), state) => body(scenario, state),
+            (Steps::File(_), ScenarioState::File(live)) => live.walk(scenario),
+            (Steps::File(_), _) => panic!("a scenario file's setup makes its own state"),
+        }
+    }
+
+    fn tear_down(&self, scenario: &mut Scenario, state: ScenarioState) {
+        match self.steps {
+            Steps::Code(_, _, teardown) => teardown(scenario, state),
+            Steps::File(found) => scenario_file::tear_down(found, scenario),
         }
     }
 
@@ -542,10 +613,16 @@ pub const SCENARIOS: &[ScenarioDef] = &[
     measure!("measure_speech_real", measure::{setup_speech_real, body_speech_real, teardown}),
 ];
 
+/// Every scenario: the registered ones, then those of the scenario files.
+pub fn every() -> impl Iterator<Item = ScenarioDef> {
+    let files = scenario_file::walked().iter().map(ScenarioDef::of_file);
+    SCENARIOS.iter().copied().chain(files)
+}
+
 /// Looks up a scenario or a demonstration by [`ScenarioDef::name`].
 #[must_use]
-pub fn find(name: &str) -> Option<&'static ScenarioDef> {
-    SCENARIOS.iter().find(|def| def.name == name)
+pub fn find(name: &str) -> Option<ScenarioDef> {
+    every().find(|def| def.name == name)
 }
 
 /// The speech every scenario starts with: Verbatim's start sound, heard in
@@ -575,15 +652,11 @@ pub fn run_named(name: &str) {
     let Some(def) = find(name) else {
         panic!(
             "no scenario named {name:?} is registered; known scenarios: {}",
-            SCENARIOS
-                .iter()
-                .map(|def| def.name)
-                .collect::<Vec<_>>()
-                .join(", ")
+            every().map(|def| def.name).collect::<Vec<_>>().join(", ")
         );
     };
     let setting = std::env::var(SKIP_LOCAL_ONLY_ENV).ok();
-    match skips(def, setting.as_deref()) {
+    match skips(&def, setting.as_deref()) {
         Ok(true) => panic!(
             "{name:?} runs only on a Windows 11 desktop, and {SKIP_LOCAL_ONLY_ENV} is 1: such a run leaves the local-only scenarios out of the scenarios it names rather than running them"
         ),
@@ -595,10 +668,17 @@ pub fn run_named(name: &str) {
         "{} is not set: a live scenario needs a running agent (books/dev/src/how-to/e2e.md)",
         crate::ENDPOINT_ENV
     );
+    if let Steps::File(found) = def.steps
+        && let Some(run) = nvda_run::asked()
+    {
+        let _run_lock = hold_run_lock(def.name);
+        nvda_run::record(found, run).unwrap_or_else(|error| panic!("{name}: {error}"));
+        return;
+    }
     let comparing = compare::selects(name, std::env::var(compare::ENV).ok().as_deref())
         .unwrap_or_else(|error| panic!("{error}"));
     run(
-        def,
+        &def,
         if comparing {
             Mode::Compare
         } else {
@@ -705,11 +785,11 @@ fn run(def: &ScenarioDef, mode: Mode) {
         });
     }
 
-    let document = def.document.map(|document| document());
-    let started = match mode {
-        Mode::Verbatim => Scenario::launch_with(def.settings, document),
-        Mode::Compare => Scenario::compare_with(def.settings, document),
-    };
+    let configure = |settings: &mut Settings| def.configure(settings);
+    let started = def.opened().and_then(|document| match mode {
+        Mode::Verbatim => Scenario::launch_with(&configure, document),
+        Mode::Compare => Scenario::compare_with(&configure, document),
+    });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
         panic!("scenario {:?}: starting the run failed: {error}", def.name)
@@ -727,10 +807,11 @@ fn run(def: &ScenarioDef, mode: Mode) {
         if def.group == Group::Measure {
             scenario.speech().collect_only();
         }
-        let mut created = (def.setup)(&mut scenario)
+        let mut created = def
+            .set_up(&mut scenario)
             .unwrap_or_else(|error| panic!("scenario {:?}: setup failed: {error}", def.name));
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
-            (def.body)(&mut scenario, &mut created);
+            def.walk(&mut scenario, &mut created);
             scenario.expect_nothing_more();
         }));
         state = Some(created);
@@ -793,7 +874,7 @@ fn run(def: &ScenarioDef, mode: Mode) {
             None
         }
     };
-    let teardown_outcome = state.map(|state| caught(|| (def.teardown)(&mut scenario, state)));
+    let teardown_outcome = state.map(|state| caught(|| def.tear_down(&mut scenario, state)));
     if let Some(Err(payload)) = &teardown_outcome {
         problems.push(format!(
             "teardown failed: {}",

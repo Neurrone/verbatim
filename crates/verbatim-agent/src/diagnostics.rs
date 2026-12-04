@@ -235,11 +235,16 @@ mod tests {
 
     use super::*;
 
+    /// Held by each test that writes a dump, since a dump is refused while
+    /// another is written.
+    static ONE_DUMP: Mutex<()> = Mutex::new(());
+
     /// While another dump holds the lock, as one whose request ran out of
     /// time does, a dump is refused at once, naming why, and writes no
     /// file.
     #[test]
     fn a_dump_is_refused_at_once_while_another_is_written() {
+        let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("verbatim-agent-held-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("makes the folder");
         let path = dir.join("held.dmp");
@@ -263,6 +268,7 @@ mod tests {
     /// and its minidump is written, beginning with the minidump signature.
     #[test]
     fn a_running_process_is_read_and_dumped() {
+        let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("verbatim-agent-dump-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("makes the folder");
         let path = dir.join("self.dmp");
@@ -304,6 +310,7 @@ mod tests {
         const THREAD_LIST: u32 = 3;
         const MODULE_LIST: u32 = 4;
         const MEMORY_64_LIST: u32 = 9;
+        let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
         let _launching = process::LAUNCHING
             .read()
             .unwrap_or_else(PoisonError::into_inner);

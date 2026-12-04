@@ -14,6 +14,8 @@ workspace-hack = { version = "0.1", path = "../crates/workspace-hack" }
 serde_json.workspace = true
 # The check of the recorded worlds, on every host.
 verbatim-world.workspace = true
+# The scenario files' check, and the suite the groups are planned from.
+verbatim-scenario.workspace = true
 
 # Everything else is used only by the Windows-only commands, which
 # `src/main.rs` gates on `cfg(windows)`; on any other host xtask builds only

@@ -199,8 +199,7 @@ fn run_measure(args: &[String]) -> Result<(), String> {
     )?;
     let mut names = values(args, "--scenario");
     if names.is_empty() {
-        names = registry::SCENARIOS
-            .iter()
+        names = registry::every()
             .filter(|def| def.group == Group::Measure && def.name != AUDIBLE_ONLY)
             .map(|def| def.name.to_owned())
             .collect();

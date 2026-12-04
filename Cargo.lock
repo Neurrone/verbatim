@@ -2023,6 +2023,8 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-replay",
+ "verbatim-scenario",
+ "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2263,6 +2265,16 @@ dependencies = [
  "verbatim-core",
  "verbatim-model",
  "verbatim-speech",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-scenario"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "verbatim-input",
+ "verbatim-world",
  "workspace-hack",
 ]
 
@@ -2712,6 +2724,7 @@ dependencies = [
  "verbatim-e2e",
  "verbatim-model",
  "verbatim-outpost",
+ "verbatim-scenario",
  "verbatim-term-sim",
  "verbatim-uia",
  "verbatim-world",

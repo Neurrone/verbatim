@@ -1025,6 +1025,47 @@ impl AgentClient {
         }
     }
 
+    /// Where the caret is in the focused element's text
+    /// ([`Request::CaretOffset`]), once it is `want` or `timeout` has
+    /// passed when there is one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn caret_offset(&mut self, want: Option<u32>, timeout: Duration) -> io::Result<u32> {
+        let request = Request::CaretOffset {
+            want,
+            timeout_ms: millis(timeout),
+        };
+        match self.request_waiting(request, timeout)? {
+            Frame::Reply {
+                payload: ReplyPayload::CaretOffset { offset },
+                ..
+            } => Ok(offset),
+            other => Err(unexpected("CaretOffset", &other)),
+        }
+    }
+
+    /// The name of the element with the focus, once it is `name` or
+    /// `timeout` has passed ([`Request::FocusNamed`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn focus_named(&mut self, name: &str, timeout: Duration) -> io::Result<String> {
+        let request = Request::FocusNamed {
+            name: name.to_owned(),
+            timeout_ms: millis(timeout),
+        };
+        match self.request_waiting(request, timeout)? {
+            Frame::Reply {
+                payload: ReplyPayload::FocusNamed { name },
+                ..
+            } => Ok(name),
+            other => Err(unexpected("FocusNamed", &other)),
+        }
+    }
+
     /// The agent's machine's foreground window and visible top-level windows.
     ///
     /// # Errors

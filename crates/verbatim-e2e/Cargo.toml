@@ -25,6 +25,9 @@ verbatim-model.workspace = true
 # The exit code Verbatim's supervisor kills a child with, which the check
 # that every outpost shut down cleanly names.
 verbatim-process.workspace = true
+# Scenario files (scenario_file.rs) and the recorder's lines (recorder.rs).
+verbatim-scenario.workspace = true
+verbatim-world.workspace = true
 # The pinned Windows Terminal release's SHA-256 (windows_terminal.rs).
 sha2 = "0.11"
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

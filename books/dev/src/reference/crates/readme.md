@@ -70,6 +70,8 @@ changed crate's own guide leaves those claims stale.
   reads answered from a recorded world, to Rust and through C.
 - [verbatim-capture](verbatim-capture.md) — world capture: what is read of
   Windows and the applications at each event, and the recorder.
+- [verbatim-scenario](verbatim-scenario.md) — the scenario file, the speech
+  files beside it, and their checks.
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
   apply before reading: NVDA's class verdict and acceptance test, and the
   waits they share.

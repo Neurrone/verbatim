@@ -44,7 +44,7 @@ const FOCUS_HOPS: u32 = 4;
 /// result (an empty error, `S_OK`) read as `missing`, and any other error
 /// reported with its HRESULT and message as `what` failing, so a failed
 /// call is never taken for an element that is not there.
-fn found<T>(
+pub(crate) fn found<T>(
     result: windows::core::Result<T>,
     what: &str,
     missing: impl FnOnce() -> String,
@@ -212,7 +212,7 @@ const SLOW_UIA_REQUEST: std::time::Duration = std::time::Duration::from_secs(2);
 /// so the scenarios that use them can count the agent's slow answers apart
 /// from Verbatim's (`books/dev/src/explanation/design/listener-without-connections.md`, section
 /// 4.5).
-fn through_uia<T>(request: &str, read: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn through_uia<T>(request: &str, read: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     let started = std::time::Instant::now();
     let answer = read();
     let elapsed_ms = started.elapsed().as_millis();
@@ -665,10 +665,7 @@ fn last_shown_line<S: AsRef<str>>(texts: &[S]) -> String {
 
 /// [`wait_for_last_shown_line`]'s UI Automation calls.
 fn last_shown_line_through_uia(line: &str, timeout: Duration) -> io::Result<(bool, String)> {
-    use windows::Win32::UI::Accessibility::{
-        IUIAutomationTextPattern, TreeScope_Subtree, UIA_Text_TextChangedEventId,
-        UIA_Text_TextSelectionChangedEventId, UIA_TextPatternId,
-    };
+    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
 
     // SAFETY: as in `focused_element`.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -684,25 +681,7 @@ fn last_shown_line_through_uia(line: &str, timeout: Duration) -> io::Result<(boo
         "GetCurrentPatternAs for the text pattern",
         || "the focused element has no text pattern".to_owned(),
     )?;
-    let (sender, wakes) = mpsc::channel();
-    let handler = text_wake::new(sender);
-    let mut registered = Vec::new();
-    for event in [
-        UIA_Text_TextChangedEventId,
-        UIA_Text_TextSelectionChangedEventId,
-    ] {
-        // SAFETY: as above.
-        unsafe {
-            automation.AddAutomationEventHandler(event, &focus, TreeScope_Subtree, None, &handler)
-        }
-        .map_err(io::Error::other)?;
-        registered.push(TextHandler {
-            automation: &automation,
-            element: &focus,
-            event,
-            handler: &handler,
-        });
-    }
+    let (registered, wakes) = text_handlers(&automation, &focus)?;
     let mut last = String::new();
     let shown = until_found(
         || {
@@ -731,12 +710,44 @@ fn last_shown_line_through_uia(line: &str, timeout: Duration) -> io::Result<(boo
     Ok((shown?.is_some(), last))
 }
 
+/// Handlers for `element`'s text-changed and text-selection-changed events,
+/// until they are dropped, and the wake each event sends.
+pub(crate) fn text_handlers<'a>(
+    automation: &'a IUIAutomation,
+    element: &'a IUIAutomationElement,
+) -> io::Result<(Vec<TextHandler<'a>>, mpsc::Receiver<()>)> {
+    use windows::Win32::UI::Accessibility::{
+        TreeScope_Subtree, UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId,
+    };
+
+    let (sender, wakes) = mpsc::channel();
+    let handler = text_wake::new(sender);
+    let mut registered = Vec::new();
+    for event in [
+        UIA_Text_TextChangedEventId,
+        UIA_Text_TextSelectionChangedEventId,
+    ] {
+        // SAFETY: a plain COM call on live interfaces.
+        unsafe {
+            automation.AddAutomationEventHandler(event, element, TreeScope_Subtree, None, &handler)
+        }
+        .map_err(io::Error::other)?;
+        registered.push(TextHandler {
+            automation,
+            element,
+            event,
+            handler: handler.clone(),
+        });
+    }
+    Ok((registered, wakes))
+}
+
 /// A registered UI Automation event handler, removed on drop.
-struct TextHandler<'a> {
+pub(crate) struct TextHandler<'a> {
     automation: &'a IUIAutomation,
     element: &'a IUIAutomationElement,
     event: windows::Win32::UI::Accessibility::UIA_EVENT_ID,
-    handler: &'a windows::Win32::UI::Accessibility::IUIAutomationEventHandler,
+    handler: windows::Win32::UI::Accessibility::IUIAutomationEventHandler,
 }
 
 impl Drop for TextHandler<'_> {
@@ -744,7 +755,7 @@ impl Drop for TextHandler<'_> {
         // SAFETY: a plain COM call removing the handler this value added.
         if let Err(error) = unsafe {
             self.automation
-                .RemoveAutomationEventHandler(self.event, self.element, self.handler)
+                .RemoveAutomationEventHandler(self.event, self.element, &self.handler)
         } {
             tracing::warn!(%error, "removing a terminal text handler failed");
         }
@@ -816,7 +827,7 @@ pub fn switcher_items(timeout: Duration) -> io::Result<Vec<SwitcherItem>> {
 /// is installed before the call, so a change before the first read is
 /// seen by that read and one after it wakes the wait. An error from `read`
 /// ends the wait with that error.
-fn until_found<T>(
+pub(crate) fn until_found<T>(
     mut read: impl FnMut() -> io::Result<Option<T>>,
     wakes: &mpsc::Receiver<()>,
     timeout: Duration,
@@ -840,7 +851,7 @@ fn until_found<T>(
 /// The UI Automation focus-changed handler [`switcher_items`] waits on:
 /// each focus event sends one wake, and the waiting thread reads the focus
 /// itself, so no element crosses threads.
-mod focus_wake {
+pub(crate) mod focus_wake {
     // The `implement` macro's expansion.
     #![allow(clippy::inline_always, clippy::ref_as_ptr)]
 
@@ -852,7 +863,7 @@ mod focus_wake {
     };
 
     /// A handler that sends a wake to `sender` at each focus event.
-    pub(super) fn new(sender: Sender<()>) -> IUIAutomationFocusChangedEventHandler {
+    pub(crate) fn new(sender: Sender<()>) -> IUIAutomationFocusChangedEventHandler {
         Waking { sender }.into()
     }
 
@@ -875,9 +886,9 @@ mod focus_wake {
 }
 
 /// A registered focus-changed handler, removed on drop.
-struct FocusHandler<'a> {
-    automation: &'a IUIAutomation,
-    handler: IUIAutomationFocusChangedEventHandler,
+pub(crate) struct FocusHandler<'a> {
+    pub(crate) automation: &'a IUIAutomation,
+    pub(crate) handler: IUIAutomationFocusChangedEventHandler,
 }
 
 impl Drop for FocusHandler<'_> {
