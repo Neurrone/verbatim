@@ -116,7 +116,7 @@ Decisions waiting for Dickson:
 
 ### Porting tooling
 
-- [ ] The port list generated mechanically from NVDA's source as a superset (every script, event handler, app module, overlay class, gesture binding and setting), each item ported, placed in an extension or ruled out with a reason, regenerated when the NVDA pin moves.
+- [ ] The port list generated mechanically from NVDA's source as a superset (every script, event handler, app module, overlay class, gesture binding, setting, dialog and menu item; Dickson, 2026-12-04, for the last two), each item ported, placed in an extension or ruled out with a reason, regenerated when the NVDA pin moves.
 - [ ] Parity per phase as one number, computed from the phase files' checklists.
 - [ ] `TODO(port)` and `PERF(port)` markers counted in CI.
 - [ ] The measure of a change: outside touches and spread against the files NVDA touches for the same behaviour.
