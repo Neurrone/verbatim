@@ -4,6 +4,8 @@
 
 #[path = "../../build-support/artifact_dir.rs"]
 mod artifact_dir;
+#[path = "../../build-support/native_dir.rs"]
+mod native_dir;
 #[path = "build/wx.rs"]
 mod wx;
 

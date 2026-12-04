@@ -24,13 +24,11 @@ also builds static wxWidgets 3.3.3 for the GUI: it downloads the release's
 source archive, checks its hash, and builds wxWidgets' base and core
 libraries with CMake, using Ninja on x64 when it is on `PATH`. That takes
 about a minute and a half on the development machine and happens once per
-architecture: the result is kept in `target/wxwidgets`, or under
-`VERBATIM_WX_DIR` when that is set, and reused by every later build
+architecture: the result is kept in the main tree's `target/wxwidgets`, or
+under `VERBATIM_WX_DIR` when that is set, and reused by every later build
 (`books/dev/src/reference/crates/verbatim-gui.md` has the details). eSpeak NG's own build
-takes about a minute per target directory, unless `VERBATIM_ESPEAK_DIR`
-names a folder: then it is built once per submodule commit and
-architecture under that folder and reused by every target directory and
-worktree (`books/dev/src/reference/crates/verbatim-synth-espeak.md`). GitHub Actions fetches
+takes about a minute, once per submodule commit and architecture, and is
+kept beside it in `target/espeak-ng` or under `VERBATIM_ESPEAK_DIR` (`books/dev/src/reference/crates/verbatim-synth-espeak.md`). GitHub Actions fetches
 the eSpeak NG submodule in every job and caches both builds.
 
 `cargo xtask ci` also needs `cargo-hakari`, which checks the workspace-hack
@@ -322,15 +320,8 @@ Install the hook once per clone, by adding this line to
 [ ! -f tools/worktree-setup.sh ] || sh tools/worktree-setup.sh "$@"
 ```
 
-wxWidgets and eSpeak NG are built once for every tree when Cargo's own
-`config.toml` (in `CARGO_HOME`) names a short folder for each. Without it,
-eSpeak NG's CMake build can pass the path length limit in a deep worktree.
-
-```
-[env]
-VERBATIM_WX_DIR = '<a folder>'
-VERBATIM_ESPEAK_DIR = '<another folder>'
-```
+wxWidgets and eSpeak NG are built once, in the main tree's `target`, and
+every worktree uses them.
 
 - Each worktree builds into its own `target`. On a shared
   `CARGO_TARGET_DIR`, crates from different checkouts overwrite each

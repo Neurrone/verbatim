@@ -20,8 +20,8 @@
 //! not the crate's own output directory, so it is built once rather than
 //! for every profile and every change to the crate. `<root>` is the
 //! `VERBATIM_WX_DIR` environment variable when set (CI points it at a
-//! directory it caches), and otherwise `wxwidgets` in the cargo target
-//! directory. Once built, the directory holds only `include`, `lib`, and a
+//! directory it caches), and otherwise `wxwidgets` in the main tree's
+//! `target`, which its worktrees share. Once built, the directory holds only `include`, `lib`, and a
 //! stamp file naming the recipe: the source and the `CMake` build tree are
 //! deleted, which keeps the CI cache small. A lock file serializes builds
 //! that start at the same time.
@@ -57,9 +57,8 @@ pub struct Wx {
 /// Returns the built wxWidgets for the target architecture, building it
 /// first when the fixed directory does not hold this recipe's build.
 pub fn prepare() -> Wx {
-    println!("cargo:rerun-if-env-changed=VERBATIM_WX_DIR");
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").expect("set by cargo");
-    let root = root();
+    let root = crate::native_dir::native_dir("VERBATIM_WX_DIR", "wxwidgets");
     fs::create_dir_all(&root).unwrap_or_else(|error| panic!("create {}: {error}", root.display()));
     let dir = root.join(format!("{VERSION}-{arch}"));
 
@@ -83,17 +82,6 @@ pub fn prepare() -> Wx {
     println!("cargo:rerun-if-changed={}", stamp.display());
     drop(lock);
     wx
-}
-
-/// The directory the per-version, per-architecture builds go under.
-fn root() -> PathBuf {
-    if let Some(root) = std::env::var_os("VERBATIM_WX_DIR") {
-        return PathBuf::from(root);
-    }
-    crate::artifact_dir::artifact_dir()
-        .parent()
-        .expect("the executables' folder is in the target directory")
-        .join("wxwidgets")
 }
 
 /// What the stamp file holds for this recipe.

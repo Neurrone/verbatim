@@ -166,6 +166,7 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] The ownership check's pure-owner rule (`xtask/src/ownership.rs`): its scanner is dropped in favour of the determinism `clippy.toml` on the logic crates and the tier rules; the hook and audio thread rules stay (Claude, 2026-12-03).
 - [ ] `cargo xtask nvda capture` and the NVDA transcript add-on: replaced by recording each scenario with live NVDA; deleted once the scenario format records NVDA (Claude, 2026-12-03).
 - [ ] `crates/verbatim-ext` and `crates/verbatim-ext-api`: replaced whole by the rewrite's extensions design in the extensions phase (Claude, 2026-12-03).
+- [ ] Once today's crates are deleted, a new worktree's first build made faster, by removing the tree's own path from the crates that remain, so that worktrees can reuse their builds too (Dickson, 2026-12-04).
 
 The documents that describe today's code, each deleted or rewritten when the code it describes goes, in whichever phase that is (Claude, 2026-12-03):
 
