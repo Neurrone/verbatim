@@ -348,7 +348,31 @@ impl Scenario {
         if scenario.steps.is_empty() {
             return Err("there is no body step".to_owned());
         }
+        scenario.closes_no_notepad()?;
         Ok(scenario)
+    }
+
+    /// Refuses a step that closes Notepad, which can have tabs from its last
+    /// session, so that what is said would depend on them.
+    fn closes_no_notepad(&self) -> Result<(), String> {
+        // The fixture opened last is in front.
+        let mut front = self.fixtures.last().map(Fixture::name);
+        for step in &self.steps {
+            for action in step.actions() {
+                match action {
+                    Action::Front(fixture) => front = Some(fixture),
+                    Action::Close if front == Some("notepad") => {
+                        return Err(format!(
+                            "{}: Notepad may show another of its tabs as one closes, and the reader would say that",
+                            step.heading()
+                        ));
+                    }
+                    Action::Close => front = None,
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     fn header(&mut self, line: &str) -> Result<(), String> {
@@ -417,7 +441,7 @@ type " a"
 press verbatim+t verbatim+t
   until handled
 hold tab 3
-  then front notepad
+  then front text-box
   then close
   until focus alpha
 "#;
@@ -448,7 +472,7 @@ hold tab 3
             [
                 "step 1: type \" a\"",
                 "step 2: press verbatim+t verbatim+t",
-                "step 3: hold tab 3, then front notepad, then close",
+                "step 3: hold tab 3, then front text-box, then close",
             ]
         );
         assert_eq!(scenario.steps[0].until, Evidence::Caret(2));
@@ -462,7 +486,7 @@ hold tab 3
         );
         assert_eq!(
             scenario.steps[2].then,
-            [Action::Front("notepad"), Action::Close]
+            [Action::Front("text-box"), Action::Close]
         );
         let marker = scenario.steps[1].marker(WorldTime(5));
         assert_eq!(
@@ -530,6 +554,10 @@ hold tab 3
             (
                 "fixture windows-terminal\nfixture windows-terminal",
                 "line 2: this fixture comes once",
+            ),
+            (
+                "fixture windows-terminal\nfixture notepad text=a.txt\nbody\nclose\n  until handled",
+                "step 1: close: Notepad may show another of its tabs as one closes, and the reader would say that",
             ),
             (
                 "body\npress a\n  until soon",

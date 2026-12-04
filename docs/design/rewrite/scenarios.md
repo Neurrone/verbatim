@@ -41,7 +41,7 @@ Each verb maps to one request the end-to-end agent already serves, so every run 
 - `focus <automation id>` (planned): set the focus to an element, as the harness's `FocusByAutomationId`.
 - `launch <image> [<argument>]...` (planned), with `launch-minimized` and `launch-without-foreground` as the harness launches terminals, mockapp and folders today.
 - `front <fixture>`: bring a fixture's window forward as its taskbar button does.
-- `close`: close the application in front, as the harness's cleanup closes it, which waits for it to exit. Other endings, and hangs, are faults the simulator adds when the recording is replayed.
+- `close`: close the application in front, as the harness's cleanup closes it, which waits for it to exit. The checker refuses it of Notepad, whose other tabs would change what is said (Claude, 2026-12-04). Other endings, and hangs, are faults the simulator adds when the recording is replayed.
 - `write <path> <file>` (planned): write a file in the harness folder from a file beside the scenario.
 - `start-reader` and `quit-reader` (planned): only in the startup and exit scenario.
 - `check <fact> <value>` (planned): a fact of Verbatim's own run that is not speech, such as `check exit-code 0` or `check toggled capslock on`. Checked in Verbatim's runs only, from a fixed list in the runner.

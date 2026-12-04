@@ -1,9 +1,9 @@
-# File Explorer brought forward while Notepad's line is being said, a key held
-# there, Notepad again, and Notepad closed.
+# File Explorer brought forward while a text box's line is being said, a key
+# held there, the text box again, and its window closed.
 parity docs/parity/focus-context.md#window-announcement-on-switching-applications
 local-only its snapshot awaits its first NVDA runs and live run
 fixture explorer-folder files=items
-fixture notepad text=long-line.txt
+fixture text-box text=long-line.txt
 
 body
 press downarrow
@@ -11,7 +11,7 @@ press downarrow
   until focus Inner
 hold downarrow 3
   until focus gamma
-front notepad
-  until focus Text editor
+front text-box
+  until focus Text
 close
   until focus gamma
