@@ -134,6 +134,8 @@ say t
 
 The runs, and which reader runs in each, are the design's ("Scenarios and recordings" and "World capture"). This document adds only the order inside one of NVDA's runs: the runner starts the recorder, then the pinned NVDA with its pinned configuration, runs setup, body and teardown, then exits NVDA and the recorder. It refuses to start while NVDA or Verbatim runs or a lock key is on, and says which. NVDA's speech is taken at the harness's capture points (the design's harness rule 8) by a capture loaded into NVDA, which does not need the transcript add-on and also reports when NVDA has handled a step ("How a step ends").
 
+Before each recorded run, the scenario runs with NVDA alone, with a recorder that reads nothing. A recorded run is kept only if, in every step, NVDA said the words it said in one of the runs alone, in their order, because reading an application as NVDA does can make it say less: the recorder froze NVDA each time Notepad's Open dialog opened (Claude, 2026-12-05).
+
 ## The recording's markers
 
 A recording is the whole run, setup and teardown included (Dickson, 2026-12-03). The world capture's `step` line carries the markers, and two line kinds join it:
@@ -214,7 +216,7 @@ The runner walks two roots, Core's `features/` and `extensions/builtin/` (planne
 
 The commands, all Windows-only except `replay` and `accept`:
 
-- `cargo xtask scenario nvda <name>...`: NVDA's two runs of each with the recorder beside it, serially, on the desktop.
+- `cargo xtask scenario nvda <name>...`: NVDA's two recorded runs of each and its two runs alone, serially, on the desktop. It refuses a recording in which the recorder changed what NVDA says, and shows each step that differs.
 - `cargo xtask scenario replay [<name>...]` (planned): headless replay of the recordings named, or of those the change touches.
 - `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replays over each world, keeping its `differs` lines where their steps are unchanged; `live.txt` (planned) is edited by hand. Until the replay exists it takes the speech of the scenario's last live run, `said.txt` in its artifacts (Claude, 2026-12-04). It then prints two diffs per step, which the author and the reviewer read: each world's snapshot against NVDA's run of that world in `nvda.txt`, each difference with the parity entry its `differs` line cites, and, once there is a `live.txt`, the snapshot against its spans, each with the utterances it loosens. The same comparisons run as checks in CI (below), so a drift fails even where no one reads the diff (Dickson, 2026-12-04).
 - `cargo xtask e2e <name>... --runs <n>`: live runs, as today; with world capture on, once Verbatim's readers capture one, `--keep-world` commits the run's world as `world-verbatim.jsonl` for the cases above.

@@ -6,7 +6,7 @@ It makes raw calls of its own, never through `verbatim-uia` or `verbatim-ia2`, a
 
 ## The recorder
 
-`verbatim-recorder --output <file> --commit <commit>` records every application until its standard input ends. Once it records, it prints `{"ready":{"origin":<count>,"frequency":<hertz>}}`: a time in the world is the microseconds since that count of the high-resolution clock, which every process reads alike. Whatever drives the run then writes it a line of JSON for each marker:
+`verbatim-recorder --output <file> --commit <commit>` records every application until its standard input ends. With `--nothing` it prints its ready line and reads nothing, for a run of NVDA alone. Once it records, it prints `{"ready":{"origin":<count>,"frequency":<hertz>}}`: a time in the world is the microseconds since that count of the high-resolution clock, which every process reads alike. Whatever drives the run then writes it a line of JSON for each marker:
 
 - The world's own `step` and `act` lines before it does what they say, and its `key`, `end` and `reader` lines once that has happened. The recorder fills in an `act` line's `event`. A click is refused, since its target is not recorded.
 - `{"helper":<pid>}`, when the reader's in-process helper registered in a process. A process that has already exited has no line in the world.

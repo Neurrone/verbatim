@@ -5,7 +5,7 @@
 use std::fs;
 use std::process::{Command, ExitCode};
 
-use verbatim_e2e::nvda_run::{self, COMMIT_ENV, ENV};
+use verbatim_e2e::nvda_run::{self, COMMIT_ENV, ENV, RUNS};
 use verbatim_e2e::{artifacts, scenario_file};
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::{accept, speech};
@@ -43,8 +43,8 @@ fn find(name: &str) -> Result<&'static Found, String> {
         .ok_or_else(|| format!("no scenario file is named {name}"))
 }
 
-/// Runs each scenario with NVDA twice, and takes what the two runs made into
-/// its folder.
+/// Runs each scenario with NVDA alone and with the recorder, twice each, and
+/// takes what the two recorded runs made into its folder.
 fn nvda(found: &[&Found]) -> Result<(), String> {
     let root = workspace_root();
     // Read as the recorder is built, since a later commit is not its.
@@ -62,8 +62,8 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
     let _agent = Agent::start(root, &logs, agent::PORT)?;
     for found in found {
         let name = &found.scenario.name;
-        for run in ["1", "2"] {
-            println!("xtask scenario: {name} with NVDA, run {run} of 2");
+        for run in RUNS {
+            println!("xtask scenario: {name} with NVDA, run {run}");
             let test = Command::new(env!("CARGO"))
                 .args(["test", "-p", "verbatim-e2e", "--test", "e2e", "--"])
                 .args(["--ignored", "--exact", name, "--test-threads=1"])

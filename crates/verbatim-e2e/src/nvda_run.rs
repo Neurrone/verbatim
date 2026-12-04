@@ -1,9 +1,10 @@
-//! One of NVDA's two recording runs of a scenario file
-//! (`docs/design/rewrite/scenarios.md`): the recorder starts, then the pinned
-//! NVDA, the scenario's steps run with each one's marker told to the
-//! recorder, and both exit. Its world and NVDA's speech are left in its
-//! artifacts, and [`keep`] takes both runs' into the scenario's folder.
+//! One of NVDA's runs of a scenario file (`docs/design/rewrite/scenarios.md`):
+//! the recorder starts, then the pinned NVDA, the scenario's steps run with
+//! each one's marker told to the recorder, and both exit. Its world and NVDA's
+//! speech are left in its artifacts, and [`keep`] takes the two recorded runs'
+//! into the scenario's folder, unless the recorder changed what NVDA said.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::ops::Range;
@@ -16,7 +17,7 @@ use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::instance;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::{Scenario as File, Step};
-use verbatim_scenario::speech::{self, Both};
+use verbatim_scenario::speech::{self, Both, Steps};
 use verbatim_world::format::{Line as WorldLine, Reader, ReaderEvent, StepEnd, WorldTime};
 
 use crate::nvda_capture::{self, Nvda};
@@ -27,31 +28,35 @@ use crate::timeline::Timeline;
 use crate::{artifacts, compare, scenario_file};
 
 /// The environment variable that makes a scenario file's test one of NVDA's
-/// runs: 1 or 2.
+/// runs, one of [`RUNS`].
 pub const ENV: &str = "VERBATIM_E2E_NVDA_RUN";
 
 /// The environment variable that names the commit the recorder was built
 /// from.
 pub const COMMIT_ENV: &str = "VERBATIM_E2E_RECORDER_COMMIT";
 
+/// The runs in their order. In those alone, the recorder reads nothing. One
+/// comes before each recorded run, so that a busy machine slows both kinds.
+pub const RUNS: [&str; 4] = [ALONE[0], RECORDED[0], ALONE[1], RECORDED[1]];
+
+const ALONE: [&str; 2] = ["alone-1", "alone-2"];
+const RECORDED: [&str; 2] = ["1", "2"];
+
 /// Which of NVDA's runs is asked for.
 ///
 /// # Panics
 ///
-/// Panics if it is neither.
+/// Panics if it is none of them.
 #[must_use]
-pub fn asked() -> Option<u8> {
-    let run = std::env::var(ENV).ok()?;
-    match run.as_str() {
-        "1" => Some(1),
-        "2" => Some(2),
-        _ => panic!("{ENV} is {run:?}, not 1 or 2"),
-    }
+pub fn asked() -> Option<&'static str> {
+    let asked = std::env::var(ENV).ok()?;
+    let run = RUNS.into_iter().find(|run| *run == asked);
+    Some(run.unwrap_or_else(|| panic!("{ENV} is {asked:?}, not one of {RUNS:?}")))
 }
 
 /// Where NVDA's run `run` of `name` leaves what it makes: beside the live
 /// run's, which each live run empties.
-fn artifacts_of(name: &str, run: u8) -> PathBuf {
+fn artifacts_of(name: &str, run: &str) -> PathBuf {
     artifacts::scenario_dir(&artifacts::artifacts_root(), &format!("{name}-nvda-{run}"))
 }
 
@@ -214,19 +219,19 @@ fn reader(clock: Clock, event: ReaderEvent) -> WorldLine {
     })
 }
 
-/// Runs `found`'s scenario with NVDA, the `run`th time.
+/// Runs `found`'s scenario with NVDA, as `run` of [`RUNS`].
 ///
 /// # Errors
 ///
 /// Returns an error when the run made no recording that may be kept.
-pub fn record(found: &'static Found, run: u8) -> io::Result<()> {
+pub fn record(found: &'static Found, run: &str) -> io::Result<()> {
     let dir = artifacts_of(&found.scenario.name, run);
     if dir.exists() {
         fs::remove_dir_all(&dir)?;
     }
     fs::create_dir_all(&dir)?;
     let mut scenario = Scenario::recording_with(scenario_file::document(found)?)?;
-    let recorded = recorded(found, &mut scenario, &dir);
+    let recorded = recorded(found, &mut scenario, run, &dir);
     // Whatever happened, what shows why is kept and the desktop is cleared.
     let mut problems = scenario.clean_up();
     if let Err(error) = fs::write(dir.join("timeline.txt"), scenario.timeline().render()) {
@@ -296,7 +301,12 @@ impl Preflight {
     }
 }
 
-fn recorded(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result<()> {
+fn recorded(
+    found: &'static Found,
+    scenario: &mut Scenario,
+    run: &str,
+    dir: &Path,
+) -> io::Result<()> {
     Preflight::read(scenario)?.check()?;
     let commit = std::env::var(COMMIT_ENV).map_err(|error| {
         io::Error::other(format!(
@@ -307,6 +317,9 @@ fn recorded(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::R
     command
         .args(["--commit", &commit, "--output"])
         .arg(dir.join(WORLD));
+    if ALONE.contains(&run) {
+        command.arg("--nothing");
+    }
     let (recorder, clock) = Recorder::start(&mut command)?;
     recorder.input.tell(&reader(clock, ReaderEvent::Started))?;
     let timeline = scenario.timeline().clone();
@@ -344,23 +357,62 @@ fn recorder() -> Command {
     Command::new(target.join(r"debug\verbatim-recorder.exe"))
 }
 
-/// Takes both runs' worlds and speech into the scenario's folder.
+/// Takes both recorded runs' worlds and speech into the scenario's folder.
 ///
 /// # Errors
 ///
-/// Returns an error if a run left none or a file cannot be written.
+/// Returns an error if a run left none, if NVDA said something that it did
+/// not say alone, or if a file cannot be written.
 pub fn keep(found: &Found) -> io::Result<()> {
-    let runs = [1, 2].map(|run| artifacts_of(&found.scenario.name, run));
-    keep_runs(&found.scenario, &runs, &found.folder())
+    let of = |run| artifacts_of(&found.scenario.name, run);
+    let (alone, runs) = (ALONE.map(of), RECORDED.map(of));
+    keep_runs(&found.scenario, &alone, &runs, &found.folder())
+}
+
+/// What NVDA said in each step of a run.
+fn said(run: &Path) -> io::Result<Steps<Both>> {
+    let text = fs::read_to_string(run.join(files::NVDA))?;
+    speech::parse_nvda(&text).map_err(io::Error::other)
+}
+
+/// Fails for the steps in which NVDA said beside the recorder what it said in
+/// neither run alone.
+fn check_undisturbed(alone: &[PathBuf; 2], run: &Path) -> io::Result<()> {
+    let [one, two] = [said(&alone[0])?, said(&alone[1])?];
+    let mut wrong = String::new();
+    let steps = said(run)?.into_iter().zip(one.into_iter().zip(two));
+    for ((heading, Both([recorded, _])), ((_, Both([one, _])), (_, Both([two, _])))) in steps {
+        let as_recorded = |alone: &Vec<speech::Line>| {
+            let mut pairs = alone.iter().zip(&recorded);
+            alone.len() == recorded.len() && pairs.all(|(one, other)| one.says_as(other))
+        };
+        if !as_recorded(&one) && !as_recorded(&two) {
+            let [recorded, one, two] = [&recorded, &one, &two].map(|lines| speech::listed(lines));
+            let _ = write!(
+                wrong,
+                "\n{heading}\nrecorded\n{recorded}alone\n{one}alone again\n{two}"
+            );
+        }
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "the recorder changed what NVDA says, so the recording is not kept{wrong}"
+    )))
 }
 
 /// Takes the files of `runs` into `folder`, `nvda.txt` last, without which
 /// the folder is not whole.
-fn keep_runs(scenario: &File, runs: &[PathBuf; 2], folder: &Path) -> io::Result<()> {
-    let said = |run: &Path| {
-        let text = fs::read_to_string(run.join(files::NVDA))?;
-        speech::parse_nvda(&text).map_err(io::Error::other)
-    };
+fn keep_runs(
+    scenario: &File,
+    alone: &[PathBuf; 2],
+    runs: &[PathBuf; 2],
+    folder: &Path,
+) -> io::Result<()> {
+    for run in runs {
+        check_undisturbed(alone, run)?;
+    }
     let both = said(&runs[0])?.into_iter().zip(said(&runs[1])?);
     let both = both
         .map(|((heading, Both([one, _])), (_, Both([two, _])))| (heading, Both([one, two])))
@@ -610,7 +662,18 @@ mod tests {
 
         let kept = Folder::new("walk-kept");
         let folders = [runs[0].0.clone(), runs[1].0.clone()];
-        keep_runs(scenario, &folders, &kept.0).expect("kept");
+        let other = said_in("walk-other", "step 1: press downarrow", &["beta"]);
+        let disturbed = [other.0.clone(), other.0.clone()];
+        let error = keep_runs(scenario, &disturbed, &folders, &kept.0).expect_err("other words");
+        assert_eq!(
+            error.to_string(),
+            "the recorder changed what NVDA says, so the recording is not kept\n\
+             step 1: press downarrow\nrecorded\n  say alpha 1\nalone\n  say beta\nalone again\n  say beta\n"
+        );
+        assert!(!kept.0.join(files::NVDA).exists());
+        // NVDA alone can differ between its own runs.
+        let alone = [other.0.clone(), folders[0].clone()];
+        keep_runs(scenario, &alone, &folders, &kept.0).expect("kept");
         let said = fs::read_to_string(kept.0.join(files::NVDA)).expect("the speech");
         assert!(
             said.starts_with("# NVDA's speech for explorer_focus.\n\nstep 1: press downarrow\nsay alpha 1\n\nstep 2: press downarrow\nsay beta 2\n"),
@@ -619,6 +682,17 @@ mod tests {
         for world in files::WORLDS {
             assert!(kept.0.join(world).exists());
         }
+    }
+
+    /// A run of one step in which NVDA said each of `said`.
+    fn said_in(name: &str, heading: &str, said: &[&str]) -> Folder {
+        let folder = Folder::new(name);
+        let said = said.iter().map(|one| speech::Line::Say((*one).to_owned()));
+        let said: Vec<_> = said.collect();
+        let steps = vec![(heading.to_owned(), Both([said.clone(), said]))];
+        let written = speech::write_nvda(name, &steps);
+        fs::write(folder.0.join(files::NVDA), written).expect("written");
+        folder
     }
 
     /// NVDA drops a focus's speech that has expired and says nothing of it.
