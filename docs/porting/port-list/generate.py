@@ -273,7 +273,7 @@ class Extractor:
             if not returned:
                 self.add('class choice', f'{name}: choose nothing', node)
         elif node.name != '__getattr__':  # which only serves a module's old names
-            for value in self.returned(node):
+            for value in (one for found in self.returned(node) for one in self.alternatives(found)):
                 found = self.source.resolve(self.module, dotted(value))
                 if found and CHOSEN & {found, *self.source.ancestors(found)}:
                     self.choose(name, 'choose', value)
@@ -296,6 +296,11 @@ class Extractor:
                 yield child.value
             elif not isinstance(child, (ast.Lambda, *FUNCTIONS)):
                 yield from self.returned(child)
+
+    def alternatives(self, node):
+        """The values an expression such as `Edit if obj else None` can have."""
+        return [*self.alternatives(node.body), *self.alternatives(node.orelse)] \
+            if isinstance(node, ast.IfExp) else [node]
 
     def words(self, node):
         """The text in an expression such as `_("Reports the title")`."""
@@ -576,8 +581,13 @@ class Extractor:
                 self.windows(child, name, holder)
                 self.functions.pop()
             else:
+                targets, value = assigned(child)
+                relabelled = [t for t in targets if isinstance(t, ast.Attribute) and t.attr == 'Label']
                 if isinstance(child, ast.Call):
                     self.window_call(child, owner or 'module', holder or owner or 'module')
+                elif relabelled:
+                    call = ast.copy_location(ast.Call(relabelled[0], [value], []), child)
+                    self.control(holder, call, 'Button', value)
                 self.windows(child, name, holder)
 
     def dialog(self, node, name):
@@ -592,24 +602,73 @@ class Extractor:
 
     def fields_of(self, node):
         """The name each call in a class is assigned to, and the settings saved from each name."""
-        names, settings = {}, {}
+        names, settings, self.sections = {}, {}, {}
+        methods = {one.name: one for one in node.body if isinstance(one, FUNCTIONS)}
         for one in ast.walk(node):
             targets, value = assigned(one)
-            for inner in ast.walk(value) if value else ():
-                if isinstance(inner, ast.Call) and any(map(last_name, targets)):
-                    names[id(inner)] = last_name(targets[-1])
-                elif isinstance(inner, ast.Attribute) and dotted(inner.value) == 'self':
-                    settings.setdefault(inner.attr, []).extend(filter(None, map(self.setting_path, targets)))
+            if any(map(last_name, targets)):
+                names.update((id(inner), last_name(targets[-1])) for inner in ast.walk(value)
+                             if isinstance(inner, ast.Call))
+            for target in targets:  # `self.config = config.conf["remote"]`
+                if dotted(target) == f'self.{last_name(target)}' and (path := self.setting_path(value)):
+                    self.sections[target.attr] = path
+        outer = self.functions
+        for function in (one for one in ast.walk(node) if isinstance(one, FUNCTIONS)):
+            self.functions = [function]
+            for value, targets in self.saves(function):
+                if isinstance(value, ast.Call) and last_name(value.func) == 'addItem' and any(map(last_name, targets)):
+                    # `self.ask = group.addItem(checkBox)`
+                    names.update((id(made), last_name(targets[-1])) for item in value.args
+                                 if isinstance(item, ast.Name) for made in self.values_before(item))
+                if paths := [*filter(None, map(self.setting_path, targets))]:
+                    for field in self.fields_in(value, methods):
+                        settings.setdefault(field, set()).update(paths)
+        self.functions = outer
         return names, settings
 
     @staticmethod
-    def setting_path(node):
-        """`general.ask` for `config.conf["general"]["ask"]`, or None."""
+    def saves(function):
+        """Each assignment's value and targets, and the condition that chooses between two fixed values."""
+        for one in ast.walk(function):
+            targets, value = assigned(one)
+            if value:
+                yield value, targets
+            for branch in [*one.body, *one.orelse] if isinstance(one, ast.If) else ():
+                targets, value = assigned(branch)
+                if isinstance(value, ast.Constant) or re.match(r'(?!self\.)\w+\.', dotted(value) or ''):
+                    yield one.test, targets
+
+    def fields_in(self, value, methods, seen=()):
+        """The fields of `self` that a value comes from, through local names and the class's own methods."""
+        for one in ast.walk(value):
+            if isinstance(one, ast.Name) and isinstance(one.ctx, ast.Load):
+                for before in self.values_before(one):
+                    if id(before) not in seen:
+                        yield from self.fields_in(before, methods, (*seen, id(before)))
+            elif dotted(one) != f'self.{last_name(one)}':
+                continue
+            elif one.attr not in methods:
+                yield one.attr
+            elif one.attr not in seen:
+                outer, self.functions = self.functions, [methods[one.attr]]
+                for returned in self.returned(methods[one.attr]):
+                    yield from self.fields_in(returned, methods, (*seen, one.attr))
+                self.functions = outer
+
+    def setting_path(self, node):
+        """`general.ask` for `config.conf["general"]["ask"]`, or None. A name may hold the section."""
         parts = []
-        while isinstance(node, ast.Subscript) and text_of(node.slice):
-            parts.insert(0, text_of(node.slice))
+        while isinstance(node, ast.Subscript):
+            parts.insert(0, text_of(node.slice) or '__many__')  # as the settings file's rules call any name
             node = node.value
-        return '.'.join(parts) if last_name(node) == 'conf' else None
+        if last_name(node) == 'conf':
+            return '.'.join(parts)
+        held = None
+        if isinstance(node, ast.Name):
+            held = next(filter(None, map(self.setting_path, self.values_before(node))), None)
+        elif isinstance(node, ast.Attribute) and dotted(node) == f'self.{node.attr}':
+            held = self.sections.get(node.attr)
+        return '.'.join([held, *parts]) if held else None
 
     def window_call(self, node, where, holder):
         name = last_name(node.func) or ''
@@ -629,7 +688,8 @@ class Extractor:
             if texts:
                 self.add('message dialog', f"{where}: {name} {': '.join(text for text, _ in texts)}", node,
                          '' if all(whole for _, whole in texts) else COMPUTED)
-        elif name.endswith('ActionVM') and (label := argument(node, None, 'displayName')):
+        elif (holder if name == '__init__' else name).endswith('ActionVM') and (
+                label := argument(node, None, 'displayName')):
             text, whole = self.label(label)
             self.add('menu item', f'{where}: {self.shown(text)}', node, '' if whole else COMPUTED)
         elif re.fullmatch(r'Set\w+Labels?', name) and name != 'SetItemLabel':
@@ -645,7 +705,7 @@ class Extractor:
             self.control(holder, node, last_name(made) or self.code(made), argument(node, place, 'labelText'))
         elif name == 'PathSelectionHelper':
             self.control(holder, node, 'TextCtrl and its Button', argument(node, 1, 'buttonText'))
-        elif re.fullmatch(r'add(\w+)?Button', name) or name == 'Button' and argument(node, None, 'label'):
+        elif re.fullmatch(r'add(\w+)?Button', name) or name in ('Button', '_replace') and argument(node, None, 'label'):
             self.control(holder, node, 'Button')
         elif any(map(CONTROL.match, self.wx_names(dotted(node.func)))):
             self.control(holder, node, name)
@@ -654,7 +714,7 @@ class Extractor:
     def is_message(function):
         """Whether calling `function` shows a dialog that has no class of its own."""
         owner, _, name = (dotted(function) or '').rpartition('.')
-        return bool(MESSAGES.fullmatch(name)) or owner == 'wx' and name.endswith('Dialog') or (
+        return bool(MESSAGES.fullmatch(name) or owner == 'wx' and re.search('(Dialog|Selector)$', name)) or (
             name in ('alert', 'confirm', 'ask') and owner.endswith('MessageDialog'))
 
     def message(self, where, name, function, values, node):
@@ -672,11 +732,15 @@ class Extractor:
                  f'title: {self.label(title)[0]}' if title and message else '')
 
     def menu_item(self, where, node, receiver):
-        """A call that adds a menu item. One that adds back an item made before has neither an identifier nor a text."""
+        """A call that adds a menu item. One that adds back an item made before has neither an identifier nor a text.
+
+        An action's item is listed where the action is given its name."""
         given = {keyword.arg: keyword.value for keyword in node.keywords}
         values = [*node.args, *given.values()]
         if not any((dotted(v) or '').startswith('wx.ID_') for v in values) and not (
                 'menu' in f'{receiver}.{node.func.attr}'.lower() and any(map(self.is_text, values))):
+            return
+        if last_name(given.get('item')) == 'displayName':
             return
         texts = [v for v in node.args if self.is_text(v)]
         text, whole = self.label(given.get('item') or (texts or node.args[1:])[0])
@@ -721,9 +785,10 @@ def git(*arguments):
 def pinned_files():
     """NVDA's pinned commit, and the text of each file read from it."""
     pin = git('ls-files', '-s', '--', ':/nvda').split()[1].decode()
-    top = git('rev-parse', '--show-toplevel').decode().strip()
-    archive = git('-C', f'{top}/nvda', 'archive', pin, '--', ':(glob)source/**/*.py', ':(glob)source/**/*.pyw',
-                  ':(glob)source/**/gestures.ini')
+    # A second worktree's own nvda folder can be empty, so the history all worktrees share is read.
+    shared = git('rev-parse', '--path-format=absolute', '--git-common-dir').decode().strip()
+    archive = git(f'--git-dir={shared}/modules/nvda', 'archive', pin, '--', ':(glob)source/**/*.py',
+                  ':(glob)source/**/*.pyw', ':(glob)source/**/gestures.ini')
     files = {}
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         for entry in tar:

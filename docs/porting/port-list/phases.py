@@ -11,9 +11,10 @@ setting does not, because its cited line is one too low in places. An
 application module takes the phase its file is cited in, a key binding its
 script's, an event the script's or class's that raises it, a chosen class the
 application module's that chooses it, or else the class's own. A control takes
-the phase of the setting it saves, or else its dialog's. A panel, a menu item or
-a message dialog takes the phase of the class or script it is in, or else of its
-file's dialogs, where all are in one. An item named in several phases gets none.
+the phase of the setting it saves, or its dialog's where it saves none. A panel,
+a menu item or a message dialog takes the phase of the class or script it is in,
+or else of its file's dialogs or its package, where all are in one. An item named
+in several phases gets none.
 """
 import re, subprocess, sys
 from collections import Counter, defaultdict
@@ -95,8 +96,10 @@ def match(items, found, lines_hold):
         return phases.get(('app module', path, re.sub(r'^appModules/|\.py$', '', path)), set())
 
     def beside(path):
-        """The phase of a file's dialogs, where they are all in one."""
-        found = set().union(*(phases[item] for item in phases if item[:2] == ('dialog', path)))
+        """The phase of a file's dialogs, or else of all its package holds, where they are all in one."""
+        package = path.rpartition('/')[0]
+        found = set().union(*(phases[item] for item in phases if item[:2] == ('dialog', path))) or set().union(
+            *(phases[item] for item in phases if package and item[1].startswith(f'{package}/')))
         return found if len(found) == 1 else set()
 
     for item in [item for item in phases if item[0] == 'dialog' and item[2].endswith('Panel')]:
@@ -116,7 +119,8 @@ def match(items, found, lines_hold):
         elif kind == 'control':  # a control goes with the setting it saves, or else with its dialog
             saved = [phases.get(('setting', 'config/configSpec.py', path), set())
                      for path in re.findall(r'saves ([\w.]+)', detail)]
-            phases[kind, path, name] = phases[kind, path, name] or set().union(*saved) or around(path, owner)
+            phases[kind, path, name] = phases[kind, path, name] or (
+                set().union(*saved) if saved else around(path, owner))
         elif kind in ('menu item', 'message dialog') and owner.partition('.')[0] != MAIN_WINDOW:
             phases[kind, path, name] = phases[kind, path, name] or around(path, owner) or beside(path)
         elif name.startswith('executable '):  # an executable goes where the module it uses goes

@@ -263,6 +263,99 @@ def save(failed):
                                        ('About: Stop', '4', '', 'a Button')])
         self.check('menu item', source, [('About.show: Install', '5', '', '')])
 
+    def test_setting_saved_through_names(self):
+        settings = ('level', 'language', 'sound', 'mode', 'ducking', 'math', 'host')
+        rules = ''.join(f'{name} = string()\n' for name in settings)
+        config = f'configSpecString = """\n[general]\n{rules}"""'
+        self.check('control', '''import wx
+class Panel(wx.Panel):
+	def makeSettings(self):
+		self.config = config.conf["general"]
+		self.level = wx.Choice(self, label="Level")
+		self.language = wx.Choice(self, label="Language")
+		self.mode = wx.Choice(self, label="Mode")
+		self.ducking = wx.Choice(self, label="Ducking")
+		self.sound = wx.CheckBox(self, label="Sound")
+		host = wx.TextCtrl(self, label="Host")
+		self.host = group.addItem(host)
+		self.open = wx.Button(self, label="Open")
+	def getLevel(self):
+		selection = self.level.GetSelection()
+		return list(Level)[selection]
+	def onSave(self):
+		level = self.getLevel()
+		if level != self.saved:
+			config.conf["general"]["level"] = getLevelName(level)
+		section = config.conf["general"]
+		section["language"] = self.languages[self.language.GetSelection()]
+		index = self.mode.GetSelection()
+		section["mode"] = index
+		index = self.ducking.GetSelection()
+		section["ducking"] = index
+		if self.sound.GetValue():
+			section["sound"] = "Beep"
+		else:
+			section["sound"] = "None"
+		self.config["host"] = self.host.GetValue()
+		changed = config.conf["general"]["host"] != self.open.GetValue()
+''', [('Panel: Ducking', '8', '', 'a Choice; saves general.ducking'),
+      ('Panel: Host', '10', '', 'a TextCtrl; saves general.host'),
+      ('Panel: Language', '6', '', 'a Choice; saves general.language'),
+      ('Panel: Level', '5', '', 'a Choice; saves general.level'),
+      ('Panel: Mode', '7', '', 'a Choice; saves general.mode'),
+      ('Panel: Open', '12', '', 'a Button'),
+      ('Panel: Sound', '9', '', 'a CheckBox; saves general.sound')], others={'config/configSpec.py': config})
+
+    def test_control_made_by_a_helper(self):
+        config = 'configSpecString = """\n[general]\nask = boolean()\n"""'
+        self.check('control', '''class Panel:
+	def makeSettings(self, sizer):
+		sizer.addLabeledControl(_("Ask"), FlagCombo, keyPath=["general", "ask"])
+		guiHelper.PathSelectionHelper(self, _("Browse..."), _("Choose a folder"))
+		self.count = sizer.addButton(self, label=_("Remove {count}").format(count=2))
+		self.share = sizer.addButton(self, label=_("Share %s") % name)
+	def onDone(self):
+		self.share.Label = _("&Done")
+''', [('Panel: Ask', '3', '', 'a FlagCombo; saves general.ask'),
+      ('Panel: Browse', '4', '', 'a TextCtrl and its Button'),
+      ('Panel: Done', '8', '', 'a Button'),
+      ('Panel: Remove {count}', '5', 'computed', 'a Button'),
+      ('Panel: Share %s', '6', 'computed', 'a Button')], others={'config/configSpec.py': config})
+
+    def test_button_made_from_another(self):
+        self.check('control', '''class Buttons:
+	SAVE = (Default.NO.value._replace(label=_("Do&n't save")), Default.NO._replace(focus=True))
+''', [("Buttons: Don't save", '2', '', 'a Button')])
+
+    def test_dialog_of_wxpython_that_is_a_function(self):
+        self.check('message dialog', '''import wx
+def save():
+	wx.FileSelector(_("Save As"), parent=None)
+''', [('save: FileSelector Save As', '3', '', '')])
+
+    def test_dialog_title_given_to_its_base(self):
+        self.check('dialog', '''import wx
+class Ask(wx.Dialog):
+	def __init__(self, parent):
+		super().__init__(parent, title=_("Sure?"))
+''', [('Ask', '2', '', 'title: Sure?; bases: wx.Dialog')])
+
+    def test_action_shown_in_a_menu(self):
+        self.check('menu item', '''class ChannelActionVM(ActionVM):
+	def __init__(self, channel):
+		super().__init__(displayName=channel.name)
+class Menu:
+	def insert(self, action):
+		self.menu.Insert(0, id=wx.ID_ANY, item=action.displayName)
+''', [('ChannelActionVM.__init__: channel.name', '3', 'computed', '')])
+
+    def test_class_of_quick_navigation_items(self):
+        self.check('class choice', '''class Item:
+	pass
+class Page:
+	quickNavItemClass = Item
+''', [('Page.quickNavItemClass: choose Item', '4', '', 'example.Item')])
+
     def test_class_returned_by_a_helper(self):
         self.check('class choice', '''from NVDAObjects import NVDAObject
 class Edit(NVDAObject):
@@ -275,7 +368,8 @@ def pick(obj):
 	if obj:
 		return Other
 	return Edit
-''', [('pick: choose Edit', '11', '', 'example.Edit')], others={'NVDAObjects/__init__.py': 'class NVDAObject: pass'})
+''', [('choose: choose Edit', '7', '', 'example.Edit'),
+      ('pick: choose Edit', '11', '', 'example.Edit')], others={'NVDAObjects/__init__.py': 'class NVDAObject: pass'})
 
     def test_class_choice(self):
         self.check('class choice', '''class Edit:

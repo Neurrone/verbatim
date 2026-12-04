@@ -4398,6 +4398,7 @@ message dialog	gui/installerGui.py	doCreatePortable: messageBox Successfully cre
 message dialog	gui/installerGui.py	doInstall: IndeterminateProgressDialog Updating NVDA or Installing NVDA: Please wait while your previous installation of NVDA is being updated. or Please wait while NVDA is being installed	209		
 message dialog	gui/installerGui.py	doInstall: MessageBox The installation is unable to remove or overwrite a file. Another copy of NVDA may be running on another logged-on user account. Please make sure all installed copies of NVDA are shut down and try the installation again.	250		title: File in Use
 message dialog	gui/installerGui.py	doInstall: messageBox The installation of NVDA failed. Please check the Log Viewer for more information.	261		title: Error
+message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: FileSelector Save As	94		
 message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: messageBox Error saving log: %s	108	computed	title: Error
 message dialog	gui/logViewer.py	activate: messageBox Log is unavailable	138		title: Error
 message dialog	gui/settingsDialogs.py	AddonStorePanel.onChangeMirrorURL: _SetURLDialog Set Add-on Store Mirror Server	3921		
@@ -4509,6 +4510,7 @@ control	gui/configManagement.py	FactoryResetUndoDialog: Undo	34		a Button
 control	gui/configProfiles.py	NewProfileDialog: Profile name:	497		a TextCtrl
 control	gui/configProfiles.py	NewProfileDialog: Use this profile for:	504		a RadioBox
 control	gui/configProfiles.py	ProfilesDialog: Delete	85		a Button
+control	gui/configProfiles.py	ProfilesDialog: Manual deactivate or Manual activate	282		a Button
 control	gui/configProfiles.py	ProfilesDialog: New	75		a Button
 control	gui/configProfiles.py	ProfilesDialog: Rename	80		a Button
 control	gui/configProfiles.py	ProfilesDialog: Temporarily disable all triggers	105		a CheckBox
@@ -4550,11 +4552,12 @@ control	gui/message.py	DefaultButton: No	341		a Button
 control	gui/message.py	DefaultButton: OK	337		a Button
 control	gui/message.py	DefaultButton: Save	345		a Button
 control	gui/message.py	DefaultButton: Yes	339		a Button
+control	gui/message.py	DefaultButtonSet: Don't save	373		a Button
 control	gui/nvdaControls.py	_ContinueCancelDialog: Cancel	374		a Button
 control	gui/nvdaControls.py	_ContinueCancelDialog: Continue	368		a Button
 control	gui/settingsDialogs.py	AddSymbolDialog: Symbol:	6761		a TextCtrl
 control	gui/settingsDialogs.py	AddonStorePanel: Allow automatic updates to install incompatible add-ons	3881		a CheckBox; saves addonStore.allowIncompatibleUpdates
-control	gui/settingsDialogs.py	AddonStorePanel: Automatic updates:	3856		a Choice
+control	gui/settingsDialogs.py	AddonStorePanel: Automatic updates:	3856		a Choice; saves addonStore.automaticUpdates
 control	gui/settingsDialogs.py	AddonStorePanel: Change	3905		a Button
 control	gui/settingsDialogs.py	AddonStorePanel: Default update channel:	3865		a Choice; saves addonStore.defaultUpdateChannel
 control	gui/settingsDialogs.py	AddonStorePanel: mirrorURLTextBox	3898		a ExpandoTextCtrl
@@ -4562,13 +4565,13 @@ control	gui/settingsDialogs.py	AdvancedPanel: I understand that changing these s
 control	gui/settingsDialogs.py	AdvancedPanel: Restore defaults	5019		a Button
 control	gui/settingsDialogs.py	AdvancedPanelControls: Attempt to cancel speech for expired focus events:	4650		a Choice; saves featureFlag.cancelExpiredFocusSpeech
 control	gui/settingsDialogs.py	AdvancedPanelControls: Caret movement timeout (in ms)	4720		a SelectOnFocusSpinCtrl; saves editableText.caretMoveTimeoutMs
-control	gui/settingsDialogs.py	AdvancedPanelControls: Diff algorithm:	4603		a Choice
+control	gui/settingsDialogs.py	AdvancedPanelControls: Diff algorithm:	4603		a Choice; saves terminals.diffAlgo
 control	gui/settingsDialogs.py	AdvancedPanelControls: Enable loading custom code from Developer Scratchpad directory	4347		a CheckBox; saves development.enableScratchpadDir
 control	gui/settingsDialogs.py	AdvancedPanelControls: Enabled logging categories	4785		a CustomCheckListBox
 control	gui/settingsDialogs.py	AdvancedPanelControls: Load Chromium virtual buffer when document busy.	4700		a FeatureFlagCombo; saves virtualBuffers.loadChromiumVBufOnBusyState
 control	gui/settingsDialogs.py	AdvancedPanelControls: Open developer scratchpad directory	4358		a Button
 control	gui/settingsDialogs.py	AdvancedPanelControls: Play a sound for logged errors:	4806		a Choice; saves featureFlag.playErrorSound
-control	gui/settingsDialogs.py	AdvancedPanelControls: Registration for UI Automation events and property changes:	4398		a Choice
+control	gui/settingsDialogs.py	AdvancedPanelControls: Registration for UI Automation events and property changes:	4398		a Choice; saves UIA.eventRegistration
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report 'has details' for structured annotations	4521		a CheckBox; saves annotations.reportDetails
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report aria-description always	4529		a CheckBox; saves annotations.reportAriaDescription
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report live regions:	4541		a FeatureFlagCombo; saves braille.reportLiveRegions
@@ -4583,12 +4586,12 @@ control	gui/settingsDialogs.py	AdvancedPanelControls: Use WASAPI for SAPI 4 audi
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced event processing (requires restart)	4501		a FeatureFlagCombo; saves UIA.enhancedEventProcessing
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced typed character support in legacy Windows Console when available	4569		a CheckBox; saves terminals.keyboardSupportInLegacy
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use modern regular expression engine for speech dictionary entries:	4685		a FeatureFlagCombo; saves featureFlag.speechDictsUseModernRegex
-control	gui/settingsDialogs.py	AdvancedPanelControls: Windows Console support:	4467		a Choice
+control	gui/settingsDialogs.py	AdvancedPanelControls: Windows Console support:	4467		a Choice; saves UIA.winConsoleImplementation
 control	gui/settingsDialogs.py	AdvancedPanelControls: self.textParagraphRegexLabelText	4818	computed	a TextCtrl; saves virtualBuffers.textParagraphRegex
-control	gui/settingsDialogs.py	AudioPanel: Audio ducking mode:	3714		a Choice
-control	gui/settingsDialogs.py	AudioPanel: Audio output device:	3700		a Choice
+control	gui/settingsDialogs.py	AudioPanel: Audio ducking mode:	3714		a Choice; saves audio.audioDuckingMode
+control	gui/settingsDialogs.py	AudioPanel: Audio output device:	3700		a Choice; saves audio.outputDevice
 control	gui/settingsDialogs.py	AudioPanel: Modes available in the 'Cycle sound split mode' command:	3778		a CustomCheckListBox; saves audio.includedSoundSplitModes
-control	gui/settingsDialogs.py	AudioPanel: Sound split mode:	3747		a Choice
+control	gui/settingsDialogs.py	AudioPanel: Sound split mode:	3747		a Choice; saves audio.soundSplitState
 control	gui/settingsDialogs.py	AudioPanel: Time to keep audio device awake after speech (seconds)	3767		a SelectOnFocusSpinCtrl; saves audio.audioAwakeTime
 control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds	3736		a EnhancedInputSlider; saves audio.soundVolume
 control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds follows voice volume	3728		a CheckBox; saves audio.soundVolumeFollowsVoice
@@ -4596,23 +4599,23 @@ control	gui/settingsDialogs.py	AutoSettingsMixin: f'{setting.displayNameWithAcce
 control	gui/settingsDialogs.py	AutoSettingsMixin: setting.displayNameWithAccelerator	1525	computed	a CheckBox
 control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Braille display:	5141		a Choice
 control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Displays to detect automatically:	5147		a CustomCheckListBox; saves braille.auto.excludedDisplays
-control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Port:	5156		a Choice
+control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Port:	5156		a Choice; saves braille.__many__.port
 control	gui/settingsDialogs.py	BrailleSettingsPanel: Change	5077		a Button
 control	gui/settingsDialogs.py	BrailleSettingsPanel: displayNameCtrl	5068		a ExpandoTextCtrl
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Automatic scroll rate	5654		a EnhancedInputSlider; saves braille.autoScrollRate
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Blink cursor	5385		a CheckBox; saves braille.cursorBlink
-control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Braille mode:	5353		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Braille mode:	5353		a Choice; saves braille.mode
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor blink rate (ms)	5401		a SelectOnFocusSpinCtrl; saves braille.cursorBlinkRate
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor shape for focus:	5417		a Choice; saves braille.cursorShapeFocus
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor shape for review:	5433		a Choice; saves braille.cursorShapeReview
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Expand to computer braille for the word at the cursor	5368		a CheckBox; saves braille.expandAtCursor
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Focus context presentation:	5562		a Choice; saves braille.focusContextPresentation
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Formatting display	5590		a FeatureFlagCombo; saves braille.fontFormattingDisplay
-control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Input table:	5335		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Input table:	5335		a Choice; saves braille.inputTable
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Interrupt speech while scrolling	5641		a FeatureFlagCombo; saves braille.interruptSpeechWhileScrolling
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Message timeout (sec)	5477		a SelectOnFocusSpinCtrl; saves braille.messageTimeout
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Move system caret when routing review cursor	5516		a FeatureFlagCombo; saves braille.reviewRoutingMovesSystemCaret
-control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Output table:	5308		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Output table:	5308		a Choice; saves braille.translationTable
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Paragraph start marker:	5545		a Choice; saves braille.paragraphStartMarker
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Read by paragraph	5537		a CheckBox; saves braille.readByParagraph
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show cursor	5376		a CheckBox; saves braille.showCursor
@@ -4620,7 +4623,7 @@ control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show messages	5456		a Ch
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show selection	5577		a FeatureFlagCombo; saves braille.showSelection
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Speak character when routing cursor in text	5603		a CheckBox; saves braille.speakOnRouting
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Speak when navigating by line or paragraph	5611		a CheckBox; saves braille.speakOnNavigatingByUnit
-control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Tether Braille:	5499		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Tether Braille:	5499		a Choice; saves braille.tetherTo
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Text wrap	5620		a FeatureFlagCombo; saves braille.textWrap
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Unicode normalization	5630		a FeatureFlagCombo; saves braille.unicodeNormalization
 control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Use Chinese word segmentation	5671		a CheckBox; saves braille.useChineseWordSegmentation
@@ -4639,10 +4642,10 @@ control	gui/settingsDialogs.py	BrowseModePanel: Trap all non-command gestures fr
 control	gui/settingsDialogs.py	BrowseModePanel: Use screen layout (when supported)	2636		a CheckBox; saves virtualBuffers.useScreenLayout
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Alignment	3447		a CheckBox; saves documentFormatting.reportAlignment
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Articles	3544		a CheckBox; saves documentFormatting.reportArticles
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Block quotes	3526		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Block quotes	3526		a CheckBox; saves documentFormatting.reportBlockQuotes
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Bookmarks	3335		a CheckBox; saves documentFormatting.reportBookmarks
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell borders:	3480		a Choice; saves documentFormatting.reportCellBorders
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell coordinates	3475		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell coordinates	3475		a CheckBox; saves documentFormatting.reportTableCellCoords
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Clickable	3561		a CheckBox; saves documentFormatting.reportClickable
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Colors	3315		a CheckBox; saves documentFormatting.reportColor
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Comments	3329		a CheckBox; saves documentFormatting.reportComments
@@ -4658,17 +4661,17 @@ control	gui/settingsDialogs.py	DocumentFormattingPanel: Groupings	3533		a CheckB
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Headers	3464		a Choice; saves documentFormatting.reportTableHeaders
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Headings	3499		a CheckBox; saves documentFormatting.reportHeadings
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Highlighted (marked) text	3300		a CheckBox; saves documentFormatting.reportHighlight
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Ignore blank lines for line indentation reporting	3401		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Ignore blank lines for line indentation reporting	3401		a CheckBox; saves documentFormatting.ignoreBlankLinesForRLI
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Indent tone duration (ms):	3413		a SpinCtrl; saves documentFormatting.indentToneDuration
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Landmarks and regions	3539		a CheckBox; saves documentFormatting.reportLandmarks
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Line indentation reporting:	3383		a Choice; saves documentFormatting.reportLineIndentation
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Line numbers	3379		a CheckBox; saves documentFormatting.reportLineNumber
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Line spacing	3440		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line spacing	3440		a CheckBox; saves documentFormatting.reportLineSpacing
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Link type	3510		a CheckBox; saves documentFormatting.reportLinkType
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Links	3504		a CheckBox; saves documentFormatting.reportLinks
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Lists	3521		a CheckBox; saves documentFormatting.reportLists
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Pages	3373		a CheckBox; saves documentFormatting.reportPage
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Paragraph indentation	3431		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Paragraph indentation	3431		a CheckBox; saves documentFormatting.reportParagraphIndentation
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Report formatting changes after the cursor (can cause a lag)	3567		a CheckBox; saves documentFormatting.detectFormatAfterCursor
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Spelling or grammar errors	3344		a CustomCheckListBox; saves documentFormatting.reportSpellingErrors2
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Style	3309		a CheckBox; saves documentFormatting.reportStyle
@@ -4678,7 +4681,7 @@ control	gui/settingsDialogs.py	DocumentNavigationPanel: Paragraph style:	3648		a
 control	gui/settingsDialogs.py	DocumentNavigationPanel: Word Segmentation Standard:	3658		a FeatureFlagCombo; saves documentNavigation.wordSegmentationStandard
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Automatically check for updates to NVDA	912		a CheckBox; saves update.autoCheck
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Change	957		a Button
-control	gui/settingsDialogs.py	GeneralSettingsPanel: NVDA Language (requires restart):	827		a Choice
+control	gui/settingsDialogs.py	GeneralSettingsPanel: NVDA Language (requires restart):	827		a Choice; saves general.language
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Notify for pending update on startup	925		a CheckBox; saves update.startupNotification
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Play sounds when starting or exiting NVDA	857		a CheckBox; saves general.playStartAndExitSounds
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Prevent display from turning off during say all or reading with braille	970		a CheckBox; saves general.preventDisplayTurningOff
@@ -4696,7 +4699,7 @@ control	gui/settingsDialogs.py	InputCompositionPanel: Report changes to the read
 control	gui/settingsDialogs.py	KeyboardSettingsPanel: Allow skim reading in Say All	2129		a CheckBox; saves keyboard.allowSkimReadingInSayAll
 control	gui/settingsDialogs.py	KeyboardSettingsPanel: Beep if typing lowercase letters when caps lock is on	2139		a CheckBox; saves keyboard.beepForLowercaseWithCapslock
 control	gui/settingsDialogs.py	KeyboardSettingsPanel: Handle keys from other applications	2165		a CheckBox; saves keyboard.handleInjectedKeys
-control	gui/settingsDialogs.py	KeyboardSettingsPanel: Keyboard layout:	2057		a Choice
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Keyboard layout:	2057		a Choice; saves keyboard.keyboardLayout
 control	gui/settingsDialogs.py	KeyboardSettingsPanel: Multiple key press timeout (ms):	2173		a SelectOnFocusSpinCtrl; saves keyboard.multiPressTimeout
 control	gui/settingsDialogs.py	KeyboardSettingsPanel: Play sound for spelling errors while typing	2155		a CheckBox; saves keyboard.alertForSpellingErrors
 control	gui/settingsDialogs.py	KeyboardSettingsPanel: Select NVDA Modifier Keys	2069		a CustomCheckListBox; saves keyboard.NVDAModifierKeys
@@ -4713,24 +4716,24 @@ control	gui/settingsDialogs.py	MagnifierPanel: Panning step size (%):	6288		a Sp
 control	gui/settingsDialogs.py	MagnifierPanel: Tracking mode:	6342		a Choice
 control	gui/settingsDialogs.py	MagnifierPanel: Zoom (%):	6249		a SpinCtrl
 control	gui/settingsDialogs.py	MagnifierPanel: label	6330	computed	a CheckBox
-control	gui/settingsDialogs.py	MathSettingsPanel: Automatically zoom out of two-dimensional notation	3040		a CheckBox
-control	gui/settingsDialogs.py	MathSettingsPanel: Beep at the beginning and end of math	2974		a CheckBox
-control	gui/settingsDialogs.py	MathSettingsPanel: Chemical formulae:	2980		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Copy math as:	3064		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Decimal separator for numbers:	2901		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Default navigation mode:	3018		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Highlight navigation focus with dots 7 and 8	3106		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Impairment:	2869		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Language:	2882		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Navigation verbosity:	3046		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Output code:	3091		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Pause factor	2961		a EnhancedInputSlider
-control	gui/settingsDialogs.py	MathSettingsPanel: Relative speech rate	2948		a EnhancedInputSlider
-control	gui/settingsDialogs.py	MathSettingsPanel: Reset to the default navigation mode for each new equation	3033		a CheckBox
+control	gui/settingsDialogs.py	MathSettingsPanel: Automatically zoom out of two-dimensional notation	3040		a CheckBox; saves math.navigation.autoZoomOut
+control	gui/settingsDialogs.py	MathSettingsPanel: Beep at the beginning and end of math	2974		a CheckBox; saves math.speech.speechSound
+control	gui/settingsDialogs.py	MathSettingsPanel: Chemical formulae:	2980		a Choice; saves math.speech.chemistry
+control	gui/settingsDialogs.py	MathSettingsPanel: Copy math as:	3064		a Choice; saves math.navigation.copyAs
+control	gui/settingsDialogs.py	MathSettingsPanel: Decimal separator for numbers:	2901		a Choice; saves math.other.decimalSeparator
+control	gui/settingsDialogs.py	MathSettingsPanel: Default navigation mode:	3018		a Choice; saves math.navigation.navMode
+control	gui/settingsDialogs.py	MathSettingsPanel: Highlight navigation focus with dots 7 and 8	3106		a Choice; saves math.braille.brailleNavHighlight
+control	gui/settingsDialogs.py	MathSettingsPanel: Impairment:	2869		a Choice; saves math.speech.impairment
+control	gui/settingsDialogs.py	MathSettingsPanel: Language:	2882		a Choice; saves math.speech.language
+control	gui/settingsDialogs.py	MathSettingsPanel: Navigation verbosity:	3046		a Choice; saves math.navigation.navVerbosity
+control	gui/settingsDialogs.py	MathSettingsPanel: Output code:	3091		a Choice; saves math.braille.brailleCode
+control	gui/settingsDialogs.py	MathSettingsPanel: Pause factor	2961		a EnhancedInputSlider; saves math.speech.pauseFactor
+control	gui/settingsDialogs.py	MathSettingsPanel: Relative speech rate	2948		a EnhancedInputSlider; saves math.speech.mathRate
+control	gui/settingsDialogs.py	MathSettingsPanel: Reset to the default navigation mode for each new equation	3033		a CheckBox; saves math.navigation.resetNavMode; saves math.navigation.resetOverview
 control	gui/settingsDialogs.py	MathSettingsPanel: Speech style:	2920		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Speech verbosity:	2934		a Choice
-control	gui/settingsDialogs.py	MathSettingsPanel: Use native math support in Word and Outlook	3132		a CheckBox
-control	gui/settingsDialogs.py	MathSettingsPanel: When entering an equation:	2998		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Speech verbosity:	2934		a Choice; saves math.speech.verbosity
+control	gui/settingsDialogs.py	MathSettingsPanel: Use native math support in Word and Outlook	3132		a CheckBox; saves math.other.useWordNativeMath
+control	gui/settingsDialogs.py	MathSettingsPanel: When entering an equation:	2998		a Choice; saves math.navigation.overview
 control	gui/settingsDialogs.py	MouseSettingsPanel: Brightness controls audio coordinates volume	2277		a CheckBox; saves mouse.audioCoordinates_detectBrightness
 control	gui/settingsDialogs.py	MouseSettingsPanel: Enable mouse tracking	2234		a CheckBox; saves mouse.enableMouseTracking
 control	gui/settingsDialogs.py	MouseSettingsPanel: Ignore mouse input from other applications	2286		a CheckBox; saves mouse.ignoreInjectedMouseInput
@@ -4751,20 +4754,20 @@ control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object shortcut k
 control	gui/settingsDialogs.py	ObjectPresentationPanel: Report tooltips	2479		a CheckBox; saves presentation.reportTooltips
 control	gui/settingsDialogs.py	ObjectPresentationPanel: Report when objects support multiple selection	2516		a CheckBox; saves presentation.reportMultiSelect
 control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Allow NV Access to gather NVDA usage statistics	6547		a CheckBox; saves update.allowUsageStats
-control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Logging level:	6522		a Choice
-control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Make screen black (immediate effect)	6477		a CheckBox
-control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Play sound when toggling Screen Curtain	6506		a CheckBox
-control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: screenCurtain._screenCurtain.WARN_ON_LOAD_CHECKBOX_TEXT	6497	computed	a CheckBox
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Automatically connect after NVDA starts	4013		a CheckBox
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Confirm before disconnecting when controlled	3992		a CheckBox
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Logging level:	6522		a Choice; saves general.loggingLevel
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Make screen black (immediate effect)	6477		a CheckBox; saves screenCurtain.enabled
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Play sound when toggling Screen Curtain	6506		a CheckBox; saves screenCurtain.playToggleSounds
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: screenCurtain._screenCurtain.WARN_ON_LOAD_CHECKBOX_TEXT	6497	computed	a CheckBox; saves screenCurtain.warnOnLoad
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Automatically connect after NVDA starts	4013		a CheckBox; saves remote.controlServer.autoconnect
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Confirm before disconnecting when controlled	3992		a CheckBox; saves remote.ui.confirmDisconnectAsFollower
 control	gui/settingsDialogs.py	RemoteSettingsPanel: Delete all trusted fingerprints	4091		a Button
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Enable Remote Access	3978		a CheckBox
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Host:	4051		a TextCtrl
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Key:	4081		a TextCtrl
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Mode:	4032		a Choice
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Mute when controlling the local computer	4002		a CheckBox
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Port:	4059		a SelectOnFocusSpinCtrl
-control	gui/settingsDialogs.py	RemoteSettingsPanel: Server:	4041		a Choice
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Enable Remote Access	3978		a CheckBox; saves remote.enabled
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Host:	4051		a TextCtrl; saves remote.controlServer.host
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Key:	4081		a TextCtrl; saves remote.controlServer.key
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Mode:	4032		a Choice; saves remote.controlServer.connectionMode
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Mute when controlling the local computer	4002		a CheckBox; saves remote.ui.muteOnLocalControl
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Port:	4059		a SelectOnFocusSpinCtrl; saves remote.controlServer.port
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Server:	4041		a Choice; saves remote.controlServer.selfHosted
 control	gui/settingsDialogs.py	ReviewCursorPanel: Follow System Caret	2317		a CheckBox; saves reviewCursor.followCaret
 control	gui/settingsDialogs.py	ReviewCursorPanel: Follow mouse cursor	2323		a CheckBox; saves reviewCursor.followMouse
 control	gui/settingsDialogs.py	ReviewCursorPanel: Follow system focus	2311		a CheckBox; saves reviewCursor.followFocus
@@ -4784,13 +4787,13 @@ control	gui/settingsDialogs.py	TouchInteractionPanel: Enable touch interaction s
 control	gui/settingsDialogs.py	TouchInteractionPanel: Touch typing mode	4251		a CheckBox; saves touch.touchTyping
 control	gui/settingsDialogs.py	UwpOcrPanel: Automatically say all on result	4308		a CheckBox; saves uwpOcr.autoSayAllOnResult
 control	gui/settingsDialogs.py	UwpOcrPanel: Periodically refresh recognized content	4300		a CheckBox; saves uwpOcr.autoRefresh
-control	gui/settingsDialogs.py	UwpOcrPanel: Recognition language:	4289		a Choice
+control	gui/settingsDialogs.py	UwpOcrPanel: Recognition language:	4289		a Choice; saves uwpOcr.language
 control	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper: Enable	6087		a CheckBox
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Automatic dialect switching (when supported)	1709		a CheckBox; saves speech.autoDialectSwitching
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Automatic language switching (when supported)	1693		a CheckBox; saves speech.autoLanguageSwitching
-control	gui/settingsDialogs.py	VoiceSettingsPanel: Beep for capitals	1864		a CheckBox
-control	gui/settingsDialogs.py	VoiceSettingsPanel: Capital pitch change percentage	1837		a SelectOnFocusSpinCtrl
-control	gui/settingsDialogs.py	VoiceSettingsPanel: Delayed descriptions for characters on cursor movement	1938		a CheckBox
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Beep for capitals	1864		a CheckBox; saves speech.__many__.beepForCapitals
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Capital pitch change percentage	1837		a SelectOnFocusSpinCtrl; saves speech.__many__.capPitchChange
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Delayed descriptions for characters on cursor movement	1938		a CheckBox; saves speech.delayedCharacterDescriptions
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Extra dictionaries for character and symbol processing:	1890		a CustomCheckListBox; saves speech.symbolDictionaries
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Modes available in the Cycle speech mode command:	1920		a CustomCheckListBox; saves speech.excludedSpeechModes
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Punctuation/symbol level:	1756		a Choice; saves speech.symbolLevel
@@ -4798,11 +4801,11 @@ control	gui/settingsDialogs.py	VoiceSettingsPanel: Report 'Normalized' when navi
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Report language changes while reading	1718		a CheckBox; saves speech.reportLanguage
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Report when switching to language is not supported by synthesizer	1734		a Choice; saves speech.reportNotSupportedLanguage
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Say all reads by	1788		a FeatureFlagCombo; saves speech.sayAllReadingUnit
-control	gui/settingsDialogs.py	VoiceSettingsPanel: Say cap before capitals	1853		a CheckBox
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Say cap before capitals	1853		a CheckBox; saves speech.__many__.sayCapForCapitals
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Speech dictionaries:	1906		a CustomCheckListBox; saves speech.speechDictionaries
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Trust voice's language when processing characters and symbols	1771		a CheckBox; saves speech.trustVoiceLanguage
 control	gui/settingsDialogs.py	VoiceSettingsPanel: Unicode normalization	1776		a FeatureFlagCombo; saves speech.unicodeNormalization
-control	gui/settingsDialogs.py	VoiceSettingsPanel: Use spelling functionality if supported	1878		a CheckBox
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Use spelling functionality if supported	1878		a CheckBox; saves speech.__many__.useSpellingFunctionality
 control	gui/speechDict.py	DictionaryDialog: Add	215		a Button
 control	gui/speechDict.py	DictionaryDialog: Dictionary entries	179		a ListCtrl
 control	gui/speechDict.py	DictionaryDialog: Edit	221		a Button
@@ -4822,10 +4825,10 @@ control	gui/startupDialogs.py	LauncherDialog: Exit	228		a Button
 control	gui/startupDialogs.py	LauncherDialog: I have read and agree to the license agreement	252		a CheckBox
 control	gui/startupDialogs.py	LauncherDialog: Install NVDA on this computer	212		a Button
 control	gui/startupDialogs.py	LauncherDialog: View License	246		a Button
-control	gui/startupDialogs.py	WelcomeDialog: Keyboard layout:	71		a Choice
-control	gui/startupDialogs.py	WelcomeDialog: Show this dialog when NVDA starts	96		a CheckBox
+control	gui/startupDialogs.py	WelcomeDialog: Keyboard layout:	71		a Choice; saves keyboard.keyboardLayout
+control	gui/startupDialogs.py	WelcomeDialog: Show this dialog when NVDA starts	96		a CheckBox; saves general.showWelcomeDialogAtStartup
 control	gui/startupDialogs.py	WelcomeDialog: Start NVDA after I sign in	87		a CheckBox
-control	gui/startupDialogs.py	WelcomeDialog: Use CapsLock as an NVDA modifier key	80		a CheckBox
+control	gui/startupDialogs.py	WelcomeDialog: Use CapsLock as an NVDA modifier key	80		a CheckBox; saves keyboard.NVDAModifierKeys
 control	pythonConsole.py	ConsoleUI: inputCtrl	327		a TextCtrl
 control	pythonConsole.py	ConsoleUI: outputCtrl	312		a TextCtrl
 control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: Always show a warning when enabling Screen Curtain	94		a CheckBox
@@ -4835,6 +4838,7 @@ control	speechViewer.py	SpeechViewerFrame: Show Speech Viewer on Startup	87		a C
 control	speechViewer.py	SpeechViewerFrame: textCtrl	77		a TextCtrl
 control	ui.py	browseableMessage: Copy	145		a Button
 control	updateCheck.py	DonateRequestDialog: Donate	960		a Button
+control	updateCheck.py	DonateRequestDialog: Done	981		a Button
 control	updateCheck.py	DonateRequestDialog: Not now	965		a Button
 control	updateCheck.py	UpdateAskInstallDialog: Postpone update	681		a Button
 control	updateCheck.py	UpdateAskInstallDialog: Review add-ons	665		a Button
@@ -4891,7 +4895,6 @@ menu item	gui/__init__.py	SysTrayIcon._appendPendingUpdateSection: Install pendi
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Default dictionary	780		A dialog where you can set default dictionary by adding dictionary entries to the list
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Temporary dictionary	800		A dialog where you can set temporary dictionary by adding dictionary entries to the edit box
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Voice dictionary	788		A dialog where you can set voice-specific dictionary by adding dictionary entries to the list
-menu item	gui/addonStoreGui/controls/actions.py	_ActionsContextMenuP._insertToContextMenu: action.displayName	62	computed	
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Cancel install of selected add-ons	245		
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Disable selected add-ons	274		
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Enable selected add-ons	267		
@@ -4901,7 +4904,7 @@ menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._action
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update (and enable) selected add-ons	227		
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update selected add-ons	217		
 menu item	gui/addonStoreGui/controls/actions.py	_MonoActionsContextMenu._appendUpdateChannelSubMenu: Update channel	167		a submenu
-menu item	gui/addonStoreGui/controls/actions.py	_UpdateChannelSubMenu._insertToContextMenu: action.displayName	128	computed	
+menu item	gui/addonStoreGui/viewModels/action.py	AddonUpdateChannelActionVM.__init__: channel.displayString	177	computed	
 menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Cancel install	184		
 menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Community reviews	273		
 menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Disable	191		

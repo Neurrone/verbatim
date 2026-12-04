@@ -55,6 +55,31 @@ class Phases(unittest.TestCase):
         self.assertEqual([phases[item] for item in (panel, saved, other, shown, in_frame, menu)],
                          [{'product'}, {'installation'}, {'product'}, {'product'}, set(), {'configurability'}])
 
+    def test_a_control_whose_setting_has_no_phase_has_none(self):
+        control = ('control', 'gui.py', 'Privacy: Send')
+        items = [('setting', 'config/configSpec.py', 'update.send', '1', ''), ('dialog', 'gui.py', 'Privacy', '3', ''),
+                 (*control, '5', 'a CheckBox; saves update.send')]
+        found = [('curtain', {'Privacy'}, {'gui.py': {'3'}}, False)]
+        self.assertEqual(match(items, found, True)[control], set())
+
+    def test_a_file_whose_dialogs_are_in_one_phase(self):
+        shown = [('message dialog', path, 'start: messageBox Failed') for path in ('one.py', 'two.py')]
+        panel = ('dialog', 'one.py', 'OptionsPanel')
+        items = [('dialog', 'one.py', 'Ask', '3', ''), ('dialog', 'one.py', 'Tell', '5', ''), (*panel, '7', ''),
+                 ('dialog', 'two.py', 'Ask', '3', ''), ('dialog', 'two.py', 'Tell', '5', ''),
+                 *((*item, '9', '') for item in shown)]
+        found = [('remote', {'Ask', 'Tell'}, {'one.py': {'3', '5'}}, False),
+                 ('remote', {'Ask'}, {'two.py': {'3'}}, False), ('product', {'Tell'}, {'two.py': {'5'}}, False)]
+        phases = match(items, found, True)
+        self.assertEqual([phases[item] for item in (panel, *shown)], [{'remote'}, {'remote'}, set()])
+
+    def test_a_package_whose_dialogs_are_in_one_phase(self):
+        shown = [('message dialog', path, 'start: messageBox Failed') for path in ('remote/client.py', 'core.py')]
+        items = [('dialog', 'remote/dialogs.py', 'Ask', '3', ''), *((*item, '9', '') for item in shown)]
+        found = [('remote', {'Ask'}, {'remote/dialogs.py': {'3'}}, False)]
+        phases = match(items, found, True)
+        self.assertEqual([phases[item] for item in shown], [{'remote'}, set()])
+
     def test_menu_item_is_named_by_its_label(self):
         page = ('- [ ] **Menu item "Save as Ctrl+S"** `nvda/source/a.py:5`.\n'
                 '- [ ] Menu item `Settings...` (NVDA settings). `nvda/source/a.py:9`.\n')

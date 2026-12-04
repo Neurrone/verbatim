@@ -997,6 +997,7 @@ control	gui/configManagement.py	FactoryResetUndoDialog: Undo	configurability
 control	gui/configProfiles.py	NewProfileDialog: Profile name:	configurability		
 control	gui/configProfiles.py	NewProfileDialog: Use this profile for:	configurability		
 control	gui/configProfiles.py	ProfilesDialog: Delete	configurability		
+control	gui/configProfiles.py	ProfilesDialog: Manual deactivate or Manual activate	configurability		
 control	gui/configProfiles.py	ProfilesDialog: New	configurability		
 control	gui/configProfiles.py	ProfilesDialog: Rename	configurability		
 control	gui/configProfiles.py	ProfilesDialog: Temporarily disable all triggers	configurability		
@@ -1038,9 +1039,11 @@ control	gui/settingsDialogs.py	AdvancedPanel: I understand that changing these s
 control	gui/settingsDialogs.py	AdvancedPanel: Restore defaults	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Attempt to cancel speech for expired focus events:	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Caret movement timeout (in ms)	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Diff algorithm:	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Enable loading custom code from Developer Scratchpad directory	console		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Load Chromium virtual buffer when document busy.	browse		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Play a sound for logged errors:	installation		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Registration for UI Automation events and property changes:	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report 'has details' for structured annotations	browse		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report aria-description always	browse		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report live regions:	braille		
@@ -1052,11 +1055,12 @@ control	gui/settingsDialogs.py	AdvancedPanelControls: Use UIA with Microsoft Edg
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced event processing (requires restart)	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced typed character support in legacy Windows Console when available	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Use modern regular expression engine for speech dictionary entries:	configurability		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Windows Console support:	product		
 control	gui/settingsDialogs.py	AdvancedPanelControls: self.textParagraphRegexLabelText	browse		
-control	gui/settingsDialogs.py	AudioPanel: Audio ducking mode:	product		
+control	gui/settingsDialogs.py	AudioPanel: Audio ducking mode:	configurability		
 control	gui/settingsDialogs.py	AudioPanel: Audio output device:	product		
 control	gui/settingsDialogs.py	AudioPanel: Modes available in the 'Cycle sound split mode' command:	positional-sound		
-control	gui/settingsDialogs.py	AudioPanel: Sound split mode:	product		
+control	gui/settingsDialogs.py	AudioPanel: Sound split mode:	positional-sound		
 control	gui/settingsDialogs.py	AudioPanel: Time to keep audio device awake after speech (seconds)	product		
 control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds	product		
 control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds follows voice volume	product		
@@ -1144,7 +1148,7 @@ control	gui/settingsDialogs.py	DocumentNavigationPanel: Paragraph style:	configu
 control	gui/settingsDialogs.py	DocumentNavigationPanel: Word Segmentation Standard:	product		
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Automatically check for updates to NVDA	installation		
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Change	product		
-control	gui/settingsDialogs.py	GeneralSettingsPanel: NVDA Language (requires restart):	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: NVDA Language (requires restart):	configurability		
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Notify for pending update on startup	installation		
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Play sounds when starting or exiting NVDA	product		
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Prevent display from turning off during say all or reading with braille	configurability		
@@ -1187,7 +1191,6 @@ control	gui/settingsDialogs.py	MathSettingsPanel: Decimal separator for numbers:
 control	gui/settingsDialogs.py	MathSettingsPanel: Default navigation mode:	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Highlight navigation focus with dots 7 and 8	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Impairment:	maths		
-control	gui/settingsDialogs.py	MathSettingsPanel: Language:	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Navigation verbosity:	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Output code:	maths		
 control	gui/settingsDialogs.py	MathSettingsPanel: Pause factor	maths		
@@ -1216,8 +1219,8 @@ control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object position i
 control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object shortcut keys	product		
 control	gui/settingsDialogs.py	ObjectPresentationPanel: Report tooltips	product		
 control	gui/settingsDialogs.py	ObjectPresentationPanel: Report when objects support multiple selection	product		
-control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Allow NV Access to gather NVDA usage statistics	curtain		
-control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Logging level:	curtain		
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Allow NV Access to gather NVDA usage statistics	installation	out	Usage statistics sent to NV Access, out of scope in docs/roadmap/installation.md
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Logging level:	installation		
 control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Make screen black (immediate effect)	curtain		
 control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Play sound when toggling Screen Curtain	curtain		
 control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: screenCurtain._screenCurtain.WARN_ON_LOAD_CHECKBOX_TEXT	curtain		
@@ -1288,10 +1291,10 @@ control	gui/startupDialogs.py	LauncherDialog: Exit	installation
 control	gui/startupDialogs.py	LauncherDialog: I have read and agree to the license agreement	installation		
 control	gui/startupDialogs.py	LauncherDialog: Install NVDA on this computer	installation		
 control	gui/startupDialogs.py	LauncherDialog: View License	installation		
-control	gui/startupDialogs.py	WelcomeDialog: Keyboard layout:	installation		
+control	gui/startupDialogs.py	WelcomeDialog: Keyboard layout:	product		
 control	gui/startupDialogs.py	WelcomeDialog: Show this dialog when NVDA starts	installation		
 control	gui/startupDialogs.py	WelcomeDialog: Start NVDA after I sign in	installation		
-control	gui/startupDialogs.py	WelcomeDialog: Use CapsLock as an NVDA modifier key	installation		
+control	gui/startupDialogs.py	WelcomeDialog: Use CapsLock as an NVDA modifier key	product		
 control	pythonConsole.py	ConsoleUI: inputCtrl	console		
 control	pythonConsole.py	ConsoleUI: outputCtrl	console		
 control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: Always show a warning when enabling Screen Curtain	curtain		
@@ -1300,6 +1303,7 @@ control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: Yes	curtain
 control	speechViewer.py	SpeechViewerFrame: Show Speech Viewer on Startup	installation		
 control	speechViewer.py	SpeechViewerFrame: textCtrl	installation		
 control	updateCheck.py	DonateRequestDialog: Donate	installation		
+control	updateCheck.py	DonateRequestDialog: Done	installation		
 control	updateCheck.py	DonateRequestDialog: Not now	installation		
 control	updateCheck.py	UpdateAskInstallDialog: Postpone update	installation		
 control	updateCheck.py	UpdateAskInstallDialog: Review add-ons	installation		
@@ -3103,6 +3107,8 @@ menu item	_remoteClient/menu.py	RemoteMenu.__init__: Mute remote	remote
 menu item	_remoteClient/menu.py	RemoteMenu.__init__: Remote Access	remote		
 menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send clipboard	remote		
 menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send control+alt+delete	remote		
+menu item	_remoteClient/menu.py	RemoteMenu._switchToConnectItem: Connect	remote		
+menu item	_remoteClient/menu.py	RemoteMenu._switchToDisconnectItem: Disconnect	remote		
 menu item	gui/__init__.py	SysTrayIcon.__init__: Add-on store	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/__init__.py	SysTrayIcon.__init__: Braille viewer	braille		
 menu item	gui/__init__.py	SysTrayIcon.__init__: Create portable copy	installation		
@@ -3139,7 +3145,6 @@ menu item	gui/__init__.py	SysTrayIcon._appendPendingUpdateSection: Install pendi
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Default dictionary	configurability		
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Temporary dictionary	configurability		
 menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Voice dictionary	configurability		
-menu item	gui/addonStoreGui/controls/actions.py	_ActionsContextMenuP._insertToContextMenu: action.displayName	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Cancel install of selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Disable selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Enable selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
@@ -3149,7 +3154,7 @@ menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._action
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update (and enable) selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update selected add-ons	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/addonStoreGui/controls/actions.py	_MonoActionsContextMenu._appendUpdateChannelSubMenu: Update channel	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
-menu item	gui/addonStoreGui/controls/actions.py	_UpdateChannelSubMenu._insertToContextMenu: action.displayName	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
+menu item	gui/addonStoreGui/viewModels/action.py	AddonUpdateChannelActionVM.__init__: channel.displayString	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Cancel install	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Community reviews	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Disable	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
@@ -3192,6 +3197,12 @@ message dialog	NVDAObjects/UIA/wordDocument.py	WordDocument.script_reportCurrent
 message dialog	NVDAObjects/window/excel.py	ExcelCell.script_editComment: EditCommentDialog Editing note for cell {address}: Note	office		
 message dialog	NVDAObjects/window/excel.py	ExcelCell.script_reportComment: browseableMessage commentObj.text() or None	office		
 message dialog	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor._activateLongDesc: browseableMessage controlField.get('longdescription')	office		
+message dialog	_remoteClient/client.py	RemoteClient.doConnect: DirectConnectDialog Connect to Another Computer	remote		
+message dialog	_remoteClient/client.py	RemoteClient.doConnect: messageBox A Remote Access session is already in progress. Disconnect before starting a new session.	remote		
+message dialog	_remoteClient/client.py	RemoteClient.doDisconnect: MessageDialog Are you sure you want to disconnect from the Remote Access session?	remote		
+message dialog	_remoteClient/client.py	RemoteClient.onConnectAsLeaderFailed: messageBox Unable to connect to the remote computer	remote		
+message dialog	_remoteClient/client.py	RemoteClient.verifyAndConnect: messageBox A Remote Access session is already in progress. Disconnect before starting a new session.	remote		
+message dialog	_remoteClient/client.py	RemoteClient.verifyAndConnect: messageBox Do you wish to control the computer on server {server} with key {key}? or Do you wish to allow this computer to be controlled on server {server} with key {key}?	remote		
 message dialog	_remoteClient/dialogs.py	ClientPanel._generateKeyCommand: IndeterminateProgressDialog Generating key: Generating key...	remote		
 message dialog	_remoteClient/dialogs.py	ClientPanel._handleConnectionFailed: messageBox Unable to connect to {host}. Check that you have internet access, and that there are no mistakes in the host field.	remote		
 message dialog	_remoteClient/dialogs.py	ClientPanel._onGenerateKey: messageBox Host must be set.	remote		
@@ -3200,6 +3211,7 @@ message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIP: IndeterminateProgre
 message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPFail: MessageBox Unable to contact portcheck server, please manually retrieve your IP address	remote		
 message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Retrieved external IP, but port {port} is most likely not currently forwarded.	remote		
 message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Successfully retrieved IP address. Port {port} is open.	remote		
+message dialog	_remoteClient/session.py	RemoteSession.handleMOTD: messageBox motd	remote		
 message dialog	addonStore/dataManager.py	_DataManager._do_displayError: DisplayableError displayMessage	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Add-on not supported %s	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Failed to open add-on package file at {filePath} - missing file or invalid file format	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
@@ -3270,6 +3282,7 @@ message dialog	gui/installerGui.py	doCreatePortable: messageBox Successfully cre
 message dialog	gui/installerGui.py	doInstall: IndeterminateProgressDialog Updating NVDA or Installing NVDA: Please wait while your previous installation of NVDA is being updated. or Please wait while NVDA is being installed	installation		
 message dialog	gui/installerGui.py	doInstall: MessageBox The installation is unable to remove or overwrite a file. Another copy of NVDA may be running on another logged-on user account. Please make sure all installed copies of NVDA are shut down and try the installation again.	installation		
 message dialog	gui/installerGui.py	doInstall: messageBox The installation of NVDA failed. Please check the Log Viewer for more information.	installation		
+message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: FileSelector Save As	installation		
 message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: messageBox Error saving log: %s	installation		
 message dialog	gui/logViewer.py	activate: messageBox Log is unavailable	installation		
 message dialog	gui/settingsDialogs.py	AddonStorePanel.onChangeMirrorURL: _SetURLDialog Set Add-on Store Mirror Server	extensions	out	Add-on Store, out of scope (Dickson, 2026-12-04)
@@ -3305,6 +3318,7 @@ message dialog	updateCheck.py	UpdateChecker._started: IndeterminateProgressDialo
 message dialog	updateCheck.py	UpdateDownloader._error: messageBox Error downloading update.	installation		
 message dialog	updateCheck.py	UpdateDownloader.start: ProgressDialog Connecting	installation		
 message dialog	updateCheck.py	_warnAndConfirmIfUpdatingRemotely: MessageDialog Updating NVDA when connected to NVDA Remote Access as the controlled computer is not recommended. The currently active connection may not be continued during or after the update. Even if the connection is continued, you will be unable to respond to User Account Control (UAC) prompts from the controlling computer. You should only proceed if you have physical access to the controlled computer. Are you sure you want to continue?	installation		
+message dialog	visionEnhancementProviders/_exampleProvider_autoGui.py	AutoGuiTestProvider._showCurrentConfig: messageBox f'AutoGuiTestProvider:\nx: {self._settings.shouldDoX}\ny: {self._settings.shouldDoY}\nz: {self._settings.amountOfZ}\nname: {self._settings.nameOfSomething}\nruntimeOnlySetting_externalValueLoad: {self._settings.runtimeOnlySetting_externalValueLoad}\nruntimeOnlySetting_localDefault: {self._settings.runtimeOnlySetting_localDefault}\n'	curtain		
 script	NVDAObjects/IAccessible/SysMonthCal32.py	SysMonthCal32.script_valueChange	extensions		
 script	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_activate	configurability		
 script	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_changePage	configurability		
