@@ -5,9 +5,10 @@ use verbatim_model::Pid;
 use verbatim_model::peer::PeerGeneration;
 
 use super::cx::Cx;
+use super::driver::Shared;
 use super::links::Peer;
 use super::queue::{Ended, Entry, Running};
-use super::tickets::Wake;
+use super::tickets::{Timed, Wake, after};
 use crate::features::RecordKey;
 
 /// What became of a peer.
@@ -30,31 +31,49 @@ impl Entry for Job {
         "peers"
     }
 
-    fn run(self, mut cx: Cx) -> Running {
+    fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
-            cx.apply(move |core| match self {
-                Self::Ended(peer, generation) => {
-                    let now = core.now();
-                    if let Some(wait) = core.peers.failed(peer, generation, now) {
-                        let until = core.due_in(wait, RecordKey::Peer(peer));
-                        core.peers.wait_out(peer, until);
-                    }
-                }
-                Self::Exited(pid) => core.unserve(Peer::Outpost(pid)),
-            })
-            .await;
+            cx.with(true, |shared| match self {
+                Self::Ended(peer, generation) => shared.peer_ended(peer, generation),
+                Self::Exited(pid) => shared.unserve_gone(Peer::Outpost(pid)),
+            });
             Ended::Done
         })
     }
 }
 
 /// An ended peer's wait is over.
-pub(crate) async fn wake(peer: Peer, wake: Wake, mut cx: Cx) -> Ended {
-    cx.apply(move |core| {
-        if core.peers.waited_out(peer, wake) {
-            core.start(peer);
-        }
+pub(crate) fn wake(peer: Peer, wake: Wake, cx: Cx) -> Running {
+    Box::pin(async move {
+        cx.with(true, |shared| shared.waited_out(peer, wake));
+        Ended::Done
     })
-    .await;
-    Ended::Done
+}
+
+impl Shared {
+    /// This generation of `peer` ended: it is run again after a wait, if Core
+    /// wants it.
+    fn peer_ended(&mut self, peer: Peer, generation: PeerGeneration) {
+        let core = &mut self.core;
+        if let Some(wait) = core.peers.failed(peer, generation, core.now) {
+            let timed = Timed::Record(RecordKey::Peer(peer));
+            let until = core.timers.at(after(core.now, wait), timed);
+            core.peers.wait_out(peer, until);
+        }
+    }
+
+    /// Runs `peer` anew if `wake` ends its wait.
+    fn waited_out(&mut self, peer: Peer, wake: Wake) {
+        if self.core.peers.waited_out(peer, wake) {
+            self.run_anew(peer);
+        }
+    }
+
+    /// Ends `peer`, whose application is gone.
+    fn unserve_gone(&mut self, peer: Peer) {
+        self.core.peers.gone(peer);
+        if let Some(generation) = self.core.links.serving(peer) {
+            self.unserve(generation);
+        }
+    }
 }

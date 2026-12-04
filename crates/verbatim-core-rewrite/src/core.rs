@@ -13,7 +13,7 @@ use crate::machinery::queue::Queue;
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
-/// Makes the type that holds it one a job cannot keep across a wait.
+/// Makes the type that holds it one a job cannot take out of Core's records.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NotSend(PhantomData<*const ()>);
 
@@ -29,7 +29,6 @@ pub struct Core {
     pub(crate) links: Links,
     pub(crate) timers: Timers,
     pub(crate) utterances: Utterances,
-    /// The time of the step being taken.
     pub(crate) now: Time,
     last_request: NonZeroU64,
     _not_send: NotSend,
@@ -55,6 +54,12 @@ impl Core {
     pub(crate) fn mint(&mut self) -> RequestNumber {
         self.last_request = self.last_request.saturating_add(1);
         RequestNumber(self.last_request)
+    }
+
+    /// The time of the step being taken.
+    #[must_use]
+    pub const fn now(&self) -> Time {
+        self.now
     }
 
     /// Which peers Core wants run.

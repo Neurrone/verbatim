@@ -7,8 +7,8 @@ use std::time::Duration;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, MAX_NODES, Relation, Results, StepOutcome, Subject};
 use verbatim_model::peer::{
-    AbortedBy, EndReason, IdRef, Item, Outcome, Plan, Refusal, RequestNumber, Unanswered, WINDOW,
-    fixtures, step,
+    AbortedBy, EndReason, IdRef, Item, Outcome, Plan, Refusal, RequestNumber, ToPeer, Unanswered,
+    WINDOW, fixtures, step,
 };
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::FollowGroup;
@@ -21,7 +21,9 @@ use super::{
 use crate::features::RecordKey;
 use crate::machinery::driver::CHECK;
 use crate::probe::{Job, Nothing, Woke};
-use crate::{Clipboard, Cx, Decision, Defect, Ended, Input, Peer, SpeechItem, WorkDone};
+use crate::{
+    Clipboard, Core, Cx, Decision, Defect, Effect, Ended, Input, Peer, SpeechItem, WorkDone,
+};
 
 /// The read of `node`.
 fn read(node: u64) -> StepOutcome {
@@ -51,10 +53,10 @@ fn act(node: &IdRef) -> step::Activate {
 
 /// The application's record request, answered by the probe's record.
 fn call(rig: &mut Rig) {
-    rig.apply(move |core| {
+    rig.does(move |cx| {
         let (plan, _) = plan(1);
-        let call = core.call(APP, plan, RecordKey::Probe);
-        core.features.probe.keep_call(Some(call));
+        let call = cx.call(APP, plan, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_call(Some(call)));
     });
 }
 
@@ -131,7 +133,7 @@ fn a_chain_of_requests_shares_one_due_time_from_the_first() {
         let (plan, _) = plan(1);
         let unsent = cx.ask(APP, plan).await;
         let unsent = format!("{:?}", unsent.map(|_| ()));
-        cx.apply(move |core| core.say(unsent)).await;
+        cx.say(unsent);
         Ended::Done
     });
     rig.pass(just_under(HANDLING_DEADLINE));
@@ -182,7 +184,7 @@ fn a_request_to_a_peer_that_is_not_served_ends_at_once() {
 }
 
 /// The running job `script`, whose first read of the caret is answered.
-fn reading<F: Future<Output = Ended> + Send + 'static>(
+fn reading<F: Future<Output = Ended> + 'static>(
     script: impl FnOnce(Cx) -> F + Send + 'static,
 ) -> (Rig, RequestNumber) {
     let mut rig = Rig::new();
@@ -297,7 +299,7 @@ fn a_records_request_wakes_it_with_each_ending() {
 #[test]
 fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
     let mut rig = Rig::new();
-    rig.apply(|core| core.serve(APP));
+    rig.does(|cx| cx.serve(APP));
     call(&mut rig);
     rig.took();
     rig.goes_to(&[2]);
@@ -311,10 +313,10 @@ fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
 fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_sent() {
     for dropped in [true, false] {
         let mut rig = Rig::new();
-        rig.apply(|core| core.serve(APP));
+        rig.does(|cx| cx.serve(APP));
         call(&mut rig);
         if dropped {
-            rig.apply(|core| core.features.probe.keep_call(None));
+            rig.change(|core| core.features.probe.keep_call(None));
             assert_eq!(rig.woke(), []);
         } else {
             rig.pass(HANDLING_DEADLINE);
@@ -347,7 +349,7 @@ fn a_record_that_drops_its_request_cancels_it() {
     rig.up(APP);
     call(&mut rig);
     rig.took();
-    rig.apply(|core| core.features.probe.keep_call(None));
+    rig.change(|core| core.features.probe.keep_call(None));
     assert_eq!(rig.took(), ["cancel 40 Withdrawn"]);
     rig.answer(APP, activated());
     assert_eq!(rig.woke(), []);
@@ -360,7 +362,7 @@ fn a_follow_wakes_its_record_at_its_ending_alone() {
     let follow = rig.listening();
     rig.tell(follow, EventKind::UiaFocus, 7);
     assert_eq!(rig.woke(), []);
-    let told = rig.apply(|core| core.features.probe.told().to_vec());
+    let told = rig.change(|core| core.features.probe.told().to_vec());
     assert_eq!(told.len(), 1);
     let ended = Outcome::Ended(EndReason::FollowEnded);
     let listener = rig.generation(Peer::Listener);
@@ -402,7 +404,7 @@ fn a_follow_that_cannot_be_opened_wakes_its_record() {
 fn dropping_a_follow_cancels_it() {
     let mut rig = Rig::new();
     rig.listening();
-    rig.apply(|core| core.features.probe.keep_follow(None));
+    rig.change(|core| core.features.probe.keep_follow(None));
     assert_eq!(rig.took(), ["cancel Listener Withdrawn"]);
     let open = &rig.peers[&rig.generation(Peer::Listener)].open;
     assert_eq!(open.len(), 0);
@@ -413,12 +415,12 @@ fn dropping_a_follow_cancels_it() {
 fn a_follow_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
     for dropped in [false, true] {
         let mut rig = Rig::new();
-        rig.apply(|core| core.serve(Peer::Listener));
+        rig.does(|cx| cx.serve(Peer::Listener));
         rig.watch_desktop();
         rig.pass(HANDLING_DEADLINE * 2);
         assert_eq!(rig.woke(), []);
         if dropped {
-            rig.apply(|core| core.features.probe.keep_follow(None));
+            rig.change(|core| core.features.probe.keep_follow(None));
         }
         rig.took();
         rig.ready(Peer::Listener);
@@ -440,8 +442,7 @@ fn a_reader_keeps_what_core_names_and_nothing_else() {
     rig.probe(|mut cx: Cx| async move {
         for _ in 0..2 {
             let node = node(&mut cx).await;
-            cx.apply(move |core| core.features.probe.keep_node(Some(node)))
-                .await;
+            cx.change(move |core| core.features.probe.keep_node(Some(node)));
         }
         ask(cx, APP, 1).await
     });
@@ -450,7 +451,7 @@ fn a_reader_keeps_what_core_names_and_nothing_else() {
     rig.answer(APP, found(2));
     assert_eq!(rig.keeps(APP), ids(&[2]), "the record names it alone");
     rig.answer(APP, activated());
-    rig.apply(|core| core.features.probe.keep_node(None));
+    rig.change(|core| core.features.probe.keep_node(None));
     assert_eq!(rig.kept(APP), ids(&[]));
 }
 
@@ -531,17 +532,15 @@ fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
     rig.up(APP);
     rig.probe(|mut cx: Cx| async move {
         let first = node(&mut cx).await;
-        cx.apply(move |core| core.features.probe.keep_node(Some(first)))
-            .await;
+        cx.change(move |core| core.features.probe.keep_node(Some(first)));
         Ended::Done
     });
     rig.answer(APP, found(1));
     rig.probe(|mut cx: Cx| async move {
-        let first = cx.read(|core| core.features.probe.node().cloned()).await;
+        let first = cx.read(|core| core.features.probe.node().cloned());
         let first = first.expect("the record keeps it");
         let second = node(&mut cx).await;
-        cx.apply(move |core| core.features.probe.keep_node(Some(second)))
-            .await;
+        cx.change(move |core| core.features.probe.keep_node(Some(second)));
         let _ = cx.ask(APP, act(&first)).await;
         Ended::Done
     });
@@ -563,7 +562,7 @@ fn one_question_names_the_elements_of_two_events() {
     rig.probe(|mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let mut plan = Plan::new();
-        for element in elements.await {
+        for element in elements {
             plan.add(step::Activate {
                 subject: (&element.0).into(),
             });
@@ -623,11 +622,8 @@ fn a_question_and_a_watch_keep_what_they_name() {
         let asked = act(&node(&mut cx).await);
         let _ = cx.ask(APP, asked).await;
         let follow = step::Follow::of(&node(&mut cx).await, FollowGroup::Base, None);
-        cx.apply(move |core| {
-            let call = core.call(APP, follow, RecordKey::Probe);
-            core.features.probe.keep_follow(Some(call));
-        })
-        .await;
+        let call = cx.call(APP, follow, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_follow(Some(call)));
         Ended::Done
     });
     rig.answer(APP, found(1));
@@ -637,7 +633,7 @@ fn a_question_and_a_watch_keep_what_they_name() {
     assert_eq!(rig.keeps(APP), ids(&[]));
     rig.answer(APP, found(2));
     assert_eq!(rig.kept(APP), ids(&[2]));
-    rig.apply(|core| core.features.probe.keep_follow(None));
+    rig.change(|core| core.features.probe.keep_follow(None));
     assert_eq!(rig.kept(APP), ids(&[]));
 }
 
@@ -681,7 +677,7 @@ fn core_logs_once_for_each_run_of_a_reader_that_it_holds_too_many_objects() {
 fn a_step_naming_another_plans_is_never_sent() {
     let mut rig = Rig::new();
     rig.up(APP);
-    let last = rig.apply(|core| core.mint());
+    let last = rig.change(Core::mint);
     let next = RequestNumber(last.0.saturating_add(1));
     rig.defects = vec![Defect::Plan(next)];
     rig.probe(|mut cx: Cx| async move {
@@ -691,7 +687,7 @@ fn a_step_naming_another_plans_is_never_sent() {
             subject: plan.result(&other),
         });
         let got = cx.ask(APP, plan).await.map(|_answers| ());
-        cx.apply(move |core| core.say(format!("{got:?}"))).await;
+        cx.say(format!("{got:?}"));
         Ended::Done
     });
     assert_eq!(rig.took(), ["say Err(Refused(Malformed))"]);
@@ -707,7 +703,7 @@ fn answers_read_through_another_plans_handle_are_a_defect() {
         let (plan, _) = plan(1);
         let mut got = cx.ask(APP, plan).await.expect("answered");
         let got = got.get(other);
-        cx.apply(move |core| core.say(format!("{got:?}"))).await;
+        cx.say(format!("{got:?}"));
         Ended::Done
     });
     rig.defects = vec![Defect::Misread(rig.last(APP))];
@@ -717,20 +713,16 @@ fn answers_read_through_another_plans_handle_are_a_defect() {
     assert_eq!(rig.defects, []);
 }
 
-/// A commit asks its follow and takes the node into its record in one
-/// change.
+/// A commit asks its follow, and then takes the node into its record.
 #[test]
-fn a_call_may_name_an_id_the_same_change_moves_into_a_record() {
+fn a_call_may_name_an_id_the_next_change_moves_into_a_record() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.probe(|mut cx: Cx| async move {
         let node = node(&mut cx).await;
-        cx.apply(move |core| {
-            let follow = step::Follow::of(&node, FollowGroup::Base, None);
-            let call = core.call(APP, follow, RecordKey::Probe);
-            core.features.probe.commit(Some(node), call);
-        })
-        .await;
+        let follow = step::Follow::of(&node, FollowGroup::Base, None);
+        let call = cx.call(APP, follow, RecordKey::Probe);
+        cx.change(|core| core.features.probe.commit(Some(node), call));
         Ended::Done
     });
     rig.took();
@@ -773,7 +765,7 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
 
 async fn copy(mut cx: Cx) -> Ended {
     let copied = cx.blocking(Clipboard::write("text".to_owned())).await;
-    cx.apply(move |core| core.say(format!("{copied:?}"))).await;
+    cx.say(format!("{copied:?}"));
     Ended::Done
 }
 
@@ -798,8 +790,8 @@ fn blocking_work_answers_its_job() {
 fn an_utterance_wakes_the_record_it_was_spoken_for() {
     let mut rig = Rig::new();
     let listen = rig.last(Peer::Speech);
-    let utterance = rig.apply(|core| core.say_for(RecordKey::Probe, "text"));
-    rig.apply(|core| core.say("unawaited"));
+    let utterance = rig.does(|cx| cx.say_for(RecordKey::Probe, "text"));
+    rig.does(|cx| cx.say("unawaited"));
     assert_eq!(rig.driver.dump().utterances(), 1);
     for number in [utterance, UtteranceId(utterance.0 + 1)] {
         let utterance = number;
@@ -822,14 +814,14 @@ fn an_utterance_wakes_the_record_it_was_spoken_for() {
 fn a_records_answer_brings_its_ids() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.apply(|core| {
+    rig.does(|cx| {
         let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
-        let read = core.call(APP, read, RecordKey::Probe);
-        core.features.probe.keep_read(read);
+        let read = cx.call(APP, read, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_read(read));
     });
     rig.answer(APP, found(1));
     assert_eq!(rig.woke(), [Woke::Answered]);
-    assert!(rig.apply(|core| core.features.probe.node().is_some()));
+    assert!(rig.change(|core| core.features.probe.node().is_some()));
 }
 
 /// A request out keeps what it names, though its record names it no more.
@@ -840,17 +832,37 @@ fn a_records_request_keeps_the_ids_it_names() {
     rig.probe(|mut cx: Cx| async move {
         let (mut plan, acts) = (Plan::new(), act(&node(&mut cx).await));
         plan.add(acts);
-        cx.apply(move |core| {
-            let call = core.call(APP, plan, RecordKey::Probe);
-            core.features.probe.keep_call(Some(call));
-        })
-        .await;
+        let call = cx.call(APP, plan, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_call(Some(call)));
         Ended::Done
     });
     rig.answer(APP, found(1));
     assert_eq!(rig.kept(APP), ids(&[1]));
-    rig.apply(|core| core.features.probe.keep_call(None));
+    rig.change(|core| core.features.probe.keep_call(None));
     assert_eq!(rig.kept(APP), ids(&[]));
+}
+
+/// The record's question alone named the node.
+#[test]
+fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.probe(|mut cx: Cx| async move {
+        let (mut plan, acts) = (Plan::new(), act(&node(&mut cx).await));
+        plan.add(acts);
+        let call = cx.call(APP, plan, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_call(Some(call)));
+        cx.change(|core| core.features.probe.keep_call(None));
+        ask(cx, APP, 1).await
+    });
+    let answer = fixtures::ended(rig.last(APP), found(1));
+    let answer = Input::Answer(rig.generation(APP), answer);
+    let effects = rig.driver.step(answer, rig.now).into_iter();
+    let held = effects.filter_map(|effect| match effect {
+        Effect::Send(_, ToPeer::Ask(ask), _) => Some(ask.held.ids.len()),
+        _ => None,
+    });
+    assert_eq!(held.collect::<Vec<_>>(), [1, 0]);
 }
 
 /// A job that pumps still has what it read before.
@@ -860,8 +872,7 @@ fn a_paused_jobs_ids_are_kept() {
     rig.up(APP);
     rig.probe(|mut cx: Cx| async move {
         let node = node(&mut cx).await;
-        cx.apply(|core| core.push(Job::new("pumped", |cx| ask(cx, APP, 1))))
-            .await;
+        cx.queue(Job::new("pumped", |cx| ask(cx, APP, 1)));
         cx.run_pending().await;
         drop(node);
         Ended::Done
@@ -870,22 +881,19 @@ fn a_paused_jobs_ids_are_kept() {
     assert_eq!(rig.keeps(APP), ids(&[1]));
 }
 
-/// Has a job read node 1, and then in one change queue a job that waits for
-/// another application and one that acts on the node.
+/// Has a job read node 1, and then queue a job that waits for another
+/// application and one that acts on the node.
 fn queues_a_job_about_a_node(rig: &mut Rig) {
     rig.up(APP);
     rig.up(OTHER);
     rig.probe(|mut cx: Cx| async move {
         let acts = act(&node(&mut cx).await);
-        cx.apply(move |core| {
-            core.push(Job::new("between", |cx| ask(cx, OTHER, 1)));
-            core.push(Job::new("acts", move |mut cx: Cx| async move {
-                let got = cx.ask(APP, acts).await;
-                cx.apply(move |core| core.say(format!("{got:?}"))).await;
-                Ended::Done
-            }));
-        })
-        .await;
+        cx.queue(Job::new("between", |cx| ask(cx, OTHER, 1)));
+        cx.queue(Job::new("acts", move |mut cx: Cx| async move {
+            let got = cx.ask(APP, acts).await;
+            cx.say(format!("{got:?}"));
+            Ended::Done
+        }));
         Ended::Done
     });
     rig.took();

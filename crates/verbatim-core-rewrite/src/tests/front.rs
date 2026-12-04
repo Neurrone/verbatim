@@ -47,7 +47,7 @@ fn reads(window: u64) -> Job {
 async fn copy(mut cx: Cx) -> Ended {
     let copying = Clipboard::write("text".to_owned());
     if let Ok(copied) = cx.blocking(copying).await {
-        cx.apply(move |core| core.say(format!("{copied:?}"))).await;
+        cx.say(format!("{copied:?}"));
     }
     Ended::Done
 }
@@ -58,8 +58,7 @@ fn focus_of(rig: &mut Rig, peer: Peer, window: u64) {
         let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
         let found = cx.ask(peer, read).await;
         let node = found.expect("answered").expect("read").node;
-        cx.apply(move |core| core.features.probe.keep_node(Some(node)))
-            .await;
+        cx.change(move |core| core.features.probe.keep_node(Some(node)));
         Ended::Done
     });
     let read = fixtures::node_read(1, window, PropertyValues::default());
@@ -77,9 +76,9 @@ fn focus(rig: &mut Rig, window: u64) {
 
 /// Has the probe's record ask about window `window`.
 fn call(rig: &mut Rig, window: u64) {
-    rig.apply(move |core| {
-        let call = core.call(APP, plan(window).0, RecordKey::Probe);
-        core.features.probe.keep_call(Some(call));
+    rig.does(move |cx| {
+        let call = cx.call(APP, plan(window).0, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_call(Some(call)));
     });
 }
 
@@ -123,7 +122,7 @@ fn a_stuck_caret_watch_ends_after_the_user_leaves() {
 fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front() {
     let mut rig = Rig::new();
     rig.goes_to(&[1]);
-    rig.apply(|core| core.serve(APP));
+    rig.does(|cx| cx.serve(APP));
     rig.step(Input::Probe(reads(1)));
     rig.step(Input::Probe(says("next")));
     rig.goes_to(&[3]);
@@ -233,7 +232,7 @@ fn another_kind_of_wait_starts_the_time_again() {
                 let _ = cx.blocking(Clipboard::read()).await;
             }
             let _ = cx.ask(APP, plan(1).0).await;
-            cx.apply(|core| core.say("over")).await;
+            cx.say("over");
             Ended::Done
         });
         rig.pass(just_under(HANDLING_DEADLINE));
@@ -514,7 +513,7 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
 fn a_request_frees_its_reader_half_a_second_after_it_was_sent() {
     let mut rig = Rig::new();
     rig.goes_to(&[3]);
-    rig.apply(|core| core.serve(APP));
+    rig.does(|cx| cx.serve(APP));
     call(&mut rig, 1);
     rig.step(Input::Probe(reads(3)));
     rig.pass(CHECK + CHECK / 2);
@@ -535,7 +534,7 @@ fn a_withdrawn_request_in_the_way_is_stopped_whatever_withdrew_it() {
     let withdrawals: [(&str, Withdraws); 4] = [
         ("its ticket dropped", |rig| {
             call(rig, 1);
-            rig.apply(|core| core.features.probe.keep_call(None));
+            rig.change(|core| core.features.probe.keep_call(None));
         }),
         ("given up", |rig| {
             rig.step(Input::Probe(reads(1)));
@@ -589,7 +588,7 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
     for (name, shows, forgotten) in shown {
         let mut rig = in_window(3);
         call(&mut rig, 1);
-        rig.apply(|core| core.features.probe.keep_call(None));
+        rig.change(|core| core.features.probe.keep_call(None));
         rig.step(Input::Probe(reads(3)));
         shows(&mut rig);
         rig.step(Input::Probe(reads(3)));
@@ -617,7 +616,7 @@ fn hears(rig: &mut Rig, follow: RequestNumber, program: u32, window: u64) {
 fn asks_of(rig: &mut Rig, which: usize) {
     rig.probe(move |mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
-        let subject = (&elements.await[which].0).into();
+        let subject = (&elements[which].0).into();
         let _ = cx.ask(Peer::Listener, step::Activate { subject }).await;
         Ended::Done
     });
@@ -625,12 +624,13 @@ fn asks_of(rig: &mut Rig, which: usize) {
 
 /// Has the probe's record ask the listener about the older of them.
 fn calls_of(rig: &mut Rig) {
-    rig.apply(|core| {
-        let subject = (&core.features.probe.elements()[0].0).into();
+    rig.does(|cx| {
+        let elements = cx.read(|core| core.features.probe.elements().to_vec());
+        let subject = (&elements[0].0).into();
         let mut plan = Plan::new();
         plan.add(step::Activate { subject });
-        let call = core.call(Peer::Listener, plan, RecordKey::Probe);
-        core.features.probe.keep_call(Some(call));
+        let call = cx.call(Peer::Listener, plan, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_call(Some(call)));
     });
 }
 
@@ -663,7 +663,7 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
         hears(&mut rig, follow, 60, 1);
         hears(&mut rig, follow, 60, 3);
         calls_of(&mut rig);
-        rig.apply(|core| core.features.probe.keep_call(None));
+        rig.change(|core| core.features.probe.keep_call(None));
         hears(&mut rig, follow, 70, 5);
         asks_of(&mut rig, 1);
         rig.answer(Peer::Listener, activated());
@@ -696,11 +696,12 @@ fn an_older_result_forgets_no_newer_withdrawn_request() {
 
 /// Has the probe's record watch the focus.
 fn watch_focus(rig: &mut Rig) {
-    rig.apply(|core| {
-        let node = core.features.probe.node().expect("a focus");
-        let follow = step::Follow::of(node, FollowGroup::Base, None);
-        let call = core.call(APP, follow, RecordKey::Probe);
-        core.features.probe.keep_follow(Some(call));
+    rig.does(|cx| {
+        let node = cx.read(|core| core.features.probe.node().cloned());
+        let node = node.expect("a focus");
+        let follow = step::Follow::of(&node, FollowGroup::Base, None);
+        let call = cx.call(APP, follow, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_follow(Some(call)));
     });
 }
 
@@ -741,7 +742,7 @@ fn a_withdrawn_watch_in_the_way_is_stopped_once() {
     let mut rig = in_window(1);
     focus(&mut rig, 1);
     watch_focus(&mut rig);
-    rig.apply(|core| {
+    rig.change(|core| {
         core.features.probe.keep_follow(None);
         core.features.probe.keep_node(None);
     });

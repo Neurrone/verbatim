@@ -46,7 +46,7 @@ async fn works(mut cx: Cx) -> Ended {
 
 /// Waits for what is pending, which waits for an answer.
 async fn pumps(mut cx: Cx) -> Ended {
-    cx.apply(|core| core.push(Job::new("pumped", reads))).await;
+    cx.queue(Job::new("pumped", reads));
     cx.run_pending().await;
     Ended::Done
 }
@@ -126,7 +126,7 @@ fn a_caret_watch_need_not_be_its_questions_first_step() {
         let (mut plan, _) = plan(1);
         plan.add(caret_watch(from));
         let ended = cx.ask(APP, plan).await.map(|_answers| ());
-        cx.apply(move |core| core.say(format!("{ended:?}"))).await;
+        cx.say(format!("{ended:?}"));
         Ended::Done
     });
     rig.answer(APP, caret_read());
@@ -155,7 +155,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
     rig.up(APP);
     rig.probe(|mut cx| async move {
         let from = baseline(&mut cx).await;
-        cx.apply(|core| core.push(Job::new("pumped", reads))).await;
+        cx.queue(Job::new("pumped", reads));
         cx.run_pending().await;
         watch(&mut cx, from).await;
         Ended::Done

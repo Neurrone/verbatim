@@ -13,8 +13,8 @@ the invariants of
 applications do, and whether there are faults. It returns the run's `Choices`,
 the first rule it broke, the faults it reached and what Core did at each step.
 A panic is a broken rule like any other, so it has choices and shrinks, and so
-is a step that never ends while jobs keep asking Core for something. A job that
-loops without asking anything hangs the test.
+is a step in which jobs never stop calling their context. A job that loops
+without a call hangs the test.
 
 `Sim` in `run.rs` is the scheduler. It owns the clock, one first-in, first-out
 queue for each direction of each pipe, the applications, and every process's
@@ -99,6 +99,5 @@ reach it.
   queue tells this from a working process ended for nothing.
 - The design's other invariants, on registrations, `Release` jobs, worker
   generations and recordings, need the readers' own roots and recorded worlds.
-- The world-change check compares the values of reads, so it misses a carried
-  value when a later read of the same type finds the same, and it reports a job
-  that used a value before its wait alone.
+- The world-change check compares the values of reads, so it reports a job that
+  used a value before its wait alone.

@@ -81,7 +81,7 @@ pub(crate) fn told(item: Item) -> Option<Job> {
 /// The job that takes a record's wake.
 pub(crate) fn wake(wake: Wake, cx: Cx) -> Running {
     match wake.key() {
-        RecordKey::Peer(peer) => Box::pin(peers::wake(peer, wake, cx)),
-        RecordKey::Probe => Box::pin(probe::wake(wake, cx)),
+        RecordKey::Peer(peer) => peers::wake(peer, wake, cx),
+        RecordKey::Probe => probe::wake(wake, cx),
     }
 }

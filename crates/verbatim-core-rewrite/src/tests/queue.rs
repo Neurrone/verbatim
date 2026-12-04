@@ -48,8 +48,8 @@ fn a_newer_event_takes_the_last_place() {
     rig.step(Input::Probe(holding()));
     rig.tell(follow, EventKind::NameChange, 1);
     let between = Job::new("between", |mut cx| async move {
-        let told = cx.read(|core| core.features.probe.told().len()).await;
-        cx.apply(move |core| core.say(format!("{told} told"))).await;
+        let told = cx.read(|core| core.features.probe.told().len());
+        cx.say(format!("{told} told"));
         Ended::Done
     });
     rig.step(Input::Probe(between));
@@ -79,7 +79,7 @@ fn an_event_of_the_current_round_is_not_replaced() {
 fn pumping() -> Job {
     Job::new("pumping", |mut cx| async move {
         cx.run_pending().await;
-        cx.apply(|core| core.say("resumed")).await;
+        cx.say("resumed");
         Ended::Done
     })
 }
@@ -91,11 +91,8 @@ fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
     rig.step(Input::Probe(holding()));
     rig.step(Input::Probe(pumping()));
     let pushing = Job::new("pushing", |mut cx| async move {
-        cx.apply(|core| {
-            core.say("waited");
-            core.push(says("later"));
-        })
-        .await;
+        cx.say("waited");
+        cx.queue(says("later"));
         Ended::Done
     });
     rig.step(Input::Probe(pushing));
@@ -159,7 +156,7 @@ fn a_pump_inside_a_pump_resumes_first() {
     for name in ["outer", "inner"] {
         rig.probe(move |mut cx| async move {
             cx.run_pending().await;
-            cx.apply(move |core| core.say(name)).await;
+            cx.say(name);
             Ended::Done
         });
     }
@@ -177,9 +174,9 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.probe(|mut cx| async move {
-        cx.apply(|core| core.push(holding())).await;
+        cx.queue(holding());
         cx.run_pending().await;
-        cx.apply(|core| core.say("resumed")).await;
+        cx.say("resumed");
         Ended::Done
     });
     assert_eq!(rig.took(), ["ask 40 Activate"]);
@@ -213,10 +210,10 @@ fn a_job_waiting_on_anything_but_its_context_is_ended() {
 fn a_wake_waits_its_turn() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.apply(|core| {
+    rig.does(|cx| {
         let key = crate::features::RecordKey::Probe;
-        let due = core.due_in(Duration::from_millis(10), key);
-        core.features.probe.keep_due(Some(due));
+        let due = cx.due_in(Duration::from_millis(10), key);
+        cx.change(|core| core.features.probe.keep_due(Some(due)));
     });
     rig.step(Input::Probe(holding()));
     rig.pass(Duration::from_millis(20));
@@ -228,12 +225,12 @@ fn a_wake_waits_its_turn() {
 #[test]
 fn a_dropped_time_wakes_nothing() {
     let mut rig = Rig::new();
-    rig.apply(|core| {
+    rig.does(|cx| {
         let key = crate::features::RecordKey::Probe;
-        let due = core.due_in(Duration::from_millis(10), key);
-        core.features.probe.keep_due(Some(due));
+        let due = cx.due_in(Duration::from_millis(10), key);
+        cx.change(|core| core.features.probe.keep_due(Some(due)));
     });
-    rig.apply(|core| core.features.probe.keep_due(None));
+    rig.change(|core| core.features.probe.keep_due(None));
     rig.pass(Duration::from_millis(20));
     assert_eq!(rig.woke(), []);
 }

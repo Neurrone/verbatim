@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::mpsc::Sender;
+use std::time::Duration;
 
 use verbatim_model::peer::{PeerGeneration, Refusal, RequestNumber, Time, Unanswered};
 use verbatim_model::{KeySeq, UtteranceId};
@@ -32,10 +33,11 @@ pub(crate) enum Notice {
 
 /// A request a record awaits, held by the variant that awaits it. Dropping
 /// it cancels the request.
+#[must_use]
 pub struct Call<A> {
     number: RequestNumber,
     dropped: Sender<Notice>,
-    answer: PhantomData<*const A>,
+    answer: PhantomData<fn() -> A>,
 }
 
 impl<A: 'static> Call<A> {
@@ -96,10 +98,10 @@ pub(crate) struct TimerNumber(u64);
 /// A time a record awaits, held by the variant that awaits it. Dropping it
 /// cancels its timer.
 #[derive(Debug)]
+#[must_use]
 pub struct Due {
     timer: TimerNumber,
     drops: Sender<Notice>,
-    _not_send: NotSend,
 }
 
 impl Due {
@@ -123,6 +125,14 @@ impl Drop for Due {
         // With the driver gone there is nothing left to cancel.
         let _ = self.drops.send(Notice::Due(self.timer));
     }
+}
+
+/// The time `delay` after `now`.
+pub(crate) fn after(now: Time, delay: Duration) -> Time {
+    Time(
+        now.0
+            .saturating_add(u64::try_from(delay.as_micros()).unwrap_or(u64::MAX)),
+    )
 }
 
 /// What a timer does when its time comes.
@@ -171,7 +181,6 @@ impl Timers {
         Due {
             timer: number,
             drops: self.drops(),
-            _not_send: NotSend::default(),
         }
     }
 

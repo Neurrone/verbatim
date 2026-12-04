@@ -2,32 +2,33 @@
 //! driver's own records, and then runs the queue's jobs until each waits
 //! (`docs/design/rewrite/design.md`, "Core's queue and its async rules").
 
+use std::cell::{Ref, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, StepOutcome};
 use verbatim_model::peer::{
-    AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
-    HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Role, Time, ToPeer,
-    Unanswered, WINDOW,
+    AbortedBy, Answer, Ask, Asked, Asks, Bound, Cancel, CancelReason, Counted, EndReason, Fate,
+    Handled, HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Role, Time,
+    ToPeer, Unanswered, WINDOW,
 };
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId, WindowHandle};
 
-use super::cx::Wanted;
+use super::cx::Cx;
 use super::keys::{HeldKey, Press, RELEASE_AFTER};
 use super::kinds::Kind;
 use super::links::{
-    self, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Out, Owner, Peer,
-    Posed, State, Unsent,
+    self, AnyOutcome, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Out,
+    Owner, Peer, Posed, State, Unsent,
 };
 use super::peers;
-use super::queue::{Front, WaitPoint, Waits};
+use super::queue::{Front, Running, WaitPoint, Waits};
 use super::speech::{Speech, SpeechItem};
-use super::tickets::{Notice, Timed, Timers, Wake, WakeCause};
-use super::turn::{Emit, after};
+use super::tickets::{Call, Notice, Timed, Timers, Wake, WakeCause, after};
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
 use crate::features::{self, Job, RecordKey, probe};
@@ -149,8 +150,14 @@ pub enum Defect {
 
 /// Core's driver.
 pub struct Driver {
-    core: Core,
-    wanted: (Sender<Wanted>, Receiver<Wanted>),
+    cx: Cx,
+    /// The running job, last, and those paused under it.
+    jobs: Vec<Running>,
+}
+
+/// What the driver and its running job take turns to use.
+pub(super) struct Shared {
+    pub(super) core: Core,
     notices: Receiver<Notice>,
     check: check::Next,
     wake_at: Option<Time>,
@@ -158,6 +165,9 @@ pub struct Driver {
     /// Whether what jobs have read is changed as each pumps.
     #[cfg(feature = "sim")]
     disturbs: bool,
+    /// How many calls jobs have made in this step.
+    #[cfg(feature = "sim")]
+    calls: u32,
 }
 
 /// What a dump shows of the driver.
@@ -236,74 +246,96 @@ impl Driver {
     #[must_use]
     pub fn new(now: Time) -> Self {
         let (notice, notices) = channel();
-        let mut driver = Self {
+        let mut shared = Shared {
             core: Core::new(now, Timers::new(notice)),
-            wanted: channel(),
             notices,
             check: check::Next::None,
             wake_at: None,
             effects: Vec::new(),
             #[cfg(feature = "sim")]
             disturbs: false,
+            #[cfg(feature = "sim")]
+            calls: 0,
         };
         for peer in [Peer::Supervisor, Peer::Speech] {
-            let generation = PeerGeneration(driver.core.mint());
-            let state = State::Up(driver.generation(generation));
-            driver.core.links.open(generation, Link { peer, state });
+            let generation = PeerGeneration(shared.core.mint());
+            let state = State::Up(shared.generation(generation));
+            shared.core.links.open(generation, Link { peer, state });
         }
-        if let Some(speech) = driver.serving(Peer::Speech) {
-            driver.post_own(speech, Asked::Listen, Owner::Listen(speech), None);
+        if let Some(speech) = shared.core.links.serving(Peer::Speech) {
+            shared.post_own(speech, Asked::Listen, Owner::Listen(speech), None);
         }
-        driver
+        Self {
+            cx: Cx {
+                shared: Rc::new(RefCell::new(shared)),
+            },
+            jobs: Vec::new(),
+        }
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.
     #[must_use]
     pub fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
-        self.core.links.serving(peer)
+        self.core().links.serving(peer)
     }
 
-    /// Core's records.
+    /// Core's records, let go of before the next step.
     #[must_use]
-    pub const fn core(&self) -> &Core {
-        &self.core
+    pub fn core(&self) -> Ref<'_, Core> {
+        Ref::map(self.cx.shared.borrow(), |shared| &shared.core)
     }
 
     /// What a dump shows.
     #[must_use]
     pub fn dump(&self) -> Dump {
-        let front = self.core.queue.front();
-        let requests = self.core.links.requests().into_iter();
+        let core = self.core();
+        let front = core.queue.front();
+        let requests = core.links.requests().into_iter();
         Dump {
             front: front.and_then(Front::point),
             awaited: front.and_then(|front| match front.run.waits {
                 Waits::Answer(number) | Waits::CaretWatch(number) => Some(number),
                 Waits::Nothing | Waits::Work(..) => None,
             }),
-            paused: self.core.queue.paused(),
-            waiting: self.core.queue.len(),
+            paused: core.queue.paused(),
+            waiting: core.queue.len(),
             requests: requests.map(|(number, _)| number).collect(),
-            utterances: self.core.utterances.awaited(),
-            held: self.core.links.held(),
+            utterances: core.utterances.awaited(),
+            held: core.links.held(),
         }
     }
 
     /// When the earliest timer is due.
     #[must_use]
     pub fn next_due(&self) -> Option<Time> {
-        self.core.timers.next()
+        self.core().timers.next()
     }
 
     /// Has each pump also run a job that changes what the pumping one read.
     #[cfg(feature = "sim")]
     #[must_use]
-    pub const fn disturbing(mut self) -> Self {
-        self.disturbs = true;
+    pub fn disturbing(self) -> Self {
+        self.cx.shared.borrow_mut().disturbs = true;
         self
     }
 
     /// Takes `input` at `now`, and runs what it lets run.
     pub fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
+        self.cx.shared.borrow_mut().begin(input, now);
+        self.run();
+        let mut shared = self.cx.shared.borrow_mut();
+        shared.write();
+        std::mem::take(&mut shared.effects)
+    }
+}
+
+impl Shared {
+    /// Takes `input` at `now`, and fires the timers due.
+    fn begin(&mut self, input: Input, now: Time) {
+        #[cfg(feature = "sim")]
+        {
+            self.calls = 0;
+        }
         self.core.now = now;
         if matches!(input, Input::Time) {
             // The wake asked for has come, so the next one is asked anew.
@@ -315,9 +347,6 @@ impl Driver {
             self.fired(timed, WakeCause::Fired(timer));
             self.take_notices();
         }
-        self.run();
-        self.write();
-        std::mem::take(&mut self.effects)
     }
 
     fn log(&mut self, decision: Decision) {
@@ -417,7 +446,7 @@ impl Driver {
                 self.settle(number, EndedBy::Peer(from), ending);
                 // Nothing is heard without the desktop's follow, and the
                 // listener has no other.
-                if over && self.serving(Peer::Listener) == Some(from) {
+                if over && self.core.links.serving(Peer::Listener) == Some(from) {
                     self.kill(from);
                 }
             }
@@ -529,7 +558,7 @@ impl Driver {
         }
     }
 
-    fn take_notices(&mut self) {
+    pub(super) fn take_notices(&mut self) {
         while let Ok(notice) = self.notices.try_recv() {
             match notice {
                 Notice::Due(timer) => self.core.timers.cancel(timer),
@@ -798,8 +827,24 @@ impl Driver {
         }
     }
 
+    /// Runs `peer`, unless Core wants it run already.
+    pub(super) fn run_peer(&mut self, peer: Peer) {
+        if !self.core.peers.wants(peer) {
+            self.run_anew(peer);
+        }
+    }
+
+    /// Runs `peer` anew.
+    pub(super) fn run_anew(&mut self, peer: Peer) {
+        let generation = PeerGeneration(self.core.mint());
+        self.core.peers.served(peer, generation, self.core.now);
+        self.serve(peer, generation);
+    }
+
     fn serve(&mut self, peer: Peer, generation: PeerGeneration) {
-        let (Some(role), Some(supervisor)) = (peer.role(), self.serving(Peer::Supervisor)) else {
+        let (Some(role), Some(supervisor)) =
+            (peer.role(), self.core.links.serving(Peer::Supervisor))
+        else {
             return;
         };
         let state = State::Starting {
@@ -816,7 +861,7 @@ impl Driver {
 
     /// Ends what a `Serve` runs: its pipe's end then ends its generation,
     /// unless it was never up.
-    fn unserve(&mut self, generation: PeerGeneration) {
+    pub(super) fn unserve(&mut self, generation: PeerGeneration) {
         let why = Unanswered::Ended(EndReason::ProcessExited);
         self.withdraw(generation.0, CancelReason::Withdrawn, why);
     }
@@ -876,32 +921,46 @@ impl Driver {
         );
     }
 
-    /// Does what a job's change emitted, in order.
-    fn emit(&mut self, emitted: Vec<Emit>) {
-        for emit in emitted {
-            match emit {
-                Emit::Say(utterance, speech) => {
-                    let front = self.core.queue.front();
-                    let fence = front.map_or(KeySeq::NONE_YET, |front| front.fence);
-                    self.effects.push(Effect::Say(utterance, fence, speech));
-                }
-                Emit::Push(job) => self.arrive(Kind::Other, job, None),
-                Emit::Call(peer, key, posed) => {
-                    let due = after(self.core.now, HANDLING_DEADLINE);
-                    self.ask(peer, posed, due, |deliver| Owner::Record(key, deliver));
-                }
-                Emit::Serve(peer, generation) => self.serve(peer, generation),
-                Emit::Unserve(peer) => {
-                    if let Some(generation) = self.serving(peer) {
-                        self.unserve(generation);
-                    }
-                }
-                Emit::Pass(key) => {
-                    let sent = self.core.keys.pass(key);
-                    self.send_keys(sent);
-                }
-            }
+    // What jobs do at once.
+
+    /// Speaks for the running job, for a record if `key` is given.
+    pub(super) fn say(&mut self, key: Option<RecordKey>, speech: Speech) -> UtteranceId {
+        let utterance = self.core.utterances.mint(key);
+        let front = self.core.queue.front();
+        let fence = front.map_or(KeySeq::NONE_YET, |front| front.fence);
+        self.effects.push(Effect::Say(utterance, fence, speech));
+        utterance
+    }
+
+    pub(super) fn queue(&mut self, job: Job) {
+        self.arrive(Kind::Other, job, None);
+    }
+
+    /// Sends the running job's key, if the hook held it.
+    pub(super) fn send_key(&mut self) {
+        if let Some(key) = self.core.queue.key() {
+            let sent = self.core.keys.pass(key);
+            self.send_keys(sent);
         }
+    }
+
+    /// Asks `peer` for the record `key`.
+    pub(super) fn call<B: Asks>(
+        &mut self,
+        peer: Peer,
+        batch: B,
+        key: RecordKey,
+    ) -> Call<B::Answer> {
+        let number = self.core.mint();
+        let drops = self.core.timers.drops();
+        let posed = Posed::new(batch, number, drops.clone(), |outcome| {
+            let outcome: Result<B::Answer, Unanswered> = outcome;
+            let outcome: AnyOutcome = Box::new(outcome);
+            outcome
+        });
+        let due = after(self.core.now, HANDLING_DEADLINE);
+        self.ask(peer, posed, due, |deliver| Owner::Record(key, deliver));
+        Call::new(number, drops)
     }
 
     /// Ends the step: sends what is owed the peers, and says when to wake.

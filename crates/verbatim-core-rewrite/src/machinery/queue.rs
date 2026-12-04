@@ -55,8 +55,8 @@ impl std::fmt::Debug for WaitPoint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) struct EntryId(u64);
 
-/// A job's future, which may hold no fact of a record's.
-pub type Running = Pin<Box<dyn Future<Output = Ended> + Send>>;
+/// A job's future.
+pub type Running = Pin<Box<dyn Future<Output = Ended>>>;
 
 /// An entry: its name and its job.
 pub trait Entry: Sized {
@@ -76,6 +76,13 @@ pub(crate) enum Work {
     Wake(Wake),
 }
 
+// So a waiting job holds no `Cx`.
+const _: () = {
+    const fn sent<T: Send>() {}
+    sent::<Job>();
+    sent::<Wake>();
+};
+
 /// An entry in the line.
 #[derive(Debug)]
 pub(crate) struct Waiting {
@@ -89,7 +96,6 @@ pub(crate) struct Waiting {
 
 /// The running job.
 pub(crate) struct Run {
-    pub(super) future: Running,
     pub(super) waits: Waits,
     /// When its blocking work or its chain of requests began, from which the
     /// chain's one due time is counted (ADR 0003). Another kind of wait ends

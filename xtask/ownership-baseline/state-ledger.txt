@@ -88,16 +88,7 @@ Probe.due: Option<Due> -- handle
 Probe._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/cx.rs
-Wanted::Access.0: Access -- handle
-Wanted::Read.0: Box<dyn FnOnce(&Core) -> super::reads::Read + Send> -- handle
-Wanted::Ask.0: &'static Location<'static> -- owner
-Wanted::Ask.1: Peer -- owner
-Wanted::Ask.2: Pose -- handle
-Wanted::Pending.0: &'static Location<'static> -- owner
-Wanted::Pending.1: Sender<()> -- handle
-Wanted::Work.0: &'static Location<'static> -- owner
-Wanted::Work.1: ShellWork -- owner
-Wanted::Work.2: Worked -- handle
+Cx.shared: Rc<RefCell<Shared>> -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/driver.rs
 Effect::Send.0: PeerGeneration -- owner
@@ -133,16 +124,21 @@ Defect::Plan.0: RequestNumber -- owner
 Defect::Misread.0: RequestNumber -- owner
 Defect::Carried.0: &'static std::panic::Location<'static> -- owner
 Defect::Carried.1: Option<WaitPoint> -- owner
-Driver.core: Core -- owner
-Driver.wanted: (Sender<Wanted>, Receiver<Wanted>) -- handle
-Driver.notices: Receiver<Notice> -- handle
-Driver.check: check::Next -- owner
-Driver.wake_at: Option<Time> -- own-outbound-record
-Driver.effects: Vec<Effect> -- owner
-Driver.disturbs: bool -- configuration
+Driver.cx: Cx -- owner
+Driver.jobs: Vec<Running> -- owner
+Shared.core: Core -- owner
+Shared.notices: Receiver<Notice> -- handle
+Shared.check: check::Next -- owner
+Shared.wake_at: Option<Time> -- own-outbound-record
+Shared.effects: Vec<Effect> -- owner
+Shared.disturbs: bool -- configuration
+Shared.calls: u32 -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/driver/check.rs
 Next::Due._timer: Due -- handle
+
+## crates/verbatim-core-rewrite/src/machinery/driver/runner.rs
+Next::Start.0: Work -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
 HeldKey.key: KeySeq -- owner
@@ -220,7 +216,6 @@ Waiting.kind: Kind -- owner
 Waiting.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
 Waiting.key: Option<HeldKey> -- owner
 Waiting.work: Work -- owner
-Run.future: Running -- handle
 Run.waits: Waits -- owner
 Run.began: Option<Time> -- owner
 Run.reads: super::reads::Reads -- owner
@@ -247,7 +242,8 @@ Queue._not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/machinery/reads.rs
 Reads.0: Vec<Read> -- owner
 Read.at: &'static Location<'static> -- owner
-Read.find: Box<dyn Fn(&Core) -> String + Send> -- ordered-snapshot Core, as the job read it
+Read.key: (TypeId, String) -- owner
+Read.find: Box<dyn Fn(&Core) -> String> -- ordered-snapshot Core, as the job read it
 Read.found: String -- ordered-snapshot Core, as the job read it
 Read.changed: bool -- owner
 
@@ -265,11 +261,10 @@ Notice::Key.0: KeySeq -- owner
 Notice::Misread.0: RequestNumber -- owner
 Call.number: RequestNumber -- owner
 Call.dropped: Sender<Notice> -- handle
-Call.answer: PhantomData<*const A> -- handle
+Call.answer: PhantomData<fn() -> A> -- handle
 TimerNumber.0: u64 -- owner
 Due.timer: TimerNumber -- handle
 Due.drops: Sender<Notice> -- handle
-Due._not_send: NotSend -- handle
 Timed::Record.0: RecordKey -- owner
 Timed::Request.0: RequestNumber -- owner
 Timed::Silent.0: PeerGeneration -- owner

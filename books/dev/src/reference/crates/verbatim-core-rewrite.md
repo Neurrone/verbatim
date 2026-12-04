@@ -23,13 +23,22 @@ in order. It does four things:
 4. It sends each peer one `Cancel` for the requests Core stopped awaiting, an
    `Ack` where the peer's window is full, and says when Core must be woken.
 
-A job is an async function that holds a `Cx`. Every wait sends the driver
-what is wanted over a channel and leaves the function pending, so a job that
-waits on anything else is found by its having sent nothing, and is ended as a
-defect. `Cx::read` and `Cx::apply` run a closure over Core's records between
-two polls. What the closure says, queues or asks is collected in `Turn` and
-done in order once it returns, so a held view sent with a request is of the
-references as the whole change left them.
+A job is an async function that holds a `Cx`. Only `Cx::ask`,
+`Cx::run_pending` and `Cx::blocking` are awaited, and anything may happen
+meanwhile. Every other call acts at once, in the order it is written.
+`Cx::change` only changes records. Speaking, asking for a record and queueing
+are calls of their own.
+
+The driver's state is `Shared`, which the driver and each job's `Cx` hold
+together. They are on one thread and take turns, and `Cx::with`, through which
+every call goes, borrows it for that call alone. No code that has a `Cx` runs
+meanwhile: a closure given to `change` is `Send`, which a `Cx` is not, and a
+function given to `read` captures nothing. A job's future is in
+`Driver::jobs`, outside `Shared`, so a job may use its `Cx` from its first line
+until it has let go of all it holds.
+
+A wait leaves the function pending and says in the queue what it waits for. A
+job that is pending and waits for nothing there is ended as a defect.
 
 ## The queue
 
@@ -64,12 +73,11 @@ timer. A follow's `Call` ends with the follow.
 A follow is a request with no due time, so no check judges it. If the listener
 ends the desktop's follow, Core ends the listener, which is then run again.
 
-A change asks first and stores the ticket in a second statement, since the
-ask borrows all of Core:
+A job asks first, and then stores the ticket:
 
 ```rust,ignore
-let call = core.call(peer, step, RecordKey::Focus);
-core.focus.follow(call);
+let call = cx.call(peer, step, RecordKey::Focus);
+cx.change(move |core| core.focus.follow(call));
 ```
 
 ## Held views
@@ -92,7 +100,7 @@ A peer silent for 3 seconds is sent a `Ping`, and one silent for 6 more,
 stalled, or with too many abandoned workers is ended. `Peers`, which only jobs
 change, says which peers Core wants: one that ends is run again at once after
 its first failure, then after a wait that doubles from 1 second to 30. Asking
-for one already wanted (`Turn::serve`) does nothing, so neither a second
+for one already wanted (`Cx::serve`) does nothing, so neither a second
 process is started nor the wait cut short.
 
 ## The half-second check
@@ -114,13 +122,13 @@ for it.
 
 `KeyLine` keeps the keys the hook held or deferred, in order. A held key is
 kept in the queue with its press's job. The key goes when the job passes it
-(`Turn::pass`) or ends, or 150 milliseconds after its press whatever job is
+(`Cx::send_key`) or ends, or 150 milliseconds after its press whatever job is
 running, with the keys behind it up to the next held one. Its drop reaches the
-driver on the same channel as a dropped ticket's, and the driver reads that
-channel after each poll, before it does what the job asked.
+driver on the same channel as a dropped ticket's, which is read before each call
+that acts and after each poll.
 
 Passing a key also passes those ahead of it, which are paused jobs'; a job's end
-does not. After a wait a job asks `Turn::key_state` whether its key is still held,
+does not. After a wait a job reads `Core::key_state` whether its key is still held,
 was sent, or was dropped by a desktop switch or a reset of the hook's line.
 
 ## Tests
@@ -134,16 +142,17 @@ whichever test sent it.
 ## Values carried across a wait
 
 Under the `sim` feature the driver keeps each read a job makes
-(`machinery/reads.rs`), with its place in the code. When the job next acts
-after a wait, each read is made again against Core's records. One that now
-finds something else, and that the job did not make again itself, is the
-defect `Defect::Carried`. `Cx::read` takes a closure that can run twice for
-this reason.
+(`machinery/reads.rs`), with its place in the code. As the job goes on after a
+wait, each read is made again against Core's records. One that now finds
+something else, and that the job does not make again itself before it acts, is
+the defect `Defect::Carried`. `Cx::read` and `Cx::read_for` take a function that
+can run twice for this reason.
+
+A read is made again by one with the same function and, for `Cx::read_for`, the
+same argument. Each closure is a function of its own, so a job that reads a fact
+in two places names the function in both, as in `cx.read(Core::key_state)`.
 
 `Driver::disturbing` has each "run what's pending" also run a job that
 changes the records a paused job may have read
 (`features::disturbances`), so a value carried across it is found in every
 run. A feature whose record a job may read adds its own job there.
-
-The check does not see what `Cx::apply` returns, and takes a later read of the
-same type that finds the same value as the first one made again.

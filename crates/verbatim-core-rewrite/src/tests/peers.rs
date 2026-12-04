@@ -9,14 +9,14 @@ use verbatim_model::peer::{EndReason, Item, Outcome, Unanswered, fixtures};
 
 use super::{APP, OTHER, Rig, activated, ask, just_under, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
-use crate::machinery::turn::after;
+use crate::machinery::tickets::after;
 use crate::probe::Woke;
 use crate::{Decision, Effect, Ended, Input, Peer};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
     let mut rig = Rig::new();
-    rig.apply(|core| core.serve(APP));
+    rig.does(|cx| cx.serve(APP));
     rig.probe(|cx| ask(cx, APP, 1));
     assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
     rig.ready(APP);
@@ -43,7 +43,7 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
 #[test]
 fn a_request_unsent_at_its_due_time_is_never_sent() {
     let mut rig = Rig::new();
-    rig.apply(|core| core.serve(APP));
+    rig.does(|cx| cx.serve(APP));
     rig.probe(|cx| ask(cx, APP, 1));
     rig.took();
     rig.pass(verbatim_model::HANDLING_DEADLINE);
@@ -59,7 +59,7 @@ fn a_request_unsent_at_its_due_time_is_never_sent() {
 #[test]
 fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
     let mut rig = Rig::new();
-    rig.apply(|core| core.serve(APP));
+    rig.does(|cx| cx.serve(APP));
     rig.probe(|cx| ask(cx, APP, 1));
     rig.took();
     let fail = |rig: &mut Rig| {
@@ -87,7 +87,7 @@ fn a_peer_served_twice_is_run_once_and_answers_both_who_asked() {
     let mut rig = Rig::new();
     for _ in 0..2 {
         rig.probe(|mut cx| async move {
-            cx.apply(|core| core.serve(APP)).await;
+            cx.serve(APP);
             ask(cx, APP, 1).await
         });
     }
@@ -108,7 +108,7 @@ fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
     rig.took();
     // The second failure's replacement waits a second.
     rig.step(Input::PipeEnded(rig.generation(APP)));
-    rig.apply(|core| core.serve(APP));
+    rig.does(|cx| cx.serve(APP));
     rig.pass(just_under(Duration::from_secs(1)));
     assert_eq!(rig.took(), [""; 0]);
     rig.pass(Duration::from_micros(1));
@@ -158,7 +158,7 @@ fn a_new_generation_starts_afresh() {
     let late = fixtures::item(follow, 2, Item::Event(Box::new(late)));
     rig.step(Input::Answer(old, late));
     rig.ready(Peer::Listener);
-    assert_eq!(rig.apply(|core| core.features.probe.told().len()), 1);
+    assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
     rig.probe(|cx| ask(cx, Peer::Listener, 1));
     let new = rig.generation(Peer::Listener);
     let held = verbatim_model::peer::HeldView {
@@ -182,7 +182,7 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let outpost = rig.generation(APP);
     rig.step(Input::PipeEnded(outpost));
     assert_eq!(rig.took(), ["say Ended(PeerEnded)", "say naming none"]);
-    assert_eq!(rig.apply(|core| core.features.probe.told().len()), 1);
+    assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
     let gone = crate::probe::Woke::FollowEnded(verbatim_model::peer::Unanswered::Ended(
         EndReason::PeerEnded,
     ));
@@ -239,15 +239,13 @@ fn an_old_generations_id_is_not_there_and_is_not_sent() {
     assert_ne!(rig.generation(Peer::Listener), listener);
     rig.took();
     rig.probe(|mut cx| async move {
-        let token = cx
-            .read(|core| core.features.probe.elements().to_vec())
-            .await;
+        let token = cx.read(|core| core.features.probe.elements().to_vec());
         let token = token[0].0.clone();
         let activate = verbatim_model::peer::step::Activate {
             subject: (&token).into(),
         };
         let got = cx.ask(Peer::Listener, activate).await;
-        cx.apply(move |core| core.say(format!("{got:?}"))).await;
+        cx.say(format!("{got:?}"));
         Ended::Done
     });
     assert_eq!(rig.took(), ["say Err(NotThere)"]);
@@ -366,7 +364,7 @@ fn a_message_of_an_ended_generation_is_dropped() {
 #[test]
 fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     let mut rig = Rig::new();
-    rig.apply(|core| core.serve(APP));
+    rig.does(|cx| cx.serve(APP));
     let serve = rig.generation(APP);
     rig.answer(Peer::Supervisor, activated());
     assert!(rig.decisions.contains(&Decision::Ended(APP, serve)));

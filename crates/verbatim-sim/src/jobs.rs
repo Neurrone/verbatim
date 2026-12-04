@@ -36,7 +36,7 @@ pub(crate) struct Read {
 
 fn serves(peer: Peer) -> Job {
     Job::new("serve", move |mut cx: Cx| async move {
-        cx.apply(move |core| core.serve(peer)).await;
+        cx.serve(peer);
         Ended::Done
     })
 }
@@ -62,12 +62,9 @@ fn filters() -> Filters {
 /// Follows the desktop.
 pub(crate) fn follow() -> Job {
     Job::new("follow", |mut cx: Cx| async move {
-        cx.apply(|core| {
-            let follow = step::Follow::desktop(filters());
-            let call = core.call(Peer::Listener, follow, RecordKey::Probe);
-            core.features.probe.keep_follow(Some(call));
-        })
-        .await;
+        let follow = step::Follow::desktop(filters());
+        let call = cx.call(Peer::Listener, follow, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_follow(Some(call)));
         Ended::Done
     })
 }
@@ -75,7 +72,7 @@ pub(crate) fn follow() -> Job {
 /// Changes what the desktop is followed for, while it is followed.
 pub(crate) fn updates() -> Job {
     Job::new("update", move |mut cx: Cx| async move {
-        if cx.read(|core| core.features.probe.follows()).await {
+        if cx.read(|core| core.features.probe.follows()) {
             let change = step::ChangeFilters::new(filters());
             let _ = cx.ask(Peer::Listener, change).await;
         }
@@ -86,7 +83,7 @@ pub(crate) fn updates() -> Job {
 /// Says `text`.
 pub(crate) fn says(text: &'static str) -> Job {
     Job::new(text, move |mut cx: Cx| async move {
-        cx.apply(move |core| core.say(text)).await;
+        cx.say(text);
         Ended::Done
     })
 }
@@ -94,11 +91,8 @@ pub(crate) fn says(text: &'static str) -> Job {
 /// Speaks for the record.
 pub(crate) fn says_for_record(found: Reports) -> Job {
     Job::new("say for", |mut cx: Cx| async move {
-        cx.apply(move |core| {
-            let utterance = core.say_for(RecordKey::Probe, "awaited");
-            found.tell(Report::Awaits(utterance));
-        })
-        .await;
+        let utterance = cx.say_for(RecordKey::Probe, "awaited");
+        found.tell(Report::Awaits(utterance));
         Ended::Done
     })
 }
@@ -147,7 +141,7 @@ pub(crate) async fn activate(cx: &mut Cx, read: Read, node: IdRef<Node>, found: 
         judge(read.window, *why, found);
     }
     let knows = !matches!(got, Err(Unanswered::NotThere));
-    cx.apply(move |core| core.say(format!("{got:?}"))).await;
+    cx.say(format!("{got:?}"));
     knows
 }
 
@@ -156,12 +150,9 @@ pub(crate) fn reads(read: Read, found: Reports) -> Job {
     Job::new("read", move |mut cx: Cx| async move {
         match (node(&mut cx, read, &found).await, read.then) {
             (Some(node), Then::Keep) => {
-                cx.apply(move |core| {
-                    let follow = step::Follow::of(&node, FollowGroup::Base, None);
-                    let call = core.call(read.peer, follow, RecordKey::Probe);
-                    core.features.probe.commit(Some(node), call);
-                })
-                .await;
+                let follow = step::Follow::of(&node, FollowGroup::Base, None);
+                let call = cx.call(read.peer, follow, RecordKey::Probe);
+                cx.change(|core| core.features.probe.commit(Some(node), call));
             }
             (Some(node), Then::Activate) => {
                 if !activate(&mut cx, read, node, &found).await {
@@ -183,9 +174,7 @@ property_set! {
 /// compares each answer with its own event.
 pub(crate) fn compares(found: Reports) -> Job {
     Job::new("compare", move |mut cx: Cx| async move {
-        let elements = cx
-            .read(|core| core.features.probe.elements().to_vec())
-            .await;
+        let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let mut plan = Plan::new();
         let asked: Vec<_> = elements
             .into_iter()
@@ -226,21 +215,18 @@ pub(crate) enum Awaits {
 /// Has the record ask `peer` about window `window`.
 pub(crate) fn calls(peer: Peer, window: u64, awaits: Awaits) -> Job {
     Job::new("call", move |mut cx: Cx| async move {
-        cx.apply(move |core| {
-            if matches!(awaits, Awaits::Node) {
-                let step = step::Read::<Nothing>::of(Subject::Focus).with_node();
-                let read = core.call(peer, step, RecordKey::Probe);
-                core.features.probe.keep_read(read);
-                return;
-            }
-            let node = core.features.probe.node();
-            let subject = node.map_or(Subject::Focus, Subject::from);
-            let (asked, _) = plan(window, step::Activate { subject });
-            let call = core.call(peer, asked, RecordKey::Probe);
-            let kept = matches!(awaits, Awaits::Answer).then_some(call);
-            core.features.probe.keep_call(kept);
-        })
-        .await;
+        if matches!(awaits, Awaits::Node) {
+            let step = step::Read::<Nothing>::of(Subject::Focus).with_node();
+            let read = cx.call(peer, step, RecordKey::Probe);
+            cx.change(|core| core.features.probe.keep_read(read));
+            return Ended::Done;
+        }
+        let node = cx.read(|core| core.features.probe.node().cloned());
+        let subject = node.as_ref().map_or(Subject::Focus, Subject::from);
+        let (asked, _) = plan(window, step::Activate { subject });
+        let call = cx.call(peer, asked, RecordKey::Probe);
+        let kept = matches!(awaits, Awaits::Answer).then_some(call);
+        cx.change(|core| core.features.probe.keep_call(kept));
         Ended::Done
     })
 }
@@ -248,11 +234,8 @@ pub(crate) fn calls(peer: Peer, window: u64, awaits: Awaits) -> Job {
 /// Has the record woken in `delay`.
 pub(crate) fn waits(delay: Duration) -> Job {
     Job::new("due", move |mut cx: Cx| async move {
-        cx.apply(move |core| {
-            let due = core.due_in(delay, RecordKey::Probe);
-            core.features.probe.keep_due(Some(due));
-        })
-        .await;
+        let due = cx.due_in(delay, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_due(Some(due)));
         Ended::Done
     })
 }
@@ -271,7 +254,7 @@ pub(crate) fn pumps(read: Read, nested: bool, found: Reports) -> Job {
             let _ = ran.send(());
             Ended::Done
         });
-        cx.apply(|core| core.push(waits)).await;
+        cx.queue(waits);
         cx.run_pending().await;
         if waited.try_recv() == Err(TryRecvError::Empty) {
             found.broke(Rule::Pumped, "a job that waited has yet to run");
@@ -293,7 +276,7 @@ pub(crate) fn copies(found: Reports) -> Job {
             Ok(Err(_)) => {}
             Err(why) => judge(0, *why, &found),
         }
-        cx.apply(move |core| core.say(format!("{read:?}"))).await;
+        cx.say(format!("{read:?}"));
         Ended::Done
     })
 }
@@ -313,7 +296,7 @@ impl Drop for Lasts {
 pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
     let lasts = Lasts(key, found.clone());
     let script = move |mut cx: Cx| async move {
-        let (_lasts, passing) = (lasts, found.clone());
+        let _lasts = lasts;
         let asked = || {
             let subject = Subject::Focus;
             plan(read.window, step::Activate { subject }).0
@@ -326,12 +309,9 @@ pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
             Then::LetGo => {}
             Then::Activate => cx.run_pending().await,
         }
-        if cx.read(Core::key_state).await == Some(KeyState::Held) {
-            cx.apply(move |core| {
-                core.pass();
-                passing.tell(Report::Passes(key));
-            })
-            .await;
+        if cx.read(Core::key_state) == Some(KeyState::Held) {
+            cx.send_key();
+            found.tell(Report::Passes(key));
         }
         if let Err(why) = cx.ask(read.peer, asked()).await {
             judge(read.window, why, &found);
@@ -344,12 +324,9 @@ pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
 /// Queues `count` jobs.
 pub(crate) fn burst(count: u32) -> Job {
     Job::new("burst", move |mut cx: Cx| async move {
-        cx.apply(move |core| {
-            for _ in 0..count {
-                core.push(says("newest"));
-            }
-        })
-        .await;
+        for _ in 0..count {
+            cx.queue(says("newest"));
+        }
         Ended::Done
     })
 }

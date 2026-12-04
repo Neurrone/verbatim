@@ -2,49 +2,75 @@
 //! its async rules"): one queue of jobs, run one at a time, and the records
 //! they write. It replaces `verbatim-core`.
 //!
-//! A job is an async function. It reads and writes Core's records only
-//! through [`Cx::read`] and [`Cx::apply`], and waits only through
-//! [`Cx::ask`], [`Cx::run_pending`] and [`Cx::blocking`].
+//! A job is an async function. It waits only through [`Cx::ask`],
+//! [`Cx::run_pending`] and [`Cx::blocking`], and anything may happen
+//! meanwhile. Its other calls act at once, in the order they are written.
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Ended};
+//! use verbatim_core_rewrite::{Core, Cx, Ended};
 //!
 //! async fn job(mut cx: Cx) -> Ended {
-//!     let now = cx.apply(|core| core.now()).await;
+//!     let now = cx.read(Core::now);
 //!     cx.run_pending().await;
-//!     let _ = now;
+//!     cx.say(format!("{now:?}"));
 //!     Ended::Done
-//! }
-//! fn queued(job: impl Future + Send) {}
-//! fn check(cx: Cx) {
-//!     queued(job(cx));
 //! }
 //! ```
 //!
-//! A fact of a record's held across a wait does not compile:
+//! A change may take what is `Send`, and a read is given the name of its fact:
+//!
+//! ```
+//! use verbatim_core_rewrite::Cx;
+//!
+//! fn job(cx: &mut Cx, other: u64) {
+//!     cx.change(move |_core| drop(other));
+//!     cx.read(|_core| 1);
+//!     cx.read_for(|_core, other| *other, other);
+//! }
+//! let _ = job as fn(&mut Cx, u64);
+//! ```
+//!
+//! A change that takes a context does not compile, since Core's records are
+//! borrowed meanwhile:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Ended, NotSend};
+//! use verbatim_core_rewrite::Cx;
 //!
-//! async fn job(mut cx: Cx) -> Ended {
-//!     let fact = NotSend::default();
-//!     cx.run_pending().await;
-//!     let _ = fact;
-//!     Ended::Done
+//! fn job(cx: &mut Cx, other: Cx) {
+//!     cx.change(move |_core| drop(other));
 //! }
-//! fn queued(job: impl Future + Send) {}
-//! fn check(cx: Cx) {
-//!     queued(job(cx));
-//! }
+//! let _ = job as fn(&mut Cx, Cx);
 //! ```
 //!
-//! Nor does one handed out of Core's records:
+//! Nor does a read that captures anything:
+//!
+//! ```compile_fail
+//! use verbatim_core_rewrite::Cx;
+//!
+//! fn job(cx: &mut Cx, other: u64) {
+//!     cx.read(move |_core| other);
+//! }
+//! let _ = job as fn(&mut Cx, u64);
+//! ```
+//!
+//! Nor one given a context:
+//!
+//! ```compile_fail
+//! use verbatim_core_rewrite::Cx;
+//!
+//! fn job(cx: &mut Cx, other: Cx) {
+//!     cx.read_for(|_core, _other| 1, other);
+//! }
+//! let _ = job as fn(&mut Cx, Cx);
+//! ```
+//!
+//! Nor does a fact handed out of Core's records:
 //!
 //! ```compile_fail
 //! use verbatim_core_rewrite::{Cx, NotSend};
 //!
-//! async fn job(mut cx: Cx) {
-//!     cx.read(|_core| NotSend::default()).await;
+//! fn job(cx: &Cx) {
+//!     cx.read(|_core| NotSend::default());
 //! }
 //! ```
 //!
@@ -139,5 +165,4 @@ pub use machinery::links::{Peer, Serving};
 pub use machinery::queue::{Ended, Entry, WaitPoint};
 pub use machinery::speech::{Speech, SpeechItem};
 pub use machinery::tickets::{Call, Due, Wake};
-pub use machinery::turn::Turn;
 pub use machinery::work::{Blocking, Clipboard, Shell, ShellWork, WorkDone, WorkFailed};

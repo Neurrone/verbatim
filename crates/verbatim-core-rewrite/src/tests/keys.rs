@@ -50,15 +50,12 @@ pub(super) fn press(rig: &mut Rig, key: u16, job: Job) {
 fn caret() -> Job {
     Job::new("caret", |mut cx: Cx| async move {
         let _ = cx.ask(APP, super::plan(1).0).await;
-        let state = cx.read(Core::key_state).await;
+        let state = cx.read(Core::key_state);
         let state = state.expect("it is held");
-        cx.apply(move |core| {
-            core.pass();
-            let call = core.call(OTHER, super::plan(1).0, RecordKey::Probe);
-            core.features.probe.keep_call(Some(call));
-            core.say(format!("{state:?}"));
-        })
-        .await;
+        cx.send_key();
+        let call = cx.call(OTHER, super::plan(1).0, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_call(Some(call)));
+        cx.say(format!("{state:?}"));
         Ended::Done
     })
 }
@@ -94,6 +91,20 @@ fn a_passed_key_goes_with_what_is_deferred_behind_it_up_to_the_next() {
     assert_eq!(rig.took()[..2], sent, "the key goes before the watch");
     rig.answer(APP, activated());
     assert!(rig.took().contains(&"keys held 2, up 2".to_owned()));
+}
+
+/// A key pressed while it waits silences what it says then.
+#[test]
+fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    let press = |key| Input::Pressed(Press::new(KeySeq::new(key), None, Time(0)), None);
+    rig.step(press(1));
+    rig.probe(|cx| ask(cx, APP, 1));
+    rig.step(press(2));
+    rig.answer(APP, activated());
+    assert_eq!(rig.took(), ["ask 40 Activate", "say Ok(None)"]);
+    assert_eq!(rig.fence, KeySeq::new(1));
 }
 
 #[test]
@@ -133,11 +144,8 @@ fn a_deferred_key_with_none_held_ahead_of_it_goes_at_once() {
 fn pumps() -> Job {
     Job::new("pumps", |mut cx: Cx| async move {
         cx.run_pending().await;
-        cx.apply(|core| {
-            core.pass();
-            core.say("resumed");
-        })
-        .await;
+        cx.send_key();
+        cx.say("resumed");
         Ended::Done
     })
 }
@@ -170,10 +178,7 @@ fn a_key_let_go_is_sent_before_the_request_asked_next() {
     rig.answer(APP, activated());
     assert_eq!(rig.took(), ["keys held 1", "ask 40 Activate"]);
     let passes = Job::new("passes", |mut cx: Cx| async move {
-        cx.apply(|core| {
-            core.pass();
-        })
-        .await;
+        cx.send_key();
         ask(cx, APP, 1).await
     });
     rig.answer(APP, activated());
@@ -194,14 +199,8 @@ fn a_key_goes_once_however_its_job_ends() {
         ("passes and ends", |rig| press(rig, 1, caret())),
         ("passes twice", |rig| {
             let twice = Job::new("twice", |mut cx: Cx| async move {
-                cx.apply(|core| {
-                    core.pass();
-                })
-                .await;
-                cx.apply(|core| {
-                    core.pass();
-                })
-                .await;
+                cx.send_key();
+                cx.send_key();
                 Ended::Done
             });
             press(rig, 1, twice);
@@ -259,18 +258,13 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
     rig.tell(follow, EventKind::UiaFocus, 7);
     rig.probe(|cx| ask(cx, OTHER, 1));
     let named = Job::new("caret", |mut cx: Cx| async move {
-        let token = cx
-            .read(|core| core.features.probe.elements().to_vec())
-            .await;
+        let token = cx.read(|core| core.features.probe.elements().to_vec());
         let activate = step::Activate {
             subject: (&token[0].0).into(),
         };
         let got = cx.ask(Peer::Listener, activate).await;
         if got.is_ok() {
-            cx.apply(|core| {
-                core.pass();
-            })
-            .await;
+            cx.send_key();
         }
         Ended::Done
     });

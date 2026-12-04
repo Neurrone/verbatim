@@ -8,11 +8,10 @@ use verbatim_model::peer::{CancelReason, IdRef, RequestNumber, Time, Unanswered}
 use verbatim_model::request::NodeWindow;
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 
-use super::{CHECK, Decision, Driver, Effect};
+use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::links::{About, Generation};
 use crate::machinery::queue::Waits;
-use crate::machinery::tickets::{Due, Timed};
-use crate::machinery::turn::after;
+use crate::machinery::tickets::{Due, Timed, after};
 
 /// Which windows are in use, as Windows says when the shell answers a check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +75,7 @@ impl Generation {
     }
 }
 
-impl Driver {
+impl Shared {
     /// Whether the running job waits for blocking work.
     fn works(&self) -> bool {
         let front = self.core.queue.front();

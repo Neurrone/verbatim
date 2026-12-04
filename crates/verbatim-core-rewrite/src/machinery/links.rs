@@ -18,8 +18,7 @@ use verbatim_model::peer::{
 };
 use verbatim_model::request::NodeWindow;
 
-use super::tickets::{Due, Notice, Wake};
-use super::turn::after;
+use super::tickets::{Due, Notice, Wake, after};
 use crate::core::NotSend;
 use crate::features::RecordKey;
 

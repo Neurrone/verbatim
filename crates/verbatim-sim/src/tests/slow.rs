@@ -78,13 +78,10 @@ fn a_slow_background_read_costs_the_focus_no_object() {
     passes(&mut sim, SECOND);
     stalls(&mut sim, 2, 3 * SECOND);
     sim.queue(Job::new("slow call", |mut cx: Cx| async move {
-        cx.apply(|core| {
-            let subject = Subject::Focus;
-            let (asked, _) = jobs::plan(2, step::Activate { subject });
-            let call = core.call(Peer::Outpost(APPS[0]), asked, RecordKey::Probe);
-            core.features.probe.keep_call(Some(call));
-        })
-        .await;
+        let subject = Subject::Focus;
+        let (asked, _) = jobs::plan(2, step::Activate { subject });
+        let call = cx.call(Peer::Outpost(APPS[0]), asked, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_call(Some(call)));
         Ended::Done
     }));
     sim.press(read(1, Then::LetGo));
@@ -106,19 +103,13 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
         stalls(&mut sim, window, 3 * SECOND);
     }
     sim.queue(Job::new("slow reads", |mut cx: Cx| async move {
-        let elements = cx
-            .read(|core| core.features.probe.elements().to_vec())
-            .await;
+        let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let reads = |at: usize| step::Read::<Nothing>::of(&elements[at].0);
         let older = reads(0).with_node();
-        cx.apply(|core| {
-            let older = core.call(Peer::Listener, older, RecordKey::Probe);
-            core.features.probe.keep_read(older);
-        })
-        .await;
+        let older = cx.call(Peer::Listener, older, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_read(older));
         let read = cx.ask(Peer::Listener, reads(1)).await;
-        cx.apply(move |core| core.say(format!("{}", read.is_ok())))
-            .await;
+        cx.say(format!("{}", read.is_ok()));
         Ended::Done
     }));
     passes(&mut sim, 5 * SECOND);

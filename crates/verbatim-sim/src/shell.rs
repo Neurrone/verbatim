@@ -151,7 +151,8 @@ impl Sim {
 
     /// The window of the focus Core has announced.
     fn focus(&self) -> Option<u64> {
-        let node = self.core.core().features.probe.node()?;
+        let core = self.core.core();
+        let node = core.features.probe.node()?;
         Some(node.object()?.window()?.handle.0)
     }
 
@@ -374,7 +375,8 @@ impl Sim {
         if let Some(how) = wrong.map(|(which, times)| format!("{which:?} ended {times} times")) {
             self.broke(Rule::Utterances, how);
         }
-        let probe = &self.core.core().features.probe;
+        let core = self.core.core();
+        let probe = &core.features.probe;
         let woke = probe.woke().iter();
         let ended: Vec<UtteranceId> = woke
             .filter_map(|woke| match woke {
@@ -392,6 +394,7 @@ impl Sim {
             .find(|(by, told)| ran.next_if_eq(&told).is_none() && self.peers.contains_key(by));
         let lost = lost.map(|lost| format!("{lost:?} did not reach its job"));
         let told = lost.or_else(|| ran.next().map(|told| format!("{told:?} came out of turn")));
+        drop(core);
         if let Some(how) = told {
             self.broke(Rule::Told, how);
         }

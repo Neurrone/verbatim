@@ -41,7 +41,7 @@ impl From<Job> for crate::features::Job {
 
 impl Job {
     /// The probe `name`, which runs `script`.
-    pub fn new<F: Future<Output = Ended> + Send + 'static>(
+    pub fn new<F: Future<Output = Ended> + 'static>(
         name: &'static str,
         script: impl FnOnce(Cx) -> F + Send + 'static,
     ) -> Self {
@@ -65,14 +65,11 @@ impl Entry for Job {
 /// The probe of an event: its record keeps the event's kind and element.
 pub(crate) fn told(tell: Tell) -> Job {
     Job::new("tell", move |mut cx: Cx| async move {
-        cx.apply(move |core| {
-            let element = match tell.object {
-                Told::Element { token, runtime_id } => Some((token, runtime_id)),
-                _ => None,
-            };
-            core.features.probe.tell(tell.kind, element);
-        })
-        .await;
+        let element = match tell.object {
+            Told::Element { token, runtime_id } => Some((token, runtime_id)),
+            _ => None,
+        };
+        cx.change(move |core| core.features.probe.tell(tell.kind, element));
         Ended::Done
     })
 }
@@ -81,12 +78,11 @@ pub(crate) fn told(tell: Tell) -> Job {
 #[cfg(feature = "sim")]
 pub(crate) fn disturbance() -> Job {
     Job::new("disturbance", |mut cx: Cx| async move {
-        cx.apply(|core| {
+        cx.change(|core| {
             core.features.probe.tell(EventKind::Foreground, None);
             core.features.probe.elements.clear();
             core.features.probe.keep_node(None);
-        })
-        .await;
+        });
         Ended::Done
     })
 }
@@ -294,15 +290,16 @@ impl Probe {
 }
 
 /// The record's wake.
-pub(crate) async fn wake(wake: Wake, mut cx: Cx) -> Ended {
-    cx.apply(move |core| {
-        let mut node = None;
-        let taken = core.features.probe.take(wake, &mut node);
-        if node.is_some() {
-            core.features.probe.keep_node(node);
-        }
-        core.features.probe.woke.push(taken);
+pub(crate) fn wake(wake: Wake, mut cx: Cx) -> Running {
+    Box::pin(async move {
+        cx.change(move |core| {
+            let mut node = None;
+            let taken = core.features.probe.take(wake, &mut node);
+            if node.is_some() {
+                core.features.probe.keep_node(node);
+            }
+            core.features.probe.woke.push(taken);
+        });
+        Ended::Done
     })
-    .await;
-    Ended::Done
 }
