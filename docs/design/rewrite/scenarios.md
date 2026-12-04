@@ -34,7 +34,7 @@ Reason for this form over TOML or Rust: a step reads as what a person would do, 
 
 Each verb maps to one request the end-to-end agent already serves, so every run drives the application identically. Input is sent only while a window the fixtures opened, or a dialog of one, is in front, which is checked before each input; otherwise the run fails:
 
-- `press <keys> [<keys>]...`: key combinations, in today's key names (`downarrow`, `shift+rightarrow`, `numpaddelete`), pressed back to back, so that a key comes before the reader has spoken of the one before, or a reader gesture is pressed twice. `verbatim+<key>` is a reader gesture: the Verbatim modifier in Verbatim's runs, Insert in NVDA's, as compare mode presses it today.
+- `press <keys> [<keys>]...`: key combinations, in today's key names (`downarrow`, `shift+rightarrow`, `numpaddelete`), pressed 30 ms apart, so that a key comes while the reader speaks of the one before, or a reader gesture is pressed twice. Closer together, NVDA can take a key for one it is sending on itself and ignore it, and a recording where it did is refused. `verbatim+<key>` is a reader gesture: the Verbatim modifier in Verbatim's runs, Insert in NVDA's, as compare mode presses it today.
 - `hold <key> <times>`: one key held until Windows' default auto-repeat has pressed it that many times.
 - `type <text>`: typed text.
 - `invoke <automation id>` (planned): UI Automation's invoke on an element of the foreground window.
@@ -132,7 +132,7 @@ say t
 
 ## The runs
 
-The runs, and which reader runs in each, are the design's ("Scenarios and recordings" and "World capture"). This document adds only the order inside one of NVDA's runs: the runner starts the recorder, then the pinned NVDA with its pinned configuration, runs setup, body and teardown, then exits NVDA and the recorder. It refuses to start while NVDA or Verbatim runs or a lock key is on, and says which. NVDA's speech is taken at the harness's capture points (the design's harness rule 8) by a capture loaded into NVDA, which does not need the transcript add-on and also reports when NVDA has handled a step ("How a step ends").
+The runs, and which reader runs in each, are the design's ("Scenarios and recordings" and "World capture"). This document adds only the order inside one of NVDA's runs: the runner starts the recorder, then the pinned NVDA with its pinned configuration, runs setup, body and teardown, then exits NVDA and the recorder. It refuses to start while NVDA or Verbatim runs, a lock key is on, or Notepad, which the scenario opens, has tabs of the person's, and says which. NVDA's speech is taken at the harness's capture points (the design's harness rule 8) by a capture loaded into NVDA, which does not need the transcript add-on and also reports when NVDA has handled a step ("How a step ends").
 
 ## The recording's markers
 

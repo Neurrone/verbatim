@@ -27,6 +27,11 @@ use crate::speech::{Heard, STEP_TIMEOUT};
 /// artifacts.
 pub const SAID: &str = "said.txt";
 
+/// How far apart a step presses its keys, in milliseconds, as a person types
+/// (Dickson, 2026-11-16). NVDA takes a key that comes while it sends another
+/// on for its own (`keyboardHandler.py`, `ignoreInjected`).
+const PRESS_INTERVAL_MS: u32 = 30;
+
 /// Every scenario file of the repository.
 ///
 /// # Panics
@@ -254,7 +259,8 @@ impl Windows {
         match action {
             Action::Press(keys) => {
                 let keys: Vec<String> = keys.iter().map(Keys::pressed).collect();
-                scenario.send_keys(&keys.iter().map(String::as_str).collect::<Vec<_>>())
+                let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+                scenario.send_keys_paced(&keys, PRESS_INTERVAL_MS).map(drop)
             }
             Action::Hold(key, times) => scenario
                 .repeat_key(

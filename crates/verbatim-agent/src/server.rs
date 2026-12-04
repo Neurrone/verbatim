@@ -397,6 +397,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Frame {
         | Request::WaitForLastShownLine { .. }
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
+        | Request::TabCount
         | Request::LocalClock { .. }) => state_request(id, request),
         Request::ListFiles { path } => list_reply(id, files::list(&path)),
         Request::ListFolders { path } => list_reply(id, files::list_folders(&path)),
@@ -411,7 +412,13 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Frame {
             delay_ms,
             interval_ms,
             repeats,
-        } => repeat_key(id, &key, (delay_ms, interval_ms), repeats),
+        } => repeat_key(
+            &mut connection.held,
+            id,
+            &key,
+            (delay_ms, interval_ms),
+            repeats,
+        ),
         Request::OpenControlTunnel => {
             unreachable!("OpenControlTunnel is handled in handle_connection before dispatch")
         }
@@ -692,6 +699,10 @@ fn state_request(id: u64, request: Request) -> Frame {
             let name = evidence::focus_named(&name, Duration::from_millis(timeout_ms));
             evidence_reply(id, name.map(|name| ReplyPayload::FocusNamed { name }))
         }
+        Request::TabCount => {
+            let count = evidence::tab_count();
+            evidence_reply(id, count.map(|count| ReplyPayload::TabCount { count }))
+        }
         other => Frame::Error {
             to: id,
             message: format!("not a state request: {other:?}"),
@@ -793,8 +804,15 @@ fn send_keys_paced(id: u64, keys: &[String], interval_ms: u32) -> Frame {
 /// Answers [`Request::RepeatKey`]: the key's press, `repeats` more presses
 /// `delay` then `interval` apart, and its release `interval` after the
 /// last, each numbered, paced by [`crate::pace::Pacer`] in milliseconds
-/// from the press.
-fn repeat_key(id: u64, name: &str, (delay, interval): (u32, u32), repeats: u32) -> Frame {
+/// from the press. The connection holds the key until its release is sent,
+/// so a failure part-way releases it as the connection ends.
+fn repeat_key(
+    held: &mut Vec<(String, KeyName)>,
+    id: u64,
+    name: &str,
+    (delay, interval): (u32, u32),
+    repeats: u32,
+) -> Frame {
     let sent = verbatim_control::send_keys::parse_key(name)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
         .and_then(|key| {
@@ -808,6 +826,7 @@ fn repeat_key(id: u64, name: &str, (delay, interval): (u32, u32), repeats: u32) 
                 };
                 usize::try_from(ms).unwrap_or(usize::MAX)
             };
+            held.push((name.to_owned(), key));
             for index in 0..=repeats {
                 pacer.wait_for(due(index))?;
                 verbatim_control::send_keys::inject_transition(
@@ -819,6 +838,7 @@ fn repeat_key(id: u64, name: &str, (delay, interval): (u32, u32), repeats: u32) 
             pacer.wait_for(due(repeats + 1))?;
             let last = first + u64::from(repeats) + 1;
             verbatim_control::send_keys::inject_transition(key, true, Some(last))?;
+            held.pop();
             Ok(last)
         });
     match sent {

@@ -98,10 +98,11 @@ use serde::{Deserialize, Serialize};
 /// services it runs; version 38 added [`Request::CaretOffset`] and
 /// [`Request::FocusNamed`], on which a scenario file's steps end; version 39
 /// added [`WindowInfo::root_owner`], so a dialog a scenario opened is known
-/// as its application's. A test run
+/// as its application's; version 40 added [`Request::TabCount`], so a
+/// recording of Notepad can refuse to start beside a person's tabs. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 39;
+pub const AGENT_PROTOCOL_VERSION: u32 = 40;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`]), in milliseconds.
@@ -460,6 +461,9 @@ pub enum Request {
         /// How long to wait, in milliseconds.
         timeout_ms: u64,
     },
+    /// Counts the tabs of the foreground window, as UI Automation has them.
+    /// Answered by [`ReplyPayload::TabCount`].
+    TabCount,
     /// Lists the processes that have exited in the job of the process `pid`
     /// the agent launched (every process it started, and they started), in
     /// the order they exited: how a test finds that one of Verbatim's own
@@ -943,6 +947,11 @@ pub enum ReplyPayload {
     FocusNamed {
         /// The last name read.
         name: String,
+    },
+    /// Answer to [`Request::TabCount`].
+    TabCount {
+        /// How many there are.
+        count: u32,
     },
     /// Answer to [`Request::ProcessDiagnostics`].
     ProcessDiagnostics(ProcessDiagnostics),

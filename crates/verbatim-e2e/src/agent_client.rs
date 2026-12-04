@@ -1066,6 +1066,21 @@ impl AgentClient {
         }
     }
 
+    /// How many tabs the foreground window has ([`Request::TabCount`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn tab_count(&mut self) -> io::Result<u32> {
+        match self.request(Request::TabCount)? {
+            Frame::Reply {
+                payload: ReplyPayload::TabCount { count },
+                ..
+            } => Ok(count),
+            other => Err(unexpected("TabCount", &other)),
+        }
+    }
+
     /// The agent's machine's foreground window and visible top-level windows.
     ///
     /// # Errors

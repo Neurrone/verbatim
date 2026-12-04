@@ -11,11 +11,14 @@ use std::time::Duration;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationTextPattern, IUIAutomationTextRange,
-    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, UIA_E_ELEMENTNOTAVAILABLE,
+    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TreeScope_Descendants,
+    UIA_ControlTypePropertyId, UIA_E_ELEMENTNOTAVAILABLE, UIA_TabItemControlTypeId,
     UIA_TextPatternId,
 };
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::core::HRESULT;
 
 use crate::focus::{FocusHandler, focus_wake, found, text_handlers, through_uia, until_found};
@@ -135,6 +138,30 @@ pub fn focus_named(name: &str, timeout: Duration) -> io::Result<String> {
         drop(registered);
         met?;
         Ok(last)
+    })
+}
+
+/// How many tabs the foreground window has.
+///
+/// # Errors
+///
+/// Returns an error if UI Automation cannot be reached or a read fails.
+pub fn tab_count() -> io::Result<u32> {
+    through_uia("TabCount", || {
+        let automation = automation()?;
+        // SAFETY: no preconditions.
+        let window = unsafe { GetForegroundWindow() };
+        // SAFETY: plain COM calls on live interfaces, here and below.
+        let root = unsafe { automation.ElementFromHandle(window) }.map_err(io::Error::other)?;
+        let kind = VARIANT::from(UIA_TabItemControlTypeId.0);
+        // SAFETY: as above.
+        let tabs = unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &kind) }
+            // SAFETY: as above.
+            .and_then(|tab| unsafe { root.FindAll(TreeScope_Descendants, &tab) })
+            // SAFETY: as above.
+            .and_then(|tabs| unsafe { tabs.Length() })
+            .map_err(io::Error::other)?;
+        u32::try_from(tabs).map_err(io::Error::other)
     })
 }
 

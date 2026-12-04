@@ -15,7 +15,7 @@ use std::time::Duration;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::instance;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::{Scenario as File, Step};
+use verbatim_scenario::scenario::{Fixture, Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both};
 use verbatim_world::format::{Line as WorldLine, Reader, ReaderEvent, StepEnd, WorldTime};
 
@@ -135,7 +135,13 @@ impl Run {
             .iter()
             .find(|known| (known.0, known.1) == (verb, kind));
         let quiet = measured.map_or(self.unmeasured, |known| known.2.max(SHORTEST));
-        let settled = self.nvda.settle(from, Some(step), quiet)?;
+        let settled = self.nvda.settle(from, Some(step), quiet);
+        // First, since a key that NVDA ignored is why it would not settle.
+        let keys = self
+            .nvda
+            .log
+            .keys(from..self.nvda.log.0.len(), self.clock)?;
+        let settled = settled?;
         let handled_t = self.clock.at(settled.handled);
         if measured.is_none() {
             let spoke = self.clock.at(settled.spoke).0.saturating_sub(handled_t.0) / 1_000;
@@ -144,7 +150,7 @@ impl Run {
             );
         }
         self.from = self.nvda.log.0.len();
-        for key in self.nvda.log.keys(from..self.from, self.clock) {
+        for key in keys {
             self.recorder.input.tell(&key)?;
         }
         self.recorder.input.tell(&WorldLine::End(StepEnd {
@@ -251,17 +257,22 @@ struct Preflight {
     /// The lock keys that are on. A world has every one off until a key line
     /// says otherwise.
     locks: Vec<&'static str>,
+    /// Notepad has tabs of the person's, whose text the world would hold.
+    tabs: bool,
 }
 
 impl Preflight {
-    fn read(scenario: &mut Scenario) -> io::Result<Self> {
+    fn read(found: &Found, scenario: &mut Scenario) -> io::Result<Self> {
         let mut locks = Vec::new();
         for (key, name) in LOCKS {
             if scenario.key_toggled(key)? {
                 locks.push(name);
             }
         }
+        let mut fixtures = found.scenario.fixtures.iter();
+        let notepad = fixtures.any(|fixture| matches!(fixture, Fixture::Notepad(_)));
         Ok(Self {
+            tabs: notepad && scenario.notepad_has_other_tabs(&found.scenario.name)?,
             nvda: nvda_capture::is_running()?,
             verbatim: instance::is_running()?,
             locks,
@@ -280,6 +291,9 @@ impl Preflight {
                 .iter()
                 .map(|key| format!("{key} is on. Turn it off.")),
         );
+        if self.tabs {
+            wrong.push("Notepad has other tabs. Open Notepad and close them.".to_owned());
+        }
         if wrong.is_empty() {
             return Ok(());
         }
@@ -291,7 +305,7 @@ impl Preflight {
 }
 
 fn recorded(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result<()> {
-    Preflight::read(scenario)?.check()?;
+    Preflight::read(found, scenario)?.check()?;
     let commit = std::env::var(COMMIT_ENV).map_err(|error| {
         io::Error::other(format!(
             "{COMMIT_ENV}: {error}. cargo xtask scenario nvda sets it, so record with that."
@@ -531,17 +545,19 @@ mod tests {
     #[test]
     fn a_recording_is_refused_with_all_there_is_to_do() {
         assert!(Preflight::default().check().is_ok());
-        let both = Preflight {
+        let all = Preflight {
             nvda: true,
             verbatim: true,
             locks: vec!["Num Lock"],
+            tabs: true,
         };
         assert_eq!(
-            both.check().expect_err("refused").to_string(),
+            all.check().expect_err("refused").to_string(),
             "the recording did not start.\n\
              NVDA is running. Exit it.\n\
              Verbatim is running. Exit it.\n\
              Num Lock is on. Turn it off.\n\
+             Notepad has other tabs. Open Notepad and close them.\n\
              Then run the command again."
         );
     }

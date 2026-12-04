@@ -65,6 +65,13 @@ pub(crate) enum Did {
 /// The hook's flag of a key's release.
 const RELEASED: u32 = 0x80;
 
+/// Whether NVDA presses the key with one it sends on: a modifier released by
+/// then, or `VK_NONE`, for modifiers that would act alone
+/// (`keyboardHandler.py`, `executeScript` and `send`).
+fn goes_with_a_key(vk: u16) -> bool {
+    matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5 | 0xFF)
+}
+
 /// One line of the log: the performance counter, and what NVDA did then.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Entry {
@@ -175,8 +182,15 @@ impl Log {
 
     /// The world's lines for the keys in `range`, each passed on when NVDA
     /// passed it, at once or after keeping it.
-    pub(crate) fn keys(&self, range: Range<usize>, clock: Clock) -> Vec<WorldLine> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when NVDA took one for a key it was sending on itself,
+    /// and so ignored it.
+    pub(crate) fn keys(&self, range: Range<usize>, clock: Clock) -> io::Result<Vec<WorldLine>> {
         let mut keys: Vec<Key> = Vec::new();
+        // What NVDA has pressed and not released.
+        let mut down: Vec<u16> = Vec::new();
         for entry in &self.0[range] {
             match &entry.did {
                 Did::Key(vk, scan, flags, chars, toggled, passed) => keys.push(Key {
@@ -193,14 +207,30 @@ impl Log {
                     let same = |key: &&mut Key| {
                         key.vk == *vk && (key.flags ^ flags) & RELEASED == 0 && key.passed.is_none()
                     };
-                    if let Some(key) = keys.iter_mut().find(same) {
+                    let kept = keys.iter_mut().find(same);
+                    let was_kept = kept.is_some();
+                    if let Some(key) = kept {
                         key.passed = Some(clock.at(entry.at));
+                    }
+                    // NVDA releases each key it presses, and a held key was
+                    // kept many times but released once.
+                    let its_own = if flags & RELEASED == 0 {
+                        down.push(*vk);
+                        was_kept || goes_with_a_key(*vk)
+                    } else {
+                        let pressed = down.iter().position(|pressed| pressed == vk);
+                        pressed.map(|index| down.remove(index)).is_some()
+                    };
+                    if !its_own {
+                        return Err(io::Error::other(format!(
+                            "NVDA ignored a key of the scenario's, which came while NVDA was sending on another: virtual key code {vk}. Run the command again."
+                        )));
                     }
                 }
                 _ => {}
             }
         }
-        keys.into_iter().map(WorldLine::Key).collect()
+        Ok(keys.into_iter().map(WorldLine::Key).collect())
     }
 }
 
@@ -587,6 +617,7 @@ mod tests {
         ]);
         let passed: Vec<_> = log
             .keys(0..5, clock)
+            .expect("its own")
             .into_iter()
             .map(|line| match line {
                 WorldLine::Key(key) => (key.vk, key.passed.map(|t| t.0)),
@@ -594,5 +625,42 @@ mod tests {
             })
             .collect();
         assert_eq!(passed, [(45, None), (40, Some(30)), (40, Some(31))]);
+    }
+
+    /// Whether the keys NVDA says it sent on are all its own, after Control
+    /// was passed on and Home or Down Arrow, held for two presses, kept.
+    fn are_its_own(resent: &[(u16, u32)]) -> bool {
+        let clock = serde_json::from_str(r#"{"origin":0,"frequency":1000000}"#).expect("a clock");
+        let mut lines: Vec<String> = [
+            r#"[1,"key",[162,29,16,"",null,2]]"#,
+            r#"[3,"key",[36,71,17,"",null,null]]"#,
+            r#"[4,"key",[36,71,145,"",null,null]]"#,
+            r#"[5,"key",[162,29,144,"",null,6]]"#,
+            r#"[7,"key",[40,80,17,"",null,null]]"#,
+            r#"[8,"key",[40,80,17,"",null,null]]"#,
+            r#"[9,"key",[40,80,145,"",null,null]]"#,
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        for (vk, flags) in resent {
+            lines.push(format!(r#"[10,"resent",[{vk},{flags}]]"#));
+        }
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let log = log(&lines);
+        log.keys(0..log.0.len(), clock).is_ok()
+    }
+
+    #[test]
+    fn a_key_taken_for_nvdas_own_refuses_the_recording() {
+        const UP: u32 = 0x90;
+        // Control again with Home, as it was released by then.
+        assert!(are_its_own(&[(162, 16), (36, 16), (36, UP), (162, UP)]));
+        // A held key, each press with a release.
+        assert!(are_its_own(&[(40, 16), (40, UP), (40, 16), (40, UP)]));
+        assert!(are_its_own(&[(255, 16), (255, UP)]));
+        // A letter, a second release, and a press that was not kept.
+        assert!(!are_its_own(&[(40, 16), (65, 16)]));
+        assert!(!are_its_own(&[(36, 16), (36, UP), (162, UP)]));
+        assert!(!are_its_own(&[(36, 16), (36, 16)]));
     }
 }

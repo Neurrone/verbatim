@@ -1734,6 +1734,24 @@ impl Scenario {
         self.bring_window_forward(&harness_marker(name))
     }
 
+    /// Whether Notepad has tabs beside the harness document `name`, which it
+    /// reopens from its last session. The document is brought forward to
+    /// count them, and the desktop back.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a request fails or Notepad shows no tab.
+    pub(crate) fn notepad_has_other_tabs(&mut self, name: &str) -> io::Result<bool> {
+        self.bring_document_forward(name)?;
+        let windows = self.top_level_windows()?;
+        let windows = windows
+            .iter()
+            .filter(|window| window.class == NOTEPAD_CLASS);
+        let others = has_other_tabs(windows.count(), self.agent.tab_count()?)?;
+        self.return_to_desktop()?;
+        Ok(others)
+    }
+
     /// Brings the desktop back to the foreground as a scenario's start puts
     /// it there ([`AgentClient::minimize_all`]), for a teardown whose body
     /// left the keyboard focus in the shell rather than in a window the
@@ -3729,6 +3747,26 @@ fn open_document(
     Ok(launched)
 }
 
+/// Whether Notepad's `windows`, the one in front with `tabs`, hold more than
+/// the harness's own tab.
+fn has_other_tabs(windows: usize, tabs: u32) -> io::Result<bool> {
+    if tabs == 0 {
+        return Err(io::Error::other("Notepad's tabs could not be counted"));
+    }
+    Ok(windows > 1 || tabs > 1)
+}
+
+/// The dialogs among `windows` that `window` has open, the innermost first,
+/// as Windows lists them.
+fn dialogs_of<'a>(
+    window: &'a WindowInfo,
+    windows: &'a [WindowInfo],
+) -> impl Iterator<Item = &'a WindowInfo> {
+    windows
+        .iter()
+        .filter(|other| other.root_owner == window.window && other.window != window.window)
+}
+
 /// Whether `image` is Windows 11 Notepad's.
 fn is_notepad(image: &str) -> bool {
     image.eq_ignore_ascii_case("notepad.exe")
@@ -3741,17 +3779,31 @@ fn is_notepad(image: &str) -> bool {
 /// 11 Notepad keeps every tab of a window that closes for its next
 /// session, while a closed tab is forgotten; a window whose last tab
 /// closes closes with it. Each step waits, on window events, for its
-/// evidence: the title the window had going away.
+/// evidence: the title the window had going away. A dialog the window has
+/// open would take the keys, so it is closed first, by its handle.
 fn close_notepad_tabs(agent: &mut AgentClient, marker: &str) -> io::Result<()> {
     loop {
-        let Some(window) = agent
-            .foreground_info()?
-            .windows
-            .into_iter()
+        let windows = agent.foreground_info()?.windows;
+        let Some(window) = windows
+            .iter()
             .find(|window| is_notepad(&window.image) && window.title.contains(marker))
         else {
             return Ok(());
         };
+        for dialog in dialogs_of(window, &windows) {
+            let left = agent.close_window(dialog, CLOSE_TIMEOUT).map_err(|error| {
+                io::Error::other(format!(
+                    "Notepad's dialog {:?} could not be closed, so close it yourself: {error}",
+                    dialog.title
+                ))
+            })?;
+            if left.is_some() {
+                return Err(io::Error::other(format!(
+                    "Notepad's dialog {:?} did not close within {CLOSE_TIMEOUT:?}, so close it yourself",
+                    dialog.title
+                )));
+            }
+        }
         let outcome = agent.set_foreground(window.window)?;
         if !outcome.in_front() {
             return Err(io::Error::other(format!(
@@ -5288,6 +5340,26 @@ mod minimize_tests {
             hidden: false,
             root_owner: 1,
         }
+    }
+
+    #[test]
+    fn notepads_own_tab_alone_is_the_harnesss() {
+        assert!(!has_other_tabs(1, 1).expect("counted"));
+        assert!(has_other_tabs(1, 2).expect("counted"));
+        assert!(has_other_tabs(2, 1).expect("counted"));
+        assert!(has_other_tabs(1, 0).is_err());
+    }
+
+    #[test]
+    fn a_windows_dialogs_are_those_it_owns_and_not_itself() {
+        let owned = |handle, root_owner| WindowInfo {
+            window: handle,
+            root_owner,
+            ..window("a", "Notepad.exe", 1)
+        };
+        let windows = [owned(4, 1), owned(3, 1), owned(1, 1), owned(2, 2)];
+        let dialogs = dialogs_of(&windows[2], &windows).map(|dialog| dialog.window);
+        assert_eq!(dialogs.collect::<Vec<_>>(), [4, 3]);
     }
 
     /// Only a `SystemSettings.exe` with every window cloaked is taken for a
