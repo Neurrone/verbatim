@@ -5,14 +5,14 @@
 use std::convert::Infallible;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Answers, EndCause, Node, Tell, Token, Told, Unanswered};
+use verbatim_model::peer::{AbortedBy, Answers, Node, Tell, Token, Told, Unanswered};
 use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_names_ids::NamesIds;
 
 use crate::machinery::cx::Cx;
 use crate::machinery::ids::{Named, NotSend};
 use crate::machinery::queue::{
-    Arrival, Ended, EndedWaiting, Entry, Foreground, QueueView, Running, Stay,
+    Arrival, Ended, EndedWaiting, Entry, Foreground, Policy, QueueView, Running, Stay, Tag,
 };
 use crate::machinery::speech::SpeechItem;
 use crate::machinery::tickets::{Call, Due, Wake};
@@ -21,9 +21,9 @@ use crate::machinery::turn::EndCx;
 /// Where a probe waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, NamesIds)]
 pub enum Stage {
-    /// Nothing withdraws its request.
+    /// Nothing aborts its read.
     Read,
-    /// A later key or a pending focus does, as a caret key's.
+    /// A queued command or focus does, as a caret key's.
     Caret,
     /// The foreground's leaving does.
     Hanging,
@@ -36,13 +36,13 @@ impl From<Stage> for crate::features::Stage {
 }
 
 impl Stage {
-    /// What may withdraw its request.
+    /// What aborts its read.
     #[must_use]
-    pub const fn ends_on(self) -> &'static [EndCause] {
+    pub const fn aborted_by(self) -> &'static [AbortedBy] {
         match self {
             Self::Read => &[],
-            Self::Caret => &[EndCause::LaterKey, EndCause::PendingFocus],
-            Self::Hanging => &[EndCause::ForegroundLeft],
+            Self::Caret => &[AbortedBy::Command, AbortedBy::Focus],
+            Self::Hanging => &[AbortedBy::ForegroundLeft],
         }
     }
 }
@@ -56,7 +56,8 @@ type Arrive = Box<dyn Fn(&QueueView<'_>) -> Arrival + Send>;
 /// A probe.
 pub struct Job {
     name: &'static str,
-    cause: Option<EndCause>,
+    tag: Option<Tag>,
+    policy: Policy,
     arrive: Arrive,
     leaves: Option<&'static str>,
     held: Option<KeySeq>,
@@ -83,7 +84,8 @@ impl Job {
     ) -> Self {
         Self {
             name,
-            cause: None,
+            tag: None,
+            policy: Policy::KeepAll,
             arrive: Box::new(|queue| Arrival::Join(queue.back())),
             leaves: None,
             held: None,
@@ -91,10 +93,17 @@ impl Job {
         }
     }
 
-    /// Makes `cause` hold while it waits.
+    /// Has this tag.
     #[must_use]
-    pub fn raising(mut self, cause: EndCause) -> Self {
-        self.cause = Some(cause);
+    pub const fn tagged(mut self, tag: Tag) -> Self {
+        self.tag = Some(tag);
+        self
+    }
+
+    /// Replaces the queued jobs with its tag.
+    #[must_use]
+    pub const fn superseding(mut self) -> Self {
+        self.policy = Policy::SupersedeQueued;
         self
     }
 
@@ -113,13 +122,17 @@ impl Job {
         self.held = Some(held);
         self
     }
-
-    pub(crate) fn raises(&self, cause: EndCause) -> bool {
-        self.cause == Some(cause)
-    }
 }
 
 impl Entry for Job {
+    fn tag(&self) -> Option<Tag> {
+        self.tag
+    }
+
+    fn policy(&self) -> Policy {
+        self.policy
+    }
+
     fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
         (self.arrive)(queue)
     }
@@ -153,11 +166,7 @@ pub(crate) fn told(tell: Tell) -> Job {
         .await;
         Ended::Done
     });
-    if focus {
-        job.raising(EndCause::PendingFocus)
-    } else {
-        job
-    }
+    if focus { job.tagged(Tag::Focus) } else { job }
 }
 
 /// What a probe was woken with.
@@ -253,9 +262,8 @@ impl Probe {
         if let Some((utterance, item)) = wake.spoken() {
             return Woke::Spoken(utterance, item);
         }
-        if self.due.as_ref().is_some_and(|due| due.take_fired(&wake)) {
-            self.due = None;
-            return Woke::Fired;
+        if let Some(due) = self.due.take_if(|due| due.woke(&wake)) {
+            return due.take_fired(wake).map_or(Woke::Nothing, |()| Woke::Fired);
         }
         if let Some(follow) = self.follow.take_if(|follow| follow.woke(&wake)) {
             return match follow.take(wake) {

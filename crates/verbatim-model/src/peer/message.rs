@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use serde::{Deserialize, Serialize};
 
 use super::batch::{Batch, Malformed, Results};
-use super::ids::{Id, Minted, NamesIds, Seen};
+use super::ids::{Id, Minted, NamesPlaces};
 use super::position::Position;
 use super::tell::Tell;
 use crate::{Pid, UtteranceId};
@@ -184,19 +184,19 @@ pub enum EndReason {
     ProcessExited,
     /// What a follow follows is gone, or could not be followed.
     FollowEnded,
-    /// Core no longer awaits it, for this cause.
-    Withdrawn(EndCause),
+    /// Core aborted the read, for this cause.
+    Aborted(AbortedBy),
 }
 
-/// What can withdraw the front entry's request: a condition over Core's
-/// state, judged when a stage asks and after every step while it waits.
+/// What aborts the front entry's read: a condition over Core's state, judged
+/// when a stage asks and after every step while it waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum EndCause {
-    /// A newer script key waits in the queue.
-    LaterKey,
-    /// A focus waits in the queue.
-    PendingFocus,
-    /// The foreground left the window the request names.
+pub enum AbortedBy {
+    /// A queued command.
+    Command,
+    /// A queued focus.
+    Focus,
+    /// The foreground having left the window the request names.
     ForegroundLeft,
 }
 
@@ -248,7 +248,7 @@ impl Answer {
     ///
     /// [`Malformed::IdNamed`] when one is not.
     pub fn parse(self) -> Result<Self, Malformed> {
-        let (ids, content): (&[Minted], &dyn NamesIds) = match &self.part {
+        let (ids, content): (&[Minted], &dyn NamesPlaces) = match &self.part {
             Part::Item {
                 item: Item::Event(tell),
                 ..
@@ -257,12 +257,11 @@ impl Answer {
             Part::Item { .. } | Part::Final(_) => return Ok(self),
         };
         let mut named = true;
-        content.names_ids(&mut |seen| {
-            named &= matches!(seen, Seen::Place(kind, place)
-                if place.of == self.number.0
-                    && ids
-                        .get(usize::from(place.at))
-                        .is_some_and(|minted| minted.id.kind() == kind));
+        content.names_places(&mut |kind, place| {
+            named &= place.of == self.number.0
+                && ids
+                    .get(usize::from(place.at))
+                    .is_some_and(|minted| minted.id.kind() == kind);
         });
         if named {
             Ok(self)

@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::pin::Pin;
 use std::sync::mpsc::Sender;
 
-use verbatim_model::peer::{EndCause, PeerGeneration, RequestNumber, Time};
+use verbatim_model::peer::{PeerGeneration, RequestNumber, Time};
 use verbatim_model::request::NodeWindow;
 use verbatim_model::{KeySeq, WindowHandle};
 use verbatim_names_ids::NamesIds;
@@ -26,7 +26,7 @@ pub enum Ended {
 
 /// An entry's number, counted up as entries arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct EntryId(u64);
+pub(crate) struct EntryId(u64);
 
 /// Where an entry stands in the waiting line: behind every one that arrived
 /// before it.
@@ -41,10 +41,29 @@ pub struct Place {
 pub enum Arrival {
     /// It joins the line.
     Join(Place),
-    /// It replaces this waiting entry, in its place.
-    Merge(EntryId),
     /// It is dropped, for this reason.
     Drop(&'static str),
+}
+
+/// What a job is to the jobs around it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tag {
+    /// A command, or a key that a script sending its own key has queued.
+    Command,
+    /// A focus that counts as pending.
+    Focus,
+    /// The mouse's move.
+    MouseMove,
+}
+
+/// What a job does, as it arrives, to the queued jobs with its tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Policy {
+    /// It keeps them all.
+    KeepAll,
+    /// It replaces them all, taking its own place at the back of the line,
+    /// behind what arrived between them.
+    SupersedeQueued,
 }
 
 /// What becomes of a waiting entry as the foreground changes.
@@ -71,7 +90,18 @@ pub type Running = Pin<Box<dyn Future<Output = Ended> + Send>>;
 /// A kind of entry: its hooks, judged by the driver as things arrive, and
 /// its job.
 pub trait Entry: Sized {
-    /// What becomes of it as it arrives.
+    /// What it is to the jobs around it, read from it; `None` for a job
+    /// that aborts and replaces none.
+    fn tag(&self) -> Option<Tag> {
+        None
+    }
+
+    /// What it does to the queued jobs with its tag.
+    fn policy(&self) -> Policy {
+        Policy::KeepAll
+    }
+
+    /// What becomes of it as it arrives, the jobs it replaces still queued.
     fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
         Arrival::Join(queue.back())
     }
@@ -129,9 +159,6 @@ pub(crate) struct Waiting {
 pub(crate) struct Run {
     pub(super) future: Running,
     pub(super) waits: Waits,
-    /// The stages whose causes ended a request since it last waited for
-    /// something outside.
-    pub(super) withdrawn: Vec<Stage>,
     /// When its chain of requests is given up, from the first of them (ADR
     /// 0003). Another kind of wait ends the chain (Claude, 2026-12-04).
     pub(super) due: Option<Time>,
@@ -170,8 +197,8 @@ pub(crate) struct Front {
 #[derive(Debug, NamesIds)]
 struct Paused {
     front: Front,
-    /// How many entries may still run under it.
-    runs: usize,
+    /// The last entry that arrived before the pause.
+    through: EntryId,
     resume: Resume,
 }
 
@@ -222,24 +249,12 @@ impl Queue {
         self.waiting.push_back(entry);
     }
 
-    /// Puts `job` in the place of the waiting entry `with`; gives both back
-    /// when it does not wait.
-    pub(super) fn merge(
-        &mut self,
-        job: Job,
-        ids: EntryIds,
-        with: EntryId,
-    ) -> Result<(), (Job, EntryIds)> {
-        let fence = self.newest_key;
-        match self.waiting.iter_mut().find(|entry| entry.id == with) {
-            Some(entry) => {
-                entry.fence = fence;
-                entry.ids = ids;
-                entry.work = Work::Job(job);
-                Ok(())
-            }
-            None => Err((job, ids)),
-        }
+    /// Drops the queued jobs with this tag.
+    pub(super) fn supersede(&mut self, tag: Tag) {
+        self.waiting.retain(|entry| match &entry.work {
+            Work::Job(job) => job.tag() != Some(tag),
+            Work::Wake(_) => true,
+        });
     }
 
     /// Takes every waiting job that `ends` gives an ending, each with it.
@@ -263,13 +278,16 @@ impl Queue {
         ended
     }
 
-    /// Takes the head of the line, one of the runs the paused job has left.
+    /// Whether `entry` may run under the last paused job.
+    fn runs(&self, entry: &Waiting) -> bool {
+        let paused = self.paused.last();
+        paused.is_none_or(|paused| entry.id <= paused.through)
+    }
+
+    /// Takes the first entry that may run.
     pub(super) fn next(&mut self) -> Option<Waiting> {
-        let next = self.waiting.pop_front()?;
-        if let Some(paused) = self.paused.last_mut() {
-            paused.runs = paused.runs.saturating_sub(1);
-        }
-        Some(next)
+        let next = self.waiting.iter().position(|entry| self.runs(entry))?;
+        self.waiting.remove(next)
     }
 
     /// Puts an entry at the front.
@@ -282,23 +300,25 @@ impl Queue {
         self.front = None;
     }
 
-    /// Pauses the front, to run what waits and one entry more, as NVDA's
-    /// `flushQueue` does.
+    /// Pauses the front, to run what waits now and nothing that arrives
+    /// later.
     pub(super) fn pause(&mut self, resume: Resume) {
-        let runs = self.waiting.len().saturating_add(1);
+        let through = EntryId(self.last);
         let paused = self.front.take().map(|front| Paused {
             front,
-            runs,
+            through,
             resume,
         });
         self.paused.extend(paused);
     }
 
-    /// Brings the last paused job back to the front once its runs are spent
-    /// or nothing waits; whether it did.
+    /// Brings the last paused job back to the front once nothing it waits
+    /// for is queued; whether it did.
     pub(super) fn resume(&mut self) -> bool {
-        let empty = self.waiting.is_empty();
-        let Some(paused) = self.paused.pop_if(|paused| paused.runs == 0 || empty) else {
+        if self.waiting.iter().any(|entry| self.runs(entry)) {
+            return false;
+        }
+        let Some(paused) = self.paused.pop() else {
             return false;
         };
         // The job waits at its pause, holding the receiver.
@@ -350,14 +370,12 @@ pub struct QueueView<'a> {
 
 impl<'a> QueueView<'a> {
     /// The waiting entries, oldest first. Wakes are not among them.
-    pub fn waiting(
-        &self,
-    ) -> impl DoubleEndedIterator<Item = (EntryId, &'a Place, &'a Job)> + use<'a> {
+    pub fn waiting(&self) -> impl DoubleEndedIterator<Item = (&'a Place, &'a Job)> + use<'a> {
         self.queue
             .waiting
             .iter()
             .filter_map(|entry| match &entry.work {
-                Work::Job(job) => Some((entry.id, &entry.place, job)),
+                Work::Job(job) => Some((&entry.place, job)),
                 Work::Wake(_) => None,
             })
     }
@@ -374,10 +392,9 @@ impl<'a> QueueView<'a> {
         self.queue.front.as_ref().and_then(|front| front.stage)
     }
 
-    /// Whether a waiting entry makes `cause` hold for the front entry; the
-    /// foreground's leaving is judged by the request's window instead.
+    /// Whether a job with this tag is queued.
     #[must_use]
-    pub fn raises(&self, cause: EndCause) -> bool {
-        self.waiting().any(|(_, _, job)| job.raises(cause))
+    pub fn queued(&self, tag: Tag) -> bool {
+        self.waiting().any(|(_, job)| job.tag() == Some(tag))
     }
 }

@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use verbatim_model::KeySeq;
+use verbatim_model::peer::Time;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_names_ids::NamesIds;
 
@@ -24,14 +25,16 @@ pub struct Press {
     pub(super) key: KeySeq,
     /// The stroke the hook held back, if it did.
     pub(super) held: Option<HeldStroke>,
+    /// When the hook saw it.
+    pub(super) at: Time,
 }
 
 impl Press {
-    /// The press numbered `key`, with the stroke the hook held back, if it
-    /// did.
+    /// The press numbered `key`, which the hook saw at `at`, with the stroke
+    /// it held back, if it did.
     #[must_use]
-    pub const fn new(key: KeySeq, held: Option<HeldStroke>) -> Self {
-        Self { key, held }
+    pub const fn new(key: KeySeq, held: Option<HeldStroke>, at: Time) -> Self {
+        Self { key, held, at }
     }
 }
 

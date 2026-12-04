@@ -4,13 +4,15 @@
 
 pub mod probe;
 
-use verbatim_model::peer::{EndCause, Item};
+use verbatim_model::peer::{AbortedBy, Item};
 use verbatim_names_ids::NamesIds;
 
 use crate::machinery::cx::Cx;
 use crate::machinery::links::Peer;
 use crate::machinery::peers;
-use crate::machinery::queue::{Arrival, EndedWaiting, Entry, Foreground, QueueView, Running, Stay};
+use crate::machinery::queue::{
+    Arrival, EndedWaiting, Entry, Foreground, Policy, QueueView, Running, Stay, Tag,
+};
 use crate::machinery::tickets::Wake;
 use crate::machinery::turn::EndCx;
 
@@ -50,6 +52,14 @@ pub struct Features {
 macro_rules! entries {
     ($($feature:ident),+ $(,)?) => {
         impl Entry for Job {
+            fn tag(&self) -> Option<Tag> {
+                match self { $( Self::$feature(job) => job.tag(), )+ }
+            }
+
+            fn policy(&self) -> Policy {
+                match self { $( Self::$feature(job) => job.policy(), )+ }
+            }
+
             fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
                 match self { $( Self::$feature(job) => job.arrive(queue), )+ }
             }
@@ -71,23 +81,12 @@ macro_rules! entries {
 
 entries!(Peers, Probe);
 
-impl Job {
-    /// Whether this job, waiting, makes `cause` hold.
-    #[must_use]
-    pub fn raises(&self, cause: EndCause) -> bool {
-        match self {
-            Self::Peers(_) => false,
-            Self::Probe(job) => job.raises(cause),
-        }
-    }
-}
-
 impl Stage {
-    /// What may withdraw the request waited for at this stage.
+    /// What aborts the read waited for at this stage.
     #[must_use]
-    pub const fn ends_on(self) -> &'static [EndCause] {
+    pub const fn aborted_by(self) -> &'static [AbortedBy] {
         match self {
-            Self::Probe(stage) => stage.ends_on(),
+            Self::Probe(stage) => stage.aborted_by(),
         }
     }
 }

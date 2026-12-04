@@ -65,7 +65,8 @@ Features.probe: probe::Probe -- owner
 
 ## crates/verbatim-core-rewrite/src/features/probe.rs
 Job.name: &'static str -- owner
-Job.cause: Option<EndCause> -- owner
+Job.tag: Option<Tag> -- owner
+Job.policy: Policy -- owner
 Job.arrive: Arrive -- handle
 Job.leaves: Option<&'static str> -- owner
 Job.held: Option<KeySeq> -- owner
@@ -107,6 +108,7 @@ Effect::CheckHung.0: Vec<(RequestNumber, WindowHandle)> -- owner
 Effect::Work.0: RequestNumber -- owner
 Effect::Work.1: ShellWork -- owner
 Effect::Work.2: Time -- owner
+Effect::AbandonWork.0: RequestNumber -- owner
 Effect::WakeAt.0: Option<Time> -- owner
 Effect::Log.0: Decision -- owner
 Decision::Late.0: RequestNumber -- owner
@@ -115,16 +117,17 @@ Decision::Malformed.1: Option<Malformed> -- owner
 Decision::Untaken.0: RequestNumber -- owner
 Decision::Dropped.0: &'static str -- owner
 Decision::EndedWaiting.0: EndedWaiting -- owner
-Decision::Withdrawn.0: Stage -- owner
-Decision::Withdrawn.1: EndCause -- owner
+Decision::Aborted.0: Stage -- owner
+Decision::Aborted.1: AbortedBy -- owner
 Decision::Ended.0: Peer -- owner
 Decision::Ended.1: PeerGeneration -- owner
 Decision::ServeEnded.0: PeerGeneration -- owner
 Decision::Defect.0: Defect -- owner
-Defect::AskedAgain.0: Stage -- owner
+Defect::Plan.0: RequestNumber -- owner
+Defect::Misread.0: RequestNumber -- owner
 Driver.core: Core -- owner
 Driver.wanted: (Sender<Wanted>, Receiver<Wanted>) -- handle
-Driver.dropped: Receiver<Dropped> -- handle
+Driver.notices: Receiver<Notice> -- handle
 Driver.hang: Option<Due> -- handle
 Driver.cancels: BTreeMap<PeerGeneration, Vec<(RequestNumber, CancelReason)>> -- owner
 Driver.wake_at: Option<Time> -- own-outbound-record
@@ -157,6 +160,8 @@ Owner::Record.0: RecordKey -- request-table
 Owner::Record.1: Ends -- request-table
 Owner::Record.2: Deliver -- request-table
 Owner::Serve.0: PeerGeneration -- request-table
+Owner::Listen.0: PeerGeneration -- request-table
+Owner::Barrier.0: PeerGeneration -- request-table
 Opening::Asked.0: RequestNumber -- request-table
 Out.owner: Owner -- request-table
 Out.window: Option<NodeWindow> -- request-table
@@ -184,12 +189,14 @@ Serving.state: ServingState -- owner
 Serving.since: Time -- owner
 Serving.failures: u32 -- owner
 Serving.not_send: NotSend -- handle
+ServingState::Served.by: PeerGeneration -- own-outbound-record
 ServingState::WaitingOut.until: Due -- handle
 Peers.serving: BTreeMap<Peer, Serving> -- owner
 Peers.not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/peers.rs
 Job::Ended.0: Peer -- owner
+Job::Ended.1: PeerGeneration -- owner
 Job::Exited.0: Pid -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/queue.rs
@@ -208,7 +215,6 @@ Waiting.ids: EntryIds -- owner
 Waiting.work: Work -- owner
 Run.future: Running -- handle
 Run.waits: Waits -- owner
-Run.withdrawn: Vec<Stage> -- owner
 Run.due: Option<Time> -- owner
 Waits::Answer.0: RequestNumber -- owner
 Waits::Work.0: RequestNumber -- owner
@@ -219,7 +225,7 @@ Front.ids: EntryIds -- owner
 Front.stage: Option<Stage> -- owner
 Front.run: Run -- owner
 Paused.front: Front -- owner
-Paused.runs: usize -- owner
+Paused.through: EntryId -- owner
 Paused.resume: Resume -- handle
 Resume.0: Sender<()> -- handle
 Queue.last: u64 -- owner
@@ -238,11 +244,12 @@ Utterances.awaited: BTreeMap<u64, RecordKey> -- request-table
 Utterances.not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/tickets.rs
-Dropped::Call.0: RequestNumber -- owner
-Dropped::Due.0: TimerNumber -- handle
+Notice::Call.0: RequestNumber -- owner
+Notice::Due.0: TimerNumber -- handle
+Notice::Misread.0: RequestNumber -- owner
 Call.number: RequestNumber -- owner
 Call.names: Vec<(PeerGeneration, Id)> -- owner
-Call.dropped: Sender<Dropped> -- handle
+Call.dropped: Sender<Notice> -- handle
 Call.answer: PhantomData<*const A> -- handle
 TimerNumber.0: u64 -- owner
 Due.timer: TimerNumber -- handle
@@ -256,7 +263,7 @@ Timers.last: u64 -- owner
 Timers.waiting: BTreeMap<TimerNumber, (Time, Timed)> -- owner
 Timers.drops: Drops -- handle
 Timers.not_send: NotSend -- handle
-Drops.0: Sender<Dropped> -- handle
+Drops.0: Sender<Notice> -- handle
 WakeCause::Answered.request: RequestNumber -- owner
 WakeCause::Answered.outcome: Box<dyn Any + Send> -- handle
 WakeCause::Fired.0: TimerNumber -- handle
@@ -1034,7 +1041,7 @@ Cancel.held: HeldView -- owner
 HeldView.handled: Handled -- owner
 HeldView.ids: Vec<Id> -- owner
 Handled::Through.0: Position -- owner
-EndReason::Withdrawn.0: EndCause -- owner
+EndReason::Aborted.0: AbortedBy -- owner
 
 ## crates/verbatim-model/src/peer/plan.rs
 Unanswered::Refused.0: Refusal -- owner
@@ -1044,6 +1051,7 @@ StepMiss::NotThere.0: Missing -- owner
 Answers.mark: PlanMark -- handle
 Answers.number: RequestNumber -- owner
 Answers.steps: Vec<Option<Result<Box<dyn Any + Send>, StepMiss>>> -- handle
+Answers.misread: Misread -- handle
 
 ## crates/verbatim-model/src/peer/position.rs
 Position.0: NonZeroU64 -- owner

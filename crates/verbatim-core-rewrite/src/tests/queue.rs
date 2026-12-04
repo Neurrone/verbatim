@@ -3,11 +3,10 @@
 use std::time::Duration;
 
 use verbatim_model::KeySeq;
-use verbatim_model::peer::{EndCause, Item, fixtures};
 
 use super::{APP, Rig, activated, ask, says};
 use crate::probe::{Job, Stage};
-use crate::{Arrival, Decision, Defect, Ended, EndedWaiting, Input, Peer};
+use crate::{Arrival, Decision, Defect, Ended, EndedWaiting, Input, Tag};
 
 /// A probe that waits for an answer of the application's.
 fn holding() -> Job {
@@ -26,21 +25,43 @@ fn entries_run_one_at_a_time_in_arrival_order() {
     assert_eq!(rig.took(), ["say Ok(None)", "say second", "say third"]);
 }
 
+/// It takes its own place, behind what arrived between the two.
 #[test]
-fn a_merged_entry_keeps_the_place_of_the_one_it_replaces() {
+fn a_job_that_supersedes_replaces_every_queued_job_with_its_tag() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    // The running job has the tag too, and is never removed.
+    rig.step(Input::Probe(holding().tagged(Tag::MouseMove)));
+    for (text, tag) in [
+        ("first", Tag::MouseMove),
+        ("between", Tag::Focus),
+        ("second", Tag::MouseMove),
+    ] {
+        rig.step(Input::Probe(says(text).tagged(tag)));
+    }
+    let newest = says("newest").tagged(Tag::MouseMove).superseding();
+    rig.step(Input::Probe(newest));
+    rig.step(Input::Probe(says("kept").tagged(Tag::MouseMove)));
+    rig.took();
+    rig.answer(APP, activated());
+    assert_eq!(
+        rig.took(),
+        ["say Ok(None)", "say between", "say newest", "say kept"]
+    );
+}
+
+#[test]
+fn a_job_dropped_at_its_arrival_supersedes_none() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(says("old")));
-    rig.step(Input::Probe(says("between")));
-    let newer = says("new").arriving(|queue| {
-        let mut waiting = queue.waiting();
-        Arrival::Merge(waiting.next().expect("one waits").0)
-    });
-    rig.step(Input::Probe(newer));
+    rig.step(Input::Probe(says("kept").tagged(Tag::MouseMove)));
+    let dropped = says("dropped").tagged(Tag::MouseMove).superseding();
+    let dropped = dropped.arriving(|_queue| Arrival::Drop("a test's"));
+    rig.step(Input::Probe(dropped));
     rig.took();
     rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say new", "say between"]);
+    assert_eq!(rig.took(), ["say Ok(None)", "say kept"]);
 }
 
 #[test]
@@ -52,28 +73,31 @@ fn an_entry_dropped_at_its_arrival_never_runs() {
     assert_eq!(rig.decisions, [Decision::Dropped("a test's")]);
 }
 
-/// "Run what's pending" takes one entry more than waited, as NVDA's
-/// `flushQueue` does, and the rest wait for the paused job.
-#[test]
-fn a_pump_runs_what_waited_and_one_more_before_its_job_goes_on() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.probe(|mut cx| async move {
+/// Pumps once the running job ends, then says "resumed".
+fn pumping() -> Job {
+    Job::new("pumping", |mut cx| async move {
         cx.run_pending(Stage::Read).await;
         cx.apply(|core| core.say("resumed")).await;
         Ended::Done
-    });
+    })
+}
+
+#[test]
+fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.step(Input::Probe(holding()));
+    rig.step(Input::Probe(pumping()));
     let pushing = Job::new("pushing", |mut cx| async move {
         cx.apply(|core| {
             core.say("waited");
-            core.push(says("one more"));
-            core.push(says("after"));
+            core.push(says("later"));
         })
         .await;
         Ended::Done
     });
     rig.step(Input::Probe(pushing));
+    rig.step(Input::Probe(says("waited too")));
     rig.took();
     rig.answer(APP, activated());
     assert_eq!(
@@ -81,11 +105,49 @@ fn a_pump_runs_what_waited_and_one_more_before_its_job_goes_on() {
         [
             "say Ok(None)",
             "say waited",
-            "say one more",
+            "say waited too",
             "say resumed",
-            "say after"
+            "say later"
         ]
     );
+}
+
+/// The entries a foreground change ends leave no room for later ones.
+#[test]
+fn a_pump_whose_entries_end_unrun_resumes_before_later_arrivals() {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.up(APP);
+    rig.step(Input::Probe(holding()));
+    rig.step(Input::Probe(pumping()));
+    rig.step(Input::Probe(holding()));
+    for text in ["first", "second"] {
+        let leaving = says(text).leaving("left", KeySeq::new(1));
+        rig.step(Input::Probe(leaving));
+    }
+    rig.answer(APP, activated());
+    rig.foreground(follow, 2);
+    rig.step(Input::Probe(says("later")));
+    rig.took();
+    rig.answer(APP, activated());
+    assert_eq!(rig.took(), ["say Ok(None)", "say resumed", "say later"]);
+}
+
+/// One that replaces an entry the pump waits for arrived after the pause.
+#[test]
+fn a_pump_does_not_run_what_supersedes_an_entry_it_waits_for() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.step(Input::Probe(holding()));
+    rig.step(Input::Probe(pumping()));
+    rig.step(Input::Probe(holding()));
+    rig.step(Input::Probe(says("older").tagged(Tag::MouseMove)));
+    rig.answer(APP, activated());
+    let newer = says("newer").tagged(Tag::MouseMove).superseding();
+    rig.step(Input::Probe(newer));
+    rig.took();
+    rig.answer(APP, activated());
+    assert_eq!(rig.took(), ["say Ok(None)", "say resumed", "say newer"]);
 }
 
 #[test]
@@ -140,8 +202,7 @@ fn a_foreground_change_ends_the_entries_that_do_not_stay() {
     rig.step(Input::Probe(leaving));
     rig.step(Input::Probe(says("staying")));
     rig.took();
-    let tell = fixtures::foreground(follow, 2, &[]);
-    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+    rig.foreground(follow, 2);
     assert_eq!(rig.took(), ["keys held 1"]);
     let ended = Decision::EndedWaiting(EndedWaiting::Foreground("left"));
     assert!(rig.decisions.contains(&ended));
@@ -162,23 +223,6 @@ fn a_job_waiting_on_anything_but_its_context_is_ended() {
     assert_eq!(rig.defects, []);
 }
 
-#[test]
-fn an_entry_merged_with_none_joins_the_line() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(says("gone")));
-    let view = rig.driver.core().queue_view();
-    let gone = view.waiting().next().expect("one waits").0;
-    rig.answer(APP, activated());
-    rig.took();
-    let merged = says("merged").arriving(move |_queue| Arrival::Merge(gone));
-    rig.defects = vec![Defect::MergedWithNone];
-    rig.step(Input::Probe(merged));
-    assert_eq!(rig.took(), ["say merged"]);
-    assert_eq!(rig.defects, []);
-}
-
 /// A wake joins the line, where no hook sees it or ends it.
 #[test]
 fn a_wake_waits_its_turn_unseen() {
@@ -193,7 +237,6 @@ fn a_wake_waits_its_turn_unseen() {
     rig.pass(Duration::from_millis(20));
     assert_eq!(rig.driver.dump().waiting(), 1);
     assert_eq!(rig.driver.core().queue_view().waiting().count(), 0);
-    assert!(!rig.driver.core().queue_view().raises(EndCause::LaterKey));
     rig.answer(APP, activated());
     assert_eq!(rig.woke(), [crate::probe::Woke::Fired]);
 }

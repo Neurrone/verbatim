@@ -9,6 +9,7 @@ use verbatim_model::peer::{OneShot, RequestNumber, Unanswered};
 
 use super::ids::{EntryIds, Held, LetGo};
 use super::links::{Peer, Posed};
+use super::tickets::Notice;
 use super::turn::Turn;
 use super::work::{Blocking, ShellWork, WorkDone};
 use crate::core::Core;
@@ -20,8 +21,10 @@ pub(crate) type Access = Box<dyn FnOnce(&mut Turn<'_>) + Send>;
 /// Hands blocking work's ending to the job.
 pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, Unanswered>) + Send>;
 
-/// Makes a request, given the entry's ids, its number and the number of the follow it opens.
-pub(crate) type Pose = Box<dyn FnOnce(&EntryIds, RequestNumber, RequestNumber) -> Posed + Send>;
+/// Makes a request, given the entry's ids, the request's number with that of
+/// the follow it opens, and where a misread of its answers is noticed.
+pub(crate) type Pose =
+    Box<dyn FnOnce(&EntryIds, (RequestNumber, RequestNumber), Sender<Notice>) -> Posed + Send>;
 
 /// What a job asks of the driver.
 pub(crate) enum Wanted {
@@ -110,8 +113,8 @@ impl Cx {
             Wanted::Ask(
                 stage,
                 peer,
-                Box::new(move |ids, number, opens| {
-                    Posed::new(batch, ids, number, opens, move |outcome| {
+                Box::new(move |ids, numbers, notices| {
+                    Posed::new(batch, ids, numbers, notices, move |outcome| {
                         let _ = answer.send(outcome);
                         None
                     })

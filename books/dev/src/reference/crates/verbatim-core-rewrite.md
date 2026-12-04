@@ -36,15 +36,20 @@ records as the whole change left them.
 `Queue` holds the waiting line, the front entry and the jobs paused under
 it. An entry carries the number of the newest key when it arrived, which
 fences its speech, and the ids its message brought. "Run what's pending"
-moves the front onto the paused jobs and lets as many entries run as waited,
-and one more.
+moves the front onto the paused jobs with the last entry that had arrived,
+and resumes it once no entry up to that one waits.
+
+A job says what it is to the jobs around it by its `Tag`, and whether it
+replaces a queued one with the same tag by its `Policy`. A read's stage
+declares what aborts it: a queued job with a tag, or a fact.
 
 ## Requests and wakes
 
 `Links` holds one link for each generation of a peer, with the requests out
 to it. A request leaves that table once, by its answer, its time running out,
-a cause its stage declares, its window hanging, its owner dropping it or its
-peer ending, and each of those hands its owner the one ending.
+what its stage says aborts it, its window hanging, its owner dropping it or its
+peer ending, and each of those hands its owner the one ending, the driver
+itself included for the requests it asks.
 
 A record holds a `Call` for a request and a `Due` for a time. Dropping either
 sends its number on a channel the driver reads, which ends the request or the
@@ -64,7 +69,8 @@ core.focus.follow(call);
 Each message to a peer carries the ids of that peer's that Core's records
 name, computed from the records as it is sent. An id a job reads is named by
 the job's entry until the job moves it into a record (`Turn::name`), lets go
-of it (`Cx::let_go`) or ends. An id belongs to the generation that minted it,
+of it (`Cx::let_go`) or ends. A record can hold only the `Named` id that move
+gives. An id belongs to the generation that minted it,
 so one kept past its peer's end is answered "not there", unsent.
 
 ## Peers

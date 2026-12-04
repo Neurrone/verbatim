@@ -3,7 +3,7 @@
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
-use verbatim_model::peer::{Asks, IdRef, Kind, Time, Unanswered};
+use verbatim_model::peer::{Asks, IdRef, Kind, PeerGeneration, Time, Unanswered};
 use verbatim_model::{KeySeq, UtteranceId};
 
 use super::ids::{EntryIds, Named};
@@ -19,7 +19,7 @@ pub(crate) enum Emit {
     Say(UtteranceId, Speech),
     Push(Job),
     Call(Peer, RecordKey, Ends, Posed),
-    Serve(Peer),
+    Serve(Peer, PeerGeneration),
     Unserve(Peer),
     Pass(KeySeq),
 }
@@ -105,16 +105,17 @@ impl<'a> Turn<'a> {
     ) -> Call<B::Answer> {
         let number = self.core.mint();
         let opens = self.core.mint();
+        let drops = self.core.timers.drops();
         let none = EntryIds::default();
         let ids = self.core.queue.front().map_or(&none, |front| &front.ids);
-        let posed = Posed::new(batch, ids, number, opens, |outcome| {
+        let posed = Posed::new(batch, ids, (number, opens), drops.clone(), |outcome| {
             let outcome: Result<B::Answer, Unanswered> = outcome;
             let outcome: Box<dyn std::any::Any + Send> = Box::new(outcome);
             Some(outcome)
         });
         let names = posed.table.values().flatten();
         let names = names.map(|(of, minted)| (*of, minted.id));
-        let call = Call::new(posed.number, names.collect(), self.core.timers.drops());
+        let call = Call::new(posed.number, names.collect(), drops);
         self.emitted.push(Emit::Call(peer, key, ends, posed));
         call
     }
@@ -128,8 +129,9 @@ impl<'a> Turn<'a> {
     /// Has the supervisor run `peer`.
     pub fn serve(&mut self, peer: Peer) {
         let now = self.core.now;
-        self.core.peers.served(peer, now);
-        self.emitted.push(Emit::Serve(peer));
+        let generation = PeerGeneration(self.core.mint());
+        self.core.peers.served(peer, generation, now);
+        self.emitted.push(Emit::Serve(peer, generation));
     }
 
     /// Ends `peer`, whose owner is gone.

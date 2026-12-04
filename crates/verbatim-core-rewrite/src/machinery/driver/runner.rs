@@ -3,7 +3,7 @@
 
 use std::task::{Context, Poll, Waker};
 
-use verbatim_model::peer::{CancelReason, EndCause, EndReason, RequestNumber, Time, Unanswered};
+use verbatim_model::peer::{AbortedBy, CancelReason, EndReason, RequestNumber, Time, Unanswered};
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 
 use super::{Decision, Defect, Driver, Effect, reason};
@@ -11,7 +11,7 @@ use crate::features::{self, Stage};
 use crate::machinery::cx::{Cx, Wanted};
 use crate::machinery::ids::EntryIds;
 use crate::machinery::links::{Owner, Peer, Posed};
-use crate::machinery::queue::{Entry, Front, Resume, Run, Waits, Work};
+use crate::machinery::queue::{Entry, Front, Resume, Run, Tag, Waits, Work};
 use crate::machinery::tickets::Ends;
 use crate::machinery::turn::{Turn, after};
 use crate::machinery::work::WorkDone;
@@ -21,7 +21,7 @@ impl Driver {
     /// is left.
     pub(super) fn run(&mut self) {
         loop {
-            self.take_dropped();
+            self.take_notices();
             self.foreground_left();
             let front = self.core.queue.front();
             let ran = match front.map(|front| &front.run.waits) {
@@ -29,7 +29,7 @@ impl Driver {
                     self.poll();
                     true
                 }
-                Some(_) => self.withdrawn(),
+                Some(_) => self.aborted(),
                 None => self.core.queue.resume() || self.start(),
             };
             if !ran {
@@ -54,7 +54,6 @@ impl Driver {
                     Work::Wake(wake) => features::wake(wake, cx),
                 },
                 waits: Waits::Nothing,
-                withdrawn: Vec::new(),
                 due: None,
             },
         });
@@ -78,9 +77,6 @@ impl Driver {
                 let emitted = turn.emitted;
                 self.emit(emitted);
             }
-            Ok(Wanted::Ask(stage, _, _)) if front.run.withdrawn.contains(&stage) => {
-                self.fail(Defect::AskedAgain(stage));
-            }
             Ok(Wanted::Ask(stage, peer, pose)) => {
                 front.stage = Some(stage);
                 let first = after(self.core.now, HANDLING_DEADLINE);
@@ -91,12 +87,11 @@ impl Driver {
                 }
                 let none = EntryIds::default();
                 let ids = self.core.queue.front().map_or(&none, |front| &front.ids);
-                let posed = pose(ids, number, opens);
+                let posed = pose(ids, (number, opens), self.core.timers.drops());
                 self.ask_at(stage, peer, posed, due);
             }
             Ok(Wanted::Pending(stage, resume)) => {
                 front.stage = Some(stage);
-                front.run.withdrawn.clear();
                 front.run.due = None;
                 self.core.queue.pause(Resume(resume));
             }
@@ -111,24 +106,21 @@ impl Driver {
                 let not_after = after(self.core.now, HANDLING_DEADLINE);
                 self.effects.push(Effect::Work(number, work, not_after));
             }
-            Err(_) => self.fail(Defect::StrayWait),
+            Err(_) => {
+                self.log(Decision::Defect(Defect::StrayWait));
+                self.core.queue.end_front();
+            }
         }
     }
 
-    /// Ends the running job.
-    fn fail(&mut self, defect: Defect) {
-        self.log(Decision::Defect(defect));
-        self.core.queue.end_front();
-    }
-
     /// Asks for the front entry, unless its chain's due time has passed or a
-    /// cause of its stage's holds already.
+    /// cause that aborts its stage's reads holds already.
     fn ask_at(&mut self, stage: Stage, peer: Peer, posed: Posed, due: Time) {
         let window = posed.window;
-        let mut causes = stage.ends_on().iter().copied();
+        let mut causes = stage.aborted_by().iter().copied();
         let why = if let Some(cause) = causes.find(|cause| self.holds(*cause, window)) {
-            self.log(Decision::Withdrawn(stage, cause));
-            Unanswered::Ended(EndReason::Withdrawn(cause))
+            self.log(Decision::Aborted(stage, cause));
+            Unanswered::Ended(EndReason::Aborted(cause))
         } else if due <= self.core.now {
             Unanswered::NotResponding
         } else {
@@ -138,40 +130,42 @@ impl Driver {
         (posed.deliver)(Err(why));
         if let Some(front) = self.core.queue.front_mut() {
             front.run.waits = Waits::Nothing;
-            front.run.withdrawn.push(stage);
         }
     }
 
     /// Whether `cause` holds for a request judged by `window`.
-    fn holds(&self, cause: EndCause, window: Option<verbatim_model::request::NodeWindow>) -> bool {
+    fn holds(&self, cause: AbortedBy, window: Option<verbatim_model::request::NodeWindow>) -> bool {
         match cause {
-            EndCause::ForegroundLeft => self
+            AbortedBy::ForegroundLeft => self
                 .core
                 .queue
                 .foreground()
                 .zip(window)
                 .is_some_and(|(foreground, window)| !foreground.holds(&window)),
-            EndCause::LaterKey | EndCause::PendingFocus => self.core.queue_view().raises(cause),
+            AbortedBy::Command => self.core.queue_view().queued(Tag::Command),
+            AbortedBy::Focus => self.core.queue_view().queued(Tag::Focus),
         }
     }
 
-    /// Ends what the front entry waits for if a cause of its stage's holds;
-    /// whether one did.
-    fn withdrawn(&mut self) -> bool {
+    /// Aborts what the front entry waits for if a cause its stage declares
+    /// holds; whether one did.
+    fn aborted(&mut self) -> bool {
         let Some(front) = self.core.queue.front() else {
             return false;
         };
         let Some(stage) = front.stage else {
             return false;
         };
-        let causes = stage.ends_on();
+        let causes = stage.aborted_by();
         match &front.run.waits {
-            Waits::Work(_, began, _) => {
-                let left = causes.contains(&EndCause::ForegroundLeft);
+            Waits::Work(number, began, _) => {
+                let number = *number;
+                let left = causes.contains(&AbortedBy::ForegroundLeft);
                 if !left || *began == self.front_window() {
                     return false;
                 }
-                self.log(Decision::Withdrawn(stage, EndCause::ForegroundLeft));
+                self.log(Decision::Aborted(stage, AbortedBy::ForegroundLeft));
+                self.effects.push(Effect::AbandonWork(number));
                 self.work_ended(Err(Unanswered::NotResponding));
                 true
             }
@@ -184,12 +178,9 @@ impl Driver {
                 let Some(cause) = causes.find(|cause| self.holds(*cause, window)) else {
                     return false;
                 };
-                self.log(Decision::Withdrawn(stage, cause));
-                let why = Unanswered::Ended(EndReason::Withdrawn(cause));
+                self.log(Decision::Aborted(stage, cause));
+                let why = Unanswered::Ended(EndReason::Aborted(cause));
                 self.withdraw(number, reason(cause), why);
-                if let Some(front) = self.core.queue.front_mut() {
-                    front.run.withdrawn = vec![stage];
-                }
                 true
             }
             Waits::Nothing => false,
@@ -202,7 +193,7 @@ impl Driver {
         let left: Vec<RequestNumber> = requests
             .filter(|(_, out)| {
                 matches!(out.owner, Owner::Record(_, Ends::ForegroundLeft, _))
-                    && self.holds(EndCause::ForegroundLeft, out.window)
+                    && self.holds(AbortedBy::ForegroundLeft, out.window)
             })
             .map(|(number, _)| number)
             .collect();

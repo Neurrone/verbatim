@@ -146,6 +146,8 @@ impl Rig {
             let twice = woken.iter().filter(|woken| **woken == at).count();
             assert!(twice <= 2, "a wake that changed nothing");
             self.now = at;
+            // The shell's wait is over, and it waits again only when told.
+            self.wake_at = None;
             self.step(Input::Time);
         }
         self.now = end;
@@ -204,6 +206,10 @@ impl Rig {
                 self.work = Some(number);
                 format!("work {work:?}")
             }
+            Effect::AbandonWork(number) => {
+                assert_eq!(self.work, Some(number), "the work begun last");
+                "abandon work".to_owned()
+            }
             Effect::WakeAt(at) => {
                 self.wake_at = at;
                 return None;
@@ -249,6 +255,19 @@ impl Rig {
             Ended::Done
         });
         result.try_recv().expect("the queue is free")
+    }
+
+    /// The listener tells the event of `kind` on the element it keeps as
+    /// `token`.
+    fn tell(&mut self, follow: RequestNumber, kind: EventKind, token: u64) {
+        let tell = fixtures::tell(follow, kind, token);
+        self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+    }
+
+    /// The listener tells that window `handle` is in front.
+    fn foreground(&mut self, follow: RequestNumber, handle: u64) {
+        let tell = fixtures::foreground(follow, handle, &[]);
+        self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
     }
 
     /// The last request sent to `peer`.

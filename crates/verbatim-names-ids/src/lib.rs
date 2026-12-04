@@ -1,11 +1,13 @@
-//! `#[derive(NamesIds)]`: the one implementation of
-//! `verbatim_model::peer::NamesIds`, which visits every id a value names.
+//! `#[derive(NamesIds)]` and `#[derive(NamesPlaces)]`: the one
+//! implementation of each trait of `verbatim_model::peer`, which visits
+//! every id a record keeps, or every place a message names.
 //!
-//! The derive visits every field, so each field's type must itself say
-//! whether it names ids, and a type that does not say so fails to compile.
-//! That is what keeps a held view complete: no field or variant can be
-//! forgotten. It reads the declaration's tokens itself, since it needs no
-//! more of one than its fields' names.
+//! The derives visit every field, so each field's type must itself say
+//! what it names, and a type that does not say so fails to compile. That is
+//! what keeps a held view complete, and a message's ids out of Core's
+//! records: no field or variant can be forgotten. They read the
+//! declaration's tokens themselves, since they need no more of one than its
+//! fields' names.
 
 #![forbid(unsafe_code)]
 
@@ -13,11 +15,26 @@ use std::fmt::Write as _;
 
 use proc_macro::{Delimiter, Group, TokenStream, TokenTree};
 
+/// A trait to implement: its name, its method, and the type that method
+/// tells what it finds.
+#[derive(Clone, Copy)]
+struct Trait(&'static str, &'static str, &'static str);
+
 /// Implements `NamesIds` for a struct or an enum with no generic
 /// parameters, visiting every field in order.
 #[proc_macro_derive(NamesIds)]
 pub fn names_ids(input: TokenStream) -> TokenStream {
-    let code = match implement(input) {
+    derive(input, Trait("NamesIds", "names_ids", "SeenId"))
+}
+
+/// Implements `NamesPlaces` as `NamesIds` is.
+#[proc_macro_derive(NamesPlaces)]
+pub fn names_places(input: TokenStream) -> TokenStream {
+    derive(input, Trait("NamesPlaces", "names_places", "SeenPlace"))
+}
+
+fn derive(input: TokenStream, implemented: Trait) -> TokenStream {
+    let code = match implement(input, implemented) {
         Ok(code) => code,
         Err(problem) => format!("::core::compile_error!({problem:?});"),
     };
@@ -30,7 +47,8 @@ pub fn names_ids(input: TokenStream) -> TokenStream {
 }
 
 /// The implementation's code for the declaration `input`.
-fn implement(input: TokenStream) -> Result<String, String> {
+fn implement(input: TokenStream, implemented: Trait) -> Result<String, String> {
+    let Trait(trait_name, method, seen) = implemented;
     let mut tokens = input.into_iter();
     let mut kind = None;
     for token in tokens.by_ref() {
@@ -43,28 +61,28 @@ fn implement(input: TokenStream) -> Result<String, String> {
         }
     }
     let (Some(kind), Some(TokenTree::Ident(name))) = (kind, tokens.next()) else {
-        return Err("NamesIds is derived for a struct or an enum".to_owned());
+        return Err(format!("{trait_name} is derived for a struct or an enum"));
     };
     let body = match tokens.next() {
         Some(TokenTree::Group(body)) => Some(body),
         Some(TokenTree::Punct(end)) if end.as_char() == ';' => None,
-        _ => return Err(format!("NamesIds: `{name}` has generic parameters")),
+        _ => return Err(format!("{trait_name}: `{name}` has generic parameters")),
     };
     let arms = if kind == "enum" {
         let variants = body.map_or_default(|body| parts(&body));
         variants
             .iter()
-            .map(|variant| variant_arm(variant))
+            .map(|variant| variant_arm(variant, implemented))
             .collect::<Result<Vec<_>, _>>()?
     } else {
-        vec![arm("Self", body.as_ref())?]
+        vec![arm("Self", body.as_ref(), implemented)?]
     };
     // A match on no variants needs the value itself.
     let value = if arms.is_empty() { "*self" } else { "self" };
     Ok(format!(
         "#[automatically_derived]\n\
-         impl ::verbatim_model::peer::NamesIds for {name} {{\n\
-             fn names_ids(&self, seen: &mut dyn FnMut(::verbatim_model::peer::Seen)) {{\n\
+         impl ::verbatim_model::peer::{trait_name} for {name} {{\n\
+             fn {method}(&self, seen: &mut ::verbatim_model::peer::{seen}<'_>) {{\n\
                  let _ = &seen;\n\
                  match {value} {{ {} }}\n\
              }}\n\
@@ -74,7 +92,7 @@ fn implement(input: TokenStream) -> Result<String, String> {
 }
 
 /// One variant's match arm.
-fn variant_arm(variant: &[TokenTree]) -> Result<String, String> {
+fn variant_arm(variant: &[TokenTree], implemented: Trait) -> Result<String, String> {
     let mut rest = variant;
     while let [TokenTree::Punct(mark), TokenTree::Group(_), after @ ..] = rest
         && mark.as_char() == '#'
@@ -83,15 +101,16 @@ fn variant_arm(variant: &[TokenTree]) -> Result<String, String> {
     }
     match rest {
         [TokenTree::Ident(name), TokenTree::Group(fields), ..] => {
-            arm(&format!("Self::{name}"), Some(fields))
+            arm(&format!("Self::{name}"), Some(fields), implemented)
         }
-        [TokenTree::Ident(name), ..] => arm(&format!("Self::{name}"), None),
-        _ => Err("NamesIds: a variant has no name".to_owned()),
+        [TokenTree::Ident(name), ..] => arm(&format!("Self::{name}"), None, implemented),
+        _ => Err(format!("{}: a variant has no name", implemented.0)),
     }
 }
 
 /// The match arm for `path` with its `fields`, each visited in order.
-fn arm(path: &str, fields: Option<&Group>) -> Result<String, String> {
+fn arm(path: &str, fields: Option<&Group>, implemented: Trait) -> Result<String, String> {
+    let Trait(trait_name, method, _) = implemented;
     let Some(fields) = fields else {
         return Ok(format!("{path} => {{}}"));
     };
@@ -102,12 +121,13 @@ fn arm(path: &str, fields: Option<&Group>) -> Result<String, String> {
     for (index, part) in parts.iter().enumerate() {
         let binding = format!("field_{index}");
         if named {
-            let _ = write!(pattern, "{}: ", field_name(part)?);
+            let name = field_name(part).ok_or(format!("{trait_name}: a field has no name"))?;
+            let _ = write!(pattern, "{name}: ");
         }
         let _ = write!(pattern, "{binding}, ");
         let _ = write!(
             visits,
-            "::verbatim_model::peer::NamesIds::names_ids({binding}, seen); "
+            "::verbatim_model::peer::{trait_name}::{method}({binding}, seen); "
         );
     }
     let (open, close) = if named { ("{", "}") } else { ("(", ")") };
@@ -115,16 +135,13 @@ fn arm(path: &str, fields: Option<&Group>) -> Result<String, String> {
 }
 
 /// The name of a field with one: the word before its first single colon.
-fn field_name(field: &[TokenTree]) -> Result<String, String> {
-    field
-        .windows(2)
-        .find_map(|pair| match pair {
-            [TokenTree::Ident(name), TokenTree::Punct(colon)] if colon.as_char() == ':' => {
-                Some(name.to_string())
-            }
-            _ => None,
-        })
-        .ok_or_else(|| "NamesIds: a field has no name".to_owned())
+fn field_name(field: &[TokenTree]) -> Option<String> {
+    field.windows(2).find_map(|pair| match pair {
+        [TokenTree::Ident(name), TokenTree::Punct(colon)] if colon.as_char() == ':' => {
+            Some(name.to_string())
+        }
+        _ => None,
+    })
 }
 
 /// The comma-separated parts of `group`, a comma between angle brackets

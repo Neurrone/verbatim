@@ -7,7 +7,8 @@ use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
 use verbatim_model::peer::{
-    Answers, Id, IdPlace, IdRef, Kind, Minted, NamesIds, Node, PeerGeneration, RequestNumber, Seen,
+    Answers, Id, IdPlace, IdRef, Kind, Minted, NamesIds, Node, PeerGeneration, RequestNumber,
+    SeenId,
 };
 use verbatim_model::request::NodeWindow;
 
@@ -34,8 +35,8 @@ impl<K> Named<K> {
 }
 
 impl<K> NamesIds for Named<K> {
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
-        seen(Seen::Held(self.of, self.minted.id));
+    fn names_ids(&self, seen: &mut SeenId<'_>) {
+        seen(self.of, self.minted.id);
     }
 }
 
@@ -48,9 +49,9 @@ struct Brought {
 }
 
 impl NamesIds for Brought {
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
+    fn names_ids(&self, seen: &mut SeenId<'_>) {
         for minted in self.ids.iter().flatten() {
-            seen(Seen::Held(self.by, minted.id));
+            seen(self.by, minted.id);
         }
     }
 }
@@ -144,10 +145,8 @@ impl LetGo for Answers {
 /// Every id of `generation` that `records` name, each once.
 pub(crate) fn named_of(records: &dyn NamesIds, generation: PeerGeneration) -> Vec<Id> {
     let mut ids = BTreeSet::new();
-    records.names_ids(&mut |seen| {
-        if let Seen::Held(of, id) = seen
-            && of == generation
-        {
+    records.names_ids(&mut |of, id| {
+        if of == generation {
             ids.insert(id);
         }
     });

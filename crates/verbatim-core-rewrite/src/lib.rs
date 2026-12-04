@@ -86,6 +86,29 @@
 //!     let _ = cx.ask(Stage::Read, Peer::Listener, update).await;
 //! }
 //! ```
+//!
+//! Nor a record that keeps an id as a job holds it, which names nothing once
+//! the job ends:
+//!
+//! ```compile_fail
+//! use verbatim_model::peer::IdRef;
+//!
+//! #[derive(verbatim_names_ids::NamesIds)]
+//! struct Record {
+//!     node: Option<IdRef>,
+//! }
+//! ```
+//!
+//! The same record compiles with the id a record keeps:
+//!
+//! ```
+//! use verbatim_core_rewrite::Named;
+//!
+//! #[derive(verbatim_names_ids::NamesIds)]
+//! struct Record {
+//!     node: Option<Named>,
+//! }
+//! ```
 
 #![forbid(unsafe_code)]
 // Non-test code never panics, overflows or truncates silently: arithmetic
@@ -138,7 +161,9 @@ pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, Input};
 pub use machinery::ids::{Named, NotSend};
 pub use machinery::keys::{KeyLine, Press};
 pub use machinery::links::{Peer, Serving};
-pub use machinery::queue::{Arrival, Ended, EndedWaiting, Entry, EntryId, Place, QueueView, Stay};
+pub use machinery::queue::{
+    Arrival, Ended, EndedWaiting, Entry, Place, Policy, QueueView, Stay, Tag,
+};
 pub use machinery::speech::{Speech, SpeechItem};
 pub use machinery::tickets::{Call, Due, Ends, Wake};
 pub use machinery::turn::{EndCx, Turn};

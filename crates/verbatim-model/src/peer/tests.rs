@@ -1,5 +1,7 @@
 //! Tests of the messages' encoding and parse.
 
+mod steps;
+
 use super::batch::{
     self, Ancestry, BatchStep, Check, Condition, Done, Following, Holds, Malformed, Point, PointOf,
     StepOutcome, StepPlace, StepRefusal, Subject, Vitals, WalkEnd,
@@ -43,11 +45,21 @@ fn answer_to<A: OneShot>(
     number: RequestNumber,
     answer: Answer,
 ) -> Result<A::Answer, Malformed> {
+    answer_telling(asked, number, answer, Box::new(|| panic!("a misread")))
+}
+
+/// The same, which tells `misread` of one.
+fn answer_telling<A: OneShot>(
+    asked: A,
+    number: RequestNumber,
+    answer: Answer,
+    misread: Misread,
+) -> Result<A::Answer, Malformed> {
     let prepared = asked.prepare(request(99));
     let Part::Final(Outcome::Result(results)) = answer.parse()?.part else {
         panic!("a result");
     };
-    (prepared.parse)(number, results)
+    (prepared.parse)(number, results, misread)
 }
 
 #[test]
@@ -119,7 +131,7 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     let mut plan = Plan::new();
     let first = plan.add(step::Read::<Named>::of(Subject::Focus).with_node());
     let parent = plan.add(step::Related::<Named> {
-        subject: (&first).into(),
+        subject: plan.result(&first),
         relation: Relation::Parent,
         set: std::marker::PhantomData,
     });
@@ -134,18 +146,25 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
 }
 
 #[test]
-fn a_handle_of_another_plan_reads_nothing() {
+fn a_handle_of_another_plan_names_and_reads_nothing() {
     let mut mine = Plan::new();
-    mine.add(step::Barrier {});
+    let own = mine.add(step::Barrier {});
     let other = Plan::new().add(step::Barrier {});
+    assert_eq!(mine.place(&own), StepPlace(0));
+    assert_eq!(mine.place(&other), StepPlace(u8::MAX));
     let vitals = Vitals {
         stalled: false,
         abandoned: 0,
     };
     let number = request(3);
     let done = StepOutcome::Done(Done::Barrier(vitals));
-    let mut got = answer_to(mine, number, result(number, vec![], done)).unwrap();
+    let answer = result(number, vec![], done);
+    let (misread, misreads) = std::sync::mpsc::channel();
+    let misread = Box::new(move || misread.send(()).unwrap());
+    let mut got = answer_telling(mine, number, answer, misread).unwrap();
     assert_eq!(got.get(other).unwrap_err(), StepMiss::OtherPlan);
+    assert_eq!(misreads.try_iter().count(), 1);
+    assert_eq!(got.get(own).unwrap(), vitals);
 }
 
 #[test]

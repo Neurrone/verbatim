@@ -11,7 +11,7 @@ use std::sync::mpsc::Sender;
 
 use verbatim_model::UtteranceId;
 use verbatim_model::peer::{
-    Id, NamesIds, PeerGeneration, Refusal, RequestNumber, Seen, Time, Unanswered,
+    Id, NamesIds, PeerGeneration, Refusal, RequestNumber, SeenId, Time, Unanswered,
 };
 use verbatim_names_ids::NamesIds;
 
@@ -19,13 +19,16 @@ use super::ids::NotSend;
 use super::speech::SpeechItem;
 use crate::features::RecordKey;
 
-/// A ticket dropped, which the driver hears of on its own thread.
+/// What the driver hears of on its own thread: a ticket dropped, or an answer
+/// misread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Dropped {
-    /// A request's.
+pub(crate) enum Notice {
+    /// A request's ticket was dropped.
     Call(RequestNumber),
-    /// A timer's.
+    /// A timer's ticket was dropped.
     Due(TimerNumber),
+    /// A job read this request's answers through another plan's handle.
+    Misread(RequestNumber),
 }
 
 /// What may end a record's request besides its answer.
@@ -42,7 +45,7 @@ pub enum Ends {
 pub struct Call<A> {
     number: RequestNumber,
     names: Vec<(PeerGeneration, Id)>,
-    dropped: Sender<Dropped>,
+    dropped: Sender<Notice>,
     answer: PhantomData<*const A>,
 }
 
@@ -50,7 +53,7 @@ impl<A: 'static> Call<A> {
     pub(super) fn new(
         number: RequestNumber,
         names: Vec<(PeerGeneration, Id)>,
-        dropped: Sender<Dropped>,
+        dropped: Sender<Notice>,
     ) -> Self {
         Self {
             number,
@@ -85,7 +88,7 @@ impl<A: 'static> Call<A> {
 impl<A> Drop for Call<A> {
     fn drop(&mut self) {
         // With the driver gone there is nothing left to end.
-        let _ = self.dropped.send(Dropped::Call(self.number));
+        let _ = self.dropped.send(Notice::Call(self.number));
     }
 }
 
@@ -96,9 +99,9 @@ impl<A> fmt::Debug for Call<A> {
 }
 
 impl<A> NamesIds for Call<A> {
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
+    fn names_ids(&self, seen: &mut SeenId<'_>) {
         for (of, id) in &self.names {
-            seen(Seen::Held(*of, *id));
+            seen(*of, *id);
         }
     }
 }
@@ -119,15 +122,23 @@ pub struct Due {
 impl Due {
     /// Whether `wake` says this time has come.
     #[must_use]
-    pub fn take_fired(&self, wake: &Wake) -> bool {
+    pub fn woke(&self, wake: &Wake) -> bool {
         matches!(wake.cause, WakeCause::Fired(timer) if timer == self.timer)
+    }
+
+    /// Takes the wake that says this time has come; `None` from a wake for
+    /// anything else.
+    #[must_use]
+    #[expect(clippy::needless_pass_by_value, reason = "a wake is taken once")]
+    pub fn take_fired(&self, wake: Wake) -> Option<()> {
+        self.woke(&wake).then_some(())
     }
 }
 
 impl Drop for Due {
     fn drop(&mut self) {
         // With the driver gone there is nothing left to cancel.
-        let _ = self.drops.0.send(Dropped::Due(self.timer));
+        let _ = self.drops.0.send(Notice::Due(self.timer));
     }
 }
 
@@ -155,14 +166,14 @@ pub(crate) struct Timers {
     not_send: NotSend,
 }
 
-/// What every ticket sends its number on as it drops.
+/// Where every ticket sends its number as it drops.
 #[derive(Debug)]
-struct Drops(Sender<Dropped>);
+struct Drops(Sender<Notice>);
 
 verbatim_model::names_no_ids!(Drops, Timed, TimerNumber);
 
 impl Timers {
-    pub(crate) fn new(dropped: Sender<Dropped>) -> Self {
+    pub(crate) fn new(dropped: Sender<Notice>) -> Self {
         Self {
             last: 0,
             waiting: BTreeMap::new(),
@@ -171,8 +182,8 @@ impl Timers {
         }
     }
 
-    /// What every ticket sends its number on as it drops.
-    pub(crate) fn drops(&self) -> Sender<Dropped> {
+    /// Where tickets and answers send the driver what they notice.
+    pub(crate) fn drops(&self) -> Sender<Notice> {
         self.drops.0.clone()
     }
 

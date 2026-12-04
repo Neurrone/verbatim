@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use verbatim_model::KeySeq;
+use verbatim_model::peer::Time;
 use verbatim_model::stroke::{HeldStroke, Stroke};
 
 use super::{APP, Rig, activated, ask};
@@ -19,13 +20,13 @@ fn stroke(vk: u16) -> Stroke {
     }
 }
 
-/// The press of key `key`, which the hook held.
+/// The press of key `key` at the start, which the hook held.
 pub(super) fn held(key: u16) -> Press {
     let held = HeldStroke {
         stroke: stroke(key),
         modifiers: Vec::new(),
     };
-    Press::new(KeySeq::new(u64::from(key)), Some(held))
+    Press::new(KeySeq::new(u64::from(key)), Some(held), Time(0))
 }
 
 fn deferred(vk: u16, pressed: bool) -> Input {
@@ -91,6 +92,18 @@ fn a_held_key_is_released_150_ms_after_its_press() {
     rig.took();
     passes(&mut rig, 1);
     assert_eq!(rig.took(), [""; 0]);
+}
+
+/// The time is the press's own, however late Core takes it.
+#[test]
+fn a_held_key_taken_late_is_released_150_ms_after_its_press() {
+    let mut rig = Rig::new();
+    rig.pass(Duration::from_millis(100));
+    rig.step(Input::Pressed(held(1)));
+    rig.pass(Duration::from_millis(49));
+    assert_eq!(rig.took(), [""; 0]);
+    rig.pass(Duration::from_millis(1));
+    assert_eq!(rig.took(), ["keys held 1"]);
 }
 
 #[test]

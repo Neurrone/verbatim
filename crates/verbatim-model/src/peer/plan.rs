@@ -75,27 +75,6 @@ impl<S> fmt::Debug for Handle<S> {
     }
 }
 
-impl<S> Handle<S> {
-    /// The step's place. A plan too long to name one is refused whole when
-    /// it is sent ([`batch::Batch::new`]).
-    #[must_use]
-    pub fn place(&self) -> StepPlace {
-        StepPlace(u8::try_from(self.place).unwrap_or(u8::MAX))
-    }
-
-    /// A point of its answer.
-    #[must_use]
-    pub fn point(&self, of: PointOf) -> Point {
-        Point::Of(self.place(), of)
-    }
-}
-
-impl<S> From<&Handle<S>> for Subject {
-    fn from(handle: &Handle<S>) -> Self {
-        Self::Result(handle.place())
-    }
-}
-
 fn parse_boxed<S: Step>(done: Done) -> Result<Box<dyn Any + Send>, Malformed> {
     let answer: Box<dyn Any + Send> = Box::new(S::parse(done)?);
     Ok(answer)
@@ -111,6 +90,28 @@ impl Plan {
     /// Names the window the plan is judged by, when no id it names has one.
     pub fn in_window(&mut self, window: NodeWindow) {
         self.window = Some(window);
+    }
+
+    /// How a later step names the step of `handle`. Another plan's handle
+    /// names no step, as one past the longest plan does, so that the plan is
+    /// refused whole when it is sent ([`batch::Batch::new`]).
+    #[must_use]
+    pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
+        let own = Arc::ptr_eq(&self.mark, &handle.mark);
+        let place = u8::try_from(handle.place).ok().filter(|_place| own);
+        StepPlace(place.unwrap_or(u8::MAX))
+    }
+
+    /// What the step of `handle` answers, as a later step's subject.
+    #[must_use]
+    pub fn result<S>(&self, handle: &Handle<S>) -> Subject {
+        Subject::Result(self.place(handle))
+    }
+
+    /// A point of what the step of `handle` answers.
+    #[must_use]
+    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Point {
+        Point::Of(self.place(handle), of)
     }
 
     /// Adds `step`.
@@ -138,12 +139,22 @@ impl Plan {
     }
 }
 
+/// Told when a job reads answers through another plan's handle, a defect of
+/// the job's.
+pub type Misread = Box<dyn Fn() + Send>;
+
 /// A plan's answers.
-#[derive(Debug)]
 pub struct Answers {
     mark: PlanMark,
     number: RequestNumber,
     steps: Vec<Option<Result<Box<dyn Any + Send>, StepMiss>>>,
+    misread: Misread,
+}
+
+impl fmt::Debug for Answers {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Answers({})", self.number.0)
+    }
 }
 
 impl Answers {
@@ -154,20 +165,18 @@ impl Answers {
     /// Why it has none.
     pub fn get<S: Step>(&mut self, handle: Handle<S>) -> Result<S::Answer, StepMiss> {
         let Handle { mark, place, .. } = handle;
-        if !Arc::ptr_eq(&self.mark, &mark) {
-            return Err(StepMiss::OtherPlan);
-        }
+        let own = Arc::ptr_eq(&self.mark, &mark);
         // A plan's handle names one step of it, of its own type, and is
         // used up here: only another plan's finds nothing.
-        let answer = self
-            .steps
-            .get_mut(place)
-            .and_then(Option::take)
-            .ok_or(StepMiss::OtherPlan)??;
-        answer
-            .downcast()
-            .map(|answer| *answer)
-            .map_err(|_other| StepMiss::OtherPlan)
+        let found = self.steps.get_mut(place).filter(|_step| own);
+        let answer = match found.and_then(Option::take) {
+            Some(answer) => answer?.downcast().ok(),
+            None => None,
+        };
+        answer.map(|answer| *answer).ok_or_else(|| {
+            (self.misread)();
+            StepMiss::OtherPlan
+        })
     }
 
     /// The request they answer, under which its ids are kept.
@@ -178,7 +187,7 @@ impl Answers {
 }
 
 /// Parses a request's result into its answer.
-pub type Parse<A> = Box<dyn FnOnce(RequestNumber, Results) -> Result<A, Malformed> + Send>;
+pub type Parse<A> = Box<dyn FnOnce(RequestNumber, Results, Misread) -> Result<A, Malformed> + Send>;
 
 /// What a request asks, ready to be sent.
 pub struct Prepared<A> {
@@ -249,7 +258,7 @@ impl Asks for Plan {
         Prepared {
             steps,
             window,
-            parse: Box::new(move |number, results| {
+            parse: Box::new(move |number, results, misread| {
                 if results.steps.len() != parse.len() {
                     return Err(Malformed::StepCount);
                 }
@@ -260,6 +269,7 @@ impl Asks for Plan {
                     steps: steps
                         .map(|(step, parse)| outcome(step, parse).map(Some))
                         .collect::<Result<_, _>>()?,
+                    misread,
                 })
             }),
         }
@@ -287,7 +297,7 @@ impl<S: Step> Asks for S {
                 when: None,
             }],
             window: None,
-            parse: Box::new(|_number, results| outcome(lone(results)?, S::parse)),
+            parse: Box::new(|_number, results, _misread| outcome(lone(results)?, S::parse)),
         }
     }
 }
@@ -311,7 +321,7 @@ impl Asks for Follow {
         Prepared {
             steps: follow(opens, self.into_followed()),
             window: None,
-            parse: Box::new(|_number, _results| Err(Malformed::Kind)),
+            parse: Box::new(|_number, _results, _misread| Err(Malformed::Kind)),
         }
     }
 }
@@ -324,7 +334,7 @@ impl Asks for UpdateFollow {
         Prepared {
             steps: follow(opens, self.0),
             window: None,
-            parse: Box::new(|_number, results| {
+            parse: Box::new(|_number, results, _misread| {
                 outcome(lone(results)?, |done| match done {
                     Done::Follow(Following::Updated) => Ok(()),
                     _ => Err(Malformed::Kind),

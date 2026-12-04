@@ -197,32 +197,37 @@ impl<K> PartialEq for IdName<K> {
     }
 }
 
-impl<K: Kind> NamesIds for IdName<K> {
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
-        seen(Seen::Place(K::KIND, self.place));
+/// Takes each id a record keeps, with its generation.
+pub type SeenId<'a> = dyn FnMut(PeerGeneration, Id) + 'a;
+
+/// Takes each place of an id table a message names, with its id's kind.
+pub type SeenPlace<'a> = dyn FnMut(IdKind, IdPlace) + 'a;
+
+/// A record's type, which says which ids its values keep. Derived with
+/// `#[derive(NamesIds)]`, whose every field's type must say so too;
+/// [`names_no_ids!`](crate::names_no_ids) declares a type that names none.
+/// An [`IdRef`] is no record's: it names an id only while its entry runs.
+pub trait NamesIds {
+    /// Calls `seen` for each id this value keeps, with its generation.
+    fn names_ids(&self, seen: &mut SeenId<'_>);
+}
+
+/// A message's type, which says which places of an id table its values
+/// name. Derived with `#[derive(NamesPlaces)]`, as [`NamesIds`] is.
+pub trait NamesPlaces {
+    /// Calls `seen` for each place this value names, with its id's kind.
+    fn names_places(&self, seen: &mut SeenPlace<'_>);
+}
+
+impl<K: Kind> NamesPlaces for IdRef<K> {
+    fn names_places(&self, seen: &mut SeenPlace<'_>) {
+        seen(K::KIND, self.place);
     }
 }
 
-/// One id a value names, as [`NamesIds`] finds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Seen {
-    /// A message's or a step's name for an id.
-    Place(IdKind, IdPlace),
-    /// An id a record of Core's keeps.
-    Held(PeerGeneration, Id),
-}
-
-/// A type that says which ids its values name. Derived with
-/// `#[derive(NamesIds)]`, whose every field's type must say so too;
-/// [`names_no_ids!`](crate::names_no_ids) declares a type that names none.
-pub trait NamesIds {
-    /// Calls `seen` for each id this value names.
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen));
-}
-
-impl<K: Kind> NamesIds for IdRef<K> {
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
-        seen(Seen::Place(K::KIND, self.place));
+impl<K: Kind> NamesPlaces for IdName<K> {
+    fn names_places(&self, seen: &mut SeenPlace<'_>) {
+        seen(K::KIND, self.place);
     }
 }
 
@@ -232,54 +237,62 @@ macro_rules! names_no_ids {
     ($($type:ty),+ $(,)?) => {
         $(
             impl $crate::peer::NamesIds for $type {
-                fn names_ids(&self, _seen: &mut dyn FnMut($crate::peer::Seen)) {}
+                fn names_ids(&self, _seen: &mut $crate::peer::SeenId<'_>) {}
+            }
+
+            impl $crate::peer::NamesPlaces for $type {
+                fn names_places(&self, _seen: &mut $crate::peer::SeenPlace<'_>) {}
             }
         )+
     };
 }
 
-/// Implements [`NamesIds`] for types that hold others, by each one's items.
+/// Implements both traits for types that hold others, by each one's items.
 macro_rules! names_each {
-    ($(($($parameter:ident),+) $type:ty),+ $(,)?) => {
+    ($name:ident, $method:ident, $seen:ident, $(($item:ident) $items:ty),+ $(,)?) => {
         $(
-            impl<$($parameter: NamesIds),+> NamesIds for $type {
-                fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
+            impl<$item: $name> $name for $items {
+                fn $method(&self, seen: &mut $seen<'_>) {
                     for item in self {
-                        item.names_ids(seen);
+                        item.$method(seen);
                     }
                 }
             }
         )+
+
+        impl<K: $name, V: $name> $name for std::collections::BTreeMap<K, V> {
+            fn $method(&self, seen: &mut $seen<'_>) {
+                for (key, value) in self {
+                    key.$method(seen);
+                    value.$method(seen);
+                }
+            }
+        }
+
+        impl<T: $name + ?Sized> $name for Box<T> {
+            fn $method(&self, seen: &mut $seen<'_>) {
+                (**self).$method(seen);
+            }
+        }
+
+        impl<A: $name, B: $name> $name for (A, B) {
+            fn $method(&self, seen: &mut $seen<'_>) {
+                self.0.$method(seen);
+                self.1.$method(seen);
+            }
+        }
     };
 }
 
 names_each!(
+    NamesIds,
+    names_ids,
+    SeenId,
     (T) Option<T>,
     (T) Vec<T>,
     (T) std::collections::VecDeque<T>,
 );
-
-impl<K: NamesIds, V: NamesIds> NamesIds for std::collections::BTreeMap<K, V> {
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
-        for (key, value) in self {
-            key.names_ids(seen);
-            value.names_ids(seen);
-        }
-    }
-}
-
-impl<T: NamesIds + ?Sized> NamesIds for Box<T> {
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
-        (**self).names_ids(seen);
-    }
-}
-
-impl<A: NamesIds, B: NamesIds> NamesIds for (A, B) {
-    fn names_ids(&self, seen: &mut dyn FnMut(Seen)) {
-        self.0.names_ids(seen);
-        self.1.names_ids(seen);
-    }
-}
+names_each!(NamesPlaces, names_places, SeenPlace, (T) Option<T>, (T) Vec<T>);
 
 names_no_ids!(
     (),

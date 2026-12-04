@@ -7,9 +7,9 @@
 //! its answer cannot disagree.
 
 use serde::{Deserialize, Serialize};
-use verbatim_names_ids::NamesIds;
+use verbatim_names_ids::NamesPlaces;
 
-use super::ids::{Anchor, Id, IdName, IdPlace, IdRef, Minted, NamesIds, Node, Seen, Token};
+use super::ids::{Anchor, Id, IdName, IdPlace, IdRef, Minted, NamesPlaces, Node, Token};
 use super::message::{RequestNumber, Time};
 pub use crate::batch::{
     Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
@@ -31,7 +31,7 @@ use crate::{
 pub struct StepPlace(pub u8);
 
 /// How a step names its object.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum Subject {
     /// A node.
     Node(IdName<Node>),
@@ -81,7 +81,7 @@ impl From<&IdRef<Token>> for Subject {
 }
 
 /// An ancestor Core already knows, at which a walk up the tree stops.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum Known {
     /// An element, by its runtime id.
     Runtime(RuntimeId),
@@ -93,7 +93,7 @@ pub enum Known {
 
 /// How the listener reached an element: it and its ancestors below its
 /// nearest window, nearest first.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Route {
     /// The element's nearest window.
     pub window: WindowHandle,
@@ -158,7 +158,7 @@ impl PointOf {
 }
 
 /// A point in a subject's text.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum Point {
     /// The text's start.
     Start,
@@ -177,7 +177,7 @@ pub enum Point {
 
 /// The points just past the characters at a range's two ends, so that it
 /// runs through the character at its later end.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Through {
     /// Just past the character at the start.
     pub start: Point,
@@ -186,7 +186,7 @@ pub struct Through {
 }
 
 /// What a comparison of selections takes as the earlier one.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum Before {
     /// A baseline Core holds.
     Baseline(IdName<Anchor>),
@@ -195,7 +195,7 @@ pub enum Before {
 }
 
 /// What a [`Follow`] follows.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum Followed {
     /// An object's changes.
     Object {
@@ -231,14 +231,14 @@ macro_rules! steps {
     ),+ $(,)?) => {
         $(
             $(#[$doc])*
-            #[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+            #[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
             pub struct $step {
                 $( $(#[$field_doc])* pub $field: $type, )*
             }
         )+
 
         /// A step's operation.
-        #[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+        #[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
         pub enum Op {
             $( $(#[$doc])* $step(Box<$step>), )+
         }
@@ -250,7 +250,7 @@ macro_rules! steps {
         }
 
         /// What a step answered, of its own kind.
-        #[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+        #[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
         pub enum Done {
             $( $(#[$doc])* $step($answer), )+
         }
@@ -508,7 +508,7 @@ pub struct Walk {
 
 /// How a [`WaitForCaret`] compares the caret with its starting point, from
 /// the moment the key was sent.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct CaretWait {
     /// The starting point.
     pub from: IdName<Anchor>,
@@ -531,7 +531,7 @@ pub struct CaretWait {
 }
 
 /// An object's properties as a reader read them.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct NodeRead {
     /// The node; `None` when the reader keeps none.
     pub node: Option<IdRef<Node>>,
@@ -542,7 +542,7 @@ pub struct NodeRead {
 }
 
 /// A [`Test`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Tested {
     /// Whether the subject matched.
     pub matched: bool,
@@ -551,7 +551,7 @@ pub struct Tested {
 }
 
 /// An [`Ancestors`]' answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Ancestry {
     /// The ancestors, nearest first.
     pub ancestors: Vec<NodeRead>,
@@ -560,7 +560,7 @@ pub struct Ancestry {
 }
 
 /// A node a walk down the tree answered.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Descendant {
     /// The node.
     pub node: NodeRead,
@@ -571,7 +571,7 @@ pub struct Descendant {
 }
 
 /// A [`Descendants`]' answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Descended {
     /// The nodes, in tree order.
     pub nodes: Vec<Descendant>,
@@ -589,7 +589,7 @@ pub enum Following {
 }
 
 /// A selection's ends, held.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct HeldSelection {
     /// Its start.
     pub start: IdRef<Anchor>,
@@ -600,7 +600,7 @@ pub struct HeldSelection {
 }
 
 /// A [`Caret`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct CaretAt {
     /// The caret.
     pub caret: IdRef<Anchor>,
@@ -619,7 +619,7 @@ pub struct CaretAt {
 
 /// One unit of text. One whose offsets are not character boundaries of its
 /// text does not decode.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 #[serde(try_from = "ChunkFields")]
 pub struct Chunk {
     /// The unit.
@@ -690,7 +690,7 @@ impl TryFrom<ChunkFields> for Chunk {
 }
 
 /// A [`ReadText`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Chunks {
     /// How many units the movement went, signed as asked.
     pub moved: i32,
@@ -703,7 +703,7 @@ pub struct Chunks {
 }
 
 /// Where a move by sentence took the caret.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, NamesIds)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, NamesPlaces)]
 pub enum Sentence {
     /// To this sentence.
     Moved(String),
@@ -714,7 +714,7 @@ pub enum Sentence {
 }
 
 /// A [`MoveBySentence`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct SentenceMoved {
     /// Where the caret went.
     pub to: Sentence,
@@ -725,7 +725,7 @@ pub struct SentenceMoved {
 }
 
 /// A [`Visible`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct VisibleText {
     /// Its start.
     pub start: IdRef<Anchor>,
@@ -740,7 +740,7 @@ pub struct VisibleText {
 }
 
 /// A [`Move`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Moved {
     /// How many units it went, signed as asked.
     pub moved: i32,
@@ -773,7 +773,7 @@ pub struct Vitals {
 }
 
 /// What a [`Condition`] tests.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum Holds {
     /// What an earlier step found.
     Step {
@@ -792,7 +792,7 @@ pub enum Holds {
 }
 
 /// What must hold, or when `negated` must not, for a step to run.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Condition {
     /// The test.
     pub test: Holds,
@@ -801,7 +801,7 @@ pub struct Condition {
 }
 
 /// One step of a batch.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct BatchStep {
     /// Its operation.
     pub op: Op,
@@ -885,9 +885,10 @@ impl Batch {
                 return Err(Malformed::StepNamed);
             }
             let mut named = true;
-            step.names_ids(&mut |seen| {
-                named &= matches!(seen, Seen::Place(kind, at)
-                    if ids.iter().any(|(place, id)| *place == at && id.kind() == kind));
+            step.names_places(&mut |kind, at| {
+                named &= ids
+                    .iter()
+                    .any(|(place, id)| *place == at && id.kind() == kind);
             });
             if !named {
                 return Err(Malformed::IdNamed);
@@ -1058,7 +1059,7 @@ pub enum Missing {
 }
 
 /// One step's outcome.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum StepOutcome {
     /// Its answer.
     Done(Done),
@@ -1073,7 +1074,7 @@ pub enum StepOutcome {
 }
 
 /// A batch's result: the ids it brings, and each step's outcome.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Results {
     /// The ids, which the outcomes name by their places here.
     pub ids: Vec<Minted>,

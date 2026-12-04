@@ -2,7 +2,7 @@
 //! under (`docs/design/rewrite/design.md`, "Items").
 
 use serde::{Deserialize, Serialize};
-use verbatim_names_ids::NamesIds;
+use verbatim_names_ids::NamesPlaces;
 
 use super::ids::{IdRef, Minted, Node, Token};
 use super::message::Time;
@@ -13,7 +13,7 @@ use crate::tell::{Payload, Read, TellWindow};
 use crate::{Pid, WindowHandle};
 
 /// An event a reader heard.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Tell {
     /// The ids it brings.
     pub ids: Vec<Minted>,
@@ -41,7 +41,7 @@ pub struct Tell {
 }
 
 /// The object a tell names.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum Told {
     /// An element the reader keeps.
     Element {
@@ -63,7 +63,7 @@ pub enum Told {
 
 /// What the listener found at an event's delivery, by the calls NVDA's
 /// handler for it makes.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesIds)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct Checked {
     /// The provider probe of its nearest window, when one was needed.
     pub probe: Option<Probe>,

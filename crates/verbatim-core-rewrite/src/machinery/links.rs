@@ -5,20 +5,21 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Batch, BatchStep, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    Asked, Asks, Bound, Counted, EndsAt, Handled, IdPlace, Minted, NamesIds, PeerGeneration,
-    Refusal, RequestNumber, Role, Seen, Time, Unanswered,
+    Asked, Asks, Bound, Counted, EndsAt, Handled, IdPlace, Minted, NamesPlaces, PeerGeneration,
+    Refusal, RequestNumber, Role, Time, Unanswered,
 };
 use verbatim_model::request::NodeWindow;
 use verbatim_names_ids::NamesIds;
 
 use super::ids::{EntryIds, NotSend};
-use super::tickets::{Due, Ends, Wake};
+use super::tickets::{Due, Ends, Notice, Wake};
 use super::turn::after;
 use crate::features::RecordKey;
 
@@ -81,13 +82,14 @@ pub(crate) struct Posed {
 }
 
 impl Posed {
-    /// The request of `asked` by the entry that holds `ids`, whose outcome
-    /// `deliver` hands on.
+    /// The request of `asked` by the entry that holds `ids`, under the first
+    /// number and opening a follow under the second, whose outcome `deliver`
+    /// hands on.
     pub(super) fn new<B: Asks>(
         asked: B,
         ids: &EntryIds,
-        number: RequestNumber,
-        opens: RequestNumber,
+        (number, opens): (RequestNumber, RequestNumber),
+        notices: Sender<Notice>,
         deliver: impl FnOnce(Result<B::Answer, Unanswered>) -> Option<Box<dyn Any + Send>>
         + Send
         + 'static,
@@ -99,12 +101,10 @@ impl Posed {
         } = asked.prepare(opens);
         let mut table = Table::new();
         let mut judged_by = None;
-        steps.names_ids(&mut |seen| {
-            if let Seen::Place(_, place) = seen {
-                let held = ids.get(place);
-                judged_by = judged_by.or_else(|| held.and_then(|(_, minted)| minted.window));
-                table.insert(place, held);
-            }
+        steps.names_places(&mut |_, place| {
+            let held = ids.get(place);
+            judged_by = judged_by.or_else(|| held.and_then(|(_, minted)| minted.window));
+            table.insert(place, held);
         });
         Self {
             number: match B::ENDS_AT {
@@ -117,8 +117,12 @@ impl Posed {
             window: judged_by.or(window),
             deliver: Box::new(move |ending| {
                 let mut malformed = None;
+                let misread = Box::new(move || {
+                    // With the driver gone there is no one to notice.
+                    let _ = notices.send(Notice::Misread(number));
+                });
                 let outcome = ending.and_then(|results| {
-                    parse(number, results).map_err(|why| {
+                    parse(number, results, misread).map_err(|why| {
                         malformed = Some(why);
                         Unanswered::Refused(Refusal::Malformed)
                     })
@@ -160,9 +164,9 @@ pub(crate) enum Owner {
     /// The driver, of a process it has the supervisor run.
     Serve(PeerGeneration),
     /// The driver, of the speech process.
-    Listen,
+    Listen(PeerGeneration),
     /// The driver, of a peer it probes.
-    Barrier,
+    Barrier(PeerGeneration),
 }
 
 /// A follow's opening, whose batch is answered beside it.
@@ -190,8 +194,8 @@ impl fmt::Debug for Out {
             Owner::Front(_) => "Out(front)",
             Owner::Record(..) => "Out(record)",
             Owner::Serve(_) => "Out(serve)",
-            Owner::Listen => "Out(listen)",
-            Owner::Barrier => "Out(barrier)",
+            Owner::Listen(_) => "Out(listen)",
+            Owner::Barrier(_) => "Out(barrier)",
         })
     }
 }
@@ -271,10 +275,11 @@ impl Links {
         self.links.get_mut(&generation)
     }
 
-    /// The generation that serves `peer` now.
+    /// The newest generation of `peer`, whose older ones are ending.
     pub(super) fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
         self.links
             .iter()
+            .rev()
             .find_map(|(generation, link)| (link.peer == peer).then_some(*generation))
     }
 
@@ -297,6 +302,16 @@ impl Links {
             .iter()
             .filter_map(|(generation, link)| full(link).then_some(*generation))
             .collect()
+    }
+
+    /// The request `number`, once sent.
+    pub(super) fn out(&mut self, number: RequestNumber) -> Option<&mut Out> {
+        self.links
+            .values_mut()
+            .find_map(|link| match &mut link.state {
+                State::Up(up) => up.out.get_mut(&number),
+                State::Starting { .. } => None,
+            })
     }
 
     /// Takes the request `number` out of its table, with the generation it
@@ -348,8 +363,8 @@ pub struct Serving {
 
 #[derive(Debug, NamesIds)]
 enum ServingState {
-    /// The supervisor was asked to run it.
-    Served,
+    /// The supervisor was asked to run this generation of it.
+    Served { by: PeerGeneration },
     /// It ended; it is run again once this comes.
     WaitingOut { until: Due },
 }
@@ -397,10 +412,10 @@ impl Peers {
     }
 
     /// The supervisor is asked to run the peer.
-    pub(super) fn served(&mut self, peer: Peer, now: Time) {
+    pub(super) fn served(&mut self, peer: Peer, by: PeerGeneration, now: Time) {
         let failures = self.serving.get(&peer).map_or(0, |before| before.failures);
         let serving = Serving {
-            state: ServingState::Served,
+            state: ServingState::Served { by },
             since: now,
             failures,
             not_send: NotSend::default(),
@@ -413,12 +428,17 @@ impl Peers {
         self.serving.remove(&peer);
     }
 
-    /// The peer ended; how long its replacement waits, `None` when Core no
-    /// longer wants it run.
-    pub(super) fn failed(&mut self, peer: Peer, now: Time) -> Option<Duration> {
-        self.serving
-            .get_mut(&peer)
-            .map(|serving| serving.failed(now))
+    /// This generation of the peer ended; how long its replacement waits,
+    /// `None` when Core wants none run or has another already.
+    pub(super) fn failed(
+        &mut self,
+        peer: Peer,
+        generation: PeerGeneration,
+        now: Time,
+    ) -> Option<Duration> {
+        let serving = self.serving.get_mut(&peer)?;
+        matches!(serving.state, ServingState::Served { by } if by == generation)
+            .then(|| serving.failed(now))
     }
 
     /// The peer is run again once `until` comes.
@@ -429,10 +449,10 @@ impl Peers {
     }
 
     /// Whether `wake` says the peer's wait is over.
-    pub(super) fn waited_out(&self, peer: Peer, wake: &Wake) -> bool {
+    pub(super) fn waited_out(&self, peer: Peer, wake: Wake) -> bool {
         matches!(
             self.serving.get(&peer).map(|serving| &serving.state),
-            Some(ServingState::WaitingOut { until }) if until.take_fired(wake)
+            Some(ServingState::WaitingOut { until }) if until.take_fired(wake).is_some()
         )
     }
 }
