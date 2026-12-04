@@ -35,6 +35,7 @@ mod clock;
 pub mod desktop;
 mod diagnostics;
 mod events;
+mod evidence;
 mod files;
 mod focus;
 mod jobs;

@@ -24,7 +24,7 @@ use crate::protocol::{
     RequestEnvelope,
 };
 use crate::{
-    clock, desktop, diagnostics, events, files, focus, jobs, keys, process, runner_load,
+    clock, desktop, diagnostics, events, evidence, files, focus, jobs, keys, process, runner_load,
     scenario_windows, session, terminals, tunnel, typing, wait_chain,
 };
 
@@ -395,6 +395,8 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Frame {
         | Request::UiaCharacterPosition { .. }
         | Request::SwitcherItems { .. }
         | Request::WaitForLastShownLine { .. }
+        | Request::CaretOffset { .. }
+        | Request::FocusNamed { .. }
         | Request::LocalClock { .. }) => state_request(id, request),
         Request::ListFiles { path } => list_reply(id, files::list(&path)),
         Request::ListFolders { path } => list_reply(id, files::list_folders(&path)),
@@ -679,10 +681,29 @@ fn state_request(id: u64, request: Request) -> Frame {
                 Err(error) => error_frame(id, &error),
             }
         }
+        Request::CaretOffset { want, timeout_ms } => {
+            let offset = evidence::caret_offset(want, Duration::from_millis(timeout_ms));
+            evidence_reply(
+                id,
+                offset.map(|offset| ReplyPayload::CaretOffset { offset }),
+            )
+        }
+        Request::FocusNamed { name, timeout_ms } => {
+            let name = evidence::focus_named(&name, Duration::from_millis(timeout_ms));
+            evidence_reply(id, name.map(|name| ReplyPayload::FocusNamed { name }))
+        }
         other => Frame::Error {
             to: id,
             message: format!("not a state request: {other:?}"),
         },
+    }
+}
+
+/// Answers a scenario step's evidence.
+fn evidence_reply(id: u64, evidence: io::Result<ReplyPayload>) -> Frame {
+    match evidence {
+        Ok(payload) => Frame::Reply { to: id, payload },
+        Err(error) => error_frame(id, &error),
     }
 }
 

@@ -18,7 +18,7 @@ shares, such as a VM's private virtual switch, an accepted risk (Dickson,
 Public API:
 
 - `protocol` — the agent's own wire vocabulary, versioned separately from
-  the control plane's (`AGENT_PROTOCOL_VERSION`, currently 36) and framed
+  the control plane's (`AGENT_PROTOCOL_VERSION`, currently 38) and framed
   with the same newline-JSON helpers the control plane uses
   (`verbatim_control::protocol::write_message`/`read_message`). Its pids
   are raw OS process ids naming a process a test is driving, not
@@ -73,6 +73,10 @@ Public API:
     and observed, the restore observed, and `SetForegroundWindow`'s
     answer, with whether it accepted the window and whether the window
     was then in front),
+    `CaretOffset` and `FocusNamed` (protocol version 38, private `evidence`
+    module: where the focused edit's caret is, and the focused element's
+    name, each waited for on UI Automation's events until it is the one a
+    scenario's step names),
     `WaitForUiaAnswer` (protocol version 35: `WM_GETOBJECT` for
     `UiaRootObjectId` sent to a window with `SendMessageTimeoutW`, blocking
     and returning when its thread ends but not abandoning a thread Windows

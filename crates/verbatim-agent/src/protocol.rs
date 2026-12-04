@@ -95,10 +95,11 @@ use serde::{Deserialize, Serialize};
 /// a time limit to [`Request::ProcessDiagnostics`], with how long its
 /// reading took in [`ProcessDiagnostics::elapsed_ms`]; version 37 added
 /// [`RunnerLoad::services`], so a busy `svchost.exe` is named by the
-/// services it runs. A test run
+/// services it runs; version 38 added [`Request::CaretOffset`] and
+/// [`Request::FocusNamed`], on which a scenario file's steps end. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 37;
+pub const AGENT_PROTOCOL_VERSION: u32 = 38;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`]), in milliseconds.
@@ -437,6 +438,24 @@ pub enum Request {
     WaitForLastShownLine {
         /// The line waited for.
         line: String,
+        /// How long to wait, in milliseconds.
+        timeout_ms: u64,
+    },
+    /// Reads where the caret is in the focused element's text, in
+    /// characters from 0, a line's end as one, waiting up to `timeout_ms`
+    /// for it to be `want` when there is one. Answered by
+    /// [`ReplyPayload::CaretOffset`].
+    CaretOffset {
+        /// The offset waited for.
+        want: Option<u32>,
+        /// How long to wait, in milliseconds.
+        timeout_ms: u64,
+    },
+    /// Waits up to `timeout_ms` for the element with the focus to be named
+    /// `name`. Answered by [`ReplyPayload::FocusNamed`].
+    FocusNamed {
+        /// The name waited for.
+        name: String,
         /// How long to wait, in milliseconds.
         timeout_ms: u64,
     },
@@ -913,6 +932,16 @@ pub enum ReplyPayload {
         met: bool,
         /// The last line read, empty when nothing was shown.
         last: String,
+    },
+    /// Answer to [`Request::CaretOffset`].
+    CaretOffset {
+        /// The last offset read.
+        offset: u32,
+    },
+    /// Answer to [`Request::FocusNamed`].
+    FocusNamed {
+        /// The last name read.
+        name: String,
     },
     /// Answer to [`Request::ProcessDiagnostics`].
     ProcessDiagnostics(ProcessDiagnostics),
