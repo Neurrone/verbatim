@@ -172,6 +172,18 @@ fn a_peers_end_answers_its_requests_and_ends_the_entries_naming_its_ids() {
     assert_eq!(rig.woke(), [gone]);
 }
 
+/// An outpost's end leaves the waiting entries of other peers.
+#[test]
+fn a_peers_end_leaves_the_entries_naming_other_peers_ids() {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.up(APP);
+    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
+    rig.tell(follow, EventKind::UiaFocus, 7);
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(rig.apply(|core| core.features.probe.told().len()), 1);
+}
+
 /// An id of an ended generation names nothing of the next one's.
 #[test]
 fn an_old_generations_id_is_not_there_and_is_not_sent() {

@@ -5,7 +5,12 @@
 use std::convert::Infallible;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{AbortedBy, Answers, Node, Tell, Token, Told, Unanswered};
+use verbatim_model::peer::step::Found;
+use verbatim_model::peer::{
+    AbortedBy, Answers, IdRef, NamesIds as _, Node, PropertySet, StepMiss, Tell, Token, Told,
+    Unanswered,
+};
+use verbatim_model::property::{PropertyId, PropertyValues, SetMismatch};
 use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_names_ids::NamesIds;
 
@@ -173,10 +178,53 @@ pub(crate) fn told(tell: Tell) -> Job {
 #[cfg(feature = "sim")]
 pub(crate) fn disturbance() -> Job {
     Job::new("disturbance", |mut cx: Cx| async move {
-        cx.apply(|core| core.features.probe.tell(EventKind::Foreground, None))
-            .await;
+        cx.apply(|core| {
+            core.features.probe.tell(EventKind::Foreground, None);
+            core.features.probe.keep_node(None);
+        })
+        .await;
         Ended::Done
     })
+}
+
+/// The number of the id `named` names.
+fn number(named: &Named<Token>) -> Option<u64> {
+    let mut found = None;
+    named.names_ids(&mut |_, id| found = Some(id.number()));
+    found
+}
+
+/// The read of a node and nothing else.
+#[derive(Debug)]
+pub struct Nothing;
+
+impl PropertySet for Nothing {
+    const PROPERTIES: &'static [PropertyId] = &[];
+
+    fn parse(_values: PropertyValues) -> Result<Self, SetMismatch> {
+        Ok(Self)
+    }
+}
+
+/// An event told, with the number of its element's id, which names nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, NamesIds)]
+pub struct Happened {
+    kind: EventKind,
+    to: Option<u64>,
+}
+
+impl Happened {
+    /// The event of `kind` on the element numbered `to`.
+    #[must_use]
+    pub const fn new(kind: EventKind, to: Option<u64>) -> Self {
+        Self { kind, to }
+    }
+
+    /// The number of its element's id.
+    #[must_use]
+    pub const fn to(&self) -> Option<u64> {
+        self.to
+    }
 }
 
 /// What a probe was woken with.
@@ -184,6 +232,8 @@ pub(crate) fn disturbance() -> Job {
 pub enum Woke {
     /// Its request answered.
     Answered,
+    /// Its read answered with a node that has no id.
+    Nameless,
     /// Its request ended with no answer.
     Unanswered(Unanswered),
     /// Its follow ended.
@@ -199,8 +249,8 @@ pub enum Woke {
 /// The probe's record.
 #[derive(Debug, Default, NamesIds)]
 pub struct Probe {
-    /// The kinds of event told, in order.
-    told: Vec<EventKind>,
+    /// The events told, in order.
+    told: Vec<Happened>,
     /// What woke it, in order.
     woke: Vec<Woke>,
     /// The element of the last event.
@@ -209,6 +259,8 @@ pub struct Probe {
     node: Option<Named<Node>>,
     /// A request it awaits.
     call: Option<Call<Answers>>,
+    /// A node it reads.
+    read: Option<Call<Result<Found<Nothing>, StepMiss>>>,
     /// A follow it keeps.
     follow: Option<Call<Infallible>>,
     /// A follow of the node it keeps.
@@ -219,9 +271,9 @@ pub struct Probe {
 }
 
 impl Probe {
-    /// The kinds of event told, in order.
+    /// The events told, in order.
     #[must_use]
-    pub fn told(&self) -> &[EventKind] {
+    pub fn told(&self) -> &[Happened] {
         &self.told
     }
 
@@ -259,6 +311,17 @@ impl Probe {
         self.call = call;
     }
 
+    /// Reads this node in place of the last.
+    pub fn keep_read(&mut self, read: Call<Result<Found<Nothing>, StepMiss>>) {
+        self.read = Some(read);
+    }
+
+    /// Whether it awaits an answer or a time.
+    #[must_use]
+    pub const fn awaits(&self) -> bool {
+        self.call.is_some() || self.read.is_some() || self.due.is_some()
+    }
+
     /// Whether it keeps a follow that has not ended.
     #[must_use]
     pub const fn follows(&self) -> bool {
@@ -283,18 +346,14 @@ impl Probe {
 
     /// Takes an event.
     fn tell(&mut self, kind: EventKind, token: Option<Named<Token>>) {
-        self.told.push(kind);
+        let to = token.as_ref().and_then(number);
+        self.told.push(Happened::new(kind, to));
         self.token = token;
     }
 
-    /// Takes `wake` as what it brings.
-    fn wake(&mut self, wake: Wake) {
-        let taken = self.take(wake);
-        self.woke.push(taken);
-    }
-
-    /// What `wake` brings the request or the time it still holds.
-    fn take(&mut self, wake: Wake) -> Woke {
+    /// What `wake` brings the request or the time it still holds, and the
+    /// node a read found.
+    fn take(&mut self, wake: Wake, node: &mut Option<IdRef<Node>>) -> Woke {
         if let Some((utterance, item)) = wake.spoken() {
             return Woke::Spoken(utterance, item);
         }
@@ -312,6 +371,16 @@ impl Probe {
                 None => Woke::Nothing,
             };
         }
+        if let Some(read) = self.read.take_if(|read| read.woke(&wake)) {
+            return match read.take(wake) {
+                Some(Ok(answer)) => {
+                    *node = answer.ok().and_then(|found| found.node);
+                    Woke::Answered
+                }
+                Some(Err(why)) => Woke::Unanswered(why),
+                None => Woke::Nothing,
+            };
+        }
         let Some(call) = self.call.take_if(|call| call.woke(&wake)) else {
             return Woke::Nothing;
         };
@@ -326,7 +395,16 @@ impl Probe {
 /// The record's wake.
 pub(crate) async fn wake(wake: Wake, mut cx: Cx) -> Ended {
     cx.apply(move |core| {
-        core.features.probe.wake(wake);
+        let mut node = None;
+        let mut taken = core.features.probe.take(wake, &mut node);
+        if let Some(node) = node {
+            let named = core.name(node);
+            if named.is_none() {
+                taken = Woke::Nameless;
+            }
+            core.features.probe.keep_node(named);
+        }
+        core.features.probe.woke.push(taken);
     })
     .await;
     Ended::Done

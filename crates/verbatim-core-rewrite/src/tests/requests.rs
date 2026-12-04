@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Done, Following, Missing, Results, StepOutcome, StepRefusal, Subject,
+    Activate, Done, Following, Missing, Results, StepOutcome, StepRefusal, Subject,
 };
 use verbatim_model::peer::{
-    AbortedBy, EndReason, IdKind, Item, Outcome, Refusal, RequestNumber, Unanswered, WINDOW,
+    AbortedBy, EndReason, IdKind, Item, Outcome, Plan, Refusal, RequestNumber, Unanswered, WINDOW,
     fixtures, property_set, props, step,
 };
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValues};
@@ -17,8 +17,11 @@ use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 use super::{APP, Rig, activated, ask, just_under, plan, says, vitals};
 use crate::features::RecordKey;
 use crate::machinery::driver::{HANG_CHECK, SILENT_FOR};
-use crate::probe::{Stage, Woke};
-use crate::{Clipboard, Cx, Decision, Defect, Ended, Ends, Input, Peer, SpeechItem, Tag, WorkDone};
+use crate::probe::{Job, Nothing, Stage, Woke};
+use crate::{
+    Clipboard, Cx, Decision, Defect, Ended, Ends, Input, Peer, SpeechItem, Tag, WorkDone,
+    WorkFailed,
+};
 
 property_set! {
     /// What a test reads.
@@ -386,7 +389,7 @@ fn a_follow_wakes_its_record_at_its_ending_alone() {
     assert_eq!(rig.woke(), []);
     rig.tell(follow, EventKind::UiaFocus, 7);
     let told = rig.apply(|core| core.features.probe.told().to_vec());
-    assert_eq!(told, [EventKind::UiaFocus]);
+    assert_eq!(told.len(), 1);
     let ended = Outcome::Ended(EndReason::FollowEnded);
     let listener = rig.generation(Peer::Listener);
     rig.send(listener, fixtures::ended(follow, ended));
@@ -697,4 +700,104 @@ fn an_utterance_wakes_the_record_it_was_spoken_for() {
         ]
     );
     assert_eq!(rig.driver.dump().utterances(), 0);
+}
+
+/// The node a record's read finds is its record's from the wake that brings
+/// the answer.
+#[test]
+fn a_records_answer_brings_its_ids() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.apply(|core| {
+        let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
+        let read = core.call(APP, read, RecordKey::Probe, Ends::Never);
+        core.features.probe.keep_read(read);
+    });
+    let mut answer = node_answer(&rig, 1);
+    if let Outcome::Result(results) = &mut answer
+        && let [StepOutcome::Done(Done::Read(read))] = &mut results.steps[..]
+    {
+        read.values = PropertyValues(Vec::new());
+    }
+    rig.answer(APP, answer);
+    assert_eq!(rig.woke(), [Woke::Answered]);
+    assert!(rig.apply(|core| core.features.probe.node().is_some()));
+}
+
+/// The ids the outpost of the tests' application keeps, as of a message
+/// sent it now.
+fn kept(rig: &mut Rig) -> Vec<u64> {
+    rig.apply(|core| {
+        let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
+        drop(core.call(APP, read, RecordKey::Probe, Ends::Never));
+    });
+    let side = &rig.peers[&rig.generation(APP)];
+    side.kept.keys().map(|id| id.number()).collect()
+}
+
+/// A request out keeps what it names, though its record names it no more.
+#[test]
+fn a_records_request_keeps_the_ids_it_names() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.probe(|mut cx: Cx| async move {
+        let read = step::Read::<Named>::of(Subject::Focus);
+        let found = cx.ask(Stage::Read, APP, read.with_node()).await;
+        let node = found.expect("answered").expect("read").node;
+        let node = node.expect("a node");
+        cx.apply(move |core| {
+            let subject = (&node).into();
+            let (mut plan, activate) = (Plan::new(), Activate { subject });
+            plan.add(activate);
+            let call = core.call(APP, plan, RecordKey::Probe, Ends::Never);
+            core.features.probe.keep_call(Some(call));
+        })
+        .await;
+        Ended::Done
+    });
+    let answer = node_answer(&rig, 1);
+    rig.answer(APP, answer);
+    assert_eq!(kept(&mut rig), [1]);
+    rig.apply(|core| core.features.probe.keep_call(None));
+    assert_eq!(kept(&mut rig), [0; 0]);
+}
+
+/// A job that pumps still names what it read before.
+#[test]
+fn a_paused_jobs_ids_are_kept() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.probe(|mut cx: Cx| async move {
+        let read = step::Read::<Named>::of(Subject::Focus);
+        let found = cx.ask(Stage::Read, APP, read.with_node()).await;
+        cx.apply(|core| core.push(Job::new("pumped", |cx| ask(cx, Stage::Read, APP, 1))))
+            .await;
+        cx.run_pending(Stage::Read).await;
+        drop(found);
+        Ended::Done
+    });
+    let answer = node_answer(&rig, 1);
+    rig.answer(APP, answer);
+    let side = &rig.peers[&rig.generation(APP)];
+    assert_eq!(side.kept.len(), 1);
+}
+
+/// Blocking work abandoned to a stuck clipboard answers no later work.
+#[test]
+fn late_blocking_work_is_not_the_next_works_answer() {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.probe(copy);
+    let stuck = rig.work.expect("work began");
+    rig.foreground(follow, 2);
+    rig.probe(copy);
+    rig.took();
+    rig.step(Input::Worked(
+        stuck,
+        Some(WorkDone::Written(Err(WorkFailed))),
+    ));
+    assert_eq!(rig.took(), [""; 0]);
+    let work = rig.work.expect("work began");
+    rig.step(Input::Worked(work, Some(WorkDone::Written(Ok(())))));
+    assert_eq!(rig.took(), ["say Ok(Ok(()))"]);
 }

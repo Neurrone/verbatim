@@ -63,6 +63,13 @@ impl<A: 'static> Call<A> {
         }
     }
 
+    /// Its number.
+    #[cfg(feature = "sim")]
+    #[must_use]
+    pub const fn number(&self) -> RequestNumber {
+        self.number
+    }
+
     /// Whether `wake` brings this request's outcome.
     #[must_use]
     pub fn woke(&self, wake: &Wake) -> bool {

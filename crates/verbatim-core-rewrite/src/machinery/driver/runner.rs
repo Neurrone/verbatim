@@ -18,11 +18,20 @@ use crate::machinery::tickets::Ends;
 use crate::machinery::turn::{Turn, after};
 use crate::machinery::work::WorkDone;
 
+/// How often jobs may go on in one step before the simulator takes it for
+/// endless.
+#[cfg(feature = "sim")]
+const MOST_RUN: u32 = 10_000;
+
 impl Driver {
     /// Runs jobs until the front one waits for something outside, or none
     /// is left.
     pub(super) fn run(&mut self) {
+        #[cfg(feature = "sim")]
+        let mut times = 0..MOST_RUN;
         loop {
+            #[cfg(feature = "sim")]
+            assert!(times.next().is_some(), "a step never ends");
             self.take_notices();
             self.foreground_left();
             let front = self.core.queue.front();
