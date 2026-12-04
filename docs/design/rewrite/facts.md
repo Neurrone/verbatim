@@ -15,16 +15,16 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
 | The committed focus: node, line, ids, `FocusKind` facts | `Versions` | the focus job's commit; each focus kind's feature jobs for its own facts; the `PeerEnded` entry's detach | jobs; the held view (driver); the hook view's publication | "Core", `Versions` |
-| The committed focus's follow | its `Call` in `Versions` | the commit's transition; the driver resolves its ticket | the committed focus's wake | "What each ask means" |
+| The committed focus's follow | its `Ticket` in `Versions` | the commit's transition; the driver resolves it | the driver | "What each ask means" |
 | The foreground applied, the input desktop, the lock state and what it saved, the plain object's facts | `Foreground` | foreground, desktop and lock entries | jobs; `PlainAnswerer`; the driver, with the waiting entries: the last queued focus's lock-screen test | "Core", `Foreground` |
 | Which window is in front | Windows; Core keeps no copy | Windows | Core, which asks at its half-second check (Dickson, 2026-12-04); the listener, with each event | "The front window" |
-| An application's identity, creation time, sleep mode, hung windows and sound mark, backend verdicts, bars' last reported percentages, documents | its `Application` | its `Process` item's entry creates it; in-turn entries and wakes (a backend verdict by the job of the tell that carries it, a stall by a hung-window tell's job); its `ProcessExited` entry ends it | jobs; the hook view's publication (sleep) | "Core", `Application`; "The listener" |
-| The serving lifecycle of the listener, an application, a host | `Serving` in `Peers` | the first question about the program; the `PeerEnded` entry; the due's wake that asks `Serve` again; the `Gone` entry | jobs | "Core", `Peers` |
+| An application's identity, creation time, sleep mode, hung windows and sound mark, backend verdicts, bars' last reported percentages, documents | its `Application` | its `Process` item's entry creates it; in-turn entries (a backend verdict by the job of the tell that carries it, a stall by a hung-window tell's job); its `ProcessExited` entry ends it | jobs; the hook view's publication (sleep) | "Core", `Application`; "The listener" |
+| The serving lifecycle of the listener, an application, a host | `Serving` in `Peers` | the first question about the program; the `PeerEnded` entry; the due's job that asks `Serve` again; the `Gone` entry | jobs | "Core", `Peers` |
 | The filters the listener was last told, `None` until its desktop follow is opened | the driver, `Generation.filters` | the end of a step, from the features' records and the settings | the driver, which sends any difference | "What each ask means" |
 | The programs a listener told of, which have not exited | the driver, `Shared.programs` | the listener's `Process` and `ProcessExited`, as they arrive | the opening of the next listener's desktop follow | "What each ask means" |
 | Settings and the profile stack | `Settings` | in-turn jobs | jobs; the background-setting stamp (driver, at arrival); the listener's filters, sent | "Core", `Settings` |
-| Each feature's state (say-all with `held` and `spoken`, navigator, start marker, menus, typed word, elements list, the shell list's walk and items, extensions' lifecycle) | its record in `Features` | its jobs and wakes; the shell list's chosen row told by the GUI as an input | jobs; the say-all stamp at a key's arrival (driver) | the state plan, "Core: feature records"; "Who owns a request" |
-| Focus speech's tags | the focus-speech map | the focus job at its `Say`; the ending's wake removes | the `Cull` judgement in turn | the state plan, "Core: the focus" |
+| Each feature's state (say-all with `held` and `spoken`, navigator, start marker, menus, typed word, elements list, the shell list's walk and items, extensions' lifecycle) | its record in `Features` | its jobs; the shell list's chosen row told by the GUI as an input | jobs; the say-all stamp at a key's arrival (driver) | the state plan, "Core: feature records"; "Who owns a request" |
+| Focus speech's tags | the focus-speech map | the focus job at its `Say`; what removes them is decided with the focus feature's design | the `Cull` judgement in turn | the state plan, "Core: the focus" |
 | Which objects of a reader Core holds | the references in records, jobs and requests | whatever copies or drops one | the held view | "References and held views" |
 
 ### Core: the driver's records, written out of turn
@@ -32,9 +32,9 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
 | Requests out, with each ticket's `Out` half and owner | the generation's `Out` in `Links` | the driver: asks, answers, cancels, drops, the peer's end | the driver; dumps | "Core", `Links` |
-| Timers | the timer table | `due_in` (in turn or in a handler) enters; the driver fires and removes; a `Due`'s drop cancels | the driver; `WakeAt` | "Core's state" |
-| A resolved outcome, a fired timer, a speech item, not yet taken | the wake entry that carries it | the driver queues it | the record's wake job | "Core's state" |
-| Which record awaits an utterance | the driver's utterance route | `say_for`; the utterance's `Ended` removes | the driver, to queue the wake | "Items" |
+| Timers | the timer table | `due_in` (in turn or in a handler) enters; the driver fires and removes; its ticket's drop cancels | the driver; `WakeAt` | "Core's state" |
+| A late result whose job has not run | the waiting entry, with what it came from (`Waiting.of`) | the driver queues it; its ticket's drop removes it | the job; `core.is_waiting` | "Core's state" |
+| The jobs of an utterance's marks not yet reached | the driver's `Utterances` | `say_marked` enters; a `Mark` queues those up to it; `Ended` or the ticket's drop removes the rest | the driver; `core.is_waiting` | "Items" |
 | Peer links: starting, requests waiting for `Ready`, the generation | `Links` | `Ready`, a `Serve`'s `Final` while starting, the pipe's end of file, the liveness judge | the driver; `cx.ask` for "not there" unsent | "Core", `Links` |
 | Withdrawn requests whose calls may still run | the generation's `withdrawn` in `Links` | the driver: a withdrawal enters; a later result about the program, the program's exit or a stop removes | the driver, to send the foreground stop | "The front window" |
 | A peer's "heard from" due | its `Generation` | every message the peer sends moves it | the liveness judge | "Liveness" |
@@ -68,7 +68,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
 | Queued utterances, the one current utterance, the preempted ones | `SpeechRoot` | its root, from Core's `Say`, cut and `Cull` | its root | the state plan, "The speech process" |
-| Each utterance's ending, once | the speech process | its root, sent as `Ended` | the driver's route; records' maps through wakes | "Items" |
+| Each utterance's ending, once | the speech process | its root, sent as `Ended` | the driver, for the jobs of its marks | "Items" |
 | Speech settings wanted per profile, and the values the driver applied, two versions | `SpeechRoot.settings` | its root | its root | the state plan |
 | The synthesizer's start and failures; ducking | `Synth`; `Ducking` | its root | its root | the state plan |
 | The audio device and buffers | the audio thread | the audio thread | the audio thread | ADR 0006 |

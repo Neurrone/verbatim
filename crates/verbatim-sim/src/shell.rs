@@ -5,10 +5,10 @@ use std::collections::{BTreeSet, VecDeque};
 
 use verbatim_core_rewrite::probe::Woke;
 use verbatim_core_rewrite::{
-    Decision, Defect, Effect, InUse, Input, KeyState, Peer, ShellWork, SpeechItem, WorkDone,
+    Decision, Defect, Dump, Effect, InUse, Input, KeyState, Peer, ShellWork, WorkDone,
 };
 use verbatim_model::peer::{Asked, Bound, PeerGeneration, RequestNumber, Time, ToPeer, fixtures};
-use verbatim_model::{KeySeq, UtteranceId, WindowHandle};
+use verbatim_model::{KeySeq, SegmentContent, WindowHandle};
 
 use crate::Process;
 use crate::check::{Broken, MOST_KEPT, Report, Rule, Wrong};
@@ -18,6 +18,11 @@ use crate::run::{CALLS, Fault, Later, PIPES, Running, Sim, after, put};
 
 /// How long after its window hung a request may still be awaited.
 const HUNG_FOR: u64 = 1_000_000;
+
+/// Whether no job runs or waits.
+fn idle(dump: &Dump) -> bool {
+    dump.front().is_none() && dump.waiting() == 0 && dump.paused().is_empty()
+}
 
 impl Sim {
     /// Hands Core `input`, and then each request its shell refuses to send.
@@ -54,6 +59,9 @@ impl Sim {
                 }
                 inputs.extend(self.effect(effect));
             }
+            if idle(&self.core.dump()) {
+                self.idle_at = self.told.len();
+            }
         }
         self.check();
     }
@@ -66,8 +74,12 @@ impl Sim {
                 self.judge_end(peer);
                 self.peers.remove(&peer);
             }
-            Effect::Say(utterance, fence, _) => {
+            Effect::Say(utterance, fence, speech) => {
                 self.spoken.insert(utterance, 0);
+                let mut segments = speech.segments().iter();
+                if segments.any(|segment| matches!(segment.content, SegmentContent::Mark(_))) {
+                    self.awaited.push(utterance);
+                }
                 if let Some(speech) = self.core.serving(Peer::Speech) {
                     self.write(speech, Heard::Say(utterance, fence));
                 }
@@ -118,7 +130,16 @@ impl Sim {
                     self.about.insert(ask.number, window.0);
                 }
             }
-            ToPeer::Cancel(_) | ToPeer::Ack(_) => {}
+            ToPeer::Cancel(cancel) => {
+                let peer = self.peers.get(&to);
+                let listens = peer.is_some_and(|peer| peer.stream == Stream::Listener);
+                for took in self.told.iter_mut().skip(self.idle_at) {
+                    let mut cancelled = cancel.cancelled.iter();
+                    let named = cancelled.any(|(number, _)| *number == took.watch);
+                    took.dropped |= named && took.from == to && !listens;
+                }
+            }
+            ToPeer::Ack(_) => {}
         }
         if let Some(peer) = self.peers.get_mut(&to)
             && let Err(how) = peer.side.read(&mut message)
@@ -233,7 +254,6 @@ impl Sim {
                         self.broke(Rule::Keys, how);
                     }
                 }
-                Report::Awaits(utterance) => self.awaited.push(utterance),
                 Report::Left(window) => self.gave_up(window),
                 Report::Silent(window) => {
                     if !self.profile.faults {
@@ -324,7 +344,7 @@ impl Sim {
     /// What has yet to come about, now that nothing more happens.
     fn unsettled(&self) -> Option<Broken> {
         let dump = self.core.dump();
-        let idle = dump.front().is_none() && dump.waiting() == 0 && dump.paused().is_empty();
+        let idle = idle(&dump);
         let outposts = self.apps.iter().map(|app| Peer::Outpost(app.pid));
         let used: BTreeSet<PeerGeneration> = outposts
             .chain([Peer::Listener])
@@ -348,7 +368,11 @@ impl Sim {
         if !quiet {
             return Some(Broken::new(Rule::Drains, "messages never stop"));
         }
-        if self.core.core().features.probe.awaits() {
+        let core = self.core.core();
+        let probe = &core.features.probe;
+        // Speech that was cut off leaves its ticket.
+        let mut speech = probe.speech().keys();
+        if probe.awaits() || speech.any(|mark| self.reached_marks.contains(mark)) {
             return Some(Broken::new(Rule::Woken, "the record waits on"));
         }
         let runs = self.runs();
@@ -373,9 +397,9 @@ impl Sim {
         let core = self.core.core();
         let probe = &core.features.probe;
         let woke = probe.woke().iter();
-        let ended: Vec<UtteranceId> = woke
+        let marks: Vec<u64> = woke
             .filter_map(|woke| match woke {
-                Woke::Spoken(utterance, SpeechItem::Ended) => Some(*utterance),
+                Woke::Spoken(mark) => Some(*mark),
                 _ => None,
             })
             .collect();
@@ -383,18 +407,18 @@ impl Sim {
         // A disturbance tells of nothing.
         let seen = seen.filter(|told| told.to().is_some());
         let mut ran = seen.peekable();
-        let lost = self
-            .told
-            .iter()
-            .find(|(by, told)| ran.next_if_eq(&told).is_none() && self.peers.contains_key(by));
-        let lost = lost.map(|lost| format!("{lost:?} did not reach its job"));
+        let lost = self.told.iter().find(|took| {
+            let missing = ran.next_if_eq(&&took.event).is_none();
+            missing && !took.dropped && self.peers.contains_key(&took.from)
+        });
+        let lost = lost.map(|lost| format!("{:?} did not reach its job", lost.event));
         let told = lost.or_else(|| ran.next().map(|told| format!("{told:?} came out of turn")));
         drop(core);
         if let Some(how) = told {
             self.broke(Rule::Told, how);
         }
-        if ended.len() != self.awaited.len() || dump.utterances() > 0 {
-            let how = format!("awaited {:?}, woken by {ended:?}", self.awaited);
+        if marks != self.reached_marks || dump.utterances() > 0 {
+            let how = format!("reached {:?}, and {marks:?} ran", self.reached_marks);
             self.broke(Rule::Woken, how);
         }
     }

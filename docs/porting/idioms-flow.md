@@ -159,45 +159,46 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)) {
 ### One-shot delayed call
 
 - NVDA: `core.callLater` or `wx.CallLater` runs a function later on the main thread: a continuation after an act, a toggle-key report, a fake focus, a settle delay. `core.py:1206`; `browseMode.py:1806` and 2049; `IAccessibleHandler/__init__.py:988` and 796; `globalCommands.py:2561`; `keyboardHandler.py:742`; `NVDAObjects/behaviors.py:279`; `NVDAObjects/window/winConsole.py:90`; `ui.py:46`; `appModules/excel.py:100`.
-- Verbatim: a `Due` in the variant of the record that owns the behaviour; when it fires, the driver queues the record's wake, whose job at its turn takes it from the record's current variant with `due.take_fired(wake)` and acts only if that variant still holds the timer the wake names ([the state plan](state.md)). The wake is never dropped or ended before its turn. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
+- Verbatim: `cx.due_in(delay, job)`, its ticket in the variant of the record that owns the behaviour; when it fires, the driver queues the job, which leaving the variant removes ([the state plan](state.md)). No newer job replaces it. Putting a ticket in place of another cancels the older one, which `callLater` does not, so waits that must all happen need a place each. A job never waits on time. A settle delay that should end early on an event is a second transition of the same variant. Chosen over a stage waiting for the settling event with a due, which would hold the queue for the delay (Claude, 2026-12-03). A live range captured for the delay becomes an anchor id the record names.
 - Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue.
 
 ```rust
 /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
-enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: IdRef, due: Due } }
-// the dialog's answer, in turn: Open -> Activating { item, due }, its due from cx.due_in(Duration::from_millis(100), RecordKey::ElementsList)
-// the elements list's wake, at its turn: Activating whose due.take_fired(wake) is Some -> Closed, then report and move to the item; anything else, nothing
+enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: IdRef, due: Ticket } }
+// the dialog's answer, in turn: Open -> Activating { item, due }
+cx.due_in(Duration::from_millis(100), Job::Activate).keep(move |core, due| core.elements_list.activating(item, due));
+// Job::Activate, at its turn: Activating -> Closed, then report and move to the item
 ```
 
 ### Restartable or cancellable one-shot timer
 
 - NVDA: a timer restarted on each input, or stopped when the work it reports on completes. `virtualBuffers/__init__.py:558` and 593; `braille/brailleHandler.py:719` (`_resetMessageTimer`); `audioDucking.py:123`.
-- Verbatim: a `Due` inside the waiting variant; replacing it restarts it, and leaving the variant drops it, so it cannot fire late.
+- Verbatim: a due's `Ticket` inside the waiting variant; replacing it restarts it, and leaving the variant drops it, so it cannot fire late.
 - Trap: a timer held apart from its state fires after the state moved on.
 
 ```rust
-enum Progress { Quiet { due: Due }, Announced }   // the document load's "Loading document" after 1 s
+enum Progress { Quiet { due: Ticket }, Announced }   // the document load's "Loading document" after 1 s
 ```
 
 ### Repeating poll while a state holds
 
 - NVDA: re-runs work on a timer or at each pump while a state holds. `contentRecog/recogUi.py:228`; `_magnifier/magnifier.py:217`; `winAPI/sessionTracking.py:123` and 69.
-- Verbatim: a periodic read of the application is allowed only when all three hold, with the reasons in the parity entry: NVDA polls that fact at that rate; no event or tell reports the change; and a state that ends it bounds the poll, a repeating `Due` in a record's variant or an outpost watch's bound. Core's own facts are never polled. Each periodic read is listed in the performance ledger with its calls per second (Claude, 2026-12-03, the rule the audits lacked). The magnifier's caret follows existing tells and answers; the session's lock state is a system notification arriving as a shell input.
+- Verbatim: a periodic read of the application is allowed only when all three hold, with the reasons in the parity entry: NVDA polls that fact at that rate; no event or tell reports the change; and a state that ends it bounds the poll, a repeating due in a record's variant or an outpost watch's bound. Core's own facts are never polled. Each periodic read is listed in the performance ledger with its calls per second (Claude, 2026-12-03, the rule the audits lacked). The magnifier's caret follows existing tells and answers; the session's lock state is a system notification arriving as a shell input.
 - Trap: a polling thread keeping "the previous value" holds a second copy of a fact; a 12 ms poll into the application costs calls and wakes on the event path.
 
 ```rust
 /// recogUi.py 228: refresh while the result is shown
-enum Recognition { Idle, Recognizing { call: Call<RecogResult> }, Showing { result: RecogResult, refresh: Due } }
+enum Recognition { Idle, Recognizing { call: Ticket }, Showing { result: RecogResult, refresh: Ticket } }
 ```
 
 ### Debounce or stabilise delay
 
 - NVDA: batches change notifications behind a short timer, or waits for text to stop changing. `nvdaHelper/vbufBase/backend.cpp:85`; `NVDAObjects/behaviors.py:381` and 479 (`LiveText.STABILIZE_DELAY`).
-- Verbatim: the process that receives the raw changes first and in order keeps the debounce: the injection helper keeps its own; Core keeps LiveText's stabilise delay as a `Due` in the terminal's reading state, because Core orders the change signals (Claude, 2026-12-03).
+- Verbatim: the process that receives the raw changes first and in order keeps the debounce: the injection helper keeps its own; Core keeps LiveText's stabilise delay as a due in the terminal's reading state, because Core orders the change signals (Claude, 2026-12-03).
 - Trap: a debounce in two places doubles the delay; one in a process that sees the changes after a crossing loses their order.
 
 ```rust
-enum Reading { /* .. */ Holding { group_last: Instant, told: Told, typing: Due }, /* .. */ }
+enum Reading { /* .. */ Holding { group_last: Instant, told: Told, typing: Ticket }, /* .. */ }
 ```
 
 ### Pending value with two consumers
@@ -207,7 +208,7 @@ enum Reading { /* .. */ Holding { group_last: Instant, told: Told, typing: Due }
 - Trap: a timer and a focus handler each holding the value speak it twice or not at all.
 
 ```rust
-enum DesktopName { Idle, Pending { name: String, due: Due } }
+enum DesktopName { Idle, Pending { name: String, due: Ticket } }
 ```
 
 ### Notify once after start
@@ -223,11 +224,11 @@ enum Curtain { Off, AwaitingWarning { span: Span, dialog: DialogId }, On { span:
 ### Connection retry and blocking wait for a connection
 
 - NVDA: a thread sleeps and retries; the secure-desktop instance blocks its main thread up to a second for the connection. `_remoteClient/transport.py:705` and 738; `_remoteClient/client.py:85` to 91.
-- Verbatim: `Link::Connecting { attempts, retry: Due }`; the start does not wait, and speech that needs the connection follows the link's transition.
+- Verbatim: `Link::Connecting { attempts, retry: Ticket }`; the start does not wait, and speech that needs the connection follows the link's transition.
 - Trap: a sleeping thread holds connection state no one can see or end; a blocking wait at start delays all speech.
 
 ```rust
-enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
+enum Link { Off, Connecting { attempts: NonZeroU32, retry: Ticket }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 ```
 
 ## Threads, foreign callbacks and cross-thread reads
@@ -235,7 +236,7 @@ enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id
 ### Background work with its result posted to the main thread
 
 - NVDA: a thread does slow work and posts completion with `wx.CallAfter`, `callLater` or `queueFunction`. `updateCheck.py:377` and 428; `addonStore/network.py:118`; `virtualBuffers/__init__.py:556` and 590; `speech/manager.py:590`.
-- Verbatim: a job on a worker, or a request a record's variant owns as a `Call`; the completion is an input stamped with the worker's generation, with one ending, and it queues the owning record's wake, which advances the record in turn, as NVDA's posted completion runs on its main thread.
+- Verbatim: a job on a worker, or a request whose `Ticket` a record's variant holds; the completion is an input stamped with the worker's generation, with one ending, and it becomes a job, which advances the record in turn, as NVDA's posted completion runs on its main thread.
 - Trap: a worker writing into shared state or speaking runs outside Core's order; without a generation, a late completion is applied to its successor.
 
 ```rust
@@ -256,11 +257,11 @@ fn step(&mut self, input: Input) -> Effects { /* Callback(transit) -> coalesce, 
 ### Background monitor thread with an event flag and a sleep
 
 - NVDA: a thread waits on an event, sleeps to stabilise, reads text and queues speech. `NVDAObjects/behaviors.py:468` (`LiveText._monitor`).
-- Verbatim: a read the terminal monitor owns, with "told, not yet read" as its variants and the stabilise delay a `Due`. It is one of Core's two monitors: its handler takes the change tells, the answers and the due out of turn, as NVDA's monitor thread reads as changes come, and queues only the speech job. No thread holds state. A port never adds a monitor of its own.
+- Verbatim: a read the terminal monitor owns, with "told, not yet read" as its variants and the stabilise delay a due. It is one of Core's two monitors: its handler takes the change tells, the answers and the due out of turn, as NVDA's monitor thread reads as changes come, and queues only the speech job. No thread holds state. A port never adds a monitor of its own.
 - Trap: the thread's last-read text is a copy of the record's; a flag with no owner is hand-written concurrency.
 
 ```rust
-enum Reading { Idle { follow: Call<FollowEnd> }, Reading { read: Call<Output>, since: Instant, told: Told }, /* .. */ }
+enum Reading { Idle { follow: Ticket }, Reading { read: Ticket, since: Instant, told: Told }, /* .. */ }
 ```
 
 ### Hook-thread read of main-thread state at the press
@@ -298,8 +299,8 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 - Trap: the worker's "still the focus" check needs Core's focus copied to it.
 
 ```rust
-// given to the commit's transition: the new follow's Call replaces the old in the committed value, whose drop cancels the old follow
-let follow = cx.call(target, step::Follow::of(target), RecordKey::Focus);
+// the commit's transition: the new follow's ticket replaces the old in the committed value, whose drop cancels the old follow
+cx.watch(target, FollowGroup::Base, Job::Told).keep(move |core, follow| core.versions.commit(focus, follow));
 ```
 
 ### Bounded callback queue that drops the oldest

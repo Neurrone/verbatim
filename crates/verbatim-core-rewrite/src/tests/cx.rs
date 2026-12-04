@@ -88,9 +88,8 @@ fn a_ticket_dropped_in_a_change_ends_its_request_once() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.does(|cx| {
-        let key = crate::features::RecordKey::Probe;
-        let call = cx.call(&at(APP, 1), plan().0, key);
-        cx.change(move |_core| drop(call));
+        cx.call(&at(APP, 1), plan().0, crate::probe::answered)
+            .keep(|_core, ticket| drop(ticket));
         cx.say("after");
     });
     let did = ["ask 40 Activate", "say after", "cancel 40 Withdrawn"];
@@ -110,8 +109,7 @@ mod sim {
     use verbatim_model::peer::fixtures;
 
     use super::*;
-    use crate::features::RecordKey;
-    use crate::{Clipboard, Decision, Effect, Input};
+    use crate::{Clipboard, Decision, Effect, Input, Speech, probe};
 
     fn told(core: &Core) -> usize {
         core.features.probe.told().len()
@@ -135,12 +133,12 @@ mod sim {
         match which {
             0 => cx.change(|_core| ()),
             1 => cx.say("it"),
-            2 => drop(cx.say_for(RecordKey::Probe, "it")),
+            2 => drop(cx.say_marked(Speech::at_mark(says("it")))),
             3 => cx.queue(says("it")),
             4 => drop(cx.send_key()),
             5 => cx.serve(APP),
-            6 => drop(cx.call(&at(APP, 1), plan().0, RecordKey::Probe)),
-            7 => drop(cx.due_in(Duration::ZERO, RecordKey::Probe)),
+            6 => drop(cx.call(&at(APP, 1), plan().0, probe::answered)),
+            7 => drop(cx.due_in(Duration::ZERO, says("it"))),
             8 => drop(cx.ask(&at(APP, 1), plan().0).await),
             9 => drop(cx.blocking(Clipboard::read()).await),
             _ => cx.run_pending().await,

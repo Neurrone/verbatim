@@ -1,5 +1,4 @@
-use verbatim_core_rewrite::features::RecordKey;
-use verbatim_core_rewrite::probe::{Job, Nothing, Woke};
+use verbatim_core_rewrite::probe::{self, Job, Nothing, Woke};
 use verbatim_core_rewrite::{Cx, Peer};
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step;
@@ -81,8 +80,8 @@ fn a_slow_background_read_costs_the_focus_no_object() {
         let subject = Subject::Focus;
         let (asked, _) = jobs::plan(step::Activate { subject });
         let window = jobs::at(Peer::Outpost(APPS[0]), 2);
-        let call = cx.call(&window, asked, RecordKey::Probe);
-        cx.change(|core| core.features.probe.keep_call(Some(call)));
+        cx.call(&window, asked, probe::answered)
+            .keep(|core, call| core.features.probe.keep_call(Some(call)));
         Ok(())
     }));
     sim.press(read(1, Then::LetGo));
@@ -107,8 +106,8 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let reads = |at: usize| step::Read::<Nothing>::of(&elements[at].0);
         let older = reads(0).with_node();
-        let older = cx.call(&elements[0].0, older, RecordKey::Probe);
-        cx.change(|core| core.features.probe.keep_read(older));
+        cx.call(&elements[0].0, older, probe::found)
+            .keep(|core, older| core.features.probe.keep_read(older));
         let read = cx.ask(&elements[1].0, reads(1)).await;
         cx.say(format!("{}", read.is_ok()));
         Ok(())

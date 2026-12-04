@@ -17,7 +17,6 @@ use super::requests::watch_node;
 use super::{APP, OTHER, Rig, activated, ask, changed, just_under, plan, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::tickets::after;
-use crate::probe::Woke;
 use crate::{Decision, Desktop, Effect, Input, Peer};
 
 #[test]
@@ -180,7 +179,7 @@ fn a_new_generation_starts_afresh() {
 fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let mut rig = Rig::new();
     let follow = rig.listening();
-    watch_node(&mut rig);
+    let watch = watch_node(&mut rig);
     rig.probe(|cx| ask(cx, APP, 1));
     rig.tell(follow, EventKind::UiaFocus, 7);
     rig.step(Input::Probe(says("naming none")));
@@ -191,7 +190,17 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     rig.step(Input::PipeEnded(outpost));
     assert_eq!(rig.took(), ["say ReaderEnded", "say naming none"]);
     assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
-    assert_eq!(rig.woke(), [Woke::FollowEnded(NoAnswer::ReaderEnded)]);
+    assert_eq!(watches_ended(&rig), [(watch, NoAnswer::ReaderEnded)]);
+}
+
+/// The watches of records that ended, as logged.
+fn watches_ended(rig: &Rig) -> Vec<(RequestNumber, NoAnswer)> {
+    let decisions = rig.decisions.iter();
+    let ended = decisions.filter_map(|decision| match decision {
+        Decision::WatchEnded(watch, why) => Some((*watch, *why)),
+        _ => None,
+    });
+    ended.collect()
 }
 
 /// Whether or not it was opened, which Core does not know.
@@ -208,8 +217,7 @@ fn a_readers_end_ends_its_follow_once() {
         rig.step(Input::PipeEnded(outpost));
         let late = Outcome::Ended(EndReason::FollowEnded);
         rig.step(Input::Answer(outpost, fixtures::ended(follow, late)));
-        let why = NoAnswer::ReaderEnded;
-        assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
+        assert_eq!(watches_ended(&rig), [(follow, NoAnswer::ReaderEnded)]);
     }
 }
 

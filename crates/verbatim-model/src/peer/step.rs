@@ -12,12 +12,11 @@ use super::batch::{
 use super::ids::{IdRef, Node};
 use super::set::PropertySet;
 use crate::ActionName;
-use crate::request::{FollowGroup, NodeWindow};
+use crate::request::NodeWindow;
 
 pub use super::batch::{
-    Activate, Barrier, Caret, ComparePoints, CompareSelection, FindText, Followed, IsOneOf, Locate,
-    Move, MoveBySentence, Ping, ReadColours, ReadRange, ReadText, Select, Test, Visible,
-    WaitForCaret,
+    Activate, Barrier, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
+    MoveBySentence, Ping, ReadColours, ReadRange, ReadText, Select, Test, Visible, WaitForCaret,
 };
 
 /// Keeps [`Step`] and [`Asks`](super::plan::Asks) to the types declared here.
@@ -26,7 +25,8 @@ pub(super) mod sealed {
     pub trait Sealed {}
 }
 
-/// A step that ends with its batch: every step but [`Follow`].
+/// A step that ends with its batch: every step but
+/// [`Follow`](batch::Follow).
 /// Only this module's steps are, so a feature cannot write one of its own that
 /// opens the desktop's watch:
 ///
@@ -356,28 +356,5 @@ impl<S: PropertySet> Tree<S> {
             nodes: nodes.collect::<Result<_, _>>()?,
             complete: walked.complete,
         })
-    }
-}
-
-/// A follow of a node: a request that lasts until the node is gone, its peer
-/// ends or its owner lets it go. Only a record asks one.
-#[derive(Debug)]
-pub struct Follow(Followed);
-
-impl sealed::Sealed for Follow {}
-
-impl Follow {
-    /// Follows `node` for the events of `group`.
-    #[must_use]
-    pub fn of(node: &IdRef<Node>, group: FollowGroup, extra: Option<&IdRef<Node>>) -> Self {
-        Self(Followed::Object {
-            node: node.clone(),
-            group,
-            extra: extra.cloned(),
-        })
-    }
-
-    pub(super) fn into_followed(self) -> Followed {
-        self.0
     }
 }

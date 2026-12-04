@@ -15,10 +15,9 @@ use verbatim_model::{HANDLING_DEADLINE, Pid};
 use super::{
     APP, OTHER, Rig, activated, ask, at, caret_key, caret_read, just_under, plan, says, watches,
 };
-use crate::features::RecordKey;
 use crate::machinery::driver::CHECK;
-use crate::probe::{Job, Nothing, Woke};
-use crate::{Clipboard, Cx, Desktop, Input, Peer, WorkDone};
+use crate::probe::{self, Job, Nothing, Woke};
+use crate::{Clipboard, Cx, Decision, Desktop, Input, Peer, WorkDone};
 
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
@@ -72,15 +71,15 @@ fn focus_of(rig: &mut Rig, peer: Peer, window: u64) {
 }
 
 /// The same, read by the application's outpost.
-fn focus(rig: &mut Rig, window: u64) {
+pub(super) fn focus(rig: &mut Rig, window: u64) {
     focus_of(rig, APP, window);
 }
 
 /// Has the probe's record ask about window `window`.
 fn call(rig: &mut Rig, window: u64) {
     rig.does(move |cx| {
-        let call = cx.call(&at(APP, window), plan().0, RecordKey::Probe);
-        cx.change(|core| core.features.probe.keep_call(Some(call)));
+        cx.call(&at(APP, window), plan().0, probe::answered)
+            .keep(|core, call| core.features.probe.keep_call(Some(call)));
     });
 }
 
@@ -666,8 +665,8 @@ fn calls_of(rig: &mut Rig) {
         let subject = element.into();
         let mut plan = Plan::new();
         plan.add(step::Activate { subject });
-        let call = cx.call(element, plan, RecordKey::Probe);
-        cx.change(|core| core.features.probe.keep_call(Some(call)));
+        cx.call(element, plan, probe::answered)
+            .keep(|core, call| core.features.probe.keep_call(Some(call)));
     });
 }
 
@@ -736,9 +735,8 @@ fn watch_focus(rig: &mut Rig) {
     rig.does(|cx| {
         let node = cx.read(|core| core.features.probe.node().cloned());
         let node = node.expect("a focus");
-        let follow = step::Follow::of(&node, FollowGroup::Base, None);
-        let call = cx.call(&node, follow, RecordKey::Probe);
-        cx.change(|core| core.features.probe.keep_follow(Some(call)));
+        cx.watch(&node, FollowGroup::Base, probe::told)
+            .keep(|core, watch| core.features.probe.keep_follow(Some(watch)));
     });
 }
 
@@ -770,8 +768,9 @@ fn an_outpost_that_ends_a_watch_is_kept() {
     rig.took();
     rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
     assert_eq!(rig.took(), [""; 0]);
-    let why = NoAnswer::WatchEnded;
-    assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
+    let ended = Decision::WatchEnded(rig.last(APP), NoAnswer::WatchEnded);
+    assert_eq!(rig.decisions, [ended]);
+    assert_eq!(rig.woke(), []);
 }
 
 #[test]

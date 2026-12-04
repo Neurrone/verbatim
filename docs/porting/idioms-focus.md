@@ -40,7 +40,7 @@ cx.queue(FocusJob::from_child(child));
 ### Event re-raised or promoted to another event
 
 - NVDA: a handler queues or executes a different event: a selection promoted to focus, a text change queuing a caret event unless one is pending, a script re-queued, a fake gain focus after an action. `appModules/mmc.py:31`; `appModules/powerpnt.py:448`; `appModules/explorer.py:484` to 497; `NVDAObjects/UIA/wordDocument.py:1055`; `NVDAObjects/UIA/__init__.py:2786`; `UIAHandler/__init__.py:1491`; `browseMode.py:2042`; `globalCommands.py:2561`.
-- Verbatim: a pushed job; "unless one is pending" is a rule of the new job's kind, not built yet, which drops it when one is queued, since NVDA keeps the queued event (`NVDAObjects/UIA/wordDocument.py` 1060, `winConsoleHandler.py` 169). An extension's event to its own module is a pushed job too, never a direct call inside the guest; a fake focus after an action is a `Due`, then a focus job (Claude, 2026-12-03: one path for every event, so the queue's order holds).
+- Verbatim: a pushed job; "unless one is pending" is a rule of the new job's kind, not built yet, which drops it when one is queued, since NVDA keeps the queued event (`NVDAObjects/UIA/wordDocument.py` 1060, `winConsoleHandler.py` 169). An extension's event to its own module is a pushed job too, never a direct call inside the guest; a fake focus after an action is a due, then a focus job (Claude, 2026-12-03: one path for every event, so the queue's order holds).
 - Trap: a direct call skips the queue's order; an event re-raised in a reader is a second source Core cannot tell from the application's.
 
 ```rust
@@ -314,7 +314,7 @@ kind = "speech-text-stage"   # module.toml
 - Trap: a fake focus that replaces the real one loses the real focus for the return.
 
 ```rust
-enum Recognition { Idle, Recognizing { call: Call<RecogResult> }, Showing { result: RecogResult, refresh: Due } }
+enum Recognition { Idle, Recognizing { call: Ticket }, Showing { result: RecogResult, refresh: Ticket } }
 // Showing commits the result's pseudo-node; leaving it restores the focus the record kept
 ```
 
@@ -354,11 +354,11 @@ cx.change(move |core| { let overtaken = core.focus_speech.overtaken_by(&line, &c
 ### Callback at a speech position
 
 - NVDA: a callback command becomes an index whose callback runs when reached. `speech/manager.py:332` and 699.
-- Verbatim: a mark in the utterance; the speech process reports the mark and the utterance's one ending as items of its `Listen` request, each queuing the wake of the record that said it, as NVDA queues its index callbacks; the record's variant holds the utterance's id, and a wake naming no utterance of the current variant changes nothing.
+- Verbatim: a mark in the utterance, given the job it becomes: `cx.say_marked(Speech::at_mark(job).then(text))`. The speech process reports the mark, and Core queues the job, as NVDA queues its index callbacks. The record keeps the utterance's ticket until the job of its last mark.
 - Trap: a closure sent to the speech process runs Core's logic outside Core.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<UtteranceId, Units> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<u64, Ticket> }, Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<u64, Ticket> } }
 ```
 
 ### Composition that reads the output device

@@ -13,7 +13,7 @@ use verbatim_model::peer::{AbortedBy, NoAnswer, RequestNumber, Time};
 use super::cx::{Cx, Worked};
 use super::keys::HeldKey;
 use super::kinds::Kind;
-use super::tickets::Wake;
+use super::tickets::Awaited;
 use crate::core::NotSend;
 use crate::features::Job;
 
@@ -60,20 +60,10 @@ pub trait Entry: Sized {
     fn run(self, cx: Cx) -> Running;
 }
 
-/// What a waiting entry runs.
-#[derive(Debug)]
-pub(crate) enum Work {
-    /// A feature's job.
-    Job(Job),
-    /// A record's wake.
-    Wake(Wake),
-}
-
 // So a waiting job holds no `Cx`.
 const _: () = {
     const fn sent<T: Send>() {}
     sent::<Job>();
-    sent::<Wake>();
 };
 
 /// An entry in the line.
@@ -84,7 +74,9 @@ pub(crate) struct Waiting {
     pub(super) fence: KeySeq,
     /// Its press's, if the hook held it.
     pub(super) key: Option<HeldKey>,
-    pub(super) work: Work,
+    /// What it is a result of, if its ticket can take it out of the line.
+    pub(super) of: Option<Awaited>,
+    pub(super) job: Job,
 }
 
 /// The running job.
@@ -167,25 +159,28 @@ pub struct Queue {
 }
 
 impl Queue {
-    fn push(&mut self, kind: Kind, work: Work, key: Option<HeldKey>) {
+    /// Queues `job` behind every entry, with its press's key and what it is a
+    /// result of.
+    pub(super) fn join(&mut self, kind: Kind, job: Job, key: Option<HeldKey>, of: Option<Awaited>) {
         self.last = EntryId(self.last.0.saturating_add(1));
         self.waiting.push_back(Waiting {
             id: self.last,
             kind,
             fence: self.newest_key,
             key,
-            work,
+            of,
+            job,
         });
     }
 
-    /// Queues a wake behind every entry.
-    pub(super) fn wake(&mut self, wake: Wake) {
-        self.push(Kind::Other, Work::Wake(wake), None);
+    /// Drops the waiting results of `of`, whose ticket was dropped.
+    pub(super) fn forget(&mut self, of: Awaited) {
+        self.waiting.retain(|entry| entry.of != Some(of));
     }
 
-    /// Queues `job` behind every entry, with its press's key.
-    pub(super) fn join(&mut self, kind: Kind, job: Job, key: Option<HeldKey>) {
-        self.push(kind, Work::Job(job), key);
+    /// Whether a result of `of` waits.
+    pub(crate) fn holds(&self, of: Awaited) -> bool {
+        self.waiting.iter().any(|entry| entry.of == Some(of))
     }
 
     /// Drops the waiting jobs that one of kind `newer` replaces, none of them

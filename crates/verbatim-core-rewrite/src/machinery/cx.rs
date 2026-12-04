@@ -10,19 +10,19 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use verbatim_model::UtteranceId;
-use verbatim_model::peer::{AfterKey, Answers, Asks, NoAnswer, OneShot};
+use verbatim_model::peer::{AfterKey, Answers, Asks, IdRef, NoAnswer, Node, Tell};
+use verbatim_model::request::FollowGroup;
 
 use super::driver::Shared;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::Waits;
-use super::speech::Speech;
+use super::speech::{Marked, Speech};
 use super::thing::Thing;
-use super::tickets::{Call, Due, Timed, after};
+use super::tickets::Ticket;
 use super::work::{Blocking, WorkDone};
 use crate::core::Core;
-use crate::features::{Job, RecordKey};
+use crate::features::Job;
 
 /// Hands blocking work's ending to the job.
 pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, NoAnswer>)>;
@@ -64,6 +64,38 @@ impl<T> Future for Reply<T> {
         // A job whose driver let go of its answer is ended by the driver,
         // which never polls it again.
         self.0.try_recv().map_or(Poll::Pending, Poll::Ready)
+    }
+}
+
+/// A result that is to come, whose ticket a record must take before the job
+/// waits, so that the result's own job finds it there.
+#[must_use = "dropping it cancels the result"]
+pub struct Unkept<'a> {
+    cx: Lent<'a>,
+    ticket: Ticket,
+}
+
+/// A job's context, lent until this is dropped: without a `Drop`, the loan
+/// would end at its last use, and a job could hold an [`Unkept`] as it waits.
+struct Lent<'a>(&'a mut Cx);
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {}
+}
+
+impl Unkept<'_> {
+    /// Puts the ticket in a record. One that takes the place of another
+    /// cancels it, as NVDA's `callLater` does not (`core.py`), so results that
+    /// must all come need a place each.
+    pub fn keep(self, keep: impl FnOnce(&mut Core, Ticket) + Send + 'static) {
+        let Self { cx, ticket } = self;
+        cx.0.with(true, |shared| keep(&mut shared.core, ticket));
+    }
+}
+
+impl fmt::Debug for Unkept<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.ticket.fmt(formatter)
     }
 }
 
@@ -135,13 +167,16 @@ impl Cx {
     /// Speaks.
     pub fn say(&mut self, speech: impl Into<Speech>) {
         let speech = speech.into();
-        self.with(true, |shared| shared.say(None, speech));
+        self.with(true, |shared| {
+            shared.say(speech);
+        });
     }
 
-    /// Speaks, waking the record `key` at the utterance's marks and ending.
-    pub fn say_for(&mut self, key: RecordKey, speech: impl Into<Speech>) -> UtteranceId {
-        let speech = speech.into();
-        self.with(true, |shared| shared.say(Some(key), speech))
+    /// Speaks, and queues the job of each mark once speech reaches it.
+    pub fn say_marked(&mut self, speech: Marked) -> Unkept<'_> {
+        let ticket = self.with(true, |shared| shared.say_marked(speech));
+        let cx = Lent(self);
+        Unkept { cx, ticket }
     }
 
     /// Queues `job`.
@@ -186,30 +221,54 @@ impl Cx {
         self.with(true, |shared| shared.run_peer(peer));
     }
 
-    /// Asks about `about` for the record `key`, which is woken with the outcome
-    /// while it holds the call.
-    pub fn call<B: Asks + Send + 'static>(
+    /// Asks about `about`, and goes on. The outcome becomes the job that `then`
+    /// gives, which reads Core's records itself: what `then` captures may be out
+    /// of date by then.
+    pub fn call<B, J>(
         &mut self,
         about: impl Into<Thing>,
         asked: B,
-        key: RecordKey,
-    ) -> Call<B::Answer> {
+        then: impl FnOnce(Result<B::Answer, NoAnswer>) -> J + Send + 'static,
+    ) -> Unkept<'_>
+    where
+        B: Asks + Send + 'static,
+        J: Into<Job>,
+    {
         let about = about.into();
-        self.with(true, |shared| shared.call(about, asked, key))
+        let then = move |outcome| then(outcome).into();
+        let ticket = self.with(true, |shared| shared.call(about, asked.prepare(), then));
+        let cx = Lent(self);
+        Unkept { cx, ticket }
     }
 
-    /// A time `delay` from now, at which the record `key` is woken.
-    pub fn due_in(&mut self, delay: Duration, key: RecordKey) -> Due {
-        self.with(true, |shared| {
-            let core = &mut shared.core;
-            core.timers.at(after(core.now, delay), Timed::Record(key))
-        })
+    /// Watches `node` for the events of `group`, each of which becomes the job
+    /// that `each` gives. The watch lasts until its ticket is dropped. When it
+    /// ends before, as when the node is gone, that is logged, and nothing more
+    /// comes.
+    pub fn watch<J: Into<Job>>(
+        &mut self,
+        node: &IdRef<Node>,
+        group: FollowGroup,
+        each: impl Fn(Tell) -> J + Send + 'static,
+    ) -> Unkept<'_> {
+        let each = Box::new(move |tell| each(tell).into());
+        let ticket = self.with(true, |shared| shared.watch(node, group, each));
+        let cx = Lent(self);
+        Unkept { cx, ticket }
+    }
+
+    /// Queues `job` once `delay` has passed.
+    pub fn due_in(&mut self, delay: Duration, job: impl Into<Job>) -> Unkept<'_> {
+        let job = job.into();
+        let ticket = self.with(true, |shared| shared.due_in(delay, job));
+        let cx = Lent(self);
+        Unkept { cx, ticket }
     }
 
     /// Asks about `about`, and waits for the answer: an error says why there is
     /// none.
     #[track_caller]
-    pub fn ask<B: OneShot + Send + 'static>(
+    pub fn ask<B: Asks + Send + 'static>(
         &mut self,
         about: impl Into<Thing>,
         asked: B,

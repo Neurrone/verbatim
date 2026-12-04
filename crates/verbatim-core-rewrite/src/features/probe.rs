@@ -1,11 +1,9 @@
-//! The job and the record that stand in the features' place until the first
+//! The jobs and the record that stand in the features' place until the first
 //! is built: a job given as an async function, and a record that holds
-//! whatever the job gives it and keeps what it was woken with.
+//! whatever the job gives it and keeps which results came.
 
-use std::collections::BTreeSet;
-use std::convert::Infallible;
+use std::collections::{BTreeMap, BTreeSet};
 
-use verbatim_model::UtteranceId;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::step::Found;
@@ -15,8 +13,7 @@ use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId, SetMismatc
 use crate::core::NotSend;
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::speech::SpeechItem;
-use crate::machinery::tickets::{Call, Due, Wake};
+use crate::machinery::tickets::Ticket;
 
 /// What a probe does when it runs.
 type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
@@ -63,7 +60,8 @@ impl Entry for Job {
 }
 
 /// The probe of an event: its record keeps the event's kind and element.
-pub(crate) fn told(tell: Tell) -> Job {
+#[must_use]
+pub fn told(tell: Tell) -> Job {
     Job::new("tell", move |mut cx: Cx| async move {
         let element = match tell.object {
             Told::Element { token, runtime_id } => Some((token, runtime_id)),
@@ -71,6 +69,55 @@ pub(crate) fn told(tell: Tell) -> Job {
         };
         cx.change(move |core| core.features.probe.tell(tell.kind, element));
         Ok(())
+    })
+}
+
+/// The probe named `name` that records `woke`, and then lets go as `lets_go`
+/// says.
+fn woken(name: &'static str, woke: Woke, lets_go: impl FnOnce(&mut Probe) + Send + 'static) -> Job {
+    Job::new(name, move |mut cx: Cx| async move {
+        cx.change(move |core| {
+            core.features.probe.woke.push(woke);
+            lets_go(&mut core.features.probe);
+        });
+        Ok(())
+    })
+}
+
+/// The probe of the outcome of the request that [`Probe::keep_call`] keeps.
+#[must_use]
+pub fn answered(outcome: Result<Answers, NoAnswer>) -> Job {
+    let woke = outcome.map_or_else(Woke::Unanswered, |_answers| Woke::Answered);
+    woken("answered", woke, |probe| probe.call = None)
+}
+
+/// The probe of the outcome of the read that [`Probe::keep_read`] keeps, whose
+/// node the record then keeps.
+#[must_use]
+pub fn found(outcome: Result<Found<Nothing>, NoAnswer>) -> Job {
+    let (woke, node) = match outcome {
+        Ok(found) => (Woke::Answered, Some(found.node)),
+        Err(why) => (Woke::Unanswered(why), None),
+    };
+    woken("found", woke, |probe| {
+        probe.read = None;
+        if node.is_some() {
+            probe.node = node;
+        }
+    })
+}
+
+/// The probe of the time that [`Probe::keep_due`] keeps.
+#[must_use]
+pub fn fired() -> Job {
+    woken("fired", Woke::Fired, |probe| probe.due = None)
+}
+
+/// The probe of mark `mark`, which lets go of the speech kept by that number.
+#[must_use]
+pub fn spoken(mark: u64) -> Job {
+    woken("spoken", Woke::Spoken(mark), move |probe| {
+        probe.speech.remove(&mark);
     })
 }
 
@@ -124,21 +171,17 @@ impl Happened {
 /// An event's element, with its runtime id.
 pub type Element = (IdRef<Token>, RuntimeId);
 
-/// What a probe was woken with.
+/// Which result's job ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Woke {
     /// Its request answered.
     Answered,
     /// Its request ended with no answer.
     Unanswered(NoAnswer),
-    /// Its follow ended.
-    FollowEnded(NoAnswer),
     /// Its time came.
     Fired,
-    /// An utterance reported.
-    Spoken(UtteranceId, SpeechItem),
-    /// Something it no longer holds.
-    Nothing,
+    /// Speech reached the mark of this number.
+    Spoken(u64),
 }
 
 /// The probe's record.
@@ -148,22 +191,24 @@ pub struct Probe {
     filters: Filters,
     /// The events told, in order.
     told: Vec<Happened>,
-    /// What woke it, in order.
+    /// The results whose jobs ran, in order.
     woke: Vec<Woke>,
     /// The elements of the last two events, in order.
     elements: Vec<Element>,
     /// A node it keeps, which stands for the announced focus.
     node: Option<IdRef<Node>>,
     /// A request it awaits.
-    call: Option<Call<Answers>>,
+    call: Option<Ticket>,
     /// A node it reads.
-    read: Option<Call<Found<Nothing>>>,
-    /// A follow it keeps.
-    follow: Option<Call<Infallible>>,
-    /// A follow of the node it keeps.
-    node_follow: Option<Call<Infallible>>,
+    read: Option<Ticket>,
+    /// A watch it keeps.
+    follow: Option<Ticket>,
+    /// A watch of the node it keeps.
+    node_follow: Option<Ticket>,
     /// A time it awaits.
-    due: Option<Due>,
+    due: Option<Ticket>,
+    /// The speech it awaits, each by the number of its last mark.
+    speech: BTreeMap<u64, Ticket>,
     _not_send: NotSend,
 }
 
@@ -183,6 +228,7 @@ impl Default for Probe {
             follow: None,
             node_follow: None,
             due: None,
+            speech: BTreeMap::new(),
             _not_send: NotSend::default(),
         }
     }
@@ -218,13 +264,13 @@ impl Probe {
         self.node.as_ref()
     }
 
-    /// What woke it since [`Probe::take_woke`], in order.
+    /// The results whose jobs ran since [`Probe::take_woke`], in order.
     #[must_use]
     pub fn woke(&self) -> &[Woke] {
         &self.woke
     }
 
-    /// What woke it since this was last asked, in order.
+    /// The results whose jobs ran since this was last asked, in order.
     #[must_use]
     pub fn take_woke(&mut self) -> Vec<Woke> {
         std::mem::take(&mut self.woke)
@@ -236,34 +282,45 @@ impl Probe {
     }
 
     /// Awaits this request in place of the last.
-    pub fn keep_call(&mut self, call: Option<Call<Answers>>) {
+    pub fn keep_call(&mut self, call: Option<Ticket>) {
         self.call = call;
     }
 
     /// Reads this node in place of the last.
-    pub fn keep_read(&mut self, read: Call<Found<Nothing>>) {
+    pub fn keep_read(&mut self, read: Ticket) {
         self.read = Some(read);
     }
 
-    /// Whether it awaits an answer or a time.
+    /// Whether it has the ticket of an answer or a time.
     #[must_use]
     pub const fn awaits(&self) -> bool {
         self.call.is_some() || self.read.is_some() || self.due.is_some()
     }
 
-    /// Keeps this follow in place of the last.
-    pub fn keep_follow(&mut self, follow: Option<Call<Infallible>>) {
+    /// The speech it awaits, each by the number of its last mark.
+    #[must_use]
+    pub const fn speech(&self) -> &BTreeMap<u64, Ticket> {
+        &self.speech
+    }
+
+    /// Awaits speech whose last mark has this number.
+    pub fn keep_speech(&mut self, last: u64, speech: Ticket) {
+        self.speech.insert(last, speech);
+    }
+
+    /// Keeps this watch in place of the last.
+    pub fn keep_follow(&mut self, follow: Option<Ticket>) {
         self.follow = follow;
     }
 
-    /// Keeps this node and its follow in place of the last.
-    pub fn commit(&mut self, node: Option<IdRef<Node>>, follow: Call<Infallible>) {
+    /// Keeps this node and its watch in place of the last.
+    pub fn commit(&mut self, node: Option<IdRef<Node>>, follow: Ticket) {
         self.node = node;
         self.node_follow = Some(follow);
     }
 
     /// Awaits this time in place of the last.
-    pub fn keep_due(&mut self, due: Option<Due>) {
+    pub fn keep_due(&mut self, due: Option<Ticket>) {
         self.due = due;
     }
 
@@ -276,59 +333,4 @@ impl Probe {
         }
         self.elements.extend(element);
     }
-
-    /// What `wake` brings the request or the time it still holds, and the
-    /// node a read found.
-    fn take(&mut self, wake: Wake, node: &mut Option<IdRef<Node>>) -> Woke {
-        if let Some((utterance, item)) = wake.spoken() {
-            return Woke::Spoken(utterance, item);
-        }
-        if let Some(due) = self.due.take_if(|due| due.woke(&wake)) {
-            return due.take_fired(wake).map_or(Woke::Nothing, |()| Woke::Fired);
-        }
-        let follows = [&mut self.follow, &mut self.node_follow];
-        let mut ended = follows
-            .into_iter()
-            .filter_map(|follow| follow.take_if(|follow| follow.woke(&wake)));
-        if let Some(follow) = ended.next() {
-            return match follow.take(wake) {
-                Some(Err(why)) => Woke::FollowEnded(why),
-                Some(Ok(never)) => match never {},
-                None => Woke::Nothing,
-            };
-        }
-        if let Some(read) = self.read.take_if(|read| read.woke(&wake)) {
-            return match read.take(wake) {
-                Some(Ok(found)) => {
-                    *node = Some(found.node);
-                    Woke::Answered
-                }
-                Some(Err(why)) => Woke::Unanswered(why),
-                None => Woke::Nothing,
-            };
-        }
-        let Some(call) = self.call.take_if(|call| call.woke(&wake)) else {
-            return Woke::Nothing;
-        };
-        match call.take(wake) {
-            Some(Ok(_answer)) => Woke::Answered,
-            Some(Err(why)) => Woke::Unanswered(why),
-            None => Woke::Nothing,
-        }
-    }
-}
-
-/// The record's wake.
-pub(crate) fn wake(wake: Wake, mut cx: Cx) -> Running {
-    Box::pin(async move {
-        cx.change(move |core| {
-            let mut node = None;
-            let taken = core.features.probe.take(wake, &mut node);
-            if node.is_some() {
-                core.features.probe.keep_node(node);
-            }
-            core.features.probe.woke.push(taken);
-        });
-        Ok(())
-    })
 }

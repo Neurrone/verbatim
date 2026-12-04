@@ -91,28 +91,132 @@
 //! }
 //! ```
 //!
-//! Nor a job that waits for a follow, which a record alone may ask:
+//! A job that does not wait for a result gives the job that the result
+//! becomes, and puts its ticket in a record. Dropping the ticket cancels it:
+//!
+//! ```
+//! use std::time::Duration;
+//! use verbatim_core_rewrite::{Cx, probe};
+//!
+//! async fn job(mut cx: Cx) {
+//!     cx.due_in(Duration::ZERO, probe::fired())
+//!         .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
+//!     cx.run_pending().await;
+//! }
+//! ```
+//!
+//! It does so before it waits, or the result's job could run first:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::Cx;
-//! use verbatim_model::peer::{IdRef, Node, step::Follow};
-//! use verbatim_model::request::FollowGroup;
+//! use std::time::Duration;
+//! use verbatim_core_rewrite::{Cx, probe};
 //!
-//! async fn job(mut cx: Cx, node: IdRef<Node>) {
-//!     let _ = cx.ask(&node, Follow::of(&node, FollowGroup::Base, None)).await;
+//! async fn job(mut cx: Cx) {
+//!     let due = cx.due_in(Duration::ZERO, probe::fired());
+//!     cx.run_pending().await;
+//!     due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
 //! }
 //! ```
 //!
-//! The same wait for a plan compiles, so it is the follow the compiler refuses
-//! above:
+//! Nothing it is put in meanwhile changes that:
+//!
+//! ```compile_fail
+//! use std::time::Duration;
+//! use verbatim_core_rewrite::{Cx, probe};
+//!
+//! async fn job(mut cx: Cx) {
+//!     let due = Some(cx.due_in(Duration::ZERO, probe::fired()));
+//!     cx.run_pending().await;
+//!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
+//! }
+//! ```
 //!
 //! ```
-//! use verbatim_core_rewrite::Cx;
-//! use verbatim_model::peer::{IdRef, Node, Plan};
+//! use std::time::Duration;
+//! use verbatim_core_rewrite::{Cx, probe};
 //!
-//! async fn job(mut cx: Cx, node: IdRef<Node>) {
-//!     let _ = cx.ask(&node, Plan::new()).await;
+//! async fn job(mut cx: Cx) {
+//!     let due = Some(cx.due_in(Duration::ZERO, probe::fired()));
+//!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
+//!     cx.run_pending().await;
 //! }
+//! ```
+//!
+//! Nor does a job hold a ticket itself while it waits:
+//!
+//! ```compile_fail
+//! use std::time::Duration;
+//! use verbatim_core_rewrite::{Cx, probe};
+//!
+//! async fn job(mut cx: Cx) {
+//!     let _due = cx.due_in(Duration::ZERO, probe::fired());
+//!     cx.run_pending().await;
+//! }
+//! ```
+//!
+//! ```
+//! use std::time::Duration;
+//! use verbatim_core_rewrite::{Cx, probe};
+//!
+//! async fn job(mut cx: Cx) {
+//!     drop(cx.due_in(Duration::ZERO, probe::fired()));
+//!     cx.run_pending().await;
+//! }
+//! ```
+//!
+//! A ticket leaves no record by a channel:
+//!
+//! ```compile_fail
+//! use std::{sync::mpsc::Sender, time::Duration};
+//! use verbatim_core_rewrite::{Cx, Ticket, probe};
+//!
+//! fn job(cx: &mut Cx, out: Sender<Ticket>) {
+//!     cx.due_in(Duration::ZERO, probe::fired())
+//!         .keep(move |_core, ticket| drop(out.send(ticket)));
+//! }
+//! let _ = job as fn(&mut Cx, Sender<Ticket>);
+//! ```
+//!
+//! ```
+//! use std::{sync::mpsc::Sender, time::Duration};
+//! use verbatim_core_rewrite::{Cx, probe};
+//!
+//! fn job(cx: &mut Cx, out: Sender<String>) {
+//!     cx.due_in(Duration::ZERO, probe::fired())
+//!         .keep(move |_core, ticket| drop(out.send(format!("{ticket:?}"))));
+//! }
+//! let _ = job as fn(&mut Cx, Sender<String>);
+//! ```
+//!
+//! What makes a result's job takes no context, since it runs while Core's
+//! records are borrowed:
+//!
+//! ```compile_fail
+//! use verbatim_core_rewrite::{Cx, Desktop, probe};
+//! use verbatim_model::peer::Plan;
+//!
+//! fn job(cx: &mut Cx, other: Cx) {
+//!     cx.call(Desktop, Plan::new(), move |outcome| {
+//!         drop(other);
+//!         probe::answered(outcome)
+//!     })
+//!     .keep(|core, ticket| core.features.probe.keep_call(Some(ticket)));
+//! }
+//! let _ = job as fn(&mut Cx, Cx);
+//! ```
+//!
+//! ```
+//! use verbatim_core_rewrite::{Cx, Desktop, probe};
+//! use verbatim_model::peer::Plan;
+//!
+//! fn job(cx: &mut Cx, other: u64) {
+//!     cx.call(Desktop, Plan::new(), move |outcome| {
+//!         drop(other);
+//!         probe::answered(outcome)
+//!     })
+//!     .keep(|core, ticket| core.features.probe.keep_call(Some(ticket)));
+//! }
+//! let _ = job as fn(&mut Cx, u64);
 //! ```
 //!
 //! A job asks about a thing, never a reader:
@@ -150,25 +254,25 @@
 //! }
 //! ```
 //!
-//! Nor does a record's:
+//! Nor does the one that does not wait:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Desktop, features::RecordKey};
+//! use verbatim_core_rewrite::{Cx, Desktop, probe};
 //! use verbatim_model::peer::AfterKey;
 //!
 //! fn job(cx: &mut Cx, question: AfterKey) {
-//!     let _ = cx.call(Desktop, question, RecordKey::Probe);
+//!     let _ = cx.call(Desktop, question, probe::answered);
 //! }
 //! ```
 //!
 //! It takes a plan, so it is the question the compiler refuses above:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Desktop, features::RecordKey};
+//! use verbatim_core_rewrite::{Cx, Desktop, probe};
 //! use verbatim_model::peer::Plan;
 //!
 //! fn job(cx: &mut Cx, question: Plan) {
-//!     let _ = cx.call(Desktop, question, RecordKey::Probe);
+//!     let _ = cx.call(Desktop, question, probe::answered);
 //! }
 //! ```
 //!
@@ -256,12 +360,12 @@ mod tests;
 
 pub use core::{Core, NotSend};
 pub use features::probe;
-pub use machinery::cx::{Cx, Readable};
+pub use machinery::cx::{Cx, Readable, Unkept};
 pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, InUse, Input};
 pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
 pub use machinery::queue::{Entry, WaitPoint};
-pub use machinery::speech::{Speech, SpeechItem};
+pub use machinery::speech::{Marked, Speech};
 pub use machinery::thing::{Desktop, Thing};
-pub use machinery::tickets::{Call, Due, Wake};
+pub use machinery::tickets::Ticket;
 pub use machinery::work::{Blocking, Clipboard, Shell, ShellWork, WorkDone};

@@ -64,7 +64,6 @@ Core._not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/features.rs
 Job::Peers.0: peers::Job -- owner
 Job::Probe.0: probe::Job -- owner
-RecordKey::Peer.0: Peer -- owner
 Features.probe: probe::Probe -- owner
 
 ## crates/verbatim-core-rewrite/src/features/probe.rs
@@ -73,19 +72,18 @@ Job.script: Script -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<String> -- owner
 Woke::Unanswered.0: NoAnswer -- owner
-Woke::FollowEnded.0: NoAnswer -- owner
-Woke::Spoken.0: UtteranceId -- owner
-Woke::Spoken.1: SpeechItem -- owner
+Woke::Spoken.0: u64 -- owner
 Probe.filters: Filters -- owner
 Probe.told: Vec<Happened> -- owner
 Probe.woke: Vec<Woke> -- owner
 Probe.elements: Vec<Element> -- owner
 Probe.node: Option<IdRef<Node>> -- owner
-Probe.call: Option<Call<Answers>> -- handle
-Probe.read: Option<Call<Found<Nothing>>> -- handle
-Probe.follow: Option<Call<Infallible>> -- handle
-Probe.node_follow: Option<Call<Infallible>> -- handle
-Probe.due: Option<Due> -- handle
+Probe.call: Option<Ticket> -- handle
+Probe.read: Option<Ticket> -- handle
+Probe.follow: Option<Ticket> -- handle
+Probe.node_follow: Option<Ticket> -- handle
+Probe.due: Option<Ticket> -- handle
+Probe.speech: BTreeMap<u64, Ticket> -- handle
 Probe._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/cx.rs
@@ -112,6 +110,8 @@ Decision::Malformed.0: PeerGeneration -- owner
 Decision::Malformed.1: Option<Malformed> -- owner
 Decision::Untaken.0: RequestNumber -- owner
 Decision::Replaced.0: RequestNumber -- owner
+Decision::WatchEnded.0: RequestNumber -- owner
+Decision::WatchEnded.1: NoAnswer -- owner
 Decision::Aborted.0: RequestNumber -- owner
 Decision::Aborted.1: AbortedBy -- owner
 Decision::Left.0: RequestNumber -- owner
@@ -143,7 +143,7 @@ Shared.calls: u32 -- owner
 Next::Due._timer: Due -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/driver/runner.rs
-Next::Start.0: Work -- owner
+Next::Start.0: Job -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
 HeldKey.key: KeySeq -- owner
@@ -163,8 +163,8 @@ Kind::Event.1: Option<MergeKey> -- owner
 ## crates/verbatim-core-rewrite/src/machinery/links.rs
 Peer::Outpost.0: Pid -- owner
 Owner::Front.0: Deliver<()> -- request-table
-Owner::Record.0: RecordKey -- request-table
-Owner::Record.1: Deliver<AnyOutcome> -- request-table
+Owner::Call.0: Deliver<Job> -- request-table
+Owner::Watch.0: Each -- request-table
 Owner::Serve.0: PeerGeneration -- request-table
 Owner::Listen.0: PeerGeneration -- request-table
 Owner::Ping.0: PeerGeneration -- request-table
@@ -204,7 +204,7 @@ Serving.state: ServingState -- owner
 Serving.since: Time -- owner
 Serving.failures: u32 -- owner
 Serving._not_send: NotSend -- handle
-ServingState::WaitingOut.until: Due -- handle
+ServingState::WaitingOut._until: Ticket -- handle
 Peers.serving: BTreeMap<Peer, Serving> -- owner
 Peers._not_send: NotSend -- handle
 
@@ -212,18 +212,18 @@ Peers._not_send: NotSend -- handle
 Job.0: Became -- owner
 Became::Ended.0: Peer -- owner
 Became::Gone.0: Pid -- owner
+Became::WaitedOut.0: Peer -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/queue.rs
 WaitPoint.job: &'static str -- owner
 WaitPoint.at: &'static Location<'static> -- owner
 EntryId.0: u64 -- owner
-Work::Job.0: Job -- owner
-Work::Wake.0: Wake -- owner
 Waiting.id: EntryId -- owner
 Waiting.kind: Kind -- owner
 Waiting.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
 Waiting.key: Option<HeldKey> -- owner
-Waiting.work: Work -- owner
+Waiting.of: Option<Awaited> -- owner
+Waiting.job: Job -- owner
 Run.waits: Waits -- owner
 Run.began: Option<Time> -- owner
 Run.reads: super::reads::Reads -- owner
@@ -257,23 +257,25 @@ Read.changed: bool -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/speech.rs
 Speech.0: Vec<UtteranceSegment> -- owner
-SpeechItem::Mark.0: u32 -- owner
 Utterances.last: u64 -- owner
-Utterances.awaited: BTreeMap<u64, RecordKey> -- request-table
+Utterances.awaited: BTreeMap<u64, Marks> -- request-table
 Utterances._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/tickets.rs
-Notice::Call.0: RequestNumber -- owner
+Notice::Ticket.0: Awaited -- owner
 Notice::Due.0: TimerNumber -- handle
 Notice::Key.0: KeySeq -- owner
 Notice::Misread.0: RequestNumber -- owner
-Call.number: RequestNumber -- owner
-Call.dropped: Sender<Notice> -- handle
-Call.answer: PhantomData<fn() -> A> -- handle
+Awaited::Request.0: RequestNumber -- owner
+Awaited::Timer.0: TimerNumber -- owner
+Awaited::Utterance.0: UtteranceId -- owner
+Ticket.of: Awaited -- owner
+Ticket.drops: Sender<Notice> -- handle
+Ticket._not_send: NotSend -- handle
 TimerNumber.0: u64 -- owner
 Due.timer: TimerNumber -- handle
 Due.drops: Sender<Notice> -- handle
-Timed::Record.0: RecordKey -- owner
+Timed::Job.0: Job -- owner
 Timed::Request.0: RequestNumber -- owner
 Timed::Silent.0: PeerGeneration -- owner
 Timed::Key.0: KeySeq -- owner
@@ -281,13 +283,6 @@ Timers.last: u64 -- owner
 Timers.waiting: BTreeMap<TimerNumber, (Time, Timed)> -- owner
 Timers.drops: Sender<Notice> -- handle
 Timers._not_send: NotSend -- handle
-WakeCause::Answered.request: RequestNumber -- owner
-WakeCause::Answered.outcome: Box<dyn Any + Send> -- handle
-WakeCause::Fired.0: TimerNumber -- handle
-WakeCause::Spoken.utterance: UtteranceId -- owner
-WakeCause::Spoken.item: SpeechItem -- owner
-Wake.key: RecordKey -- owner
-Wake.cause: WakeCause -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/work.rs
 ShellWork::WriteClipboard.0: String -- owner
@@ -1089,19 +1084,9 @@ Handled::Through.0: Position -- owner
 ProcessKey.pid: Pid -- owner
 ProcessKey.created: Option<u64> -- owner
 
-## crates/verbatim-model/src/peer/plan.rs
-Answers.mark: PlanMark -- handle
-Answers.steps: Vec<Option<Parsed>> -- handle
-Answers.misread: Misread -- handle
-
 ## crates/verbatim-model/src/peer/position.rs
 Position.0: NonZeroU64 -- owner
 Counted.0: Handled -- owner
-
-## crates/verbatim-model/src/peer/step.rs
-Found.node: IdRef<Node> -- owner
-Found.window: NodeWindow -- owner
-Found.read: S -- owner
 
 ## crates/verbatim-model/src/peer/tell.rs
 MergeKey.kind: EventKind -- owner

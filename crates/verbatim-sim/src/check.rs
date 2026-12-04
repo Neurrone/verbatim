@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::mpsc::Sender;
 
-use verbatim_model::{KeySeq, UtteranceId};
+use verbatim_model::KeySeq;
 
 /// A rule a run keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,10 +23,11 @@ pub enum Rule {
     /// job lets it go and before what is asked next, and after 150 ms at the
     /// latest. Core keeps nothing of it once its job has ended.
     Keys,
-    /// Whatever the record awaits wakes it.
+    /// Whatever the record awaits becomes its job.
     Woken,
     /// Every event Core took reaches its job with its element, in order,
-    /// unless its reader has ended.
+    /// unless its reader has ended, or Core ended its watch while the job
+    /// waited.
     Told,
     /// What waited when a job pumped has run when the job goes on.
     Pumped,
@@ -82,8 +83,6 @@ pub enum Report {
     Passes(KeySeq),
     /// The job of this key has ended, whether or not it ran.
     Ended(KeySeq),
-    /// The record awaits this utterance.
-    Awaits(UtteranceId),
     /// A wait about this window was given up, 0 for blocking work.
     Left(u64),
     /// A read about this window was not answered, "not responding".

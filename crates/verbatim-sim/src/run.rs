@@ -119,6 +119,15 @@ impl Running {
     }
 }
 
+/// An event Core took.
+pub(crate) struct Took {
+    pub(crate) from: PeerGeneration,
+    pub(crate) watch: RequestNumber,
+    pub(crate) event: Told,
+    /// Whether Core ended its watch before it was next idle.
+    pub(crate) dropped: bool,
+}
+
 /// What happens at a time of its own.
 pub(crate) enum Later {
     /// A peer's call returns.
@@ -213,10 +222,18 @@ pub(crate) struct Sim {
     ended: BTreeSet<(PeerGeneration, RequestNumber)>,
     /// How many endings each utterance has had.
     pub(crate) spoken: BTreeMap<UtteranceId, u32>,
-    /// The utterances the record awaits.
+    /// How many jobs that say something with a mark were queued: the number of
+    /// the next one's mark.
+    marks: u64,
+    /// The utterances with a mark, in the order said, which is that of their
+    /// marks' numbers.
     pub(crate) awaited: Vec<UtteranceId>,
-    /// The events Core took, with who told it.
-    pub(crate) told: Vec<(PeerGeneration, Told)>,
+    /// The numbers of the marks Core was told of.
+    pub(crate) reached_marks: Vec<u64>,
+    /// The events Core took.
+    pub(crate) told: Vec<Took>,
+    /// How many of them it had taken when it was last idle.
+    pub(crate) idle_at: usize,
     /// The window each request is about.
     pub(crate) about: BTreeMap<RequestNumber, u64>,
     /// The window in front, as it is, and as the last check read it.
@@ -327,8 +344,11 @@ impl Sim {
             dues: BTreeMap::new(),
             ended: BTreeSet::new(),
             spoken: BTreeMap::new(),
+            marks: 0,
             awaited: Vec::new(),
+            reached_marks: Vec::new(),
             told: Vec::new(),
+            idle_at: 0,
             about: BTreeMap::new(),
             front: None,
             read: None,
@@ -487,7 +507,7 @@ impl Sim {
                 peer.side.send(answer);
                 match &answer.part {
                     Part::Item { item, .. } if open => {
-                        self.item(generation, item);
+                        self.item(generation, answer.number, item);
                     }
                     // Core asks about a node before it cancels the requests
                     // that name the one it let go of.
@@ -505,9 +525,15 @@ impl Sim {
     }
 
     /// Core takes an item it awaits.
-    fn item(&mut self, from: PeerGeneration, item: &Item) {
+    fn item(&mut self, from: PeerGeneration, watch: RequestNumber, item: &Item) {
         match item {
             Item::ProcessExited { pid } => self.free.push(*pid),
+            Item::Mark { utterance, .. } => {
+                let marked = (0..).zip(&self.awaited);
+                let mut marked = marked.filter(|(_, each)| *each == utterance);
+                self.reached_marks
+                    .extend(marked.next().map(|(mark, _)| mark));
+            }
             Item::Event(tell) => {
                 let to = match &tell.object {
                     verbatim_model::peer::Told::Element { token, .. } => {
@@ -516,7 +542,12 @@ impl Sim {
                     _ => None,
                 };
                 let kind = tell.kind;
-                self.told.push((from, Told::new(kind, to)));
+                self.told.push(Took {
+                    from,
+                    watch,
+                    event: Told::new(kind, to),
+                    dropped: false,
+                });
                 let awaited = self.core.dump().awaited();
                 let answers = |peer: &Running| awaited.is_some_and(|it| peer.answers(it));
                 if self.peers.values().any(answers) {
@@ -831,7 +862,10 @@ impl Sim {
             7 => jobs::burst(3),
             8 => jobs::waits(Duration::from_millis(150)),
             9 => jobs::copies(found),
-            10 => jobs::says_for_record(found),
+            10 => {
+                self.marks += 1;
+                jobs::says_for_record(self.marks - 1)
+            }
             11 if other => jobs::compares(found),
             11 => jobs::updates(),
             12 | 13 => {

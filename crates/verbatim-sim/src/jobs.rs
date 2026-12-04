@@ -3,9 +3,8 @@
 use std::sync::mpsc::{TryRecvError, channel};
 use std::time::Duration;
 
-use verbatim_core_rewrite::features::RecordKey;
-use verbatim_core_rewrite::probe::{Job, Nothing};
-use verbatim_core_rewrite::{Clipboard, Core, Cx, KeyState, Peer};
+use verbatim_core_rewrite::probe::{self, Job, Nothing};
+use verbatim_core_rewrite::{Clipboard, Core, Cx, KeyState, Peer, Speech};
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::set::{property_set, props};
 use verbatim_model::peer::{IdRef, NoAnswer, Node, Plan, fixtures, step};
@@ -66,11 +65,12 @@ pub(crate) fn says(text: &'static str) -> Job {
     })
 }
 
-/// Speaks for the record.
-pub(crate) fn says_for_record(found: Reports) -> Job {
-    Job::new("say for", |mut cx: Cx| async move {
-        let utterance = cx.say_for(RecordKey::Probe, "awaited");
-        found.tell(Report::Awaits(utterance));
+/// Speaks for the record, with one mark of this number.
+pub(crate) fn says_for_record(mark: u64) -> Job {
+    Job::new("say for", move |mut cx: Cx| async move {
+        let speech = Speech::at_mark(probe::spoken(mark)).then("awaited");
+        cx.say_marked(speech)
+            .keep(move |core, speech| core.features.probe.keep_speech(mark, speech));
         Ok(())
     })
 }
@@ -139,9 +139,8 @@ pub(crate) fn reads(read: Read, found: Reports) -> Job {
     Job::new("read", move |mut cx: Cx| async move {
         match (node(&mut cx, read, &found).await, read.then) {
             (Some(node), Then::Keep) => {
-                let follow = step::Follow::of(&node, FollowGroup::Base, None);
-                let call = cx.call(&node, follow, RecordKey::Probe);
-                cx.change(|core| core.features.probe.commit(Some(node), call));
+                cx.watch(&node, FollowGroup::Base, probe::told)
+                    .keep(move |core, watch| core.features.probe.commit(Some(node), watch));
             }
             (Some(node), Then::Activate) => {
                 if !activate(&mut cx, read, node, &found).await {
@@ -206,16 +205,18 @@ pub(crate) fn calls(peer: Peer, window: u64, awaits: Awaits) -> Job {
     Job::new("call", move |mut cx: Cx| async move {
         if matches!(awaits, Awaits::Node) {
             let step = step::Read::<Nothing>::of(Subject::Focus).with_node();
-            let read = cx.call(&at(peer, window), step, RecordKey::Probe);
-            cx.change(|core| core.features.probe.keep_read(read));
+            cx.call(&at(peer, window), step, probe::found)
+                .keep(|core, read| core.features.probe.keep_read(read));
             return Ok(());
         }
         let node = cx.read(|core| core.features.probe.node().cloned());
         let subject = node.as_ref().map_or(Subject::Focus, Subject::from);
         let (asked, _) = plan(step::Activate { subject });
-        let call = cx.call(&at(peer, window), asked, RecordKey::Probe);
-        let kept = matches!(awaits, Awaits::Answer).then_some(call);
-        cx.change(|core| core.features.probe.keep_call(kept));
+        cx.call(&at(peer, window), asked, probe::answered)
+            .keep(move |core, call| {
+                let kept = matches!(awaits, Awaits::Answer).then_some(call);
+                core.features.probe.keep_call(kept);
+            });
         Ok(())
     })
 }
@@ -223,8 +224,8 @@ pub(crate) fn calls(peer: Peer, window: u64, awaits: Awaits) -> Job {
 /// Has the record woken in `delay`.
 pub(crate) fn waits(delay: Duration) -> Job {
     Job::new("due", move |mut cx: Cx| async move {
-        let due = cx.due_in(delay, RecordKey::Probe);
-        cx.change(|core| core.features.probe.keep_due(Some(due)));
+        cx.due_in(delay, probe::fired())
+            .keep(|core, due| core.features.probe.keep_due(Some(due)));
         Ok(())
     })
 }

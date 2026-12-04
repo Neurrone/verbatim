@@ -74,7 +74,7 @@ A failing test prints the shrunk choices as a line for `fixed()` in
 ## Rules
 
 `Rule` in `check.rs` names what each run is checked by, most of it what came
-out of Core: the keys sent, the utterances and events that reached their end,
+out of Core: the keys sent, the speech marks and events that reached their jobs,
 the cancels, and the processes ended. Where a rule needs to know what a job
 meant, the job says so through `Reports`. A `Wrong` is a deliberate mistake of
 a peer or of Core's shell, and a `PressJob` a broken job; `tests.rs` shows each

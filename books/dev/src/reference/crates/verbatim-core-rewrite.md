@@ -15,8 +15,8 @@ each is kept.
 in order. It does four things:
 
 1. It takes the input, on the driver's own records alone. A key, a tell or a
-   probe becomes a queue entry; a record's answer, time or speech item
-   becomes a wake; the front job's answer is handed to it.
+   probe becomes a queue entry; a late result becomes the job it was given; the front
+   job's answer is handed to it.
 2. It fires the timers that are due.
 3. It runs jobs until the front one waits for something outside Core, or none
    is left.
@@ -27,7 +27,7 @@ in order. It does four things:
 A job is an async function that holds a `Cx`. Only `Cx::ask`,
 `Cx::send_key_then_ask`, `Cx::run_pending` and `Cx::blocking` are awaited, and
 anything may happen meanwhile. Every other call acts at once, in the order it is written.
-`Cx::change` only changes records. Speaking, asking for a record and queueing
+`Cx::change` only changes records. Speaking, asking for a late result and queueing
 are calls of their own.
 
 The driver's state is `Shared`, which the driver and each job's `Cx` hold
@@ -63,7 +63,7 @@ the whole table.
 Logs and dumps say where a job waits by a `WaitPoint`: the job's name, and the
 line of code that called `Cx::ask` or another wait.
 
-## Requests and wakes
+## Requests and late results
 
 `Links` holds one link for each generation of a peer, with the requests out
 to it. A request leaves that table once, by its answer, its time running out,
@@ -71,11 +71,29 @@ a command or focus that ends a caret watch, a check, its owner dropping it or it
 ending, and each of those hands its owner the one ending, the driver
 itself included for the requests it asks.
 
-A record holds a `Call` for a request and a `Due` for a time. Dropping either
-sends its number on a channel the driver reads, which ends the request or the
-timer. A follow's `Call` ends with the follow.
+A late result is asked for with `Cx::call`, `Cx::watch`, `Cx::due_in` or
+`Cx::say_marked`, each given the job it becomes. Each returns an `Unkept`, whose
+`keep` puts the `Ticket` in a record:
 
-A follow is a request with no due time, so no check judges it.
+```rust,ignore
+cx.call(&node, step, Job::Read)
+    .keep(|core, ticket| core.focus.reading(ticket));
+```
+
+An `Unkept` borrows the job's `Cx` until it is dropped, so the job can't wait
+before `keep`. Without `keep`, the result is cancelled.
+
+A `Ticket` names what it stands for, an `Awaited`: a request, a timer or an
+utterance. Its job waits in `links::Owner`, in `Timers` or in `Utterances` until
+it is due, and then in the line, where `Waiting::of` has the same `Awaited`.
+Dropping the ticket sends it on a channel that the driver reads before each job
+starts. `Shared::unwanted` then cancels it, and `Queue::forget` removes its
+waiting jobs. `Core::is_waiting` looks in all those places.
+
+A watch is a request with no due time, so no check judges it. Its ending is
+logged as `Decision::WatchEnded`, and no job is told.
+
+The driver's own timers have a private ticket, `Due`.
 
 The driver owns the listener's follow of the desktop, through which every event
 is heard. `Shared::tell_filters` ends each step: it opens the follow for a new
@@ -86,13 +104,6 @@ listener, which is then run again. A feature changes what is told by its own
 record alone, and may get an event that only another wanted.
 `Shared.programs` keeps the programs the listener told of, so that the next one
 tells which have closed.
-
-A job asks first, and then stores the ticket:
-
-```rust,ignore
-let call = cx.call(&node, step, RecordKey::Focus);
-cx.change(move |core| core.focus.follow(call));
-```
 
 ## Held views
 

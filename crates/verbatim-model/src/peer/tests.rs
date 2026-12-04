@@ -7,7 +7,7 @@ use super::batch::{
     StepOutcome, StepPlace, StepRefusal, Subject, Vitals, WalkEnd,
 };
 use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
-use super::plan::{Asks, NoAnswer, OneShot, Plan};
+use super::plan::{Asks, NoAnswer, Plan};
 use super::set::{PropertySet, property_set, props};
 use super::*;
 use crate::Pid;
@@ -39,15 +39,12 @@ fn encoded(message: &impl serde::Serialize) -> String {
 }
 
 /// A request's answer, as its parse gives it.
-fn answer_to<A: OneShot>(
-    asked: A,
-    answer: Answer,
-) -> Result<Result<A::Answer, NoAnswer>, Malformed> {
+fn answer_to<A: Asks>(asked: A, answer: Answer) -> Result<Result<A::Answer, NoAnswer>, Malformed> {
     answer_telling(asked, answer, Box::new(|| panic!("a misread")))
 }
 
 /// The same, which tells `misread` of one.
-fn answer_telling<A: OneShot>(
+fn answer_telling<A: Asks>(
     asked: A,
     answer: Answer,
     misread: Misread,

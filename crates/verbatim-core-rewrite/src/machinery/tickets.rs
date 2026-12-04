@@ -1,29 +1,25 @@
-//! The tickets a record holds, a request's [`Call`] and a timer's [`Due`],
-//! and the [`Wake`] that brings each one's outcome in turn
-//! (`docs/design/rewrite/design.md`, "Who owns a request"). Dropping a
-//! ticket ends what it stands for.
+//! The [`Ticket`] a record holds for a result that is to come
+//! (`docs/design/rewrite/design.md`, "Who owns a request"), and the timers.
+//! Dropping a ticket ends what it stands for.
 
-use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::marker::PhantomData;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use verbatim_model::peer::{NoAnswer, PeerGeneration, RequestNumber, Time};
+use verbatim_model::peer::{PeerGeneration, RequestNumber, Time};
 use verbatim_model::{KeySeq, UtteranceId};
 
-use super::speech::SpeechItem;
 use crate::core::NotSend;
-use crate::features::RecordKey;
+use crate::features::Job;
 
 /// What the driver hears of on its own thread: a ticket or a held key
 /// dropped, or an answer misread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Notice {
-    /// A request's ticket was dropped.
-    Call(RequestNumber),
-    /// A timer's ticket was dropped.
+    /// A record's ticket was dropped.
+    Ticket(Awaited),
+    /// The ticket of a timer of the driver's own was dropped.
     Due(TimerNumber),
     /// The job of this held key ended.
     Key(KeySeq),
@@ -31,63 +27,51 @@ pub(crate) enum Notice {
     Misread(RequestNumber),
 }
 
-/// A request a record awaits, held by the variant that awaits it. Dropping
-/// it cancels the request.
+/// What a result comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Awaited {
+    /// This question or watch.
+    Request(RequestNumber),
+    /// This time.
+    Timer(TimerNumber),
+    /// This utterance's marks.
+    Utterance(UtteranceId),
+}
+
+/// A result that is to come as a job, held by the record that wants it.
+/// Dropping it cancels the result, even if its job waits in the queue.
 #[must_use]
-pub struct Call<A> {
-    number: RequestNumber,
-    dropped: Sender<Notice>,
-    answer: PhantomData<fn() -> A>,
+pub struct Ticket {
+    of: Awaited,
+    drops: Sender<Notice>,
+    _not_send: NotSend,
 }
 
-impl<A: 'static> Call<A> {
-    pub(super) const fn new(number: RequestNumber, dropped: Sender<Notice>) -> Self {
+impl Ticket {
+    pub(super) fn new(of: Awaited, drops: Sender<Notice>) -> Self {
         Self {
-            number,
-            dropped,
-            answer: PhantomData,
+            of,
+            drops,
+            _not_send: NotSend::default(),
         }
     }
 
-    /// Its number.
-    #[cfg(feature = "sim")]
-    #[must_use]
-    pub const fn number(&self) -> RequestNumber {
-        self.number
-    }
-
-    /// Whether `wake` brings this request's outcome.
-    #[must_use]
-    pub fn woke(&self, wake: &Wake) -> bool {
-        matches!(&wake.cause, WakeCause::Answered { request, .. } if *request == self.number)
-    }
-
-    /// This request's outcome, from the wake that brings it; `None` from a
-    /// wake for anything else.
-    #[must_use]
-    pub fn take(&self, wake: Wake) -> Option<Result<A, NoAnswer>> {
-        match wake.cause {
-            WakeCause::Answered { request, outcome } if request == self.number => {
-                // The driver made the outcome from this call's own answer
-                // type; any other is a defect, passed up as one.
-                let outcome = outcome.downcast::<Result<A, NoAnswer>>();
-                Some(outcome.map_or(Err(NoAnswer::Malformed), |it| *it))
-            }
-            _ => None,
-        }
+    /// What its result comes from.
+    pub(crate) const fn of(&self) -> Awaited {
+        self.of
     }
 }
 
-impl<A> Drop for Call<A> {
+impl Drop for Ticket {
     fn drop(&mut self) {
         // With the driver gone there is nothing left to end.
-        let _ = self.dropped.send(Notice::Call(self.number));
+        let _ = self.drops.send(Notice::Ticket(self.of));
     }
 }
 
-impl<A> fmt::Debug for Call<A> {
+impl fmt::Debug for Ticket {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Call({})", self.number.0)
+        self.of.fmt(formatter)
     }
 }
 
@@ -95,29 +79,12 @@ impl<A> fmt::Debug for Call<A> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TimerNumber(u64);
 
-/// A time a record awaits, held by the variant that awaits it. Dropping it
-/// cancels its timer.
+/// A time the driver awaits. Dropping it cancels its timer.
 #[derive(Debug)]
 #[must_use]
-pub struct Due {
+pub(crate) struct Due {
     timer: TimerNumber,
     drops: Sender<Notice>,
-}
-
-impl Due {
-    /// Whether `wake` says this time has come.
-    #[must_use]
-    pub fn woke(&self, wake: &Wake) -> bool {
-        matches!(wake.cause, WakeCause::Fired(timer) if timer == self.timer)
-    }
-
-    /// Takes the wake that says this time has come; `None` from a wake for
-    /// anything else.
-    #[must_use]
-    #[expect(clippy::needless_pass_by_value, reason = "a wake is taken once")]
-    pub fn take_fired(&self, wake: Wake) -> Option<()> {
-        self.woke(&wake).then_some(())
-    }
 }
 
 impl Drop for Due {
@@ -136,10 +103,10 @@ pub(crate) fn after(now: Time, delay: Duration) -> Time {
 }
 
 /// What a timer does when its time comes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum Timed {
-    /// Wakes this record.
-    Record(RecordKey),
+    /// Queues this job.
+    Job(Job),
     /// Ends this request.
     Request(RequestNumber),
     /// Probes a silent peer.
@@ -150,7 +117,7 @@ pub(crate) enum Timed {
     Check,
 }
 
-/// The timers, each until it fires or its [`Due`] is dropped.
+/// The timers, each until it fires or its ticket is dropped.
 #[derive(Debug)]
 pub(crate) struct Timers {
     last: u64,
@@ -174,14 +141,25 @@ impl Timers {
         self.drops.clone()
     }
 
+    /// A timer of the driver's own.
     pub(crate) fn at(&mut self, time: Time, timed: Timed) -> Due {
+        Due {
+            timer: self.add(time, timed),
+            drops: self.drops(),
+        }
+    }
+
+    /// Adds a timer, which the caller makes the ticket of.
+    pub(super) fn add(&mut self, time: Time, timed: Timed) -> TimerNumber {
         self.last = self.last.saturating_add(1);
         let number = TimerNumber(self.last);
         self.waiting.insert(number, (time, timed));
-        Due {
-            timer: number,
-            drops: self.drops(),
-        }
+        number
+    }
+
+    /// Whether `timer` has yet to fire.
+    pub(crate) fn awaits(&self, timer: TimerNumber) -> bool {
+        self.waiting.contains_key(&timer)
     }
 
     /// The earliest timer due by `now`, which leaves the table.
@@ -207,51 +185,5 @@ impl Timers {
             .iter()
             .map(|(timer, (time, _))| (*time, *timer))
             .min()
-    }
-}
-
-/// What woke a record.
-pub(crate) enum WakeCause {
-    /// Its request ended.
-    Answered {
-        request: RequestNumber,
-        outcome: Box<dyn Any + Send>,
-    },
-    /// Its timer fired.
-    Fired(TimerNumber),
-    /// An utterance it awaits reported.
-    Spoken {
-        utterance: UtteranceId,
-        item: SpeechItem,
-    },
-}
-
-/// The entry that brings a record what it awaited, at its turn. The record
-/// takes it while its current variant still holds the ticket it names.
-pub struct Wake {
-    pub(super) key: RecordKey,
-    pub(super) cause: WakeCause,
-}
-
-impl Wake {
-    /// The record it wakes.
-    #[must_use]
-    pub const fn key(&self) -> RecordKey {
-        self.key
-    }
-
-    /// What an utterance reported, when that is what woke the record.
-    #[must_use]
-    pub const fn spoken(&self) -> Option<(UtteranceId, SpeechItem)> {
-        match self.cause {
-            WakeCause::Spoken { utterance, item } => Some((utterance, item)),
-            _ => None,
-        }
-    }
-}
-
-impl fmt::Debug for Wake {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Wake({:?})", self.key)
     }
 }

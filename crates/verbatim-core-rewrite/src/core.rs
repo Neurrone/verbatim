@@ -11,7 +11,7 @@ use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
 use crate::machinery::speech::Utterances;
-use crate::machinery::tickets::Timers;
+use crate::machinery::tickets::{Awaited, Ticket, Timers};
 
 /// Makes the type that holds it one a job cannot take out of Core's records.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -60,6 +60,18 @@ impl Core {
     #[must_use]
     pub const fn now(&self) -> Time {
         self.now
+    }
+
+    /// Whether more is to come of what `ticket` stands for, or a job of its
+    /// waits in the queue. It does not tell whether one runs.
+    #[must_use]
+    pub fn is_waiting(&self, ticket: &Ticket) -> bool {
+        let comes = match ticket.of() {
+            Awaited::Request(number) => self.links.awaits(number),
+            Awaited::Timer(timer) => self.timers.awaits(timer),
+            Awaited::Utterance(utterance) => self.utterances.awaits(utterance),
+        };
+        comes || self.queue.holds(ticket.of())
     }
 
     /// Which peers Core wants run.
