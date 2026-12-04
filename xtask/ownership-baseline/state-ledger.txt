@@ -116,6 +116,7 @@ Decision::Malformed.0: PeerGeneration -- owner
 Decision::Malformed.1: Option<Malformed> -- owner
 Decision::Untaken.0: RequestNumber -- owner
 Decision::Dropped.0: &'static str -- owner
+Decision::Superseded.0: Tag -- owner
 Decision::EndedWaiting.0: EndedWaiting -- owner
 Decision::Aborted.0: Stage -- owner
 Decision::Aborted.1: AbortedBy -- owner
@@ -225,10 +226,10 @@ Front.ids: EntryIds -- owner
 Front.stage: Option<Stage> -- owner
 Front.run: Run -- owner
 Paused.front: Front -- owner
-Paused.through: EntryId -- owner
 Paused.resume: Resume -- handle
 Resume.0: Sender<()> -- handle
-Queue.last: u64 -- owner
+Queue.last: EntryId -- owner
+Queue.round: EntryId -- owner
 Queue.waiting: VecDeque<Waiting> -- owner
 Queue.front: Option<Front> -- owner
 Queue.paused: Vec<Paused> -- owner

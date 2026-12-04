@@ -331,7 +331,8 @@ steps! {
         /// The object.
         subject: Subject,
     } => Option<ActionName>,
-    /// Open a follow, or change the one that follows this already.
+    /// Open a follow. At the listener alone, one that follows this already
+    /// is changed instead.
     Follow {
         /// The number of the request it opens.
         number: RequestNumber,

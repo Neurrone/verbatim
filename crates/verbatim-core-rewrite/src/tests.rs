@@ -135,20 +135,23 @@ impl Rig {
         }
     }
 
-    /// Lets time pass, waking Core when it asked. An ended peer is run again
-    /// at once, so one time may wake it twice.
+    /// Lets time pass, waking Core when it asked. Only a peer run again at
+    /// once, after the wake that ended it, wakes it twice at one time.
     fn pass(&mut self, time: Duration) {
         let end = after(self.now, time);
-        let mut woken = Vec::new();
+        let mut woken = None;
         while let Some(at) = self.wake_at.filter(|at| *at <= end) {
             assert!(at >= self.now, "a wake in the past");
-            woken.push(at);
-            let twice = woken.iter().filter(|woken| **woken == at).count();
-            assert!(twice <= 2, "a wake that changed nothing");
             self.now = at;
             // The shell's wait is over, and it waits again only when told.
             self.wake_at = None;
+            let did = self.did.len();
             self.step(Input::Time);
+            if woken.replace(at) == Some(at) {
+                let mut did = self.did[did..].iter();
+                let served = did.any(|it| it.starts_with("ask Supervisor Serve"));
+                assert!(served, "a needless wake");
+            }
         }
         self.now = end;
     }

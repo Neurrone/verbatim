@@ -25,7 +25,7 @@ use super::links::{
     Unsent,
 };
 use super::peers;
-use super::queue::{Arrival, EndedWaiting, Entry, Foreground, Policy, Stay, Waits};
+use super::queue::{Arrival, EndedWaiting, Entry, Foreground, Policy, Stay, Tag, Waits};
 use super::speech::{Speech, SpeechItem};
 use super::tickets::{Due, Ends, Notice, Timed, Timers, Wake, WakeCause};
 use super::turn::{Emit, EndCx, after};
@@ -113,6 +113,8 @@ pub enum Decision {
     Untaken(RequestNumber),
     /// An arriving entry was dropped.
     Dropped(&'static str),
+    /// A newer job with this tag replaced a queued one.
+    Superseded(Tag),
     /// A waiting entry ended without running.
     EndedWaiting(EndedWaiting),
     /// The front's read, or its blocking work, was aborted.
@@ -490,7 +492,9 @@ impl Driver {
         match job.arrive(&self.core.queue_view()) {
             Arrival::Join(place) => {
                 if let (Some(tag), Policy::SupersedeQueued) = (job.tag(), job.policy()) {
-                    self.core.queue.supersede(tag);
+                    for _ in 0..self.core.queue.supersede(tag) {
+                        self.log(Decision::Superseded(tag));
+                    }
                 }
                 self.core.queue.join(job, ids, place);
             }

@@ -40,12 +40,12 @@ cx.apply(|core| core.push(FocusJob::from_child(child))).await;
 ### Event re-raised or promoted to another event
 
 - NVDA: a handler queues or executes a different event: a selection promoted to focus, a text change queuing a caret event unless one is pending, a script re-queued, a fake gain focus after an action. `appModules/mmc.py:31`; `appModules/powerpnt.py:448`; `appModules/explorer.py:484` to 497; `NVDAObjects/UIA/wordDocument.py:1055`; `NVDAObjects/UIA/__init__.py:2786`; `UIAHandler/__init__.py:1491`; `browseMode.py:2042`; `globalCommands.py:2561`.
-- Verbatim: a pushed job; "unless one is pending" is the new job superseding the queued one, by its tag. An extension's event to its own module is a pushed job too, never a direct call inside the guest; a fake focus after an action is a `Due`, then a focus job (Claude, 2026-12-03: one path for every event, so the queue's order holds).
+- Verbatim: a pushed job; "unless one is pending" is the new job's `arrive` returning `Drop` when one is queued, since NVDA keeps the queued event (`NVDAObjects/UIA/wordDocument.py` 1060, `winConsoleHandler.py` 169). An extension's event to its own module is a pushed job too, never a direct call inside the guest; a fake focus after an action is a `Due`, then a focus job (Claude, 2026-12-03: one path for every event, so the queue's order holds).
 - Trap: a direct call skips the queue's order; an event re-raised in a reader is a second source Core cannot tell from the application's.
 
 ```rust
-/// NVDAObjects/UIA/__init__.py 2786: a text change queues a caret event unless one is pending
-cx.apply(|core| core.push(CaretEvent { node: self.node })).await;   // its tag supersedes a queued one
+/// NVDAObjects/UIA/wordDocument.py 1060: a text change queues a caret event unless one is pending
+cx.apply(|core| core.push(CaretEvent { node: self.node })).await;   // its arrive drops it when one for this node is queued
 ```
 
 ### Redirect an event to the existing focus object

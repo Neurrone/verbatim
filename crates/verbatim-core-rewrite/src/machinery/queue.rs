@@ -25,7 +25,7 @@ pub enum Ended {
 }
 
 /// An entry's number, counted up as entries arrive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) struct EntryId(u64);
 
 /// Where an entry stands in the waiting line: behind every one that arrived
@@ -61,8 +61,8 @@ pub enum Tag {
 pub enum Policy {
     /// It keeps them all.
     KeepAll,
-    /// It replaces them all, taking its own place at the back of the line,
-    /// behind what arrived between them.
+    /// It replaces those that are not of the current round, taking its own
+    /// place at the back of the line.
     SupersedeQueued,
 }
 
@@ -197,8 +197,6 @@ pub(crate) struct Front {
 #[derive(Debug, NamesIds)]
 struct Paused {
     front: Front,
-    /// The last entry that arrived before the pause.
-    through: EntryId,
     resume: Resume,
 }
 
@@ -209,7 +207,11 @@ pub(super) struct Resume(pub(super) Sender<()>);
 /// The queue and what it knows of arrivals.
 #[derive(Debug, Default, NamesIds)]
 pub struct Queue {
-    last: u64,
+    last: EntryId,
+    /// The last entry of the current round: what was queued when an entry
+    /// past the round before it started, or when a job last paused. None of
+    /// it is replaced, and a paused job waits for all of it.
+    round: EntryId,
     waiting: VecDeque<Waiting>,
     front: Option<Front>,
     paused: Vec<Paused>,
@@ -227,9 +229,9 @@ impl Queue {
     }
 
     fn entry(&mut self, work: Work, ids: EntryIds, now: Time) -> Waiting {
-        self.last = self.last.saturating_add(1);
+        self.last = EntryId(self.last.0.saturating_add(1));
         Waiting {
-            id: EntryId(self.last),
+            id: self.last,
             place: Place { arrived: now },
             fence: self.newest_key,
             ids,
@@ -249,12 +251,16 @@ impl Queue {
         self.waiting.push_back(entry);
     }
 
-    /// Drops the queued jobs with this tag.
-    pub(super) fn supersede(&mut self, tag: Tag) {
+    /// Drops the queued jobs with this tag that are not of the current
+    /// round; how many there were.
+    pub(super) fn supersede(&mut self, tag: Tag) -> usize {
+        let before = self.waiting.len();
+        let round = self.round;
         self.waiting.retain(|entry| match &entry.work {
-            Work::Job(job) => job.tag() != Some(tag),
+            Work::Job(job) => entry.id <= round || job.tag() != Some(tag),
             Work::Wake(_) => true,
         });
+        before.saturating_sub(self.waiting.len())
     }
 
     /// Takes every waiting job that `ends` gives an ending, each with it.
@@ -278,16 +284,16 @@ impl Queue {
         ended
     }
 
-    /// Whether `entry` may run under the last paused job.
-    fn runs(&self, entry: &Waiting) -> bool {
-        let paused = self.paused.last();
-        paused.is_none_or(|paused| entry.id <= paused.through)
-    }
-
-    /// Takes the first entry that may run.
+    /// Takes the first entry, the current round's alone under a paused job,
+    /// beginning a round if it is past the current one.
     pub(super) fn next(&mut self) -> Option<Waiting> {
-        let next = self.waiting.iter().position(|entry| self.runs(entry))?;
-        self.waiting.remove(next)
+        let runs = |entry: &Waiting| self.paused.is_empty() || entry.id <= self.round;
+        let next = self.waiting.iter().position(runs)?;
+        let next = self.waiting.remove(next)?;
+        if next.id > self.round {
+            self.round = self.last;
+        }
+        Some(next)
     }
 
     /// Puts an entry at the front.
@@ -301,21 +307,18 @@ impl Queue {
     }
 
     /// Pauses the front, to run what waits now and nothing that arrives
-    /// later.
+    /// later, which is a round.
     pub(super) fn pause(&mut self, resume: Resume) {
-        let through = EntryId(self.last);
-        let paused = self.front.take().map(|front| Paused {
-            front,
-            through,
-            resume,
-        });
+        self.round = self.last;
+        let paused = self.front.take().map(|front| Paused { front, resume });
         self.paused.extend(paused);
     }
 
-    /// Brings the last paused job back to the front once nothing it waits
-    /// for is queued; whether it did.
+    /// Brings the last paused job back to the front once none of the round
+    /// is queued; whether it did. A job paused inside a pump began a later
+    /// round, which held what the outer one waits for too.
     pub(super) fn resume(&mut self) -> bool {
-        if self.waiting.iter().any(|entry| self.runs(entry)) {
+        if self.waiting.iter().any(|entry| entry.id <= self.round) {
             return false;
         }
         let Some(paused) = self.paused.pop() else {

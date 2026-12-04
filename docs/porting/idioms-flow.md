@@ -285,7 +285,7 @@ enum SayAllAtPress { Running, NotRunning }   // inputCore.py 574 to 581, wasInSa
 - Trap: a listener-side copy of the focus is the readers' ancestry-cache failure CLAUDE.md cites.
 
 ```rust
-fn arrive(&self, q: &QueueView) -> Arrival { /* each cap a count over q.waiting() */ }
+fn arrive(&self, q: &QueueView) -> Arrival { /* a drop, or the place to join */ }
 ```
 
 ### Map shared between two threads with no owner
@@ -372,11 +372,11 @@ struct Queue { waiting: VecDeque<Waiting>, front: Front, menu: MenuSlot }
 ### Coalesce to the newest and act at the next cycle
 
 - NVDA: a mouse hook records the newest position; the pump acts on it once. `mouseHandler.py:109` and 277.
-- Verbatim: one job kind with a tag and the policy `SupersedeQueued`, so that the newest replaces a queued one.
+- Verbatim: one job kind with a tag and the policy `SupersedeQueued`, so that the newest replaces a queued one past the current round. Two can be queued at once, so at its turn the job reads the newest queued position ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)).
 - Trap: a shared "latest position" written by the hook and read by Core is a flag with no owner.
 
 ```rust
-/// mouseHandler.py 109 and 277: one waiting move, the newest
+/// mouseHandler.py 109 and 277: the newest move of those past the round
 const fn tag(&self) -> Option<Tag> { Some(Tag::MouseMove) }
 const fn policy(&self) -> Policy { Policy::SupersedeQueued }
 ```

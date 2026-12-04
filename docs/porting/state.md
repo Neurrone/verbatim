@@ -215,18 +215,18 @@ enum Control { Local, Remote }
 One front by construction:
 
 ```rust
-struct Queue { waiting: VecDeque<Waiting>, front: Front, paused: Vec<Paused>, menu: MenuSlot, last_queued: LastQueuedFocus }
+struct Queue { waiting: VecDeque<Waiting>, round: EntryId, front: Front, paused: Vec<Paused>, menu: MenuSlot, last_queued: LastQueuedFocus }
 enum Waiting { Arrived(Job), Wake(Wake) }   // Wake: the machinery's own entry, seen by no feature hook
 struct Wake { key: RecordKey, cause: WakeCause }
 enum WakeCause { Answered { request: RequestNumber, outcome: Outcome }, Fired(TimerNumber), Spoken { utterance: UtteranceId, item: SpeechItem } }
-struct Paused { job: JobId, through: EntryId }   // a job that asked to run what's pending, its future held by the driver; through is the last EntryId given before the pause
+struct Paused { job: JobId }   // a job that asked to run what's pending, its future held by the driver
 enum Front { Empty, Running { job: JobId, stage: FrontStage } }
 enum LastQueuedFocus { None, Told { token: Named<Token>, place: Place, role: Role, since: Fence } }   // NVDA's lastQueuedFocusObject, written at arrival
 enum FrontStage { Computing, Asking { stage: Stage, call: Ticket<..> }, Applying }   // the abort causes are stage.aborted_by()
 enum MenuSlot { Empty, Held(Job) }
 ```
 
-The caps are constants and the pending counts are predicates over `waiting`; each job also has its ids record, an ordinary sealed record. "Run what's pending" pushes the running job on `paused` with the last entry that arrived before it; the entries up to that one run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). `last_queued` is the driver's arrival bookkeeping, the one record it writes in `Queue` out of turn besides the line itself.
+The caps are constants and the pending counts are predicates over `waiting`; each job also has its ids record, an ordinary sealed record. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). `last_queued` is the driver's arrival bookkeeping, the one record it writes in `Queue` out of turn besides the line itself.
 
 ## Core's process: its other roots
 

@@ -126,6 +126,7 @@ One recorder in the readers, at two levels (the trace and world capture), replac
 - Wake: a queue entry of the machinery's own that names one record and what woke it (a request with its outcome, a timer, or an utterance with its speech item), queued when a ticket or due that record holds resolves or an utterance it awaits reports. At its turn the record takes the outcome while its current variant still holds that request or timer ("Core's state").
 - Monitor: a record that NVDA, or a ruling, keeps outside the queue, whose handlers run out of turn. There are two: the terminal monitor, every terminal's model with the focused terminal's reading state, and, from the extensions phase, an extension instance's call lane ("Core's state").
 - Tag: what a job is to the jobs around it, an enum read from the job, such as `Command` or `Focus`.
+- Round: the entries that were queued when the round began, none of which a newer job replaces, as NVDA replaces nothing its limiter has flushed ("Core's queue and its async rules").
 - Abort cause: what can abort the front entry's read: a queued job with a tag, such as `Command` or `Focus`, or a fact, such as `ForegroundLeft`.
 - Front view: a read-only, `Send` summary of the front entry for other code: its kind, its stage and its stamped facts.
 - Replay class: how a piece of NVDA's code runs over a world. R1 runs as it is; R2 needs a named stand-in; R3 needs the simulated clock or a thread-order seam; R4 needs Windows to react to NVDA's own actions; R5 is native or in-process code; R6 is not needed for speech. The NVDA inventories define these.
@@ -375,7 +376,7 @@ Core's state is one root, `Core`, with these records.
   - Its identity, and its sleep mode.
 
   It is created by the listener's `Process` item and ended by its `ProcessExited` item, the one input for an application's exit.
-- `Queue`: the waiting entries, the single front entry, and the limiter's placement state: each entry's place (key, class, accepted, arrival time), the caps (`FOCUS_CAP` 4, `THREAD_CAP` 10, `PUMP_WINDOW_US`) and the menu slot.
+- `Queue`: the waiting entries, the single front entry, and the limiter's placement state: each entry's place (key, class, accepted, arrival time), the caps (`FOCUS_CAP` 4, `THREAD_CAP` 10, `PUMP_WINDOW_US`) and the menu slot. It also keeps the last id of the current round.
 - `Versions`: the committed focus. It keeps the focus, its line of ancestors and its ids, plus a `FocusKind` whose variants carry only the facts that kind of control has (an edit field's selection offsets, text-changed mark and IME composition, a tree item's announced states); the whole value is replaced at the next commit, so those facts end with it by containment (Dickson, 2026-12-03). After an outpost's end, the committed focus becomes a state that keeps its copied data and names no ids, and the next focus's line join meets by runtime id.
 - The last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` (`eventHandler.py` 173 to 183), except a focus below the lock screen while Windows is locked, which NVDA skips there and the driver judges against the newest lock state told, waiting or applied, as `ForegroundLeft` judges the newest foreground told; it is a fact apart from the committed focus, and each rule says which of the two it judges ([the state plan](../../porting/state.md)).
 - `Foreground`: the newest foreground item applied, whole; the input desktop and the lock state; the plain object's facts. A foreground, desktop or lock change is a queued entry that writes it in turn; the abort cause `ForegroundLeft` judges the newest waiting foreground arrival.
@@ -459,7 +460,7 @@ The shell's own roots (the speech process, the audio thread, the hook thread, th
 
 Core's jobs are async functions run one at a time from its queue; the compiler splits them at each wait. Features wait only through `cx.ask` and Core's approved waits, tests drive whole jobs, and the driver's step-runner is one small module, so a later switch to explicit state machines stays cheap (Dickson, 2026-12-03). Two waits besides `cx.ask` are approved: "run what's pending", NVDA's nested event pump, and a wait for blocking work on Core's own side, the clipboard and slow shell calls (Dickson, 2026-12-03).
 
-"Run what's pending" nests, as NVDA's pump does (Dickson, 2026-12-04): NVDA's `api.processPendingEvents` calls the pump inside the running script (`api.py` 381 to 396, `queueHandler.py` 61 to 69), so the events it runs finish, their own pumps included, before the script goes on. The paused job leaves the front onto a stack of paused jobs kept by the driver outside the waiting line; the entries waiting then run in order, each a front of its own, and nothing that arrives later does (Dickson, 2026-12-04). The paused job holds the last `EntryId` given before the pause, and resumes before anything else once no waiting entry, the menu slot's included, has an id up to it. NVDA's `flushQueue` takes the head `qsize() + 1` times (`queueHandler.py` 61 to 63), so it can also run one event that arrived meanwhile; not matching that is an approved difference ([focus parity](../../parity/focus-events.md#while-a-focus-is-pending)). No `arrive` or `foreground_changed` hook is run for the paused job. A pumped job that pumps pushes itself on the stack above, and resumes first. The queue keeps one front. Any record may change across this wait, since the jobs it runs write Core's records, so a job reads every fact after it; the world-change check (rule 4) catches a value carried across it.
+"Run what's pending" nests, as NVDA's pump does (Dickson, 2026-12-04): NVDA's `api.processPendingEvents` calls the pump inside the running script (`api.py` 381 to 396, `queueHandler.py` 61 to 69), so the events it runs finish, their own pumps included, before the script goes on. The paused job leaves the front onto a stack of paused jobs kept by the driver outside the waiting line; the entries waiting then run in order, each a front of its own, and nothing that arrives later does (Dickson, 2026-12-04). The pause begins a round (rule 7), and the paused job resumes before anything else once no waiting entry, the menu slot's included, is of the round. It holds no id of its own: a job paused inside the pump begins a later round, which holds whatever the outer one still waits for. NVDA's `flushQueue` takes the head `qsize() + 1` times (`queueHandler.py` 61 to 63), so it can also run one event that arrived meanwhile; not matching that is an approved difference ([focus parity](../../parity/focus-events.md#while-a-focus-is-pending)). No `arrive` or `foreground_changed` hook is run for the paused job. A pumped job that pumps pushes itself on the stack above, and resumes first. The queue keeps one front. Any record may change across this wait, since the jobs it runs write Core's records, so a job reads every fact after it; the world-change check (rule 4) catches a value carried across it.
 
 The waits' call forms (Claude, 2026-12-03). Each is a method of `Cx` taking `&mut self`, so the borrow checker gives a job one wait at a time and it cannot join two:
 
@@ -531,7 +532,7 @@ The rules:
 
    ```rust
    trait Entry: Send {
-       fn tag(&self) -> Option<Tag>;                         // Command, Focus, MouseMove, an element with the kind
+       fn tag(&self) -> Option<Tag>;                         // Command, Focus, MouseMove
        fn policy(&self) -> Policy;                           // KeepAll, the default, or SupersedeQueued
        fn arrive(&self, q: &QueueView) -> Arrival;           // Join(Place), Drop(reason)
        fn foreground_changed(&self, f: &ForegroundView) -> Stay;  // Stay or End(reason): the judgement only
@@ -542,9 +543,13 @@ The rules:
    ```
 
    There are four hooks (Dickson, 2026-11-28), the job's tag and policy, and what aborts each stage's read (Dickson, 2026-12-04):
-   - A job's tag says what it is to the jobs around it. It is read from the job, never a copy stored beside it. The policy `SupersedeQueued` replaces every queued job with the same tag that has not started; `KeepAll` keeps them. A running job is never removed: its read is aborted and it finishes. This is the one way to replace a waiting job; `arrive` keeps the caps, the drops and the placement.
-   - A job that supersedes takes a new `EntryId`, at its own place in the line and not the replaced job's (Claude, 2026-12-04). Reason: it is judged after what arrived between the two, as the newest event's own place decides in NVDA's limiters (ADR 0003, "Flood limiters and the merge"), and a "run what's pending" that began before it does not run it.
-   - `arrive` is judged first, so a job it drops replaces none. A replaced job ends with no effect: `ended_waiting` is not called (Claude, 2026-12-04).
+   - A job's tag says what it is to the jobs around it. It is read from the job, never a copy stored beside it. The policy `SupersedeQueued` replaces every queued job with the same tag that is not of the current round; `KeepAll` keeps them. A running job is never removed: its read is aborted and it finishes. This is the one way to replace a waiting job; `arrive` keeps the drops and the placement.
+   - Rounds, as NVDA's (Dickson, 2026-12-04). NVDA merges duplicates only among the events its limiter is still collecting, the newest going to the back, and replaces nothing once it is in the event queue (`IAccessibleHandler/orderedWinEventLimiter.py` 43 to 128; `core.py` 1025 to 1027; `queueHandler.py` 61 to 69).
+     - The queue keeps one fact, the last id of the current round. A superseding job replaces only jobs past it, and takes its own id, at the back.
+     - A round begins when the next entry to start is past the current one, and when a job runs what's pending, as `api.processPendingEvents` flushes the limiter (`api.py` 381 to 396). Its last id is the last one given at that moment.
+     - So a steady stream of replacements never keeps a queued job from running, and nothing replaces what a pump waits for.
+   - `arrive` is judged first, so a job it drops replaces none. A replaced job is logged and ends with no effect: `ended_waiting` is not called (Claude, 2026-12-04).
+   - The cap on focuses keeps the newest four, as NVDA's limiter does as it flushes (`orderedWinEventLimiter.py` 115), so it is judged not by `arrive`, which can drop only the newcomer, but by the older focus's own job: at its turn it ends unread when `FOCUS_CAP` newer focuses of its round are queued (Claude, 2026-12-04).
    - Two tags are built with the limiter: a focus's carries its element, so that a newer focus of the element replaces an older one while any focus still aborts, and a change's carries its element and kind.
    - `ended_waiting` runs when a waiting entry is ended without running, by the driver, out of turn. Its effects are limited by `EndCx` to the shell steps, the driver's key line and `tell(monitor, input)`, so it writes no record of Core's and a job waiting meanwhile keeps every value it read but those (Dickson, 2026-12-04, the key line's ending being the driver's write). A held caret key ended at a foreground change passes its stroke, in press order, and the driver tells the terminal as it sends it ("What Core may ask"). The judgement (`foreground_changed`) and the effect stay separate. The default effect is none.
    - `foreground_changed` is judged by the driver at a foreground tell's arrival, out of turn, for each waiting entry, against that newest foreground told alone, which is all `ForegroundView` carries.
@@ -556,6 +561,7 @@ The rules:
    ```rust
    impl QueueView<'_> {
        fn waiting(&self) -> impl DoubleEndedIterator<Item = (&Place, &Job)>;           // arrived entries, oldest first
+       fn round(&self) -> impl DoubleEndedIterator<Item = (&Place, &Job)>;             // those of the current round, built with the limiter
        fn menu(&self) -> Option<(&Place, &Job)>;                                      // the menu slot's entry
        fn front(&self) -> &FrontView;
        fn last_queued_focus(&self) -> LastQueuedFocus<'_>;  // the queue's arrival bookkeeping: the newest focus told
@@ -565,10 +571,12 @@ The rules:
    The caps are `Queue`'s constants (`FOCUS_CAP`, `THREAD_CAP`, `PUMP_WINDOW_US`). A count against a cap and the place to join are each an iterator expression over `waiting()`, and a predicate that both an `arrive` and an abort cause use is one function taking `&QueueView`, which `core.queue_view()` also gives a job; `last_queued_focus` is that one function for every rule that judges NVDA's last queued focus, the cap's exemption and the duplicate test among them. A paused job is not listed, as NVDA's running script is not in its queue. Reason: `Queue` stays the line's one representation, read through a borrow, with no count or slot kept beside it.
 
    ```rust
-   /// mouseHandler.py 109 and 277: one waiting move, the newest
+   /// mouseHandler.py 109 and 277: the newest move of those past the round
    const fn tag(&self) -> Option<Tag> { Some(Tag::MouseMove) }
    const fn policy(&self) -> Policy { Policy::SupersedeQueued }
    ```
+
+   NVDA's pump acts on the latest position (`mouseHandler.py` 277 to 282), and one move of the round and one past it can be queued at once. So at its turn a move's job takes the position of the newest move queued, read through `core.queue_view()`, or its own when none is, and ends when the mouse's record says that position was reported already (Claude, 2026-12-04).
 8. A fact may be stamped on an entry at arrival only when the rule it feeds is judged at arrival, in NVDA or by a ruling; every other fact is read live when it is judged. The stamps, each with its source:
    - the key fence (the newest key number), ruled in ADR 0003, "Keys and commands": speech is cut against the keys pressed before the event;
    - Alt down at arrival, for the switcher's rules, which judge the event against the keyboard state when it came;

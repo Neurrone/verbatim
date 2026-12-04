@@ -36,11 +36,12 @@ records as the whole change left them.
 `Queue` holds the waiting line, the front entry and the jobs paused under
 it. An entry carries the number of the newest key when it arrived, which
 fences its speech, and the ids its message brought. "Run what's pending"
-moves the front onto the paused jobs with the last entry that had arrived,
-and resumes it once no entry up to that one waits.
+moves the front onto the paused jobs and begins a round, and resumes it once
+none of the round waits.
 
 A job says what it is to the jobs around it by its `Tag`, and whether it
-replaces a queued one with the same tag by its `Policy`. A read's stage
+replaces a queued one with the same tag by its `Policy`. It replaces none of
+the current round, which is what was queued when the round began. A read's stage
 declares what aborts it: a queued job with a tag, or a fact.
 
 ## Requests and wakes

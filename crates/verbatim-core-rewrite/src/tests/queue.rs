@@ -48,6 +48,40 @@ fn a_job_that_supersedes_replaces_every_queued_job_with_its_tag() {
         rig.took(),
         ["say Ok(None)", "say between", "say newest", "say kept"]
     );
+    let superseded = Decision::Superseded(Tag::MouseMove);
+    assert_eq!(rig.decisions, [superseded, superseded]);
+}
+
+/// The round that begins as the first job of a pair starts holds the second.
+#[test]
+fn a_steady_pair_of_superseding_jobs_both_run() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    let pair = |rig: &mut Rig| {
+        for (name, tag) in [("A", Tag::MouseMove), ("B", Tag::Focus)] {
+            let reads = Job::new(name, move |mut cx| async move {
+                cx.apply(move |core| core.say(name)).await;
+                ask(cx, Stage::Read, APP, 1).await
+            });
+            rig.step(Input::Probe(reads.tagged(tag).superseding()));
+        }
+    };
+    pair(&mut rig);
+    for _ in 0..6 {
+        pair(&mut rig);
+        rig.answer(APP, activated());
+    }
+    let took = rig.took();
+    let ran: Vec<_> = took
+        .iter()
+        .filter(|it| ["say A", "say B"].contains(&it.as_str()))
+        .collect();
+    assert_eq!(
+        ran,
+        [
+            "say A", "say A", "say B", "say A", "say B", "say A", "say B"
+        ]
+    );
 }
 
 #[test]
@@ -133,21 +167,43 @@ fn a_pump_whose_entries_end_unrun_resumes_before_later_arrivals() {
     assert_eq!(rig.took(), ["say Ok(None)", "say resumed", "say later"]);
 }
 
-/// One that replaces an entry the pump waits for arrived after the pause.
+/// What the pump waits for is a round, so nothing replaces it.
 #[test]
-fn a_pump_does_not_run_what_supersedes_an_entry_it_waits_for() {
+fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.step(Input::Probe(holding()));
     rig.step(Input::Probe(pumping()));
     rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(says("older").tagged(Tag::MouseMove)));
+    rig.step(Input::Probe(says("older").tagged(Tag::Focus)));
     rig.answer(APP, activated());
-    let newer = says("newer").tagged(Tag::MouseMove).superseding();
+    let newer = says("newer").tagged(Tag::Focus).superseding();
     rig.step(Input::Probe(newer));
     rig.took();
     rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say resumed", "say newer"]);
+    assert_eq!(
+        rig.took(),
+        ["say Ok(None)", "say older", "say resumed", "say newer"]
+    );
+}
+
+/// What arrives while the inner pump runs waits for both jobs to go on.
+#[test]
+fn a_pump_inside_a_pump_leaves_the_outer_one_nothing_to_wait_for() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.step(Input::Probe(holding()));
+    rig.step(Input::Probe(pumping()));
+    rig.step(Input::Probe(pumping()));
+    rig.step(Input::Probe(holding()));
+    rig.answer(APP, activated());
+    rig.step(Input::Probe(says("later")));
+    rig.took();
+    rig.answer(APP, activated());
+    assert_eq!(
+        rig.took(),
+        ["say Ok(None)", "say resumed", "say resumed", "say later"]
+    );
 }
 
 #[test]
