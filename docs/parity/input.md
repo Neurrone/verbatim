@@ -32,22 +32,15 @@ from the one before, for every command (Dickson, 2026-11-21).
 NVDA runs scripts one at a time in the order queued
 ([Keyboard input](../nvda/input.md), "Scripts run one at a time"), and
 its caret script says nothing once another script is queued. Verbatim:
-a review command, or the time, menu or tray-list gesture, pressed while
-a caret key is held for its caret read runs after that key has been
-passed on and its watch answered, or 100 ms after the pass, whichever is
-first; the caret key says nothing, and a reading command reads the line
-the key moved to (`books/dev/src/explanation/design/ownership.md`; Core's `a_review_command_pressed_while_a_caret_key_is_held_runs_after_its_read_pass_and_watch`).
-A command pressed while the watch of a caret key already passed on is
-still open waits for it in the same way. Different, by decision
-(Dickson, 2026-10-30): the wait for the watch is Verbatim's own, so the
-command reads the moved line. NVDA, captured on 2026-10-30 (build
+**matched**: the command marks the caret key silent and reads at once, so
+it may read the line before the key's move ([holding caret
+keys](../../books/dev/src/explanation/design/key-holding.md),
+"Limitations"). NVDA, captured on 2026-10-30 (build
 alpha-58022,732d1ce2, the pinned source's), in Windows 11 Notepad with
 the lines "line one" and "line two" and the caret on line one, Down
-Arrow then numpad 8 back to back: in each of 5 runs, speech is
-cancelled and "line one" spoken 12 to 16 ms later; Down Arrow's own
-caret speech is cancelled, and "line two" is never spoken. With 300 ms
-between the two keys, in each of 2 runs, Down Arrow says "line two" and
-numpad 8 says "line two". Verbatim says "line two" in both cases.
+Arrow then numpad 8 back to back: in each of 5 runs, "line one" is
+spoken and "line two" never. With 300 ms between the two keys, in each
+of 2 runs, both say "line two".
 
 ### A modifier released after a command
 
