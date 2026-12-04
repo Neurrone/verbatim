@@ -2,7 +2,7 @@
 //! them, and the lines for what the world does not say yet. Each read is
 //! dated by the event that caused it ([`crate::said`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::class::normalize;
 use verbatim_world::format::{
@@ -51,7 +51,8 @@ pub struct Capture<T: Tree, O, W> {
     facts: Facts,
     controls: Controls,
     clip: Clip,
-    /// The texts that are read, the focused one among them.
+    /// The texts read since the focus last changed, the focused one among
+    /// them.
     texts: BTreeMap<ElementId, (T::Text, Sampled<T::Text>)>,
     /// What could not be recorded, so that the recording is refused.
     pub faults: Vec<String>,
@@ -101,7 +102,12 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         let mut lines = Vec::new();
         for arrival in arrived {
             match arrival {
-                Arrival::Uia { t, signal, sender } => {
+                Arrival::Uia {
+                    t,
+                    signal,
+                    mut sender,
+                } => {
+                    self.elements.sender(&mut sender);
                     lines.push(round.uia(t, signal, &sender, &self.elements));
                 }
                 Arrival::Win(t, raw) => {
@@ -196,7 +202,16 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
             turned,
             front,
         };
-        let read = self.elements.read(&mut self.tree, &cause);
+        let mut read = self.elements.read(&mut self.tree, &cause);
+        if let Some(focus) = focus.filter(|focus| round.turned.is_some() && Some(*focus) != front) {
+            let found = self.elements.focused(&mut self.tree, turned, focus);
+            read.lines.extend(found.lines);
+            for text in found.texts {
+                if read.texts.iter().all(|one| one.0 != text.0) {
+                    read.texts.push(text);
+                }
+            }
+        }
         let inside = read.lines.iter().filter_map(window_of);
         let inside = inside.filter(|(hwnd, t)| !self.facts.has(*hwnd, *t));
         let mut windows = BTreeMap::new();
@@ -206,7 +221,20 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         lines.extend(self.facts.read(&mut self.api, windows));
         lines.extend(read.lines);
         let caret = focus.and_then(|focus| round.windows.get(&focus)).copied();
-        lines.extend(self.texts(read.texts, &cause, caret, &round.texts));
+        let mut texts = read.texts;
+        for id in round.spoke {
+            if texts.iter().all(|text| text.0 != id)
+                && let Some((_, node)) = cause.senders.get(&id)
+            {
+                texts.push((id, node.clone()));
+            }
+        }
+        if round.turned.is_some() {
+            let focus = self.elements.focus();
+            let kept = |id: &ElementId| Some(id) == focus || texts.iter().any(|one| one.0 == *id);
+            self.texts.retain(|id, _| kept(id));
+        }
+        lines.extend(self.texts(texts, &cause, caret, &round.texts));
         let asked = caret.into_iter().chain(round.turned).min();
         let asked = asked.unwrap_or_else(|| self.api.now());
         lines.extend(self.control(asked));
@@ -226,9 +254,6 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         changed: &BTreeMap<ElementId, WorldTime>,
     ) -> Vec<Line> {
         let focus = self.elements.focus().cloned();
-        let kept =
-            |id: &ElementId| Some(id) == focus.as_ref() || found.iter().any(|one| one.0 == *id);
-        self.texts.retain(|id, _| kept(id));
         let mut lines = Vec::new();
         for (id, node) in found {
             let mut t = cause.senders.get(&id).map(|sender| sender.0);
@@ -292,6 +317,8 @@ struct Round<N> {
     windows: BTreeMap<Hwnd, WorldTime>,
     /// When the last event arrived that says an element's text changed.
     texts: BTreeMap<ElementId, WorldTime>,
+    /// What raised an event of its text, which NVDA then reads.
+    spoke: BTreeSet<ElementId>,
 }
 
 impl<N> Default for Round<N> {
@@ -303,6 +330,7 @@ impl<N> Default for Round<N> {
             objects: BTreeMap::new(),
             windows: BTreeMap::new(),
             texts: BTreeMap::new(),
+            spoke: BTreeSet::new(),
         }
     }
 }
@@ -324,6 +352,9 @@ impl<N: Clone> Round<N> {
     ) -> Line {
         let is = |event: &str| matches!(&signal, Signal::Event(name) if name == event);
         self.reads(t, is("AutomationFocusChanged"));
+        if matches!(&signal, Signal::Event(name) if name.starts_with("Text_")) {
+            self.spoke.insert(sender.id.clone());
+        }
         if is("Text_TextChanged") {
             let last = self.texts.entry(sender.id.clone()).or_insert(t);
             *last = t.max(*last);

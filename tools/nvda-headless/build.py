@@ -148,7 +148,8 @@ class World:
 		self.focused = None
 		self.windows: dict[int, dict] = {}
 		self.add("desktop", input_desktop="Default", locked=False)
-		self.process(600, r"C:\Windows\System32\csrss.exe")
+		# Windows does not open it for NVDA.
+		self.process(600, "csrss.exe", refused=0x80070005 - 2**32, created=None, architecture=None)
 		self.window(DESKTOP, "#32769", "", None, 600, 604)
 		self.add("thread", tid=604, gui_thread=IDLE)
 		self.element("root", None, "Pane", "Desktop 1", NativeWindowHandle=DESKTOP, ProcessId=600, ClassName="#32769")
@@ -160,8 +161,10 @@ class World:
 		return "\n".join(map(json.dumps, self.lines)) + "\n"
 
 	def process(self, pid: int, image: str, **facts) -> None:
-		facts = {"event": "start", "helper": "absent", "product": None, "version": None} | facts
-		self.add("process", pid=pid, created=pid, image=image, identity="", architecture="x64", **facts)
+		defaults = {
+			"event": "start", "helper": "absent", "product": None, "version": None, "created": pid, "architecture": "x64",
+		}
+		self.add("process", pid=pid, image=image, identity="", **defaults | facts)
 
 	def window(self, hwnd: int, name: str, text: str, parent: int | None, pid: int, tid: int, **facts) -> None:
 		defaults = {
@@ -223,7 +226,7 @@ class World:
 		]
 		self.lines.append({
 			"text": {
-				"t0": self.t, "t1": self.t, "element": id, "model": "uia", "content": content,
+				"t0": self.t, "t1": self.t, "element": id, "model": "uia", "selects": 1, "content": content,
 				"runs": [{"span": [0, len(content)], "attributes": ATTRIBUTES | {"Culture": {"i4": culture}}}],
 				"selection": {"complete": True, "items": [[caret if selected is None else selected, caret]]},
 				"caret": {"is": {"at": caret, "active": True}},

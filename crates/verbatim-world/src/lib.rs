@@ -16,6 +16,7 @@ mod others;
 mod private;
 mod reads;
 mod server;
+mod shell;
 mod text;
 mod world;
 
@@ -27,5 +28,6 @@ pub use reads::{
     Walk, Why,
 };
 pub use server::{Due, Miss, Missed, Server, What};
+pub use shell::{ShellText, shell_texts};
 pub use text::{Endpoint, Moved, Range};
 pub use world::{LoadError, ReadTimes, World};

@@ -1,7 +1,7 @@
 //! What a recording is refused for.
 
 use serde_json::{Value as Json, json};
-use verbatim_world::{others, private, profile_owner};
+use verbatim_world::{others, private, profile_owner, shell_texts};
 
 const EXPLORER: &str = include_str!("worlds/explorer.jsonl");
 const NOTEPAD: &str = include_str!("worlds/notepad.jsonl");
@@ -149,6 +149,63 @@ fn the_programs_beside_the_scenarios_are_named() {
     );
     let others = others(&world(&lines)).expect("the world loads");
     assert_eq!(others.into_iter().collect::<Vec<_>>(), ["mail.exe"]);
+}
+
+#[test]
+fn the_desktops_and_the_taskbars_text_is_the_scenarios_or_windows_own() {
+    let window = |hwnd: u32, class: &str, parent: Json, text: &str| {
+        json!({"window": {"t": 0, "hwnd": hwnd, "class": class, "text": text,
+        "style": 0, "exstyle": 0, "control_id": 0, "parent": parent, "owner": null, "pid": 9,
+        "tid": 9, "visible": true, "enabled": true, "rect": [0, 0, 0, 0], "hung": false,
+        "uia_server_side": false, "ghost": null}})
+    };
+    let element = |id: &str, parent: &str, runtime_id: Json, name: &str| {
+        json!({"element": {"t0": 0, "t1": 0, "id": id, "runtime_id": runtime_id,
+        "view": {"control": true, "content": true}, "raw_parent": {"is": parent},
+        "raw_children": {"complete": true, "items": []}, "patterns": {},
+        "props": {"Name": {"plain": {"text": name}, "ex": {"text": name}}}}})
+    };
+    let lines = [
+        window(1, "#32769", Json::Null, ""),
+        window(2, "Progman", json!(1), "Program Manager"),
+        window(3, "SysListView32", json!(2), "a person's"),
+        window(4, "Shell_TrayWnd", json!(1), ""),
+        window(5, "Notepad", json!(1), "beside it"),
+        element("icons", "top", json!([42, 3]), "Desktop"),
+        element("icon", "icons", json!([7, 1]), "holiday"),
+        element(
+            "button",
+            "taskbar",
+            json!([42, 4, 1]),
+            "Notes.exe - 1 running window",
+        ),
+        element("file", "icons", json!([7, 2]), "notes of mine"),
+        element("inside", "window", json!([42, 5]), "a document"),
+        json!({"process": {"t": 0, "pid": 1, "created": 0, "event": "start", "image": "notes.exe",
+            "identity": "notes", "helper": "absent", "product": null, "version": null,
+            "architecture": "x64"}}),
+        json!({"step": {"t": 5, "n": 1, "part": "setup", "action": "launch",
+            "target": "notes.exe", "until": null}}),
+    ];
+    let texts = shell_texts(&world(&lines)).expect("the world loads");
+    let texts: Vec<_> = texts
+        .iter()
+        .map(|text| (text.line, text.text.as_str(), text.fixture))
+        .collect();
+    let expected = [
+        (3, "Program Manager", true),
+        (4, "a person's", false),
+        (7, "Desktop", true),
+        (8, "holiday", false),
+        (9, "Notes.exe - 1 running window", true),
+        (10, "notes of mine", false),
+    ];
+    assert_eq!(texts, expected);
+    let what = "text of the desktop or the taskbar that the scenario did not put there";
+    assert_eq!(
+        found(&lines),
+        [one(4, what), one(8, what), one(10, what)].concat()
+    );
 }
 
 #[test]

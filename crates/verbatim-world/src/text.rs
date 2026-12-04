@@ -72,7 +72,7 @@ impl Text {
         let length = u32::try_from(units.len()).map_err(|error| error.to_string())?;
         let caret = match line.caret {
             Link::Is(caret) => Some(Span(caret.at, caret.at)),
-            Link::None | Link::Unrecorded => None,
+            Link::None | Link::Gone | Link::Unrecorded => None,
         };
         let spans = (line.selection.items.iter())
             .chain(&line.visible.items)

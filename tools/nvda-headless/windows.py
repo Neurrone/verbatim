@@ -27,6 +27,7 @@ gate.allow("kernel32", "MoveFileExW")
 
 ERROR_INVALID_WINDOW_HANDLE = 1400
 INFINITE = 0xFFFFFFFF
+WAIT_FAILED, ERROR_INVALID_HANDLE = 0xFFFFFFFF, 6
 WAIT_TIMEOUT = 0x102
 
 
@@ -120,6 +121,25 @@ def GetAncestor(hwnd, which):
 
 
 @standin("user32")
+def EnumWindows(callback, argument):
+	# In no order: NVDA looks for any window of one process.
+	desktop = world.read("desktop_window")
+	call = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_size_t, ctypes.c_size_t)(callback)
+	for hwnd in [hwnd for hwnd, t in world.hwnds.items() if t <= clock.now]:
+		facts = window(hwnd)
+		if facts and facts["parent"] == desktop and not call(hwnd, argument):
+			return 0
+	return 1
+
+
+@standin("oleacc")
+def GetProcessHandleFromHwnd(hwnd):
+	# One that refuses to open refuses here too: the parent of every message-only window did on 2026-12-04.
+	facts = window(hwnd)
+	return facts and OpenProcess(0, False, facts["pid"])
+
+
+@standin("user32")
 def IsChild(parent, hwnd):
 	try:
 		return world.read("is_child", parent=parent, hwnd=hwnd)
@@ -130,7 +150,8 @@ def IsChild(parent, hwnd):
 #: The messages that name no memory, and those that write to what their parameters name.
 PLAIN_MESSAGES = {
 	0x000E: "WM_GETTEXTLENGTH", 0x007F: "WM_GETICON", 0x00BA: "EM_GETLINECOUNT", 0x00BB: "EM_LINEINDEX",
-	0x00C1: "EM_LINELENGTH", 0x00C9: "EM_LINEFROMCHAR",
+	0x00C1: "EM_LINELENGTH", 0x00C9: "EM_LINEFROMCHAR", 0x1004: "LVM_GETITEMCOUNT", 0x101F: "LVM_GETHEADER",
+	0x1032: "LVM_GETSELECTEDCOUNT", 0x105D: "LVM_GETFOCUSEDGROUP", 0x108F: "LVM_GETVIEW", 0x1200: "HDM_GETITEMCOUNT",
 }
 WM_GETTEXT, EM_GETSEL = 0x0D, 0xB0
 
@@ -374,8 +395,8 @@ def WTSFreeMemory(memory):
 class _Object:
 	"""A kernel object NVDA waits for: an event, a timer, or a process, signalled once it has exited."""
 
-	def __init__(self, signalled, manual=True):
-		self.signalled, self.manual = signalled, manual
+	def __init__(self, signalled, manual=True, pid=None):
+		self.signalled, self.manual, self.pid = signalled, manual, pid
 
 
 _handles: dict[int, _Object] = {}
@@ -436,6 +457,9 @@ def CancelWaitableTimer(handle):
 
 @standin("kernel32")
 def WaitForSingleObject(handle, milliseconds):
+	if not handle:
+		ctypes.windll.kernel32.SetLastError(ERROR_INVALID_HANDLE)
+		return WAIT_FAILED
 	item = _handles[handle]
 	if not item.signalled() and milliseconds:
 		clock.wait(lambda: item.signalled(), None if milliseconds == INFINITE else clock.now + milliseconds * 1000)
@@ -452,7 +476,23 @@ def _exited(pid: int) -> bool:
 
 @standin("kernel32")
 def OpenProcess(access, inherit, pid):
-	return 0 if _exited(pid) else _open(_Object(lambda: _exited(pid)))
+	refused = world.read("process", pid=pid).get("refused")
+	if refused:
+		# The HRESULT's own part is the error.
+		ctypes.windll.kernel32.SetLastError(refused & 0xFFFF)
+	if refused or _exited(pid):
+		return 0
+	return _open(_Object(lambda: _exited(pid), pid=pid))
+
+
+@standin("kernel32")
+def IsWow64Process2(process, machine, native):
+	if native:
+		raise miss("IsWow64Process2: the machine's own architecture")
+	architecture = world.read("process", pid=_handles[process].pid)["architecture"]
+	# Only a 32-bit process runs under it.
+	write(machine, ctypes.c_uint16({"x64": 0, "arm64": 0, "x86": 0x14C}[architecture]))
+	return 1
 
 
 _snapshots: dict[int, list[int]] = {}

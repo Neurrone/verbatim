@@ -29,6 +29,8 @@ pub trait Provider {
 
     /// The whole text.
     fn document(&mut self) -> Option<Self::Range>;
+    /// What can be selected, by UI Automation's number.
+    fn selects(&mut self) -> Option<i32>;
     /// The selected ranges.
     fn selection(&mut self) -> Option<Vec<Self::Range>>;
     /// The visible ranges.
@@ -130,6 +132,7 @@ impl<P: Provider> Sampled<P> {
             t1: t0,
             element: element.clone(),
             model: TextModel::Uia,
+            selects: None,
             runs: Vec::new(),
             selection: asked.selection().unwrap_or_else(unread),
             caret: asked.caret().unwrap_or(Link::Unrecorded),
@@ -139,6 +142,7 @@ impl<P: Provider> Sampled<P> {
             embedded: unread(),
             content,
         };
+        line.selects = asked.provider.selects();
         let mut inside = Vec::new();
         let mut whole = asked.still(&line.content);
         if whole {

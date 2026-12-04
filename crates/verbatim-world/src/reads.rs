@@ -282,6 +282,8 @@ reads! {
     document_range(element: ElementId) -> Range;
     /// The selected ranges.
     selection(element: ElementId) -> Vec<Range>;
+    /// What can be selected in an element's text.
+    supported_text_selection(element: ElementId) -> i32;
     /// The visible ranges.
     visible_ranges(element: ElementId) -> Vec<Range>;
     /// The caret, `None` where the provider gives none.
@@ -371,6 +373,14 @@ fn still<T>(named: &Answer<T>) -> Answer<()> {
     }
 }
 
+/// The window an element is.
+fn window_of(element: &Element) -> Option<Hwnd> {
+    match element.props.get("NativeWindowHandle")?.plain {
+        Value::I4(hwnd) => Some(Hwnd(hwnd.cast_unsigned().into())),
+        _ => None,
+    }
+}
+
 const WS_CHILD: u32 = 0x4000_0000;
 const WS_POPUP: u32 = 0x8000_0000;
 
@@ -378,6 +388,7 @@ impl<T: Clone> Link<T> {
     fn read(&self) -> Answer<Option<T>> {
         match self {
             Self::Unrecorded => Err(Why::LinkNotRecorded.into()),
+            Self::Gone => Err(Refusal::Gone),
             Self::None => Ok(None),
             Self::Is(to) => Ok(Some(to.clone())),
         }
@@ -445,8 +456,17 @@ impl<'a> View<'a> {
         Ok(first.id.clone())
     }
 
+    /// The one whose window is the desktop's, since an element whose window
+    /// closed has no parent either.
     fn root(&self) -> Answer<ElementId> {
-        self.only(|element| element.raw_parent == Link::None)
+        let parentless = |element: &Element| element.raw_parent == Link::None;
+        match self.only(parentless) {
+            Err(Refusal::Miss(Why::Ambiguous)) => {
+                let desktop = self.desktop_window()?;
+                self.only(|element| parentless(element) && window_of(element) == Some(desktop))
+            }
+            root => root,
+        }
     }
 
     fn focused(&self) -> Answer<ElementId> {
@@ -461,21 +481,23 @@ impl<'a> View<'a> {
     }
 
     fn element_from_window(&self, hwnd: &Hwnd) -> Answer<ElementId> {
-        self.only(|element| {
-            let handle = element.props.get("NativeWindowHandle");
-            handle.is_some_and(|handle| match handle.plain {
-                Value::I4(handle) => u64::from(handle.cast_unsigned()) == hwnd.0,
-                _ => false,
-            })
-        })
+        match self.only(|element| element.of == Some(*hwnd)) {
+            Err(Refusal::Miss(Why::NeverRecorded)) => {
+                self.only(|element| window_of(element) == Some(*hwnd))
+            }
+            element => element,
+        }
     }
 
-    fn read_ends(&self, t1: WorldTime) -> SimTime {
-        SimTime(self.now.0 + t1.0.saturating_sub(self.at.0))
+    /// The recorder's own wait before a read is none of the reader's.
+    fn read_ends(&self, began: Option<WorldTime>, t1: WorldTime) -> SimTime {
+        let began = began.map_or(self.at, |began| began.max(self.at));
+        SimTime(self.now.0 + t1.0.saturating_sub(began.0))
     }
 
     fn element_read_ends(&self, id: &ElementId) -> Answer<SimTime> {
-        Ok(self.read_ends(self.element(id)?.t1))
+        let read = self.element(id)?;
+        Ok(self.read_ends(read.began, read.t1))
     }
 
     fn runtime_id(&self, id: &ElementId) -> Answer<Vec<i32>> {
@@ -753,6 +775,10 @@ impl<'a> View<'a> {
         Ok(Self::ranges(text, text.line.selection.read()?))
     }
 
+    fn supported_text_selection(&self, element: &ElementId) -> Answer<i32> {
+        Ok((self.text_of(element)?.line.selects).ok_or(Why::AttributeNotRecorded)?)
+    }
+
     fn visible_ranges(&self, element: &ElementId) -> Answer<Vec<Range>> {
         let text = self.text_of(element)?;
         Ok(Self::ranges(text, text.line.visible.read()?))
@@ -1015,7 +1041,8 @@ impl<'a> View<'a> {
     }
 
     fn object_read_ends(&self, object: &ObjectId) -> Answer<SimTime> {
-        Ok(self.read_ends(self.msaa(object)?.t1))
+        let read = self.msaa(object)?;
+        Ok(self.read_ends(read.began, read.t1))
     }
 
     fn object_parent(&self, object: &ObjectId) -> Answer<Option<ObjectId>> {

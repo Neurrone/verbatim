@@ -70,6 +70,10 @@ impl Provider for Fake {
         Some(Span(0, self.length()))
     }
 
+    fn selects(&mut self) -> Option<i32> {
+        Some(1)
+    }
+
     fn selection(&mut self) -> Option<Vec<Span>> {
         self.called();
         Some(vec![Span(self.caret, self.caret)])

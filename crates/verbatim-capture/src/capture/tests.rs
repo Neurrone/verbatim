@@ -19,6 +19,7 @@ impl Objects for Same {
         self.0.tick();
         Ok(Msaa {
             t0: WorldTime(0),
+            began: None,
             t1: self.0.now(),
             id,
             props: MsaaProps {

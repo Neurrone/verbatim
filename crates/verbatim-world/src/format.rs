@@ -5,15 +5,18 @@
 //! find is written as one (`null`, `"none"`, `false`); a fact it did not
 //! look for is written as `"unrecorded"` or an incomplete list, or its
 //! name is left out of a map, and reading it is a miss. The fields that may
-//! be left out are [`Property::remote`], [`Header::defaults`] and the
-//! `ended` of a line with one time.
+//! be left out are [`Property::remote`], [`Header::defaults`],
+//! [`Process::refused`], [`Element::of`], [`TextLine::selects`], the `began` of a read that
+//! began at its `t0` and the `ended` of a line with one time.
 //!
 //! A line that a read found has that read's own times: its start is when the
 //! event that caused it arrived, or when it began for one that no event did.
 //!
 //! An element's name is its runtime id's numbers with dots between them in
 //! a captured world, so that whatever watched the reader can name what the
-//! reader acted on (Claude, 2026-12-04).
+//! reader acted on (Claude, 2026-12-04). An element with no runtime id is
+//! named by how the recorder came to it, and one that raises events under
+//! its window's runtime id by its class too (Claude, 2026-12-04).
 //!
 //! Where the design's line kinds left a detail open, the form here was
 //! chosen (Claude, 2026-12-04): the `act`, `focus` and `thread` lines,
@@ -165,9 +168,16 @@ pub struct Process {
     pub ended: Option<WorldTime>,
     /// The process id.
     pub pid: u32,
-    /// The system's creation time, telling a reused id apart.
-    pub created: u64,
-    /// The executable's path.
+    /// What Windows answered when the recorder opened the process, as an
+    /// `HRESULT`, left out when it did not refuse. Of a process it refused,
+    /// the system says only the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<i32>,
+    /// The system's creation time, telling a reused id apart; `null` for a
+    /// process that was refused.
+    #[serde(deserialize_with = "required")]
+    pub created: Option<u64>,
+    /// The executable's path, or its name for a process that was refused.
     pub image: String,
     /// The application's identity.
     pub identity: String,
@@ -181,8 +191,9 @@ pub struct Process {
     /// The product version, `null` when the file has none.
     #[serde(deserialize_with = "required")]
     pub version: Option<String>,
-    /// The architecture.
-    pub architecture: String,
+    /// The architecture, `null` for a process that was refused.
+    #[serde(deserialize_with = "required")]
+    pub architecture: Option<String>,
 }
 
 /// What happened to a process.
@@ -380,6 +391,8 @@ pub struct Property {
 pub enum Link<T> {
     /// The recorder did not read it.
     Unrecorded,
+    /// Asking for it was answered with "not available".
+    Gone,
     /// There is none.
     None,
     /// This one.
@@ -412,11 +425,19 @@ pub struct Views {
 pub struct Element {
     /// When the read began: for a read an event caused, the event's `t`.
     pub t0: WorldTime,
+    /// When the calls into the application began, left out for `t0`. A
+    /// reader's read takes as long as these did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began: Option<WorldTime>,
     /// When it ended.
     pub t1: WorldTime,
     /// The element.
     pub id: ElementId,
-    /// Its runtime id.
+    /// The window whose handle gave it, left out for one that was come to
+    /// otherwise. Two elements may say they are one window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<Hwnd>,
+    /// Its runtime id, empty for one with none.
     pub runtime_id: Vec<i32>,
     /// The views it is in.
     pub view: Views,
@@ -476,6 +497,9 @@ pub enum Subject {
 pub struct Msaa {
     /// When the read began, as [`Element::t0`].
     pub t0: WorldTime,
+    /// As [`Element::began`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began: Option<WorldTime>,
     /// When it ended.
     pub t1: WorldTime,
     /// The object.
@@ -530,6 +554,10 @@ pub struct TextLine {
     pub element: ElementId,
     /// Which API it was read through.
     pub model: TextModel,
+    /// What the text says can be selected in it, by UI Automation's number,
+    /// left out when it was not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selects: Option<i32>,
     /// The whole text.
     pub content: String,
     /// The attribute runs, in order.

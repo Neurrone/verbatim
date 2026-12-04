@@ -22,7 +22,7 @@ const SHELL: [&str; 8] = [
 ];
 
 /// The properties that say what an element shows.
-const SHOWN: [&str; 8] = [
+pub(crate) const SHOWN: [&str; 8] = [
     "FullDescription",
     "HelpText",
     "ItemStatus",

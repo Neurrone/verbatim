@@ -90,6 +90,12 @@ impl Provider for UiaText {
         unsafe { self.pattern.DocumentRange() }.ok()
     }
 
+    fn selects(&mut self) -> Option<i32> {
+        // SAFETY: as above.
+        let selects = unsafe { self.pattern.SupportedTextSelection() }.ok()?;
+        Some(selects.0)
+    }
+
     fn selection(&mut self) -> Option<Vec<IUIAutomationTextRange>> {
         // SAFETY: as above.
         ranges(unsafe { self.pattern.GetSelection() })

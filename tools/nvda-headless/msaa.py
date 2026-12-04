@@ -53,6 +53,14 @@ class Accessible(Com):
 		found = world.read("object_parent", object=self.id())
 		return found and Accessible(found["hwnd"], found["object"]).pointer()
 
+	def _get_accChild(self, varChild):
+		child = _child(varChild)
+		if child:
+			# A part of this object, which has none of its own.
+			world.read("object", object=self.id(child))
+			return None
+		return self.pointer()
+
 	def _get_accChildCount(self):
 		return len(world.read("object_children", object=self.id()))
 

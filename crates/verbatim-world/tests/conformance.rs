@@ -141,6 +141,7 @@ fn read_everything(both: &mut Both, now: u64) {
         walk(element: id("link"), to: Walk::Parent, view: in_window());
         document_range(element: id("document"));
         selection(element: id("document"));
+        supported_text_selection(element: id("document"));
         visible_ranges(element: id("document"));
         caret(element: id("document"));
         text(range: range(8, 15), most: None::<u32>);

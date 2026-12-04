@@ -90,6 +90,8 @@ class TextPattern(Com):
 	_com_interfaces_ = [UIA.IUIAutomationTextPattern]
 	DocumentRange = property(lambda self: Range(world.read("document_range", element=self.element.id)).pointer())
 
+	SupportedTextSelection = property(lambda self: world.read("supported_text_selection", element=self.element.id))
+
 	def GetSelection(self):
 		return Ranges(world.read("selection", element=self.element.id)).pointer()
 

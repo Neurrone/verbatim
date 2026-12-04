@@ -232,7 +232,8 @@ impl World {
             Line::Thread(line) => self.threads.put(line.tid, found(line.t, line.ended)?, line),
             Line::Desktop(line) => self.desktop.put(found(line.t, line.ended)?, line),
             Line::Element(line) => {
-                read_in_order(line.t0, line.t1)?;
+                read_in_order(line.t0, line.began.unwrap_or(line.t0))?;
+                read_in_order(line.began.unwrap_or(line.t0), line.t1)?;
                 self.elements
                     .put(line.id.clone(), ReadTimes(line.t0, line.t1), Some(*line));
             }
@@ -246,7 +247,8 @@ impl World {
                 }
             }
             Line::Msaa(line) => {
-                read_in_order(line.t0, line.t1)?;
+                read_in_order(line.t0, line.began.unwrap_or(line.t0))?;
+                read_in_order(line.began.unwrap_or(line.t0), line.t1)?;
                 self.objects
                     .put(line.id, ReadTimes(line.t0, line.t1), Some(*line));
             }

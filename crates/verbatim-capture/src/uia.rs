@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_world::format::{Hwnd, Property, Value};
+use verbatim_world::format::{Hwnd, Property, Value, WorldTime};
 use windows::UI::UIAutomation::Core::CoreAutomationRegistrar;
 use windows::Win32::Foundation::{
     CO_E_OBJNOTCONNECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
@@ -129,44 +129,49 @@ impl Uia {
     ///
     /// When there is no answer.
     pub fn root(&self) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
+        let began = self.clock.now();
         // SAFETY: a call on the live client with a live request.
         let root = unsafe { self.client.GetRootElementBuildCache(&self.one) };
-        self.found(root, false)
+        self.found(began, root, false)
     }
 
     /// An event, with its sender as it arrived.
     ///
     /// # Errors
     ///
-    /// When the sender cannot be named.
+    /// When the sender cannot be had on this thread.
     pub fn arrived(
         &self,
         raised: Raised,
     ) -> std::result::Result<Arrival<IUIAutomationElement>, String> {
         let sender = raised.sender.resolve();
         let sender = sender.map_err(|error| format!("an event's sender was lost: {error}"))?;
-        let found = self.found(Ok(sender), false);
+        let found = self.found(raised.t, Ok(sender), false);
         Ok(Arrival::Uia {
             t: raised.t,
             signal: raised.signal,
-            sender: found.map_err(|_| "an event's sender has no name".to_owned())?,
+            sender: found.map_err(|_| "an event's sender has no cache".to_owned())?,
         })
     }
 
     fn found(
         &self,
+        began: WorldTime,
         read: Result<IUIAutomationElement>,
         children: bool,
     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
         let ended = self.clock.now();
         let element = read.map_err(|error| {
-            if is_gone(&error) {
+            if error.code().is_ok() {
+                Failure::None
+            } else if is_gone(&error) {
                 Failure::Gone(ended)
             } else {
                 Failure::Failed
             }
         })?;
-        let runtime_id = runtime_id(&element).ok_or(Failure::Failed)?;
+        // Some senders of File Explorer's events have none.
+        let runtime_id = runtime_id(&element).unwrap_or_default();
         let mut names = Vec::new();
         let mut cached = |property: UIA_PROPERTY_ID, ignore_default| {
             // SAFETY: a local read of a live element's cache.
@@ -190,19 +195,20 @@ impl Uia {
             props: props.collect(),
             named: names,
             children: if children {
-                self.cached_children(&element)
+                self.cached_children(began, &element)
             } else {
                 None
             },
             node: element,
+            began,
             ended,
         })
     }
 
-    /// The children read with an element, none when one of them cannot be
-    /// named.
+    /// The children read with an element, none when they cannot be had.
     fn cached_children(
         &self,
+        began: WorldTime,
         element: &IUIAutomationElement,
     ) -> Option<Vec<Found<IUIAutomationElement>>> {
         // SAFETY: a local read of a live element's cache.
@@ -217,7 +223,7 @@ impl Uia {
         let children = (0..length).map(|index| {
             // SAFETY: as above, with an index inside it.
             let child = unsafe { array.GetElement(index) };
-            self.found(child, false).ok()
+            self.found(began, child, false).ok()
         });
         children.collect()
     }
@@ -233,23 +239,27 @@ impl Tree for Uia {
         children: bool,
     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
         let request = if children { &self.children } else { &self.one };
+        let began = self.clock.now();
         // SAFETY: a call on a live element with a live request.
-        self.found(unsafe { node.BuildUpdatedCache(request) }, children)
+        let read = unsafe { node.BuildUpdatedCache(request) };
+        self.found(began, read, children)
     }
 
     fn parent(
         &mut self,
         node: &IUIAutomationElement,
     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
+        let began = self.clock.now();
         // SAFETY: as above.
         let parent = unsafe { self.walker.GetParentElementBuildCache(node, &self.one) };
-        self.found(parent, false)
+        self.found(began, parent, false)
     }
 
     fn focused(&mut self) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
+        let began = self.clock.now();
         // SAFETY: a call on the live client with a live request.
         let focused = unsafe { self.client.GetFocusedElementBuildCache(&self.children) };
-        self.found(focused, true)
+        self.found(began, focused, true)
     }
 
     fn of_window(
@@ -257,12 +267,13 @@ impl Tree for Uia {
         hwnd: Hwnd,
     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
         let hwnd = handle(hwnd);
+        let began = self.clock.now();
         // SAFETY: as above; any handle is tolerated, failing.
         let element = unsafe {
             self.client
                 .ElementFromHandleBuildCache(hwnd, &self.children)
         };
-        self.found(element, true)
+        self.found(began, element, true)
     }
 
     fn text(&mut self, node: &IUIAutomationElement) -> Option<UiaText> {

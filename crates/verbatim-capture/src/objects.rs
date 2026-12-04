@@ -91,7 +91,7 @@ impl<O: Objects> Round<'_, O> {
         let (read, ended) = match self.objects.read(id) {
             Ok(object) => (Some(object), None),
             Err(Failure::Gone(ended)) => (None, Some(ended)),
-            Err(Failure::Failed) => {
+            Err(Failure::None | Failure::Failed) => {
                 self.read.insert(id, None);
                 return None;
             }
@@ -99,6 +99,7 @@ impl<O: Objects> Round<'_, O> {
         // Its own times are no news.
         let fact = read.clone().map(|object| Msaa {
             t0: WorldTime(0),
+            began: None,
             t1: WorldTime(0),
             ..object
         });
@@ -149,6 +150,7 @@ mod tests {
             let name = Value::Text(format!("{}, {}", id.object, id.child));
             Ok(Msaa {
                 t0: WorldTime(0),
+                began: None,
                 t1: WorldTime(70),
                 id,
                 props: MsaaProps {

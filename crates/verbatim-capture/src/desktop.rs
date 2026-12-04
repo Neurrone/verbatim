@@ -6,11 +6,14 @@ use std::collections::BTreeMap;
 
 use verbatim_world::format::{GuiThread, Helper, Hwnd, Process, ProcessEvent, Window, WorldTime};
 use windows::Win32::Foundation::{
-    FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM,
+    E_ACCESSDENIED, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM,
 };
 use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
     OpenClipboard,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
@@ -40,7 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsWindow, IsWindowVisible,
     SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXT,
 };
-use windows::core::{Owned, PWSTR, Result, s, w};
+use windows::core::{HRESULT, Owned, PWSTR, Result, s, w};
 
 use crate::clock::Clock;
 use crate::facts::{Answer, Front, Windows};
@@ -114,9 +117,15 @@ impl Windows for Machine {
     }
 
     fn process(&mut self, pid: u32) -> Option<Process> {
-        let (held, process) = process(pid)?;
-        self.processes.insert(pid, held);
-        Some(process)
+        match process(pid) {
+            Ok((held, process)) => {
+                self.processes.insert(pid, held);
+                Some(process)
+            }
+            // Nothing tells when it exits: it is the system's own.
+            Err(error) if error.code() == E_ACCESSDENIED => refused(pid, error.code()),
+            Err(_) => None,
+        }
     }
 
     fn exited(&mut self, pid: u32) -> bool {
@@ -197,7 +206,7 @@ fn ask(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> Option<isize> {
 }
 
 /// A window's thread and process, 0 for one that went.
-fn owner(hwnd: HWND) -> (u32, u32) {
+pub(crate) fn owner(hwnd: HWND) -> (u32, u32) {
     let mut pid = 0;
     // SAFETY: a local out-parameter; any handle is tolerated.
     let tid = unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
@@ -328,24 +337,63 @@ fn gui_thread(tid: u32) -> GuiThread {
     }
 }
 
-/// A process as it is now, with a handle that keeps its id its own; none for
-/// one that this one may not ask about.
-fn process(pid: u32) -> Option<(Owned<HANDLE>, Process)> {
+/// A process that Windows does not open for this one, by what its list of
+/// every process says.
+fn refused(pid: u32, error: HRESULT) -> Option<Process> {
+    // SAFETY: no pointer is passed.
+    let list = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.ok()?;
+    // SAFETY: the handle just opened, closed once by this owner.
+    let list = unsafe { Owned::new(list) };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of_it::<PROCESSENTRY32W>(),
+        ..PROCESSENTRY32W::default()
+    };
+    // SAFETY: a live list, and a structure with its size set.
+    unsafe { Process32FirstW(*list, &raw mut entry) }.ok()?;
+    while entry.th32ProcessID != pid {
+        // SAFETY: as above.
+        unsafe { Process32NextW(*list, &raw mut entry) }.ok()?;
+    }
+    let name = entry.szExeFile.iter().take_while(|unit| **unit != 0);
+    let image = String::from_utf16_lossy(&name.copied().collect::<Vec<_>>());
+    Some(Process {
+        t: WorldTime(0),
+        ended: None,
+        pid,
+        refused: Some(error.0),
+        created: None,
+        identity: identity(&image),
+        event: ProcessEvent::Start,
+        helper: Helper::Absent,
+        product: None,
+        version: None,
+        architecture: None,
+        image,
+    })
+}
+
+/// What an application is called, by its executable.
+fn identity(image: &str) -> String {
+    let file = image.rsplit('\\').next().unwrap_or(image);
+    file.strip_suffix(".exe").unwrap_or(file).to_lowercase()
+}
+
+/// A process as it is now, with a handle that keeps its id its own.
+fn process(pid: u32) -> Result<(Owned<HANDLE>, Process)> {
     let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
     // SAFETY: no pointer is passed.
-    let opened = unsafe { OpenProcess(access, false, pid) }.ok()?;
+    let opened = unsafe { OpenProcess(access, false, pid) }?;
     // SAFETY: the handle just opened, closed once by this owner.
     let held = unsafe { Owned::new(opened) };
     let mut times = [FILETIME::default(); 4];
     let [created, exited, kernel, user] = &mut times;
     // SAFETY: a live handle and four local out-parameters.
-    unsafe { GetProcessTimes(*held, created, exited, kernel, user) }.ok()?;
+    unsafe { GetProcessTimes(*held, created, exited, kernel, user) }?;
     let mut image = [0; 1024];
-    let mut length = u32::try_from(image.len()).ok()?;
+    let mut length = 1024;
     let buffer = PWSTR(image.as_mut_ptr());
     // SAFETY: a live handle, and a buffer of the length given.
-    unsafe { QueryFullProcessImageNameW(*held, PROCESS_NAME_WIN32, buffer, &raw mut length) }
-        .ok()?;
+    unsafe { QueryFullProcessImageNameW(*held, PROCESS_NAME_WIN32, buffer, &raw mut length) }?;
     let image = String::from_utf16_lossy(&image[..length as usize]);
     let mut machine = PROCESS_MACHINE_INFORMATION::default();
     let size = size_of_it::<PROCESS_MACHINE_INFORMATION>();
@@ -357,16 +405,13 @@ fn process(pid: u32) -> Option<(Owned<HANDLE>, Process)> {
             (&raw mut machine).cast(),
             size,
         )
-    }
-    .ok()?;
+    }?;
     let architecture = match machine.ProcessMachine {
         IMAGE_FILE_MACHINE_AMD64 => "x64".to_owned(),
         IMAGE_FILE_MACHINE_ARM64 => "arm64".to_owned(),
         IMAGE_FILE_MACHINE_I386 => "x86".to_owned(),
         other => format!("{:#x}", other.0),
     };
-    let file = image.rsplit('\\').next().unwrap_or(&image);
-    let identity = file.strip_suffix(".exe").unwrap_or(file).to_lowercase();
     let version = machine::FileVersion::of(&image);
     let string = |name| version.as_ref().and_then(|version| version.string(name));
     let created = u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime);
@@ -374,16 +419,17 @@ fn process(pid: u32) -> Option<(Owned<HANDLE>, Process)> {
         t: WorldTime(0),
         ended: None,
         pid,
-        created,
-        identity,
+        refused: None,
+        created: Some(created),
+        identity: identity(&image),
         event: ProcessEvent::Start,
         helper: Helper::Absent,
         product: string("ProductName"),
         version: string("ProductVersion"),
-        architecture,
+        architecture: Some(architecture),
         image,
     };
-    Some((held, process))
+    Ok((held, process))
 }
 
 /// Whether the session is locked.
@@ -467,6 +513,17 @@ mod tests {
         });
         let edit = edit.expect("the control");
         assert_eq!((edit.class.as_str(), edit.pid), ("Edit", process.pid));
+        // Its parent is the system's, which refuses to open unless this
+        // process is an administrator's.
+        let mut processes = lines.iter().filter_map(|line| match line {
+            Line::Process(process) if process.pid != edit.pid => Some(process),
+            _ => None,
+        });
+        let system = processes.next().expect("the system's process");
+        let name = system.image.rsplit('\\').next();
+        assert_eq!(name, Some("csrss.exe"), "{system:?}");
+        assert_eq!(system.identity, "csrss");
+        assert_eq!(system.refused.is_some(), system.created.is_none());
         assert!(read().is_empty());
         // SAFETY: the window made above, on its own thread.
         unsafe { DestroyWindow(control) }.expect("it goes");

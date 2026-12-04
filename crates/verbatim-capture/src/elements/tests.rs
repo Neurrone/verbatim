@@ -89,6 +89,7 @@ impl Fake {
                 .map(|label| (named(label), *label))
                 .into_iter()
                 .collect(),
+            began: self.time.now(),
             ended: self.time.now(),
             children: children.then(|| {
                 let found = inside.into_iter().map(|child| self.found(child, false));
@@ -262,4 +263,63 @@ fn what_two_events_lead_to_is_dated_by_the_first() {
     assert_eq!(parent, Ok(Some(named("list"))));
     let name = server.property(SimTime(50), named("list"), "Name".to_owned(), Access::Plain);
     assert_eq!(name, Ok(Value::Text("Items".to_owned())));
+}
+
+/// A terminal's control raises its events under its window's runtime id.
+#[test]
+fn an_element_is_told_from_its_window_with_the_same_runtime_id() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let mut arrived = |class: &str, runtime_id: &[i32]| {
+        let mut sender = fake.found("b", false);
+        sender.id = named("42.9");
+        sender.runtime_id = runtime_id.to_vec();
+        let class = Value::Text(class.to_owned());
+        let class = Property {
+            plain: class.clone(),
+            ex: class,
+            remote: None,
+        };
+        sender.props.insert("ClassName".to_owned(), class);
+        elements.sender(&mut sender);
+        sender.id.0
+    };
+    assert_eq!(arrived("InputSite", &[42, 9]), "42.9");
+    assert_eq!(arrived("Terminal", &[42, 9]), "42.9 Terminal");
+    assert_eq!(arrived("InputSite", &[42, 9]), "42.9");
+    // Its window closed.
+    assert_eq!(arrived("", &[42, 9]), "42.9");
+    // A page's element may change its class.
+    assert_eq!(arrived("open", &[42, 9, 1]), "42.9");
+    assert_eq!(arrived("", &[]), "unnamed 1");
+    assert_eq!(arrived("", &[]), "unnamed 2");
+}
+
+#[test]
+fn a_window_answers_with_the_element_it_gave_last() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let mut lines = Vec::new();
+    for (t, window) in [(200, "folder"), (300, "other")] {
+        fake.time.0.set(t);
+        fake.window = window;
+        let read = elements.focused(&mut fake, WorldTime(t), Hwnd(9));
+        lines.extend(read.lines);
+    }
+    let mut server = Server::new(world(elements.defaults(), &lines));
+    let mut given = |t| server.element_from_window(SimTime(t), Hwnd(9));
+    assert_eq!(given(250), Ok(named("folder")));
+    assert_eq!(given(350), Ok(named("other")));
+}
+
+#[test]
+fn a_read_takes_as_long_as_its_calls_did() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    // The event arrived while the recorder still read for others.
+    fake.time.0.set(5000);
+    let lines = elements.read(&mut fake, &cause(50, &["b"])).lines;
+    let mut server = Server::new(world(elements.defaults(), &lines));
+    let ends = server.element_read_ends(SimTime(50), named("b"));
+    assert!(ends.as_ref().is_ok_and(|ends| ends.0 < 60), "{ends:?}");
 }

@@ -2,6 +2,7 @@
 //! run beside another screen reader (`docs/design/rewrite/design.md`, "World
 //! capture").
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -99,7 +100,7 @@ fn main() -> ExitCode {
 }
 
 /// Refuses a recording that may not join the corpus, once it has said whose
-/// text it holds.
+/// text it holds and every text of the desktop and the taskbar.
 fn check(path: &Path) -> Result<(), String> {
     let name = path.display();
     let refused = |error: &dyn std::fmt::Display| format!("{name}: {error}");
@@ -107,6 +108,15 @@ fn check(path: &Path) -> Result<(), String> {
     let others = verbatim_world::others(&world).map_err(|error| refused(&error))?;
     for other in others {
         println!("{name}: holds text of {other}");
+    }
+    let shell = verbatim_world::shell_texts(&world).map_err(|error| refused(&error))?;
+    let shell: BTreeSet<_> = shell
+        .iter()
+        .map(|text| (text.fixture, &text.text))
+        .collect();
+    for (fixture, text) in shell {
+        let whose = if fixture { "" } else { ", a person's own" };
+        println!("{name}: the desktop or the taskbar shows {text:?}{whose}");
     }
     let people = people().map_err(|error| refused(&error))?;
     let found = verbatim_world::private(&world, &people).map_err(|error| refused(&error))?;

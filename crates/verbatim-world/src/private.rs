@@ -1,6 +1,7 @@
 //! What a recording must not hold when it joins the corpus: a path into
-//! somebody's profile folder, somebody's name, a password field's text, and
-//! clipboard text that the scenario neither typed nor shows. It is refused,
+//! somebody's profile folder, somebody's name, a password field's text,
+//! clipboard text that the scenario neither typed nor shows, and text of the
+//! desktop or the taskbar that it did not put there. It is refused,
 //! never taken out, since the readers' speech over the world would no longer
 //! be what was recorded.
 
@@ -11,6 +12,7 @@ use serde_json::Value as Json;
 use crate::format::{
     ElementId, Event, EventKind, Hwnd, Line, Link, MessageLine, Property, Signal, Value, WorldTime,
 };
+use crate::shell::texts;
 use crate::world::{LoadError, World, parse};
 
 /// Accounts whose profile folder names nobody: Windows' own, the one that
@@ -37,6 +39,14 @@ pub fn private(world: &str, people: &[String]) -> Result<Vec<(usize, String)>, L
         .map(|(i, line)| Ok((i + 1, parse(i, line)?)))
         .collect::<Result<_, LoadError>>()?;
     let known = Known::of(&lines);
+    let shell = texts(&lines);
+    let mut persons: BTreeSet<usize> = BTreeSet::new();
+    persons.extend(
+        shell
+            .iter()
+            .filter(|text| !text.fixture)
+            .map(|text| text.line),
+    );
     let mut found = Vec::new();
     for (number, line) in &lines {
         let mut say = |what: &str| found.push((*number, what.to_owned()));
@@ -48,6 +58,9 @@ pub fn private(world: &str, people: &[String]) -> Result<Vec<(usize, String)>, L
         let person = |text: &str| people.iter().any(|name| names(text, name));
         if any_text(&json, &person) || bytes_of(line).any(|text| person(&text)) {
             say("somebody's name");
+        }
+        if persons.contains(number) {
+            say("text of the desktop or the taskbar that the scenario did not put there");
         }
         if known.shows_password(line) {
             say("a password field's text");
@@ -167,7 +180,7 @@ fn unmasked(text: &str) -> bool {
 }
 
 /// The texts a window message's buffers may hold.
-fn bytes_of(line: &Line) -> impl Iterator<Item = String> {
+pub(crate) fn bytes_of(line: &Line) -> impl Iterator<Item = String> {
     let buffers = match line {
         Line::Message(MessageLine { sent, buffer, .. }) => [sent.as_ref(), buffer.as_ref()],
         _ => [None, None],
@@ -193,7 +206,7 @@ fn any_text(json: &Json, is: &impl Fn(&str) -> bool) -> bool {
 }
 
 /// Whether `text` has `name` as words of its own, in any case.
-fn names(text: &str, name: &str) -> bool {
+pub(crate) fn names(text: &str, name: &str) -> bool {
     let (text, name) = (text.to_lowercase(), name.to_lowercase());
     let letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     let mut places = text.match_indices(&name);
