@@ -24,8 +24,8 @@ in order. It does four things:
    `Ack` where the peer's window is full, and says when Core must be woken.
 
 A job is an async function that holds a `Cx`. Only `Cx::ask`,
-`Cx::run_pending` and `Cx::blocking` are awaited, and anything may happen
-meanwhile. Every other call acts at once, in the order it is written.
+`Cx::send_key_then_ask`, `Cx::run_pending` and `Cx::blocking` are awaited, and
+anything may happen meanwhile. Every other call acts at once, in the order it is written.
 `Cx::change` only changes records. Speaking, asking for a record and queueing
 are calls of their own.
 
@@ -40,6 +40,10 @@ until it has let go of all it holds.
 A wait leaves the function pending and says in the queue what it waits for. A
 job that is pending and waits for nothing there is ended as a defect.
 
+Every call that can fail does so with the one type `NoAnswer`. A job that gives
+up with `?` says nothing and its key goes, as at any job's end. The driver logs
+`Decision::GaveUp` with the job's name, where it last waited and the reason.
+
 ## The queue
 
 `Queue` holds the waiting line, the front entry and the jobs paused under
@@ -51,12 +55,12 @@ none of the round waits.
 The driver gives each job a `Kind` as it joins the line, from how it arrived.
 `machinery/kinds.rs` holds the kinds and what each does to the jobs already
 there: which waiting jobs it replaces, none of them of the current round, which
-is what was queued when the round began, and whether it ends a caret watch. The
-driver knows a caret watch by its `WaitForCaret` step. The design's rule 7 gives
+is what was queued when the round began, and whether it ends a caret watch. A
+caret watch is the question of `Cx::send_key_then_ask`, an `AfterKey`. The design's rule 7 gives
 the whole table.
 
 Logs and dumps say where a job waits by a `WaitPoint`: the job's name, and the
-line of code that called `Cx::ask`, `Cx::run_pending` or `Cx::blocking`.
+line of code that called `Cx::ask` or another wait.
 
 ## Requests and wakes
 
@@ -110,7 +114,7 @@ the shell say which of the requests' windows are hung, and which windows are in
 use (`InUse`). One check is out at a time. By its answer alone Core gives up the
 running job's wait (`Driver::give_up`) and stops the requests in a newer one's
 way (`Generation::free`); the rules are the design's "The front window". Both
-tell the owner `Unanswered::Left`.
+tell the owner `NoAnswer::Left`.
 
 A withdrawn request may still be in a call, so its `Generation` keeps it in
 `withdrawn` until the call is known to have returned (`Generation::returned`)
@@ -121,15 +125,17 @@ for it.
 ## The key line
 
 `KeyLine` keeps the keys the hook held or deferred, in order. A held key is
-kept in the queue with its press's job. The key goes when the job passes it
-(`Cx::send_key`) or ends, or 150 milliseconds after its press whatever job is
+kept in the queue with its press's job. The key goes when the job sends it
+(`Cx::send_key`, `Cx::send_key_then_ask`) or ends, or 150 milliseconds after its press whatever job is
 running, with the keys behind it up to the next held one. Its drop reaches the
 driver on the same channel as a dropped ticket's, which is read before each call
 that acts and after each poll.
 
 Passing a key also passes those ahead of it, which are paused jobs'; a job's end
-does not. After a wait a job reads `Core::key_state` whether its key is still held,
-was sent, or was dropped by a desktop switch or a reset of the hook's line.
+does not. A job learns what became of its key from the call that sends it.
+`Cx::send_key` fails only for a key that will never be sent, dropped by a desktop
+switch or a reset of the hook's line. `Cx::send_key_then_ask` asks what the key
+did, so it also fails for one already sent or never held.
 
 ## Tests
 
@@ -150,7 +156,7 @@ can run twice for this reason.
 
 A read is made again by one with the same function and, for `Cx::read_for`, the
 same argument. Each closure is a function of its own, so a job that reads a fact
-in two places names the function in both, as in `cx.read(Core::key_state)`.
+in two places names the function in both, as in `cx.read(Core::now)`.
 
 `Driver::disturbing` has each "run what's pending" also run a job that
 changes the records a paused job may have read

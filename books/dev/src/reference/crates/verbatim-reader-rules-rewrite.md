@@ -41,7 +41,8 @@ hands the run back at a step the root answers, which are `WaitForCaret`,
 before a step that acts on the application, so that a `Cancel` is seen before
 the act. A follow is a batch's only step, and leaves what it found to register
 on in `Run::opened`. An act past its
-request's `due` is skipped with the steps after it.
+request's `due` fails with the steps after it. A step is `Skipped` only for its
+condition, so one that names the answer of a step not run is "not there".
 
 `Segment::look` is one look for a caret key's effect.
 

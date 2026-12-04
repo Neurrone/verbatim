@@ -182,10 +182,8 @@ enum Output { Silent, Speaking { current: Current, preempted: BTreeMap<Priority,
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-cx.apply(|core| {
-    let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus);
-    core.versions.commit(focus, follow)   // the old committed value, and its follow's Call, dropped here
-}).await;
+let follow = cx.call(outpost, step::Follow::of(target), RecordKey::Focus);
+cx.change(move |core| core.versions.commit(focus, follow));   // the old committed value, and its follow's Call, dropped here
 ```
 
 ### Liveness polled at every focus
@@ -250,7 +248,8 @@ enum Expecting { Nothing, TableMove { from: Cell, due: Due } }
 
 ```rust
 /// globalCommands.py 3210 to 3230, script_title
-let count = cx.apply(|core| { let now = core.now(); core.tally.script_started(Script::Title, now) }).await;
+cx.change(|core| core.tally.script_started(Script::Title, core.now()));
+let count = cx.read(|core| core.tally.count());
 ```
 
 ## Modes, profiles, settings and gating
@@ -282,10 +281,9 @@ fn may_run(command: &Command, core: &Core) -> bool { /* the lock screen and moda
 - Trap: a process that keeps its own copy and toggles it locally disagrees with Core.
 
 ```rust
-cx.apply(|core| {
-    let on = core.settings.toggle(Setting::ReportLinkType);
-    core.say(if on { msg!("link-type-on", "Report link type on") } else { msg!("link-type-off", "Report link type off") })
-}).await;
+cx.change(|core| core.settings.toggle(Setting::ReportLinkType));
+let on = cx.read(|core| core.settings.get(Setting::ReportLinkType));
+cx.say(if on { msg!("link-type-on", "Report link type on") } else { msg!("link-type-off", "Report link type off") });
 ```
 
 ### Setting-gated behaviour
@@ -295,7 +293,7 @@ cx.apply(|core| {
 - Trap: a guest reading its own copy of the settings reads them at a time Core did not choose.
 
 ```rust
-let mode = cx.read(|core| core.settings.get(Setting::ParagraphStyle)).await;
+let mode = cx.read(|core| core.settings.get(Setting::ParagraphStyle));
 ```
 
 ## Reads into the application
@@ -320,7 +318,7 @@ let found = cx.ask(outpost, step::Descendants { .. }).await?;
 property_set! {
     pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
 }
-let read: Result<FocusRead, StepMiss> = cx.ask(outpost, step::Read::of(node)).await?;   // a lone step: the request's ending, then the step's
+let read: FocusRead = cx.ask(outpost, step::Read::of(node)).await?;   // a lone step's own answer
 ```
 
 ### Remote program that resumes after the instruction limit
@@ -340,7 +338,7 @@ let read: Result<FocusRead, StepMiss> = cx.ask(outpost, step::Read::of(node)).aw
 - Trap: comparing by a call per comparison puts crossings in every duplicate test.
 
 ```rust
-let same = cx.read(|core| core.versions.committed_runtime_id() == read.runtime_id()).await;
+let same = cx.read(|core| core.versions.committed_runtime_id()) == read.runtime_id();
 ```
 
 ### One object read through two APIs

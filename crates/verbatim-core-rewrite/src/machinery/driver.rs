@@ -11,15 +11,15 @@ use std::time::Duration;
 use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, StepOutcome};
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Asks, Bound, Cancel, CancelReason, Counted, EndReason, Fate,
-    Handled, HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Role, Time,
-    ToPeer, Unanswered, WINDOW,
+    Handled, HeldView, Item, NoAnswer, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Role,
+    Time, ToPeer, WINDOW,
 };
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId, WindowHandle};
 
 use super::cx::Cx;
-use super::keys::{HeldKey, Press, RELEASE_AFTER};
+use super::keys::{HeldKey, KeyState, Press, RELEASE_AFTER};
 use super::kinds::Kind;
 use super::links::{
     self, AnyOutcome, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Out,
@@ -121,6 +121,8 @@ pub enum Decision {
     Aborted(RequestNumber, AbortedBy),
     /// The user had left what this request or blocking work was about.
     Left(RequestNumber),
+    /// This job gave up, having last waited here, for this reason.
+    GaveUp(&'static str, Option<WaitPoint>, NoAnswer),
     /// A peer's generation ended.
     Ended(Peer, PeerGeneration),
     /// A served process ended, for this reason.
@@ -138,6 +140,8 @@ pub enum Decision {
 pub enum Defect {
     /// A job waited on something other than its context; it was ended.
     StrayWait,
+    /// The front entry had no job to go on with; it was ended.
+    LostJob,
     /// A plan broke a rule of the protocol, so this request was never sent.
     Plan(RequestNumber),
     /// A job read this request's answers through another plan's handle.
@@ -319,6 +323,12 @@ impl Driver {
         self
     }
 
+    /// Loses the running job, as only a defect could.
+    #[cfg(test)]
+    pub(crate) fn lose_job(&mut self) {
+        drop(self.jobs.pop());
+    }
+
     /// Takes `input` at `now`, and runs what it lets run.
     pub fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
         self.cx.shared.borrow_mut().begin(input, now);
@@ -371,7 +381,7 @@ impl Shared {
             Input::KeysReset => self.core.keys.reset(),
             // It was never sent, so there is nothing to cancel.
             Input::RefusedHung(number) => {
-                self.settle(number, EndedBy::Shell, Err(Unanswered::NotResponding));
+                self.settle(number, EndedBy::Shell, Err(NoAnswer::NotResponding));
             }
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(number, done) => self.worked(number, done),
@@ -442,7 +452,7 @@ impl Shared {
             Part::Item { item, .. } => self.item(number, item),
             Part::Final(outcome) => {
                 let ending = ending(outcome);
-                let over = matches!(ending, Err(Unanswered::Ended(EndReason::FollowEnded)));
+                let over = matches!(ending, Err(NoAnswer::WatchEnded));
                 self.settle(number, EndedBy::Peer(from), ending);
                 // Nothing is heard without the desktop's follow, and the
                 // listener has no other.
@@ -539,7 +549,7 @@ impl Shared {
         match timed {
             Timed::Record(key) => self.wake(key, cause),
             Timed::Request(number) => {
-                self.withdraw(number, CancelReason::Withdrawn, Unanswered::NotResponding);
+                self.withdraw(number, CancelReason::Withdrawn, NoAnswer::NotResponding);
             }
             Timed::Silent(generation) => {
                 let at = after(self.core.now, PROBED_FOR);
@@ -577,7 +587,7 @@ impl Shared {
     // Requests.
 
     /// Ends the request `number` from Core's side.
-    fn withdraw(&mut self, number: RequestNumber, reason: CancelReason, why: Unanswered) {
+    fn withdraw(&mut self, number: RequestNumber, reason: CancelReason, why: NoAnswer) {
         self.settle(number, EndedBy::Core(reason), Err(why));
     }
 
@@ -676,7 +686,7 @@ impl Shared {
     ) {
         let serving = self.core.links.serving(peer);
         let asked = serving
-            .ok_or(Unanswered::Ended(EndReason::PeerEnded))
+            .ok_or(NoAnswer::ReaderEnded)
             .and_then(|to| Ok((to, links::batch(posed.steps, &posed.names, to)?)));
         let follows = matches!(&asked, Ok((_, batch)) if batch.watch().is_some());
         let at = (!follows).then_some(due);
@@ -704,7 +714,7 @@ impl Shared {
                 self.post(generation, unsent);
             }
             Err(why) => {
-                if why == Unanswered::Refused(Refusal::Malformed) {
+                if why == NoAnswer::Malformed {
                     self.log(Decision::Defect(Defect::Plan(posed.number)));
                 }
                 self.deliver(out, posed.number, None, Err(why));
@@ -768,7 +778,7 @@ impl Shared {
             None => self.tell_held(generation),
         };
         let Some(up) = self.core.links.up(generation) else {
-            let ended = Unanswered::Ended(EndReason::PeerEnded);
+            let ended = NoAnswer::ReaderEnded;
             self.deliver(out, number, None, Err(ended));
             return;
         };
@@ -862,7 +872,7 @@ impl Shared {
     /// Ends what a `Serve` runs: its pipe's end then ends its generation,
     /// unless it was never up.
     pub(super) fn unserve(&mut self, generation: PeerGeneration) {
-        let why = Unanswered::Ended(EndReason::ProcessExited);
+        let why = NoAnswer::ReaderEnded;
         self.withdraw(generation.0, CancelReason::Withdrawn, why);
     }
 
@@ -907,12 +917,7 @@ impl Shared {
             }
         };
         for (number, out) in out {
-            self.deliver(
-                out,
-                number,
-                None,
-                Err(Unanswered::Ended(EndReason::PeerEnded)),
-            );
+            self.deliver(out, number, None, Err(NoAnswer::ReaderEnded));
         }
         self.arrive(
             Kind::Other,
@@ -936,12 +941,22 @@ impl Shared {
         self.arrive(Kind::Other, job, None);
     }
 
-    /// Sends the running job's key, if the hook held it.
-    pub(super) fn send_key(&mut self) {
-        if let Some(key) = self.core.queue.key() {
-            let sent = self.core.keys.pass(key);
-            self.send_keys(sent);
+    /// Sends the running job's key.
+    pub(super) fn send_key(&mut self) -> Result<(), NoAnswer> {
+        match self.pass_key() {
+            Some(KeyState::Dropped) => Err(NoAnswer::KeyNeverSent),
+            Some(KeyState::Held | KeyState::Sent) | None => Ok(()),
         }
+    }
+
+    /// Sends the running job's key if the hook still holds it. What had become
+    /// of it, `None` if the hook never held it.
+    fn pass_key(&mut self) -> Option<KeyState> {
+        let key = self.core.queue.key()?;
+        let state = self.core.keys.state(key);
+        let sent = self.core.keys.pass(key);
+        self.send_keys(sent);
+        Some(state)
     }
 
     /// Asks `peer` for the record `key`.
@@ -953,8 +968,8 @@ impl Shared {
     ) -> Call<B::Answer> {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let posed = Posed::new(batch, number, drops.clone(), |outcome| {
-            let outcome: Result<B::Answer, Unanswered> = outcome;
+        let posed = Posed::new(batch.prepare(), number, drops.clone(), |outcome| {
+            let outcome: Result<B::Answer, NoAnswer> = outcome;
             let outcome: AnyOutcome = Box::new(outcome);
             outcome
         });
@@ -998,11 +1013,14 @@ enum EndedBy {
 
 /// How a request ended, by its outcome.
 fn ending(outcome: Outcome) -> Ending {
-    match outcome {
-        Outcome::Result(results) => Ok(results),
-        Outcome::Refused(refusal) => Err(Unanswered::Refused(refusal)),
-        Outcome::NotThere => Err(Unanswered::NotThere),
-        Outcome::NotResponding => Err(Unanswered::NotResponding),
-        Outcome::Ended(reason) => Err(Unanswered::Ended(reason)),
-    }
+    Err(match outcome {
+        Outcome::Result(results) => return Ok(results),
+        Outcome::Refused(Refusal::Unsupported) => NoAnswer::Unsupported,
+        Outcome::Refused(Refusal::Malformed) => NoAnswer::Malformed,
+        Outcome::NotThere => NoAnswer::NotThere,
+        Outcome::NotResponding => NoAnswer::NotResponding,
+        Outcome::Ended(EndReason::PeerEnded | EndReason::ProcessExited) => NoAnswer::ReaderEnded,
+        Outcome::Ended(EndReason::FollowEnded) => NoAnswer::WatchEnded,
+        Outcome::Ended(EndReason::Aborted(by)) => by.into(),
+    })
 }

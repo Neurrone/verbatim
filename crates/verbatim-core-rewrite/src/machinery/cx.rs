@@ -11,10 +11,11 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use verbatim_model::UtteranceId;
-use verbatim_model::peer::{Asks, OneShot, Unanswered};
+use verbatim_model::peer::{AfterKey, Answers, Asks, NoAnswer, OneShot};
 
 use super::driver::Shared;
 use super::links::Peer;
+use super::queue::Waits;
 use super::speech::Speech;
 use super::tickets::{Call, Due, Timed, after};
 use super::work::{Blocking, WorkDone};
@@ -22,7 +23,7 @@ use crate::core::Core;
 use crate::features::{Job, RecordKey};
 
 /// Hands blocking work's ending to the job.
-pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, Unanswered>)>;
+pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, NoAnswer>)>;
 
 /// What a job may read from Core's records.
 #[cfg(not(feature = "sim"))]
@@ -147,11 +148,32 @@ impl Cx {
         self.with(true, |shared| shared.queue(job));
     }
 
-    /// Sends the program the job's key, if the hook held it, with every key
-    /// ahead of it and those behind it up to the next held one. A key its job
-    /// does not send goes as the job ends.
-    pub fn send_key(&mut self) {
-        self.with(true, Shared::send_key);
+    /// Sends the program the job's key, if the hook still holds it, with every
+    /// key ahead of it and those behind it up to the next held one. A key its
+    /// job does not send goes as the job ends.
+    ///
+    /// # Errors
+    ///
+    /// Only when the key will never reach the program. One already sent, late
+    /// or by this job, and one never held are no failure.
+    pub fn send_key(&mut self) -> Result<(), NoAnswer> {
+        self.with(true, Shared::send_key)
+    }
+
+    /// Sends the job's key as [`Cx::send_key`] does, and asks `peer` what it
+    /// did. An error says why there is no answer: nothing is asked of a key
+    /// that was already sent or never held, since the question's starting point
+    /// was then read too late.
+    #[track_caller]
+    pub fn send_key_then_ask(
+        &mut self,
+        peer: Peer,
+        question: AfterKey,
+    ) -> impl Future<Output = Result<Answers, NoAnswer>> {
+        let at = Location::caller();
+        self.wait(true, move |shared, answer| {
+            shared.send_key_then_ask(at, peer, question, answer);
+        })
     }
 
     /// Has the supervisor run `peer`, unless Core wants it run already.
@@ -178,17 +200,16 @@ impl Cx {
         })
     }
 
-    /// Asks `peer`, and waits for the answer or the request's other ending:
-    /// an error says how it ended with no result.
+    /// Asks `peer`, and waits for the answer: an error says why there is none.
     #[track_caller]
     pub fn ask<B: OneShot + Send + 'static>(
         &mut self,
         peer: Peer,
         batch: B,
-    ) -> impl Future<Output = Result<B::Answer, Unanswered>> {
+    ) -> impl Future<Output = Result<B::Answer, NoAnswer>> {
         let at = Location::caller();
         self.wait(true, move |shared, answer| {
-            shared.ask_front(at, peer, batch, answer);
+            shared.ask_front(at, peer, batch.prepare(), answer, Waits::Answer);
         })
     }
 
@@ -200,19 +221,22 @@ impl Cx {
         self.wait(false, move |shared, answer| shared.pause_front(at, answer))
     }
 
-    /// Waits for blocking work of Core's own side: an error says that it had
-    /// not started in time, or that the user left what it was about.
+    /// Waits for blocking work of Core's own side: an error says that it
+    /// failed, that it had not started in time, or that the user left what it
+    /// was about.
     #[track_caller]
     pub fn blocking<W: Blocking>(
         &mut self,
         work: W,
-    ) -> impl Future<Output = Result<W::Done, Unanswered>> {
+    ) -> impl Future<Output = Result<W::Done, NoAnswer>> {
         let at = Location::caller();
         let work = work.work();
         self.wait(true, move |shared, answer| {
             let deliver: Worked = Box::new(move |outcome| {
-                let malformed = Unanswered::Refused(verbatim_model::peer::Refusal::Malformed);
-                let outcome = outcome.and_then(|done| W::done(done).ok_or(malformed));
+                let outcome = outcome.and_then(|done| match done {
+                    WorkDone::Failed => Err(NoAnswer::Failed),
+                    done => W::done(done).ok_or(NoAnswer::Malformed),
+                });
                 let _ = answer.send(outcome);
             });
             shared.begin_work(at, work, deliver);

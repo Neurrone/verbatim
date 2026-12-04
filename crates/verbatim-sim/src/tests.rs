@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use verbatim_core_rewrite::probe::Job;
-use verbatim_core_rewrite::{Core, Cx, Ended, KeyState, Peer};
+use verbatim_core_rewrite::{Core, Cx, KeyState, Peer};
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step;
 use verbatim_model::{KeySeq, Pid};
@@ -153,9 +153,9 @@ fn carries_across_ask(_key: KeySeq, _found: Reports) -> Job {
         let peer = Peer::Outpost(APPS[0]);
         let _ = cx.ask(peer, asked).await;
         if state == Some(KeyState::Held) {
-            cx.send_key();
+            let _ = cx.send_key();
         }
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -165,7 +165,7 @@ fn carries_across_pending(_key: KeySeq, _found: Reports) -> Job {
         let told = cx.read(|core| core.features.probe.told().len());
         cx.run_pending().await;
         cx.say(format!("{told} told"));
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -184,7 +184,7 @@ fn asks_another_peer(_key: KeySeq, found: Reports) -> Job {
                 found.broke(Rule::Named, "another peer's node");
             }
         }
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -194,7 +194,7 @@ fn counts_runs(_key: KeySeq, _found: Reports) -> Job {
     Job::new("counts", |mut cx: Cx| async move {
         let run = RUNS.fetch_add(1, Ordering::Relaxed);
         cx.say(format!("{run}"));
-        Ended::Done
+        Ok(())
     })
 }
 

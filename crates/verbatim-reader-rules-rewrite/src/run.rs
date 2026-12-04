@@ -138,10 +138,10 @@ impl<E> Run<E> {
         self.found.push(found);
     }
 
-    /// Skips every step still to run.
-    pub fn skip_rest(&mut self) {
+    /// Fails every step still to run.
+    pub fn fail_rest(&mut self) {
         while self.next().is_some() {
-            self.answer(StepOutcome::Skipped);
+            self.answer(StepOutcome::Failed);
         }
     }
 

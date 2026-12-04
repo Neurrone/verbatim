@@ -4,17 +4,18 @@
 use std::panic::Location;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
-use std::task::{Context, Waker};
+use std::task::{Context, Poll, Waker};
 
 use verbatim_model::HANDLING_DEADLINE;
-use verbatim_model::peer::batch::Op;
+use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, CancelReason, EndReason, OneShot, RequestNumber, Time, Unanswered,
+    AbortedBy, AfterKey, Answers, CancelReason, NoAnswer, RequestNumber, Time,
 };
 
 use super::{Decision, Defect, Driver, Effect, Shared};
 use crate::features;
 use crate::machinery::cx::{Cx, Worked};
+use crate::machinery::keys::KeyState;
 #[cfg(feature = "sim")]
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Owner, Peer, Posed};
@@ -71,10 +72,23 @@ impl Driver {
     fn poll(&mut self) {
         #[cfg(feature = "sim")]
         self.cx.shared.borrow_mut().judge_reads(Reads::resumed);
+        let Some(job) = self.jobs.last_mut() else {
+            let mut shared = self.cx.shared.borrow_mut();
+            shared.log(Decision::Defect(Defect::LostJob));
+            shared.core.queue.end_front();
+            return;
+        };
         let mut context = Context::from_waker(Waker::noop());
-        let job = self.jobs.last_mut();
-        let over = job.is_none_or(|job| job.as_mut().poll(&mut context).is_ready());
-        if over || self.cx.shared.borrow_mut().strays() {
+        let over = match job.as_mut().poll(&mut context) {
+            Poll::Ready(ended) => {
+                if let Err(why) = ended {
+                    self.cx.shared.borrow_mut().gave_up(why);
+                }
+                true
+            }
+            Poll::Pending => self.cx.shared.borrow_mut().strays(),
+        };
+        if over {
             drop(self.jobs.pop());
             self.cx.shared.borrow_mut().core.queue.end_front();
         }
@@ -138,33 +152,58 @@ impl Shared {
         strays
     }
 
+    /// The front job gave up, for this reason.
+    fn gave_up(&mut self, why: NoAnswer) {
+        if let Some(front) = self.core.queue.front() {
+            self.log(Decision::GaveUp(front.job, front.point(), why));
+        }
+    }
+
     // The front job's waits.
 
-    /// Asks `peer` for the front job, which waits at `at` for `answer`.
-    pub(in crate::machinery) fn ask_front<B: OneShot>(
+    /// Asks `peer` for the front job, which waits at `at` for `answer`, as
+    /// `waits` has it.
+    pub(in crate::machinery) fn ask_front<A: Send + 'static>(
         &mut self,
         at: &'static Location<'static>,
         peer: Peer,
-        batch: B,
-        answer: Sender<Result<B::Answer, Unanswered>>,
+        asked: Prepared<A>,
+        answer: Sender<Result<A, NoAnswer>>,
+        waits: fn(RequestNumber) -> Waits,
     ) {
         let number = self.core.mint();
-        let posed = Posed::new(batch, number, self.core.timers.drops(), move |outcome| {
+        let posed = Posed::new(asked, number, self.core.timers.drops(), move |outcome| {
             let _ = answer.send(outcome);
         });
-        let mut steps = posed.steps.iter();
-        let watches = steps.any(|step| matches!(step.op, Op::WaitForCaret(_)));
         let Some(front) = self.core.queue.front_mut() else {
             return;
         };
         front.at = Some(at);
-        front.run.waits = if watches {
-            Waits::CaretWatch(number)
-        } else {
-            Waits::Answer(number)
-        };
+        front.run.waits = waits(number);
         let began = *front.run.began.get_or_insert(self.core.now);
         self.ask_at(peer, posed, after(began, HANDLING_DEADLINE));
+    }
+
+    /// Sends the front job's key, and asks `peer` what it did, unless the
+    /// program had it already or never will.
+    pub(in crate::machinery) fn send_key_then_ask(
+        &mut self,
+        at: &'static Location<'static>,
+        peer: Peer,
+        question: AfterKey,
+        answer: Sender<Result<Answers, NoAnswer>>,
+    ) {
+        let why = match self.pass_key() {
+            Some(KeyState::Held) => {
+                return self.ask_front(at, peer, question.prepare(), answer, Waits::CaretWatch);
+            }
+            Some(KeyState::Sent) | None => NoAnswer::KeySent,
+            Some(KeyState::Dropped) => NoAnswer::KeyNeverSent,
+        };
+        if let Some(front) = self.core.queue.front_mut() {
+            front.at = Some(at);
+        }
+        let _ = answer.send(Err(why));
     }
 
     /// Pauses the front job, which waits at `at`, while what is pending runs.
@@ -206,9 +245,9 @@ impl Shared {
     fn ask_at(&mut self, peer: Peer, posed: Posed<()>, due: Time) {
         let why = if let Some((number, by)) = self.ends_watch() {
             self.log(Decision::Aborted(number, by));
-            Unanswered::Ended(EndReason::Aborted(by))
+            by.into()
         } else if due <= self.core.now {
-            Unanswered::NotResponding
+            NoAnswer::NotResponding
         } else {
             self.ask(peer, posed, due, Owner::Front);
             return;
@@ -234,8 +273,7 @@ impl Shared {
             return false;
         };
         self.log(Decision::Aborted(number, by));
-        let why = Unanswered::Ended(EndReason::Aborted(by));
-        self.withdraw(number, CancelReason::Withdrawn, why);
+        self.withdraw(number, CancelReason::Withdrawn, by.into());
         true
     }
 
@@ -243,13 +281,13 @@ impl Shared {
         let front = self.core.queue.front();
         match front.map(|front| &front.run.waits) {
             Some(Waits::Work(awaited, ..)) if *awaited == number => {
-                self.work_ended(done.ok_or(Unanswered::NotResponding));
+                self.work_ended(done.ok_or(NoAnswer::NotResponding));
             }
             _ => self.log(Decision::Late(number)),
         }
     }
 
-    pub(super) fn work_ended(&mut self, ending: Result<WorkDone, Unanswered>) {
+    pub(super) fn work_ended(&mut self, ending: Result<WorkDone, NoAnswer>) {
         if let Some(front) = self.core.queue.front_mut()
             && let Waits::Work(_, deliver) = std::mem::replace(&mut front.run.waits, Waits::Nothing)
         {

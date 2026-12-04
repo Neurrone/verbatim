@@ -12,7 +12,7 @@ use verbatim_model::tell::Payload;
 use super::{APP, OTHER, Rig, activated, ask, says};
 use crate::features::RecordKey;
 use crate::probe::Job;
-use crate::{Core, Cx, Defect, Ended, Input, KeyState, Peer, Press};
+use crate::{Core, Cx, Defect, Input, KeyState, Peer, Press};
 
 fn stroke(vk: u16) -> Stroke {
     Stroke {
@@ -52,11 +52,11 @@ fn caret() -> Job {
         let _ = cx.ask(APP, super::plan(1).0).await;
         let state = cx.read(Core::key_state);
         let state = state.expect("it is held");
-        cx.send_key();
+        let _ = cx.send_key();
         let call = cx.call(OTHER, super::plan(1).0, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_call(Some(call)));
         cx.say(format!("{state:?}"));
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -144,9 +144,9 @@ fn a_deferred_key_with_none_held_ahead_of_it_goes_at_once() {
 fn pumps() -> Job {
     Job::new("pumps", |mut cx: Cx| async move {
         cx.run_pending().await;
-        cx.send_key();
+        cx.send_key()?;
         cx.say("resumed");
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -154,7 +154,7 @@ fn pumps() -> Job {
 fn returns() -> Job {
     Job::new("returns", |mut cx: Cx| async move {
         let _ = cx.ask(APP, super::plan(1).0).await;
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -178,7 +178,7 @@ fn a_key_let_go_is_sent_before_the_request_asked_next() {
     rig.answer(APP, activated());
     assert_eq!(rig.took(), ["keys held 1", "ask 40 Activate"]);
     let passes = Job::new("passes", |mut cx: Cx| async move {
-        cx.send_key();
+        cx.send_key()?;
         ask(cx, APP, 1).await
     });
     rig.answer(APP, activated());
@@ -199,9 +199,9 @@ fn a_key_goes_once_however_its_job_ends() {
         ("passes and ends", |rig| press(rig, 1, caret())),
         ("passes twice", |rig| {
             let twice = Job::new("twice", |mut cx: Cx| async move {
-                cx.send_key();
-                cx.send_key();
-                Ended::Done
+                cx.send_key()?;
+                cx.send_key()?;
+                Ok(())
             });
             press(rig, 1, twice);
         }),
@@ -209,7 +209,7 @@ fn a_key_goes_once_however_its_job_ends() {
             rig.defects.push(Defect::StrayWait);
             let stray = Job::new("stray", |_cx| async {
                 std::future::pending::<()>().await;
-                Ended::Done
+                Ok(())
             });
             press(rig, 1, stray);
         }),
@@ -264,9 +264,9 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
         };
         let got = cx.ask(Peer::Listener, activate).await;
         if got.is_ok() {
-            cx.send_key();
+            cx.send_key()?;
         }
-        Ended::Done
+        Ok(())
     });
     press(&mut rig, 1, named);
     rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));

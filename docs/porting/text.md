@@ -6,7 +6,7 @@ Part of [the porting guide](readme.md). How NVDA's `TextInfo` code is ported. Th
 
 - Write each `TextInfo` call as the method of the same name, in the same place: `info.expand(t, unit)`, `info.move_(t, unit, n)`, `info.collapse(end)`, `info.copy()`, `info.set_end_point(&other, which)`, `info.compare_end_points(t, &other, which)`. The design's operations table gives each method's step.
 - Gather every read one decision needs into one `Plan`, send it with one `cx.ask`, then make NVDA's decisions in NVDA's order from the answers. A `try` around a read becomes a match on that step's answer.
-- A range a record keeps (the review position, say-all's position, the start marker) comes into a job with `cx.read`, and goes back through the record's transition inside `cx.apply`.
+- A range a record keeps (the review position, say-all's position, the start marker) comes into a job with `cx.read`, and goes back through the record's transition inside `cx.change`.
 - Write `api.getReviewPosition()` as `held.review_position(t)` after `cx.read` of the navigator: it is the kept range, or NVDA's make-from-object path, the node's caret or text start, in the same plan. Write `review.handleCaretMove` as the navigator's transition to `Point::Object`, never as a read of the caret.
 - A loop of asks keeps only its newest answer and its position ("How a job holds anchors" in the design).
 - Do not invent a range type, a unit enum or a movement API in a feature folder: the interface is the one representation.

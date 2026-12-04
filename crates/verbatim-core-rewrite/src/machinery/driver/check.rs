@@ -4,7 +4,7 @@
 //! job waits for, and which calls are in the way of a newer one
 //! (`docs/design/rewrite/design.md`, "The front window").
 
-use verbatim_model::peer::{CancelReason, IdRef, RequestNumber, Time, Unanswered};
+use verbatim_model::peer::{CancelReason, IdRef, NoAnswer, RequestNumber, Time};
 use verbatim_model::request::NodeWindow;
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 
@@ -109,7 +109,7 @@ impl Shared {
     pub(super) fn checked(&mut self, hung: Vec<RequestNumber>, in_use: Option<InUse>) {
         self.check = Next::None;
         for number in hung {
-            self.withdraw(number, CancelReason::Withdrawn, Unanswered::NotResponding);
+            self.withdraw(number, CancelReason::Withdrawn, NoAnswer::NotResponding);
         }
         let focus = self.core.features.focus().and_then(IdRef::object);
         let focus = focus.and_then(|focus| Some((focus.of(), focus.window()?)));
@@ -129,7 +129,7 @@ impl Shared {
         }
         for number in stopped {
             self.log(Decision::Left(number));
-            self.withdraw(number, CancelReason::ForegroundStop, Unanswered::Left);
+            self.withdraw(number, CancelReason::ForegroundStop, NoAnswer::Left);
         }
     }
 
@@ -152,7 +152,7 @@ impl Shared {
                     && focus.is_none_or(|focus| left(&focus));
                 if left && lasted(CHECK) {
                     self.log(Decision::Left(number));
-                    self.withdraw(number, CancelReason::Withdrawn, Unanswered::Left);
+                    self.withdraw(number, CancelReason::Withdrawn, NoAnswer::Left);
                 }
             }
             Waits::Work(number, _) => {
@@ -163,7 +163,7 @@ impl Shared {
                 if over {
                     self.log(Decision::Left(number));
                     self.effects.push(Effect::AbandonWork(number));
-                    self.work_ended(Err(Unanswered::Left));
+                    self.work_ended(Err(NoAnswer::Left));
                 }
             }
         }

@@ -1,16 +1,20 @@
 //! The kinds of job, against each other and against what a job may wait for.
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{AbortedBy, Item, RequestNumber, Tell, fixtures};
+use verbatim_model::peer::batch::Subject;
+use verbatim_model::peer::{
+    AbortedBy, AfterKey, Item, NoAnswer, RequestNumber, Tell, fixtures, step,
+};
 use verbatim_model::property::PropertyId;
 use verbatim_model::tell::Payload;
 
 use super::{
-    APP, Rig, activated, ask, baseline, caret_read, caret_watch, plan, says, unheld, watch, watches,
+    APP, Rig, activated, ask, baseline, caret_key, caret_read, caret_watch, says, unheld, watch,
+    watches,
 };
 use crate::machinery::kinds::Kind;
 use crate::probe::Job;
-use crate::{Clipboard, Cx, Decision, Ended, Input};
+use crate::{Clipboard, Cx, Decision, Input};
 
 /// One of each kind, the events of the watch `follow`.
 fn kinds(follow: RequestNumber) -> [Kind; 4] {
@@ -34,21 +38,21 @@ fn arrives(rig: &mut Rig, follow: RequestNumber, kind: &Kind) {
 }
 
 /// Waits for an answer of the application's.
-async fn reads(cx: Cx) -> Ended {
+async fn reads(cx: Cx) -> Result<(), NoAnswer> {
     ask(cx, APP, 1).await
 }
 
 /// Waits for blocking work.
-async fn works(mut cx: Cx) -> Ended {
+async fn works(mut cx: Cx) -> Result<(), NoAnswer> {
     let _ = cx.blocking(Clipboard::read()).await;
-    Ended::Done
+    Ok(())
 }
 
 /// Waits for what is pending, which waits for an answer.
-async fn pumps(mut cx: Cx) -> Ended {
+async fn pumps(mut cx: Cx) -> Result<(), NoAnswer> {
     cx.queue(Job::new("pumped", reads));
     cx.run_pending().await;
-    Ended::Done
+    Ok(())
 }
 
 #[test]
@@ -78,7 +82,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
     type Waits = fn(&mut Rig);
     let waits: [(&str, Waits); 4] = [
         ("caret watch", |rig| {
-            rig.probe(watches);
+            caret_key(rig, watches);
             rig.answer(APP, caret_read());
         }),
         ("read", |rig| rig.probe(reads)),
@@ -104,7 +108,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             if let Some(by) = by.filter(|_| name == "caret watch") {
                 let ended = before.awaited().expect("it awaits the watch");
                 assert_eq!(rig.decisions, [Decision::Aborted(ended, by)]);
-                assert_eq!(rig.took()[0], format!("say Ended(Aborted({by:?}))"));
+                assert_eq!(rig.took()[0], format!("say {by:?}Waiting"));
                 assert!(rig.idle());
             } else {
                 assert_eq!(rig.decisions, [], "{name}, {kind:?}");
@@ -118,21 +122,24 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
 }
 
 #[test]
-fn a_caret_watch_need_not_be_its_questions_first_step() {
+fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.probe(|mut cx| async move {
+    caret_key(&mut rig, |mut cx| async move {
         let from = baseline(&mut cx).await;
-        let (mut plan, _) = plan(1);
-        plan.add(caret_watch(from));
-        let ended = cx.ask(APP, plan).await.map(|_answers| ());
+        let (mut question, _watched) = AfterKey::new(caret_watch(from));
+        question.add(step::Visible {
+            subject: Subject::Focus,
+        });
+        let ended = cx.send_key_then_ask(APP, question).await.map(|_answers| ());
         cx.say(format!("{ended:?}"));
-        Ended::Done
+        Ok(())
     });
     rig.answer(APP, caret_read());
-    assert_eq!(rig.took(), ["ask 40 Caret", "ask 40 Activate WaitForCaret"]);
+    let did = ["ask 40 Caret", "keys held 1", "ask 40 WaitForCaret Visible"];
+    assert_eq!(rig.took(), did);
     unheld(&mut rig, says("command"));
-    assert_eq!(rig.took()[0], "say Err(Ended(Aborted(Command)))");
+    assert_eq!(rig.took()[0], "say Err(CommandWaiting)");
 }
 
 /// As NVDA does, it names the command, whichever came first.
@@ -141,30 +148,35 @@ fn a_command_is_named_before_a_focus() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
-    rig.probe(watches);
+    caret_key(&mut rig, watches);
     arrives(&mut rig, follow, &Kind::Focus);
     arrives(&mut rig, follow, &Kind::Command);
     rig.took();
     rig.answer(APP, caret_read());
-    assert_eq!(rig.took()[0], "say Ended(Aborted(Command))");
+    assert_eq!(rig.took()[..2], ["keys held 1", "say CommandWaiting"]);
 }
 
 #[test]
 fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.probe(|mut cx| async move {
+    caret_key(&mut rig, |mut cx| async move {
         let from = baseline(&mut cx).await;
         cx.queue(Job::new("pumped", reads));
         cx.run_pending().await;
         watch(&mut cx, from).await;
-        Ended::Done
+        Ok(())
     });
     rig.answer(APP, caret_read());
     unheld(&mut rig, says("command"));
     assert_eq!(rig.took(), ["ask 40 Caret", "ask 40 Activate"]);
     rig.answer(APP, activated());
-    let did = ["say Ok(None)", "say Ended(Aborted(Command))", "say command"];
+    let did = [
+        "say Ok(None)",
+        "keys held 1",
+        "say CommandWaiting",
+        "say command",
+    ];
     assert_eq!(rig.took(), did);
 }
 

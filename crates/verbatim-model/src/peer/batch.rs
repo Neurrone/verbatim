@@ -1081,7 +1081,8 @@ pub enum StepOutcome {
     NotThere(Missing),
     /// A call failed.
     Failed,
-    /// Not run.
+    /// Not run, since its condition does not hold or tests a step that has no
+    /// answer.
     Skipped,
 }
 

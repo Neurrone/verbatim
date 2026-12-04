@@ -7,7 +7,7 @@ use verbatim_model::peer::PeerGeneration;
 use super::cx::Cx;
 use super::driver::Shared;
 use super::links::Peer;
-use super::queue::{Ended, Entry, Running};
+use super::queue::{Entry, Running};
 use super::tickets::{Timed, Wake, after};
 use crate::features::RecordKey;
 
@@ -37,7 +37,7 @@ impl Entry for Job {
                 Self::Ended(peer, generation) => shared.peer_ended(peer, generation),
                 Self::Exited(pid) => shared.unserve_gone(Peer::Outpost(pid)),
             });
-            Ended::Done
+            Ok(())
         })
     }
 }
@@ -46,7 +46,7 @@ impl Entry for Job {
 pub(crate) fn wake(peer: Peer, wake: Wake, cx: Cx) -> Running {
     Box::pin(async move {
         cx.with(true, |shared| shared.waited_out(peer, wake));
-        Ended::Done
+        Ok(())
     })
 }
 

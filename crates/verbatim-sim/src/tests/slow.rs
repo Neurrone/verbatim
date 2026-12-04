@@ -1,6 +1,6 @@
 use verbatim_core_rewrite::features::RecordKey;
 use verbatim_core_rewrite::probe::{Job, Nothing, Woke};
-use verbatim_core_rewrite::{Cx, Ended, Peer};
+use verbatim_core_rewrite::{Cx, Peer};
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step;
 
@@ -82,7 +82,7 @@ fn a_slow_background_read_costs_the_focus_no_object() {
         let (asked, _) = jobs::plan(2, step::Activate { subject });
         let call = cx.call(Peer::Outpost(APPS[0]), asked, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_call(Some(call)));
-        Ended::Done
+        Ok(())
     }));
     sim.press(read(1, Then::LetGo));
     passes(&mut sim, 4 * SECOND);
@@ -110,7 +110,7 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
         cx.change(|core| core.features.probe.keep_read(older));
         let read = cx.ask(Peer::Listener, reads(1)).await;
         cx.say(format!("{}", read.is_ok()));
-        Ended::Done
+        Ok(())
     }));
     passes(&mut sim, 5 * SECOND);
     assert_eq!((sim.spoken.len(), stops(&sim)), (1, 0));

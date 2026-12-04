@@ -6,17 +6,19 @@ use std::time::Duration;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::{
-    Bound, EndReason, Item, Outcome, Plan, RequestNumber, Tell, Told, Unanswered, fixtures, step,
+    Bound, EndReason, Item, NoAnswer, Outcome, Plan, RequestNumber, Tell, Told, fixtures, step,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
-use super::{APP, OTHER, Rig, activated, ask, caret_read, just_under, plan, says, watches};
+use super::{
+    APP, OTHER, Rig, activated, ask, caret_key, caret_read, just_under, plan, says, watches,
+};
 use crate::features::RecordKey;
 use crate::machinery::driver::CHECK;
 use crate::probe::{Job, Nothing, Woke};
-use crate::{Clipboard, Cx, Ended, Input, Peer, WorkDone, WorkFailed};
+use crate::{Clipboard, Cx, Input, Peer, WorkDone};
 
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
@@ -39,17 +41,17 @@ fn did(rig: &mut Rig) -> Vec<String> {
 fn reads(window: u64) -> Job {
     Job::new("reads", move |mut cx: Cx| async move {
         let _ = cx.ask(APP, plan(window).0).await;
-        Ended::Done
+        Ok(())
     })
 }
 
 /// Copies, and says how that went if it ended by itself.
-async fn copy(mut cx: Cx) -> Ended {
+async fn copy(mut cx: Cx) -> Result<(), NoAnswer> {
     let copying = Clipboard::write("text".to_owned());
     if let Ok(copied) = cx.blocking(copying).await {
         cx.say(format!("{copied:?}"));
     }
-    Ended::Done
+    Ok(())
 }
 
 /// Has Core keep a focus in window `window`, read by `peer`.
@@ -57,9 +59,9 @@ fn focus_of(rig: &mut Rig, peer: Peer, window: u64) {
     rig.probe(move |mut cx: Cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
         let found = cx.ask(peer, read).await;
-        let node = found.expect("answered").expect("read").node;
+        let node = found.expect("read").node;
         cx.change(move |core| core.features.probe.keep_node(Some(node)));
-        Ended::Done
+        Ok(())
     });
     let read = fixtures::node_read(1, window, PropertyValues::default());
     let done = verbatim_model::peer::batch::Done::Read(read);
@@ -108,7 +110,7 @@ fn a_stuck_read_ends_after_the_user_leaves() {
 #[test]
 fn a_stuck_caret_watch_ends_after_the_user_leaves() {
     let mut rig = in_window(1);
-    rig.probe(watches);
+    caret_key(&mut rig, watches);
     rig.answer(APP, caret_read());
     did(&mut rig);
     rig.pass(CHECK * 2);
@@ -182,6 +184,42 @@ fn stuck_work_ends_after_the_user_leaves() {
     assert_eq!(did(&mut rig), ["abandon work", "say next"]);
 }
 
+/// Work that failed is told from work given up, and that from work the user
+/// left.
+#[test]
+fn each_way_blocking_work_fails_reaches_its_job() {
+    type Ends = fn(&mut Rig, RequestNumber);
+    let endings: [(Ends, &str); 3] = [
+        (
+            |rig, work| rig.step(Input::Worked(work, Some(WorkDone::Failed))),
+            "say Err(Failed)",
+        ),
+        (
+            |rig, work| rig.step(Input::Worked(work, None)),
+            "say Err(NotResponding)",
+        ),
+        (
+            |rig, _work| {
+                rig.goes_to(&[3]);
+                rig.pass(SWITCHED);
+            },
+            "say Err(Left)",
+        ),
+    ];
+    for (ends, said) in endings {
+        let mut rig = in_window(1);
+        focus(&mut rig, 1);
+        rig.probe(|mut cx: Cx| async move {
+            let copied = cx.blocking(Clipboard::write("text".to_owned())).await;
+            cx.say(format!("{copied:?}"));
+            Ok(())
+        });
+        let work = rig.work.expect("work began");
+        ends(&mut rig, work);
+        assert!(rig.took().contains(&said.to_owned()), "{said}");
+    }
+}
+
 /// Blocking work abandoned to a stuck clipboard answers no later work.
 #[test]
 fn late_blocking_work_is_not_the_next_works_answer() {
@@ -195,12 +233,11 @@ fn late_blocking_work_is_not_the_next_works_answer() {
     rig.pass(SWITCHED);
     rig.probe(copy);
     did(&mut rig);
-    let failed = WorkDone::Written(Err(WorkFailed));
-    rig.step(Input::Worked(stuck, Some(failed)));
+    rig.step(Input::Worked(stuck, Some(WorkDone::Failed)));
     assert_eq!(did(&mut rig), [""; 0]);
     let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, Some(WorkDone::Written(Ok(())))));
-    assert_eq!(did(&mut rig), ["say Ok(())"]);
+    rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
+    assert_eq!(did(&mut rig), ["say ()"]);
 }
 
 #[test]
@@ -213,8 +250,8 @@ fn work_goes_on_while_the_user_stays() {
     rig.pass(HANDLING_DEADLINE * 2);
     assert_eq!(did(&mut rig), [""; 0]);
     let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, Some(WorkDone::Written(Ok(())))));
-    assert_eq!(did(&mut rig), ["say Ok(())"]);
+    rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
+    assert_eq!(did(&mut rig), ["say ()"]);
 }
 
 /// Running what is pending, or blocking work, starts a chain's time again.
@@ -233,13 +270,13 @@ fn another_kind_of_wait_starts_the_time_again() {
             }
             let _ = cx.ask(APP, plan(1).0).await;
             cx.say("over");
-            Ended::Done
+            Ok(())
         });
         rig.pass(just_under(HANDLING_DEADLINE));
         rig.answer(APP, activated());
         if !pumps {
             let work = rig.work.expect("work began");
-            rig.step(Input::Worked(work, Some(WorkDone::Read(Ok(None)))));
+            rig.step(Input::Worked(work, Some(WorkDone::Read(None))));
         }
         did(&mut rig);
         rig.pass(just_under(HANDLING_DEADLINE));
@@ -377,7 +414,7 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     rig.probe(|mut cx: Cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus);
         let _ = cx.ask(APP, read).await;
-        Ended::Done
+        Ok(())
     });
     rig.pass(just_under(HANDLING_DEADLINE));
     assert_eq!(rig.checked, [[]; 0]);
@@ -403,8 +440,8 @@ fn a_switch_ends_no_healthy_copy() {
     rig.pass(just_under(CHECK));
     assert_eq!(did(&mut rig), [""; 0]);
     let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, Some(WorkDone::Written(Ok(())))));
-    assert_eq!(did(&mut rig), ["say Ok(())"]);
+    rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
+    assert_eq!(did(&mut rig), ["say ()"]);
 }
 
 /// Ending it by time needs no window in front, and a focus has no limit.
@@ -500,7 +537,7 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
         assert_eq!(rig.took(), [""; 0], "{case}");
         rig.answer(APP, activated());
         let woke: &[Woke] = if stops {
-            &[Woke::Unanswered(Unanswered::Left)]
+            &[Woke::Unanswered(NoAnswer::Left)]
         } else {
             &[]
         };
@@ -618,7 +655,7 @@ fn asks_of(rig: &mut Rig, which: usize) {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let subject = (&elements[which].0).into();
         let _ = cx.ask(Peer::Listener, step::Activate { subject }).await;
-        Ended::Done
+        Ok(())
     });
 }
 
@@ -733,7 +770,7 @@ fn an_outpost_that_ends_a_watch_is_kept() {
     rig.took();
     rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
     assert_eq!(rig.took(), [""; 0]);
-    let why = Unanswered::Ended(EndReason::FollowEnded);
+    let why = NoAnswer::WatchEnded;
     assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
 }
 

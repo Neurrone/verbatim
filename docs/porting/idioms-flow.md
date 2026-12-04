@@ -7,38 +7,36 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer is applied it passes the key with `core.pass()`, so the driver's key line sends the stroke, and asks the watch, `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. A waiting command or focus ends the watch, as NVDA's `isScriptWaiting` and pending-focus checks do, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a key so released says nothing. Any probe other than the caret is undecided (index, "Undecided").
+- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer arrives it sends the key and asks the watch in one call, `cx.send_key_then_ask`, with an `AfterKey` that begins with `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. A waiting command or focus ends the watch, as NVDA's `isScriptWaiting` and pending-focus checks do, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a caret watch is then never asked (`NoAnswer::KeySent`), so the job says nothing. For any value but the caret, the job sends the key with `cx.send_key()?`; how it waits for the value is undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 ```rust
 /// editableText.py 181 to 192, _caretMovementScriptHelper
-let start = cx.ask(outpost, step::Read::<CaretStart>::of(node)).await;
-// the read ended, or the stroke already sent or dropped (the key line read again): return, which lets the key go
-cx.apply(|core| core.pass()).await;   // the stroke goes before the watch's Ask
-let watched = cx.ask(
-    outpost,
-    step::WaitForCaret { .. }, // from the starting point, with the unit and the after-reads
-).await;
-let Ok(found) = watched else { return };
-cx.apply(|core| { core.review.caret_moved(found.caret); core.say(found.text) }).await;
+let start = cx.ask(outpost, step::Read::<CaretStart>::of(node)).await?;   // no answer: the job ends, which lets the key go
+let (mut question, _) = AfterKey::new(step::WaitForCaret { .. });   // from the starting point
+let line = question.add(step::ReadText { .. });                           // the read that follows it
+let mut got = cx.send_key_then_ask(outpost, question).await?;             // the stroke goes before the watch's Ask
+let found = got.get(line)?;   // said even if the watch itself failed, as NVDA does
+cx.change(move |core| core.review.caret_moved(found.caret));
+cx.say(found.text);
 ```
 
 ### Send a key, then read at once
 
 - NVDA: passes the key and reads at once, sometimes after a pump, racing the application. `NVDAObjects/IAccessible/SysMonthCal32.py:21`; `NVDAObjects/IAccessible/qt.py:87`; `appModules/winamp.py:77`.
-- Verbatim: the job passes the key and asks the read in the same `cx.apply`'s step, so the shell sends the stroke before the read's `Ask` is written and the read follows the send, as racy as NVDA's. Chosen over a watched wait, which changes NVDA's timing (Claude, 2026-12-03). Core's process sends the key, never the outpost (Dickson, 2026-12-04).
+- Verbatim: the job sends the key and then asks the read, with no wait between, so the shell sends the stroke before the read's `Ask` is written and the read follows the send, as racy as NVDA's. A key that went late, or was never held, still reads and speaks. Chosen over a watched wait, which changes NVDA's timing (Claude, 2026-12-03). Core's process sends the key, never the outpost (Dickson, 2026-12-04).
 - Trap: a read asked in a later step than the key's pass, after another wait, lets the application's reaction and other inputs come between them, so a replay gives a different answer from run to run.
 
 ```rust
 /// NVDAObjects/IAccessible/SysMonthCal32.py 21: send, then read the value
-cx.apply(|core| core.pass()).await;                                     // the stroke's SendInput is emitted as this closure returns
-let read = cx.ask(outpost, step::Read::<DayRead>::of(node)).await;   // its Ask follows the stroke
+cx.send_key()?;   // fails only if the key never reaches the program
+let day = cx.ask(outpost, step::Read::<DayRead>::of(node)).await?;
 ```
 
 ### Send a key, then set own state
 
 - NVDA: passes the key and sets a flag that the events it causes read. `appModules/calculator.py:189` to 190.
-- Verbatim: in Core, the job passes the key and changes its record in the same `cx.apply`, so the events the key causes find the new state. In an extension, a command with `pass-through = true`, whose call is made due before the events its key causes.
+- Verbatim: in Core, the job calls `cx.send_key()?;` and then changes its record with `cx.change(..)`, with no wait between, so the events the key causes find the new state. A key that went late, or was never held, still changes it. In an extension, a command with `pass-through = true`, whose call is made due before the events its key causes.
 - Trap: a guest that sets its flag after the key has crossed races the events that key causes.
 
 ```toml
@@ -56,8 +54,8 @@ pass-through = true   # the call is due before the key's events
 
 ```rust
 /// globalCommands.py 333, script_leftMouseClick: speak, then act
-cx.apply(|core| core.say(msg!("left-click", "Left click"))).await;
-cx.ask(outpost, step::Activate { .. }).await;
+cx.say(msg!("left-click", "Left click"));
+cx.ask(outpost, step::Activate { .. }).await?;
 ```
 
 ### Synchronous action, then speech by its result
@@ -68,11 +66,11 @@ cx.ask(outpost, step::Activate { .. }).await;
 
 ```rust
 /// api.py 399, copyToClip
-let copied = cx.blocking(Clipboard::Write(text)).await;
-cx.apply(|core| core.say(match copied {
-    Ok(Ok(())) => msg!("copied", "Copied to clipboard"),
-    Ok(Err(_)) | Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, the work had not started by its not_after, or the user left the focus's window
-})).await;
+let copied = cx.blocking(Clipboard::write(text)).await;
+cx.say(match copied {
+    Ok(()) => msg!("copied", "Copied to clipboard"),
+    Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, the work had not started by its not_after, or the user left the focus's window
+});
 ```
 
 ### Wait loop on NVDA's own state
@@ -135,11 +133,11 @@ let moved = match cx.ask(outpost, [/* remote program */]).await {
 
 ```rust
 /// NVDAObjects/IAccessible/__init__.py 2025 to 2040, event_alert
-if cx.read(|core| core.queue.pending_focus()).await {
+if cx.read(|core| core.queue.pending_focus()) {
     cx.run_pending().await;
 }
-if cx.read(|core| core.versions.line_has(self.node)).await {
-    return;
+if cx.read_for(|core, node| core.versions.line_has(node), self.node) {
+    return Ok(());
 }
 ```
 
@@ -151,8 +149,8 @@ if cx.read(|core| core.versions.line_has(self.node)).await {
 
 ```rust
 /// cursorManager.py 253: drop a backed-up move
-if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)).await {
-    return;
+if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)) {
+    return Ok(());
 }
 ```
 
@@ -167,7 +165,7 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)).await {
 ```rust
 /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
 enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: IdRef, due: Due } }
-// the dialog's answer, in turn: Open -> Activating { item, due: core.due_in(Duration::from_millis(100), RecordKey::ElementsList) }
+// the dialog's answer, in turn: Open -> Activating { item, due }, its due from cx.due_in(Duration::from_millis(100), RecordKey::ElementsList)
 // the elements list's wake, at its turn: Activating whose due.take_fired(wake) is Some -> Closed, then report and move to the item; anything else, nothing
 ```
 
@@ -300,8 +298,8 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 - Trap: the worker's "still the focus" check needs Core's focus copied to it.
 
 ```rust
-// in the commit's transition: the new follow's Call replaces the old in the committed value, whose drop cancels the old follow
-let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus);
+// given to the commit's transition: the new follow's Call replaces the old in the committed value, whose drop cancels the old follow
+let follow = cx.call(outpost, step::Follow::of(target), RecordKey::Focus);
 ```
 
 ### Bounded callback queue that drops the oldest

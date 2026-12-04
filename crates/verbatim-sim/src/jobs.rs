@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use verbatim_core_rewrite::features::RecordKey;
 use verbatim_core_rewrite::probe::{Job, Nothing};
-use verbatim_core_rewrite::{Clipboard, Core, Cx, Ended, KeyState, Peer};
+use verbatim_core_rewrite::{Clipboard, Core, Cx, KeyState, Peer};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Subject};
 use verbatim_model::peer::set::{property_set, props};
-use verbatim_model::peer::{EndReason, IdRef, Node, Plan, Unanswered, fixtures, step};
+use verbatim_model::peer::{IdRef, NoAnswer, Node, Plan, fixtures, step};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{KeySeq, Pid};
 
@@ -37,7 +37,7 @@ pub(crate) struct Read {
 fn serves(peer: Peer) -> Job {
     Job::new("serve", move |mut cx: Cx| async move {
         cx.serve(peer);
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -65,7 +65,7 @@ pub(crate) fn follow() -> Job {
         let follow = step::Follow::desktop(filters());
         let call = cx.call(Peer::Listener, follow, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_follow(Some(call)));
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -76,7 +76,7 @@ pub(crate) fn updates() -> Job {
             let change = step::ChangeFilters::new(filters());
             let _ = cx.ask(Peer::Listener, change).await;
         }
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -84,7 +84,7 @@ pub(crate) fn updates() -> Job {
 pub(crate) fn says(text: &'static str) -> Job {
     Job::new(text, move |mut cx: Cx| async move {
         cx.say(text);
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -93,7 +93,7 @@ pub(crate) fn says_for_record(found: Reports) -> Job {
     Job::new("say for", |mut cx: Cx| async move {
         let utterance = cx.say_for(RecordKey::Probe, "awaited");
         found.tell(Report::Awaits(utterance));
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -107,15 +107,15 @@ pub(crate) fn plan<S: step::Step>(window: u64, step: S) -> (Plan, verbatim_model
 
 /// Reports a wait given up, or a read that was aborted, since no job here
 /// watches the caret.
-fn judge(window: u64, why: Unanswered, found: &Reports) {
-    if why == Unanswered::Left {
+fn judge(window: u64, why: NoAnswer, found: &Reports) {
+    if why == NoAnswer::Left {
         found.tell(Report::Left(window));
     }
-    if why == Unanswered::NotResponding {
+    if why == NoAnswer::NotResponding {
         found.tell(Report::Silent(window));
     }
-    if let Unanswered::Ended(EndReason::Aborted(by)) = why {
-        found.broke(Rule::Aborts, format!("a read was aborted by {by:?}"));
+    if let NoAnswer::CommandWaiting | NoAnswer::FocusWaiting = why {
+        found.broke(Rule::Aborts, format!("a read was aborted: {why:?}"));
     }
 }
 
@@ -140,7 +140,7 @@ pub(crate) async fn activate(cx: &mut Cx, read: Read, node: IdRef<Node>, found: 
     if let Err(why) = &got {
         judge(read.window, *why, found);
     }
-    let knows = !matches!(got, Err(Unanswered::NotThere));
+    let knows = !matches!(got, Err(NoAnswer::NotThere));
     cx.say(format!("{got:?}"));
     knows
 }
@@ -161,7 +161,7 @@ pub(crate) fn reads(read: Read, found: Reports) -> Job {
             }
             (Some(_), Then::LetGo) | (None, _) => {}
         }
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -184,7 +184,7 @@ pub(crate) fn compares(found: Reports) -> Job {
             })
             .collect();
         if asked.is_empty() {
-            return Ended::Done;
+            return Ok(());
         }
         // Another reader's, or one that has ended, is not there.
         if let Ok(mut got) = cx.ask(Peer::Listener, plan).await {
@@ -197,7 +197,7 @@ pub(crate) fn compares(found: Reports) -> Job {
                 }
             }
         }
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -219,7 +219,7 @@ pub(crate) fn calls(peer: Peer, window: u64, awaits: Awaits) -> Job {
             let step = step::Read::<Nothing>::of(Subject::Focus).with_node();
             let read = cx.call(peer, step, RecordKey::Probe);
             cx.change(|core| core.features.probe.keep_read(read));
-            return Ended::Done;
+            return Ok(());
         }
         let node = cx.read(|core| core.features.probe.node().cloned());
         let subject = node.as_ref().map_or(Subject::Focus, Subject::from);
@@ -227,7 +227,7 @@ pub(crate) fn calls(peer: Peer, window: u64, awaits: Awaits) -> Job {
         let call = cx.call(peer, asked, RecordKey::Probe);
         let kept = matches!(awaits, Awaits::Answer).then_some(call);
         cx.change(|core| core.features.probe.keep_call(kept));
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -236,7 +236,7 @@ pub(crate) fn waits(delay: Duration) -> Job {
     Job::new("due", move |mut cx: Cx| async move {
         let due = cx.due_in(delay, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_due(Some(due)));
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -252,7 +252,7 @@ pub(crate) fn pumps(read: Read, nested: bool, found: Reports) -> Job {
             }
             // The pumping job may have ended.
             let _ = ran.send(());
-            Ended::Done
+            Ok(())
         });
         cx.queue(waits);
         cx.run_pending().await;
@@ -263,7 +263,7 @@ pub(crate) fn pumps(read: Read, nested: bool, found: Reports) -> Job {
             // Its reader may have ended meanwhile.
             let _ = activate(&mut cx, read, node, &found).await;
         }
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -272,12 +272,12 @@ pub(crate) fn copies(found: Reports) -> Job {
     Job::new("copy", move |mut cx: Cx| async move {
         let read = cx.blocking(Clipboard::read()).await;
         match &read {
-            Ok(Ok(text)) => found.tell(Report::Worked(text.clone())),
-            Ok(Err(_)) => {}
+            Ok(text) => found.tell(Report::Worked(text.clone())),
+            Err(NoAnswer::Failed) => {}
             Err(why) => judge(0, *why, &found),
         }
         cx.say(format!("{read:?}"));
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -305,18 +305,18 @@ pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
             judge(read.window, why, &found);
         }
         match read.then {
-            Then::Keep => return Ended::Done,
+            Then::Keep => return Ok(()),
             Then::LetGo => {}
             Then::Activate => cx.run_pending().await,
         }
         if cx.read(Core::key_state) == Some(KeyState::Held) {
-            cx.send_key();
+            let _ = cx.send_key();
             found.tell(Report::Passes(key));
         }
         if let Err(why) = cx.ask(read.peer, asked()).await {
             judge(read.window, why, &found);
         }
-        Ended::Done
+        Ok(())
     };
     Job::new("caret key", script)
 }
@@ -327,6 +327,6 @@ pub(crate) fn burst(count: u32) -> Job {
         for _ in 0..count {
             cx.queue(says("newest"));
         }
-        Ended::Done
+        Ok(())
     })
 }

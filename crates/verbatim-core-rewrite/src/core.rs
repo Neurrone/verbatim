@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use verbatim_model::peer::{RequestNumber, Time};
 
 use crate::features::Features;
-use crate::machinery::keys::{KeyLine, KeyState};
+use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
 use crate::machinery::speech::Utterances;
@@ -68,15 +68,16 @@ impl Core {
         &self.peers
     }
 
-    /// What became of the running job's key, `None` if the hook held none. The
-    /// job asks again after a wait, since the key's time may have run out
-    /// meanwhile.
+    /// What became of the running job's key, `None` if the hook held none. Only
+    /// a test or the simulator asks: a job learns it as it sends the key.
+    #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub fn key_state(&self) -> Option<KeyState> {
+    pub fn key_state(&self) -> Option<crate::KeyState> {
         Some(self.keys.state(self.queue.key()?))
     }
 
-    /// The keys not yet sent to the program.
+    /// The keys not yet sent to the program, as [`Core::key_state`].
+    #[cfg(any(test, feature = "sim"))]
     #[must_use]
     pub const fn keys(&self) -> &KeyLine {
         &self.keys

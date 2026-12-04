@@ -72,8 +72,8 @@ Job.name: &'static str -- owner
 Job.script: Script -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<String> -- owner
-Woke::Unanswered.0: Unanswered -- owner
-Woke::FollowEnded.0: Unanswered -- owner
+Woke::Unanswered.0: NoAnswer -- owner
+Woke::FollowEnded.0: NoAnswer -- owner
 Woke::Spoken.0: UtteranceId -- owner
 Woke::Spoken.1: SpeechItem -- owner
 Probe.told: Vec<Happened> -- owner
@@ -81,7 +81,7 @@ Probe.woke: Vec<Woke> -- owner
 Probe.elements: Vec<Element> -- owner
 Probe.node: Option<IdRef<Node>> -- owner
 Probe.call: Option<Call<Answers>> -- handle
-Probe.read: Option<Call<Result<Found<Nothing>, StepMiss>>> -- handle
+Probe.read: Option<Call<Found<Nothing>>> -- handle
 Probe.follow: Option<Call<Infallible>> -- handle
 Probe.node_follow: Option<Call<Infallible>> -- handle
 Probe.due: Option<Due> -- handle
@@ -114,6 +114,9 @@ Decision::Replaced.0: RequestNumber -- owner
 Decision::Aborted.0: RequestNumber -- owner
 Decision::Aborted.1: AbortedBy -- owner
 Decision::Left.0: RequestNumber -- owner
+Decision::GaveUp.0: &'static str -- owner
+Decision::GaveUp.1: Option<WaitPoint> -- owner
+Decision::GaveUp.2: NoAnswer -- owner
 Decision::Ended.0: Peer -- owner
 Decision::Ended.1: PeerGeneration -- owner
 Decision::ServeEnded.0: PeerGeneration -- owner
@@ -1076,15 +1079,10 @@ Cancel.held: HeldView -- owner
 HeldView.handled: Handled -- owner
 HeldView.ids: BTreeSet<Id> -- owner
 Handled::Through.0: Position -- owner
-EndReason::Aborted.0: AbortedBy -- owner
 
 ## crates/verbatim-model/src/peer/plan.rs
-Unanswered::Refused.0: Refusal -- owner
-Unanswered::Ended.0: EndReason -- owner
-StepMiss::Refused.0: StepRefusal -- owner
-StepMiss::NotThere.0: Missing -- owner
 Answers.mark: PlanMark -- handle
-Answers.steps: Vec<Option<Result<Box<dyn Any + Send>, StepMiss>>> -- handle
+Answers.steps: Vec<Option<Parsed>> -- handle
 Answers.misread: Misread -- handle
 
 ## crates/verbatim-model/src/peer/position.rs

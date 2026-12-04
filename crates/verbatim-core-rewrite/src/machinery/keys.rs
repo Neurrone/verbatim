@@ -16,7 +16,7 @@ use crate::core::NotSend;
 
 /// How long after its press a held key is sent if no job has passed it, so
 /// the keyboard stays alive.
-pub(super) const RELEASE_AFTER: Duration = Duration::from_millis(150);
+pub(crate) const RELEASE_AFTER: Duration = Duration::from_millis(150);
 
 /// A key press, as the keyboard hook reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]

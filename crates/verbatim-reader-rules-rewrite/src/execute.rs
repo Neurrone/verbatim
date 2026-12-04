@@ -51,6 +51,7 @@ pub(crate) enum Unanswered {
     Refused(StepRefusal),
     NotThere(Missing),
     Failed,
+    /// Its condition does not hold, or tests a step that has no answer.
     Skipped,
 }
 
@@ -106,7 +107,7 @@ impl<P: Platform> Segment<'_, P> {
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(self.steps().count()) {
             if acts(&step.op) && matches!(self.run.due, Bound::At(due) if platform.now() > due) {
-                self.run.skip_rest();
+                self.run.fail_rest();
                 return;
             }
             let mut found = Found::default();
@@ -138,12 +139,7 @@ impl<P: Platform> Segment<'_, P> {
                     return Err(UNSUPPORTED);
                 };
                 let node = self.one(platform, subject)?;
-                match self.order(platform, &node, (point, than)) {
-                    Ok(order) => order != Order::After,
-                    Err(Unanswered::Skipped) => return Ok(false),
-                    Err(missing @ Unanswered::NotThere(Missing::Id)) => return Err(missing),
-                    Err(_) => false,
-                }
+                self.order(platform, &node, (point, than))? != Order::After
             }
         };
         Ok(holds != when.negated)
@@ -317,7 +313,6 @@ impl<P: Platform> Segment<'_, P> {
     fn earlier(&self, of: StepPlace) -> Answered<&Found> {
         match self.run.outcome(of) {
             Some(StepOutcome::Done(_)) => {}
-            Some(StepOutcome::Skipped) => return Err(Unanswered::Skipped),
             _ => return Err(Unanswered::NotThere(Missing::Object)),
         }
         let found = self.run.found.get(usize::from(of.0));

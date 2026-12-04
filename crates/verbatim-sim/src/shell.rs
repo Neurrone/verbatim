@@ -178,7 +178,7 @@ impl Sim {
             return;
         }
         let text = Some(number.0.to_string());
-        let done = (*work == ShellWork::ReadClipboard).then_some(WorkDone::Read(Ok(text)));
+        let done = (*work == ShellWork::ReadClipboard).then_some(WorkDone::Read(text));
         let held = if self.profile.faults {
             self.chooser.draw(Stream::Shell, 8)
         } else {

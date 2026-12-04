@@ -6,7 +6,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 
 ## The rules
 
-- A job reads and changes Core's state only through `cx.read` and `cx.apply`. Only the running job writes Core's records; out of turn only the driver writes, and only its own records: tickets, timers, peer links and generations and their ends, and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
+- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the driver writes, and only its own records: tickets, timers, peer links and generations and their ends, and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
 - An answer to a request a record owns, a due a record holds, and an item of an utterance a record awaits each queue one wake naming the record and carrying what woke it: the request with its outcome, the timer, or the utterance with its item. At its turn the record's `wake` job matches the record on its current variant and takes the outcome from the wake when the variant still holds that request or timer, `call.take(wake)` or `due.take_fired(wake)`; a variant left meanwhile dropped its ticket or due, so the wake finds nothing (Claude, 2026-12-04). A tell, a key, a foreground or lock change, a speech mark and an utterance's ending are entries, applied in turn.
 - Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extensions phase, an extension instance's call lane, which only carries its calls. Each is the only writer of its own state, out of turn, through its handler; jobs read it, and tell it something only with `core.tell(monitor, input)`. A port never adds a monitor: a new one is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, as one enum, and each variant holds the fields valid in it. A record with no lifecycle is one struct. Leaving a variant drops everything in it, so no owner has a second map, a second record or a pair of entries to keep in step (Claude, 2026-12-03).
@@ -151,7 +151,7 @@ struct Application {
 }
 enum Serving<Extra> { Served { by: PeerGeneration, extra: Extra }, WaitingOut { until: Due } }   // the listener's, an application's and a host's one serving lifecycle, moved in turn
 // the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Ready, a Serve's Final before Ready, and the peer's end
-enum Link { Starting { waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each Ended and queues PeerEnded
+enum Link { Starting { waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each ReaderEnded and queues PeerEnded
 ```
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Due, sound: Sound } }` with `enum Sound { Owed, Played }`.
@@ -294,7 +294,7 @@ enum Ducking { Off, Ducking, Ducked, Releasing { due: Due } }
 
 Each is kept by an owner's end, an id checked on arrival, one in-turn transition, or a simulator invariant, never by a lookup that can silently miss. Each stays for the reason given; the lifecycle-outermost rule and queue first removed the rest.
 
-- A request in flight names a live peer generation: the peer's end consumes its `Generation` and answers each ticket `Ended`. It stays because a request has two owners, the asker and the peer, in two records.
+- A request in flight names a live peer generation: the peer's end consumes its `Generation` and answers each ticket `ReaderEnded`. It stays because a request has two owners, the asker and the peer, in two records.
 - Every id a record names belongs to its peer's current generation; an ask naming an ended one is answered "not there" by Core. It stays because records outlive the peer generations whose ids they name.
 - A running outpost request's slot and generation are the slot's `Busy` generation, by the completion's stamp. It stays because a worker's completion crosses threads.
 - `Preempted` resumes only priorities below the current one, an order between values no variant can state.

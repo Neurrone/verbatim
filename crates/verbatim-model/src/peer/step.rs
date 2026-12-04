@@ -34,6 +34,52 @@ pub trait Step: Sized {
     ///
     /// [`Malformed`] when `done` is not an answer to it.
     fn parse(done: Done) -> Result<Self::Answer, Malformed>;
+
+    /// Its answer when its condition does not hold; `None` for a step with
+    /// no condition.
+    #[must_use]
+    fn skipped() -> Option<Self::Answer> {
+        None
+    }
+}
+
+/// A step with a condition: it answers `None` when that does not hold.
+#[derive(Debug)]
+pub struct If<S>(pub(super) S);
+
+impl<S: Step> Step for If<S> {
+    type Answer = Option<S::Answer>;
+
+    fn op(self) -> Op {
+        self.0.op()
+    }
+
+    fn parse(done: Done) -> Result<Option<S::Answer>, Malformed> {
+        S::parse(done).map(Some)
+    }
+
+    fn skipped() -> Option<Option<S::Answer>> {
+        Some(None)
+    }
+}
+
+/// The watch that an [`AfterKey`](super::plan::AfterKey) begins with.
+#[derive(Debug)]
+pub struct CaretWatch(pub(super) WaitForCaret);
+
+impl Step for CaretWatch {
+    type Answer = batch::Waited;
+
+    fn op(self) -> Op {
+        self.0.into()
+    }
+
+    fn parse(done: Done) -> Result<batch::Waited, Malformed> {
+        match done {
+            Done::WaitForCaret(waited) => Ok(waited),
+            _ => Err(Malformed::Kind),
+        }
+    }
 }
 
 /// Implements [`Step`] for the steps that travel as they are written.
@@ -69,7 +115,6 @@ plain! {
     Select => super::message::Time,
     Locate => batch::Located,
     MoveBySentence => SentenceMoved,
-    WaitForCaret => batch::Waited,
     Visible => VisibleText,
     Move => Moved,
     FindText => Vec<batch::FoundText>,

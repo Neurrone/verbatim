@@ -7,14 +7,12 @@ use std::convert::Infallible;
 use verbatim_model::UtteranceId;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::step::Found;
-use verbatim_model::peer::{
-    Answers, IdRef, Node, PropertySet, StepMiss, Tell, Token, Told, Unanswered,
-};
+use verbatim_model::peer::{Answers, IdRef, NoAnswer, Node, PropertySet, Tell, Token, Told};
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId, SetMismatch};
 
 use crate::core::NotSend;
 use crate::machinery::cx::Cx;
-use crate::machinery::queue::{Ended, Entry, Running};
+use crate::machinery::queue::{Entry, Running};
 use crate::machinery::speech::SpeechItem;
 use crate::machinery::tickets::{Call, Due, Wake};
 
@@ -41,7 +39,7 @@ impl From<Job> for crate::features::Job {
 
 impl Job {
     /// The probe `name`, which runs `script`.
-    pub fn new<F: Future<Output = Ended> + 'static>(
+    pub fn new<F: Future<Output = Result<(), NoAnswer>> + 'static>(
         name: &'static str,
         script: impl FnOnce(Cx) -> F + Send + 'static,
     ) -> Self {
@@ -70,7 +68,7 @@ pub(crate) fn told(tell: Tell) -> Job {
             _ => None,
         };
         cx.change(move |core| core.features.probe.tell(tell.kind, element));
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -83,7 +81,7 @@ pub(crate) fn disturbance() -> Job {
             core.features.probe.elements.clear();
             core.features.probe.keep_node(None);
         });
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -129,9 +127,9 @@ pub enum Woke {
     /// Its request answered.
     Answered,
     /// Its request ended with no answer.
-    Unanswered(Unanswered),
+    Unanswered(NoAnswer),
     /// Its follow ended.
-    FollowEnded(Unanswered),
+    FollowEnded(NoAnswer),
     /// Its time came.
     Fired,
     /// An utterance reported.
@@ -154,7 +152,7 @@ pub struct Probe {
     /// A request it awaits.
     call: Option<Call<Answers>>,
     /// A node it reads.
-    read: Option<Call<Result<Found<Nothing>, StepMiss>>>,
+    read: Option<Call<Found<Nothing>>>,
     /// A follow it keeps.
     follow: Option<Call<Infallible>>,
     /// A follow of the node it keeps.
@@ -206,7 +204,7 @@ impl Probe {
     }
 
     /// Reads this node in place of the last.
-    pub fn keep_read(&mut self, read: Call<Result<Found<Nothing>, StepMiss>>) {
+    pub fn keep_read(&mut self, read: Call<Found<Nothing>>) {
         self.read = Some(read);
     }
 
@@ -270,8 +268,8 @@ impl Probe {
         }
         if let Some(read) = self.read.take_if(|read| read.woke(&wake)) {
             return match read.take(wake) {
-                Some(Ok(answer)) => {
-                    *node = answer.ok().map(|found| found.node);
+                Some(Ok(found)) => {
+                    *node = Some(found.node);
                     Woke::Answered
                 }
                 Some(Err(why)) => Woke::Unanswered(why),
@@ -300,6 +298,6 @@ pub(crate) fn wake(wake: Wake, mut cx: Cx) -> Running {
             }
             core.features.probe.woke.push(taken);
         });
-        Ended::Done
+        Ok(())
     })
 }

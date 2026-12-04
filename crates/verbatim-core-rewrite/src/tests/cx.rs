@@ -5,7 +5,7 @@ use std::sync::mpsc::{Sender, channel};
 use verbatim_model::peer::Time;
 
 use super::{APP, Rig, activated, ask, plan, says};
-use crate::{Core, Cx, Defect, Ended};
+use crate::{Core, Cx, Defect};
 
 /// Uses its context as it is dropped, and tells that it did.
 struct Last(Cx, Sender<Time>);
@@ -52,7 +52,7 @@ fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
                         last.0.run_pending().await;
                     }
                 }
-                Ended::Done
+                Ok(())
             }
         });
         let did: &[&str] = match goes {
@@ -65,6 +65,22 @@ fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
         drop(rig);
         assert_eq!(told.try_iter().count(), 1, "{goes:?}");
     }
+}
+
+/// Its entry ends after it, so what it says then is still its press's.
+#[test]
+fn what_a_job_says_as_it_is_let_go_of_is_fenced_as_its_own() {
+    let mut rig = Rig::new();
+    let (dropped, _told) = channel();
+    let job = crate::probe::Job::new("last", |cx| async move {
+        let _last = Last(cx, dropped);
+        // The driver lets go of it, where one that ends has done so itself.
+        std::future::pending().await
+    });
+    rig.defects = vec![Defect::StrayWait];
+    super::unheld(&mut rig, job);
+    assert_eq!(rig.took(), ["say dropped"]);
+    assert_eq!(rig.fence, verbatim_model::KeySeq::new(9));
 }
 
 #[test]
@@ -113,19 +129,20 @@ mod sim {
     /// How many calls [`act`] has.
     const ACTS: usize = 10;
 
-    /// Makes one of the calls that act.
+    /// Makes one of the calls that act, or after them runs what is pending.
     async fn act(cx: &mut Cx, which: usize) {
         match which {
             0 => cx.change(|_core| ()),
             1 => cx.say("it"),
             2 => drop(cx.say_for(RecordKey::Probe, "it")),
             3 => cx.queue(says("it")),
-            4 => cx.send_key(),
+            4 => drop(cx.send_key()),
             5 => cx.serve(APP),
             6 => drop(cx.call(APP, plan(1).0, RecordKey::Probe)),
             7 => drop(cx.due_in(Duration::ZERO, RecordKey::Probe)),
             8 => drop(cx.ask(APP, plan(1).0).await),
-            _ => drop(cx.blocking(Clipboard::read()).await),
+            9 => drop(cx.blocking(Clipboard::read()).await),
+            _ => cx.run_pending().await,
         }
     }
 
@@ -142,7 +159,7 @@ mod sim {
             cx.run_pending().await;
             after(&cx);
             act(&mut cx, which).await;
-            Ended::Done
+            Ok(())
         });
         if changes {
             rig.tell(follow, EventKind::NameChange, 1);
@@ -170,6 +187,14 @@ mod sim {
             };
             assert_eq!(carried(read, true, other, which), 1, "{which}");
         }
+    }
+
+    #[test]
+    fn running_what_is_pending_acts_on_no_value() {
+        let read: fn(&Cx) = |cx| {
+            let _ = cx.read(told);
+        };
+        assert_eq!(carried(read, true, |_cx| (), ACTS), 0);
     }
 
     #[test]

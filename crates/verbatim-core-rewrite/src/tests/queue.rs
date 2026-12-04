@@ -6,7 +6,7 @@ use verbatim_model::event_kind::EventKind;
 
 use super::{APP, Rig, activated, ask, ids, says};
 use crate::probe::{Happened, Job};
-use crate::{Defect, Ended, Input, Peer};
+use crate::{Defect, Input, Peer};
 
 /// A probe that waits for an answer of the application's.
 fn holding() -> Job {
@@ -50,7 +50,7 @@ fn a_newer_event_takes_the_last_place() {
     let between = Job::new("between", |mut cx| async move {
         let told = cx.read(|core| core.features.probe.told().len());
         cx.say(format!("{told} told"));
-        Ended::Done
+        Ok(())
     });
     rig.step(Input::Probe(between));
     rig.tell(follow, EventKind::NameChange, 2);
@@ -80,7 +80,7 @@ fn pumping() -> Job {
     Job::new("pumping", |mut cx| async move {
         cx.run_pending().await;
         cx.say("resumed");
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -93,7 +93,7 @@ fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
     let pushing = Job::new("pushing", |mut cx| async move {
         cx.say("waited");
         cx.queue(says("later"));
-        Ended::Done
+        Ok(())
     });
     rig.step(Input::Probe(pushing));
     rig.step(Input::Probe(says("waited too")));
@@ -157,7 +157,7 @@ fn a_pump_inside_a_pump_resumes_first() {
         rig.probe(move |mut cx| async move {
             cx.run_pending().await;
             cx.say(name);
-            Ended::Done
+            Ok(())
         });
     }
     rig.step(Input::Probe(says("last")));
@@ -177,7 +177,7 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
         cx.queue(holding());
         cx.run_pending().await;
         cx.say("resumed");
-        Ended::Done
+        Ok(())
     });
     assert_eq!(rig.took(), ["ask 40 Activate"]);
     let dump = rig.driver.dump();
@@ -199,7 +199,7 @@ fn a_job_waiting_on_anything_but_its_context_is_ended() {
     rig.defects = vec![Defect::StrayWait];
     rig.probe(|_cx| async {
         std::future::pending::<()>().await;
-        Ended::Done
+        Ok(())
     });
     rig.step(Input::Probe(says("next")));
     assert_eq!(rig.took(), ["say next"]);

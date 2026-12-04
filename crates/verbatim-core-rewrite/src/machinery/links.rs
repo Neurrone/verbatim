@@ -13,8 +13,8 @@ use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Batch, BatchStep, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    Asked, Asks, Bound, CancelReason, Counted, Handled, Id, NamesIds, Object, PeerGeneration,
-    Program, Refusal, RequestNumber, Role, Time, Unanswered,
+    Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, NoAnswer, Object, PeerGeneration,
+    Program, RequestNumber, Role, Time,
 };
 use verbatim_model::request::NodeWindow;
 
@@ -48,7 +48,7 @@ impl Peer {
 }
 
 /// How a request ended, with its result not yet parsed.
-pub(crate) type Ending = Result<Results, Unanswered>;
+pub(crate) type Ending = Result<Results, NoAnswer>;
 
 /// What a request's ending gave.
 pub(crate) struct Delivered<T> {
@@ -85,18 +85,19 @@ pub(crate) struct Posed<T> {
 }
 
 impl<T> Posed<T> {
-    /// The request `number` of `asked`, whose outcome `deliver` hands on.
-    pub(super) fn new<B: Asks>(
-        asked: B,
+    /// The request `number` that asks `asked`, whose outcome `deliver` hands
+    /// on.
+    pub(super) fn new<A: 'static>(
+        asked: Prepared<A>,
         number: RequestNumber,
         notices: Sender<Notice>,
-        deliver: impl FnOnce(Result<B::Answer, Unanswered>) -> T + Send + 'static,
+        deliver: impl FnOnce(Result<A, NoAnswer>) -> T + Send + 'static,
     ) -> Self {
         let Prepared {
             mut steps,
             window,
             parse,
-        } = asked.prepare();
+        } = asked;
         let mut names = Names::new();
         steps.names_ids(&mut |named| names.push(named.release()));
         let judged_by = names.iter().flatten().find_map(|object| object.window());
@@ -112,9 +113,9 @@ impl<T> Posed<T> {
                     let _ = notices.send(Notice::Misread(number));
                 });
                 let outcome = ending.and_then(|results| {
-                    parse(results, misread).map_err(|why| {
+                    parse(results, misread).unwrap_or_else(|why| {
                         malformed = Some(why);
-                        Unanswered::Refused(Refusal::Malformed)
+                        Err(NoAnswer::Malformed)
                     })
                 });
                 Delivered {
@@ -136,16 +137,16 @@ pub(super) fn batch(
     steps: Vec<BatchStep>,
     names: &Names,
     generation: PeerGeneration,
-) -> Result<Batch, Unanswered> {
+) -> Result<Batch, NoAnswer> {
     let mut names = names.iter();
     if !names.all(|object| {
         object
             .as_ref()
             .is_some_and(|object| object.of() == generation)
     }) {
-        return Err(Unanswered::NotThere);
+        return Err(NoAnswer::NotThere);
     }
-    Batch::new(steps).map_err(|_malformed| Unanswered::Refused(Refusal::Malformed))
+    Batch::new(steps).map_err(|_malformed| NoAnswer::Malformed)
 }
 
 /// Who awaits a request.

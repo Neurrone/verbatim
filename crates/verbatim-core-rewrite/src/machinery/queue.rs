@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::mpsc::Sender;
 
 use verbatim_model::KeySeq;
-use verbatim_model::peer::{AbortedBy, RequestNumber, Time};
+use verbatim_model::peer::{AbortedBy, NoAnswer, RequestNumber, Time};
 
 use super::cx::{Cx, Worked};
 use super::keys::HeldKey;
@@ -16,13 +16,6 @@ use super::kinds::Kind;
 use super::tickets::Wake;
 use crate::core::NotSend;
 use crate::features::Job;
-
-/// How a job ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ended {
-    /// It did what it does.
-    Done,
-}
 
 /// Where a job waits: its name, and the line of code.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,8 +48,8 @@ impl std::fmt::Debug for WaitPoint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub(crate) struct EntryId(u64);
 
-/// A job's future.
-pub type Running = Pin<Box<dyn Future<Output = Ended>>>;
+/// A job's future. One that gives up says nothing, and its key goes.
+pub type Running = Pin<Box<dyn Future<Output = Result<(), NoAnswer>>>>;
 
 /// An entry: its name and its job.
 pub trait Entry: Sized {

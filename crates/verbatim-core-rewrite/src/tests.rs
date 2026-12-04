@@ -4,6 +4,7 @@
 
 mod cx;
 mod front;
+mod gives_up;
 mod keys;
 mod kinds;
 mod peers;
@@ -21,8 +22,8 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
-    Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, Node, Outcome, PeerGeneration,
-    Plan, RequestNumber, Time, ToPeer, fixtures, step,
+    AfterKey, Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, NoAnswer, Node,
+    Outcome, PeerGeneration, Plan, RequestNumber, Time, ToPeer, fixtures, step,
 };
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
@@ -30,7 +31,7 @@ use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
 use crate::machinery::driver::SILENT_FOR;
 use crate::machinery::tickets::after;
 use crate::probe::Job;
-use crate::{Core, Cx, Decision, Defect, Driver, Effect, Ended, InUse, Input, Peer, Press, Speech};
+use crate::{Core, Cx, Decision, Defect, Driver, Effect, InUse, Input, Peer, Press, Speech};
 
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(Pid(40));
@@ -243,7 +244,7 @@ impl Rig {
     }
 
     /// Queues a probe that runs `script`.
-    fn probe<F: Future<Output = Ended> + 'static>(
+    fn probe<F: Future<Output = Result<(), NoAnswer>> + 'static>(
         &mut self,
         script: impl FnOnce(Cx) -> F + Send + 'static,
     ) {
@@ -269,7 +270,7 @@ impl Rig {
         let (made, result) = channel();
         self.probe(move |mut cx| async move {
             let _ = made.send(script(&mut cx));
-            Ended::Done
+            Ok(())
         });
         result.try_recv().expect("the queue is free")
     }
@@ -434,14 +435,14 @@ fn vitals(stalled: bool, abandoned: u32) -> Outcome {
 }
 
 /// Asks `peer` about window `handle`, and says how that ended.
-async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Ended {
+async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Result<(), NoAnswer> {
     let (plan, activate) = plan(handle);
     let said = match cx.ask(peer, plan).await {
         Ok(mut got) => format!("{:?}", got.get(activate)),
         Err(why) => format!("{why:?}"),
     };
     cx.say(said);
-    Ended::Done
+    Ok(())
 }
 
 /// Has the application read where its caret is.
@@ -452,7 +453,7 @@ async fn baseline(cx: &mut Cx) -> IdRef<Baseline> {
         char_offset: false,
     };
     let found = cx.ask(APP, caret).await;
-    found.expect("answered").expect("read").held
+    found.expect("read").held
 }
 
 /// Its answer.
@@ -490,20 +491,30 @@ fn caret_watch(from: IdRef<Baseline>) -> step::WaitForCaret {
     step::WaitForCaret { subject, wait }
 }
 
-/// Watches the application's caret move from `from`, and says how that ended.
+/// Sends its key, watches the application's caret move from `from`, and says
+/// how that ended.
 async fn watch(cx: &mut Cx, from: IdRef<Baseline>) {
-    let said = match cx.ask(APP, caret_watch(from)).await {
-        Ok(watched) => format!("{watched:?}"),
+    let (question, watched) = AfterKey::new(caret_watch(from));
+    let said = match cx.send_key_then_ask(APP, question).await {
+        Ok(mut got) => format!("{:?}", got.get(watched)),
         Err(why) => format!("{why:?}"),
     };
     cx.say(said);
 }
 
 /// Reads where the caret is, and then watches it.
-async fn watches(mut cx: Cx) -> Ended {
+async fn watches(mut cx: Cx) -> Result<(), NoAnswer> {
     let from = baseline(&mut cx).await;
     watch(&mut cx, from).await;
-    Ended::Done
+    Ok(())
+}
+
+/// A caret key that the hook holds for `script`.
+fn caret_key<F: Future<Output = Result<(), NoAnswer>> + 'static>(
+    rig: &mut Rig,
+    script: impl FnOnce(Cx) -> F + Send + 'static,
+) {
+    keys::press(rig, 1, Job::new("probe", script));
 }
 
 /// A press that no key is held for.
@@ -516,7 +527,7 @@ fn unheld(rig: &mut Rig, job: Job) {
 fn says(text: &'static str) -> Job {
     Job::new(text, move |mut cx: Cx| async move {
         cx.say(text);
-        Ended::Done
+        Ok(())
     })
 }
 

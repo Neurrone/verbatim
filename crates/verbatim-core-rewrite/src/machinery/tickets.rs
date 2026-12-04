@@ -10,7 +10,7 @@ use std::marker::PhantomData;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use verbatim_model::peer::{PeerGeneration, Refusal, RequestNumber, Time, Unanswered};
+use verbatim_model::peer::{NoAnswer, PeerGeneration, RequestNumber, Time};
 use verbatim_model::{KeySeq, UtteranceId};
 
 use super::speech::SpeechItem;
@@ -65,13 +65,13 @@ impl<A: 'static> Call<A> {
     /// This request's outcome, from the wake that brings it; `None` from a
     /// wake for anything else.
     #[must_use]
-    pub fn take(&self, wake: Wake) -> Option<Result<A, Unanswered>> {
+    pub fn take(&self, wake: Wake) -> Option<Result<A, NoAnswer>> {
         match wake.cause {
             WakeCause::Answered { request, outcome } if request == self.number => {
                 // The driver made the outcome from this call's own answer
                 // type; any other is a defect, passed up as one.
-                let outcome = outcome.downcast::<Result<A, Unanswered>>();
-                Some(outcome.map_or(Err(Unanswered::Refused(Refusal::Malformed)), |it| *it))
+                let outcome = outcome.downcast::<Result<A, NoAnswer>>();
+                Some(outcome.map_or(Err(NoAnswer::Malformed), |it| *it))
             }
             _ => None,
         }

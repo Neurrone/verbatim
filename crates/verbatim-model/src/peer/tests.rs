@@ -7,7 +7,7 @@ use super::batch::{
     StepOutcome, StepPlace, StepRefusal, Subject, Vitals, WalkEnd,
 };
 use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
-use super::plan::{Asks, OneShot, Plan, StepMiss};
+use super::plan::{Asks, NoAnswer, OneShot, Plan};
 use super::set::{PropertySet, property_set, props};
 use super::*;
 use crate::Pid;
@@ -39,7 +39,10 @@ fn encoded(message: &impl serde::Serialize) -> String {
 }
 
 /// A request's answer, as its parse gives it.
-fn answer_to<A: OneShot>(asked: A, answer: Answer) -> Result<A::Answer, Malformed> {
+fn answer_to<A: OneShot>(
+    asked: A,
+    answer: Answer,
+) -> Result<Result<A::Answer, NoAnswer>, Malformed> {
     answer_telling(asked, answer, Box::new(|| panic!("a misread")))
 }
 
@@ -48,7 +51,7 @@ fn answer_telling<A: OneShot>(
     asked: A,
     answer: Answer,
     misread: Misread,
-) -> Result<A::Answer, Malformed> {
+) -> Result<Result<A::Answer, NoAnswer>, Malformed> {
     let prepared = asked.prepare();
     let Part::Final(Outcome::Result(results)) = answer.part else {
         panic!("a result");
@@ -199,10 +202,7 @@ fn a_lone_step_answers_its_own_type_or_its_miss() {
     assert_eq!(found.name().map(String::as_str), Some("Save"));
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
     let refused = answer_to(ask(), result(number, refused));
-    assert_eq!(
-        refused.unwrap().unwrap_err(),
-        StepMiss::Refused(StepRefusal::Unsupported)
-    );
+    assert_eq!(refused.unwrap().unwrap_err(), NoAnswer::Unsupported);
 }
 
 #[test]
@@ -218,9 +218,73 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     let results = Outcome::Result(batch::Results {
         steps: vec![read(), StepOutcome::Failed],
     });
-    let mut got = answer_to(plan, ended(number, results)).unwrap();
-    assert_eq!(got.get(parent).unwrap_err(), StepMiss::Failed);
+    let mut got = answer_to(plan, ended(number, results)).unwrap().unwrap();
+    assert_eq!(got.get(parent).unwrap_err(), NoAnswer::Failed);
     assert_eq!(got.get(first).unwrap().node.id(), sent::<Node>(7, 1).id());
+}
+
+/// A read whose answer a later condition tests, and one that tests it, then
+/// one that tests that. What the second and third answer, by each outcome:
+/// `None` is a false condition, and nothing else.
+#[test]
+fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
+    let skipped = || StepOutcome::Skipped;
+    let failed = || StepOutcome::Failed;
+    let gone = || StepOutcome::NotThere(batch::Missing::Object);
+    let none = Ok(false);
+    for (outcomes, second, third) in [
+        ([read(), read(), read()], Ok(true), Ok(true)),
+        ([read(), skipped(), skipped()], none, none),
+        ([read(), read(), skipped()], Ok(true), none),
+        ([read(), failed(), read()], Err(NoAnswer::Failed), Ok(true)),
+        (
+            [read(), failed(), skipped()],
+            Err(NoAnswer::Failed),
+            Err(NoAnswer::Failed),
+        ),
+        (
+            [gone(), skipped(), skipped()],
+            Err(NoAnswer::NotThere),
+            Err(NoAnswer::NotThere),
+        ),
+        (
+            [failed(), skipped(), skipped()],
+            Err(NoAnswer::Failed),
+            Err(NoAnswer::Failed),
+        ),
+    ] {
+        let label = format!("{outcomes:?}");
+        let mut plan = Plan::new();
+        let ask = || step::Read::<Named>::of(Subject::Focus);
+        let found = |on| Condition {
+            test: Holds::Step {
+                on,
+                check: Check::Found,
+            },
+            negated: false,
+        };
+        let first = plan.add(ask());
+        let holds = found(plan.place(&first));
+        let then = plan.add_if(ask(), holds);
+        let holds = found(plan.place(&then));
+        let last = plan.add_if(ask(), holds);
+        let steps = outcomes.into_iter().collect();
+        let results = Outcome::Result(batch::Results { steps });
+        let got = answer_to(plan, ended(request(3), results));
+        let mut got = got.unwrap().unwrap();
+        let mut got = |step| got.get(step).map(|read: Option<Named>| read.is_some());
+        assert_eq!((got(then), got(last)), (second, third), "{label}");
+    }
+}
+
+/// Only a reader that breaks the rules skips one.
+#[test]
+fn a_step_with_no_condition_is_never_taken_for_a_false_one() {
+    let mut plan = Plan::new();
+    let read = plan.add(step::Read::<Named>::of(Subject::Focus));
+    let answer = result(request(3), StepOutcome::Skipped);
+    let mut got = answer_to(plan, answer).unwrap().unwrap();
+    assert_eq!(got.get(read).unwrap_err(), NoAnswer::NotThere);
 }
 
 #[test]
@@ -239,8 +303,8 @@ fn a_handle_of_another_plan_names_and_reads_nothing() {
     let answer = result(number, done);
     let (misread, misreads) = std::sync::mpsc::channel();
     let misread = Box::new(move || misread.send(()).unwrap());
-    let mut got = answer_telling(mine, answer, misread).unwrap();
-    assert_eq!(got.get(other).unwrap_err(), StepMiss::OtherPlan);
+    let mut got = answer_telling(mine, answer, misread).unwrap().unwrap();
+    assert_eq!(got.get(other).unwrap_err(), NoAnswer::Malformed);
     assert_eq!(misreads.try_iter().count(), 1);
     assert_eq!(got.get(own).unwrap(), vitals);
 }

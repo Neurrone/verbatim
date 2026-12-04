@@ -2,7 +2,7 @@
 
 The three tables `REVIEW.md` requires of a design ("Reviewing a design"), for the whole of the rewrite's design: every fact in every process with its one owner, its writers and its readers; every decision made outside Core's running job, with each fact it depends on and whether the deciding process sees it, in order; and every mechanism added to save calls, round trips, wake-ups or time, with its measurement. Each row was found by a grep of [design.md](design.md), [the state plan](../../porting/state.md), [text-interface.md](text-interface.md), [extensions-design.md](extensions-design.md), [containment](../containment.md), [the guardian](../guardian.md) and [key holding](../../../books/dev/src/explanation/design/key-holding.md), as they stand on 2026-12-04, and names the section that states it. A record's planned shape is the state plan's and is not repeated here.
 
-Terms are the design's ("Terms"). "In turn" means written by the running job through `cx.apply`; "the driver" means Core's driver writing its own records out of turn; "a handler" means a monitor's handler.
+Terms are the design's ("Terms"). "In turn" means written by the running job through `cx.change`; "the driver" means Core's driver writing its own records out of turn; "a handler" means a monitor's handler.
 
 ## Findings
 
@@ -39,8 +39,8 @@ Every decision is made on facts its decider sees, in order, except where its row
 | A peer's "heard from" due | its `Generation` | every message the peer sends moves it | the liveness judge | "Liveness" |
 | The waiting line, the front, the paused stack, the menu slot, the round's last id | `Queue` | the driver: arrivals, the events a newer one replaces, the front's start and end | what ends a caret watch; the front view | "Core's queue and its async rules" |
 | NVDA's last queued focus | `Queue.last_queued` | the driver as each focus tell arrives, skipping one below the lock screen while locked | the cap's exemption; the duplicate test; the held view | "Core", the last queued focus |
-| The key line: strokes, which of them were dropped, deferred transitions, Alt and toggle keys, say-all's carry-over, each held stroke's 150 ms release | `Keys` | the driver: a key's arrival, a release firing, `core.pass` when the closure returns, the end of its job, a switch away from the user's desktop, the hook's reset; the guardian's panic path takes it whole | jobs after a wait; the say-all stamp; the panic path; the terminal's monitor, told each key as it reaches the program | "What Core may ask"; "Core", `Keys`; the guardian, section 2.2 |
-| Whether a job may still pass its held key | the job's entry in `Queue`, which has the key | the driver | `core.key_state()`; its drop is a message to the driver | "What Core may ask" |
+| The key line: strokes, which of them were dropped, deferred transitions, Alt and toggle keys, say-all's carry-over, each held stroke's 150 ms release | `Keys` | the driver: a key's arrival, a release firing, `cx.send_key` and `cx.send_key_then_ask`, the end of its job, a switch away from the user's desktop, the hook's reset; the guardian's panic path takes it whole | jobs after a wait; the say-all stamp; the panic path; the terminal's monitor, told each key as it reaches the program | "What Core may ask"; "Core", `Keys`; the guardian, section 2.2 |
+| Whether a job may still send its held key | the key line, by the key in the job's entry in `Queue` | the driver | the driver, as the job calls `cx.send_key` or `cx.send_key_then_ask` | "What Core may ask" |
 | Stamps on an entry: key fence, Alt down, background setting, on the focus line, a key's script, sleep mode and `wasInSayAll` | the entry | the driver at arrival | the entry's job | async rule 8 |
 
 ### Core: monitors

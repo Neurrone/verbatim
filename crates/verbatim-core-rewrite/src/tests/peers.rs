@@ -4,14 +4,14 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::MOST_ABANDONED;
-use verbatim_model::peer::{EndReason, Item, Outcome, Unanswered, fixtures};
+use verbatim_model::peer::batch::{MOST_ABANDONED, Results};
+use verbatim_model::peer::{EndReason, Item, NoAnswer, Outcome, Refusal, fixtures};
 
 use super::{APP, OTHER, Rig, activated, ask, just_under, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::tickets::after;
 use crate::probe::Woke;
-use crate::{Decision, Effect, Ended, Input, Peer};
+use crate::{Decision, Effect, Input, Peer};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
@@ -69,7 +69,7 @@ fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
         rig.send(supervisor, fixtures::ended(serve, ended));
     };
     fail(&mut rig);
-    assert_eq!(rig.took(), ["say Ended(PeerEnded)"]);
+    assert_eq!(rig.took(), ["say ReaderEnded"]);
     rig.pass(Duration::ZERO);
     let again = ["ask Supervisor Serve Outpost(Pid(40))"];
     assert_eq!(rig.took(), again);
@@ -181,12 +181,9 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     rig.step(Input::PipeEnded(listener));
     let outpost = rig.generation(APP);
     rig.step(Input::PipeEnded(outpost));
-    assert_eq!(rig.took(), ["say Ended(PeerEnded)", "say naming none"]);
+    assert_eq!(rig.took(), ["say ReaderEnded", "say naming none"]);
     assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
-    let gone = crate::probe::Woke::FollowEnded(verbatim_model::peer::Unanswered::Ended(
-        EndReason::PeerEnded,
-    ));
-    assert_eq!(rig.woke(), [gone]);
+    assert_eq!(rig.woke(), [Woke::FollowEnded(NoAnswer::ReaderEnded)]);
 }
 
 /// Whether or not it was opened, which Core does not know.
@@ -202,7 +199,7 @@ fn a_readers_end_ends_its_follow_once() {
         rig.step(Input::PipeEnded(listener));
         let late = Outcome::Ended(EndReason::FollowEnded);
         rig.step(Input::Answer(listener, fixtures::ended(follow, late)));
-        let why = Unanswered::Ended(EndReason::PeerEnded);
+        let why = NoAnswer::ReaderEnded;
         assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
     }
 }
@@ -222,7 +219,7 @@ fn a_listener_that_ends_the_desktops_follow_is_ended_and_run_again() {
             "ask Supervisor Serve Listener"
         ]
     );
-    let why = Unanswered::Ended(EndReason::FollowEnded);
+    let why = NoAnswer::WatchEnded;
     assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
 }
 
@@ -246,7 +243,7 @@ fn an_old_generations_id_is_not_there_and_is_not_sent() {
         };
         let got = cx.ask(Peer::Listener, activate).await;
         cx.say(format!("{got:?}"));
-        Ended::Done
+        Ok(())
     });
     assert_eq!(rig.took(), ["say Err(NotThere)"]);
 }
@@ -286,6 +283,21 @@ fn a_probed_peer_that_stays_silent_is_ended_and_run_again() {
             "ask Supervisor Serve Outpost(Pid(40))"
         ]
     );
+}
+
+#[test]
+fn a_probed_peer_whose_answer_is_malformed_is_ended() {
+    let empty = Results { steps: Vec::new() };
+    let refused = Outcome::Refused(Refusal::Malformed);
+    for outcome in [Outcome::Result(empty), refused] {
+        let mut rig = Rig::new();
+        rig.up(APP);
+        rig.silent.insert(rig.generation(APP));
+        rig.pass(SILENT_FOR);
+        rig.took();
+        rig.answer(APP, outcome);
+        assert_eq!(rig.took()[0], "close gone");
+    }
 }
 
 /// A probed peer that sends anything is alive, and has as long again.
