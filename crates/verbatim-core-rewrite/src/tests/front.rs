@@ -13,12 +13,12 @@ use verbatim_model::request::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
 use super::{
-    APP, OTHER, Rig, activated, ask, caret_key, caret_read, just_under, plan, says, watches,
+    APP, OTHER, Rig, activated, ask, at, caret_key, caret_read, just_under, plan, says, watches,
 };
 use crate::features::RecordKey;
 use crate::machinery::driver::CHECK;
 use crate::probe::{Job, Nothing, Woke};
-use crate::{Clipboard, Cx, Input, Peer, WorkDone};
+use crate::{Clipboard, Cx, Desktop, Input, Peer, WorkDone};
 
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
@@ -40,7 +40,7 @@ fn did(rig: &mut Rig) -> Vec<String> {
 /// Reads window `window`, and says nothing of it.
 fn reads(window: u64) -> Job {
     Job::new("reads", move |mut cx: Cx| async move {
-        let _ = cx.ask(APP, plan(window).0).await;
+        let _ = cx.ask(&at(APP, window), plan().0).await;
         Ok(())
     })
 }
@@ -58,7 +58,7 @@ async fn copy(mut cx: Cx) -> Result<(), NoAnswer> {
 fn focus_of(rig: &mut Rig, peer: Peer, window: u64) {
     rig.probe(move |mut cx: Cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
-        let found = cx.ask(peer, read).await;
+        let found = cx.ask(&at(peer, window), read).await;
         let node = found.expect("read").node;
         cx.change(move |core| core.features.probe.keep_node(Some(node)));
         Ok(())
@@ -79,7 +79,7 @@ fn focus(rig: &mut Rig, window: u64) {
 /// Has the probe's record ask about window `window`.
 fn call(rig: &mut Rig, window: u64) {
     rig.does(move |cx| {
-        let call = cx.call(APP, plan(window).0, RecordKey::Probe);
+        let call = cx.call(&at(APP, window), plan().0, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_call(Some(call)));
     });
 }
@@ -262,13 +262,13 @@ fn another_kind_of_wait_starts_the_time_again() {
         rig.up(APP);
         rig.goes_to(&[1]);
         rig.probe(move |mut cx: Cx| async move {
-            let _ = cx.ask(APP, plan(1).0).await;
+            let _ = cx.ask(&at(APP, 1), plan().0).await;
             if pumps {
                 cx.run_pending().await;
             } else {
                 let _ = cx.blocking(Clipboard::read()).await;
             }
-            let _ = cx.ask(APP, plan(1).0).await;
+            let _ = cx.ask(&at(APP, 1), plan().0).await;
             cx.say("over");
             Ok(())
         });
@@ -413,7 +413,7 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     rig.listening();
     rig.probe(|mut cx: Cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus);
-        let _ = cx.ask(APP, read).await;
+        let _ = cx.ask(Desktop, read).await;
         Ok(())
     });
     rig.pass(just_under(HANDLING_DEADLINE));
@@ -430,7 +430,7 @@ fn a_switch_ends_no_healthy_copy() {
     let mut rig = in_window(1);
     focus(&mut rig, 1);
     rig.probe(|mut cx: Cx| async move {
-        let _ = cx.ask(APP, plan(1).0).await;
+        let _ = cx.ask(&at(APP, 1), plan().0).await;
         copy(cx).await
     });
     rig.pass(CHECK * 3 + CHECK / 2);
@@ -616,8 +616,6 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
                 let follow = rig.listening();
                 let gone = Item::ProcessExited { pid: Pid(40) };
                 rig.item(Peer::Listener, follow, gone);
-                // Core serves it no more, and is made to again.
-                rig.up(APP);
             },
             true,
         ),
@@ -653,8 +651,9 @@ fn hears(rig: &mut Rig, follow: RequestNumber, program: u32, window: u64) {
 fn asks_of(rig: &mut Rig, which: usize) {
     rig.probe(move |mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
-        let subject = (&elements[which].0).into();
-        let _ = cx.ask(Peer::Listener, step::Activate { subject }).await;
+        let element = &elements[which].0;
+        let subject = element.into();
+        let _ = cx.ask(element, step::Activate { subject }).await;
         Ok(())
     });
 }
@@ -663,10 +662,11 @@ fn asks_of(rig: &mut Rig, which: usize) {
 fn calls_of(rig: &mut Rig) {
     rig.does(|cx| {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
-        let subject = (&elements[0].0).into();
+        let element = &elements[0].0;
+        let subject = element.into();
         let mut plan = Plan::new();
         plan.add(step::Activate { subject });
-        let call = cx.call(Peer::Listener, plan, RecordKey::Probe);
+        let call = cx.call(element, plan, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_call(Some(call)));
     });
 }
@@ -737,7 +737,7 @@ fn watch_focus(rig: &mut Rig) {
         let node = cx.read(|core| core.features.probe.node().cloned());
         let node = node.expect("a focus");
         let follow = step::Follow::of(&node, FollowGroup::Base, None);
-        let call = cx.call(APP, follow, RecordKey::Probe);
+        let call = cx.call(&node, follow, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_follow(Some(call)));
     });
 }

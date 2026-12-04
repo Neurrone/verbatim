@@ -28,6 +28,7 @@ use super::links::{
 use super::peers;
 use super::queue::{Front, Running, WaitPoint, Waits};
 use super::speech::{Speech, SpeechItem};
+use super::thing::{Reader, Thing};
 use super::tickets::{Call, Notice, Timed, Timers, Wake, WakeCause, after};
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
@@ -269,6 +270,7 @@ impl Driver {
         if let Some(speech) = shared.core.links.serving(Peer::Speech) {
             shared.post_own(speech, Asked::Listen, Owner::Listen(speech), None);
         }
+        shared.run_peer(Peer::Listener);
         Self {
             cx: Cx {
                 shared: Rc::new(RefCell::new(shared)),
@@ -372,7 +374,7 @@ impl Shared {
                 self.count(from, Fate::Refused);
                 self.log(Decision::Malformed(from, None));
             }
-            Input::PipeEnded(from) => self.end_generation(from),
+            Input::PipeEnded(from) => self.end_generation(from, NoAnswer::ReaderEnded),
             Input::Pressed(press, job) => self.pressed(press, job),
             Input::Deferred { stroke, pressed } => {
                 let sent = self.core.keys.defer(stroke, pressed);
@@ -488,11 +490,27 @@ impl Shared {
     fn item(&mut self, number: RequestNumber, item: Item) {
         match item {
             // What it is asked waits for its `Ready`.
-            Item::Started { .. } => {}
+            Item::Started { .. } => {
+                let at = after(self.core.now, HANDLING_DEADLINE);
+                if let Some(Link {
+                    state: State::Starting { due, .. },
+                    ..
+                }) = self.core.links.get(PeerGeneration(number))
+                {
+                    *due = Some(self.core.timers.at(at, Timed::Request(number)));
+                }
+            }
             Item::Ready => self.ready(PeerGeneration(number)),
             Item::Mark { utterance, mark } => self.spoken(utterance, SpeechItem::Mark(mark)),
             Item::Ended { utterance } => self.spoken(utterance, SpeechItem::Ended),
-            Item::Event(_) | Item::Process { .. } | Item::ProcessExited { .. } => {
+            Item::ProcessExited { pid } => {
+                let gone = Role::Outpost(pid).program();
+                for (_, up) in self.core.links.all_up() {
+                    up.withdrawn
+                        .retain(|(_, about)| Some(about.program) != gone);
+                }
+            }
+            Item::Event(_) | Item::Process { .. } => {
                 if let Item::Event(tell) = &item
                     && let Payload::DesktopSwitch {
                         input_desktop_open: false,
@@ -500,13 +518,6 @@ impl Shared {
                 {
                     // The keys held were not for the desktop in front.
                     self.core.keys.reset();
-                }
-                if let Item::ProcessExited { pid } = item {
-                    let gone = Role::Outpost(pid).program();
-                    for (_, up) in self.core.links.all_up() {
-                        up.withdrawn
-                            .retain(|(_, about)| Some(about.program) != gone);
-                    }
                 }
                 let kind = Kind::told(number, &item);
                 match features::told(item) {
@@ -661,7 +672,11 @@ impl Shared {
                 self.log(Decision::ServeEnded(generation));
                 // Once it is up, its pipe's end is what ends it.
                 if self.core.links.up(generation).is_none() {
-                    self.end_generation(generation);
+                    let why = match ending {
+                        Err(NoAnswer::NotThere) => NoAnswer::NotThere,
+                        _ => NoAnswer::ReaderEnded,
+                    };
+                    self.end_generation(generation, why);
                 }
             }
             Owner::Listen(speech) => self.log(Decision::ServeEnded(speech)),
@@ -675,23 +690,39 @@ impl Shared {
         }
     }
 
-    /// Asks `peer` what the front entry or a record of its turn posed, whose
+    /// The run of `reader` to ask, which is started if it is a program's that
+    /// is not run.
+    fn run_of(&mut self, reader: Reader) -> Result<PeerGeneration, NoAnswer> {
+        let peer = match reader {
+            Reader::None => return Err(NoAnswer::NotThere),
+            Reader::Run(run) => {
+                let link = self.core.links.get(run);
+                return link.map(|_link| run).ok_or(NoAnswer::NotThere);
+            }
+            Reader::Program(pid) => Peer::Outpost(pid),
+            Reader::Listener => Peer::Listener,
+        };
+        self.run_peer(peer);
+        self.core.links.serving(peer).ok_or(NoAnswer::ReaderEnded)
+    }
+
+    /// Asks `reader` what the front entry or a record of its turn posed, whose
     /// outcome `owner` takes.
     fn ask<T>(
         &mut self,
-        peer: Peer,
+        reader: Reader,
         posed: Posed<T>,
         due: Time,
         owner: impl FnOnce(Deliver<T>) -> Owner,
     ) {
-        let serving = self.core.links.serving(peer);
-        let asked = serving
-            .ok_or(NoAnswer::ReaderEnded)
-            .and_then(|to| Ok((to, links::batch(posed.steps, &posed.names, to)?)));
+        let run = self.run_of(reader);
+        let asked = run.and_then(|to| Ok((to, links::batch(posed.steps, &posed.names, to)?)));
         let follows = matches!(&asked, Ok((_, batch)) if batch.watch().is_some());
         let at = (!follows).then_some(due);
         let named = posed.names.iter().flatten().next();
-        let program = peer.role().and_then(Role::program);
+        let link = run.ok().and_then(|run| self.core.links.get(run));
+        let role = link.and_then(|link| link.peer.role());
+        let program = role.and_then(Role::program);
         let program = program.or_else(|| named.and_then(|object| object.program()));
         let mut out = Out {
             owner: owner(posed.deliver),
@@ -847,7 +878,7 @@ impl Shared {
     /// Runs `peer` anew.
     pub(super) fn run_anew(&mut self, peer: Peer) {
         let generation = PeerGeneration(self.core.mint());
-        self.core.peers.served(peer, generation, self.core.now);
+        self.core.peers.served(peer, self.core.now);
         self.serve(peer, generation);
     }
 
@@ -859,6 +890,7 @@ impl Shared {
         };
         let state = State::Starting {
             waiting: Vec::new(),
+            due: None,
         };
         self.core.links.open(generation, Link { peer, state });
         self.post_own(
@@ -898,13 +930,13 @@ impl Shared {
     /// Ends a peer judged dead.
     fn kill(&mut self, generation: PeerGeneration) {
         self.effects.push(Effect::ClosePipe(generation));
-        self.end_generation(generation);
+        self.end_generation(generation, NoAnswer::ReaderEnded);
         self.unserve(generation);
     }
 
-    /// A peer's generation ended: each request out to it is answered. A job
-    /// that names one of its objects runs, and what it asks is not sent.
-    fn end_generation(&mut self, generation: PeerGeneration) {
+    /// A peer's generation ended: each request out to it is answered `why`. A
+    /// job that names one of its objects runs, and what it asks is not sent.
+    fn end_generation(&mut self, generation: PeerGeneration, why: NoAnswer) {
         let Some(Link { peer, state }) = self.core.links.close(generation) else {
             return;
         };
@@ -917,13 +949,13 @@ impl Shared {
             }
         };
         for (number, out) in out {
-            self.deliver(out, number, None, Err(NoAnswer::ReaderEnded));
+            self.deliver(out, number, None, Err(why));
         }
-        self.arrive(
-            Kind::Other,
-            peers::Job::Ended(peer, generation).into(),
-            None,
-        );
+        let job = match (peer, why) {
+            (Peer::Outpost(_), NoAnswer::NotThere) => peers::Job::Gone(peer),
+            _ => peers::Job::Ended(peer),
+        };
+        self.arrive(Kind::Other, job.into(), None);
     }
 
     // What jobs do at once.
@@ -959,22 +991,22 @@ impl Shared {
         Some(state)
     }
 
-    /// Asks `peer` for the record `key`.
+    /// Asks about `about` for the record `key`.
     pub(super) fn call<B: Asks>(
         &mut self,
-        peer: Peer,
-        batch: B,
+        about: Thing,
+        asked: B,
         key: RecordKey,
     ) -> Call<B::Answer> {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let posed = Posed::new(batch.prepare(), number, drops.clone(), |outcome| {
-            let outcome: Result<B::Answer, NoAnswer> = outcome;
-            let outcome: AnyOutcome = Box::new(outcome);
-            outcome
-        });
+        let deliver = |outcome: Result<B::Answer, NoAnswer>| -> AnyOutcome { Box::new(outcome) };
+        let (asked, window) = (asked.prepare(), about.window);
+        let posed = Posed::new(asked, window, number, drops.clone(), deliver);
         let due = after(self.core.now, HANDLING_DEADLINE);
-        self.ask(peer, posed, due, |deliver| Owner::Record(key, deliver));
+        self.ask(about.reader, posed, due, |deliver| {
+            Owner::Record(key, deliver)
+        });
         Call::new(number, drops)
     }
 

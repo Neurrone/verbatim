@@ -205,9 +205,8 @@ pub(crate) struct Sim {
     pub(crate) apps: Vec<App>,
     /// How many applications have started.
     launched: u32,
-    /// The process ids Core knows have ended, and those whose end it missed.
+    /// The process ids Core knows have ended.
     free: Vec<Pid>,
-    pub(crate) missed: Vec<Pid>,
     pub(crate) keyboard: Keyboard,
     /// When each request to an application must have ended, and its window.
     pub(crate) dues: BTreeMap<RequestNumber, (Time, WindowHandle)>,
@@ -324,7 +323,6 @@ impl Sim {
             apps: Vec::new(),
             launched: 0,
             free: Vec::new(),
-            missed: Vec::new(),
             keyboard: Keyboard::default(),
             dues: BTreeMap::new(),
             ended: BTreeSet::new(),
@@ -350,7 +348,6 @@ impl Sim {
     /// Starts Core, the listener and two applications.
     pub(crate) fn begin(&mut self) {
         self.feed(Input::Time);
-        self.queue(jobs::listener());
         self.launch();
         self.launch();
     }
@@ -515,10 +512,7 @@ impl Sim {
     fn item(&mut self, from: PeerGeneration, of: RequestNumber, item: &Item) -> bool {
         match item {
             Item::Ready => return self.core.serving(Peer::Listener) == Some(PeerGeneration(of)),
-            Item::ProcessExited { pid } => {
-                self.missed.retain(|missed| missed != pid);
-                self.free.push(*pid);
-            }
+            Item::ProcessExited { pid } => self.free.push(*pid),
             Item::Event(tell) => {
                 let to = match &tell.object {
                     verbatim_model::peer::Told::Element { token, .. } => {
@@ -633,7 +627,8 @@ impl Sim {
     /// A peer's call returns.
     fn returned(&mut self, of: PeerGeneration, call: u64, takes: Takes) {
         let Takes::Application(number) = takes else {
-            self.hear(of, Heard::Did(call, 0, false));
+            let gone = matches!(takes, Takes::Program(pid) if !self.runs_app(pid));
+            self.hear(of, Heard::Did(call, 0, gone));
             return;
         };
         let reads = self.peers.get(&of).map_or(0, |peer| peer.window);
@@ -681,9 +676,12 @@ impl Sim {
             1 => Peer::Listener,
             2 => {
                 self.reached.insert(Fault::Exited);
-                self.missed.push(pid);
                 self.happens(windows[0], Happened::Exited(pid));
                 self.apps.remove(app);
+                // The supervisor ends its reader.
+                if let Some(reader) = self.core.serving(Peer::Outpost(pid)) {
+                    self.end(reader);
+                }
                 let at = after(self.now, self.chooser.pick(Stream::Ends, &LAUNCHES));
                 self.later.push((at, Later::Launch));
                 return;
@@ -742,6 +740,10 @@ impl Sim {
         self.apps.iter().find(|app| app.windows.contains(&window))
     }
 
+    fn runs_app(&self, pid: Pid) -> bool {
+        self.apps.iter().any(|app| app.pid == pid)
+    }
+
     /// The place of one of those running.
     fn any_app(&mut self, stream: Stream) -> Option<usize> {
         let apps = u32::try_from(self.apps.len()).unwrap_or(u32::MAX);
@@ -751,10 +753,12 @@ impl Sim {
     /// Starts an application, which Windows may give an exited one's id.
     fn launch(&mut self) {
         self.launched += 1;
-        let reuses = !self.free.is_empty() && self.chooser.draw(Stream::Ends, 4) == 3;
-        let pid = if reuses {
+        let wants = |pid: &Pid| self.core.core().peers().wants(Peer::Outpost(*pid));
+        let free = self.free.iter().position(|pid| !wants(pid));
+        let free = free.filter(|_free| self.chooser.draw(Stream::Ends, 4) == 3);
+        let pid = if let Some(free) = free {
             self.reached.insert(Fault::Reused);
-            self.free.remove(0)
+            self.free.remove(free)
         } else {
             Pid(30 + 10 * self.launched)
         };

@@ -351,12 +351,7 @@ impl Sim {
         if self.core.core().features.probe.awaits() {
             return Some(Broken::new(Rule::Woken, "the record waits on"));
         }
-        // An exit no listener heard leaves its outpost.
-        let missed = self.missed.iter().map(|pid| Peer::Outpost(*pid));
-        let mut runs = self.runs();
-        for peer in missed.filter_map(|peer| self.core.serving(peer)) {
-            runs.remove(&peer);
-        }
+        let runs = self.runs();
         (runs != used).then(|| {
             let how = format!("{runs:?} run, and Core uses {used:?}");
             Broken::new(Rule::Processes, how)

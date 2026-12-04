@@ -105,7 +105,7 @@ enum Maths { Inactive, Interacting { source: Source, document: MathDocument } }
 - Trap: each process resolving the identity itself can reach different answers during an update.
 
 ```rust
-struct Application { identity: Identity, serving: Serving<()>, /* .. */ }   // created with its identity
+struct Application { identity: Identity, sleep: Sleep, /* .. */ }   // created with its identity
 ```
 
 ## State encoding
@@ -182,7 +182,7 @@ enum Output { Silent, Speaking { current: Current, preempted: BTreeMap<Priority,
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-let follow = cx.call(outpost, step::Follow::of(target), RecordKey::Focus);
+let follow = cx.call(target, step::Follow::of(target), RecordKey::Focus);
 cx.change(move |core| core.versions.commit(focus, follow));   // the old committed value, and its follow's Call, dropped here
 ```
 
@@ -195,7 +195,7 @@ cx.change(move |core| core.versions.commit(focus, follow));   // the old committ
 ```rust
 let mut p = Plan::new();
 let (line, live) = (p.add(step::Ancestors { .. }), p.add(step::Test { .. }));
-cx.ask(outpost, p).await;
+cx.ask(node, p).await;
 ```
 
 ### Liveness override
@@ -305,7 +305,7 @@ let mode = cx.read(|core| core.settings.get(Setting::ParagraphStyle));
 - Trap: a crossing per call multiplies latency by the walk's length.
 
 ```rust
-let found = cx.ask(outpost, step::Descendants { .. }).await?;
+let found = cx.ask(node, step::Descendants { .. }).await?;
 ```
 
 ### Fetch in one request
@@ -318,7 +318,7 @@ let found = cx.ask(outpost, step::Descendants { .. }).await?;
 property_set! {
     pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
 }
-let read: FocusRead = cx.ask(outpost, step::Read::of(node)).await?;   // a lone step's own answer
+let read: FocusRead = cx.ask(node, step::Read::of(node)).await?;   // a lone step's own answer
 ```
 
 ### Remote program that resumes after the instruction limit

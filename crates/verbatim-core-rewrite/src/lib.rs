@@ -94,12 +94,12 @@
 //! Nor a job that waits for a follow, which a record alone may ask:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Peer};
+//! use verbatim_core_rewrite::{Cx, Desktop};
 //! use verbatim_model::peer::{batch::Filters, step::Follow};
 //!
 //! async fn job(mut cx: Cx) {
 //!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
-//!     let _ = cx.ask(Peer::Listener, Follow::desktop(filters)).await;
+//!     let _ = cx.ask(Desktop, Follow::desktop(filters)).await;
 //! }
 //! ```
 //!
@@ -107,6 +107,18 @@
 //! the compiler refuses above:
 //!
 //! ```
+//! use verbatim_core_rewrite::{Cx, Desktop};
+//! use verbatim_model::peer::{batch::Filters, step::ChangeFilters};
+//!
+//! async fn job(mut cx: Cx) {
+//!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
+//!     let _ = cx.ask(Desktop, ChangeFilters::new(filters)).await;
+//! }
+//! ```
+//!
+//! A job asks about a thing, never a reader:
+//!
+//! ```compile_fail
 //! use verbatim_core_rewrite::{Cx, Peer};
 //! use verbatim_model::peer::{batch::Filters, step::ChangeFilters};
 //!
@@ -119,46 +131,46 @@
 //! What the job's key does is asked by the call that sends it:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Peer};
+//! use verbatim_core_rewrite::{Cx, Desktop};
 //! use verbatim_model::peer::{AfterKey, step::WaitForCaret};
 //!
 //! async fn job(mut cx: Cx, watch: WaitForCaret) {
 //!     let (question, _watch) = AfterKey::new(watch);
-//!     let _ = cx.send_key_then_ask(Peer::Listener, question).await;
+//!     let _ = cx.send_key_then_ask(Desktop, question).await;
 //! }
 //! ```
 //!
 //! So no other call takes the question:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Peer};
+//! use verbatim_core_rewrite::{Cx, Desktop};
 //! use verbatim_model::peer::{AfterKey, step::WaitForCaret};
 //!
 //! async fn job(mut cx: Cx, watch: WaitForCaret) {
 //!     let (question, _watch) = AfterKey::new(watch);
-//!     let _ = cx.ask(Peer::Listener, question).await;
+//!     let _ = cx.ask(Desktop, question).await;
 //! }
 //! ```
 //!
 //! Nor does a record's:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Peer, features::RecordKey};
+//! use verbatim_core_rewrite::{Cx, Desktop, features::RecordKey};
 //! use verbatim_model::peer::AfterKey;
 //!
 //! fn job(cx: &mut Cx, question: AfterKey) {
-//!     let _ = cx.call(Peer::Listener, question, RecordKey::Probe);
+//!     let _ = cx.call(Desktop, question, RecordKey::Probe);
 //! }
 //! ```
 //!
 //! It takes a plan, so it is the question the compiler refuses above:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Peer, features::RecordKey};
+//! use verbatim_core_rewrite::{Cx, Desktop, features::RecordKey};
 //! use verbatim_model::peer::Plan;
 //!
 //! fn job(cx: &mut Cx, question: Plan) {
-//!     let _ = cx.call(Peer::Listener, question, RecordKey::Probe);
+//!     let _ = cx.call(Desktop, question, RecordKey::Probe);
 //! }
 //! ```
 //!
@@ -252,5 +264,6 @@ pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
 pub use machinery::queue::{Entry, WaitPoint};
 pub use machinery::speech::{Speech, SpeechItem};
+pub use machinery::thing::{Desktop, Thing};
 pub use machinery::tickets::{Call, Due, Wake};
 pub use machinery::work::{Blocking, Clipboard, Shell, ShellWork, WorkDone};

@@ -80,7 +80,7 @@ ends the desktop's follow, Core ends the listener, which is then run again.
 A job asks first, and then stores the ticket:
 
 ```rust,ignore
-let call = cx.call(peer, step, RecordKey::Focus);
+let call = cx.call(&node, step, RecordKey::Focus);
 cx.change(move |core| core.focus.follow(call));
 ```
 
@@ -93,7 +93,8 @@ job or a record keeps an `IdRef` like any other value.
 
 As a question is asked, the records of the objects in its steps move into the
 request's `Out`, which keeps them while it is out (`links::batch`). One about an
-object of an ended generation is answered "not there", unsent.
+object of an ended generation, or of another reader, is answered "not there",
+unsent.
 
 Core logs `Decision::ManyHeld` once for a generation that has more than
 `links::MOST_HELD` objects held, and `Dump::held` counts them.
@@ -103,9 +104,17 @@ Core logs `Decision::ManyHeld` once for a generation that has more than
 A peer silent for 3 seconds is sent a `Ping`, and one silent for 6 more,
 stalled, or with too many abandoned workers is ended. `Peers`, which only jobs
 change, says which peers Core wants: one that ends is run again at once after
-its first failure, then after a wait that doubles from 1 second to 30. Asking
-for one already wanted (`Cx::serve`) does nothing, so neither a second
-process is started nor the wait cut short.
+its first failure, then after a wait that doubles from 1 second to 30.
+
+A job asks about a `Thing` (`machinery/thing.rs`): a reference, an event, a
+window or the `Desktop`. `Shared::run_of` finds the reader's run, and starts a
+program's reader that Core does not want yet. Asking about a program whose reader is
+already wanted neither starts a second process nor cuts the wait short. The
+listener is run as Core starts.
+
+The supervisor ends a program's reader as the program exits. Core asks for it
+again, is told "not there", and forgets it (`peers::Job::Gone`). One that is not
+ready 11 seconds after it started is ended and run again.
 
 ## The half-second check
 

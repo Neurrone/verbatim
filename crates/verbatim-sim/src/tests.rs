@@ -149,9 +149,9 @@ fn carries_across_ask(_key: KeySeq, _found: Reports) -> Job {
     Job::new("carries", |mut cx: Cx| async move {
         let state = cx.read(Core::key_state);
         let subject = Subject::Focus;
-        let (asked, _) = jobs::plan(1, step::Activate { subject });
-        let peer = Peer::Outpost(APPS[0]);
-        let _ = cx.ask(peer, asked).await;
+        let (asked, _) = jobs::plan(step::Activate { subject });
+        let window = jobs::at(Peer::Outpost(APPS[0]), 1);
+        let _ = cx.ask(&window, asked).await;
         if state == Some(KeyState::Held) {
             let _ = cx.send_key();
         }

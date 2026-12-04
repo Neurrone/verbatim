@@ -14,7 +14,6 @@ use super::batch::{
 };
 use super::message::AbortedBy;
 use super::step::{CaretWatch, Follow, If, Step, WaitForCaret};
-use crate::request::NodeWindow;
 
 /// Why a question, a step of one, or anything else a job waits for or sends
 /// has no answer.
@@ -90,7 +89,6 @@ pub struct Plan {
     steps: Vec<BatchStep>,
     /// Each step's parse, with the step its condition tests.
     parse: Vec<(ParseStep, Option<StepPlace>)>,
-    window: Option<NodeWindow>,
 }
 
 /// A step's answer, to be read once from its plan's answers; until then, a
@@ -117,11 +115,6 @@ impl Plan {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Names the window the plan is judged by, when no object it names has one.
-    pub fn in_window(&mut self, window: NodeWindow) {
-        self.window = Some(window);
     }
 
     /// How a later step names the step of `handle`. Another plan's handle
@@ -263,8 +256,6 @@ pub type Parse<A> =
 pub struct Prepared<A> {
     /// The steps.
     pub steps: Vec<BatchStep>,
-    /// The window it is judged by, when no object it names has one.
-    pub window: Option<NodeWindow>,
     /// The parse of its result.
     pub parse: Parse<A>,
 }
@@ -310,15 +301,9 @@ impl Asks for Plan {
     type Answer = Answers;
 
     fn prepare(self) -> Prepared<Answers> {
-        let Self {
-            mark,
-            steps,
-            parse,
-            window,
-        } = self;
+        let Self { mark, steps, parse } = self;
         Prepared {
             steps,
-            window,
             parse: Box::new(move |results, misread| {
                 if results.steps.len() != parse.len() {
                     return Err(Malformed::StepCount);
@@ -358,7 +343,6 @@ impl<S: Step> Asks for S {
                 op: self.op(),
                 when: None,
             }],
-            window: None,
             parse: Box::new(|results, _misread| outcome::<S>(lone(results)?, None)),
         }
     }
@@ -379,7 +363,6 @@ impl Asks for Follow {
                 .into(),
                 when: None,
             }],
-            window: None,
             parse: Box::new(|_results, _misread| Err(Malformed::Kind)),
         }
     }

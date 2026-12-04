@@ -1,8 +1,5 @@
-//! What becomes of a peer, in turn: run again after it ended, and let go of
-//! with its application.
-
-use verbatim_model::Pid;
-use verbatim_model::peer::PeerGeneration;
+//! What becomes of a peer that ended, in turn: it is run again, or forgotten
+//! with its program.
 
 use super::cx::Cx;
 use super::driver::Shared;
@@ -14,10 +11,10 @@ use crate::features::RecordKey;
 /// What became of a peer.
 #[derive(Clone, Copy, Debug)]
 pub enum Job {
-    /// This generation of it ended.
-    Ended(Peer, PeerGeneration),
-    /// An application exited.
-    Exited(Pid),
+    /// It ended.
+    Ended(Peer),
+    /// It was not run, since its program is gone or cannot be opened.
+    Gone(Peer),
 }
 
 impl From<Job> for crate::features::Job {
@@ -34,8 +31,8 @@ impl Entry for Job {
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
             cx.with(true, |shared| match self {
-                Self::Ended(peer, generation) => shared.peer_ended(peer, generation),
-                Self::Exited(pid) => shared.unserve_gone(Peer::Outpost(pid)),
+                Self::Ended(peer) => shared.peer_ended(peer),
+                Self::Gone(peer) => shared.core.peers.gone(peer),
             });
             Ok(())
         })
@@ -51,11 +48,10 @@ pub(crate) fn wake(peer: Peer, wake: Wake, cx: Cx) -> Running {
 }
 
 impl Shared {
-    /// This generation of `peer` ended: it is run again after a wait, if Core
-    /// wants it.
-    fn peer_ended(&mut self, peer: Peer, generation: PeerGeneration) {
+    /// `peer` ended: it is run again after a wait, if Core wants it.
+    fn peer_ended(&mut self, peer: Peer) {
         let core = &mut self.core;
-        if let Some(wait) = core.peers.failed(peer, generation, core.now) {
+        if let Some(wait) = core.peers.failed(peer, core.now) {
             let timed = Timed::Record(RecordKey::Peer(peer));
             let until = core.timers.at(after(core.now, wait), timed);
             core.peers.wait_out(peer, until);
@@ -66,14 +62,6 @@ impl Shared {
     fn waited_out(&mut self, peer: Peer, wake: Wake) {
         if self.core.peers.waited_out(peer, wake) {
             self.run_anew(peer);
-        }
-    }
-
-    /// Ends `peer`, whose application is gone.
-    fn unserve_gone(&mut self, peer: Peer) {
-        self.core.peers.gone(peer);
-        if let Some(generation) = self.core.links.serving(peer) {
-            self.unserve(generation);
         }
     }
 }

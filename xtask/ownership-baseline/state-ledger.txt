@@ -189,6 +189,7 @@ Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
 State::Starting.waiting: Vec<Unsent> -- request-table
+State::Starting.due: Option<Due> -- handle
 State::Up.0: Generation -- owner
 Link.peer: Peer -- owner
 Link.state: State -- owner
@@ -198,15 +199,13 @@ Serving.state: ServingState -- owner
 Serving.since: Time -- owner
 Serving.failures: u32 -- owner
 Serving._not_send: NotSend -- handle
-ServingState::Served.by: PeerGeneration -- own-outbound-record
 ServingState::WaitingOut.until: Due -- handle
 Peers.serving: BTreeMap<Peer, Serving> -- owner
 Peers._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/peers.rs
 Job::Ended.0: Peer -- owner
-Job::Ended.1: PeerGeneration -- owner
-Job::Exited.0: Pid -- owner
+Job::Gone.0: Peer -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/queue.rs
 WaitPoint.job: &'static str -- owner

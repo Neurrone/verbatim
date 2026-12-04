@@ -14,9 +14,11 @@ use verbatim_model::UtteranceId;
 use verbatim_model::peer::{AfterKey, Answers, Asks, NoAnswer, OneShot};
 
 use super::driver::Shared;
+#[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::Waits;
 use super::speech::Speech;
+use super::thing::Thing;
 use super::tickets::{Call, Due, Timed, after};
 use super::work::{Blocking, WorkDone};
 use crate::core::Core;
@@ -160,36 +162,40 @@ impl Cx {
         self.with(true, Shared::send_key)
     }
 
-    /// Sends the job's key as [`Cx::send_key`] does, and asks `peer` what it
-    /// did. An error says why there is no answer: nothing is asked of a key
+    /// Sends the job's key as [`Cx::send_key`] does, and asks what it did to
+    /// `about`. An error says why there is no answer: nothing is asked of a key
     /// that was already sent or never held, since the question's starting point
     /// was then read too late.
     #[track_caller]
     pub fn send_key_then_ask(
         &mut self,
-        peer: Peer,
+        about: impl Into<Thing>,
         question: AfterKey,
     ) -> impl Future<Output = Result<Answers, NoAnswer>> {
         let at = Location::caller();
+        let about = about.into();
         self.wait(true, move |shared, answer| {
-            shared.send_key_then_ask(at, peer, question, answer);
+            shared.send_key_then_ask(at, about, question, answer);
         })
     }
 
-    /// Has the supervisor run `peer`, unless Core wants it run already.
+    /// Has the supervisor run `peer`, unless Core wants it run already. Only a
+    /// test or the simulator does: a question runs the reader it goes to.
+    #[cfg(any(test, feature = "sim"))]
     pub fn serve(&mut self, peer: Peer) {
         self.with(true, |shared| shared.run_peer(peer));
     }
 
-    /// Asks `peer` for the record `key`, which is woken with the outcome
+    /// Asks about `about` for the record `key`, which is woken with the outcome
     /// while it holds the call.
     pub fn call<B: Asks + Send + 'static>(
         &mut self,
-        peer: Peer,
-        batch: B,
+        about: impl Into<Thing>,
+        asked: B,
         key: RecordKey,
     ) -> Call<B::Answer> {
-        self.with(true, |shared| shared.call(peer, batch, key))
+        let about = about.into();
+        self.with(true, |shared| shared.call(about, asked, key))
     }
 
     /// A time `delay` from now, at which the record `key` is woken.
@@ -200,16 +206,18 @@ impl Cx {
         })
     }
 
-    /// Asks `peer`, and waits for the answer: an error says why there is none.
+    /// Asks about `about`, and waits for the answer: an error says why there is
+    /// none.
     #[track_caller]
     pub fn ask<B: OneShot + Send + 'static>(
         &mut self,
-        peer: Peer,
-        batch: B,
+        about: impl Into<Thing>,
+        asked: B,
     ) -> impl Future<Output = Result<B::Answer, NoAnswer>> {
         let at = Location::caller();
+        let about = about.into();
         self.wait(true, move |shared, answer| {
-            shared.ask_front(at, peer, batch.prepare(), answer, Waits::Answer);
+            shared.ask_front(at, about, asked.prepare(), answer, Waits::Answer);
         })
     }
 

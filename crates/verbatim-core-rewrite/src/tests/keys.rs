@@ -9,7 +9,7 @@ use verbatim_model::peer::{Item, Time, fixtures, step};
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::tell::Payload;
 
-use super::{APP, OTHER, Rig, activated, ask, says};
+use super::{APP, OTHER, Rig, activated, ask, at, says};
 use crate::features::RecordKey;
 use crate::probe::Job;
 use crate::{Core, Cx, Defect, Input, KeyState, Peer, Press};
@@ -49,11 +49,11 @@ pub(super) fn press(rig: &mut Rig, key: u16, job: Job) {
 /// watch.
 fn caret() -> Job {
     Job::new("caret", |mut cx: Cx| async move {
-        let _ = cx.ask(APP, super::plan(1).0).await;
+        let _ = cx.ask(&at(APP, 1), super::plan().0).await;
         let state = cx.read(Core::key_state);
         let state = state.expect("it is held");
         let _ = cx.send_key();
-        let call = cx.call(OTHER, super::plan(1).0, RecordKey::Probe);
+        let call = cx.call(&at(OTHER, 1), super::plan().0, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_call(Some(call)));
         cx.say(format!("{state:?}"));
         Ok(())
@@ -153,7 +153,7 @@ fn pumps() -> Job {
 /// Ends without passing its key.
 fn returns() -> Job {
     Job::new("returns", |mut cx: Cx| async move {
-        let _ = cx.ask(APP, super::plan(1).0).await;
+        let _ = cx.ask(&at(APP, 1), super::plan().0).await;
         Ok(())
     })
 }
@@ -262,7 +262,7 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
         let activate = step::Activate {
             subject: (&token[0].0).into(),
         };
-        let got = cx.ask(Peer::Listener, activate).await;
+        let got = cx.ask(&token[0].0, activate).await;
         if got.is_ok() {
             cx.send_key()?;
         }

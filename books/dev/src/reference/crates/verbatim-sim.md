@@ -39,7 +39,8 @@ as Windows and the peers are, and nothing is filtered out afterwards:
   window raises no events and calls into it do not return; after 5 seconds it is
   hung. One read through UI Automation answers one call at a time, whatever its
   window. Once it has exited, nothing it showed is there, and Windows may give
-  its process id to a later application once Core has heard of the exit.
+  its process id to a later application once Core has heard of the exit and wants
+  no reader for it.
 - One `Fake`, in `fake.rs`, plays every peer, since what it is asked says what
   it does. It gives its work to workers, each doing one job at a time: one runs
   batches, one registers follows, and one speaks. `Ping` is the root's own.
@@ -91,12 +92,6 @@ reach it.
 - No job here asks for a caret watch, so a run ends none. Core's unit tests do.
 - The peers answer whatever they are asked, with no world behind them. They
   refuse nothing and send no `Process`.
-- `Rule::Processes` can fail a run where Core does as it should, rarely and
-  with faults on alone (seeds 9398 and 25720). While a job is stuck, an
-  application exits and a new one takes its process id, so the outpost Core runs
-  for the old one reads the new one. The job for the old one's exit, queued all
-  along, then ends that outpost, and the next job runs another. Only Core's
-  queue tells this from a working process ended for nothing.
 - The design's other invariants, on registrations, `Release` jobs, worker
   generations and recordings, need the readers' own roots and recorded worlds.
 - The world-change check compares the values of reads, so it reports a job that

@@ -41,6 +41,8 @@ enum Job {
 pub(crate) enum Takes {
     /// The application's answer.
     Application(RequestNumber),
+    /// This program, while it starts its reader.
+    Program(Pid),
     /// Windows.
     Windows,
     /// The voice.
@@ -91,7 +93,7 @@ pub(crate) enum Heard {
     /// The newest key pressed.
     Pressed(KeySeq),
     /// The job of this call, about this window, is done; whether its object
-    /// was gone.
+    /// or its program was gone.
     Did(u64, u64, bool),
     /// This application did something in this window.
     Happened(Pid, u64, Happened),
@@ -293,6 +295,7 @@ impl Fake {
                 Job::Batch(number, _) if matches!(place, Place::Reading(_)) => {
                     Takes::Application(*number)
                 }
+                Job::Start(_, Role::Outpost(pid)) => Takes::Program(*pid),
                 Job::Speak(..) => Takes::Voice,
                 _ => Takes::Windows,
             };
@@ -312,6 +315,11 @@ impl Fake {
         let Some((place, job)) = done else { return };
         match job {
             Job::Batch(number, batch) => self.ran(number, &batch, gone),
+            Job::Start(number, _) if gone => {
+                if self.runs.remove(&number) {
+                    self.send(fixtures::ended(number, Outcome::NotThere));
+                }
+            }
             Job::Start(number, role) if self.runs.contains(&number) => {
                 self.item(number, Item::Started { pid: Pid(1) });
                 self.begin(place, Job::Ready(number, role));
