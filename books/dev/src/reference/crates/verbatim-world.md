@@ -4,15 +4,17 @@ The world server: it answers accessibility reads from a recorded world at a simu
 
 ## The world
 
-A world is JSON Lines. `crates/verbatim-world/src/format.rs` defines it, one type per line kind, and is the reference for a recorder. `World::load` refuses a line it does not know, a field left out, an unknown field, another format version, and a text whose offsets do not fit it.
+A world is JSON Lines. `crates/verbatim-world/src/format.rs` defines it, one type per line kind, and is the reference for a recorder. `World::load` refuses a line it does not know, a required field left out, an unknown field, another format version, and a text whose offsets do not fit it.
 
-A capture reads every property of every element each time, so the header may hold the value of those left out (`defaults`), and a long text may have its units in one part only.
+A capture reads every property of every element each time, so the header may hold the value of those left out (`defaults`), and a long text may have its units in one part only. The few fields a line may leave out are listed at the top of `format.rs`.
 
-`private` says why a world may not join the corpus: a path into somebody's profile folder, a password field's text, somebody's name where the caller gives names, or clipboard text that no step typed and no recorded text showed. `others` says whose text a world holds besides the scenario's programs and the shell's. `private` refuses such a world and never edits it, since what the readers say over it would no longer be what was recorded.
+An element is named by its runtime id. One with no runtime id has a name of its own, and one that raises events under its window's runtime id is named by its class too. `of` says which element a window's handle gives.
+
+`private` says why a world may not join the corpus: a path into somebody's profile folder, a password field's text, somebody's name where the caller gives names, clipboard text that no step typed and no recorded text showed, or text of the desktop or the taskbar that neither Windows nor the scenario put there. `shell_texts` lists every text of those two, with whether it is allowed. `others` says whose text a world holds besides the scenario's programs and the shell's. `private` refuses such a world and never edits it, since what the readers say over it would no longer be what was recorded.
 
 What a recorder must get right, since the server's answers rest on it:
 
-- A read of any kind that an event caused begins at the event's arrival (`t0`). Of the reads begun by now, the server serves the one that ended last, and `element_read_ends` and `object_read_ends` say when that snapshot was complete, so a reader that reacts to an event reads what the recorder read for it, and never the state before it (Claude, 2026-12-04).
+- A read of any kind that an event caused begins at the event's arrival (`t0`). Of the reads begun by now, the server serves the one that ended last, and `element_read_ends` and `object_read_ends` say when a reader's own read of it ends, which takes no longer than the recorder's calls did (`began`), so a reader that reacts to an event reads what the recorder read for it, and never the state before it (Claude, 2026-12-04).
 - A read that spans a key press or an action this reader has still to take does not count yet, and the read before it answers. That answer is a `stale` miss when the thing raised an event after that earlier read began.
 - The snapshot served answers alone: a fact it leaves out is a miss, even where an older snapshot had it.
 - A key line's `passed` is when the reader that ran let the key reach the application, and an `act` line is anything else that reader did to it. Its `event` is when the action's target first raised an event after it, which ends the time a reader has to do the same.
