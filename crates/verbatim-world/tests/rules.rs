@@ -426,6 +426,41 @@ fn caches_and_ranges_keep_the_read_they_were_made_from() {
     assert_eq!(json!(text), json!({"Err": {"miss": "text_changed"}}));
 }
 
+/// A fact with one time has its read's end too: the window's title and the
+/// focus were read after the second key.
+#[test]
+fn a_window_or_a_focus_read_after_the_next_key_is_not_served_before_it() {
+    let window = |t: u64, ended: u64, text: &str| {
+        json!({"window": {"t": t, "ended": ended,
+        "hwnd": 7, "class": "a", "text": text, "style": 0, "exstyle": 0, "control_id": 0,
+        "parent": null, "owner": null, "pid": 9, "tid": 9, "visible": true, "enabled": true,
+        "rect": [0, 0, 0, 0], "hung": false, "uia_server_side": false, "ghost": null}})
+    };
+    let focus = |t: u64, ended: u64, id: &str| json!({"focus": {"t": t, "ended": ended, "id": id}});
+    let mut server = open(&[
+        element(0, 0, "one"),
+        window(0, 0, "first"),
+        focus(0, 0, "box"),
+        key(90, 100, 72, 0),
+        key(190, 200, 69, 0),
+        window(150, 300, "second"),
+        focus(150, 300, "other"),
+    ]);
+    assert_eq!(pass(&mut server, 100, 72, false), ok());
+    let mut title = |now| {
+        server
+            .window(SimTime(now), Hwnd(7))
+            .map(|window| window.text)
+    };
+    assert_eq!(title(180), Ok("first".to_owned()));
+    assert_eq!(json!(server.focused(SimTime(180))), json!({"Ok": "box"}));
+    assert_eq!(pass(&mut server, 200, 69, false), ok());
+    let title = server
+        .window(SimTime(200), Hwnd(7))
+        .map(|window| window.text);
+    assert_eq!(title, Ok("second".to_owned()));
+}
+
 #[test]
 fn an_objects_own_event_makes_its_earlier_read_stale() {
     let notepad = include_str!("worlds/notepad.jsonl");

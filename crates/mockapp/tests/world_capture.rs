@@ -6,8 +6,10 @@ mod common;
 #[path = "common/harness.rs"]
 mod harness;
 
+use std::collections::BTreeMap;
+
 use verbatim_capture::clock::Clock;
-use verbatim_capture::desktop::{machine, window};
+use verbatim_capture::desktop::{header, window};
 use verbatim_capture::elements::{Cause, Elements, Found, Tree};
 use verbatim_capture::names;
 use verbatim_capture::uia::Uia;
@@ -59,13 +61,12 @@ fn the_cache_holds_what_live_reads_answer_and_the_world_replays_it() {
     let mut elements = Elements::new(&root);
     let now = clock.now();
     let cause = Cause {
-        first: now,
-        last: now,
-        senders: vec![(slider.id.clone(), slider.node.clone())],
-        windows: Vec::new(),
+        senders: BTreeMap::from([(slider.id.clone(), (now, slider.node.clone()))]),
+        turned: now,
+        front: None,
     };
-    let (lines, _) = elements.read(&mut uia, &cause);
-    let mut header = machine("a test".to_owned(), &clock).expect("a header");
+    let lines = elements.read(&mut uia, &cause).lines;
+    let mut header = header("a test".to_owned(), &clock).expect("a header");
     header.defaults = elements.defaults().clone();
     let header = Line::Header(Box::new(header));
     let lines = std::iter::once(&header).chain(&lines);

@@ -1,7 +1,7 @@
 {"header":{"format":1,"windows_build":26100,"display_version":"24H2","revision":1,"uia_core":"10.0.26100.1","recorder":"by hand","clock_frequency":10000000,"dpi":96,"monitors":[[0,0,1920,1080]],"keyboard_layout":"00000809","sticky_keys":false,"locale":"en-GB","time_format":"HH:mm","date_format":"dd/MM/yyyy","custom_properties":{},"custom_annotations":{},"defaults":{"HelpText":{"plain":{"text":""},"ex":"not_supported"}}}}
 {"process":{"t":0,"pid":8120,"created":1,"image":"C:\\notepad.exe","identity":"notepad","event":"start","helper":"absent","product":"Notepad","version":null,"architecture":"x64"}}
 {"desktop":{"t":0,"input_desktop":"Default","locked":false}}
-{"clipboard":{"t":0,"text":null}}
+{"clipboard":{"t":0,"text":"none"}}
 {"window":{"t":0,"hwnd":10,"class":"#32769","text":"","style":2516582400,"exstyle":0,"control_id":0,"parent":null,"owner":null,"pid":600,"tid":604,"visible":true,"enabled":true,"rect":[0,0,1920,1080],"hung":false,"uia_server_side":false,"ghost":null}}
 {"window":{"t":0,"hwnd":30,"class":"Notepad","text":"fruit - Notepad","style":349110272,"exstyle":256,"control_id":0,"parent":10,"owner":null,"pid":8120,"tid":8124,"visible":true,"enabled":true,"rect":[0,0,800,600],"hung":false,"uia_server_side":true,"ghost":null}}
 {"window":{"t":0,"hwnd":31,"class":"RichEditD2DPT","text":"","style":1442840576,"exstyle":0,"control_id":15,"parent":30,"owner":null,"pid":8120,"tid":8124,"visible":true,"enabled":true,"rect":[0,50,800,600],"hung":false,"uia_server_side":true,"ghost":null}}

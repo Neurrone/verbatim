@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_world::format::{ElementId, Unit, Value, WorldTime};
+use verbatim_world::format::{Unit, Value, WorldTime};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextPattern2,
     IUIAutomationTextRange, IUIAutomationTextRange3, IUIAutomationTextRangeArray,
@@ -14,7 +14,7 @@ use windows::core::{BOOL, Interface};
 
 use crate::clock::Clock;
 use crate::names;
-use crate::text::Provider;
+use crate::text::{Inside, Provider};
 use crate::variant::{named, runtime_id, value, variants};
 
 /// The text of one element.
@@ -23,9 +23,10 @@ pub struct UiaText {
     /// The pattern that gives the caret, where there is one.
     caret: Option<IUIAutomationTextPattern2>,
     clock: Clock,
-    /// The elements embedded in the text, as last read.
-    pub embedded: Vec<(ElementId, IUIAutomationElement)>,
 }
+
+/// The most embedded elements that are asked about, with several calls each.
+const MOST_EMBEDDED: i32 = 100;
 
 impl UiaText {
     /// The text of `element`, none when it has none.
@@ -38,7 +39,6 @@ impl UiaText {
             // SAFETY: as above.
             caret: unsafe { element.GetCurrentPatternAs(UIA_TextPattern2Id) }.ok(),
             clock,
-            embedded: Vec::new(),
         })
     }
 }
@@ -83,6 +83,7 @@ fn collapsed(range: &IUIAutomationTextRange) -> Option<IUIAutomationTextRange> {
 
 impl Provider for UiaText {
     type Range = IUIAutomationTextRange;
+    type Node = IUIAutomationElement;
 
     fn document(&mut self) -> Option<IUIAutomationTextRange> {
         // SAFETY: a call on a live pattern.
@@ -140,6 +141,17 @@ impl Provider for UiaText {
         collapsed(range)
     }
 
+    fn enclosing(
+        &mut self,
+        range: &IUIAutomationTextRange,
+        of: Unit,
+    ) -> Option<IUIAutomationTextRange> {
+        let one = collapsed(range)?;
+        // SAFETY: a call on a live range.
+        unsafe { one.ExpandToEnclosingUnit(unit(of)) }.ok()?;
+        Some(one)
+    }
+
     fn next(
         &mut self,
         range: &IUIAutomationTextRange,
@@ -176,11 +188,7 @@ impl Provider for UiaText {
         Some(names.zip(values).collect())
     }
 
-    fn embedded(
-        &mut self,
-        range: &IUIAutomationTextRange,
-    ) -> Option<Vec<(ElementId, IUIAutomationTextRange)>> {
-        self.embedded.clear();
+    fn embedded(&mut self, range: &IUIAutomationTextRange) -> Option<Vec<Inside<Self>>> {
         // SAFETY: a call on a live range.
         let children = match unsafe { range.GetChildren() } {
             Ok(children) => children,
@@ -189,14 +197,15 @@ impl Provider for UiaText {
         };
         // SAFETY: a local read of a live array.
         let length = unsafe { children.Length() }.ok()?;
+        if length > MOST_EMBEDDED {
+            return None;
+        }
         let embedded = (0..length).map(|index| {
             // SAFETY: as above, with an index inside it.
             let child = unsafe { children.GetElement(index) }.ok()?;
             // SAFETY: a call on a live pattern with a live element.
             let range = unsafe { self.pattern.RangeFromChild(&child) }.ok()?;
-            let id = named(&runtime_id(&child)?);
-            self.embedded.push((id.clone(), child));
-            Some((id, range))
+            Some((named(&runtime_id(&child)?), child, range))
         });
         embedded.collect()
     }

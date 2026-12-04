@@ -1,265 +1,372 @@
 //! One round of world capture: the events that arrived, what was read for
-//! them, and the lines for what the world does not say yet.
+//! them, and the lines for what the world does not say yet. Each read is
+//! dated by the event that caused it ([`crate::said`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
+use verbatim_model::class::normalize;
 use verbatim_world::format::{
-    Clipboard, ElementId, Event, EventKind, Hwnd, Line, ObjectId, Property, Value, WorldTime,
+    ElementId, Event, EventKind, Hwnd, Line, ObjectId, Property, Signal, Value, WorldTime,
 };
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_DESKTOPSWITCH, OBJID_CARET, OBJID_CURSOR,
+    EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_DESKTOPSWITCH,
+    EVENT_SYSTEM_FOREGROUND, OBJID_CARET, OBJID_CLIENT, OBJID_CURSOR, OBJID_WINDOW,
 };
-use windows::core::Result;
 
-use crate::clock::Clock;
-use crate::desktop::{self, Facts};
-use crate::edit::Edit;
-use crate::elements::{Cause, Elements, Failure};
+use crate::clipboard::Clip;
+use crate::controls::Controls;
+use crate::elements::{Cause, Elements, Found, Tree};
+use crate::facts::{Facts, Windows};
 use crate::hooks::RawEvent;
-use crate::msaa::Live;
 use crate::names;
-use crate::objects::Written;
+use crate::objects::{Objects, Written};
+use crate::said::earliest;
 use crate::text::Sampled;
-use crate::uia::{Raised, Uia, UiaText};
 
-/// What arrived.
-pub enum Arrival {
+/// What arrived, with when.
+pub enum Arrival<N> {
     /// A UI Automation event.
-    Uia(Raised),
-    /// A `WinEvent`, with when.
+    Uia {
+        /// When.
+        t: WorldTime,
+        /// Which.
+        signal: Signal,
+        /// Its sender, as it arrived.
+        sender: Found<N>,
+    },
+    /// A `WinEvent`.
     Win(WorldTime, RawEvent),
-    /// The clipboard changed, with when.
+    /// The clipboard changed.
     Clipboard(WorldTime),
 }
 
-/// The focused element with its text.
-struct Focused {
-    id: ElementId,
-    text: UiaText,
-}
-
 /// World capture, on one thread, which waits for applications.
-pub struct Capture {
-    clock: Clock,
-    uia: Uia,
-    msaa: Live,
+pub struct Capture<T: Tree, O, W> {
+    /// UI Automation.
+    pub tree: T,
+    msaa: O,
+    api: W,
     elements: Elements,
     objects: Written,
     facts: Facts,
-    edit: Edit,
-    focused: Option<Focused>,
-    sampled: Sampled<<UiaText as crate::text::Provider>::Range>,
+    controls: Controls,
+    clip: Clip,
+    /// The texts that are read, the focused one among them.
+    texts: BTreeMap<ElementId, (T::Text, Sampled<T::Text>)>,
     /// What could not be recorded, so that the recording is refused.
     pub faults: Vec<String>,
 }
 
-impl Capture {
-    /// Starts capture on this thread: nothing else in the process may use UI
-    /// Automation until it returns. Answers the header and the first lines.
-    /// `recorder` is the recorder's commit.
-    ///
-    /// # Errors
-    ///
-    /// When Windows or UI Automation does not answer.
-    pub fn start(clock: Clock, recorder: String) -> Result<(Self, Vec<Line>)> {
-        let uia = Uia::new(clock)?;
-        let root = uia.root().map_err(|_| windows::core::Error::empty())?;
-        let mut header = desktop::machine(recorder, &clock)?;
-        let mut capture = Self {
-            clock,
-            msaa: Live::new(clock)?,
-            elements: Elements::new(&root),
+impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
+    /// Capture of what these answer, with the desktop's element as `root`
+    /// read it.
+    pub fn new(tree: T, msaa: O, api: W, root: &Found<T::Node>) -> Self {
+        Self {
+            tree,
+            msaa,
+            elements: Elements::new(root),
             objects: Written::default(),
             facts: Facts::default(),
-            edit: Edit::default(),
-            focused: None,
-            sampled: Sampled::default(),
+            controls: Controls::default(),
+            clip: Clip::default(),
+            api,
+            texts: BTreeMap::new(),
             faults: Vec::new(),
-            uia,
-        };
-        header.defaults = capture.elements.defaults().clone();
-        header.custom_properties = capture.uia.custom_properties.clone();
-        header.custom_annotations = capture.uia.custom_annotations.clone();
-        let mut lines = vec![Line::Header(Box::new(header))];
-        lines.extend(capture.facts.session(clock.now())?);
-        Ok((capture, lines))
+        }
     }
 
-    /// UI Automation, to register for its events.
+    /// The defaults a world's header gives.
     #[must_use]
-    pub fn uia(&self) -> &Uia {
-        &self.uia
+    pub fn defaults(&self) -> &BTreeMap<String, Property> {
+        self.elements.defaults()
     }
 
-    /// Reads what the policy asks for after what arrived. With nothing, as
-    /// at the start, it reads the focus and the foreground.
-    pub fn round(&mut self, arrived: Vec<Arrival>) -> Vec<Line> {
+    /// Reads what a world begins with: the input desktop, the clipboard, the
+    /// foreground and the focus.
+    pub fn start(&mut self) -> Vec<Line> {
+        let t = self.api.now();
+        let mut lines = self.session(t);
+        lines.extend(self.clip.read(&mut self.api));
+        let round = Round {
+            first: Some(t),
+            ..Round::default()
+        };
+        lines.extend(self.read(round));
+        lines
+    }
+
+    /// Reads what the policy asks for after what arrived.
+    pub fn round(&mut self, arrived: Vec<Arrival<T::Node>>) -> Vec<Line> {
         let mut round = Round::default();
-        if arrived.is_empty() {
-            round.reads(self.clock.now());
-        }
+        let mut lines = Vec::new();
         for arrival in arrived {
-            self.arrived(arrival, &mut round);
+            match arrival {
+                Arrival::Uia { t, signal, sender } => {
+                    lines.push(round.uia(t, signal, &sender, &self.elements));
+                }
+                Arrival::Win(t, raw) => {
+                    lines.push(round.win(t, &raw));
+                    if raw.event == EVENT_SYSTEM_DESKTOPSWITCH {
+                        lines.extend(self.session(t));
+                    }
+                }
+                Arrival::Clipboard(t) => self.clip.changed(t),
+            }
         }
-        let Round {
-            mut lines,
-            times,
-            senders,
-            objects,
-            mut windows,
-        } = round;
-        let Some((first, last)) = times else {
-            return lines;
-        };
-        lines.extend(self.facts.look(last));
-        let front = self.facts.foreground();
-        windows.extend(front);
-        let cause = Cause {
-            first,
-            last,
-            senders: senders.into_iter().collect(),
-            windows: front.into_iter().collect(),
-        };
-        let (read, focus) = self.elements.read(&mut self.uia, &cause);
-        windows.extend(read.iter().filter_map(window_of));
-        lines.extend(read);
-        self.refocus(focus);
-        let focused = self.focused.as_ref().map(|focused| &focused.id);
-        let changed = cause
-            .senders
-            .iter()
-            .any(|sender| Some(&sender.0) == focused);
-        lines.extend(self.text(Some(first), changed));
-        lines.extend(self.edit.read(first, self.facts.focus()));
-        let objects: Vec<_> = objects.into_iter().collect();
-        lines.extend(self.objects.read(&mut self.msaa, first, &objects));
-        lines.extend(self.facts.read(last, windows));
+        lines.extend(self.read(round));
         lines
     }
 
     /// What can change with no event: the focused text, its caret and
     /// selection, and which processes run.
     pub fn sample(&mut self) -> Vec<Line> {
-        let mut lines = self.text(None, false);
-        let now = self.clock.now();
-        lines.extend(self.edit.read(now, self.facts.focus()));
-        lines.extend(self.facts.exits(now));
+        let mut lines = Vec::new();
+        if let Some(focus) = self.elements.focus().cloned() {
+            lines.extend(self.text(&focus, None, None));
+        }
+        let now = self.api.now();
+        lines.extend(self.control(now));
+        lines.extend(self.facts.exits(&mut self.api));
+        lines
+    }
+
+    /// A step ended: the clipboard may be opened.
+    pub fn step_ended(&mut self) -> Vec<Line> {
+        self.clip.read(&mut self.api)
+    }
+
+    /// The recording ends. Answers the last lines.
+    pub fn end(&mut self) -> Vec<Line> {
+        let lines = self.clip.read(&mut self.api);
+        if self.clip.unread(&mut self.api) {
+            self.faults.push("the clipboard's last text".to_owned());
+        }
         lines
     }
 
     /// The reader's in-process helper registered in a process.
     pub fn helped(&mut self, pid: u32) -> Option<Line> {
-        self.facts.helped(self.clock.now(), pid)
+        self.facts.helped(&mut self.api, pid)
     }
 
-    fn arrived(&mut self, arrival: Arrival, round: &mut Round) {
-        match arrival {
-            Arrival::Uia(raised) => {
-                let Ok(sender) = raised.sender.resolve() else {
-                    self.faults.push("an event's sender was lost".to_owned());
-                    return;
-                };
-                round.reads(raised.t);
-                match self.uia.arrived(sender) {
-                    Ok(found) => {
-                        let kind = EventKind::Uia {
-                            signal: raised.signal,
-                            sender: found.id.clone(),
-                            patterns: names::patterns(&found.props),
-                            cached: self.elements.written(found.props),
-                        };
-                        round.lines.push(Line::Event(Event { t: raised.t, kind }));
-                        round.senders.entry(found.id).or_insert(found.node);
-                    }
-                    Err(Failure::Gone(_) | Failure::Failed) => {
-                        self.faults.push("an event's sender has no name".to_owned());
-                    }
-                }
+    fn session(&mut self, t: WorldTime) -> Vec<Line> {
+        match self.facts.session(&mut self.api, t) {
+            Ok(line) => line.into_iter().collect(),
+            Err(error) => {
+                self.faults.push(format!("the session: {error}"));
+                Vec::new()
             }
-            Arrival::Win(t, raw) => {
-                let object = ObjectId {
-                    hwnd: Hwnd(raw.hwnd.cast_unsigned() as u64),
-                    object: raw.object,
-                    child: raw.child,
-                };
-                let kind = EventKind::Win {
-                    event: raw.event,
+        }
+    }
+
+    fn read(&mut self, round: Round<T::Node>) -> Vec<Line> {
+        let Some(first) = round.first else {
+            return Vec::new();
+        };
+        let turned = round.turned.unwrap_or(first);
+        // The local reads come first, since they are over at once.
+        let mut lines: Vec<_> = self.facts.look(&mut self.api, turned).into_iter().collect();
+        let front = self.facts.front();
+        let (front, focus) =
+            front.map_or((None, None), |front| (front.hwnd, front.gui_thread.focus));
+        let mut named = round.windows.clone();
+        for hwnd in front.into_iter().chain(focus) {
+            earliest(&mut named, hwnd, turned);
+        }
+        lines.extend(self.facts.read(&mut self.api, named));
+        // NVDA asks for the client object of every window above the focus
+        // that UI Automation does not serve.
+        let mut objects = round.objects;
+        let above = front.into_iter().chain(focus);
+        for hwnd in above.flat_map(|hwnd| self.facts.chain(hwnd)) {
+            for object in [OBJID_CLIENT.0, OBJID_WINDOW.0] {
+                let child = 0;
+                let id = ObjectId {
+                    hwnd,
                     object,
-                    thread: raw.thread,
-                    time: raw.time,
+                    child,
                 };
-                round.lines.push(Line::Event(Event { t, kind }));
-                if raw.event == EVENT_SYSTEM_DESKTOPSWITCH {
-                    match self.facts.session(t) {
-                        Ok(lines) => round.lines.extend(lines),
-                        Err(error) => self.faults.push(format!("the session: {error}")),
-                    }
-                }
-                if names_object(&raw) {
-                    round.reads(t);
-                    round.objects.insert(object);
-                    round.windows.insert(object.hwnd);
+                if !self.objects.has(id, turned) {
+                    earliest(&mut objects, id, turned);
                 }
             }
-            Arrival::Clipboard(t) => match desktop::clipboard() {
-                Ok(text) => round.lines.push(Line::Clipboard(Clipboard { t, text })),
-                Err(error) => self.faults.push(format!("the clipboard: {error}")),
-            },
         }
-    }
-}
-
-impl Capture {
-    /// Takes the text of the element that has the focus now.
-    fn refocus(&mut self, focus: Option<IUIAutomationElement>) {
-        let id = self.elements.focus();
-        if self.focused.as_ref().map(|focused| &focused.id) == id {
-            return;
+        let cause = Cause {
+            senders: round.senders,
+            turned,
+            front,
+        };
+        let read = self.elements.read(&mut self.tree, &cause);
+        let inside = read.lines.iter().filter_map(window_of);
+        let inside = inside.filter(|(hwnd, t)| !self.facts.has(*hwnd, *t));
+        let mut windows = BTreeMap::new();
+        for (hwnd, t) in inside {
+            earliest(&mut windows, hwnd, t);
         }
-        self.focused = id.zip(focus).and_then(|(id, focus)| {
-            let text = UiaText::of(&focus, self.clock)?;
-            let id = id.clone();
-            Some(Focused { id, text })
-        });
+        lines.extend(self.facts.read(&mut self.api, windows));
+        lines.extend(read.lines);
+        let caret = focus.and_then(|focus| round.windows.get(&focus)).copied();
+        lines.extend(self.texts(read.texts, &cause, caret, &round.texts));
+        let asked = caret.into_iter().chain(round.turned).min();
+        let asked = asked.unwrap_or_else(|| self.api.now());
+        lines.extend(self.control(asked));
+        lines.extend(self.objects.read(&mut self.msaa, objects));
+        lines
     }
 
-    /// The focused text, with the elements it embeds.
-    fn text(&mut self, t0: Option<WorldTime>, changed: bool) -> Vec<Line> {
-        let Some(Focused { id, text }) = &mut self.focused else {
-            return Vec::new();
-        };
-        let Some(line) = self.sampled.read(text, id, t0, changed) else {
-            return Vec::new();
-        };
-        let now = t0.unwrap_or_else(|| self.clock.now());
-        let embedded = std::mem::take(&mut text.embedded);
-        let mut lines = vec![line];
-        for (id, element) in embedded {
-            if !self.elements.has(&id) {
-                lines.extend(self.elements.add(&mut self.uia, now, &element));
+    /// Reads the texts that events are about, and those not read before.
+    /// `caret` is when the first event arrived from the window with the
+    /// keyboard focus, and `changed` when the last one did that says each
+    /// element's text changed.
+    fn texts(
+        &mut self,
+        found: Vec<(ElementId, T::Node)>,
+        cause: &Cause<T::Node>,
+        caret: Option<WorldTime>,
+        changed: &BTreeMap<ElementId, WorldTime>,
+    ) -> Vec<Line> {
+        let focus = self.elements.focus().cloned();
+        let kept =
+            |id: &ElementId| Some(id) == focus.as_ref() || found.iter().any(|one| one.0 == *id);
+        self.texts.retain(|id, _| kept(id));
+        let mut lines = Vec::new();
+        for (id, node) in found {
+            let mut t = cause.senders.get(&id).map(|sender| sender.0);
+            if Some(&id) == focus.as_ref() {
+                t = t.into_iter().chain(caret).min();
+            }
+            if !self.texts.contains_key(&id) {
+                let Some(text) = self.tree.text(&node) else {
+                    continue;
+                };
+                self.texts.insert(id.clone(), (text, Sampled::default()));
+                t = t.or(Some(cause.turned));
+            }
+            if t.is_some() {
+                lines.extend(self.text(&id, t, changed.get(&id).copied()));
             }
         }
         lines
     }
+
+    /// Reads one text, with the elements it embeds.
+    fn text(
+        &mut self,
+        id: &ElementId,
+        t0: Option<WorldTime>,
+        changed: Option<WorldTime>,
+    ) -> Vec<Line> {
+        let read = self.texts.get_mut(id);
+        let read = read.and_then(|(text, sampled)| sampled.read(text, id, t0, changed));
+        let Some((line, embedded)) = read else {
+            return Vec::new();
+        };
+        let t = t0.unwrap_or_else(|| self.api.now());
+        let mut lines = vec![line];
+        for (id, node) in embedded {
+            if !self.elements.has(&id, t) {
+                lines.extend(self.elements.add(&mut self.tree, t, &node));
+            }
+        }
+        lines
+    }
+
+    /// Reads the control with the keyboard focus, for an event at `t`.
+    fn control(&mut self, t: WorldTime) -> Vec<Line> {
+        let focus = self.facts.front().and_then(|front| front.gui_thread.focus);
+        let control = focus.and_then(|hwnd| Some((hwnd, self.facts.class(hwnd)?)));
+        control.map_or_else(Vec::new, |(hwnd, class)| {
+            self.controls.read(&mut self.api, t, hwnd, normalize(class))
+        })
+    }
 }
 
-/// What one round gathers of its events.
-#[derive(Default)]
-struct Round {
-    /// The events' own lines.
-    lines: Vec<Line>,
-    /// When the first and the last event arrived that something is read for.
-    times: Option<(WorldTime, WorldTime)>,
-    senders: BTreeMap<ElementId, IUIAutomationElement>,
-    objects: BTreeSet<ObjectId>,
-    windows: BTreeSet<Hwnd>,
+/// What one round's events name, each with when the first of them arrived.
+struct Round<N> {
+    /// The first event that something is read for.
+    first: Option<WorldTime>,
+    /// The first that says the focus or the foreground changed.
+    turned: Option<WorldTime>,
+    senders: BTreeMap<ElementId, (WorldTime, N)>,
+    objects: BTreeMap<ObjectId, WorldTime>,
+    windows: BTreeMap<Hwnd, WorldTime>,
+    /// When the last event arrived that says an element's text changed.
+    texts: BTreeMap<ElementId, WorldTime>,
 }
 
-impl Round {
-    fn reads(&mut self, t: WorldTime) {
-        let (first, last) = self.times.unwrap_or((t, t));
-        self.times = Some((first.min(t), last.max(t)));
+impl<N> Default for Round<N> {
+    fn default() -> Self {
+        Self {
+            first: None,
+            turned: None,
+            senders: BTreeMap::new(),
+            objects: BTreeMap::new(),
+            windows: BTreeMap::new(),
+            texts: BTreeMap::new(),
+        }
+    }
+}
+
+impl<N: Clone> Round<N> {
+    fn reads(&mut self, t: WorldTime, turned: bool) {
+        self.first = self.first.into_iter().chain([t]).min();
+        if turned {
+            self.turned = self.turned.into_iter().chain([t]).min();
+        }
+    }
+
+    fn uia(
+        &mut self,
+        t: WorldTime,
+        signal: Signal,
+        sender: &Found<N>,
+        elements: &Elements,
+    ) -> Line {
+        let is = |event: &str| matches!(&signal, Signal::Event(name) if name == event);
+        self.reads(t, is("AutomationFocusChanged"));
+        if is("Text_TextChanged") {
+            let last = self.texts.entry(sender.id.clone()).or_insert(t);
+            *last = t.max(*last);
+        }
+        let first = self.senders.get(&sender.id).map_or(t, |one| one.0.min(t));
+        let node = sender.node.clone();
+        self.senders.insert(sender.id.clone(), (first, node));
+        let kind = EventKind::Uia {
+            signal,
+            sender: sender.id.clone(),
+            patterns: names::patterns(&sender.props),
+            cached: elements.written(sender.props.clone()),
+        };
+        Line::Event(Event { t, kind })
+    }
+
+    fn win(&mut self, t: WorldTime, raw: &RawEvent) -> Line {
+        let object = ObjectId {
+            hwnd: Hwnd(raw.hwnd.cast_unsigned() as u64),
+            object: raw.object,
+            child: raw.child,
+        };
+        if names_object(raw) {
+            let turned = [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_FOCUS];
+            self.reads(t, turned.contains(&raw.event));
+            earliest(&mut self.windows, object.hwnd, t);
+            earliest(&mut self.objects, object, t);
+            // NVDA asks for the client object of one that names its window.
+            if (raw.object, raw.child) == (OBJID_WINDOW.0, 0) {
+                let client = ObjectId {
+                    object: OBJID_CLIENT.0,
+                    ..object
+                };
+                earliest(&mut self.objects, client, t);
+            }
+        }
+        let kind = EventKind::Win {
+            event: raw.event,
+            object,
+            thread: raw.thread,
+            time: raw.time,
+        };
+        Line::Event(Event { t, kind })
     }
 }
 
@@ -273,14 +380,17 @@ fn names_object(raw: &RawEvent) -> bool {
     about && !moved && raw.hwnd != 0 && raw.object != OBJID_CURSOR.0
 }
 
-/// The window an element is.
-fn window_of(line: &Line) -> Option<Hwnd> {
+/// The window an element is, with when its read began.
+fn window_of(line: &Line) -> Option<(Hwnd, WorldTime)> {
     let Line::Element(element) = line else {
         return None;
     };
     let property: &Property = element.props.get("NativeWindowHandle")?;
     match property.plain {
-        Value::I4(hwnd) if hwnd != 0 => Some(Hwnd(hwnd.cast_unsigned().into())),
+        Value::I4(hwnd) if hwnd != 0 => Some((Hwnd(hwnd.cast_unsigned().into()), element.t0)),
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests;

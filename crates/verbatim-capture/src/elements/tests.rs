@@ -7,20 +7,25 @@ use verbatim_world::format::{ElementId, Hwnd, Line, Property, Value, WorldTime};
 use verbatim_world::{Access, Condition, Refusal, Server, SimTime, Walk, Why, World};
 
 use super::{Cause, Elements, Failure, Found, Tree};
-use crate::testing::world;
+use crate::testing::{Time, world};
+use crate::text::tests as text;
 
 /// A desktop of two windows: one with a list of three items and a status
 /// bar that labels it, and another application's.
 #[derive(Clone)]
-struct Fake {
+pub(crate) struct Fake {
     /// Each element's parent and name, in order.
-    tree: Vec<(&'static str, &'static str, &'static str)>,
+    pub tree: Vec<(&'static str, &'static str, &'static str)>,
     labelled: BTreeMap<&'static str, &'static str>,
-    focus: &'static str,
-    now: u64,
+    /// What each element with text says.
+    pub texts: BTreeMap<&'static str, text::Fake>,
+    pub focus: &'static str,
+    /// The element of every window.
+    pub window: &'static str,
+    pub time: Time,
 }
 
-fn desktop() -> Fake {
+pub(crate) fn desktop() -> Fake {
     Fake {
         tree: vec![
             ("desktop", "", "Desktop"),
@@ -34,14 +39,16 @@ fn desktop() -> Fake {
             ("icon", "b", "icon"),
         ],
         labelled: BTreeMap::from([("b", "status")]),
+        texts: BTreeMap::new(),
         focus: "b",
-        now: 100,
+        window: "folder",
+        time: Time::at(100),
     }
 }
 
 impl Fake {
-    fn found(&mut self, id: &str, children: bool) -> Found<&'static str> {
-        self.now += 1;
+    pub fn found(&mut self, id: &str, children: bool) -> Found<&'static str> {
+        self.time.tick();
         let place = self.tree.iter().position(|one| one.0 == id);
         let place = place.expect("an element");
         let (id, _, name) = self.tree[place];
@@ -56,7 +63,7 @@ impl Fake {
             ("IsControlElement".to_owned(), both(Value::Bool(true))),
             (
                 "IsTextPatternAvailable".to_owned(),
-                both(Value::Bool(false)),
+                both(Value::Bool(self.texts.contains_key(id))),
             ),
             (
                 "HelpText".to_owned(),
@@ -82,7 +89,7 @@ impl Fake {
                 .map(|label| (named(label), *label))
                 .into_iter()
                 .collect(),
-            ended: WorldTime(self.now),
+            ended: self.time.now(),
             children: children.then(|| {
                 let found = inside.into_iter().map(|child| self.found(child, false));
                 found.collect()
@@ -91,12 +98,13 @@ impl Fake {
     }
 }
 
-fn named(id: &str) -> ElementId {
+pub(crate) fn named(id: &str) -> ElementId {
     ElementId(id.to_owned())
 }
 
 impl Tree for Fake {
     type Node = &'static str;
+    type Text = text::Fake;
 
     fn read(
         &mut self,
@@ -108,7 +116,7 @@ impl Tree for Fake {
             "every application is asked"
         );
         if !self.tree.iter().any(|one| one.0 == *node) {
-            return Err(Failure::Gone(WorldTime(self.now)));
+            return Err(Failure::Gone(self.time.now()));
         }
         Ok(self.found(node, children))
     }
@@ -124,16 +132,22 @@ impl Tree for Fake {
     }
 
     fn of_window(&mut self, _: Hwnd) -> Result<Found<&'static str>, Failure> {
-        Ok(self.found("folder", true))
+        Ok(self.found(self.window, true))
+    }
+
+    fn text(&mut self, node: &&'static str) -> Option<text::Fake> {
+        self.texts.get(node).cloned()
     }
 }
 
 fn cause(t: u64, senders: &[&'static str]) -> Cause<&'static str> {
     Cause {
-        first: WorldTime(t),
-        last: WorldTime(t),
-        senders: senders.iter().map(|id| (named(id), *id)).collect(),
-        windows: Vec::new(),
+        senders: senders
+            .iter()
+            .map(|id| (named(id), (WorldTime(t), *id)))
+            .collect(),
+        turned: WorldTime(t),
+        front: None,
     }
 }
 
@@ -141,8 +155,7 @@ fn cause(t: u64, senders: &[&'static str]) -> Cause<&'static str> {
 fn a_reader_of_what_the_policy_covers_meets_no_miss() {
     let mut fake = desktop();
     let mut elements = Elements::new(&fake.found("desktop", false));
-    let (lines, focus) = elements.read(&mut fake, &cause(50, &["b"]));
-    assert_eq!(focus, Some("b"));
+    let lines = elements.read(&mut fake, &cause(50, &["b"])).lines;
     let mut server = Server::new(world(elements.defaults(), &lines));
     let now = SimTime(50);
     assert_eq!(server.focused(now), Ok(named("b")));
@@ -180,10 +193,10 @@ fn only_what_changed_is_written_again() {
     let mut fake = desktop();
     let mut elements = Elements::new(&fake.found("desktop", false));
     elements.read(&mut fake, &cause(50, &["b"]));
-    let (lines, _) = elements.read(&mut fake, &cause(200, &["b"]));
+    let lines = elements.read(&mut fake, &cause(200, &["b"])).lines;
     assert!(lines.is_empty(), "{lines:?}");
     fake.tree[7].2 = "d.txt";
-    let (lines, _) = elements.read(&mut fake, &cause(300, &["b"]));
+    let lines = elements.read(&mut fake, &cause(300, &["b"])).lines;
     let [Line::Element(item)] = lines.as_slice() else {
         panic!("{lines:?}");
     };
@@ -194,9 +207,10 @@ fn only_what_changed_is_written_again() {
 fn an_ancestor_that_changed_keeps_its_children() {
     let mut fake = desktop();
     let mut elements = Elements::new(&fake.found("desktop", false));
-    let (mut lines, _) = elements.read(&mut fake, &cause(50, &["list"]));
+    let mut lines = elements.read(&mut fake, &cause(50, &["list"])).lines;
     fake.tree[1].2 = "renamed";
-    lines.extend(elements.read(&mut fake, &cause(300, &["b"])).0);
+    fake.time.0.set(300);
+    lines.extend(elements.read(&mut fake, &cause(300, &["b"])).lines);
     let mut server = Server::new(world(elements.defaults(), &lines));
     let now = SimTime(300);
     let name = server.property(now, named("folder"), "Name".to_owned(), Access::Plain);
@@ -209,12 +223,12 @@ fn an_ancestor_that_changed_keeps_its_children() {
 fn a_sender_that_went_is_written_once_as_gone() {
     let mut fake = desktop();
     let mut elements = Elements::new(&fake.found("desktop", false));
-    let (mut lines, _) = elements.read(&mut fake, &cause(50, &["c"]));
+    let mut lines = elements.read(&mut fake, &cause(50, &["c"])).lines;
     fake.tree.remove(7);
-    let at = fake.now;
-    let (gone, _) = elements.read(&mut fake, &cause(at, &["c"]));
+    let at = fake.time.0.get();
+    let gone = elements.read(&mut fake, &cause(at, &["c"])).lines;
     lines.extend(gone);
-    let (again, _) = elements.read(&mut fake, &cause(at + 100, &["c"]));
+    let again = elements.read(&mut fake, &cause(at + 100, &["c"])).lines;
     assert!(again.is_empty(), "{again:?}");
     let mut server = Server::new(world(elements.defaults(), &lines));
     let runtime_id = server.runtime_id(SimTime(at), named("c"));
@@ -229,6 +243,23 @@ fn an_ancestor_chain_that_never_ends_is_left() {
     // The list's parent is its own item.
     fake.tree[3].1 = "b";
     let mut elements = Elements::new(&fake.found("desktop", false));
-    let (lines, _) = elements.read(&mut fake, &cause(50, &["b"]));
+    let lines = elements.read(&mut fake, &cause(50, &["b"])).lines;
     let _: World = world(elements.defaults(), &lines);
+}
+
+/// The list raised an event after the focus did, and is its parent.
+#[test]
+fn what_two_events_lead_to_is_dated_by_the_first() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let both = Cause {
+        turned: WorldTime(50),
+        ..cause(80, &["list"])
+    };
+    let lines = elements.read(&mut fake, &both).lines;
+    let mut server = Server::new(world(elements.defaults(), &lines));
+    let parent = server.walk(SimTime(50), named("b"), Walk::Parent, Condition::All);
+    assert_eq!(parent, Ok(Some(named("list"))));
+    let name = server.property(SimTime(50), named("list"), "Name".to_owned(), Access::Plain);
+    assert_eq!(name, Ok(Value::Text("Items".to_owned())));
 }

@@ -1,17 +1,15 @@
-//! What Windows itself answers: windows, processes, the foreground, the
-//! input desktop, the clipboard and the machine's facts. All but one of the
-//! calls are local.
+//! What Windows itself answers ([`Windows`]), by `verbatim-win32`'s reads
+//! where it has them, and the machine's facts.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use verbatim_world::format::{
-    Desktop, Foreground, Gone, GuiThread, Helper, Hwnd, Line, Process, ProcessEvent, Subject,
-    Thread, Window, WorldTime,
-};
-use verbatim_world::profile_owner;
-use windows::Win32::Foundation::{FILETIME, HANDLE, HGLOBAL, HWND, RECT, WAIT_TIMEOUT};
+use verbatim_process::session;
+use verbatim_win32::window as win32;
+use verbatim_world::format::{GuiThread, Helper, Hwnd, Process, ProcessEvent, Window, WorldTime};
+use windows::Win32::Foundation::{FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, WAIT_TIMEOUT, WPARAM};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+    CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
+    OpenClipboard,
 };
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
@@ -28,17 +26,23 @@ use windows::Win32::System::Threading::{
     ProcessMachineTypeInfo, QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::UI::Accessibility::UiaHasServerSideProvider;
-use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+use windows::Win32::UI::Controls::EM_GETSEL;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_PARENT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
-    GetDlgCtrlID, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsWindow, IsWindowVisible,
+    GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetDlgCtrlID, GetGUIThreadInfo,
+    GetWindowLongW, GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow,
+    SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXT,
 };
 use windows::core::{Owned, PWSTR, Result};
 
+use crate::clock::Clock;
+use crate::facts::{Answer, Front, Windows};
+
 mod machine;
 
-pub use machine::machine;
+pub use machine::{header, people};
+
+/// How long a message waits for its answer, in milliseconds.
+const TIMEOUT: u32 = 2000;
 
 /// A window's handle.
 #[must_use]
@@ -56,146 +60,142 @@ pub fn window(hwnd: HWND) -> Option<Hwnd> {
     (!hwnd.0.is_null()).then(|| Hwnd(hwnd.0.expose_provenance() as u64))
 }
 
-/// What was written of Windows so far. Each fact is written again only when
-/// it changed.
-#[derive(Default)]
-pub struct Facts {
-    windows: BTreeMap<Hwnd, Window>,
-    processes: BTreeMap<u32, (Owned<HANDLE>, Process)>,
-    threads: BTreeMap<u32, GuiThread>,
-    foreground: Option<(Option<Hwnd>, GuiThread)>,
-    desktop: Option<(String, bool)>,
+/// A handle as `verbatim-win32` takes it.
+fn raw(hwnd: Hwnd) -> isize {
+    handle(hwnd).0.addr().cast_signed()
 }
 
-impl Facts {
-    /// The foreground window.
+/// A handle as `verbatim-win32` answers it, none for 0.
+fn answered(handle: isize) -> Option<Hwnd> {
+    (handle != 0).then_some(Hwnd(handle.cast_unsigned() as u64))
+}
+
+/// This machine's Windows.
+pub struct Machine {
+    clock: Clock,
+    /// The processes asked about, held so that none's id is another's.
+    processes: BTreeMap<u32, Owned<HANDLE>>,
+}
+
+impl Machine {
+    /// This machine's Windows, its times on this clock.
     #[must_use]
-    pub fn foreground(&self) -> Option<Hwnd> {
-        self.foreground.and_then(|foreground| foreground.0)
+    pub fn new(clock: Clock) -> Self {
+        Self {
+            clock,
+            processes: BTreeMap::new(),
+        }
+    }
+}
+
+impl Windows for Machine {
+    fn now(&self) -> WorldTime {
+        self.clock.now()
     }
 
-    /// The window with the keyboard focus.
-    #[must_use]
-    pub fn focus(&self) -> Option<Hwnd> {
-        self.foreground.and_then(|foreground| foreground.1.focus)
+    fn foreground(&mut self) -> Front {
+        let hwnd = answered(win32::foreground_window_handle());
+        let tid = hwnd.map(|hwnd| owner(handle(hwnd)).0);
+        Front {
+            hwnd,
+            tid: tid.filter(|tid| *tid != 0),
+            // Thread 0 is the foreground's, whichever it is.
+            gui_thread: gui_thread(0),
+        }
     }
 
-    /// The input desktop and the foreground, at `t`.
-    ///
-    /// # Errors
-    ///
-    /// When Windows does not say whether the session is locked.
-    pub fn session(&mut self, t: WorldTime) -> Result<Vec<Line>> {
-        let mut lines = Vec::new();
-        let session = verbatim_process::session::current()?;
+    fn thread(&mut self, tid: u32) -> GuiThread {
+        gui_thread(tid)
+    }
+
+    fn window(&mut self, hwnd: Hwnd, served: bool) -> Option<Window> {
+        facts(hwnd, served)
+    }
+
+    fn process(&mut self, pid: u32) -> Option<Process> {
+        let (held, process) = process(pid)?;
+        self.processes.insert(pid, held);
+        Some(process)
+    }
+
+    fn exited(&mut self, pid: u32) -> bool {
+        let Some(held) = self.processes.get(&pid) else {
+            return false;
+        };
+        // SAFETY: the live handle held here; a wait of 0 only asks.
+        let exited = unsafe { WaitForSingleObject(**held, 0) } != WAIT_TIMEOUT;
+        if exited {
+            self.processes.remove(&pid);
+        }
+        exited
+    }
+
+    fn session(&mut self) -> Result<(String, bool)> {
         // Only the secure desktop cannot be opened.
         let secure = || "Winlogon".to_owned();
-        let desktop = session.input_desktop_name.unwrap_or_else(secure);
-        let desktop = (desktop, locked()?);
-        if self.desktop.as_ref() != Some(&desktop) {
-            lines.push(Line::Desktop(Desktop {
-                t,
-                input_desktop: desktop.0.clone(),
-                locked: desktop.1,
-            }));
-            self.desktop = Some(desktop);
-        }
-        Ok(lines)
+        let desktop = session::current()?.input_desktop_name;
+        Ok((desktop.unwrap_or_else(secure), locked()?))
     }
 
-    /// The foreground, at `t`.
-    pub fn look(&mut self, t: WorldTime) -> Option<Line> {
+    fn send(&mut self, hwnd: Hwnd, msg: u32, wparam: u64) -> Option<Answer> {
+        let window = handle(hwnd);
+        let wparam = usize::try_from(wparam).ok()?;
+        match msg {
+            WM_GETTEXT => {
+                let mut text = vec![0_u16; wparam];
+                let to = text.as_mut_ptr().expose_provenance().cast_signed();
+                let copied = ask(window, msg, wparam, to)?;
+                text.truncate(usize::try_from(copied).ok()? + 1);
+                let bytes = text.iter().flat_map(|unit| unit.to_le_bytes());
+                Some((copied as i64, Some(bytes.collect())))
+            }
+            EM_GETSEL => {
+                let (mut start, mut end) = (0_u32, 0_u32);
+                let from = (&raw mut start).expose_provenance();
+                let to = (&raw mut end).expose_provenance().cast_signed();
+                let packed = ask(window, msg, from, to)?;
+                let selection = [start.to_le_bytes(), end.to_le_bytes()].concat();
+                Some((packed as i64, Some(selection)))
+            }
+            _ => Some((ask(window, msg, wparam, 0)? as i64, None)),
+        }
+    }
+
+    fn clipboard_number(&mut self) -> u32 {
         // SAFETY: a local call with no arguments.
-        let front = unsafe { GetForegroundWindow() };
-        let (tid, _) = owner(front);
-        // Thread 0 is the foreground's, whichever it is.
-        let gui_thread = gui_thread(0);
-        let front = (window(front), gui_thread);
-        (self.foreground != Some(front)).then(|| {
-            self.foreground = Some(front);
-            Line::Foreground(Foreground {
-                t,
-                hwnd: front.0,
-                tid: (tid != 0).then_some(tid),
-                gui_thread,
-            })
-        })
+        unsafe { GetClipboardSequenceNumber() }
     }
 
-    /// The facts of each of these windows, its ancestors and its owner, with
-    /// its thread's and its process's, at `t`.
-    pub fn read(&mut self, t: WorldTime, named: BTreeSet<Hwnd>) -> Vec<Line> {
-        let mut lines = Vec::new();
-        let mut waiting: Vec<Hwnd> = named.into_iter().collect();
-        let mut read = BTreeSet::new();
-        while let Some(hwnd) = waiting.pop() {
-            if !read.insert(hwnd) {
-                continue;
-            }
-            let server = self.windows.get(&hwnd).map(|last| last.uia_server_side);
-            let Some(now) = facts(hwnd, t, server == Some(true)) else {
-                if self.windows.remove(&hwnd).is_some() {
-                    let what = Subject::Window(hwnd);
-                    lines.push(Line::Gone(Gone { t, what }));
-                }
-                continue;
-            };
-            waiting.extend(now.parent.iter().chain(&now.owner));
-            self.thread(t, now.tid, &mut lines);
-            if !self.processes.contains_key(&now.pid)
-                && let Some((held, process)) = process(t, now.pid)
-            {
-                lines.push(Line::Process(process.clone()));
-                self.processes.insert(now.pid, (held, process));
-            }
-            let last = self.windows.get(&hwnd);
-            if last.is_none_or(|last| Window { t, ..last.clone() } != now) {
-                self.windows.insert(hwnd, now.clone());
-                lines.push(Line::Window(now));
-            }
-        }
-        lines
+    fn clipboard(&mut self) -> Result<(Option<String>, u32)> {
+        // SAFETY: no window is named; it is closed below.
+        unsafe { OpenClipboard(None) }?;
+        let text = clipboard_text();
+        // After the text, which an application may have made only now.
+        let number = self.clipboard_number();
+        // SAFETY: opened above.
+        unsafe { CloseClipboard() }?;
+        Ok((text?, number))
     }
+}
 
-    fn thread(&mut self, t: WorldTime, tid: u32, lines: &mut Vec<Line>) {
-        let gui_thread = gui_thread(tid);
-        if self.threads.insert(tid, gui_thread) != Some(gui_thread) {
-            lines.push(Line::Thread(Thread { t, tid, gui_thread }));
-        }
-    }
-
-    /// The processes that exited since the last look, at `t`.
-    pub fn exits(&mut self, t: WorldTime) -> Vec<Line> {
-        let exited = self.processes.extract_if(.., |_, (held, _)| {
-            // SAFETY: the live handle held here; a wait of 0 only asks.
-            let waited = unsafe { WaitForSingleObject(**held, 0) };
-            waited != WAIT_TIMEOUT
-        });
-        let lines = exited.map(|(_, (_, process))| {
-            Line::Process(Process {
-                t,
-                event: ProcessEvent::Exit,
-                ..process
-            })
-        });
-        lines.collect()
-    }
-
-    /// The reader's in-process helper registered in a process, at `t`.
-    pub fn helped(&mut self, t: WorldTime, pid: u32) -> Option<Line> {
-        let (held, process) = match self.processes.remove(&pid) {
-            Some(known) => known,
-            None => process(t, pid)?,
-        };
-        let helper = Helper::Registered;
-        let process = Process {
-            t,
-            helper,
-            ..process
-        };
-        self.processes.insert(pid, (held, process.clone()));
-        Some(Line::Process(process))
-    }
+/// A message's answer, none when its window does not answer.
+fn ask(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> Option<isize> {
+    let mut answer = 0;
+    // SAFETY: the messages sent here write at most to the buffers their
+    // parameters name, which outlive the call; the system carries these to
+    // another process and back.
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            hwnd,
+            msg,
+            WPARAM(wparam),
+            LPARAM(lparam),
+            SMTO_ABORTIFHUNG,
+            TIMEOUT,
+            Some(&raw mut answer),
+        )
+    };
+    (sent.0 != 0).then_some(answer.cast_signed())
 }
 
 /// A window's thread and process, 0 for one that went.
@@ -206,61 +206,47 @@ fn owner(hwnd: HWND) -> (u32, u32) {
     (tid, pid)
 }
 
-/// A window's facts, none for one that went. `server` is whether it is known
+/// A window's facts, none for one that went. `served` is whether it is known
 /// to have a server-side provider, which is asked of the window, by a
 /// message, only until it says so: Windows can wrongly answer no.
-fn facts(hwnd: Hwnd, t: WorldTime, server: bool) -> Option<Window> {
-    let window = handle(hwnd);
-    // SAFETY: any handle is tolerated, as it is by every call below.
-    if !unsafe { IsWindow(Some(window)) }.as_bool() {
+fn facts(hwnd: Hwnd, served: bool) -> Option<Window> {
+    let (window, number) = (handle(hwnd), raw(hwnd));
+    if !win32::window_exists(number) {
         return None;
     }
-    let (mut class, mut text) = ([0; 256], [0; 512]);
-    // SAFETY: the buffer outlives the call.
-    let class_length = unsafe { GetClassNameW(window, &mut class) };
-    // SAFETY: as above.
-    let text_length = unsafe { InternalGetWindowText(window, &mut text) };
-    let string = |buffer: &[u16], length: i32| {
-        let length = usize::try_from(length).unwrap_or(0);
-        String::from_utf16_lossy(&buffer[..length])
-    };
-    // SAFETY: a local read.
-    let style = unsafe { GetWindowLongW(window, GWL_STYLE) }.cast_unsigned();
-    // SAFETY: as above.
-    let exstyle = unsafe { GetWindowLongW(window, GWL_EXSTYLE) }.cast_unsigned();
-    let mut rect = RECT::default();
-    // SAFETY: a local out-parameter. It fails only once the window went.
-    unsafe { GetWindowRect(window, &raw mut rect) }.ok()?;
-    // SAFETY: a local call.
+    // `verbatim-win32`'s own answers none for a text of spaces.
+    let mut text = [0; 512];
+    // SAFETY: the buffer outlives the call; any handle is tolerated.
+    let length = unsafe { InternalGetWindowText(window, &mut text) };
+    let length = usize::try_from(length).unwrap_or(0);
+    // It fails only once the window went.
+    let rect = win32::rect(number)?;
+    // SAFETY: a local call, as are those below; any handle is tolerated.
     let hung = unsafe { IsHungAppWindow(window) }.as_bool();
     let (tid, pid) = owner(window);
     Some(Window {
-        t,
+        t: WorldTime(0),
+        ended: None,
         hwnd,
-        class: string(&class, class_length),
-        text: string(&text, text_length),
-        style,
-        exstyle,
-        // SAFETY: a local call.
+        class: win32::window_class_name(number),
+        text: String::from_utf16_lossy(&text[..length]),
+        // SAFETY: as above.
+        style: unsafe { GetWindowLongW(window, GWL_STYLE) }.cast_unsigned(),
+        // SAFETY: as above.
+        exstyle: unsafe { GetWindowLongW(window, GWL_EXSTYLE) }.cast_unsigned(),
+        // SAFETY: as above.
         control_id: unsafe { GetDlgCtrlID(window) },
-        // SAFETY: as above.
-        parent: self::window(unsafe { GetAncestor(window, GA_PARENT) }),
-        // SAFETY: as above.
-        owner: unsafe { GetWindow(window, GW_OWNER) }
-            .ok()
-            .and_then(self::window),
+        parent: answered(win32::parent(number)),
+        owner: answered(win32::related(number, GW_OWNER)),
         pid,
         tid,
-        // SAFETY: as above.
-        visible: unsafe { IsWindowVisible(window) }.as_bool(),
-        // SAFETY: as above.
-        enabled: unsafe { IsWindowEnabled(window) }.as_bool(),
+        visible: win32::window_is_visible(number),
+        enabled: win32::is_enabled(number),
         rect: [rect.left, rect.top, rect.right, rect.bottom],
         hung,
         // SAFETY: a message to a window that answers.
-        uia_server_side: server || (!hung && unsafe { UiaHasServerSideProvider(window) }.as_bool()),
-        ghost: verbatim_win32::window::ghost_of(window.0.addr().cast_signed())
-            .map(|ghost| Hwnd(ghost.cast_unsigned() as u64)),
+        uia_server_side: served || (!hung && unsafe { UiaHasServerSideProvider(window) }.as_bool()),
+        ghost: win32::ghost_of(number).and_then(answered),
     })
 }
 
@@ -293,7 +279,7 @@ fn gui_thread(tid: u32) -> GuiThread {
 
 /// A process as it is now, with a handle that keeps its id its own; none for
 /// one that this one may not ask about.
-fn process(t: WorldTime, pid: u32) -> Option<(Owned<HANDLE>, Process)> {
+fn process(pid: u32) -> Option<(Owned<HANDLE>, Process)> {
     let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
     // SAFETY: no pointer is passed.
     let opened = unsafe { OpenProcess(access, false, pid) }.ok()?;
@@ -334,7 +320,8 @@ fn process(t: WorldTime, pid: u32) -> Option<(Owned<HANDLE>, Process)> {
     let string = |name| version.as_ref().and_then(|version| version.string(name));
     let created = u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime);
     let process = Process {
-        t,
+        t: WorldTime(0),
+        ended: None,
         pid,
         created,
         identity,
@@ -343,19 +330,9 @@ fn process(t: WorldTime, pid: u32) -> Option<(Owned<HANDLE>, Process)> {
         product: string("ProductName"),
         version: string("ProductVersion"),
         architecture,
-        image: nobodys(image),
+        image,
     };
     Some((held, process))
-}
-
-/// A path with the account whose profile folder it is in written as `user`:
-/// an application installed for one account has no other place, and no
-/// reader speaks the path (Claude, 2026-12-04).
-fn nobodys(path: String) -> String {
-    match profile_owner(&path) {
-        Some(owner) => path.replacen(&format!("\\{owner}\\"), "\\user\\", 1),
-        None => path,
-    }
 }
 
 /// Whether the session is locked.
@@ -381,20 +358,7 @@ fn locked() -> Result<bool> {
     Ok(flags.cast_unsigned() == WTS_SESSIONSTATE_LOCK)
 }
 
-/// The clipboard's text, none when it holds none.
-///
-/// # Errors
-///
-/// When another program holds the clipboard.
-pub fn clipboard() -> Result<Option<String>> {
-    // SAFETY: no window is named; it is closed below.
-    unsafe { OpenClipboard(None) }?;
-    let text = clipboard_text();
-    // SAFETY: opened above.
-    unsafe { CloseClipboard() }?;
-    text
-}
-
+/// The open clipboard's text, none when it holds none.
 fn clipboard_text() -> Result<Option<String>> {
     let format = u32::from(CF_UNICODETEXT.0);
     // SAFETY: a local call.
@@ -421,43 +385,44 @@ fn clipboard_text() -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_world::format::{Line, Subject};
     use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
 
     use super::*;
+    use crate::facts::Facts;
     use crate::testing::control;
 
     #[test]
     fn a_windows_facts_are_written_when_they_change() {
         let control = control();
         let hwnd = window(control).expect("a handle");
+        let mut machine = Machine::new(Clock::start());
         let mut facts = Facts::default();
-        let named = BTreeSet::from([hwnd]);
-        let lines = facts.read(WorldTime(10), named.clone());
+        let mut read = || {
+            let t = machine.now();
+            facts.read(&mut machine, BTreeMap::from([(hwnd, t)]))
+        };
+        let lines = read();
         let process = lines.iter().find_map(|line| match line {
             Line::Process(process) if process.pid == std::process::id() => Some(process),
             _ => None,
         });
         let process = process.expect("this process");
-        assert_eq!(profile_owner(&process.image), None);
+        let own = std::env::current_exe().expect("this program");
+        assert_eq!(process.image, own.to_string_lossy());
         let edit = lines.iter().find_map(|line| match line {
             Line::Window(window) if window.hwnd == hwnd => Some(window),
             _ => None,
         });
         let edit = edit.expect("the control");
         assert_eq!((edit.class.as_str(), edit.pid), ("Edit", process.pid));
-        assert!(facts.read(WorldTime(20), named.clone()).is_empty());
+        assert!(read().is_empty());
         // SAFETY: the window made above, on its own thread.
         unsafe { DestroyWindow(control) }.expect("it goes");
-        let lines = facts.read(WorldTime(30), named);
+        let lines = read();
         let [Line::Gone(gone)] = lines.as_slice() else {
             panic!("{lines:?}");
         };
         assert_eq!(gone.what, Subject::Window(hwnd));
-    }
-
-    #[test]
-    fn a_path_names_no_account() {
-        let path = r"C:@Users@someone@AppData@Local@app.exe".replace('@', "\\");
-        assert_eq!(nobodys(path.clone()), path.replace("someone", "user"));
     }
 }

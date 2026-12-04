@@ -477,7 +477,7 @@ fn a_world_is_refused_rather_than_repaired() {
     // A recorded "none" is written, never left out.
     let why = refused(r#"{"clipboard":{"t":0}}"#);
     assert!(why.starts_with("missing field `text`"), "{why}");
-    let why = refused(r#"{"clipboard":{"t":0,"text":null,"more":1}}"#);
+    let why = refused(r#"{"clipboard":{"t":0,"text":"none","more":1}}"#);
     assert!(why.starts_with("unknown field `more`"), "{why}");
     let why = refused(r#"{"display":{"t":0}}"#);
     assert!(why.starts_with("unknown variant `display`"), "{why}");

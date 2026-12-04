@@ -5,7 +5,11 @@
 //! find is written as one (`null`, `"none"`, `false`); a fact it did not
 //! look for is written as `"unrecorded"` or an incomplete list, or its
 //! name is left out of a map, and reading it is a miss. The fields that may
-//! be left out are [`Property::remote`] and [`Header::defaults`].
+//! be left out are [`Property::remote`], [`Header::defaults`] and the
+//! `ended` of a line with one time.
+//!
+//! A line that a read found has that read's own times: its start is when the
+//! event that caused it arrived, or when it began for one that no event did.
 //!
 //! An element's name is its runtime id's numbers with dots between them in
 //! a captured world, so that whatever watched the reader can name what the
@@ -156,6 +160,9 @@ pub struct Header {
 pub struct Process {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The process id.
     pub pid: u32,
     /// The system's creation time, telling a reused id apart.
@@ -208,6 +215,9 @@ pub enum Helper {
 pub struct Window {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The window.
     pub hwnd: Hwnd,
     /// Its class.
@@ -252,6 +262,9 @@ pub struct Window {
 pub struct Foreground {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The window, `null` when there is none.
     #[serde(deserialize_with = "required")]
     pub hwnd: Option<Hwnd>,
@@ -291,6 +304,9 @@ pub struct GuiThread {
 pub struct Thread {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The thread.
     pub tid: u32,
     /// Its GUI state.
@@ -303,6 +319,9 @@ pub struct Thread {
 pub struct Desktop {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// Its name.
     pub input_desktop: String,
     /// Whether the session is locked.
@@ -419,6 +438,9 @@ pub struct Element {
 pub struct Focus {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The element.
     pub id: ElementId,
 }
@@ -429,6 +451,9 @@ pub struct Focus {
 pub struct Gone {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// What.
     pub what: Subject,
 }
@@ -619,6 +644,9 @@ pub struct Embedded {
 pub struct MessageLine {
     /// When.
     pub t: WorldTime,
+    /// When the read that found it ended, left out for `t`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<WorldTime>,
     /// The window.
     pub hwnd: Hwnd,
     /// The message.
@@ -855,7 +883,7 @@ pub enum ReaderEvent {
 pub struct Clipboard {
     /// When it changed.
     pub t: WorldTime,
-    /// Its text, `null` when it holds none.
-    #[serde(deserialize_with = "required")]
-    pub text: Option<String>,
+    /// Its text, `"none"` when it holds none, and `"unrecorded"` for a
+    /// change that another followed before the recorder read it.
+    pub text: Link<String>,
 }

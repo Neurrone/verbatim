@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use verbatim_world::format::{Gone, Line, Link, Msaa, ObjectId, Subject, WorldTime};
 
 use crate::elements::Failure;
+use crate::said::{Said, in_order};
 
 /// The most ancestors read of an object.
 const DEEPEST: usize = 200;
@@ -22,35 +23,38 @@ pub trait Objects {
 
 /// What was written of the objects so far, `None` for one gone.
 #[derive(Debug, Default)]
-pub struct Written(BTreeMap<ObjectId, Option<Msaa>>);
+pub struct Written(Said<ObjectId, Option<Msaa>>);
 
 impl Written {
-    /// Reads what the policy asks for after events at `t0` from `senders`.
-    /// Answers the lines for what the world does not say yet.
+    /// Whether the world answers for an object at `t`.
+    #[must_use]
+    pub fn has(&self, id: ObjectId, t: WorldTime) -> bool {
+        self.0.at(&id, t).is_some()
+    }
+
+    /// Reads what the policy asks for after events from `senders` at these
+    /// times. Answers the lines for what the world does not say yet.
     pub fn read(
         &mut self,
         objects: &mut impl Objects,
-        t0: WorldTime,
-        senders: &[ObjectId],
+        senders: BTreeMap<ObjectId, WorldTime>,
     ) -> Vec<Line> {
         let mut round = Round {
             written: &mut self.0,
             objects,
-            t0,
             read: BTreeMap::new(),
             lines: Vec::new(),
         };
-        for sender in senders {
-            round.chain(*sender);
+        for (t, sender) in in_order(senders) {
+            round.chain(sender, t);
         }
         round.lines
     }
 }
 
 struct Round<'a, O> {
-    written: &'a mut BTreeMap<ObjectId, Option<Msaa>>,
+    written: &'a mut Said<ObjectId, Option<Msaa>>,
     objects: &'a mut O,
-    t0: WorldTime,
     /// What this round read, so that each object is read once.
     read: BTreeMap<ObjectId, Option<Msaa>>,
     lines: Vec<Line>,
@@ -59,18 +63,18 @@ struct Round<'a, O> {
 impl<O: Objects> Round<'_, O> {
     /// Reads an object, its focused object, its children, its siblings and
     /// its ancestors, the nearest first.
-    fn chain(&mut self, id: ObjectId) {
+    fn chain(&mut self, id: ObjectId, t: WorldTime) {
         let mut next = id;
         for above in 0..DEEPEST {
-            let Some(object) = self.read(next) else {
+            let Some(object) = self.read(next, t) else {
                 return;
             };
             if above < 2 {
                 if let Link::Is(focused) = object.focus {
-                    self.read(focused);
+                    self.read(focused, t);
                 }
                 for child in object.children.items {
-                    self.read(child);
+                    self.read(child, t);
                 }
             }
             let Link::Is(parent) = object.parent else {
@@ -80,40 +84,34 @@ impl<O: Objects> Round<'_, O> {
         }
     }
 
-    fn read(&mut self, id: ObjectId) -> Option<Msaa> {
+    fn read(&mut self, id: ObjectId, t: WorldTime) -> Option<Msaa> {
         if let Some(read) = self.read.get(&id) {
             return read.clone();
         }
-        let read = match self.objects.read(id) {
-            Ok(mut object) => {
-                object.t0 = self.t0;
-                object.t1 = object.t1.max(self.t0);
-                let last = self.written.get(&id).and_then(Option::as_ref);
-                if last.is_none_or(|last| !says_same(&object, last)) {
-                    self.written.insert(id, Some(object.clone()));
-                    self.lines.push(Line::Msaa(Box::new(object.clone())));
-                }
-                Some(object)
+        let (read, ended) = match self.objects.read(id) {
+            Ok(object) => (Some(object), None),
+            Err(Failure::Gone(ended)) => (None, Some(ended)),
+            Err(Failure::Failed) => {
+                self.read.insert(id, None);
+                return None;
             }
-            Err(Failure::Gone(t)) => {
-                if !matches!(self.written.insert(id, None), Some(None)) {
-                    let what = Subject::Object(id);
-                    self.lines.push(Line::Gone(Gone { t, what }));
-                }
-                None
-            }
-            Err(Failure::Failed) => None,
         };
+        // Its own times are no news.
+        let fact = read.clone().map(|object| Msaa {
+            t0: WorldTime(0),
+            t1: WorldTime(0),
+            ..object
+        });
+        if self.written.news(id, t, fact) {
+            let what = Subject::Object(id);
+            self.lines.push(match read.clone() {
+                Some(object) => Line::Msaa(Box::new(Msaa { t0: t, ..object })),
+                None => Line::Gone(Gone { t, ended, what }),
+            });
+        }
         self.read.insert(id, read.clone());
         read
     }
-}
-
-fn says_same(new: &Msaa, last: &Msaa) -> bool {
-    new.props == last.props
-        && new.parent == last.parent
-        && new.children == last.children
-        && new.focus == last.focus
 }
 
 #[cfg(test)]
@@ -182,10 +180,11 @@ mod tests {
         };
         let mut written = Written::default();
         let first = [object(-4, 1), object(-4, 2)];
-        let mut lines = written.read(&mut dialog, WorldTime(50), &first);
+        let at = |t| BTreeMap::from(first.map(|id| (id, WorldTime(t))));
+        let mut lines = written.read(&mut dialog, at(50));
         assert_eq!((lines.len(), dialog.reads), (4, 4));
         dialog.second = false;
-        let more = written.read(&mut dialog, WorldTime(80), &first);
+        let more = written.read(&mut dialog, at(80));
         assert_eq!(more.len(), 1, "{more:?}");
         lines.extend(more);
         let mut server = Server::new(world(&BTreeMap::new(), &lines));

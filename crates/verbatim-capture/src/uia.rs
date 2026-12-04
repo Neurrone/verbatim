@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use verbatim_world::format::{Hwnd, Property, Value};
 use windows::UI::UIAutomation::Core::CoreAutomationRegistrar;
 use windows::Win32::Foundation::{
-    CO_E_OBJNOTCONNECTED, HWND, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
+    CO_E_OBJNOTCONNECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -21,7 +21,9 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{Error, GUID, Result, w};
 
+use crate::capture::Arrival;
 use crate::clock::Clock;
+use crate::desktop::handle;
 use crate::elements::{Failure, Found, Tree};
 use crate::names;
 use crate::variant::{named, runtime_id, value};
@@ -132,16 +134,23 @@ impl Uia {
         self.found(root, false)
     }
 
-    /// An element as it arrived with everything cached.
+    /// An event, with its sender as it arrived.
     ///
     /// # Errors
     ///
-    /// When it has no runtime id to name it by.
+    /// When the sender cannot be named.
     pub fn arrived(
         &self,
-        element: IUIAutomationElement,
-    ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
-        self.found(Ok(element), false)
+        raised: Raised,
+    ) -> std::result::Result<Arrival<IUIAutomationElement>, String> {
+        let sender = raised.sender.resolve();
+        let sender = sender.map_err(|error| format!("an event's sender was lost: {error}"))?;
+        let found = self.found(Ok(sender), false);
+        Ok(Arrival::Uia {
+            t: raised.t,
+            signal: raised.signal,
+            sender: found.map_err(|_| "an event's sender has no name".to_owned())?,
+        })
     }
 
     fn found(
@@ -216,6 +225,7 @@ impl Uia {
 
 impl Tree for Uia {
     type Node = IUIAutomationElement;
+    type Text = UiaText;
 
     fn read(
         &mut self,
@@ -246,15 +256,17 @@ impl Tree for Uia {
         &mut self,
         hwnd: Hwnd,
     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
-        let hwnd = HWND(std::ptr::with_exposed_provenance_mut(
-            usize::try_from(hwnd.0).map_err(|_| Failure::Failed)?,
-        ));
+        let hwnd = handle(hwnd);
         // SAFETY: as above; any handle is tolerated, failing.
         let element = unsafe {
             self.client
                 .ElementFromHandleBuildCache(hwnd, &self.children)
         };
         self.found(element, true)
+    }
+
+    fn text(&mut self, node: &IUIAutomationElement) -> Option<UiaText> {
+        UiaText::of(node, self.clock)
     }
 }
 

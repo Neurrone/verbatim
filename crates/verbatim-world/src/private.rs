@@ -1,20 +1,20 @@
 //! What a recording must not hold when it joins the corpus: a path into
-//! somebody's profile folder, a password field's text, and clipboard text
-//! the scenario did not type. It is refused, never taken out, since the
-//! readers' speech over the world would no longer be what was recorded.
+//! somebody's profile folder, somebody's name, a password field's text, and
+//! clipboard text that the scenario neither typed nor shows. It is refused,
+//! never taken out, since the readers' speech over the world would no longer
+//! be what was recorded.
 
 use std::collections::BTreeSet;
 
 use serde_json::Value as Json;
 
 use crate::format::{
-    ElementId, Event, EventKind, Hwnd, Line, MessageLine, Property, Signal, Value, WorldTime,
+    ElementId, Event, EventKind, Hwnd, Line, Link, MessageLine, Property, Signal, Value, WorldTime,
 };
 use crate::world::{LoadError, World, parse};
 
-/// Accounts whose profile folder names nobody: Windows' own, the one a
-/// recorder writes in place of the recording machine's, and the one on
-/// GitHub's runners.
+/// Accounts whose profile folder names nobody: Windows' own, the one that
+/// worlds written by hand have, and the one on GitHub's runners.
 const NOBODY: [&str; 5] = ["user", "public", "default", "all users", "runneradmin"];
 
 /// A window style bit of an edit control that shows a password.
@@ -24,12 +24,13 @@ const ES_PASSWORD: u32 = 0x20;
 const STATE_PROTECTED: i32 = 0x2000_0000;
 
 /// Why a recording may not join the corpus: each finding with its line,
-/// counted from 1. A finding never repeats the text it refuses.
+/// counted from 1. A finding never repeats the text it refuses. `people` are
+/// the names that may stand nowhere in it.
 ///
 /// # Errors
 ///
 /// When it is not a recording in the current format.
-pub fn private(world: &str) -> Result<Vec<(usize, String)>, LoadError> {
+pub fn private(world: &str, people: &[String]) -> Result<Vec<(usize, String)>, LoadError> {
     World::load(world)?;
     let lines = world.lines().enumerate();
     let lines: Vec<(usize, Line)> = lines
@@ -40,17 +41,22 @@ pub fn private(world: &str) -> Result<Vec<(usize, String)>, LoadError> {
     for (number, line) in &lines {
         let mut say = |what: &str| found.push((*number, what.to_owned()));
         let json = serde_json::to_value(line).unwrap_or(Json::Null);
-        if names_account(&json) || bytes_of(line).any(|text| profile_owner(&text).is_some()) {
+        let account = |text: &str| profile_owner(text).is_some();
+        if any_text(&json, &account) || bytes_of(line).any(|text| account(&text)) {
             say("a path into a profile folder");
+        }
+        let person = |text: &str| people.iter().any(|name| names(text, name));
+        if any_text(&json, &person) || bytes_of(line).any(|text| person(&text)) {
+            say("somebody's name");
         }
         if known.shows_password(line) {
             say("a password field's text");
         }
         if let Line::Clipboard(clipboard) = line
-            && let Some(text) = &clipboard.text
+            && let Link::Is(text) = &clipboard.text
             && !known.typed_by(clipboard.t, text)
         {
-            say("clipboard text the scenario did not type");
+            say("clipboard text the scenario neither typed nor shows");
         }
     }
     Ok(found)
@@ -88,6 +94,8 @@ impl Known {
                     known.windows.insert(window.hwnd);
                 }
                 Line::Step(step) => known.typed.push((step.t, step.target.clone())),
+                // A copy of what a document shows says nothing more.
+                Line::Text(text) => known.typed.push((text.t0, text.content.clone())),
                 _ => {}
             }
         }
@@ -127,7 +135,7 @@ impl Known {
         }
     }
 
-    /// Whether every line of `text` was typed by a step before `t`.
+    /// Whether every line of `text` was typed or shown before `t`.
     fn typed_by(&self, t: WorldTime, text: &str) -> bool {
         text.lines().all(|line| {
             let mut before = self.typed.iter().filter(|typed| typed.0 <= t);
@@ -174,13 +182,26 @@ fn bytes_of(line: &Line) -> impl Iterator<Item = String> {
     })
 }
 
-fn names_account(json: &Json) -> bool {
+/// Whether any string in `json` is one that `is` says yes to.
+fn any_text(json: &Json, is: &impl Fn(&str) -> bool) -> bool {
     match json {
-        Json::String(text) => profile_owner(text).is_some(),
-        Json::Array(items) => items.iter().any(names_account),
-        Json::Object(fields) => fields.values().any(names_account),
+        Json::String(text) => is(text),
+        Json::Array(items) => items.iter().any(|item| any_text(item, is)),
+        Json::Object(fields) => fields.values().any(|field| any_text(field, is)),
         _ => false,
     }
+}
+
+/// Whether `text` has `name` as words of its own, in any case.
+fn names(text: &str, name: &str) -> bool {
+    let (text, name) = (text.to_lowercase(), name.to_lowercase());
+    let letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let mut places = text.match_indices(&name);
+    !name.is_empty()
+        && places.any(|(at, _)| {
+            let after = text[at + name.len()..].chars().next();
+            !letter(text[..at].chars().next_back()) && !letter(after)
+        })
 }
 
 /// The account whose profile folder `text` has a path into, unless it is

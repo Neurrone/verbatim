@@ -3,27 +3,28 @@
 use verbatim_world::{Range, Server, SimTime};
 
 use super::*;
-use crate::testing::world;
+use crate::testing::{Time, world};
 
 /// A text whose words end after their spaces, its lines after `\n`.
-struct Fake {
+#[derive(Clone)]
+pub(crate) struct Fake {
     text: Vec<u16>,
-    caret: u32,
+    pub caret: u32,
     visible: Span,
-    now: u64,
+    pub time: Time,
     /// How many calls there were.
     calls: usize,
     /// What the text becomes at this many calls more.
     changes: Option<(usize, &'static str)>,
 }
 
-fn fake(text: &str) -> Fake {
+pub(crate) fn fake(text: &str) -> Fake {
     let text: Vec<u16> = text.encode_utf16().collect();
     Fake {
         visible: Span(0, u32::try_from(text.len()).expect("a short text")),
         text,
         caret: 0,
-        now: 1000,
+        time: Time::at(1000),
         calls: 0,
         changes: None,
     }
@@ -32,7 +33,7 @@ fn fake(text: &str) -> Fake {
 impl Fake {
     fn called(&mut self) {
         self.calls += 1;
-        self.now += 1;
+        self.time.tick();
         if let Some((after, text)) = self.changes
             && self.calls == after
         {
@@ -62,6 +63,7 @@ impl Fake {
 
 impl Provider for Fake {
     type Range = Span;
+    type Node = &'static str;
 
     fn document(&mut self) -> Option<Span> {
         self.called();
@@ -94,12 +96,24 @@ impl Provider for Fake {
         one == other
     }
 
-    fn before(&mut self, _: &Span, range: &Span) -> Option<Span> {
-        Some(Span(0, range.0))
+    fn before(&mut self, document: &Span, range: &Span) -> Option<Span> {
+        Some(Span(document.0, range.0))
     }
 
     fn start(&mut self, range: &Span) -> Option<Span> {
         Some(Span(range.0, range.0))
+    }
+
+    fn enclosing(&mut self, range: &Span, unit: Unit) -> Option<Span> {
+        self.called();
+        let mut start = 0;
+        loop {
+            let end = self.unit_end(start, unit);
+            if range.0 < end {
+                return Some(Span(start, end));
+            }
+            start = end;
+        }
     }
 
     fn next(&mut self, range: &Span, unit: Unit, count: i32) -> Option<(Span, i32)> {
@@ -121,12 +135,13 @@ impl Provider for Fake {
         Some(BTreeMap::from([("FontWeight".to_owned(), Value::I4(400))]))
     }
 
-    fn embedded(&mut self, _: &Span) -> Option<Vec<(ElementId, Span)>> {
-        Some(vec![(ElementId("link".to_owned()), Span(0, 3))])
+    fn embedded(&mut self, _: &Span) -> Option<Vec<Inside<Self>>> {
+        let link = ElementId("link".to_owned());
+        Some(vec![(link, "link", Span(0, 3))])
     }
 
     fn now(&self) -> WorldTime {
-        WorldTime(self.now)
+        self.time.now()
     }
 }
 
@@ -149,9 +164,9 @@ fn server(lines: Vec<Line>) -> Server {
     Server::new(world(&BTreeMap::new(), &lines))
 }
 
-fn line(line: Option<Line>) -> TextLine {
-    match line {
-        Some(Line::Text(line)) => *line,
+fn line(read: Option<Read<Fake>>) -> TextLine {
+    match read {
+        Some((Line::Text(line), _)) => *line,
         other => panic!("{other:?}"),
     }
 }
@@ -160,8 +175,8 @@ fn line(line: Option<Line>) -> TextLine {
 fn the_world_moves_by_the_providers_units() {
     let mut fake = fake("one two\nred 😀");
     fake.caret = 4;
-    let read = Sampled::default().read(&mut fake, &id(), Some(WorldTime(5)), true);
-    let mut server = server(vec![read.expect("a line")]);
+    let read = Sampled::default().read(&mut fake, &id(), Some(WorldTime(5)), None);
+    let mut server = server(vec![read.expect("a line").0]);
     let now = SimTime(5);
     let document = server.document_range(now, id()).expect("a text");
     let at = |start, end| Range {
@@ -190,21 +205,24 @@ fn the_world_moves_by_the_providers_units() {
 fn a_moved_caret_costs_no_second_read_of_the_units() {
     let mut fake = fake("one two\nred");
     let mut sampled = Sampled::default();
-    let first = line(sampled.read(&mut fake, &id(), None, false));
+    let first = line(sampled.read(&mut fake, &id(), None, None));
     let before = fake.calls;
-    assert!(sampled.read(&mut fake, &id(), None, false).is_none());
-    assert_eq!(fake.calls - before, 4);
+    assert!(sampled.read(&mut fake, &id(), None, None).is_none());
+    assert_eq!(fake.calls - before, 7);
     fake.caret = 3;
-    fake.now = 2000;
+    fake.time.0.set(2000);
     let before = fake.calls;
-    let second = line(sampled.read(&mut fake, &id(), None, false));
+    let second = line(sampled.read(&mut fake, &id(), None, None));
     assert_eq!(second.selection.items, [Span(3, 3)]);
     assert_eq!(second.boundaries, first.boundaries);
     assert_eq!(second.t0, WorldTime(2000));
-    assert_eq!(fake.calls - before, 15);
-    // A change of format comes with no change of the text.
-    let third = line(sampled.read(&mut fake, &id(), Some(WorldTime(3000)), true));
-    assert_eq!(third.runs, first.runs);
+    assert_eq!(fake.calls - before, 19);
+    // A change of format comes with no change of the text. What it found is
+    // what the world has.
+    let before = fake.calls;
+    let t = Some(WorldTime(3000));
+    assert!(sampled.read(&mut fake, &id(), t, t).is_none());
+    assert_eq!(fake.calls - before, 43);
 }
 
 #[test]
@@ -212,12 +230,12 @@ fn a_text_that_changes_under_its_read_has_its_units_at_the_next() {
     let mut fake = fake("one two");
     fake.changes = Some((20, "three"));
     let mut sampled = Sampled::default();
-    let torn = line(sampled.read(&mut fake, &id(), None, true));
+    let torn = line(sampled.read(&mut fake, &id(), None, None));
     assert_eq!(
         (torn.content.as_str(), torn.boundaries.len()),
         ("one two", 0)
     );
-    let whole = line(sampled.read(&mut fake, &id(), None, false));
+    let whole = line(sampled.read(&mut fake, &id(), None, None));
     assert_eq!(
         (whole.content.as_str(), whole.boundaries.len()),
         ("three", 5)
@@ -230,8 +248,8 @@ fn a_long_text_has_its_units_where_it_is_visible() {
     let mut fake = fake(&row.repeat(1000));
     fake.visible = Span(10_967, 11_000);
     fake.caret = 11_000;
-    let read = Sampled::default().read(&mut fake, &id(), Some(WorldTime(5)), true);
-    let mut server = server(vec![read.expect("a line")]);
+    let read = Sampled::default().read(&mut fake, &id(), Some(WorldTime(5)), None);
+    let mut server = server(vec![read.expect("a line").0]);
     let now = SimTime(5);
     let visible = server.visible_ranges(now, id()).expect("a visible range");
     let mut expanded = |unit| {
