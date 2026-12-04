@@ -5,9 +5,8 @@ use std::time::Duration;
 
 use verbatim_core_rewrite::features::RecordKey;
 use verbatim_core_rewrite::probe::{Job, Nothing};
-use verbatim_core_rewrite::{Clipboard, Core, Cx, Desktop, KeyState, Peer};
-use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Filters, Subject};
+use verbatim_core_rewrite::{Clipboard, Core, Cx, KeyState, Peer};
+use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::set::{property_set, props};
 use verbatim_model::peer::{IdRef, NoAnswer, Node, Plan, fixtures, step};
 use verbatim_model::request::{FollowGroup, NodeWindow};
@@ -34,6 +33,9 @@ pub(crate) struct Read {
     pub(crate) then: Then,
 }
 
+/// A process that no program uses.
+const UNUSED: Pid = Pid(1);
+
 /// Has the outpost of application `pid` run.
 pub(crate) fn outpost(pid: Pid) -> Job {
     Job::new("serve", move |mut cx: Cx| async move {
@@ -42,31 +44,16 @@ pub(crate) fn outpost(pid: Pid) -> Job {
     })
 }
 
-fn filters() -> Filters {
-    Filters {
-        kinds: vec![EventKind::UiaFocus],
-        ignored: Vec::new(),
-        known: Vec::new(),
-    }
-}
-
-/// Follows the desktop.
-pub(crate) fn follow() -> Job {
-    Job::new("follow", |mut cx: Cx| async move {
-        let follow = step::Follow::desktop(filters());
-        let call = cx.call(Desktop, follow, RecordKey::Probe);
-        cx.change(|core| core.features.probe.keep_follow(Some(call)));
-        Ok(())
-    })
-}
-
-/// Changes what the desktop is followed for, while it is followed.
+/// Has events of a process that no program uses ignored, or heard again.
 pub(crate) fn updates() -> Job {
     Job::new("update", move |mut cx: Cx| async move {
-        if cx.read(|core| core.features.probe.follows()) {
-            let change = step::ChangeFilters::new(filters());
-            let _ = cx.ask(Desktop, change).await;
-        }
+        cx.change(|core| {
+            let mut filters = core.features.probe.filters().clone();
+            if !filters.ignored.remove(&UNUSED) {
+                filters.ignored.insert(UNUSED);
+            }
+            core.features.probe.set_filters(filters);
+        });
         Ok(())
     })
 }

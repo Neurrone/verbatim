@@ -94,25 +94,24 @@
 //! Nor a job that waits for a follow, which a record alone may ask:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Desktop};
-//! use verbatim_model::peer::{batch::Filters, step::Follow};
+//! use verbatim_core_rewrite::Cx;
+//! use verbatim_model::peer::{IdRef, Node, step::Follow};
+//! use verbatim_model::request::FollowGroup;
 //!
-//! async fn job(mut cx: Cx) {
-//!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
-//!     let _ = cx.ask(Desktop, Follow::desktop(filters)).await;
+//! async fn job(mut cx: Cx, node: IdRef<Node>) {
+//!     let _ = cx.ask(&node, Follow::of(&node, FollowGroup::Base, None)).await;
 //! }
 //! ```
 //!
-//! The same wait for a change of its filters compiles, so it is the follow
-//! the compiler refuses above:
+//! The same wait for a plan compiles, so it is the follow the compiler refuses
+//! above:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Desktop};
-//! use verbatim_model::peer::{batch::Filters, step::ChangeFilters};
+//! use verbatim_core_rewrite::Cx;
+//! use verbatim_model::peer::{IdRef, Node, Plan};
 //!
-//! async fn job(mut cx: Cx) {
-//!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
-//!     let _ = cx.ask(Desktop, ChangeFilters::new(filters)).await;
+//! async fn job(mut cx: Cx, node: IdRef<Node>) {
+//!     let _ = cx.ask(&node, Plan::new()).await;
 //! }
 //! ```
 //!
@@ -120,11 +119,10 @@
 //!
 //! ```compile_fail
 //! use verbatim_core_rewrite::{Cx, Peer};
-//! use verbatim_model::peer::{batch::Filters, step::ChangeFilters};
+//! use verbatim_model::peer::Plan;
 //!
 //! async fn job(mut cx: Cx) {
-//!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
-//!     let _ = cx.ask(Peer::Listener, ChangeFilters::new(filters)).await;
+//!     let _ = cx.ask(Peer::Listener, Plan::new()).await;
 //! }
 //! ```
 //!

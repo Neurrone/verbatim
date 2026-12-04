@@ -20,8 +20,35 @@ pub use super::batch::{
     WaitForCaret,
 };
 
+/// Keeps [`Step`] and [`Asks`](super::plan::Asks) to the types declared here.
+pub(super) mod sealed {
+    /// What only those types are.
+    pub trait Sealed {}
+}
+
 /// A step that ends with its batch: every step but [`Follow`].
-pub trait Step: Sized {
+/// Only this module's steps are, so a feature cannot write one of its own that
+/// opens the desktop's watch:
+///
+/// ```compile_fail
+/// use verbatim_model::peer::batch::{Done, Malformed, Op};
+/// use verbatim_model::peer::step::Step;
+///
+/// struct Mine(Op);
+///
+/// impl Step for Mine {
+///     type Answer = ();
+///
+///     fn op(self) -> Op {
+///         self.0
+///     }
+///
+///     fn parse(_done: Done) -> Result<(), Malformed> {
+///         Ok(())
+///     }
+/// }
+/// ```
+pub trait Step: Sized + sealed::Sealed {
     /// What it answers.
     type Answer: Send + 'static;
 
@@ -47,6 +74,8 @@ pub trait Step: Sized {
 #[derive(Debug)]
 pub struct If<S>(pub(super) S);
 
+impl<S> sealed::Sealed for If<S> {}
+
 impl<S: Step> Step for If<S> {
     type Answer = Option<S::Answer>;
 
@@ -67,6 +96,8 @@ impl<S: Step> Step for If<S> {
 #[derive(Debug)]
 pub struct CaretWatch(pub(super) WaitForCaret);
 
+impl sealed::Sealed for CaretWatch {}
+
 impl Step for CaretWatch {
     type Answer = batch::Waited;
 
@@ -86,6 +117,8 @@ impl Step for CaretWatch {
 macro_rules! plain {
     ($($step:ident => $answer:ty),+ $(,)?) => {
         $(
+            impl sealed::Sealed for $step {}
+
             impl Step for $step {
                 type Answer = $answer;
 
@@ -148,6 +181,8 @@ impl<S> Read<S> {
     }
 }
 
+impl<S> sealed::Sealed for Read<S> {}
+
 impl<S: PropertySet> Step for Read<S> {
     type Answer = S;
 
@@ -167,6 +202,8 @@ impl<S: PropertySet> Step for Read<S> {
 /// A [`Read`] that answers its node with the properties.
 #[derive(Debug)]
 pub struct ReadNode<S>(Read<S>);
+
+impl<S> sealed::Sealed for ReadNode<S> {}
 
 impl<S: PropertySet> Step for ReadNode<S> {
     type Answer = Found<S>;
@@ -221,6 +258,8 @@ macro_rules! walks {
                 /// The properties of each node.
                 pub set: PhantomData<fn() -> S>,
             }
+
+            impl<S> sealed::Sealed for $step<S> {}
 
             impl<S: PropertySet> Step for $step<S> {
                 type Answer = $answer;
@@ -320,10 +359,12 @@ impl<S: PropertySet> Tree<S> {
     }
 }
 
-/// A follow: a request that lasts until what it follows is gone, its peer
+/// A follow of a node: a request that lasts until the node is gone, its peer
 /// ends or its owner lets it go. Only a record asks one.
 #[derive(Debug)]
 pub struct Follow(Followed);
+
+impl sealed::Sealed for Follow {}
 
 impl Follow {
     /// Follows `node` for the events of `group`.
@@ -336,41 +377,7 @@ impl Follow {
         })
     }
 
-    /// Follows the desktop, through these filters.
-    #[must_use]
-    pub const fn desktop(filters: batch::Filters) -> Self {
-        Self(Followed::Desktop(filters))
-    }
-
     pub(super) fn into_followed(self) -> Followed {
         self.0
-    }
-}
-
-/// Changes the filters of the open follow of the desktop.
-#[derive(Debug)]
-pub struct ChangeFilters(batch::Filters);
-
-impl ChangeFilters {
-    /// Changes them to `filters`.
-    #[must_use]
-    pub const fn new(filters: batch::Filters) -> Self {
-        Self(filters)
-    }
-}
-
-impl Step for ChangeFilters {
-    type Answer = ();
-
-    fn op(self) -> Op {
-        let of = Followed::Filters(self.0);
-        batch::Follow { of }.into()
-    }
-
-    fn parse(done: Done) -> Result<(), Malformed> {
-        match done {
-            Done::Follow(()) => Ok(()),
-            _ => Err(Malformed::Kind),
-        }
     }
 }

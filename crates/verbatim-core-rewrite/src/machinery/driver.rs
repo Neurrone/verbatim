@@ -8,15 +8,16 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, StepOutcome};
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, Results, StepOutcome};
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Asks, Bound, Cancel, CancelReason, Counted, EndReason, Fate,
-    Handled, HeldView, Item, NoAnswer, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Role,
-    Time, ToPeer, WINDOW,
+    Handled, HeldView, Item, NoAnswer, Outcome, Part, PeerGeneration, ProcessKey, Refusal,
+    RequestNumber, Role, Time, ToPeer, WINDOW,
 };
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
-use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId, WindowHandle};
+use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, UtteranceId, WindowHandle};
 
 use super::cx::Cx;
 use super::keys::{HeldKey, KeyState, Press, RELEASE_AFTER};
@@ -25,7 +26,7 @@ use super::links::{
     self, AnyOutcome, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Out,
     Owner, Peer, Posed, State, Unsent,
 };
-use super::peers;
+use super::peers::{self, Became};
 use super::queue::{Front, Running, WaitPoint, Waits};
 use super::speech::{Speech, SpeechItem};
 use super::thing::{Reader, Thing};
@@ -163,6 +164,9 @@ pub struct Driver {
 /// What the driver and its running job take turns to use.
 pub(super) struct Shared {
     pub(super) core: Core,
+    /// The programs a listener told of, which have not exited. The next
+    /// listener tells which of them have since.
+    programs: BTreeMap<Pid, ProcessKey>,
     notices: Receiver<Notice>,
     check: check::Next,
     wake_at: Option<Time>,
@@ -253,6 +257,7 @@ impl Driver {
         let (notice, notices) = channel();
         let mut shared = Shared {
             core: Core::new(now, Timers::new(notice)),
+            programs: BTreeMap::new(),
             notices,
             check: check::Next::None,
             wake_at: None,
@@ -453,14 +458,7 @@ impl Shared {
         match answer.part {
             Part::Item { item, .. } => self.item(number, item),
             Part::Final(outcome) => {
-                let ending = ending(outcome);
-                let over = matches!(ending, Err(NoAnswer::WatchEnded));
-                self.settle(number, EndedBy::Peer(from), ending);
-                // Nothing is heard without the desktop's follow, and the
-                // listener has no other.
-                if over && self.core.links.serving(Peer::Listener) == Some(from) {
-                    self.kill(from);
-                }
+                self.settle(number, EndedBy::Peer(from), ending(outcome));
             }
         }
     }
@@ -487,6 +485,19 @@ impl Shared {
         }
     }
 
+    /// Ends a listener whose watch on the desktop ended, or did not take a
+    /// change of its filters, since nothing is heard without it.
+    fn watch_failed(&mut self, listener: PeerGeneration, ending: &Ending) {
+        if self.core.links.up(listener).is_none() {
+            // Its end is what ended the request.
+            return;
+        }
+        if ending.is_ok() {
+            self.log(Decision::Malformed(listener, Some(Malformed::Kind)));
+        }
+        self.kill(listener);
+    }
+
     fn item(&mut self, number: RequestNumber, item: Item) {
         match item {
             // What it is asked waits for its `Ready`.
@@ -503,14 +514,19 @@ impl Shared {
             Item::Ready => self.ready(PeerGeneration(number)),
             Item::Mark { utterance, mark } => self.spoken(utterance, SpeechItem::Mark(mark)),
             Item::Ended { utterance } => self.spoken(utterance, SpeechItem::Ended),
+            // No feature takes it yet, nor an exit.
+            Item::Process { process, .. } => {
+                self.programs.insert(process.pid, process);
+            }
             Item::ProcessExited { pid } => {
+                self.programs.remove(&pid);
                 let gone = Role::Outpost(pid).program();
                 for (_, up) in self.core.links.all_up() {
                     up.withdrawn
                         .retain(|(_, about)| Some(about.program) != gone);
                 }
             }
-            Item::Event(_) | Item::Process { .. } => {
+            Item::Event(_) => {
                 if let Item::Event(tell) = &item
                     && let Payload::DesktopSwitch {
                         input_desktop_open: false,
@@ -681,6 +697,10 @@ impl Shared {
             }
             Owner::Listen(speech) => self.log(Decision::ServeEnded(speech)),
             Owner::Ping(probed) => self.judge(probed, ending),
+            Owner::Filters(_) if changed(&ending) => {}
+            Owner::Desktop(listener) | Owner::Filters(listener) => {
+                self.watch_failed(listener, &ending);
+            }
         }
     }
 
@@ -864,6 +884,7 @@ impl Shared {
             cancels: Vec::new(),
             brought: Vec::new(),
             crowded: false,
+            filters: None,
             life: Life::Heard(self.core.timers.at(at, Timed::Silent(generation))),
         }
     }
@@ -951,11 +972,11 @@ impl Shared {
         for (number, out) in out {
             self.deliver(out, number, None, Err(why));
         }
-        let job = match (peer, why) {
-            (Peer::Outpost(_), NoAnswer::NotThere) => peers::Job::Gone(peer),
-            _ => peers::Job::Ended(peer),
+        let became = match (peer, why) {
+            (Peer::Outpost(program), NoAnswer::NotThere) => Became::Gone(program),
+            _ => Became::Ended(peer),
         };
-        self.arrive(Kind::Other, job.into(), None);
+        self.arrive(Kind::Other, peers::Job(became).into(), None);
     }
 
     // What jobs do at once.
@@ -1010,8 +1031,35 @@ impl Shared {
         Call::new(number, drops)
     }
 
+    /// Tells the listener what to tell Core of, if that changed: opens its
+    /// watch on the desktop if it is new. The change behind the opening is
+    /// answered once its events are registered.
+    fn tell_filters(&mut self) {
+        let mut filters = self.core.features.filters();
+        // The driver drops the held keys at one.
+        filters.kinds.insert(EventKind::DesktopSwitch);
+        let Some(listener) = self.core.links.serving(Peer::Listener) else {
+            return;
+        };
+        let Some(up) = self.core.links.up(listener) else {
+            return;
+        };
+        if up.filters.as_ref() == Some(&filters) {
+            return;
+        }
+        if up.filters.replace(filters.clone()).is_none() {
+            let known = self.programs.values().copied().collect();
+            let opening = Asked::Batch(Batch::desktop(filters.clone(), known));
+            self.post_own(listener, opening, Owner::Desktop(listener), None);
+        }
+        let at = after(self.core.now, HANDLING_DEADLINE);
+        let change = Asked::Batch(Batch::filters(filters));
+        self.post_own(listener, change, Owner::Filters(listener), Some(at));
+    }
+
     /// Ends the step: sends what is owed the peers, and says when to wake.
     fn write(&mut self) {
+        self.tell_filters();
         for (generation, cancelled) in self.core.links.take_cancels() {
             let held = self.tell_held(generation);
             let cancel = ToPeer::Cancel(Cancel { cancelled, held });
@@ -1041,6 +1089,17 @@ enum EndedBy {
     Shell,
     /// Core no longer awaits it, for this reason, which its peer is told.
     Core(CancelReason),
+}
+
+/// Whether a change of filters ended as it should.
+fn changed(ending: &Ending) -> bool {
+    let right = |results: &Results| {
+        matches!(
+            results.steps.as_slice(),
+            [StepOutcome::Done(Done::Follow(()))]
+        )
+    };
+    ending.as_ref().is_ok_and(right)
 }
 
 /// How a request ended, by its outcome.

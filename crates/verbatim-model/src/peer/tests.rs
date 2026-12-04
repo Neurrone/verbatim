@@ -328,12 +328,10 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
 
 #[test]
 fn a_change_of_filters_is_answered_and_opens_no_follow() {
-    let change = || step::ChangeFilters::new(filters());
-    let changed = StepOutcome::Done(Done::Follow(()));
-    let answer = answer_to(change(), result(request(5), changed));
-    assert_eq!(answer.unwrap(), Ok(()));
-    let batch = batch::Batch::new(change().prepare().steps).unwrap();
-    assert!(batch.watch().is_none());
+    let filters = batch::Filters::default;
+    assert!(batch::Batch::filters(filters()).watch().is_none());
+    let opens = batch::Batch::desktop(filters(), Vec::new());
+    assert!(opens.watch().is_some());
 }
 
 #[test]
@@ -344,8 +342,11 @@ fn a_follow_is_alone_in_its_batch() {
             group: FollowGroup::Base,
             extra: None,
         },
-        || batch::Followed::Desktop(filters()),
-        || batch::Followed::Filters(filters()),
+        || batch::Followed::Desktop {
+            filters: batch::Filters::default(),
+            known: Vec::new(),
+        },
+        || batch::Followed::Filters(batch::Filters::default()),
     ];
     for of in follows {
         let follow = || batch::Op::from(batch::Follow { of: of() });
@@ -354,14 +355,6 @@ fn a_follow_is_alone_in_its_batch() {
         for both in [vec![follow(), ping()], vec![ping(), follow()]] {
             assert_eq!(refused(ops(both)), Malformed::StepCount);
         }
-    }
-}
-
-fn filters() -> batch::Filters {
-    batch::Filters {
-        kinds: Vec::new(),
-        ignored: Vec::new(),
-        known: Vec::new(),
     }
 }
 

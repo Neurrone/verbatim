@@ -373,7 +373,7 @@ tell, Core asks", which the protocol below carries.
 The module `peer` holds the messages between the rewrite's Core and the
 processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
 [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
-"The protocol". Two things are worth knowing to read the code:
+"The protocol". Three things are worth knowing to read the code:
 
 - An object a reader keeps has an `Id` that the reader gives it and never uses
   again. An `IdRef` is a reference to one. As it travels it is the id and the
@@ -385,6 +385,10 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   which a later step names it. The
   list of steps in `batch.rs` generates the step, the kind and the answer
   together, so a step and its answer cannot disagree.
+- `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
+  The follow of the desktop and the changes of its filters are not among them:
+  they are whole batches, `Batch::desktop` and `Batch::filters`, which Core's
+  driver sends.
 
 ## Time limits
 

@@ -327,7 +327,7 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 ### Callback-thread prefilter or veto hook
 
 - NVDA: drops an event on the callback thread before queueing it, by fixed tests or by asking the app module. `UIAHandler/__init__.py:763` to 798; `appModuleHandler.py:786` and 791; `UIAHandler/__init__.py:1100`; `appModules/1password.py:12`.
-- Verbatim: rules as data in the listener's desktop follow's filters, applied by the listener with no crossing; any other drop is a rule of the job's kind, not built yet. No module code runs in a reader.
+- Verbatim: rules as data in the listener's desktop follow's filters, which Core's driver sends and the listener applies with no crossing; any other drop is a rule of the job's kind, not built yet. No module code runs in a reader.
 - Trap: extension code called from the listener's callback puts a host call on the event path and makes the listener a judge.
 
 ```toml
@@ -341,7 +341,7 @@ action = "drop"
 ### Requested events
 
 - NVDA: an app module or overlay asks for background events of a kind from its process, removed when the process ends. `appModules/outlook.py:129`; `appModules/zoom.py:12`; `eventHandler.py:451`; `NVDAObjects/UIA/__init__.py:2737`.
-- Verbatim: an `accept` rule in the listener's desktop follow's filters, computed by Core from the registrations its records hold (the module's instance in `Application`), so the follow's next update leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
+- Verbatim: an `accept` rule in the listener's desktop follow's filters, computed by Core's driver from the registrations its records hold (the module's instance in `Application`), so the next change it sends leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
 - Trap: a registration made as a side effect of building an object and undone by a clean-up function has two writers and leaks when the clean-up is missed.
 
 ```toml

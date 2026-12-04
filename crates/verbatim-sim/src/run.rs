@@ -481,14 +481,13 @@ impl Sim {
         let Some((_, mut input)) = peer.from.pop_front() else {
             return;
         };
-        let mut ready = false;
         match &mut input {
             Input::Answer(_, answer) => {
                 let open = peer.side.open.contains(&answer.number);
                 peer.side.send(answer);
                 match &answer.part {
                     Part::Item { item, .. } if open => {
-                        ready = self.item(generation, answer.number, item);
+                        self.item(generation, item);
                     }
                     // Core asks about a node before it cancels the requests
                     // that name the one it let go of.
@@ -503,15 +502,11 @@ impl Sim {
             _ => {}
         }
         self.feed(input);
-        if ready {
-            self.queue(jobs::follow());
-        }
     }
 
-    /// Core takes an item it awaits; whether it says the listener is ready.
-    fn item(&mut self, from: PeerGeneration, of: RequestNumber, item: &Item) -> bool {
+    /// Core takes an item it awaits.
+    fn item(&mut self, from: PeerGeneration, item: &Item) {
         match item {
-            Item::Ready => return self.core.serving(Peer::Listener) == Some(PeerGeneration(of)),
             Item::ProcessExited { pid } => self.free.push(*pid),
             Item::Event(tell) => {
                 let to = match &tell.object {
@@ -530,7 +525,6 @@ impl Sim {
             }
             _ => {}
         }
-        false
     }
 
     // Peers.

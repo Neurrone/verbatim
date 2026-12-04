@@ -201,8 +201,8 @@ impl<E: Clone> Listener<E> {
                 self.reader.held(&held);
                 match ask {
                     Asked::Batch(batch) => match batch.watch() {
-                        Some(Followed::Desktop(filters)) if self.desktop.is_none() => {
-                            self.follow(number, filters.clone());
+                        Some(Followed::Desktop { filters, known }) if self.desktop.is_none() => {
+                            self.follow(number, filters.clone(), known);
                         }
                         Some(_) => {
                             self.reader
@@ -268,8 +268,8 @@ impl<E: Clone> Listener<E> {
     }
 
     /// Opens the desktop's follow.
-    fn follow(&mut self, number: RequestNumber, filters: Filters) {
-        for process in &filters.known {
+    fn follow(&mut self, number: RequestNumber, filters: Filters, known: &[ProcessKey]) {
+        for process in known {
             self.know(*process);
         }
         let job = Job::Register(number, Registering::Desktop);

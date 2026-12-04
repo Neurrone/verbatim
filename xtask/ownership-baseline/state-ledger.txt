@@ -76,6 +76,7 @@ Woke::Unanswered.0: NoAnswer -- owner
 Woke::FollowEnded.0: NoAnswer -- owner
 Woke::Spoken.0: UtteranceId -- owner
 Woke::Spoken.1: SpeechItem -- owner
+Probe.filters: Filters -- owner
 Probe.told: Vec<Happened> -- owner
 Probe.woke: Vec<Woke> -- owner
 Probe.elements: Vec<Element> -- owner
@@ -130,6 +131,7 @@ Defect::Carried.1: Option<WaitPoint> -- owner
 Driver.cx: Cx -- owner
 Driver.jobs: Vec<Running> -- owner
 Shared.core: Core -- owner
+Shared.programs: BTreeMap<Pid, ProcessKey> -- owner
 Shared.notices: Receiver<Notice> -- handle
 Shared.check: check::Next -- owner
 Shared.wake_at: Option<Time> -- own-outbound-record
@@ -166,6 +168,8 @@ Owner::Record.1: Deliver<AnyOutcome> -- request-table
 Owner::Serve.0: PeerGeneration -- request-table
 Owner::Listen.0: PeerGeneration -- request-table
 Owner::Ping.0: PeerGeneration -- request-table
+Owner::Desktop.0: PeerGeneration -- owner
+Owner::Filters.0: PeerGeneration -- owner
 Out.owner: Owner -- request-table
 Out._names: Names -- handle
 Out.program: Option<Program> -- request-table
@@ -188,6 +192,7 @@ Generation.withdrawn: Vec<(RequestNumber, About)> -- request-table
 Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
+Generation.filters: Option<Filters> -- owner
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Starting.due: Option<Due> -- handle
 State::Up.0: Generation -- owner
@@ -204,8 +209,9 @@ Peers.serving: BTreeMap<Peer, Serving> -- owner
 Peers._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/peers.rs
-Job::Ended.0: Peer -- owner
-Job::Gone.0: Peer -- owner
+Job.0: Became -- owner
+Became::Ended.0: Peer -- owner
+Became::Gone.0: Pid -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/queue.rs
 WaitPoint.job: &'static str -- owner
@@ -1031,6 +1037,8 @@ Point::Held.anchor: IdRef<Anchor> -- owner
 Point::Held.offset: u32 -- owner
 Point::Of.0: StepPlace -- owner
 Point::Of.1: PointOf -- owner
+Filters.kinds: BTreeSet<EventKind> -- owner
+Filters.ignored: BTreeSet<Pid> -- owner
 Holds::Step.on: StepPlace -- owner
 Holds::Step.check: Check -- owner
 Holds::NotAfter.point: Point -- owner
@@ -1078,6 +1086,8 @@ Cancel.held: HeldView -- owner
 HeldView.handled: Handled -- owner
 HeldView.ids: BTreeSet<Id> -- owner
 Handled::Through.0: Position -- owner
+ProcessKey.pid: Pid -- owner
+ProcessKey.created: Option<u64> -- owner
 
 ## crates/verbatim-model/src/peer/plan.rs
 Answers.mark: PlanMark -- handle
