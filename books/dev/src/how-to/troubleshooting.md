@@ -69,6 +69,9 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   when it is minimized and restored, but not when the window in front of it
   closes. The shell opens it in front by its own
   right, or restored and inactive, when it is brought forward as below.
+  It is opened through the running shell, because `explorer.exe <folder>`
+  starts a process that answers no call for about a second, and NVDA then
+  drops the focused item.
 - A Settings page (`Scenario::open_settings_page`) opens minimized and
   inactive and is brought forward like the harness's own windows.
 - A window that opens restored and not in front, as msinfo32's does
