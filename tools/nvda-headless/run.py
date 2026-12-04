@@ -7,6 +7,7 @@ answer.
 import faulthandler
 import json
 import os
+import subprocess
 import sys
 import traceback
 from collections.abc import Callable
@@ -81,11 +82,15 @@ def main(work: Callable[[], int | None]) -> None:
 	"""Does `work`, and ends the process with the code it answers, or 1 when it fails. A run past the limit prints where
 	each thread is, and ends with 1."""
 	faulthandler.dump_traceback_later(LIMIT, exit=True)
+	# In a group of its own, so that Ctrl+C does not end it.
+	subprocess.Popen(
+		[sys.executable, str(Path(__file__).with_name("after.py")), str(os.getpid()), boot.folder.name],
+		stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+	)
 	try:
 		try:
 			code = work() or 0
 		finally:
-			boot.folder.cleanup()
 			sys.stdout.flush()
 	except BaseException:
 		code = 1

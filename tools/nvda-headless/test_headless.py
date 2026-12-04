@@ -141,7 +141,7 @@ class Endings(unittest.TestCase):
 	def test_a_deadlock_ends_at_the_limit(self):
 		ran = _ran(
 			"import threading, boot\n"
-			"boot.folder.cleanup()\n"
+			"print(boot.folder.name, flush=True)\n"
 			"lock = threading.Lock()\n"
 			"lock.acquire()\n"
 			"lock.acquire()",
@@ -149,6 +149,7 @@ class Endings(unittest.TestCase):
 		)
 		self.assertEqual(ran.returncode, 1)
 		self.assertIn("Timeout (0:00:01)!", ran.stderr)
+		self.assertFalse(Path(ran.stdout.strip()).exists())
 
 
 class Rules(unittest.TestCase):
