@@ -81,6 +81,10 @@ stalled, or with too many abandoned workers is ended. `Peers`, which only jobs
 change, says which peers Core wants: one that ends is run again at once after
 its first failure, then after a wait that doubles from 1 second to 30.
 
+A request withdrawn while its window is in front may still be in a call there.
+Its peer's `Generation` remembers it until a later answer for that window, and
+sends it the foreground stop if the foreground leaves the window first.
+
 ## The key line
 
 `KeyLine` keeps the keys the hook held or deferred, in order. A held key goes

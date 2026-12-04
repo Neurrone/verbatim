@@ -4,12 +4,12 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, Results, StepOutcome};
+use verbatim_model::peer::batch::{Done, MOST_ABANDONED, Results, StepOutcome};
 use verbatim_model::peer::{EndReason, Item, Outcome, fixtures};
 use verbatim_model::property::PropertyValues;
 
 use super::{APP, OTHER, Rig, activated, ask, just_under, says, vitals};
-use crate::machinery::driver::{MOST_ABANDONED, PROBED_FOR, SILENT_FOR};
+use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::turn::after;
 use crate::probe::Stage;
 use crate::{Decision, Effect, Ended, EndedWaiting, Input, Peer};

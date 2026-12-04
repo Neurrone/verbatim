@@ -78,8 +78,8 @@ fn faults_keep_the_rules() {
 }
 
 #[test]
-fn interleaved_faults_keep_the_rules_and_every_kind_is_reached() {
-    let test = "interleaved_faults_keep_the_rules_and_every_kind_is_reached";
+fn interleaved_faults_keep_the_rules_and_every_common_kind_is_reached() {
+    let test = "interleaved_faults_keep_the_rules_and_every_common_kind_is_reached";
     let reached = run(test, "INTERLEAVED", INTERLEAVED, 0..150);
     let every = [
         Fault::EndedUnready,
@@ -98,8 +98,10 @@ fn interleaved_faults_keep_the_rules_and_every_kind_is_reached() {
 }
 
 #[test]
-fn a_long_run_keeps_the_rules() {
-    run("a_long_run_keeps_the_rules", "LONG", LONG, 0..3);
+fn a_long_run_keeps_the_rules_and_stops_the_calls_of_withdrawn_requests() {
+    let test = "a_long_run_keeps_the_rules_and_stops_the_calls_of_withdrawn_requests";
+    let reached = run(test, "LONG", LONG, 0..3);
+    assert!(reached.contains(&Fault::Stopped), "{reached:?}");
 }
 
 /// The first rule broken by the seeds' runs.

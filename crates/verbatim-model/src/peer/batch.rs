@@ -9,8 +9,8 @@
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesPlaces;
 
-use super::ids::{Anchor, Id, IdName, IdPlace, IdRef, Minted, NamesPlaces, Node, Token};
-use super::message::{RequestNumber, Time};
+use super::ids::{Anchor, Baseline, Id, IdName, IdPlace, IdRef, Minted, NamesPlaces, Node, Token};
+use super::message::{ProcessKey, RequestNumber, Time};
 pub use crate::batch::{
     Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
     MAX_FIND_MATCHES, MAX_NODES, MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, RangeText,
@@ -189,7 +189,7 @@ pub struct Through {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub enum Before {
     /// A baseline Core holds.
-    Baseline(IdName<Anchor>),
+    Baseline(IdName<Baseline>),
     /// The selection an earlier [`Caret`] read.
     SelectionOf(StepPlace),
 }
@@ -219,6 +219,9 @@ pub struct Filters {
     pub kinds: Vec<EventKind>,
     /// The processes whose events are left out.
     pub ignored: Vec<Pid>,
+    /// The processes Core knows as the follow starts. A listener that
+    /// replaces another tells which of them have exited since.
+    pub known: Vec<ProcessKey>,
 }
 
 /// Declares the steps: each one's fields and its answer.
@@ -511,8 +514,8 @@ pub struct Walk {
 /// the moment the key was sent.
 #[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
 pub struct CaretWait {
-    /// The starting point.
-    pub from: IdName<Anchor>,
+    /// The selection as it was.
+    pub from: IdName<Baseline>,
     /// The starting line's text.
     pub line: String,
     /// The caret's byte offset in it.
@@ -608,7 +611,7 @@ pub struct CaretAt {
     /// The selection, when something is selected.
     pub selection: Option<HeldSelection>,
     /// The selection's range, the next baseline.
-    pub held: IdRef<Anchor>,
+    pub held: IdRef<Baseline>,
     /// The selection's character offsets, where the text counts by them.
     pub offsets: Option<EditSelection>,
     /// Whether the provider reported a selection; when not, the caret is
@@ -722,7 +725,7 @@ pub struct SentenceMoved {
     /// The line the caret is on.
     pub line: Chunk,
     /// The next selection baseline.
-    pub baseline: IdRef<Anchor>,
+    pub baseline: IdRef<Baseline>,
 }
 
 /// A [`Visible`]'s answer.
@@ -763,6 +766,9 @@ pub enum Order {
     /// After it.
     After,
 }
+
+/// How many workers abandoned to calls that never returned end a peer.
+pub const MOST_ABANDONED: u32 = 8;
 
 /// How a peer is, as its [`Barrier`] answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -939,7 +945,8 @@ impl Op {
     }
 
     /// Its subject, `None` for a step that names no object.
-    fn subject(&self) -> Option<&Subject> {
+    #[must_use]
+    pub fn subject(&self) -> Option<&Subject> {
         Some(match self {
             Self::Read(step) => &step.subject,
             Self::Test(step) => &step.subject,

@@ -200,6 +200,17 @@ pub enum AbortedBy {
     ForegroundLeft,
 }
 
+/// A process. Windows gives an ended one's id to a later one, which its
+/// creation time tells apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessKey {
+    /// Its id.
+    pub pid: Pid,
+    /// When Windows says it was created, in Windows' own count; `None` for
+    /// one that Windows lets no one open, whose exit is never told.
+    pub created: Option<u64>,
+}
+
 /// An item of a standing request.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub enum Item {
@@ -209,11 +220,12 @@ pub enum Item {
     /// it.
     Process {
         /// The process.
-        pid: Pid,
+        process: ProcessKey,
         /// Its executable's name, such as `explorer`.
         identity: String,
     },
-    /// Of the desktop's follow: a process exited.
+    /// Of the desktop's follow: a process exited, told before any item of a
+    /// later one with its id.
     ProcessExited {
         /// The process.
         pid: Pid,

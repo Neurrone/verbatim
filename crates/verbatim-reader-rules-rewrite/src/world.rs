@@ -1,0 +1,569 @@
+//! The platform over the world server: every call answered from a recorded
+//! world, as Windows answers the ones it stands for.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+use verbatim_model::peer::{RequestNumber, Time};
+use verbatim_model::property::RuntimeId;
+use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
+use verbatim_model::{Pid, WindowHandle};
+use verbatim_world::format::{Action, ElementId, Hwnd, ObjectId, Unit, Value as Recorded};
+use verbatim_world::{
+    Access as Reading, Ancestor as Above, CacheRequest, Cached, Condition as View, Deed, Endpoint,
+    Range, Refusal, Server, SimTime, Walk as Step,
+};
+
+use crate::platform::{
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
+    ThreadWindows, Value, Walk, WindowFacts,
+};
+use crate::values::uia;
+
+/// The properties the readers read, by UI Automation's names for them.
+const PROPERTIES: &[(i32, &str)] = &[
+    (30001, "BoundingRectangle"),
+    (30002, "ProcessId"),
+    (30003, "ControlType"),
+    (30005, "Name"),
+    (30006, "AcceleratorKey"),
+    (30007, "AccessKey"),
+    (30008, "HasKeyboardFocus"),
+    (30009, "IsKeyboardFocusable"),
+    (30010, "IsEnabled"),
+    (30011, "AutomationId"),
+    (30012, "ClassName"),
+    (30013, "HelpText"),
+    (30016, "IsControlElement"),
+    (30017, "IsContentElement"),
+    (30019, "IsPassword"),
+    (30020, "NativeWindowHandle"),
+    (30022, "IsOffscreen"),
+    (30024, "FrameworkId"),
+    (30025, "IsRequiredForForm"),
+    (30045, "ValueValue"),
+    (30046, "ValueIsReadOnly"),
+    (30047, "RangeValueValue"),
+    (30059, "SelectionSelection"),
+    (30062, "GridRowCount"),
+    (30063, "GridColumnCount"),
+    (30064, "GridItemRow"),
+    (30065, "GridItemColumn"),
+    (30070, "ExpandCollapseExpandCollapseState"),
+    (30079, "SelectionItemIsSelected"),
+    (30086, "ToggleToggleState"),
+    (30103, "IsDataValidForForm"),
+    (30104, "ControllerFor"),
+    (30107, "ProviderDescription"),
+    (30152, "PositionInSet"),
+    (30153, "SizeOfSet"),
+    (30154, "Level"),
+    (30159, "FullDescription"),
+    (30174, "IsDialog"),
+];
+
+/// The properties that say whether a pattern is supported, which a world
+/// records by the pattern.
+const PATTERNS: &[(i32, &str)] = &[(30037, "Selection"), (30040, "Text"), (30043, "Value")];
+
+fn named(all: &'static [(i32, &str)], id: i32) -> Option<String> {
+    let mut all = all.iter();
+    all.find_map(|(number, name)| (*number == id).then(|| (*name).to_owned()))
+}
+
+/// The name of a property a read asks for.
+fn property(id: i32) -> Call<String> {
+    named(PROPERTIES, id).ok_or(CallError::Failed)
+}
+
+thread_local! {
+    /// How many elements have been released on this thread.
+    static RELEASED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Steps a root, on whose thread no element may be let go: a release can wait
+/// for its application.
+///
+/// # Panics
+///
+/// When the step released one.
+pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
+    let before = RELEASED.get();
+    let stepped = step();
+    let released = RELEASED.get() - before;
+    assert_eq!(released, 0, "elements were released on their root's thread");
+    stepped
+}
+
+/// What every copy of an element shares, as they share a COM object.
+#[derive(Debug)]
+struct Reference;
+
+impl Drop for Reference {
+    fn drop(&mut self) {
+        RELEASED.set(RELEASED.get() + 1);
+    }
+}
+
+/// An element as a reader holds it.
+#[derive(Clone, Debug)]
+pub struct Element {
+    id: ElementId,
+    cache: Cached,
+    _shared: Rc<Reference>,
+}
+
+/// An MSAA object as a reader holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Object {
+    id: ObjectId,
+    /// Whether it was acquired by an event's ids. One reached from another
+    /// has none.
+    event: bool,
+}
+
+const fn reached(id: ObjectId) -> Object {
+    Object { id, event: false }
+}
+
+/// One worker's platform.
+#[derive(Clone, Debug)]
+pub struct WorldPlatform {
+    server: Rc<RefCell<Server>>,
+    /// When its calls are made.
+    pub now: SimTime,
+    /// The registrations made, by their follow: an element's group, or
+    /// `None` for the desktop's.
+    pub registered: BTreeMap<RequestNumber, Vec<Option<(ElementId, FollowGroup)>>>,
+}
+
+fn refused(refusal: &Refusal) -> CallError {
+    match refusal {
+        Refusal::Gone => CallError::Gone,
+        // The server logs a miss, which fails the step.
+        Refusal::Miss(_) => CallError::Failed,
+    }
+}
+
+fn value(value: Recorded) -> Call<Value> {
+    Ok(match value {
+        Recorded::Empty | Recorded::NotSupported => Value::Absent,
+        Recorded::Bool(value) => Value::Bool(value),
+        Recorded::I4(value) => Value::I4(value),
+        Recorded::R8(value) => Value::R8(value),
+        Recorded::Text(value) => Value::Text(value),
+        Recorded::I4s(values) => Value::I4s(values),
+        Recorded::R8s(values) => Value::R8s(values),
+        Recorded::Mixed => Value::Mixed,
+        Recorded::Element(_) | Recorded::Elements(_) | Recorded::Failed(_) | Recorded::Other(_) => {
+            return Err(CallError::Failed);
+        }
+    })
+}
+
+const fn access(access: Access) -> Reading {
+    match access {
+        Access::Plain => Reading::Plain,
+        Access::IgnoreDefault => Reading::IgnoreDefault,
+    }
+}
+
+fn view(condition: &Condition) -> Call<View> {
+    Ok(match condition {
+        Condition::Raw => View::All,
+        Condition::Control => View::Control,
+        Condition::Property(id, Value::I4(value)) => View::Property {
+            name: property(*id)?,
+            value: Recorded::I4(*value),
+        },
+        // No reader's condition is on another type of value.
+        Condition::Property(..) => return Err(CallError::Failed),
+        Condition::Not(not) => View::Not(Box::new(view(not)?)),
+    })
+}
+
+/// What an element is cached with.
+fn request(cache: &[i32]) -> CacheRequest {
+    let all = |names| cache.iter().filter_map(move |id| named(names, *id));
+    CacheRequest {
+        properties: all(PROPERTIES).collect(),
+        patterns: all(PATTERNS).collect::<BTreeSet<_>>(),
+    }
+}
+
+const fn endpoint(end: End) -> Endpoint {
+    match end {
+        End::Start => Endpoint::Start,
+        End::Finish => Endpoint::End,
+    }
+}
+
+const fn unit(unit: RangeUnit) -> Unit {
+    match unit {
+        RangeUnit::Character => Unit::Character,
+        RangeUnit::Word => Unit::Word,
+        RangeUnit::Line => Unit::Line,
+        RangeUnit::Paragraph => Unit::Paragraph,
+        RangeUnit::Page => Unit::Page,
+        RangeUnit::Document => Unit::Document,
+    }
+}
+
+const fn object(ids: MsaaIds) -> ObjectId {
+    ObjectId {
+        hwnd: Hwnd(ids.window.0),
+        object: ids.object,
+        child: ids.child,
+    }
+}
+
+const fn ids(object: ObjectId) -> MsaaIds {
+    MsaaIds {
+        window: WindowHandle(object.hwnd.0),
+        object: object.object,
+        child: object.child,
+    }
+}
+
+fn handle(hwnd: Option<Hwnd>) -> Option<WindowHandle> {
+    hwnd.map(|hwnd| WindowHandle(hwnd.0))
+}
+
+impl WorldPlatform {
+    /// A platform over a server, whose calls are made at time 0 until
+    /// [`Self::now`] is set.
+    #[must_use]
+    pub fn new(server: Rc<RefCell<Server>>) -> Self {
+        Self {
+            server,
+            now: SimTime(0),
+            registered: BTreeMap::new(),
+        }
+    }
+
+    /// Makes one read of the world.
+    fn read<T>(&self, read: impl FnOnce(&mut Server, SimTime) -> Result<T, Refusal>) -> Call<T> {
+        read(&mut self.server.borrow_mut(), self.now).map_err(|refusal| refused(&refusal))
+    }
+
+    fn hold(&self, id: ElementId, cache: &[i32]) -> Call<Element> {
+        let request = request(cache);
+        let cache = self.read(|server, now| server.build_cache(now, id.clone(), request))?;
+        Ok(Element {
+            id,
+            cache,
+            _shared: Rc::new(Reference),
+        })
+    }
+}
+
+impl Platform for WorldPlatform {
+    type Element = Element;
+    type Range = Range;
+    type Object = Object;
+
+    fn now(&mut self) -> Time {
+        Time(self.now.0)
+    }
+
+    fn focused(&mut self, cache: &[i32]) -> Call<Element> {
+        let id = self.read(Server::focused)?;
+        self.hold(id, cache)
+    }
+
+    fn window_element(&mut self, window: WindowHandle, cache: &[i32]) -> Call<Element> {
+        let id = self.read(|server, now| server.element_from_window(now, Hwnd(window.0)))?;
+        self.hold(id, cache)
+    }
+
+    fn refresh(&mut self, element: &Element, cache: &[i32]) -> Call<Element> {
+        self.hold(element.id.clone(), cache)
+    }
+
+    fn cached(&mut self, element: &Element, id: i32, reading: Access) -> Call<Value> {
+        const RUNTIME_ID: i32 = 30000;
+        if id == RUNTIME_ID {
+            return Ok(Value::I4s(self.runtime_id(element)?.0));
+        }
+        let cache = element.cache.clone();
+        if let Some(name) = named(PATTERNS, id) {
+            let has = self.read(|server, now| server.cached_pattern(now, cache, name))?;
+            return Ok(Value::Bool(has));
+        }
+        let name = property(id)?;
+        value(self.read(|server, now| server.cached_property(now, cache, name, access(reading)))?)
+    }
+
+    fn current(&mut self, element: &Element, id: i32, reading: Access) -> Call<Value> {
+        let element = element.id.clone();
+        if let Some(name) = named(PATTERNS, id) {
+            let has = self.read(|server, now| server.pattern(now, element, name))?;
+            return Ok(Value::Bool(has));
+        }
+        let name = property(id)?;
+        value(self.read(|server, now| server.property(now, element, name, access(reading)))?)
+    }
+
+    fn elements(&mut self, element: &Element, id: i32) -> Call<Vec<Element>> {
+        let (element, name) = (element.id.clone(), property(id)?);
+        let plain = Reading::Plain;
+        let named = match self.read(|server, now| server.property(now, element, name, plain))? {
+            Recorded::Empty | Recorded::NotSupported => Vec::new(),
+            Recorded::Element(id) => vec![id],
+            Recorded::Elements(ids) => ids,
+            _ => return Err(CallError::Failed),
+        };
+        let named = named.into_iter();
+        named
+            .map(|id| self.hold(id, &[uia::NATIVE_WINDOW]))
+            .collect()
+    }
+
+    fn runtime_id(&mut self, element: &Element) -> Call<RuntimeId> {
+        let id = element.id.clone();
+        self.read(|server, now| server.runtime_id(now, id))
+            .map(RuntimeId)
+    }
+
+    fn same(&mut self, one: &Element, other: &Element) -> Call<bool> {
+        let (one, other) = (one.id.clone(), other.id.clone());
+        self.read(|server, now| server.same_element(now, one, other))
+    }
+
+    fn walk(
+        &mut self,
+        from: &Element,
+        to: Walk,
+        condition: &Condition,
+        cache: &[i32],
+    ) -> Call<Option<Element>> {
+        let to = match to {
+            Walk::Parent => Step::Parent,
+            Walk::FirstChild => Step::FirstChild,
+            Walk::LastChild => Step::LastChild,
+            Walk::Next => Step::Next,
+            Walk::Previous => Step::Previous,
+            Walk::Normalize => Step::Normalize,
+        };
+        let (from, view) = (from.id.clone(), view(condition)?);
+        let found = self.read(|server, now| server.walk(now, from, to, view))?;
+        found.map(|id| self.hold(id, cache)).transpose()
+    }
+
+    fn document(&mut self, element: &Element) -> Call<Range> {
+        let id = element.id.clone();
+        self.read(|server, now| server.document_range(now, id))
+    }
+
+    fn selection(&mut self, element: &Element) -> Call<Vec<Range>> {
+        let id = element.id.clone();
+        self.read(|server, now| server.selection(now, id))
+    }
+
+    fn visible(&mut self, element: &Element) -> Call<Vec<Range>> {
+        let id = element.id.clone();
+        self.read(|server, now| server.visible_ranges(now, id))
+    }
+
+    fn text(&mut self, range: &Range, most: usize) -> Call<Vec<u16>> {
+        let range = range.clone();
+        // A length past the type's end is no limit.
+        let most = u32::try_from(most).ok();
+        let text = self.read(|server, now| server.text(now, range, most))?;
+        Ok(text.encode_utf16().collect())
+    }
+
+    fn compare(&mut self, range: &Range, end: End, other: &Range, other_end: End) -> Call<i64> {
+        let (range, other) = (range.clone(), other.clone());
+        let (end, other_end) = (endpoint(end), endpoint(other_end));
+        self.read(|server, now| server.compare_endpoints(now, range, end, other, other_end))
+    }
+
+    fn expand(&mut self, range: &Range, to: RangeUnit) -> Call<Range> {
+        let range = range.clone();
+        self.read(|server, now| server.expand(now, range, unit(to)))
+    }
+
+    fn move_by(&mut self, range: &Range, by: RangeUnit, count: i32) -> Call<(Range, i32)> {
+        let range = range.clone();
+        let moved = self.read(|server, now| server.move_range(now, range, unit(by), count))?;
+        Ok((moved.range, moved.moved))
+    }
+
+    fn extend(&mut self, range: &Range, characters: i32) -> Call<Range> {
+        let (range, end, unit) = (range.clone(), Endpoint::End, Unit::Character);
+        let moved =
+            self.read(|server, now| server.move_endpoint(now, range, end, unit, characters))?;
+        Ok(moved.range)
+    }
+
+    fn set_end(&mut self, range: &Range, end: End, other: &Range, other_end: End) -> Call<Range> {
+        let (range, other) = (range.clone(), other.clone());
+        let (end, other_end) = (endpoint(end), endpoint(other_end));
+        self.read(|server, now| server.set_endpoint(now, range, end, other, other_end))
+    }
+
+    fn attribute(&mut self, range: &Range, attribute: i32) -> Call<Value> {
+        if attribute != uia::CULTURE {
+            return Err(CallError::Failed);
+        }
+        let (range, name) = (range.clone(), "Culture".to_owned());
+        value(self.read(|server, now| server.attribute(now, range, name))?)
+    }
+
+    fn locale(&mut self, id: i32) -> Option<String> {
+        // The languages of the worlds recorded so far.
+        const LOCALES: &[(i32, &str)] = &[(0x407, "de-DE"), (0x409, "en-US"), (0x809, "en-GB")];
+        named(LOCALES, id)
+    }
+
+    fn select(&mut self, range: &Range) -> Call<()> {
+        let deed = Deed::Act(Action::SelectText {
+            element: range.element.clone(),
+            span: range.span,
+        });
+        let done = self.server.borrow_mut().did(self.now, deed);
+        done.map_err(|_| CallError::Failed)
+    }
+
+    fn register(&mut self, number: RequestNumber, source: Source<'_, Element>) -> Call<()> {
+        let on = match source {
+            Source::Desktop => None,
+            Source::Element(element, group) => {
+                let id = element.id.clone();
+                // A registration is a call to the element.
+                self.read(|server, now| server.runtime_id(now, id))?;
+                Some((element.id.clone(), group))
+            }
+        };
+        self.registered.entry(number).or_default().push(on);
+        Ok(())
+    }
+
+    fn unregister(&mut self, number: RequestNumber) {
+        self.registered.remove(&number);
+    }
+
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
+        const TOPMOST: u32 = 0x8;
+        let facts = self
+            .read(|server, now| server.window(now, Hwnd(window.0)))
+            .ok()?;
+        Some(WindowFacts {
+            class: facts.class,
+            process: Some(Pid(facts.pid)),
+            thread: facts.tid,
+            visible: facts.visible,
+            topmost: facts.exstyle & TOPMOST != 0,
+            // Verbatim does not run as a world is recorded.
+            hidden_frame: false,
+        })
+    }
+
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
+        let which = match which {
+            Ancestor::Parent => Above::Parent,
+            Ancestor::Root => Above::Root,
+            Ancestor::RootOwner => Above::RootOwner,
+        };
+        let found = self.read(|server, now| server.window_ancestor(now, Hwnd(window.0), which));
+        handle(found.ok()?)
+    }
+
+    fn is_child(&mut self, parent: WindowHandle, window: WindowHandle) -> bool {
+        let (parent, window) = (Hwnd(parent.0), Hwnd(window.0));
+        let child = self.read(|server, now| server.is_child(now, parent, window));
+        // A window that has gone is no one's child.
+        child.unwrap_or(false)
+    }
+
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        handle(self.read(Server::desktop_window).ok())
+    }
+
+    fn foreground(&mut self) -> Option<WindowHandle> {
+        handle(self.read(Server::foreground_window).ok()?)
+    }
+
+    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
+        let thread = self.read(|server, now| server.gui_thread(now, 0)).ok()?;
+        Some(ThreadWindows {
+            active: handle(thread.active),
+            focus: handle(thread.focus),
+        })
+    }
+
+    fn has_provider(&mut self, window: WindowHandle) -> bool {
+        let facts = self.read(|server, now| server.window(now, Hwnd(window.0)));
+        // A window that has gone has none.
+        facts.is_ok_and(|facts| facts.uia_server_side)
+    }
+
+    fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
+        let window = Hwnd(window.0);
+        let answer = self.read(|server, now| server.message(now, window, message, w, l, None))?;
+        Ok(answer.answer)
+    }
+
+    fn object(&mut self, ids: MsaaIds) -> Call<Object> {
+        let id = object(ids);
+        self.read(|server, now| server.object(now, id))?;
+        let event = true;
+        Ok(Object { id, event })
+    }
+
+    fn object_window(&mut self, object: &Object) -> Call<WindowHandle> {
+        Ok(WindowHandle(object.id.hwnd.0))
+    }
+
+    fn object_ids(&mut self, object: &Object) -> HeldIds {
+        let ids = ids(object.id);
+        HeldIds {
+            event: object.event.then_some(ids),
+            held_child: ids.child,
+        }
+    }
+
+    fn object_identity(&mut self, _: &Object) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// A world records no COM object, and an application may make one for
+    /// each call.
+    fn same_object(&mut self, _: &Object, _: &Object) -> bool {
+        false
+    }
+
+    fn field(&mut self, object: &Object, field: Field) -> Call<Value> {
+        let id = object.id;
+        let fields = self.read(|server, now| server.object(now, id))?;
+        value(match field {
+            Field::Role => fields.role,
+            Field::State => fields.states,
+            Field::Name => fields.name,
+            Field::Value => fields.value,
+            Field::Description => fields.description,
+            Field::Shortcut => fields.shortcut,
+            Field::Location => fields.location,
+        })
+    }
+
+    fn object_parent(&mut self, object: &Object) -> Call<Option<Object>> {
+        let id = object.id;
+        let parent = self.read(|server, now| server.object_parent(now, id))?;
+        Ok(parent.map(reached))
+    }
+
+    fn object_children(&mut self, object: &Object) -> Call<Vec<Object>> {
+        let id = object.id;
+        let children = self.read(|server, now| server.object_children(now, id))?;
+        Ok(children.into_iter().map(reached).collect())
+    }
+
+    fn object_focus(&mut self, object: &Object) -> Call<Option<Object>> {
+        let id = object.id;
+        let focus = self.read(|server, now| server.object_focus(now, id))?;
+        Ok(focus.map(reached))
+    }
+}

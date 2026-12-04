@@ -211,7 +211,8 @@ impl Driver {
         }
     }
 
-    /// Ends the records' requests whose windows the foreground has left.
+    /// Ends the records' requests whose windows the foreground has left, and
+    /// stops the calls of those withdrawn before.
     pub(super) fn foreground_left(&mut self) {
         let requests = self.core.links.requests().into_iter();
         let left: Vec<RequestNumber> = requests
@@ -227,6 +228,20 @@ impl Driver {
                 CancelReason::ForegroundStop,
                 Unanswered::NotResponding,
             );
+        }
+        let Some(front) = self.core.queue.foreground().cloned() else {
+            return;
+        };
+        for (generation, up) in self.core.links.all_up() {
+            let left = up
+                .withdrawn
+                .extract_if(.., |(_, window)| !front.holds(window));
+            let stops: Vec<_> = left
+                .map(|(number, _)| (number, CancelReason::ForegroundStop))
+                .collect();
+            if !stops.is_empty() {
+                self.cancels.entry(generation).or_default().extend(stops);
+            }
         }
     }
 

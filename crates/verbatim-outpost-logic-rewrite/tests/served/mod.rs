@@ -1,0 +1,167 @@
+//! An outpost served to a test, which is its Core.
+
+#![allow(dead_code, reason = "each test file uses its part")]
+
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::{
+    BatchStep, Done, Follow, Followed, Op, Point, Read, ReadText, Subject,
+};
+use verbatim_model::peer::fixtures::request;
+use verbatim_model::peer::{Id, Minted, Time};
+use verbatim_model::property::{PropertyValues, RuntimeId};
+use verbatim_model::request::FollowGroup;
+use verbatim_model::tell::{AcceptanceFacts, Payload, TellWindow};
+use verbatim_model::{Pid, TextDetails, TextUnit};
+use verbatim_outpost_logic_rewrite::{Input, Outpost};
+use verbatim_reader_rules_rewrite::bench::{Bench, step};
+use verbatim_reader_rules_rewrite::event::{About, Heard, Object};
+use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
+use verbatim_reader_rules_rewrite::world::{Element, stepping};
+use verbatim_world::{Deed, SimTime};
+
+const WORLD: &str =
+    include_str!("../../../verbatim-reader-rules-rewrite/tests/worlds/readers.jsonl");
+
+/// Reads the line at a point.
+pub fn read_text(subject: Subject, at: Point) -> Op {
+    Op::ReadText(Box::new(ReadText {
+        subject,
+        at,
+        movement: None,
+        unit: TextUnit::Line,
+        count: 1,
+        details: TextDetails::NONE,
+        whole: false,
+        trim: false,
+        char_offset: false,
+    }))
+}
+
+/// Reads the focus for its id alone.
+pub fn focus() -> Op {
+    Op::Read(Box::new(Read {
+        subject: Subject::Focus,
+        set: Vec::new(),
+    }))
+}
+
+pub fn follow(subject: Subject, number: u64) -> Op {
+    Op::Follow(Box::new(Follow {
+        number: request(number),
+        of: Followed::Object {
+            subject,
+            group: FollowGroup::Base,
+            extra: None,
+        },
+    }))
+}
+
+pub struct Served {
+    pub outpost: Outpost<Element>,
+    pub bench: Bench,
+    pub now: u64,
+}
+
+impl Served {
+    pub fn new(now: u64) -> Self {
+        let mut served = Self {
+            outpost: Outpost::default(),
+            bench: Bench::new(WORLD).expect("the world loads"),
+            now,
+        };
+        served.input(Input::Due);
+        served.bench.did();
+        served
+    }
+
+    pub fn input(&mut self, input: Input<Element>) {
+        let effects = stepping(|| self.outpost.step(input, Time(self.now)));
+        self.bench.take(effects);
+    }
+
+    /// Runs the jobs given until none is.
+    pub fn work(&mut self) {
+        while let Some((worker, outcome)) = self.bench.run(self.now) {
+            self.input(Input::Completed(worker, outcome));
+        }
+    }
+
+    pub fn due(&mut self) {
+        self.input(Input::Due);
+        self.work();
+    }
+
+    pub fn send(&mut self, number: u64, ids: &[Id], steps: Vec<BatchStep>) {
+        let batch = self.bench.batch(number, ids, steps);
+        self.input(Input::Core(batch));
+    }
+
+    /// Sends a batch, runs it, and takes its answer.
+    pub fn ask(
+        &mut self,
+        number: u64,
+        ids: &[Id],
+        steps: Vec<BatchStep>,
+    ) -> (Vec<Minted>, Vec<Done>) {
+        self.send(number, ids, steps);
+        self.work();
+        self.bench.result(number)
+    }
+
+    /// Reads the focus, for its id.
+    pub fn focus(&mut self, number: u64) -> Id {
+        self.ask(number, &[], vec![step(focus())]).0[0].id
+    }
+
+    /// An event of a follow, on the element focused in the world.
+    pub fn heard(&mut self, follow: u64, kind: EventKind) {
+        let mut platform = self.bench.platform(self.now);
+        let element = platform.focused(&[]).expect("a focus");
+        self.heard_of(follow, kind, element, None);
+    }
+
+    /// An event of a follow on `element`, whose window may be hung.
+    pub fn heard_of(
+        &mut self,
+        follow: u64,
+        kind: EventKind,
+        element: Element,
+        hung: Option<Box<AcceptanceFacts>>,
+    ) {
+        let mut platform = self.bench.platform(self.now);
+        let runtime_id = platform.runtime_id(&element).expect("an id");
+        self.input(Input::Heard(
+            request(follow),
+            TellWindow::NoWindow,
+            Heard {
+                about: About {
+                    kind,
+                    process: Pid(8120),
+                    running: None,
+                    thread: 8124,
+                    at: Time(self.now),
+                    hung,
+                    cached: PropertyValues::default(),
+                    payload: Payload::None,
+                },
+                object: Object::Uia {
+                    element: Transit::of(element),
+                    runtime_id: RuntimeId(runtime_id.0),
+                },
+            },
+        ));
+    }
+
+    /// Passes the world's recorded Down Arrow to the application.
+    pub fn pass_down(&mut self) {
+        for released in [false, true] {
+            let deed = Deed::Pass {
+                vk: 40,
+                extended: true,
+                released,
+            };
+            let done = self.bench.server.borrow_mut().did(SimTime(self.now), deed);
+            done.expect("the recording has the key");
+        }
+    }
+}

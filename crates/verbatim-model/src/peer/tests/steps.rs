@@ -10,7 +10,7 @@ use super::super::batch::{
     View, Visible, WaitForCaret, Walk,
 };
 use super::super::fixtures::{id, request};
-use super::super::{Anchor, Id, IdKind, IdRef, Time};
+use super::super::{Anchor, Baseline, Id, IdKind, IdName, IdRef, Time};
 use crate::batch::Relation;
 use crate::matcher::Matcher;
 use crate::request::FollowGroup;
@@ -27,6 +27,11 @@ const BARRIER: StepPlace = StepPlace(5);
 /// The anchor the steps name.
 fn anchor() -> IdRef<Anchor> {
     id(request(1), 0)
+}
+
+/// The selection they name.
+fn baseline() -> IdName<Baseline> {
+    (&id(request(1), 0)).into()
 }
 
 const fn read_text(subject: Subject, at: Point, count: u16, whole: bool) -> ReadText {
@@ -77,7 +82,7 @@ const fn walk(depth: u32, limit: u32, nodes: u32) -> Walk {
 
 fn wait(poll_us: u32, bound_us: u32) -> CaretWait {
     CaretWait {
-        from: (&anchor()).into(),
+        from: baseline(),
         line: String::new(),
         offset: 0,
         word: None,
@@ -183,7 +188,7 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
         caret(subject()).into(),
         CompareSelection {
             subject: subject(),
-            before: Before::Baseline((&anchor()).into()),
+            before: Before::Baseline(baseline()),
             after: CARET,
         }
         .into(),

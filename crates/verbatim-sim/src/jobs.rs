@@ -70,6 +70,7 @@ fn desktop() -> step::Follow {
     step::Follow::desktop(Filters {
         kinds: vec![EventKind::UiaFocus],
         ignored: Vec::new(),
+        known: Vec::new(),
     })
 }
 

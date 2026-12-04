@@ -68,7 +68,7 @@
 //! use verbatim_model::peer::{batch::Filters, step::Follow};
 //!
 //! async fn job(mut cx: Cx) {
-//!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new() };
+//!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
 //!     let _ = cx.ask(Stage::Read, Peer::Listener, Follow::desktop(filters)).await;
 //! }
 //! ```
@@ -81,7 +81,7 @@
 //! use verbatim_model::peer::{batch::Filters, step::Follow};
 //!
 //! async fn job(mut cx: Cx) {
-//!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new() };
+//!     let filters = Filters { kinds: Vec::new(), ignored: Vec::new(), known: Vec::new() };
 //!     let update = Follow::desktop(filters).update();
 //!     let _ = cx.ask(Stage::Read, Peer::Listener, update).await;
 //! }

@@ -84,8 +84,11 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-core",
             "verbatim-core-rewrite",
             "verbatim-reader-rules",
+            "verbatim-reader-rules-rewrite",
             "verbatim-outpost-logic",
+            "verbatim-outpost-logic-rewrite",
             "verbatim-listener-logic",
+            "verbatim-listener-logic-rewrite",
         ],
     ),
     (
@@ -137,8 +140,16 @@ pub const TIERS: &[(Tier, &[&str])] = &[
 
 /// The roles' crates, each role's apart from every other's.
 pub const ROLES: &[&[&str]] = &[
-    &["verbatim-outpost", "verbatim-outpost-logic"],
-    &["verbatim-listener", "verbatim-listener-logic"],
+    &[
+        "verbatim-outpost",
+        "verbatim-outpost-logic",
+        "verbatim-outpost-logic-rewrite",
+    ],
+    &[
+        "verbatim-listener",
+        "verbatim-listener-logic",
+        "verbatim-listener-logic-rewrite",
+    ],
     &["verbatim-supervisor"],
 ];
 
@@ -170,7 +181,9 @@ pub const REDUCERS: &[&str] = &[
     "verbatim-core-rewrite",
     "verbatim-sim",
     "verbatim-outpost-logic",
+    "verbatim-outpost-logic-rewrite",
     "verbatim-listener-logic",
+    "verbatim-listener-logic-rewrite",
     "verbatim-input",
 ];
 
@@ -537,7 +550,7 @@ pub fn check(root: &Path) -> Result<(BTreeSet<String>, Vec<String>), String> {
 }
 
 /// The features only tests and the simulator turn on.
-const TEST_FEATURES: &[&str] = &["sim", "fixtures"];
+const TEST_FEATURES: &[&str] = &["sim", "fixtures", "world"];
 
 /// Each product crate of `metadata` that turns a test feature on for the
 /// product, by a dependency or by default

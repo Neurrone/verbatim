@@ -69,6 +69,8 @@ pub(crate) enum Does {
     Ready(RequestNumber, Role),
     /// Ends a process.
     End(RequestNumber),
+    /// Abandons the worker of a batch Core withdrew before.
+    Stopped,
     /// Finds a rule broken.
     Broke(Broken),
 }
@@ -99,8 +101,10 @@ pub(crate) struct Fake {
     listen: Option<RequestNumber>,
     /// The processes it runs.
     runs: BTreeSet<RequestNumber>,
-    /// Its workers abandoned to their calls.
-    abandoned: u32,
+    /// The batches whose workers run.
+    running: BTreeSet<RequestNumber>,
+    /// Those whose workers are abandoned to their calls.
+    abandoned: BTreeSet<RequestNumber>,
     minted: u64,
     wrong: Option<Wrong>,
     does: Vec<Does>,
@@ -206,7 +210,7 @@ impl Fake {
         match self.wrong {
             Some(Wrong::ReleasesAll) => self.side.kept.clear(),
             Some(Wrong::ReleasesNothing) => self.side.kept = before,
-            Some(Wrong::KeepsCancelled) => self.side.open.extend(open),
+            Some(Wrong::KeepsCancelled) => self.side.open.extend(&open),
             _ => {}
         }
         let held = &self.side.held;
@@ -226,8 +230,11 @@ impl Fake {
             },
             ToPeer::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
-                    if reason == CancelReason::ForegroundStop {
-                        self.abandoned += 1;
+                    if reason == CancelReason::ForegroundStop && self.running.remove(&number) {
+                        self.abandoned.insert(number);
+                        if !open.contains(&number) {
+                            self.does.push(Does::Stopped);
+                        }
                     }
                     if self.runs.remove(&number) {
                         self.does.push(Does::End(number));
@@ -248,7 +255,7 @@ impl Fake {
         ) {
             let vitals = Vitals {
                 stalled: false,
-                abandoned: self.abandoned,
+                abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
             };
             self.answer(number, Vec::new(), StepOutcome::Done(Done::Barrier(vitals)));
         } else {
@@ -261,6 +268,7 @@ impl Fake {
                 let registered = false;
                 self.desktop = Some(Desktop { number, registered });
             }
+            self.running.insert(number);
             self.does.push(Does::Begin(Job::Batch(number, batch)));
         }
     }
@@ -277,6 +285,8 @@ impl Fake {
     fn did(&mut self, job: Job, gone: bool) {
         match job {
             Job::Batch(number, batch) => {
+                self.running.remove(&number);
+                self.abandoned.remove(&number);
                 self.ran(number, batch, gone);
             }
             Job::Start(number, role) => {

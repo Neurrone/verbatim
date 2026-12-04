@@ -228,6 +228,10 @@ pub(crate) struct Generation {
     /// The `handled` of the last message sent to it.
     pub(super) told: Handled,
     pub(super) life: Life,
+    /// The requests withdrawn whose calls may not have returned, with their
+    /// windows, which were in front. Leaving one stops its request's call
+    /// too, so that its other windows are read.
+    pub(super) withdrawn: Vec<(RequestNumber, NodeWindow)>,
 }
 
 /// Where a link's process stands.
@@ -289,6 +293,15 @@ impl Links {
             State::Up(up) => Some(up),
             State::Starting { .. } => None,
         }
+    }
+
+    /// Every generation that is up.
+    pub(super) fn all_up(&mut self) -> impl Iterator<Item = (PeerGeneration, &mut Generation)> {
+        let links = self.links.iter_mut();
+        links.filter_map(|(generation, link)| match &mut link.state {
+            State::Up(up) => Some((*generation, up)),
+            State::Starting { .. } => None,
+        })
     }
 
     /// The generations whose whole window Core has stepped since it last
