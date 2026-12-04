@@ -114,7 +114,7 @@ The guardian's wait is deadline-driven (Dickson), so it never times a wake it wi
 
 A hang means: snapshot Core, terminate it, count a crash and restart (section 8), then write the dump from the snapshot (section 9).
 
-Idle cost: the supervisor's `Barrier` answers reach Core's shell I/O at least every 3 seconds, so each deadline wake finds the beat changed and sleeps a full limit, about 6 wakes a minute, to be measured.
+Idle cost: the supervisor's `Ping` answers reach Core's shell I/O at least every 3 seconds, so each deadline wake finds the beat changed and sleeps a full limit, about 6 wakes a minute, to be measured.
 
 ## 7. Old children exit before their replacements
 
@@ -210,4 +210,4 @@ Accepted risks (Dickson): the guardian's dumps of Core contain user text, as tra
 ## Decided
 
 - The guardian launches the supervisor and the speech and audio process, as it launches Core, so restarting everything when either ends lives in one place (Dickson, 2026-12-04).
-- Core judges the supervisor's and the speech process's liveness from their messages, as it judges the readers: any message counts as alive, a silent one is probed by `Barrier`, whose answer reports a stalled thread; the guardian judges only Core (Dickson, 2026-12-04).
+- Core judges the supervisor's and the speech process's liveness from their messages, as it judges the readers: any message counts as alive, a silent one is probed by `Ping`, whose answer reports a stalled thread; the guardian judges only Core (Dickson, 2026-12-04).

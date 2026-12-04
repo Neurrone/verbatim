@@ -112,7 +112,7 @@ impl<E: Clone> Reader<E> {
         }
     }
 
-    /// What a `Barrier` answers.
+    /// What a `Ping` answers.
     #[must_use]
     pub fn vitals(&self) -> Vitals {
         Vitals {

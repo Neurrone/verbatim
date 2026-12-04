@@ -5,11 +5,13 @@ use std::collections::{BTreeSet, VecDeque};
 
 use verbatim_core_rewrite::probe::Woke;
 use verbatim_core_rewrite::{
-    Decision, Defect, Effect, Input, KeyState, Peer, ShellWork, SpeechItem, Tag, WorkDone,
+    Decision, Defect, Effect, Input, KeyState, Peer, ShellWork, SpeechItem, WorkDone,
 };
+use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{
-    AbortedBy, Asked, Bound, CancelReason, PeerGeneration, RequestNumber, Time, ToPeer,
+    AbortedBy, Asked, Bound, CancelReason, Item, Part, PeerGeneration, RequestNumber, Time, ToPeer,
 };
+use verbatim_model::tell::TellWindow;
 use verbatim_model::{KeySeq, UtteranceId, WindowHandle};
 
 use crate::Process;
@@ -36,14 +38,67 @@ impl Sim {
                 self.broke(Rule::Wakes, format!("woken with the next timer at {due:?}"));
             }
             self.log.push(format!("{:?} {input:?}", self.now));
+            let aborts = self.aborts(&input);
             let effects = self.core.step(input, self.now);
             self.log.push(format!("{effects:?}"));
             self.take_reports();
+            if let Some((number, cause)) = aborts
+                && self.core.dump().requests().contains(&number)
+            {
+                self.broke(
+                    Rule::Aborts,
+                    format!("{number:?} waits on past a {cause:?}"),
+                );
+            }
+            // A job asks and waits, so what it let go it let go before.
+            let awaited = self.core.dump().awaited();
+            let mut asked = false;
             for effect in effects {
+                match &effect {
+                    Effect::Send(_, ToPeer::Ask(ask), _) => asked |= Some(ask.number) == awaited,
+                    Effect::SendKeys(keys) if asked => {
+                        self.broke(Rule::Keys, format!("{keys:?} follow a later request"));
+                    }
+                    _ => {}
+                }
                 inputs.extend(self.effect(effect));
             }
         }
         self.check();
+    }
+
+    /// The read of the running job's that `input` must end, and why.
+    fn aborts(&self, input: &Input) -> Option<(RequestNumber, AbortedBy)> {
+        let dump = self.core.dump();
+        let number = dump.awaited()?;
+        let cause = match input {
+            // Another job than the simulator's may be no command.
+            Input::Pressed(..) if self.profile.press.is_none() => AbortedBy::Command,
+            Input::Answer(from, answer) => {
+                let Part::Item {
+                    item: Item::Event(tell),
+                    ..
+                } = &answer.part
+                else {
+                    return None;
+                };
+                let open = &self.peers.get(from)?.side.open;
+                let read = self.dues.get(&number).map(|(_, window)| *window);
+                match (&tell.kind, &tell.window) {
+                    _ if !open.contains(&answer.number) => return None,
+                    (EventKind::UiaFocus, _) => AbortedBy::Focus,
+                    (EventKind::Foreground, TellWindow::Found(facts))
+                        if read.is_some_and(|read| read != facts.window.handle) =>
+                    {
+                        AbortedBy::ForegroundLeft
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let declared = dump.front()?.aborted_by().contains(&cause);
+        declared.then_some((number, cause))
     }
 
     /// Does `effect`, and returns what Core's shell says of it at once.
@@ -254,17 +309,6 @@ impl Sim {
         if let Some(number) = open.find(|number| !requests.contains(number)) {
             let how = format!("{number:?} is awaited no more, and its peer is not told");
             self.broke(Rule::SameRequests, how);
-        }
-        if let (Some(stage), Some(_)) = (dump.front(), dump.awaited()) {
-            let queue = self.core.core().queue_view();
-            let holds = stage.aborted_by().iter().find(|cause| match cause {
-                AbortedBy::Command => queue.queued(Tag::Command),
-                AbortedBy::Focus => queue.queued(Tag::Focus),
-                AbortedBy::ForegroundLeft => false,
-            });
-            if let Some(how) = holds.map(|cause| format!("{stage:?} waits on past a {cause:?}")) {
-                self.broke(Rule::Aborts, how);
-            }
         }
     }
 

@@ -220,6 +220,17 @@ impl<E> Crew<E> {
         })
     }
 
+    /// Whether it has work that a `Barrier` waits for: a job begun, or one
+    /// waiting that does more than release. A cancelled request's is none.
+    #[must_use]
+    pub fn unfinished(&self) -> bool {
+        self.posts.values().any(|post| {
+            let begun = matches!(post.stage, Stage::Busy | Stage::Running(_));
+            let mut jobs = post.jobs.iter();
+            begun || jobs.any(|job| !matches!(job, Job::Release(..)))
+        })
+    }
+
     /// How many workers are abandoned.
     pub(crate) fn abandoned(&self) -> u32 {
         u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX)

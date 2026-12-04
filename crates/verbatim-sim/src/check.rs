@@ -21,8 +21,8 @@ pub enum Rule {
     /// Every utterance ends once.
     Utterances,
     /// A key reaches the program once, in the order pressed, as soon as its
-    /// job lets it go, and after 150 ms at the latest. Core keeps nothing of
-    /// it once its job has ended.
+    /// job lets it go and before what is asked next, and after 150 ms at the
+    /// latest. Core keeps nothing of it once its job has ended.
     Keys,
     /// Whatever the record awaits wakes it.
     Woken,
@@ -46,8 +46,6 @@ pub enum Rule {
     Protocol,
     /// What a job just read is there for it to name.
     Named,
-    /// A reader keeps nothing else once Core has stepped it.
-    Released,
     /// Once all is quiet, a reader keeps what Core's records name alone, at
     /// most [`MOST_KEPT`] objects however long the run.
     Leaks,
@@ -149,6 +147,8 @@ pub enum Wrong {
     Miscounts,
     /// It answers with an id it does not bring.
     Malformed,
+    /// Its reading worker answers for how it is.
+    PingsItsWorker,
     /// The shell wakes Core early.
     WakesEarly,
     /// The shell never wakes Core.

@@ -27,7 +27,7 @@ use crate::values::{self, Object, cache_for};
 #[must_use]
 pub fn of_worker(op: &Op) -> bool {
     let desktop = matches!(op, Op::Follow(step) if matches!(step.of, Followed::Desktop(_)));
-    !desktop && !matches!(op, Op::Barrier(_) | Op::WaitForCaret(_))
+    !desktop && !matches!(op, Op::Ping(_) | Op::Barrier(_) | Op::WaitForCaret(_))
 }
 
 /// Whether this step begins a job of its own, so that a `Cancel` read

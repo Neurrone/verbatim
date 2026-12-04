@@ -267,7 +267,7 @@ impl Drop for Lasts {
 }
 
 /// The job of the held key `key`: it passes the key after a read, unless the
-/// key has gone or `read` lets its node go. One that acts on its node first
+/// key has gone, or lets it go and reads again if `read` lets its node go. One that acts on its node first
 /// runs what is pending, as NVDA's pass-through script does.
 pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
     let lasts = Lasts(key, found.clone());
@@ -278,7 +278,17 @@ pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
         let _ = cx.ask(read.stage, read.peer, asked).await;
         match read.then {
             Then::Keep => {}
-            Then::LetGo => return Ended::Done,
+            Then::LetGo => {
+                drop(held);
+                let (asked, _) = plan(
+                    read.window,
+                    step::Activate {
+                        subject: Subject::Focus,
+                    },
+                );
+                let _ = cx.ask(read.stage, read.peer, asked).await;
+                return Ended::Done;
+            }
             Then::Activate => cx.run_pending(read.stage).await,
         }
         let state = cx.read(move |core| core.keys().state(key)).await;

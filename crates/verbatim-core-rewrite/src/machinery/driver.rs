@@ -379,9 +379,9 @@ impl Driver {
         up.counted.count(fate);
         match &mut up.life {
             Life::Heard(due) => *due = self.core.timers.at(silent, Timed::Silent(from)),
-            Life::Probed(barrier) => {
-                let due = self.core.timers.at(probed, Timed::Request(*barrier));
-                if let Some(out) = up.out.get_mut(barrier) {
+            Life::Probed(ping) => {
+                let due = self.core.timers.at(probed, Timed::Request(*ping));
+                if let Some(out) = up.out.get_mut(ping) {
                     out.due = Some(due);
                 }
             }
@@ -457,12 +457,12 @@ impl Driver {
         };
         let step = ending.map(|results| results.steps.into_iter().next());
         match step {
-            Ok(Some(StepOutcome::Done(Done::Barrier(vitals))))
+            Ok(Some(StepOutcome::Done(Done::Ping(vitals))))
                 if !vitals.stalled && vitals.abandoned < MOST_ABANDONED =>
             {
                 up.life = Life::Heard(self.core.timers.at(at, Timed::Silent(probed)));
             }
-            Ok(Some(StepOutcome::Done(Done::Barrier(_)))) | Err(_) => self.kill(probed),
+            Ok(Some(StepOutcome::Done(Done::Ping(_)))) | Err(_) => self.kill(probed),
             Ok(_) => {
                 self.log(Decision::Malformed(probed, Some(Malformed::Kind)));
                 self.kill(probed);
@@ -561,14 +561,14 @@ impl Driver {
             }
             Timed::Silent(generation) => {
                 let at = after(self.core.now, PROBED_FOR);
-                let barrier = self.post_own(
+                let ping = self.post_own(
                     generation,
-                    Asked::Batch(Batch::barrier()),
-                    Owner::Barrier(generation),
+                    Asked::Batch(Batch::ping()),
+                    Owner::Ping(generation),
                     Some(at),
                 );
                 if let Some(up) = self.core.links.up(generation) {
-                    up.life = Life::Probed(barrier);
+                    up.life = Life::Probed(ping);
                 }
             }
             Timed::Key(key) => self.let_go(key),
@@ -716,7 +716,7 @@ impl Driver {
                 }
             }
             Owner::Listen(speech) => self.log(Decision::ServeEnded(speech)),
-            Owner::Barrier(probed) => self.judge(probed, ending),
+            Owner::Ping(probed) => self.judge(probed, ending),
         }
     }
 

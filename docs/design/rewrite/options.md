@@ -47,7 +47,7 @@ All of these are rules about where an entry waits and what is dropped. None of t
   - Core sends `Ask { number, due, ask }`, `Cancel` and `Ack`, each with its held view.
   - Peers send `Answer { number, Item | Final }`.
   - The listener's events are items of Core's standing desktop `Follow`.
-  - A generation's life is the standing request `Serve`, with `Started` and `Ready` as its items and `Ended` as its final outcome; liveness is a `Barrier` with a due.
+  - A generation's life is the standing request `Serve`, with `Started` and `Ready` as its items and `Ended` as its final outcome; liveness is a `Ping` with a due.
   - A follow is a standing request opened by a batch step.
 - What it removes:
   - The request table's owner, stages and generation, because each request hangs off its peer's record.

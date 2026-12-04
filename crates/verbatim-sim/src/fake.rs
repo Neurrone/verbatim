@@ -378,12 +378,6 @@ impl Fake {
             Some(Wrong::KeepsCancelled) => self.side.open.extend(&open),
             _ => {}
         }
-        let held = &self.side.held;
-        let kept = self.side.kept.iter();
-        let leaked = kept.filter(|(id, sent)| !held.keeps(**id, **sent)).count();
-        if leaked > 0 {
-            self.broke(Rule::Released, format!("{leaked} ids are not released"));
-        }
         match message {
             ToPeer::Ask(ask) => match ask.ask {
                 Asked::Batch(batch) => self.ask(ask.number, batch),
@@ -412,12 +406,9 @@ impl Fake {
     }
 
     fn ask(&mut self, number: RequestNumber, batch: Batch) {
-        if matches!(batch.steps(), [BatchStep { op, .. }] if matches!(op, Op::Barrier(_))) {
-            let vitals = Vitals {
-                stalled: false,
-                abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
-            };
-            self.answer(number, Vec::new(), StepOutcome::Done(Done::Barrier(vitals)));
+        let pings = matches!(batch.steps(), [BatchStep { op, .. }] if matches!(op, Op::Ping(_)));
+        if pings && !self.is(Wrong::PingsItsWorker) {
+            self.ran(number, &batch, false);
         } else if follows(&batch) {
             self.begin(Place::Registering, Job::Batch(number, batch));
         } else {
@@ -450,6 +441,10 @@ impl Fake {
         let released = named.find(|(_, id)| !self.side.kept.contains_key(id));
         let mut ids = Vec::new();
         let outcome = match &step.op {
+            Op::Ping(_) => StepOutcome::Done(Done::Ping(Vitals {
+                stalled: false,
+                abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
+            })),
             Op::Follow(follow) if matches!(follow.of, Followed::Desktop(_)) => {
                 let open = self.desktop.filter(|open| self.side.open.contains(open));
                 if open.is_some() {

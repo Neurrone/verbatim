@@ -8,9 +8,9 @@ use served::{Served, focus, read_text};
 use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Ancestors, Caret, CaretWait, Chunks, Done, IsOneOf, Known, Move, Op, Point, PointOf, Read,
-    Related, Relation, Select, StepOutcome, StepPlace, Subject, Visible, WaitForCaret, Waited,
-    WalkEnd, WindowOf,
+    Ancestors, Barrier, Caret, CaretWait, Chunks, Done, IsOneOf, Known, Move, Op, Point, PointOf,
+    Read, Related, Relation, Select, StepOutcome, StepPlace, Subject, Visible, WaitForCaret,
+    Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{Bound, Id, Item, Outcome, Part, Time, ToPeer, Told};
@@ -226,6 +226,21 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
     let (_, done) = served.bench.result(3);
     assert_eq!(done, [Done::WaitForCaret(Waited::Effect)]);
     assert_eq!(served.outpost.next_due(), None);
+}
+
+#[test]
+fn a_barrier_waits_for_a_caret_watch() {
+    let mut served = Served::new(0);
+    watching(&mut served, 100_000, Some("no word of the line"), 1);
+    served.bench.did();
+    served.send(4, &[], vec![step(Barrier {}.into())]);
+    assert_eq!(served.bench.did(), []);
+    served.now = 101_000;
+    served.heard(20, EventKind::UiaTextChanged);
+    served.work();
+    let sent = served.bench.sent().into_iter();
+    let numbers: Vec<_> = sent.map(|answer| answer.number).collect();
+    assert_eq!(numbers, [20, 3, 4].map(request));
 }
 
 #[test]

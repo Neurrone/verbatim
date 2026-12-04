@@ -41,7 +41,7 @@ as Windows and the peers are, and nothing is filtered out afterwards:
   once Core has heard of the exit.
 - One `Fake`, in `fake.rs`, plays every peer, since what it is asked says what
   it does. It gives its work to workers, each doing one job at a time: one runs
-  batches, one registers follows, and one speaks. `Barrier` is the root's own.
+  batches, one registers follows, and one speaks. `Ping` is the root's own.
   A foreground stop abandons the worker only if it is stuck in that batch.
 - `verbatim-model`'s `fixtures::Side` keeps the protocol's state at each end of
   a pipe: the requests open, the ids kept, and the window.

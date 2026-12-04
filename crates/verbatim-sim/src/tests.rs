@@ -112,18 +112,20 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
         (Wrong::EndsUtterancesTwice, Rule::Utterances),
         (Wrong::SaysAborted, Rule::Aborts),
         (Wrong::ReleasesAll, Rule::Protocol),
-        (Wrong::ReleasesNothing, Rule::Released),
+        (Wrong::ReleasesNothing, Rule::Leaks),
         (Wrong::KeepsUnsent, Rule::Leaks),
         (Wrong::Miscounts, Rule::Windows),
         (Wrong::Malformed, Rule::Defects),
+        (Wrong::PingsItsWorker, Rule::Processes),
         (Wrong::WakesEarly, Rule::Wakes),
         (Wrong::NeverWakes, Rule::Wakes),
         (Wrong::WakesLate, Rule::DueTimes),
         (Wrong::LosesWork, Rule::Drains),
     ];
     for (wrong, rule) in found {
-        // Only a hung call is still awaited at its due time.
-        let faults = wrong == Wrong::WakesLate;
+        // Only a hung call is still awaited at its due time, and holds its
+        // worker for long.
+        let faults = matches!(wrong, Wrong::WakesLate | Wrong::PingsItsWorker);
         let wrong = Some(wrong);
         let profile = Profile {
             faults,

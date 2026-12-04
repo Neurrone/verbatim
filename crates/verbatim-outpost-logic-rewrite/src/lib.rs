@@ -49,6 +49,8 @@ enum Request<E> {
     Waiting(Watch, Box<Run<E>>),
     /// A batch whose look is given or running.
     Looking(Watch),
+    /// A batch at its `Barrier`.
+    Held(Box<Run<E>>),
     /// A follow of this node.
     Following(Id),
 }
@@ -89,6 +91,7 @@ impl<E: Clone> Outpost<E> {
             Input::Stalled(stalled) => self.reader.stalled = stalled,
             Input::Due => {}
         }
+        self.go_on(now);
         self.look(now);
         self.reader.finish()
     }
@@ -157,7 +160,11 @@ impl<E: Clone> Outpost<E> {
                     self.requests.insert(number, waiting);
                     return;
                 }
-                (None, Op::Barrier(_)) => StepOutcome::Done(Done::Barrier(self.reader.vitals())),
+                (None, Op::Ping(_)) => StepOutcome::Done(Done::Ping(self.reader.vitals())),
+                (None, Op::Barrier(_)) => {
+                    self.requests.insert(number, Request::Held(Box::new(run)));
+                    return;
+                }
                 // The desktop's follow, which is the listener's.
                 (None, _) => StepOutcome::Refused(StepRefusal::Unsupported),
             };
@@ -176,6 +183,25 @@ impl<E: Clone> Outpost<E> {
             self.reader
                 .crew
                 .give(self.registering, Job::Register(opened.number, on));
+        }
+    }
+
+    /// Takes on each batch held at its `Barrier`, while no work is left.
+    fn go_on(&mut self, now: Time) {
+        loop {
+            let mut requests = self.requests.values();
+            let watched = requests.any(|request| matches!(request, Request::Waiting(..)));
+            if watched || self.reader.crew.unfinished() {
+                return;
+            }
+            let held =
+                |_: &RequestNumber, request: &mut Request<E>| matches!(request, Request::Held(_));
+            let Some((_, Request::Held(mut run))) = self.requests.extract_if(.., held).next()
+            else {
+                return;
+            };
+            run.answer(StepOutcome::Done(Done::Barrier(())));
+            self.advance(*run, now);
         }
     }
 
@@ -234,7 +260,8 @@ impl<E: Clone> Outpost<E> {
 
     fn cancel(&mut self, number: RequestNumber, reason: CancelReason) {
         self.unfollow(number);
-        if let Some(Request::Waiting(_, run)) = self.requests.remove(&number) {
+        let request = self.requests.remove(&number);
+        if let Some(Request::Waiting(_, run) | Request::Held(run)) = request {
             self.reader.crew.discard(self.reading, *run);
         }
         self.reader.cancel(number, reason);

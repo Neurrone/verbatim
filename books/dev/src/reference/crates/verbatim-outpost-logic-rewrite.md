@@ -16,6 +16,8 @@ state, `Request`:
 - A batch at its `WaitForCaret` waits between looks. `Watch` times them: at
   once, then at each interval until the bound has passed. An event of
   the watched text's caret or content brings a look forward.
+- A batch at its `Barrier` is held until no watch waits and no worker has
+  anything left to do but release. A `Ping` is answered at once.
 - A follow keeps its node until it is withdrawn, its window is destroyed, or
   its registration fails.
 

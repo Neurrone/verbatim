@@ -253,7 +253,7 @@ fn a_silent_peer_is_probed_and_one_that_answers_is_kept() {
     rig.pass(just_under(SILENT_FOR));
     assert_eq!(rig.took(), [""; 0]);
     rig.pass(Duration::from_micros(1));
-    assert_eq!(rig.took(), ["ask 40 Barrier"]);
+    assert_eq!(rig.took(), ["ask 40 Ping"]);
     rig.pass(just_under(PROBED_FOR));
     rig.answer(APP, vitals(false, 0));
     rig.pass(just_under(SILENT_FOR));
@@ -267,7 +267,7 @@ fn a_probed_peer_that_stays_silent_is_ended_and_run_again() {
     rig.up(APP);
     rig.silent.insert(rig.generation(APP));
     rig.pass(SILENT_FOR);
-    assert_eq!(rig.took(), ["ask 40 Barrier"]);
+    assert_eq!(rig.took(), ["ask 40 Ping"]);
     rig.pass(just_under(PROBED_FOR));
     assert_eq!(rig.took(), [""; 0]);
     rig.pass(Duration::from_micros(1));
