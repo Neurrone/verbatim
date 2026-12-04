@@ -5,6 +5,8 @@
 mod event;
 mod keys;
 mod reader;
+pub mod report;
+mod speaker;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -19,7 +21,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, Vitals};
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{Answer, Asked, Item, PeerGeneration, Role, Time, ToPeer};
-use verbatim_model::{KeySeq, Pid, WindowHandle};
+use verbatim_model::{KeySeq, Pid, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::Did;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform};
@@ -30,6 +32,7 @@ use verbatim_world::{Due, LoadError, Miss, Server, SimTime, What, World};
 
 pub use self::keys::Keyboard;
 use self::reader::{Given, Reader};
+use self::speaker::{Speaker, Spoken};
 
 /// How long after a reader's calls began their answer comes, in microseconds
 /// (Claude, 2026-12-05).
@@ -41,12 +44,15 @@ const AFTER: u64 = 2_000_000;
 /// Something Verbatim said.
 #[derive(Clone, Debug)]
 pub struct Said {
-    /// When.
-    pub at: SimTime,
-    /// The last key that stops it.
-    pub fence: KeySeq,
+    /// The step it belongs to, none before the first.
+    pub step: Option<u32>,
     /// What.
     pub speech: Speech,
+    /// The same in words.
+    pub words: String,
+    /// Whether it was cancelled.
+    pub cut: bool,
+    utterance: UtteranceId,
 }
 
 /// Something on its way to a process.
@@ -66,6 +72,7 @@ enum Next {
     Coming,
     Wake,
     Reader(PeerGeneration),
+    Speech,
     Release,
     End,
 }
@@ -87,6 +94,9 @@ pub struct Replay {
     pub trace: Vec<String>,
     /// What Verbatim said.
     pub said: Vec<Said>,
+    speaker: Speaker,
+    /// How many marks and ends of utterances Core was told of.
+    heard: u32,
     /// When each key that cancelled speech did, with its number.
     pub cancels: Vec<(SimTime, KeySeq)>,
     /// What the hook asks of Core.
@@ -142,6 +152,8 @@ impl Replay {
             server: Rc::new(RefCell::new(server)),
             trace: Vec::new(),
             said: Vec::new(),
+            speaker: Speaker::new(),
+            heard: 0,
             cancels: Vec::new(),
             keyboard: Keyboard::default(),
             machine: keys::machine(),
@@ -204,6 +216,10 @@ impl Replay {
                     self.core(Input::Time);
                 }
                 Next::Reader(reader) => self.reader(reader, Given::Due),
+                Next::Speech => {
+                    let reached = self.speaker.reached().expect("it is due");
+                    self.hear(reached);
+                }
                 Next::Release => {
                     let due = self.server.borrow_mut().next(at).expect("it is due");
                     self.released = at;
@@ -236,6 +252,7 @@ impl Replay {
                 reader.map(|(Time(at), _)| SimTime(at)),
                 reader.map_or(Next::End, |(_, id)| Next::Reader(id)),
             ),
+            (self.speaker.next_due(), Next::Speech),
             (release, Next::Release),
             (end, Next::End),
         ];
@@ -354,15 +371,19 @@ impl Replay {
         let answer = match effect {
             Effect::Send(to, message, window) => return self.message(to, message, window),
             Effect::Say(utterance, fence, speech) => {
-                let at = self.now;
-                self.said.push(Said { at, fence, speech });
-                let speech = self.driver.serving(Peer::Speech).expect("it never ends");
-                // Core's `Listen` is all it has open.
-                let open = self.own[&speech].side.open.first().copied();
-                let listen = open.expect("Core listens before it speaks");
-                let seq = u32::try_from(self.said.len()).expect("few utterances");
-                let ended = Item::Ended { utterance };
-                return self.answer(speech, fixtures::item(listen, seq, ended));
+                let spoken = self.speaker.say(self.now, utterance, fence, &speech);
+                let Spoken { words, cut } = spoken.unwrap_or_else(|sound| self.stop(sound));
+                self.said.push(Said {
+                    step: self.step,
+                    speech,
+                    words,
+                    cut,
+                    utterance,
+                });
+                if cut {
+                    self.hear(Item::Ended { utterance });
+                }
+                return;
             }
             Effect::Check(windows) => {
                 let hung = windows.into_iter();
@@ -408,6 +429,27 @@ impl Replay {
             },
         };
         self.send(self.now, Coming::Core(answer));
+    }
+
+    /// A key cancels speech.
+    fn cancel(&mut self, key: KeySeq) {
+        self.cancels.push((self.now, key));
+        for utterance in self.speaker.cancel(key) {
+            let mut said = self.said.iter_mut();
+            let said = said.find(|said| said.utterance == utterance);
+            said.expect("it was said").cut = true;
+            self.hear(Item::Ended { utterance });
+        }
+    }
+
+    /// Tells Core of a mark or an end of an utterance.
+    fn hear(&mut self, item: Item) {
+        let speech = self.driver.serving(Peer::Speech).expect("it never ends");
+        // Core's `Listen` is all it has open.
+        let open = self.own[&speech].side.open.first().copied();
+        let listen = open.expect("Core listens before it speaks");
+        self.heard += 1;
+        self.answer(speech, fixtures::item(listen, self.heard, item));
     }
 
     /// Delivers a message of Core's, unless its window is hung.

@@ -63,7 +63,7 @@ impl Replay {
             self.last_key = KeySeq::after(self.last_key);
         }
         match decision.speech {
-            Some(KeySpeechEffect::Cancel) => self.cancels.push((self.now, self.last_key)),
+            Some(KeySpeechEffect::Cancel) => self.cancel(self.last_key),
             Some(pause @ KeySpeechEffect::TogglePause) => self.stop(pause),
             None => {}
         }

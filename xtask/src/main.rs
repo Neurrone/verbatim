@@ -1,9 +1,10 @@
 //! Workspace automation, invoked as `cargo xtask <command>`.
 //!
-//! xtask builds on every host, but only `ci`, `docs`, `replay`, `e2e-plan`
-//! and `coverage` exist on all of them; every other command, with its module
-//! and dependencies, exists on Windows alone (`#[cfg(windows)]`), and on
-//! another host it gets the usage text, which lists only those five.
+//! xtask builds on every host, but only `ci`, `docs`, `replay`, `scenario
+//! replay`, `e2e-plan` and `coverage` exist on all of them; every other
+//! command, with its module and dependencies, exists on Windows alone
+//! (`#[cfg(windows)]`), and on another host it gets the usage text, which
+//! lists only those six.
 //!
 //! `ci` is the standard check for both local runs and GitHub Actions, so
 //! the two cannot drift. On every host it runs the check of the crate
@@ -58,7 +59,9 @@
 //!
 //! `scenario nvda` records NVDA's two runs of a scenario file, and `scenario
 //! accept` writes a scenario's snapshot (`docs/design/rewrite/scenarios.md`).
-//! See `xtask/src/scenario.rs`.
+//! See `xtask/src/scenario.rs`. `scenario replay` replays the recordings
+//! headless, and compares what Verbatim says with NVDA's speech
+//! (`xtask/src/replay.rs`).
 //!
 //! `e2e-group` prints the end-to-end scenarios of one of the CI `e2e`
 //! job's groups, and `e2e-durations` rewrites the table of scenario
@@ -198,7 +201,10 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("ci") => ci(),
         Some("docs") => docs::run(),
-        Some("replay") => replay::run(&args[1..]),
+        Some("replay") => replay::run("verbatim-replay", &args[1..]),
+        Some("scenario") if args.get(1).is_some_and(|verb| verb == "replay") => {
+            replay::run("verbatim-scenario-replay", &args[2..])
+        }
         Some("e2e-plan") => plan::run(&args[1..]),
         Some("coverage") => coverage::run(&args[1..]),
         Some("ownership") => ownership_command(&args[1..]),
@@ -265,6 +271,9 @@ fn usage() {
     );
     eprintln!(
         "  replay  replay a flight-recorder dump through Core's reducer and print each input with its effects (cargo xtask replay <flight-recorder.jsonl> [--from <line>] [--to <line>])"
+    );
+    eprintln!(
+        "  scenario replay  replay scenarios' recordings to Verbatim, headless, and fail where it does not say what NVDA said (cargo xtask scenario replay [<name>...])"
     );
     #[cfg(windows)]
     eprintln!(

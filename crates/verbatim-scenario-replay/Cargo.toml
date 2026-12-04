@@ -13,6 +13,8 @@ verbatim-listener-logic-rewrite.workspace = true
 verbatim-model = { workspace = true, features = ["fixtures"] }
 verbatim-outpost-logic-rewrite.workspace = true
 verbatim-reader-rules-rewrite = { workspace = true, features = ["world"] }
+verbatim-scenario.workspace = true
+verbatim-speech.workspace = true
 verbatim-world.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

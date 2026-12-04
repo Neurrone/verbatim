@@ -101,7 +101,7 @@ unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level'
 gate"), so the Linux job also installs cargo-llvm-cov.
 rustfmt and the workspace-hack checks run only on Windows, since they read
 source and metadata the same way on every host. On Linux xtask builds only
-its portable part, so `ci`, `docs`, `replay`, `e2e-plan` and `coverage`
+its portable part, so `ci`, `docs`, `replay`, `scenario replay`, `e2e-plan` and `coverage`
 are its only commands there (`replay` runs the `verbatim-replay` binary, so xtask itself builds
 no Core); the
 documentation-only `docs` job runs on Linux for that reason, as it builds

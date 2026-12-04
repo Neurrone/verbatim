@@ -2317,6 +2317,8 @@ dependencies = [
  "verbatim-model",
  "verbatim-outpost-logic-rewrite",
  "verbatim-reader-rules-rewrite",
+ "verbatim-scenario",
+ "verbatim-speech",
  "verbatim-world",
  "workspace-hack",
 ]

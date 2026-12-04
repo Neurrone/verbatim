@@ -12,6 +12,7 @@ use verbatim_model::peer::batch::{Filters, Subject};
 use verbatim_model::peer::{NoAnswer, property_set, props, step};
 use verbatim_model::request::NodeWindow;
 use verbatim_scenario_replay::Replay;
+use verbatim_scenario_replay::report::{Run, token};
 use verbatim_world::format::ElementId;
 use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why};
 
@@ -255,6 +256,151 @@ fn what_a_focus_is_told_by_replays() {
             assert!(told.contains(&Happened::new(kind, None)), "{kind:?}");
         }
     }
+}
+
+#[test]
+fn a_recordings_token_is_found_if_it_has_one() {
+    for (world, scenario, expected) in [
+        (SWITCHING, "switching_windows", "mx9eyr20"),
+        (SWITCHING_AGAIN, "switching_windows", "mx9f40xs"),
+        (CARET, "notepad_caret", "mx9djacm"),
+        (CARET_AGAIN, "notepad_caret", "mx9dn69i"),
+    ] {
+        assert_eq!(token(world, scenario), Ok(expected.to_owned()));
+    }
+    let both = format!("{CARET}{CARET_AGAIN}");
+    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mx9djacm\", \"mx9dn69i\"]")] {
+        let error = token(world, "notepad_caret").expect_err("not one");
+        assert!(error.ends_with(tokens), "{error}");
+    }
+}
+
+const NVDA: &str = include_str!(
+    "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/nvda.txt"
+);
+
+/// The first run of `notepad_caret`, as if NVDA had said `nvda`.
+fn run(nvda: &str) -> Run {
+    Run::new("notepad_caret", 1, CARET, nvda).expect("a run")
+}
+
+/// The steps that fail in a report.
+fn failed(report: &Result<String, String>) -> Vec<&str> {
+    let report = report.as_ref().err();
+    let lines = report.into_iter().flat_map(|report| report.lines());
+    let failed = lines.filter_map(|line| line.strip_prefix("FAILED notepad_caret, world 1, "));
+    failed.collect()
+}
+
+/// The same steps as NVDA's, in which it said nothing.
+fn silent() -> Run {
+    let headings = NVDA.lines().filter(|line| line.starts_with("step "));
+    let steps = headings.map(|heading| format!("{heading}\nnothing\n"));
+    run(&steps.collect::<String>())
+}
+
+const STEPS: [&str; 4] = [
+    "step 1: press rightarrow",
+    "step 2: press control+rightarrow",
+    "step 3: press downarrow",
+    "step 4: press home",
+];
+
+/// What is said before the first step is in none, and the second step's key
+/// cuts the first's last words.
+#[test]
+fn a_step_that_says_something_else_fails_with_both_speeches() {
+    let mut replay = replay(CARET);
+    for (at, said) in [
+        (32_000_000, "setup"),
+        (
+            33_000_000,
+            "verbatim-e2e-notepad_caret-mx9djacm.txt - Notepad",
+        ),
+        (42_600_000, "l"),
+        (42_700_000, "long"),
+    ] {
+        let job = probe::Job::new("says", move |mut cx: Cx| async move {
+            cx.say(said);
+            Ok(())
+        });
+        replay.probe(SimTime(at), job);
+    }
+    while replay.release().is_some() {}
+    let report = run(NVDA).judge(&replay, None);
+    assert_eq!(failed(&report), STEPS);
+    let expected = "FAILED notepad_caret, world 1, step 1: press rightarrow
+NVDA, run 1:
+  say l
+Verbatim:
+  say verbatim-e2e-notepad_caret-{run}.txt - Notepad
+  say l
+  cut long
+trace: target/scenario-replay/notepad_caret/world-1.log
+";
+    let report = report.expect_err("it fails");
+    assert!(report.starts_with(expected), "{report}");
+    assert_eq!(failed(&silent().judge(&replay, None)), STEPS[..1]);
+}
+
+#[test]
+fn speech_equal_to_nvdas_passes() {
+    let mut replay = holding(CARET);
+    while replay.release().is_some() {}
+    let said = ["0 0 1", "1 1 6", "6 6 23", "23 23 17"].into_iter();
+    let steps = STEPS.into_iter().zip(said);
+    let steps = steps.map(|(heading, said)| format!("{heading}\nsay {said}\n"));
+    let nvda: String = steps.collect();
+    let report = run(&nvda).judge(&replay, None);
+    assert_eq!(report, Ok("passed notepad_caret, world 1\n".to_owned()));
+    for other in ["cut 6 6 23", "say 6 6 24"] {
+        let nvda = nvda.replace("say 6 6 23", other);
+        assert_eq!(failed(&run(&nvda).judge(&replay, None)), [STEPS[2]]);
+    }
+}
+
+#[test]
+fn a_miss_fails_its_step_and_a_keys_every_later_one() {
+    let mut replay = replay(CARET);
+    for now in [20_000_000, 54_000_000] {
+        until(&mut replay, now);
+        let unread = ElementId("1.2.3".to_owned());
+        let mut server = replay.server.borrow_mut();
+        assert!(server.runtime_id(SimTime(now), unread).is_err());
+    }
+    while replay.release().is_some() {}
+    let report = silent().judge(&replay, None);
+    assert_eq!(failed(&report), [STEPS[2]]);
+    let report = report.expect_err("it fails");
+    assert!(report.starts_with("notepad_caret, world 1, before step 1: missing from"));
+    assert!(report.contains("\nmissing from the recording: at 54.000 s, "));
+
+    // The loop never sees the release of the third step's key.
+    let mut replay = self::replay(CARET);
+    until(&mut replay, 53_168_124);
+    while replay
+        .server
+        .borrow_mut()
+        .next(SimTime(53_170_135))
+        .is_some()
+    {}
+    while replay.release().is_some() {}
+    assert_eq!(failed(&silent().judge(&replay, None)), STEPS[2..]);
+}
+
+#[test]
+fn a_stopped_run_fails_the_step_it_stopped_in() {
+    let mut replay = replay(CARET);
+    until(&mut replay, 20_000_000);
+    let report = silent().judge(&replay, Some("why"));
+    assert_eq!(failed(&report), STEPS[..1]);
+    until(&mut replay, 43_000_000);
+    let report = silent().judge(&replay, Some("why"));
+    assert_eq!(failed(&report), [STEPS[1]]);
+    // No later step ran, so none is compared.
+    assert_eq!(failed(&run(NVDA).judge(&replay, Some("why"))), STEPS[..2]);
+    let report = report.expect_err("it fails");
+    assert!(report.contains("\nthe run stopped: why\n"), "{report}");
 }
 
 /// The element has a newer read, which does not count until the next key is

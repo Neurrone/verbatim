@@ -1,0 +1,224 @@
+//! The speech process: what Verbatim's speech says in words, and how much of
+//! it is heard.
+
+use std::collections::VecDeque;
+
+use verbatim_core_rewrite::Speech;
+use verbatim_model::peer::Item;
+use verbatim_model::{
+    KeySeq, SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceId,
+};
+use verbatim_speech::{ActiveTheme, SpeechItem, ThemeHandle, ThemePresenter};
+use verbatim_world::SimTime;
+
+/// How long a character takes to say, in microseconds, as for headless NVDA
+/// (`tools/nvda-headless/speaker.py`).
+const CHARACTER: u64 = 60_000;
+
+/// An utterance as it is spoken.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Spoken {
+    pub(crate) words: String,
+    /// Whether it is cancelled at once.
+    pub(crate) cut: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct Speaker {
+    presenter: ThemePresenter,
+    /// The last key that cancelled speech.
+    cancelled: KeySeq,
+    /// Each mark and end still to come, and when.
+    due: VecDeque<(SimTime, Item)>,
+}
+
+impl Speaker {
+    pub(crate) fn new() -> Self {
+        // With no sound files, every indication is spoken.
+        let theme = ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default());
+        Self {
+            presenter: ThemePresenter::new(ThemeHandle::new(theme)),
+            cancelled: KeySeq::NONE_YET,
+            due: VecDeque::new(),
+        }
+    }
+
+    /// Takes an utterance.
+    ///
+    /// # Errors
+    ///
+    /// The sound it plays, which no replay supports.
+    pub(crate) fn say(
+        &mut self,
+        now: SimTime,
+        utterance: UtteranceId,
+        fence: KeySeq,
+        speech: &Speech,
+    ) -> Result<Spoken, String> {
+        let says = Utterance {
+            trace_id: TraceId::mint(),
+            priority: SpeechPriority::Queued,
+            segments: speech.segments().to_vec(),
+            source: None,
+            validity: None,
+            say_all: false,
+        };
+        let cut = fence < self.cancelled;
+        // It starts as the last one ends.
+        let mut at = self.due.back().map_or(now, |(at, _)| *at);
+        let mut words = Vec::new();
+        for item in self.presenter.flatten(&says, utterance).items {
+            match item {
+                SpeechItem::Text(text) => {
+                    at.0 += CHARACTER * u64::try_from(text.chars().count()).unwrap_or(u64::MAX);
+                    words.push(text);
+                }
+                SpeechItem::Mark(mark) if !cut => {
+                    let mark = u32::try_from(mark.0).map_err(|error| error.to_string())?;
+                    self.due.push_back((at, Item::Mark { utterance, mark }));
+                }
+                SpeechItem::Mark(_) | SpeechItem::Pitch(_) => {}
+                SpeechItem::Sound(cue) => return Err(format!("the sound {}", cue.indication)),
+            }
+        }
+        if !cut {
+            self.due.push_back((at, Item::Ended { utterance }));
+        }
+        // NVDA's recorder puts a space between all its parts, white space or not.
+        let words = words.join(" ").trim().to_owned();
+        Ok(Spoken { words, cut })
+    }
+
+    /// A key cancels speech. What it ends was all said before it, so has an
+    /// older fence.
+    pub(crate) fn cancel(&mut self, key: KeySeq) -> Vec<UtteranceId> {
+        self.cancelled = key;
+        let due = self.due.drain(..);
+        let ended = due.filter_map(|(_, item)| match item {
+            Item::Ended { utterance } => Some(utterance),
+            _ => None,
+        });
+        ended.collect()
+    }
+
+    /// When the next mark or end is reached.
+    pub(crate) fn next_due(&self) -> Option<SimTime> {
+        self.due.front().map(|(at, _)| *at)
+    }
+
+    /// The mark or end that is reached.
+    pub(crate) fn reached(&mut self) -> Option<Item> {
+        self.due.pop_front().map(|(_, item)| item)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::peer::fixtures::text;
+    use verbatim_model::{SegmentContent, SpeechMark, State, UtteranceSegment};
+
+    use super::*;
+
+    const OLD: KeySeq = KeySeq::new(1);
+    const KEY: KeySeq = KeySeq::new(2);
+
+    fn mark(number: u64) -> UtteranceSegment {
+        UtteranceSegment::new(SegmentContent::Mark(SpeechMark(number)))
+    }
+
+    /// Two letters, 120 ms long, with a mark between them and one after.
+    fn marked() -> Speech {
+        let [a, b] = ["a", "b"].map(UtteranceSegment::text);
+        Speech::from(vec![a, mark(1), b, mark(2)])
+    }
+
+    /// Says it at `now`, and whether it is cut at once.
+    fn say(speaker: &mut Speaker, now: u64, utterance: u64, fence: KeySeq) -> bool {
+        let utterance = UtteranceId(utterance);
+        let spoken = speaker.say(SimTime(now), utterance, fence, &marked());
+        let spoken = spoken.expect("no sound");
+        assert_eq!(spoken.words, "a b");
+        spoken.cut
+    }
+
+    /// All that is reached by `now`, with when.
+    fn reached(speaker: &mut Speaker, now: u64) -> Vec<(u64, String)> {
+        let reached = std::iter::from_fn(|| {
+            let at = speaker.next_due().filter(|at| at.0 <= now)?;
+            Some((at.0, text(&speaker.reached()?)))
+        });
+        reached.collect()
+    }
+
+    fn at_mark(at: u64, utterance: u64, mark: u32) -> (u64, String) {
+        let utterance = UtteranceId(utterance);
+        (at, text(&Item::Mark { utterance, mark }))
+    }
+
+    fn ended(at: u64, utterance: u64) -> (u64, String) {
+        let utterance = UtteranceId(utterance);
+        (at, text(&Item::Ended { utterance }))
+    }
+
+    #[test]
+    fn speech_is_spoken_in_turn_to_its_end() {
+        let mut speaker = Speaker::new();
+        assert!(!say(&mut speaker, 0, 1, OLD));
+        assert!(!say(&mut speaker, 10_000, 2, OLD));
+        let expected = [
+            at_mark(60_000, 1, 1),
+            at_mark(120_000, 1, 2),
+            ended(120_000, 1),
+            at_mark(180_000, 2, 1),
+            at_mark(240_000, 2, 2),
+            ended(240_000, 2),
+        ];
+        assert_eq!(reached(&mut speaker, 1_000_000), expected);
+        // It starts at once after silence.
+        assert!(!say(&mut speaker, 1_000_000, 3, OLD));
+        assert_eq!(speaker.next_due(), Some(SimTime(1_060_000)));
+    }
+
+    #[test]
+    fn a_key_ends_what_was_said_before_it_once_and_nothing_after() {
+        let mut speaker = Speaker::new();
+        say(&mut speaker, 0, 1, OLD);
+        say(&mut speaker, 0, 2, OLD);
+        say(&mut speaker, 0, 3, OLD);
+        // The first has ended, the second is being spoken, the third waits.
+        let heard = reached(&mut speaker, 180_000);
+        assert_eq!(heard.last(), Some(&at_mark(180_000, 2, 1)));
+        let cut = speaker.cancel(KEY);
+        assert_eq!(cut, [UtteranceId(2), UtteranceId(3)]);
+        assert!(say(&mut speaker, 190_000, 4, OLD), "an older fence");
+        assert_eq!(speaker.next_due(), None);
+
+        assert!(!say(&mut speaker, 200_000, 5, KEY), "the key's own fence");
+        let heard = reached(&mut speaker, 1_000_000);
+        assert_eq!(heard.last(), Some(&ended(320_000, 5)));
+        assert_eq!(heard.len(), 3);
+    }
+
+    #[test]
+    fn words_are_joined_as_nvdas_recorder_joins_them() {
+        let mut speaker = Speaker::new();
+        let mut words = |segments: Vec<UtteranceSegment>| {
+            let speech = Speech::from(segments);
+            let spoken = speaker.say(SimTime(0), UtteranceId(1), OLD, &speech);
+            spoken.expect("no sound").words
+        };
+        let position = SegmentContent::Position {
+            position: 1,
+            set_size: Some(4),
+        };
+        let item = vec![
+            UtteranceSegment::label("Inner"),
+            UtteranceSegment::new(SegmentContent::NegatedState(State::Selected)),
+            UtteranceSegment::new(position),
+        ];
+        assert_eq!(words(item), "Inner not selected 1 of 4");
+        let [one, two] = ["one ", "two\r"].map(UtteranceSegment::text);
+        assert_eq!(words(vec![one, mark(1), two]), "one  two");
+        assert_eq!(words(vec![mark(1)]), "");
+    }
+}
