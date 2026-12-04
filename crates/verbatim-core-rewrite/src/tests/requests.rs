@@ -894,3 +894,28 @@ fn a_queued_job_is_dropped_when_the_reader_of_an_id_it_names_ends() {
     rig.answer(OTHER, activated());
     assert_eq!(rig.took(), ["say Ok(None)"], "the job between runs alone");
 }
+
+#[test]
+fn a_key_is_sent_when_a_peers_end_drops_its_job() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.up(OTHER);
+    let pushes = Job::of_key("pushes", |mut cx: Cx, key| async move {
+        let read = step::Read::<Named>::of(Subject::Focus);
+        let found = cx.ask(Stage::Read, APP, read.with_node()).await;
+        let node = found.expect("answered").expect("read").node;
+        let node = node.expect("a node");
+        cx.apply(move |core| {
+            core.push(Job::new("between", |cx| ask(cx, Stage::Read, OTHER, 1)));
+            core.push(says("acts").naming(&node).owning(key));
+        })
+        .await;
+        Ended::Done
+    });
+    super::keys::press(&mut rig, 1, pushes);
+    let answer = node_answer(&rig, 1);
+    rig.answer(APP, answer);
+    assert_eq!(rig.took(), ["ask 40 Read", "ask 50 Activate"]);
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(rig.took(), ["keys held 1"]);
+}

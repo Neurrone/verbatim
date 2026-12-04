@@ -92,6 +92,11 @@ impl Driver {
             return;
         }
         let wanted = self.wanted.1.try_recv();
+        // A key the job let go is sent before what it asks next.
+        self.take_notices();
+        let Some(front) = self.core.queue.front_mut() else {
+            return;
+        };
         #[cfg(feature = "sim")]
         if let Ok(wanted) = &wanted {
             self.effects.extend(carried(front, wanted));

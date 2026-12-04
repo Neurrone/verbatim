@@ -40,7 +40,7 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 - Evidence here: none cited; the first draft's commits did not show the class [review, "Evidence"].
 - Published experience: Tokio lists `write_all` among the methods that are not cancellation safe ([Tokio, `select!`](https://docs.rs/tokio/latest/tokio/macro.select.html)); a two-part write stopped between its parts is the same shape.
 - Likely and bad: medium, medium.
-- Mitigation, a type change: the first transition returns an obligation token that only the second consumes. The token is stored in the entry's ids record in `Queue`, beside the entry, so the entry's end and `ended_waiting` must discharge it, and a token left at an entry's end fails the simulator's run. This is the design's own ticket pattern applied to a two-step change; it adds one field kind to the ids record.
+- Mitigation, a type change: the first transition returns an obligation token that only the second consumes. The token is stored in the entry's ids record in `Queue`, beside the entry, so the entry's end must discharge it, whether or not the entry ran, and a token left at an entry's end fails the simulator's run. This is the design's own ticket pattern applied to a two-step change; it adds one field kind to the ids record.
 
 ### Nested access to Core through the thread-local
 

@@ -91,9 +91,16 @@ sends it the foreground stop if the foreground leaves the window first.
 
 ## The key line
 
-`KeyLine` keeps the keys the hook held or deferred, in order. A held key goes
-when a job passes it, or 150 milliseconds after its press whatever job is
-running, with the keys behind it up to the next held one.
+`KeyLine` keeps the keys the hook held or deferred, in order. The job of a
+held key's press owns it as a `HeldKey`. The key goes when the job passes it
+(`Turn::pass`) or drops it, or 150 milliseconds after its press whatever job is
+running, with the keys behind it up to the next held one. The drop reaches the
+driver on the same channel as a dropped ticket's, and the driver reads that
+channel after each poll, before it does what the job asked.
+
+Passing a key also passes those ahead of it, which paused jobs own; dropping one
+does not. After a wait a job asks `KeyLine::state` whether its key is still held,
+was sent, or was dropped by a desktop switch or a reset of the hook's line.
 
 ## Tests
 

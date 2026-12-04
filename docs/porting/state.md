@@ -198,14 +198,14 @@ enum Integrity { Level(u32), Unreadable(QueryError) }
 enum InputDesktop { User, Other { return_check: Due } }
 enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 
-enum Stroke { Held { release: Due }, Deferred { state: Pressed } }   // release: 150 ms from the press, fired by the driver whatever the front; a passed stroke leaves the line
+enum Stroke { Held { release: Due }, Passed, Dropped, Deferred { state: Pressed } }   // release: 150 ms from the press, fired by the driver whatever the front; Passed: let go by its job behind an earlier held stroke; Dropped: never sent, kept until its job lets go; a sent stroke leaves the line
 
 enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 enum Role { Leader { control: Control, muted: Muted }, Follower }
 enum Control { Local, Remote }
 ```
 
-- The key line, its `Stroke`s and say-all's modifier carry-over, is the driver's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's 150 ms release fires, and when a job passes a key with `core.pass` (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)). Core's process is the one sender of every key; a stroke goes with every transition deferred behind it up to the next unsent held stroke, in one `SendInput`.
+- The key line, its `Stroke`s and say-all's modifier carry-over, is the driver's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's 150 ms release fires, and when a job passes its key or lets it go (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)). Core's process is the one sender of every key; a stroke goes with every transition deferred behind it up to the next unsent held stroke, in one `SendInput`.
 - Core's own integrity level is read once at start, not per foreground.
 - The mouse: `LastReported<Point>`. The hook view: a publication carrying the version of Core's records it was computed from.
 

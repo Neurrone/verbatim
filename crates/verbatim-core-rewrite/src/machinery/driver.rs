@@ -17,12 +17,12 @@ use verbatim_model::peer::{
 };
 use verbatim_model::request::NodeWindow;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::tell::TellWindow;
+use verbatim_model::tell::{Payload, TellWindow};
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId, WindowHandle};
 
 use super::cx::Wanted;
 use super::ids::{EntryIds, named_of};
-use super::keys::{Press, RELEASE_AFTER};
+use super::keys::{HeldKey, Press, RELEASE_AFTER};
 use super::links::{
     self, Deliver, Delivered, Ending, Generation, Life, Link, Opening, Out, Owner, Peer, Posed,
     State, Unsent,
@@ -31,7 +31,7 @@ use super::peers;
 use super::queue::{Arrival, EndedWaiting, Entry, Foreground, Policy, Stay, Tag, Waits};
 use super::speech::{Speech, SpeechItem};
 use super::tickets::{Due, Notice, Timed, Timers, Wake, WakeCause};
-use super::turn::{Emit, EndCx, after};
+use super::turn::{Emit, after};
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
 use crate::features::{self, Job, RecordKey, Stage, probe};
@@ -56,8 +56,9 @@ pub enum Input {
     Undecoded(PeerGeneration),
     /// A peer's pipe ended, after every message it wrote.
     PipeEnded(PeerGeneration),
-    /// A key was pressed.
-    Pressed(Press),
+    /// A key was pressed, which this job handles, if any. The job owns the
+    /// key if the hook held it.
+    Pressed(Press, Option<probe::Job>),
     /// The hook deferred a key behind a held one.
     Deferred {
         /// The key.
@@ -322,7 +323,7 @@ impl Driver {
                 self.log(Decision::Malformed(from, None));
             }
             Input::PipeEnded(from) => self.end_generation(from),
-            Input::Pressed(press) => self.pressed(press),
+            Input::Pressed(press, job) => self.pressed(press, job),
             Input::Deferred { stroke, pressed } => {
                 let sent = self.core.keys.defer(stroke, pressed);
                 self.send_keys(sent);
@@ -343,12 +344,16 @@ impl Driver {
         }
     }
 
-    fn pressed(&mut self, press: Press) {
+    fn pressed(&mut self, press: Press, job: Option<probe::Job>) {
         self.core.queue.pressed(press.key);
-        if let Some(stroke) = press.held {
+        let held = press.held.map(|stroke| {
             let at = after(press.at, RELEASE_AFTER);
             let release = self.core.timers.at(at, Timed::Key(press.key));
             self.core.keys.hold(press.key, stroke, release);
+            HeldKey::new(press.key, self.core.timers.drops())
+        });
+        if let Some(job) = job {
+            self.arrive(job.owning(held).into(), EntryIds::default());
         }
     }
 
@@ -358,8 +363,9 @@ impl Driver {
         }
     }
 
-    fn pass(&mut self, key: KeySeq) {
-        let sent = self.core.keys.pass(key);
+    /// Sends the held key `key`, whose job let it go or whose time ran out.
+    fn let_go(&mut self, key: KeySeq) {
+        let sent = self.core.keys.let_go(key);
         self.send_keys(sent);
     }
 
@@ -484,6 +490,13 @@ impl Driver {
                         };
                         self.foreground(foreground);
                     }
+                    if let Payload::DesktopSwitch {
+                        input_desktop_open: false,
+                    } = tell.payload
+                    {
+                        // The keys held were not for the desktop in front.
+                        self.core.keys.reset();
+                    }
                 }
                 match features::told(item) {
                     Some(job) => self.arrive(job, ids),
@@ -533,20 +546,9 @@ impl Driver {
         self.ended_waiting(ended);
     }
 
-    fn ended_waiting(&mut self, ended: Vec<(Job, EndedWaiting)>) {
-        for (job, why) in ended {
-            self.log(Decision::EndedWaiting(why));
-            let mut passed = Vec::new();
-            job.ended_waiting(
-                why,
-                &mut EndCx {
-                    passed: &mut passed,
-                },
-            );
-            for key in passed {
-                self.pass(key);
-            }
-        }
+    fn ended_waiting(&mut self, ended: Vec<EndedWaiting>) {
+        let ended = ended.into_iter().map(Decision::EndedWaiting);
+        self.effects.extend(ended.map(Effect::Log));
     }
 
     // Timers and dropped tickets.
@@ -569,7 +571,7 @@ impl Driver {
                     up.life = Life::Probed(barrier);
                 }
             }
-            Timed::Key(key) => self.pass(key),
+            Timed::Key(key) => self.let_go(key),
             Timed::Hang => {
                 self.hang = None;
                 let windows = self.checked();
@@ -595,6 +597,7 @@ impl Driver {
         while let Ok(notice) = self.notices.try_recv() {
             match notice {
                 Notice::Due(timer) => self.core.timers.cancel(timer),
+                Notice::Key(key) => self.let_go(key),
                 // Its record has let it go, so there is no one to answer.
                 Notice::Call(number) => {
                     if let Some((out, sent_to)) = self.core.links.take(number) {
@@ -978,7 +981,10 @@ impl Driver {
                         self.unserve(generation);
                     }
                 }
-                Emit::Pass(key) => self.pass(key),
+                Emit::Pass(key) => {
+                    let sent = self.core.keys.pass(key.number());
+                    self.send_keys(sent);
+                }
             }
         }
     }

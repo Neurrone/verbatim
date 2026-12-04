@@ -38,7 +38,8 @@ No decision is made on a fact its decider cannot see. Three rows rest on a view 
 | A peer's "heard from" due | its `Generation` | every message the peer sends moves it | the liveness judge | "Liveness" |
 | The waiting line, the front, the paused stack, the menu slot, the round's last id | `Queue` | the driver: placement through `arrive`, drops, the jobs a newer one supersedes, ends of waiting entries, the front's start and end | `arrive` hooks through `QueueView`; abort causes; jobs through `queue_view()`; the front view | "Core's queue and its async rules" |
 | NVDA's last queued focus | `Queue.last_queued` | the driver as each focus tell arrives, skipping one below the lock screen while locked | `arrive`; the duplicate test; the held view | "Core", the last queued focus |
-| The key line: strokes, deferred transitions, Alt and toggle keys, say-all's carry-over, each held stroke's 150 ms release | `Keys` | the driver: a key's arrival, a release firing, `core.pass` when the closure returns, `ended_waiting`'s effects; the guardian's panic path takes it whole | jobs after a wait; the say-all stamp; the panic path; the terminal's monitor, told each key as it reaches the program | "What Core may ask"; "Core", `Keys`; the guardian, section 2.2 |
+| The key line: strokes, which of them were dropped, deferred transitions, Alt and toggle keys, say-all's carry-over, each held stroke's 150 ms release | `Keys` | the driver: a key's arrival, a release firing, `core.pass` when the closure returns, a held key its job let go, a switch away from the user's desktop, the hook's reset; the guardian's panic path takes it whole | jobs after a wait; the say-all stamp; the panic path; the terminal's monitor, told each key as it reaches the program | "What Core may ask"; "Core", `Keys`; the guardian, section 2.2 |
+| Whether a job may still pass its held key | the job, by owning the `HeldKey` | the job | nobody: its drop is a message to the driver | "What Core may ask" |
 | Stamps on an entry: key fence, Alt down, background setting, on the focus line, a key's script, sleep mode and `wasInSayAll` | the entry | the driver at arrival | the entry's job | async rule 8 |
 
 ### Core: monitors
@@ -115,6 +116,8 @@ No decision is made on a fact its decider cannot see. Three rows rest on a view 
 | A generation ends, or a peer that never became ready | driver | the pipe's end of file after every earlier message; the liveness judge's due and vitals; before `Ready`, the `Serve`'s `Final`, with nothing sent to the peer | yes |
 | A request out to a hung window ends | driver | the shell's half-second check of the request's window | yes: its answers are driver inputs |
 | A held key's 150 ms release sends it | driver | the key line, its press time | yes; the window it reaches is whatever is in front, an accepted limitation (key holding, "Limitations") |
+| A held key its job let go is sent | driver | the key line | yes |
+| The unsent keys are dropped at a switch away from the user's desktop, or a reset of the hook's line | driver | the listener's tell, or the hook's report | yes, as each arrives |
 | A stroke goes with the transitions behind it | driver | the key line | yes |
 | Stamps at a key's arrival: fence, Alt, `wasInSayAll` | driver | the key line; the say-all record | yes |
 | Stamps at a press: script, sleep mode, `hold_until` | the hook | its published gesture map; Core's published view | a view that can lag by Core's running step, the listed exception; the stamp carries the map's version |

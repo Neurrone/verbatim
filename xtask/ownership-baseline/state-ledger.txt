@@ -73,7 +73,7 @@ Job.tag: Option<Tag> -- owner
 Job.policy: Policy -- owner
 Job.arrive: Arrive -- handle
 Job.leaves: Option<&'static str> -- owner
-Job.held: Option<KeySeq> -- owner
+Job.key: Option<HeldKey> -- owner
 Job.names: Vec<IdName> -- owner
 Job.script: Script -- handle
 Happened.kind: EventKind -- owner
@@ -155,10 +155,13 @@ EntryIds.held: BTreeMap<IdPlace, (PeerGeneration, Minted)> -- owner
 EntryIds.not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
+HeldKey.key: KeySeq -- owner
+HeldKey.drops: Drops -- handle
 InLine::Held.key: KeySeq -- owner
 InLine::Held.stroke: HeldStroke -- owner
 InLine::Held.release: Due -- handle
 InLine::Passed.0: HeldStroke -- owner
+InLine::Dropped.0: KeySeq -- owner
 InLine::Deferred.pressed: bool -- owner
 InLine::Deferred.stroke: Stroke -- owner
 KeyLine.line: VecDeque<InLine> -- owner
@@ -265,6 +268,7 @@ Utterances.not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/machinery/tickets.rs
 Notice::Call.0: RequestNumber -- owner
 Notice::Due.0: TimerNumber -- handle
+Notice::Key.0: KeySeq -- owner
 Notice::Misread.0: RequestNumber -- owner
 Call.number: RequestNumber -- owner
 Call.names: Vec<(PeerGeneration, Id)> -- owner
@@ -277,7 +281,7 @@ Due.not_send: NotSend -- handle
 Timed::Record.0: RecordKey -- owner
 Timed::Request.0: RequestNumber -- owner
 Timed::Silent.0: PeerGeneration -- owner
-Timed::Key.0: verbatim_model::KeySeq -- owner
+Timed::Key.0: KeySeq -- owner
 Timers.last: u64 -- owner
 Timers.waiting: BTreeMap<TimerNumber, (Time, Timed)> -- owner
 Timers.drops: Drops -- handle

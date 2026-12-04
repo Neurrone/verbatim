@@ -10,11 +10,8 @@ use verbatim_names_ids::{NamesIds, NamesPlaces};
 use crate::machinery::cx::Cx;
 use crate::machinery::links::Peer;
 use crate::machinery::peers;
-use crate::machinery::queue::{
-    Arrival, EndedWaiting, Entry, Foreground, Policy, QueueView, Running, Stay, Tag,
-};
+use crate::machinery::queue::{Arrival, Entry, Foreground, Policy, QueueView, Running, Stay, Tag};
 use crate::machinery::tickets::Wake;
-use crate::machinery::turn::EndCx;
 
 /// A job to queue, which says what ids it names.
 #[derive(Debug, NamesPlaces)]
@@ -67,10 +64,6 @@ macro_rules! entries {
 
             fn foreground_changed(&self, foreground: &Foreground) -> Stay {
                 match self { $( Self::$feature(job) => job.foreground_changed(foreground), )+ }
-            }
-
-            fn ended_waiting(self, why: EndedWaiting, cx: &mut EndCx<'_>) {
-                match self { $( Self::$feature(job) => job.ended_waiting(why, cx), )+ }
             }
 
             fn run(self, cx: Cx) -> Running {

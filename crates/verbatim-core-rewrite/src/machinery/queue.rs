@@ -14,7 +14,6 @@ use verbatim_names_ids::NamesIds;
 use super::cx::{Cx, Worked};
 use super::ids::{EntryIds, NotSend};
 use super::tickets::Wake;
-use super::turn::EndCx;
 use crate::features::{Job, Stage};
 
 /// How a job ended.
@@ -110,9 +109,6 @@ pub trait Entry: Sized {
     fn foreground_changed(&self, _foreground: &Foreground) -> Stay {
         Stay::Stay
     }
-
-    /// What its ending without running does.
-    fn ended_waiting(self, _why: EndedWaiting, _cx: &mut EndCx<'_>) {}
 
     /// Its job.
     fn run(self, cx: Cx) -> Running;
@@ -265,24 +261,20 @@ impl Queue {
         before.saturating_sub(self.waiting.len())
     }
 
-    /// Takes every waiting job that `ends` gives an ending, each with it.
-    pub(super) fn end_waiting<R>(
+    /// Drops every waiting job that `ends` gives an ending; those endings.
+    pub(super) fn end_waiting(
         &mut self,
-        ends: impl Fn(&Job, &EntryIds) -> Option<R>,
-    ) -> Vec<(Job, R)> {
+        ends: impl Fn(&Job, &EntryIds) -> Option<EndedWaiting>,
+    ) -> Vec<EndedWaiting> {
         let mut ended = Vec::new();
-        for entry in std::mem::take(&mut self.waiting) {
-            match entry.work {
-                Work::Job(job) => match ends(&job, &entry.ids) {
-                    Some(why) => ended.push((job, why)),
-                    None => self.waiting.push_back(Waiting {
-                        work: Work::Job(job),
-                        ..entry
-                    }),
-                },
-                Work::Wake(_) => self.waiting.push_back(entry),
-            }
-        }
+        self.waiting.retain(|entry| {
+            let why = match &entry.work {
+                Work::Job(job) => ends(job, &entry.ids),
+                Work::Wake(_) => None,
+            };
+            ended.extend(why);
+            why.is_none()
+        });
         ended
     }
 

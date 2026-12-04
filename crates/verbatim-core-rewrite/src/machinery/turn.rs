@@ -3,10 +3,11 @@
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
+use verbatim_model::UtteranceId;
 use verbatim_model::peer::{Asks, IdRef, Kind, PeerGeneration, Time, Unanswered};
-use verbatim_model::{KeySeq, UtteranceId};
 
 use super::ids::{EntryIds, Named};
+use super::keys::HeldKey;
 use super::links::{AnyOutcome, Peer, Posed};
 use super::speech::Speech;
 use super::tickets::{Call, Due, Ends, Timed};
@@ -21,7 +22,7 @@ pub(crate) enum Emit {
     Call(Peer, RecordKey, Ends, Posed<AnyOutcome>),
     Serve(Peer, PeerGeneration),
     Unserve(Peer),
-    Pass(KeySeq),
+    Pass(HeldKey),
 }
 
 /// Core's records in a job's turn, with what the job may emit.
@@ -122,9 +123,10 @@ impl<'a> Turn<'a> {
         call
     }
 
-    /// Passes the held key `key` to the program, with every key behind it
-    /// up to the next held one.
-    pub fn pass(&mut self, key: KeySeq) {
+    /// Sends the program the held key `key`, ahead of what this change asks
+    /// next, with every key ahead of it and those behind it up to the next
+    /// held one.
+    pub fn pass(&mut self, key: HeldKey) {
         self.emitted.push(Emit::Pass(key));
     }
 
@@ -176,17 +178,4 @@ pub(crate) fn after(now: Time, delay: Duration) -> Time {
         now.0
             .saturating_add(u64::try_from(delay.as_micros()).unwrap_or(u64::MAX)),
     )
-}
-
-/// What the ending of an entry that never ran may do: pass its held key.
-#[derive(Debug)]
-pub struct EndCx<'a> {
-    pub(super) passed: &'a mut Vec<KeySeq>,
-}
-
-impl EndCx<'_> {
-    /// Passes the held key `key`, in press order.
-    pub fn pass(&mut self, key: KeySeq) {
-        self.passed.push(key);
-    }
 }

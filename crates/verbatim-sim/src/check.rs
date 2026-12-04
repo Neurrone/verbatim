@@ -20,8 +20,9 @@ pub enum Rule {
     DueTimes,
     /// Every utterance ends once.
     Utterances,
-    /// A key reaches the program once, in the order pressed, as soon as it is
-    /// passed, and after 150 ms at the latest.
+    /// A key reaches the program once, in the order pressed, as soon as its
+    /// job lets it go, and after 150 ms at the latest. Core keeps nothing of
+    /// it once its job has ended.
     Keys,
     /// Whatever the record awaits wakes it.
     Woken,
@@ -73,8 +74,10 @@ pub const MOST_KEPT: usize = 3;
 pub enum Report {
     /// It found a rule broken.
     Broke(Broken),
-    /// It passed a held key.
-    Passed(KeySeq),
+    /// It passes its held key.
+    Passes(KeySeq),
+    /// The job of this key has ended, whether or not it ran.
+    Ended(KeySeq),
     /// The record awaits this utterance.
     Awaits(UtteranceId),
     /// The record's request declares that nothing aborts it.
