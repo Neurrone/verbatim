@@ -26,14 +26,19 @@ fn windows() -> Condition {
 /// [`CallError::Gone`] when it does not exist.
 pub fn place<P: Platform>(platform: &mut P, handle: WindowHandle) -> Call<(NodeWindow, String)> {
     let facts = platform.window(handle).ok_or(CallError::Gone)?;
-    let mut above = |which| platform.ancestor(handle, which).ok_or(CallError::Gone);
+    let desktop = platform.desktop() == Some(handle);
+    // The desktop has no window above it, and is its own top.
+    let mut above = |which| match platform.ancestor(handle, which) {
+        None if desktop => Ok(handle),
+        above => above.ok_or(CallError::Gone),
+    };
     let window = NodeWindow {
         handle,
         top_level: above(Ancestor::Root)?,
         root_owner: above(Ancestor::RootOwner)?,
         process: facts.process,
         thread: facts.thread,
-        desktop: platform.desktop() == Some(handle),
+        desktop,
     };
     Ok((window, facts.class))
 }

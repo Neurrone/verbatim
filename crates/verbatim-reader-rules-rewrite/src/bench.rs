@@ -1,34 +1,125 @@
-//! A reader's workers over the world server, run one job at a time when a
-//! test says, with what the root sent Core.
+//! A test's side of a reader over the world server: its workers, run one
+//! job at a time when the test says, and the messages of its Core.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
+use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_model::Pid;
-use verbatim_model::peer::Answer;
+use verbatim_model::peer::batch::{Batch, BatchStep, Done, Op, StepOutcome};
+use verbatim_model::peer::fixtures::request;
+use verbatim_model::peer::{
+    Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, IdName, IdPlace, IdRef,
+    Kind, Minted, Outcome as Ending, Part, Position, ToPeer,
+};
 use verbatim_world::{LoadError, Server, SimTime, World};
 
 use crate::crew::WorkerId;
 use crate::reader::Effect;
-use crate::worker::{Job, Outcome, Worker};
+use crate::worker::{Job, Outcome, Registering, Worker};
 use crate::world::{Element, WorldPlatform};
 
-/// The workers, and what their root asked for.
+/// An effect, as a test compares it.
+#[derive(Debug, PartialEq)]
+pub enum Did {
+    /// A message went to Core.
+    Sent(Answer),
+    /// This worker started.
+    Started(u64),
+    /// This worker was given a job.
+    Gave(u64, Given),
+    /// This worker was ended.
+    Ended(u64),
+    /// This process's exit is awaited.
+    Awaits(Pid),
+    /// This was logged.
+    Logged(&'static str),
+}
+
+/// A job, as a test compares it.
+#[derive(Debug, PartialEq)]
+pub enum Given {
+    /// The steps of this request.
+    Steps(u64),
+    /// A look for this request's caret key.
+    Look(u64),
+    /// The calls for an event.
+    Check,
+    /// The registration of this follow.
+    Register(u64),
+    /// Its end.
+    Unregister(u64),
+    /// The release of this many objects the worker keeps, and of this many
+    /// elements the root kept.
+    Release(usize, usize),
+}
+
+impl Given {
+    fn of(job: &Job<Element>) -> Self {
+        match job {
+            Job::Steps(run) => Self::Steps(run.number.0.get()),
+            Job::Look(run, _) => Self::Look(run.number.0.get()),
+            Job::Check(_) => Self::Check,
+            Job::Register(number, Registering::Desktop | Registering::Elements(..)) => {
+                Self::Register(number.0.get())
+            }
+            Job::Unregister(number) => Self::Unregister(number.0.get()),
+            Job::Release(keys, elements) => Self::Release(keys.len(), elements.len()),
+        }
+    }
+}
+
+/// The name of an id, as a step of a test's message names it.
+///
+/// # Panics
+///
+/// When the id is of another kind.
+#[must_use]
+pub fn named<K: Kind>(id: &Id) -> IdName<K> {
+    assert_eq!(id.kind(), K::KIND);
+    IdName::from(&IdRef::at(place(*id)))
+}
+
+/// The place a test's message names an id by: its own number.
+///
+/// # Panics
+///
+/// When the number is past a place's end.
+#[must_use]
+pub fn place(id: Id) -> IdPlace {
+    IdPlace {
+        of: NonZeroU64::MIN,
+        at: u16::try_from(id.number()).expect("a test brings few ids"),
+    }
+}
+
+/// A step that always runs.
+#[must_use]
+pub const fn step(op: Op) -> BatchStep {
+    BatchStep { op, when: None }
+}
+
+/// The id an answer names.
+///
+/// # Panics
+///
+/// When the answer has none there.
+#[must_use]
+pub fn id_of<K>(ids: &[Minted], named: &IdRef<K>) -> Id {
+    ids[usize::from(named.place().at)].id
+}
+
+/// A reader's workers, and what its root asked for.
 #[derive(Debug)]
 pub struct Bench {
     /// The world.
     pub server: Rc<RefCell<Server>>,
-    /// The workers running.
-    pub workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
-    /// The jobs given and not run, in order.
-    pub jobs: VecDeque<(WorkerId, Job<Element>)>,
-    /// What was sent to Core.
-    pub sent: Vec<Answer>,
-    /// The processes whose exits are awaited.
-    pub awaited: Vec<Pid>,
-    /// What was dropped.
-    pub logged: Vec<&'static str>,
+    /// What the test's next message says Core holds.
+    pub held: HeldView,
+    workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
+    jobs: VecDeque<(WorkerId, Job<Element>)>,
+    did: Vec<Did>,
 }
 
 impl Bench {
@@ -40,11 +131,13 @@ impl Bench {
     pub fn new(world: &str) -> Result<Self, LoadError> {
         Ok(Self {
             server: Rc::new(RefCell::new(Server::new(World::load(world)?))),
+            held: HeldView {
+                handled: Handled::NoneYet,
+                ids: Vec::new(),
+            },
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
-            sent: Vec::new(),
-            awaited: Vec::new(),
-            logged: Vec::new(),
+            did: Vec::new(),
         })
     }
 
@@ -59,20 +152,31 @@ impl Bench {
     /// Does what a root asked.
     pub fn take(&mut self, effects: Vec<Effect<Element>>) {
         for effect in effects {
-            match effect {
-                Effect::Send(answer) => self.sent.push(answer),
+            self.did.push(match effect {
+                Effect::Send(answer) => Did::Sent(answer),
                 Effect::Start(id) => {
                     let worker = Worker::new(id, self.platform(0));
                     self.workers.insert(id, worker);
+                    Did::Started(id.0)
                 }
-                Effect::Job(id, job) => self.jobs.push_back((id, job)),
+                Effect::Job(id, job) => {
+                    let given = Given::of(&job);
+                    self.jobs.push_back((id, job));
+                    Did::Gave(id.0, given)
+                }
                 Effect::End(id, _) => {
                     self.workers.remove(&id);
+                    Did::Ended(id.0)
                 }
-                Effect::Await(process) => self.awaited.push(process),
-                Effect::Log(what) => self.logged.push(what),
-            }
+                Effect::Await(process) => Did::Awaits(process),
+                Effect::Log(what) => Did::Logged(what),
+            });
         }
+    }
+
+    /// Every effect since this was last asked.
+    pub fn did(&mut self) -> Vec<Did> {
+        std::mem::take(&mut self.did)
     }
 
     /// Runs the job given first, at `now`, and says what its worker posts.
@@ -81,5 +185,78 @@ impl Bench {
         let worker = self.workers.get_mut(&id)?;
         worker.platform.now = SimTime(now);
         Some((id, worker.run(job)))
+    }
+
+    /// A batch.
+    ///
+    /// # Panics
+    ///
+    /// When it is malformed.
+    #[must_use]
+    pub fn batch(&self, number: u64, ids: &[Id], steps: Vec<BatchStep>) -> ToPeer {
+        let ids = ids.iter().map(|id| (place(*id), *id)).collect();
+        ToPeer::Ask(Ask {
+            number: request(number),
+            due: Bound::Open,
+            held: self.held.clone(),
+            ask: Asked::Batch(Batch::new(ids, steps).expect("a batch")),
+        })
+    }
+
+    /// Core has stepped this many messages, and names these ids.
+    pub fn hold(&mut self, stepped: u64, ids: &[Id]) -> ToPeer {
+        let stepped = NonZeroU64::new(stepped).map(Position);
+        self.held = HeldView {
+            handled: stepped.map_or(Handled::NoneYet, Handled::Through),
+            ids: ids.to_vec(),
+        };
+        ToPeer::Ack(self.held.clone())
+    }
+
+    /// A `Cancel` of one request.
+    #[must_use]
+    pub fn cancel(&self, number: u64, reason: CancelReason) -> ToPeer {
+        ToPeer::Cancel(Cancel {
+            cancelled: vec![(request(number), reason)],
+            held: self.held.clone(),
+        })
+    }
+
+    /// Takes the messages sent.
+    pub fn sent(&mut self) -> Vec<Answer> {
+        let sent = self.did().into_iter().filter_map(|did| match did {
+            Did::Sent(answer) => Some(answer),
+            _ => None,
+        });
+        sent.collect()
+    }
+
+    /// Takes a batch's answer, the one message sent, each step done.
+    ///
+    /// # Panics
+    ///
+    /// When it is not.
+    pub fn result(&mut self, number: u64) -> (Vec<Minted>, Vec<Done>) {
+        let sent = self.sent().pop().map(Answer::parse);
+        let answer = sent.expect("an answer").expect("it parses");
+        assert_eq!(answer.number, request(number), "{answer:?}");
+        let Part::Final(Ending::Result(results)) = answer.part else {
+            panic!("{answer:?}");
+        };
+        let done = results.steps.into_iter().map(|step| match step {
+            StepOutcome::Done(done) => done,
+            missed => panic!("{missed:?}"),
+        });
+        (results.ids, done.collect())
+    }
+
+    /// Checks that the world answered every read.
+    ///
+    /// # Panics
+    ///
+    /// When it did not.
+    #[track_caller]
+    pub fn no_misses(&self) {
+        assert_eq!(self.server.borrow().misses(), []);
     }
 }

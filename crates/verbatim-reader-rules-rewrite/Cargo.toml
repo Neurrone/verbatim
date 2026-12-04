@@ -8,7 +8,7 @@ license.workspace = true
 
 [features]
 # The platform over the world server, for the simulator and tests.
-world = ["dep:verbatim-world"]
+world = ["dep:verbatim-world", "verbatim-model/fixtures"]
 
 [dependencies]
 verbatim-model.workspace = true
