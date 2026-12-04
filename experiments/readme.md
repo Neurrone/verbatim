@@ -11,6 +11,7 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 ## Applications
 
 - [Windows Terminal raises focus from a second runtime identity](windows-terminal-raises-focus-from-a-second-runtime-identity/readme.md): the identity judge and its three 150-round runs.
+- [File Explorer reuses a destroyed item's runtime id](file-explorer-reuses-a-destroyed-items-runtime-id/readme.md): how often it does on going into a folder and back, and what a read of the destroyed item and a comparison with it answer (2026-12-05).
 
 ## Design experiments
 

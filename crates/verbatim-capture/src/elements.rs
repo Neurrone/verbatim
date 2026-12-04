@@ -122,15 +122,40 @@ pub struct Read<N> {
     pub texts: Vec<(ElementId, N)>,
 }
 
+/// What tells an element from another that has its runtime id, and that a
+/// live one seldom changes. File Explorer's items of one name in two folders
+/// differ only in the last.
+const TELLING: [&str; 5] = [
+    "Name",
+    "AutomationId",
+    "ClassName",
+    "ControlType",
+    "SelectionItemSelectionContainer",
+];
+
+/// The element that a runtime id names now.
+struct Holder<N> {
+    /// Its name in the world.
+    id: ElementId,
+    node: N,
+    /// Its [`TELLING`] properties.
+    telling: [Option<Value>; TELLING.len()],
+    /// How many elements have had the runtime id.
+    count: usize,
+}
+
 /// What was written of the elements so far.
-#[derive(Debug)]
-pub struct Elements {
+pub struct Elements<N> {
     root: ElementId,
     /// [`verbatim_world::format::Header::defaults`].
     defaults: BTreeMap<String, Property>,
     /// What the world answers of each element now, `None` for one gone.
     last: Said<ElementId, Option<Element>>,
     focus: Said<(), ElementId>,
+    /// By the name that a runtime id gives.
+    holders: BTreeMap<ElementId, Holder<N>>,
+    /// The lines not handed on yet.
+    lines: Vec<Line>,
     /// The class of each window's element.
     classes: BTreeMap<ElementId, String>,
     /// The window whose handle gave each element.
@@ -139,27 +164,29 @@ pub struct Elements {
     unnamed: usize,
 }
 
-impl Elements {
+impl<N: Clone> Elements<N> {
     /// Nothing written yet, with the desktop's element as `root` read it.
     #[must_use]
-    pub fn new<N>(root: &Found<N>) -> Self {
+    pub fn new(root: &Found<N>) -> Self {
         Self {
             root: root.id.clone(),
             defaults: defaults(&root.props),
             last: Said::default(),
             focus: Said::default(),
+            holders: BTreeMap::new(),
+            lines: Vec::new(),
             classes: BTreeMap::new(),
             windows: BTreeMap::new(),
             unnamed: 0,
         }
     }
 
-    /// Names an event's sender.
-    pub fn sender<N>(&mut self, sender: &mut Found<N>) {
+    /// Names the sender of an event at `t`.
+    pub fn sender<T: Tree<Node = N>>(&mut self, tree: &mut T, t: WorldTime, sender: &mut Found<N>) {
         if sender.runtime_id.is_empty() {
             self.unnamed += 1;
         }
-        self.name(sender, &format!("unnamed {}", self.unnamed));
+        self.name(tree, t, sender, &format!("unnamed {}", self.unnamed));
     }
 
     /// Names what a runtime id does not tell apart. One with none is
@@ -167,23 +194,90 @@ impl Elements {
     /// of its own has the window's, which is the numbers 42 and its handle,
     /// so one of another class than was found by that id first is named by
     /// its class too. One that is closing has none, and is the window's.
-    fn name<N>(&mut self, found: &mut Found<N>, otherwise: &str) {
+    fn name<T: Tree<Node = N>>(
+        &mut self,
+        tree: &mut T,
+        t: WorldTime,
+        found: &mut Found<N>,
+        otherwise: &str,
+    ) {
         if found.runtime_id.is_empty() {
             found.id = ElementId(otherwise.to_owned());
-        } else if let [WINDOW, _] = found.runtime_id[..]
-            && let Some(Property {
+        } else if let [WINDOW, _] = found.runtime_id[..] {
+            if let Some(Property {
                 plain: Value::Text(class),
                 ..
             }) = found.props.get("ClassName")
-            && !class.is_empty()
-        {
-            let first = self.classes.entry(found.id.clone());
-            if first.or_insert_with(|| class.clone()) != class {
-                found.id = ElementId(format!("{} {class}", found.id.0));
+                && !class.is_empty()
+            {
+                let first = self.classes.entry(found.id.clone());
+                if first.or_insert_with(|| class.clone()) != class {
+                    found.id = ElementId(format!("{} {class}", found.id.0));
+                }
             }
+        } else {
+            self.hold(tree, t, found);
         }
         for (place, child) in found.children.iter_mut().flatten().enumerate() {
-            self.name(child, &format!("{} child {place}", found.id.0));
+            self.name(tree, t, child, &format!("{} child {place}", found.id.0));
+        }
+        let held = |id: &mut ElementId| {
+            if let Some(holder) = self.holders.get(id) {
+                id.clone_from(&holder.id);
+            }
+        };
+        found.named.iter_mut().for_each(|(id, _)| held(id));
+        for property in found.props.values_mut() {
+            for value in [&mut property.plain, &mut property.ex] {
+                match value {
+                    Value::Element(id) => held(id),
+                    Value::Elements(ids) => ids.iter_mut().for_each(held),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// Names `found` apart from an element that went and whose runtime id it
+    /// took, as File Explorer's items do when it goes back to a folder
+    /// (`books/dev/src/reference/uia-bugs.md`). One call into the
+    /// application where it looks like another element.
+    fn hold<T: Tree<Node = N>>(&mut self, tree: &mut T, t: WorldTime, found: &mut Found<N>) {
+        let telling = TELLING.map(|name| {
+            let value = found.props.get(name).map(|property| &property.plain);
+            value.cloned()
+        });
+        // One that is closing answers nothing.
+        let closing = telling
+            .iter()
+            .any(|value| matches!(value, Some(Value::Failed(_))));
+        let holder = self.holders.entry(found.id.clone());
+        let holder = holder.or_insert_with(|| Holder {
+            id: found.id.clone(),
+            node: found.node.clone(),
+            telling: telling.clone(),
+            count: 1,
+        });
+        if !closing && holder.telling != telling {
+            holder.telling = telling;
+            if let Err(Failure::Gone(ended)) = tree.read(&holder.node, false) {
+                let id = holder.id.clone();
+                holder.count += 1;
+                holder.id = ElementId(format!("{} {}", found.id.0, holder.count));
+                holder.node = found.node.clone();
+                found.id.clone_from(&holder.id);
+                self.gone(&id, t, ended);
+                return;
+            }
+        }
+        found.id.clone_from(&holder.id);
+    }
+
+    fn gone(&mut self, id: &ElementId, t: WorldTime, ended: WorldTime) {
+        if !matches!(self.last.at(id, t), Some(None)) {
+            self.last.say(id.clone(), t, None);
+            let (ended, what) = (Some(ended), Subject::Element(id.clone()));
+            self.lines.push(Line::Gone(Gone { t, ended, what }));
         }
     }
 
@@ -214,18 +308,28 @@ impl Elements {
 
     /// Reads one element that something other than the tree named, at `t0`,
     /// with its ancestors.
-    pub fn add<T: Tree>(&mut self, tree: &mut T, t0: WorldTime, node: &T::Node) -> Vec<Line> {
+    pub fn add<T: Tree<Node = N>>(
+        &mut self,
+        tree: &mut T,
+        t0: WorldTime,
+        node: &T::Node,
+    ) -> Vec<Line> {
         let mut round = Round::new(self, tree);
         if let Ok(mut found) = round.tree.read(node, true) {
-            round.elements.name(&mut found, "unnamed, embedded");
+            round.name(t0, &mut found, "unnamed, embedded");
             round.chain(found, t0);
         }
-        round.lines
+        std::mem::take(&mut self.lines)
     }
 
     /// Reads the element of the window with the keyboard focus, for an event
     /// at `t`. NVDA asks for it by the window that a `WinEvent` names.
-    pub fn focused<T: Tree>(&mut self, tree: &mut T, t: WorldTime, hwnd: Hwnd) -> Read<T::Node> {
+    pub fn focused<T: Tree<Node = N>>(
+        &mut self,
+        tree: &mut T,
+        t: WorldTime,
+        hwnd: Hwnd,
+    ) -> Read<T::Node> {
         let mut round = Round::new(self, tree);
         let mut texts = Vec::new();
         if let Some(found) = round.of_window(hwnd, t) {
@@ -235,13 +339,17 @@ impl Elements {
             round.chain(found, t);
         }
         Read {
-            lines: round.lines,
+            lines: std::mem::take(&mut self.lines),
             texts,
         }
     }
 
     /// Reads what the policy asks for after `cause`.
-    pub fn read<T: Tree>(&mut self, tree: &mut T, cause: &Cause<T::Node>) -> Read<T::Node> {
+    pub fn read<T: Tree<Node = N>>(
+        &mut self,
+        tree: &mut T,
+        cause: &Cause<T::Node>,
+    ) -> Read<T::Node> {
         let mut round = Round::new(self, tree);
         let times = cause.senders.iter().map(|(id, sender)| (id, sender.0));
         let mut senders = in_order(times.collect());
@@ -250,13 +358,16 @@ impl Elements {
         round.senders(cause, senders);
         let mut texts = Vec::new();
         if let Ok(mut focused) = round.tree.focused() {
-            round.elements.name(&mut focused, "unnamed, focused");
+            round.name(t, &mut focused, "unnamed, focused");
             let id = focused.id.clone();
             let ended = Some(focused.ended);
             texts.push((id.clone(), focused.node.clone()));
             round.whole(focused, t);
             if round.elements.focus.news((), t, id.clone()) {
-                round.lines.push(Line::Focus(Focus { t, ended, id }));
+                round
+                    .elements
+                    .lines
+                    .push(Line::Focus(Focus { t, ended, id }));
             }
         }
         if let Some(front) = cause.front.and_then(|hwnd| round.of_window(hwnd, t)) {
@@ -270,7 +381,7 @@ impl Elements {
         }
         round.senders(cause, later);
         Read {
-            lines: round.lines,
+            lines: std::mem::take(&mut self.lines),
             texts,
         }
     }
@@ -292,28 +403,31 @@ fn defaults(root: &BTreeMap<String, Property>) -> BTreeMap<String, Property> {
 
 /// One event's reads.
 struct Round<'a, T: Tree> {
-    elements: &'a mut Elements,
+    elements: &'a mut Elements<T::Node>,
     tree: &'a mut T,
     /// What was read with its ancestors, and whether with its children.
     read: BTreeMap<ElementId, bool>,
-    lines: Vec<Line>,
 }
 
 impl<'a, T: Tree> Round<'a, T> {
-    fn new(elements: &'a mut Elements, tree: &'a mut T) -> Self {
+    fn new(elements: &'a mut Elements<T::Node>, tree: &'a mut T) -> Self {
         Self {
             elements,
             tree,
             read: BTreeMap::new(),
-            lines: Vec::new(),
         }
+    }
+
+    /// Names what a read for an event at `t` found.
+    fn name(&mut self, t: WorldTime, found: &mut Found<T::Node>, otherwise: &str) {
+        self.elements.name(self.tree, t, found, otherwise);
     }
 
     /// The element of a window, for an event at `t`.
     fn of_window(&mut self, hwnd: Hwnd, t: WorldTime) -> Option<Found<T::Node>> {
         let mut found = self.tree.of_window(hwnd).ok()?;
         let name = format!("unnamed, window {}", hwnd.0);
-        self.elements.name(&mut found, &name);
+        self.name(t, &mut found, &name);
         // A window has one element at a time, so the one it gave before is not it.
         let windows = &mut self.elements.windows;
         let others = windows.extract_if(.., |id, window| *window == hwnd && *id != found.id);
@@ -328,7 +442,7 @@ impl<'a, T: Tree> Round<'a, T> {
                 };
                 let line = Line::Element(Box::new(element.clone()));
                 self.elements.last.say(id, t, Some(element));
-                self.lines.push(line);
+                self.elements.lines.push(line);
             }
         }
         self.elements.windows.insert(found.id.clone(), hwnd);
@@ -341,12 +455,12 @@ impl<'a, T: Tree> Round<'a, T> {
             let node = &cause.senders[id].1;
             match self.tree.read(node, *id != self.elements.root) {
                 Ok(mut found) => {
-                    self.elements.name(&mut found, &id.0);
+                    self.name(t, &mut found, &id.0);
                     // As it was named when it arrived.
                     found.id.clone_from(id);
                     self.whole(found, t);
                 }
-                Err(Failure::Gone(ended)) => self.gone(id, t, ended),
+                Err(Failure::Gone(ended)) => self.elements.gone(id, t, ended),
                 Err(Failure::None | Failure::Failed) => {}
             }
         }
@@ -361,7 +475,7 @@ impl<'a, T: Tree> Round<'a, T> {
             if !self.read.contains_key(&id)
                 && let Ok(mut found) = self.tree.read(&node, false)
             {
-                self.elements.name(&mut found, &id.0);
+                self.name(t, &mut found, &id.0);
                 self.chain(found, t);
             }
         }
@@ -385,8 +499,8 @@ impl<'a, T: Tree> Round<'a, T> {
             }
             let parent = self.tree.parent(&found.node).map(|mut parent| {
                 let otherwise = format!("{} parent", found.id.0);
-                self.elements.name(&mut parent, &otherwise);
-                self.with_siblings(parent, above == 0)
+                self.name(t, &mut parent, &otherwise);
+                self.with_siblings(parent, above == 0, t)
             });
             let link = match &parent {
                 Ok(parent) => Link::Is(parent.id.clone()),
@@ -406,18 +520,23 @@ impl<'a, T: Tree> Round<'a, T> {
 
     /// `parent` with its children, for the nearest one. The desktop's are
     /// every application's windows, so those are not read.
-    fn with_siblings(&mut self, parent: Found<T::Node>, nearest: bool) -> Found<T::Node> {
+    fn with_siblings(
+        &mut self,
+        parent: Found<T::Node>,
+        nearest: bool,
+        t: WorldTime,
+    ) -> Found<T::Node> {
         let had = self.read.get(&parent.id) == Some(&true);
         if !nearest || had || parent.id == self.elements.root {
             return parent;
         }
-        self.again(&parent.id, &parent.node).unwrap_or(parent)
+        self.again(&parent.id, &parent.node, t).unwrap_or(parent)
     }
 
     /// An element read again, with its children.
-    fn again(&mut self, id: &ElementId, node: &T::Node) -> Option<Found<T::Node>> {
+    fn again(&mut self, id: &ElementId, node: &T::Node, t: WorldTime) -> Option<Found<T::Node>> {
         let mut again = self.tree.read(node, true).ok()?;
-        self.elements.name(&mut again, &id.0);
+        self.name(t, &mut again, &id.0);
         Some(again)
     }
 
@@ -449,14 +568,14 @@ impl<'a, T: Tree> Round<'a, T> {
             // the known ones from the world.
             if found.children.is_none()
                 && last.is_some_and(|last| last.raw_children.complete)
-                && let Some(whole) = self.again(&found.id, &found.node)
+                && let Some(whole) = self.again(&found.id, &found.node, t)
             {
                 self.write(whole, parent, t);
                 return;
             }
             let written = Some(element.clone());
             self.elements.last.say(found.id.clone(), t, written);
-            self.lines.push(Line::Element(Box::new(element)));
+            self.elements.lines.push(Line::Element(Box::new(element)));
         }
         let parent = Link::Is(found.id);
         for child in found.children.into_iter().flatten() {
@@ -464,14 +583,6 @@ impl<'a, T: Tree> Round<'a, T> {
             if self.read.get(&child.id) != Some(&true) {
                 self.write(child, &parent, t);
             }
-        }
-    }
-
-    fn gone(&mut self, id: &ElementId, t: WorldTime, ended: WorldTime) {
-        if !matches!(self.elements.last.at(id, t), Some(None)) {
-            self.elements.last.say(id.clone(), t, None);
-            let (ended, what) = (Some(ended), Subject::Element(id.clone()));
-            self.lines.push(Line::Gone(Gone { t, ended, what }));
         }
     }
 }

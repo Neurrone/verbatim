@@ -8,7 +8,7 @@ A world is JSON Lines. `crates/verbatim-world/src/format.rs` defines it, one typ
 
 A capture reads every property of every element each time, so the header may hold the value of those left out (`defaults`), and a long text may have its units in one part only. The few fields a line may leave out are listed at the top of `format.rs`.
 
-An element is named by its runtime id. One with no runtime id has a name of its own, and one that raises events under its window's runtime id is named by its class too. `of` says which element a window's handle gives.
+An element is named by its runtime id. One with no runtime id has a name of its own, and one that raises events under its window's runtime id is named by its class too. One that took the runtime id of an element that went is named by that id and a number, and the server still gives the runtime id of the element that went, as UI Automation does. `of` says which element a window's handle gives.
 
 What a recorder must get right, since the server's answers rest on it:
 

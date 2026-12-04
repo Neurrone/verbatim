@@ -500,12 +500,17 @@ impl<'a> View<'a> {
         Ok(self.read_ends(read.began, read.t1))
     }
 
+    /// UI Automation answers it itself, so one that went still has it.
     fn runtime_id(&self, id: &ElementId) -> Answer<Vec<i32>> {
-        Ok(self.element(id)?.runtime_id.clone())
+        let element = match self.element(id) {
+            Err(Refusal::Gone) => self.world.elements.before(id, self.at),
+            element => Some(element?),
+        };
+        Ok(element.ok_or(Refusal::Gone)?.runtime_id.clone())
     }
 
     fn same_element(&self, one: &ElementId, other: &ElementId) -> Answer<bool> {
-        Ok(self.element(one)?.runtime_id == self.element(other)?.runtime_id)
+        Ok(self.runtime_id(one)? == self.runtime_id(other)?)
     }
 
     fn property(&self, id: &ElementId, name: &str, access: &Access) -> Answer<Value> {

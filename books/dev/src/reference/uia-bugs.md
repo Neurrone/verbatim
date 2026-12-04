@@ -562,19 +562,21 @@ Going back from a subfolder in File Explorer.
 
 #### Symptoms
 
-A new element took the runtime id of one File Explorer had destroyed: the parent folder's item Inner took the runtime id of the subfolder's item delta.txt. The outpost mapped it to delta.txt's node, Core took the focus for the one it already had and stayed silent, and the selection that followed spoke only "selected" (c67806c5).
+A new element took the runtime id of one File Explorer had destroyed: the parent folder's item Inner took the runtime id of the subfolder's item delta.txt. The outpost mapped it to delta.txt's node, Core took the focus for the one it already had and stayed silent, and the selection that followed spoke only "selected" (c67806c5). Of 100 items shown on going into a folder and back, 29 had a destroyed item's runtime id, and 47 in a run that kept references to the items. `CompareElements` says the two are the same element.
 
 #### Not affected
 
-Not established.
+A read of the destroyed element fails as unavailable, and never answers for the new one (77 of 77).
 
 #### Workarounds that worked
 
 - Verbatim's choice, as NVDA judges a duplicate: before reporting a UIA focus whose runtime id already names a node, the focus listener reads whether the element it held under that id still has the keyboard focus, in the remote operation that reads the focus's ancestry (one call of its own when it reads classically): focused, not focused, or gone when the read fails. The id keeps its node, and the report carries that evidence to Core, which takes the focus as a duplicate only when the earlier element is still focused. On not focused or gone the outpost evicts the element it kept for the node, if still kept, and drops the node's text and terminal entry, so the new element's text is read afresh, and Core forgets the node's caret and terminal model; on gone Core also enters the focus's ancestors anew, since a new element is not the focus before it. UIA fails a whole remote operation whose imported element is gone before its first instruction, so the operation is run once more without the held element and the element answered as gone.
 
+- The recorder reads the element it last found under the id when its name, class or list differs, and names the new one apart when that fails ([verbatim-capture](crates/verbatim-capture.md)).
+
 #### Workarounds that didn't work
 
-None was tried.
+Keeping a reference to the element does not keep its runtime id from being reused.
 
 #### NVDA
 
@@ -586,7 +588,7 @@ No test reproduces File Explorer's fault. mockapp's `take-runtime-id` command im
 
 #### Evidence
 
-Commit c67806c5.
+Commit c67806c5, and for the counts [the experiment](https://github.com/Neurrone/verbatim/blob/main/experiments/file-explorer-reuses-a-destroyed-items-runtime-id/readme.md).
 
 ### Windows Terminal raises focus from a second runtime identity
 

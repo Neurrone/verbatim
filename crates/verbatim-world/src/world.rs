@@ -106,6 +106,15 @@ impl<K: Ord, T> Timelines<K, T> {
     }
 }
 
+impl<K: Ord, T> Timelines<K, Option<T>> {
+    /// What something that is gone at `at` was.
+    pub(crate) fn before(&self, key: &K, at: WorldTime) -> Option<&T> {
+        let entries = self.0.get(key)?.0.iter().rev();
+        let mut begun = entries.filter(|entry| entry.0.0 <= at);
+        begun.find_map(|entry| entry.1.as_ref())
+    }
+}
+
 impl<K, T> Default for Timelines<K, T> {
     fn default() -> Self {
         Self(BTreeMap::new())
