@@ -175,6 +175,7 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-listener-logic-rewrite",
     "verbatim-replay",
     "verbatim-scenario",
+    "verbatim-scenario-replay",
     "verbatim-sim",
     "xtask",
 ];

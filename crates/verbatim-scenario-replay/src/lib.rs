@@ -1,0 +1,490 @@
+//! Replays a recording of real programs to Verbatim: its real Core, listener
+//! and outposts, on one thread and one clock, with no desktop. Its guide is
+//! `books/dev/src/reference/crates/verbatim-scenario-replay.md`.
+
+mod event;
+mod reader;
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, VecDeque};
+use std::fmt::{Debug, Display};
+use std::rc::Rc;
+
+use verbatim_core_rewrite::{
+    Decision, Driver, Effect, InUse, Input, Peer, ShellWork, Speech, WorkDone, probe,
+};
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, Vitals};
+use verbatim_model::peer::fixtures::{self, Side};
+use verbatim_model::peer::{Answer, Asked, Item, PeerGeneration, Role, Time, ToPeer};
+use verbatim_model::{KeySeq, Pid, WindowHandle};
+use verbatim_reader_rules_rewrite::bench::Did;
+use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform};
+use verbatim_reader_rules_rewrite::worker::Outcome;
+use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform};
+use verbatim_world::format::{EventKind as Recorded, ReaderEvent};
+use verbatim_world::{Due, LoadError, Miss, Server, SimTime, What, World};
+
+use self::reader::{Given, Reader};
+
+/// How long after a reader's calls began their answer comes, in microseconds
+/// (Claude, 2026-12-05).
+const CALLS: u64 = 5_000;
+
+/// How long a replay goes on after the last thing recorded, in microseconds.
+const AFTER: u64 = 2_000_000;
+
+/// Something Verbatim said.
+#[derive(Clone, Debug)]
+pub struct Said {
+    /// When.
+    pub at: SimTime,
+    /// The last key that stops it.
+    pub fence: KeySeq,
+    /// What.
+    pub speech: Speech,
+}
+
+/// Something on its way to a process.
+#[derive(Debug)]
+enum Coming {
+    /// An input of Core's.
+    Core(Input),
+    /// A message to a reader.
+    Message(PeerGeneration, ToPeer),
+    /// What the calls of a reader's worker gave.
+    Completed(PeerGeneration, WorkerId, Outcome<Element>),
+}
+
+/// What comes next. Of those due together, the first here does.
+#[derive(Clone, Copy)]
+enum Next {
+    Coming,
+    Wake,
+    Reader(PeerGeneration),
+    Release,
+    End,
+}
+
+/// The supervisor or the speech process.
+#[derive(Debug, Default)]
+struct Own {
+    side: Side,
+    /// What it sends once Core has taken enough of its messages.
+    waiting: VecDeque<Answer>,
+}
+
+/// A replay of a recording.
+#[derive(Debug)]
+pub struct Replay {
+    /// The recorded world.
+    pub server: Rc<RefCell<Server>>,
+    /// What happened, in order, each line beginning with its time.
+    pub trace: Vec<String>,
+    /// What Verbatim said.
+    pub said: Vec<Said>,
+    driver: Driver,
+    now: SimTime,
+    /// The step running.
+    step: Option<u32>,
+    /// What is on its way, by when it arrives, the first sent first.
+    coming: BTreeMap<(SimTime, usize), Coming>,
+    /// How many were sent.
+    sent: usize,
+    wake_at: Option<Time>,
+    own: BTreeMap<PeerGeneration, Own>,
+    readers: BTreeMap<PeerGeneration, Reader>,
+    /// When the recording's last release was.
+    released: SimTime,
+}
+
+impl Replay {
+    /// A replay that has reached the time the recording's own reader was
+    /// ready, when Verbatim starts.
+    ///
+    /// # Errors
+    ///
+    /// When the recording does not load.
+    ///
+    /// # Panics
+    ///
+    /// When its reader was never ready.
+    pub fn new(world: &str) -> Result<Self, LoadError> {
+        let mut server = Server::new(World::load(world)?);
+        let mut now = SimTime(0);
+        loop {
+            now = now.max(
+                server
+                    .next_due(now)
+                    .expect("the recording's reader is ready"),
+            );
+            if let Some(What::Reader(reader)) = server.next(now).map(|due| due.what)
+                && reader.event == ReaderEvent::Ready
+            {
+                break;
+            }
+        }
+        let driver = Driver::new(Time(now.0));
+        let own = [Peer::Supervisor, Peer::Speech].map(|peer| driver.serving(peer));
+        let own = own.into_iter().flatten();
+        let mut replay = Self {
+            server: Rc::new(RefCell::new(server)),
+            trace: Vec::new(),
+            said: Vec::new(),
+            own: own.map(|peer| (peer, Own::default())).collect(),
+            driver,
+            now,
+            step: None,
+            coming: BTreeMap::new(),
+            sent: 0,
+            wake_at: None,
+            readers: BTreeMap::new(),
+            released: now,
+        };
+        replay.send(now, Coming::Core(Input::Time));
+        Ok(replay)
+    }
+
+    /// Has Core run a probe at `at`.
+    pub fn probe(&mut self, at: SimTime, job: probe::Job) {
+        self.send(at, Coming::Core(Input::Probe(job)));
+    }
+
+    /// Core, between its steps.
+    #[must_use]
+    pub const fn driver(&self) -> &Driver {
+        &self.driver
+    }
+
+    /// Every read and deed so far that the recording does not answer.
+    #[must_use]
+    pub fn misses(&self) -> Vec<Miss> {
+        self.server.borrow().misses().to_vec()
+    }
+
+    /// Goes on until the world releases something, which Verbatim has then
+    /// taken; `None` once the replay is over.
+    ///
+    /// # Panics
+    ///
+    /// When Verbatim does something no replay supports, or breaks a rule of
+    /// its own. The message names it, the time and the step.
+    pub fn release(&mut self) -> Option<Due> {
+        loop {
+            let (at, next) = self.next();
+            self.now = at;
+            match next {
+                Next::Coming => {
+                    let (_, coming) = self.coming.pop_first().expect("it is on its way");
+                    match coming {
+                        Coming::Core(input) => self.core(input),
+                        Coming::Message(to, message) => self.reader(to, Given::Message(message)),
+                        Coming::Completed(of, worker, outcome) => {
+                            self.reader(of, Given::Completed(worker, outcome));
+                        }
+                    }
+                }
+                Next::Wake => {
+                    self.wake_at = None;
+                    self.core(Input::Time);
+                }
+                Next::Reader(reader) => self.reader(reader, Given::Due),
+                Next::Release => {
+                    let due = self.server.borrow_mut().next(at).expect("it is due");
+                    self.released = at;
+                    self.take(&due.what);
+                    return Some(due);
+                }
+                Next::End => {
+                    self.server.borrow_mut().finish(at);
+                    return None;
+                }
+            }
+        }
+    }
+
+    /// What comes next, and when.
+    fn next(&self) -> (SimTime, Next) {
+        let coming = self.coming.first_key_value();
+        let readers = self.readers.iter();
+        let readers = readers.filter_map(|(id, reader)| Some((reader.next_due()?, *id)));
+        let reader = readers.min();
+        let release = self.server.borrow_mut().next_due(self.now);
+        // While it has more to release, it goes on.
+        let end = release
+            .is_none()
+            .then_some(SimTime(self.released.0 + AFTER));
+        let next = [
+            (coming.map(|((at, _), _)| *at), Next::Coming),
+            (self.wake_at.map(|Time(at)| SimTime(at)), Next::Wake),
+            (
+                reader.map(|(Time(at), _)| SimTime(at)),
+                reader.map_or(Next::End, |(_, id)| Next::Reader(id)),
+            ),
+            (release, Next::Release),
+            (end, Next::End),
+        ];
+        let next = next.into_iter();
+        let next = next.filter_map(|(at, next)| Some((at?.max(self.now), next)));
+        let next = next.min_by_key(|(at, _)| *at);
+        next.expect("the end is due once no release is")
+    }
+
+    fn send(&mut self, at: SimTime, coming: Coming) {
+        self.coming.insert((at, self.sent), coming);
+        self.sent += 1;
+    }
+
+    fn note(&mut self, what: impl Display) {
+        self.trace.push(format!("{} {what}", self.now.0));
+    }
+
+    /// Stops the run, which cannot go on as it would live.
+    fn stop(&self, what: impl Debug) -> ! {
+        let step = self
+            .step
+            .map_or("setup".to_owned(), |step| format!("step {step}"));
+        panic!("stopped at {} in {step}: {what:?}", self.now.0);
+    }
+
+    /// A platform that makes its calls now.
+    fn platform(&self) -> WorldPlatform {
+        let mut platform = WorldPlatform::new(Rc::clone(&self.server));
+        platform.now = self.now;
+        platform
+    }
+
+    /// Takes what the world released.
+    fn take(&mut self, what: &What) {
+        let What::Event(number, event) = what else {
+            self.note(format_args!("released {what:?}"));
+            if let What::Step(step) = what {
+                self.step = Some(step.n);
+            }
+            return;
+        };
+        match &event.kind {
+            Recorded::Uia { signal, sender, .. } => {
+                self.note(format_args!("released {signal:?} of {sender:?}"));
+            }
+            win @ Recorded::Win { .. } => self.note(format_args!("released {win:?}")),
+        }
+        let mut readers = self.readers.iter();
+        let listener = readers.find_map(|(id, reader)| Some((*id, reader.hooked()?)));
+        let Some((listener, kinds)) = listener else {
+            return;
+        };
+        match event::heard(&self.server, self.now, kinds, (*number, event)) {
+            Ok(Some(heard)) => self.reader(listener, Given::Heard(Box::new(heard))),
+            Ok(None) => {}
+            Err(kind) => self.stop(kind),
+        }
+    }
+
+    /// Steps a reader, and makes the calls it asks for.
+    fn reader(&mut self, id: PeerGeneration, given: Given) {
+        if let Given::Message(ToPeer::Ask(ask)) = &given
+            && let Asked::Batch(batch) = &ask.ask
+            && let Some(Op::Follow(step)) = batch.steps().first().map(|step| &step.op)
+        {
+            self.watch(id, &step.of);
+        }
+        let now = self.now;
+        let reader = self.readers.get_mut(&id).expect("no reader ends");
+        reader.step(given, now);
+        let completed: Vec<_> = std::iter::from_fn(|| reader.bench.run(now.0)).collect();
+        for did in reader.bench.did() {
+            match did {
+                Did::Sent(answer) => self.send(now, Coming::Core(Input::Answer(id, answer))),
+                did => self.note(format_args!("{id:?} {did:?}")),
+            }
+        }
+        for (worker, outcome) in completed {
+            let at = SimTime(now.0 + CALLS);
+            self.send(at, Coming::Completed(id, worker, outcome));
+        }
+    }
+
+    /// Takes the events that a reader is to hear from now on.
+    fn watch(&mut self, id: PeerGeneration, of: &Followed) {
+        match of {
+            Followed::Desktop { filters, .. } | Followed::Filters(filters) => {
+                let mut kinds = filters.kinds.iter();
+                // Core asks for every desktop switch, and none may come.
+                let unsupported = kinds
+                    .find(|kind| event::has_payload(**kind) && **kind != EventKind::DesktopSwitch);
+                if let Some(kind) = unsupported {
+                    self.stop(kind);
+                }
+                if let Some(reader) = self.readers.get_mut(&id) {
+                    reader.hook(&filters.kinds);
+                }
+            }
+            Followed::Object { .. } => self.stop(of),
+        }
+    }
+
+    /// Steps Core, and does what it asks.
+    fn core(&mut self, input: Input) {
+        self.note(format_args!("Core takes {input:?}"));
+        for effect in self.driver.step(input, Time(self.now.0)) {
+            self.note(format_args!("Core does {effect:?}"));
+            self.effect(effect);
+        }
+    }
+
+    fn effect(&mut self, effect: Effect) {
+        let answer = match effect {
+            Effect::Send(to, message, window) => return self.message(to, message, window),
+            Effect::Say(utterance, fence, speech) => {
+                let at = self.now;
+                self.said.push(Said { at, fence, speech });
+                let speech = self.driver.serving(Peer::Speech).expect("it never ends");
+                // Core's `Listen` is all it has open.
+                let open = self.own[&speech].side.open.first().copied();
+                let listen = open.expect("Core listens before it speaks");
+                let seq = u32::try_from(self.said.len()).expect("few utterances");
+                let ended = Item::Ended { utterance };
+                return self.answer(speech, fixtures::item(listen, seq, ended));
+            }
+            Effect::Check(windows) => {
+                let hung = windows.into_iter();
+                let hung = hung.filter(|(_, window)| self.is_hung(*window));
+                let hung = hung.map(|(number, _)| number).collect();
+                Input::Checked(hung, self.in_use())
+            }
+            Effect::Work(number, work, _) => {
+                let done = match work {
+                    ShellWork::ForegroundWindow => {
+                        WorkDone::Foreground(self.platform().foreground())
+                    }
+                    ShellWork::Hung(mut windows) => {
+                        windows.retain(|window| self.is_hung(*window));
+                        WorkDone::Hung(windows)
+                    }
+                    ShellWork::ReadClipboard
+                    | ShellWork::WriteClipboard(_)
+                    | ShellWork::Open(_)
+                    | ShellWork::KeyState(_) => self.stop(work),
+                };
+                Input::Worked(number, Some(done))
+            }
+            Effect::WakeAt(at) => {
+                self.wake_at = at;
+                return;
+            }
+            Effect::AbandonWork(_) => return,
+            Effect::SendKeys(_) | Effect::ClosePipe(_) => self.stop(effect),
+            Effect::Log(decision) => match decision {
+                Decision::Defect(_) | Decision::Malformed(..) | Decision::Untaken(_) => {
+                    self.stop(decision)
+                }
+                Decision::Late(_)
+                | Decision::Replaced(_)
+                | Decision::Aborted(..)
+                | Decision::Left(_)
+                | Decision::GaveUp(..)
+                | Decision::Ended(..)
+                | Decision::ServeEnded(_)
+                | Decision::ManyHeld(..) => return,
+            },
+        };
+        self.send(self.now, Coming::Core(answer));
+    }
+
+    /// Delivers a message of Core's, unless its window is hung.
+    fn message(&mut self, to: PeerGeneration, mut message: ToPeer, window: Option<WindowHandle>) {
+        if let ToPeer::Ask(ask) = &message
+            && window.is_some_and(|window| self.is_hung(window))
+        {
+            let refused = Input::RefusedHung(ask.number);
+            return self.send(self.now, Coming::Core(refused));
+        }
+        let Some(own) = self.own.get_mut(&to) else {
+            return self.send(self.now, Coming::Message(to, message));
+        };
+        // Each request it has open lasts as long as Core does.
+        if let ToPeer::Cancel(cancel) = &message
+            && let mut cancelled = cancel.cancelled.iter()
+            && cancelled.any(|(number, _)| own.side.open.contains(number))
+        {
+            self.stop(message);
+        }
+        if let Err(how) = own.side.read(&mut message) {
+            self.stop(how);
+        }
+        self.flush(to);
+        let ToPeer::Ask(ask) = message else {
+            return;
+        };
+        let number = ask.number;
+        match ask.ask {
+            Asked::Serve(role) => {
+                let reader = match role {
+                    Role::Listener => Reader::listener(&self.server),
+                    Role::Outpost(_) => Reader::outpost(&self.server),
+                };
+                let id = PeerGeneration(number);
+                self.readers.insert(id, reader);
+                self.reader(id, Given::Due);
+                // Core reads no process id of it.
+                let started = Item::Started { pid: Pid(0) };
+                self.answer(to, fixtures::item(number, 1, started));
+                self.answer(to, fixtures::item(number, 2, Item::Ready));
+            }
+            Asked::Listen => {}
+            Asked::Batch(batch) => {
+                let [Op::Ping(_)] = batch
+                    .steps()
+                    .iter()
+                    .map(|step| &step.op)
+                    .collect::<Vec<_>>()[..]
+                else {
+                    self.stop(batch);
+                };
+                let well = Done::Ping(Vitals {
+                    stalled: false,
+                    abandoned: 0,
+                });
+                self.answer(to, fixtures::result(number, StepOutcome::Done(well)));
+            }
+        }
+    }
+
+    /// Has the supervisor or the speech process send Core a message.
+    fn answer(&mut self, from: PeerGeneration, answer: Answer) {
+        let own = self.own.get_mut(&from);
+        own.expect("it never ends").waiting.push_back(answer);
+        self.flush(from);
+    }
+
+    /// Sends what there is room for.
+    fn flush(&mut self, from: PeerGeneration) {
+        while let Some(own) = self.own.get_mut(&from)
+            && !own.side.full()
+            && let Some(mut answer) = own.waiting.pop_front()
+        {
+            own.side.send(&mut answer);
+            self.send(self.now, Coming::Core(Input::Answer(from, answer)));
+        }
+    }
+
+    fn is_hung(&self, window: WindowHandle) -> bool {
+        event::is_hung(&self.server, self.now, window)
+    }
+
+    /// What is in use, as Core's shell reads it.
+    fn in_use(&self) -> Option<InUse> {
+        let mut platform = self.platform();
+        let front = platform.foreground()?;
+        let facts = platform.window(front)?;
+        if facts.class == "Ghost" {
+            self.stop("a hung window's ghost in front");
+        }
+        let focus = platform.foreground_thread()?.focus;
+        let focus = focus.and_then(|focus| platform.window(focus));
+        let root_owner = platform.ancestor(front, Ancestor::RootOwner)?;
+        Some(InUse::new(root_owner, focus.unwrap_or(facts).thread))
+    }
+}

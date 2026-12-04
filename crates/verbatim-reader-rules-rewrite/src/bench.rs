@@ -102,8 +102,15 @@ impl Bench {
     ///
     /// When the world does not load.
     pub fn new(world: &str) -> Result<Self, LoadError> {
-        Ok(Self {
-            server: Rc::new(RefCell::new(Server::new(World::load(world)?))),
+        let server = Server::new(World::load(world)?);
+        Ok(Self::over(Rc::new(RefCell::new(server))))
+    }
+
+    /// A bench over a world that others are over too.
+    #[must_use]
+    pub const fn over(server: Rc<RefCell<Server>>) -> Self {
+        Self {
+            server,
             held: HeldView {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
@@ -111,7 +118,7 @@ impl Bench {
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
             did: Vec::new(),
-        })
+        }
     }
 
     /// A platform over the world, making its calls at `now`.

@@ -2308,6 +2308,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-scenario-replay"
+version = "0.1.0"
+dependencies = [
+ "verbatim-core-rewrite",
+ "verbatim-listener-logic-rewrite",
+ "verbatim-model",
+ "verbatim-outpost-logic-rewrite",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-world",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-sim"
 version = "0.1.0"
 dependencies = [

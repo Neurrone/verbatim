@@ -1,0 +1,19 @@
+[package]
+name = "verbatim-scenario-replay"
+description = "Replays a recording of real programs to the rewrite's Core, listener and outposts, on one thread and with no desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+verbatim-core-rewrite.workspace = true
+verbatim-listener-logic-rewrite.workspace = true
+verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-outpost-logic-rewrite.workspace = true
+verbatim-reader-rules-rewrite = { workspace = true, features = ["world"] }
+verbatim-world.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

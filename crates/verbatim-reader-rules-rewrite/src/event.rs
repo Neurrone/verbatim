@@ -135,11 +135,11 @@ impl Front {
     /// What is in front now.
     pub fn read<P: Platform>(platform: &mut P) -> Self {
         const NONE: WindowHandle = WindowHandle(0);
-        let window = platform.foreground().unwrap_or(NONE);
-        let root_owner = platform.ancestor(window, Ancestor::RootOwner);
+        let window = platform.foreground();
+        let root_owner = window.and_then(|window| platform.ancestor(window, Ancestor::RootOwner));
         let thread = platform.foreground_thread();
         Self {
-            window,
+            window: window.unwrap_or(NONE),
             root_owner: root_owner.unwrap_or(NONE),
             active: thread.and_then(|thread| thread.active).unwrap_or(NONE),
         }

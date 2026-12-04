@@ -506,13 +506,14 @@ impl<'a> View<'a> {
         Ok(self.read_ends(read.began, read.t1))
     }
 
-    /// UI Automation answers it itself, so one that went still has it.
+    /// UI Automation answers it itself, so one that went still has it. It
+    /// never changes, so any read of the element begun by now says it.
     fn runtime_id(&self, id: &ElementId) -> Answer<Vec<i32>> {
-        let element = match self.element(id) {
-            Err(Refusal::Gone) => self.world.elements.before(id, self.at),
-            element => Some(element?),
+        let element = match self.world.elements.before(id, self.at) {
+            Some(element) => element,
+            None => self.element(id)?,
         };
-        Ok(element.ok_or(Refusal::Gone)?.runtime_id.clone())
+        Ok(element.runtime_id.clone())
     }
 
     fn same_element(&self, one: &ElementId, other: &ElementId) -> Answer<bool> {

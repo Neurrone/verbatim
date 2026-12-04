@@ -261,6 +261,22 @@ impl WorldPlatform {
         read(&mut self.server.borrow_mut(), self.now).map_err(|refusal| refused(&refusal))
     }
 
+    /// The sender of an event [`Server::next`] released, with `cache` as it
+    /// arrived.
+    ///
+    /// # Errors
+    ///
+    /// When the event has none.
+    pub fn event_sender(&self, event: usize, cache: &[i32]) -> Call<Element> {
+        let request = request(cache);
+        let cache = self.read(|server, now| server.event_sender(now, event, request))?;
+        Ok(Element {
+            id: cache.element.clone(),
+            cache,
+            _shared: Rc::new(Reference),
+        })
+    }
+
     fn hold(&self, id: ElementId, cache: &[i32]) -> Call<Element> {
         let request = request(cache);
         let cache = self.read(|server, now| server.build_cache(now, id.clone(), request))?;

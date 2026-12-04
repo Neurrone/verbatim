@@ -72,6 +72,8 @@ changed crate's own guide leaves those claims stale.
   Windows and the applications at each event, and the recorder.
 - [verbatim-scenario](verbatim-scenario.md) — the scenario file, the speech
   files beside it, and their checks.
+- [verbatim-scenario-replay](verbatim-scenario-replay.md) — a recording
+  replayed to the rewrite's Core, listener and outposts, with no desktop.
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
   apply before reading: NVDA's class verdict and acceptance test, and the
   waits they share.
