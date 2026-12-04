@@ -156,8 +156,6 @@ fn windows_answer_with_no_call_into_them() {
         assert_eq!(platform.ancestor(DOCUMENT, which), top);
     }
     assert_eq!(platform.foreground(), top);
-    assert!(platform.is_child(WindowHandle(30), DOCUMENT));
-    assert!(!platform.is_child(DOCUMENT, WindowHandle(30)));
     assert_eq!(platform.desktop(), Some(WindowHandle(10)));
     let thread = ThreadWindows {
         active: top,

@@ -14,11 +14,11 @@ use verbatim_model::peer::batch::{Batch, BatchStep, MAX_NODES, Malformed, Result
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     Asked, Asks, Bound, CancelReason, Counted, EndsAt, Handled, Id, NamesIds, Object,
-    PeerGeneration, Refusal, RequestNumber, Role, Time, Unanswered,
+    PeerGeneration, Program, Refusal, RequestNumber, Role, Time, Unanswered,
 };
 use verbatim_model::request::NodeWindow;
 
-use super::tickets::{Due, Ends, Notice, Wake};
+use super::tickets::{Due, Notice, Wake};
 use super::turn::after;
 use crate::core::NotSend;
 use crate::features::RecordKey;
@@ -162,7 +162,7 @@ pub(crate) enum Owner {
     /// The front entry.
     Front(Deliver<()>),
     /// A record.
-    Record(RecordKey, Ends, Deliver<AnyOutcome>),
+    Record(RecordKey, Deliver<AnyOutcome>),
     /// The driver, of a process it has the supervisor run.
     Serve(PeerGeneration),
     /// The driver, of the speech process.
@@ -187,9 +187,36 @@ pub(crate) struct Out {
     pub(super) owner: Owner,
     /// The objects it names, which its reader keeps while it is out.
     pub(super) _names: Names,
+    /// The program it is about.
+    pub(super) program: Option<Program>,
     pub(super) window: Option<NodeWindow>,
+    /// When it was sent, which one waiting for its peer has yet to be.
+    pub(super) sent: Time,
     pub(super) opening: Opening,
     pub(super) due: Option<Due>,
+}
+
+/// What a request's call is about, by which one is in another's way.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct About {
+    pub(super) program: Program,
+    pub(super) window: NodeWindow,
+}
+
+impl Out {
+    /// What its call is about.
+    pub(super) fn about(&self) -> Option<About> {
+        Some(About {
+            program: self.program?,
+            window: self.window?,
+        })
+    }
+
+    /// Its window, unless it opens a follow: a follow has no due, and its
+    /// worker absorbs the wait.
+    pub(super) fn judged_by(&self) -> Option<NodeWindow> {
+        self.window.filter(|_| self.opening == Opening::None)
+    }
 }
 
 impl fmt::Debug for Out {
@@ -232,10 +259,8 @@ pub(crate) struct Generation {
     /// The `handled` of the last message sent to it.
     pub(super) told: Handled,
     pub(super) life: Life,
-    /// The requests withdrawn whose calls may not have returned, with their
-    /// windows, which were in front. Leaving one stops its request's call
-    /// too, so that its other windows are read.
-    pub(super) withdrawn: Vec<(RequestNumber, NodeWindow)>,
+    /// The requests withdrawn whose calls may not have returned.
+    pub(super) withdrawn: Vec<(RequestNumber, About)>,
     /// The requests it is to be told, at the end of the step, that Core no
     /// longer awaits.
     pub(super) cancels: Vec<(RequestNumber, CancelReason)>,
@@ -251,6 +276,13 @@ impl Generation {
     pub(super) fn held(&self) -> BTreeSet<Id> {
         let live = self.brought.iter().filter_map(Weak::upgrade);
         live.map(|object| object.id()).collect()
+    }
+
+    /// It answered the request `number` about `about`. A program's calls are
+    /// made one at a time, in order, so those before it have returned.
+    pub(super) fn returned(&mut self, number: RequestNumber, about: &About) {
+        self.withdrawn
+            .retain(|(older, of)| *older > number || of.program != about.program);
     }
 }
 
@@ -310,13 +342,20 @@ impl Links {
     }
 
     /// Every generation that is up.
-    pub(super) fn all_up(&mut self) -> impl Iterator<Item = &mut Generation> {
-        self.links
-            .values_mut()
-            .filter_map(|link| match &mut link.state {
-                State::Up(up) => Some(up),
-                State::Starting { .. } => None,
-            })
+    pub(super) fn all_up(&mut self) -> impl Iterator<Item = (PeerGeneration, &mut Generation)> {
+        let links = self.links.iter_mut();
+        links.filter_map(|(generation, link)| match &mut link.state {
+            State::Up(up) => Some((*generation, up)),
+            State::Starting { .. } => None,
+        })
+    }
+
+    /// The requests a check judges, with their windows.
+    pub(super) fn judged(&self) -> Vec<(RequestNumber, NodeWindow)> {
+        let requests = self.requests().into_iter();
+        requests
+            .filter_map(|(number, out)| Some((number, out.judged_by()?)))
+            .collect()
     }
 
     /// How many of each generation's objects Core holds.

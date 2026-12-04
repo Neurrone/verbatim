@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use super::{APP, Rig, activated, ask, says};
 use crate::probe::{Job, Stage};
-use crate::{Arrival, Decision, Defect, Ended, EndedWaiting, Input, Tag};
+use crate::{Arrival, Decision, Defect, Ended, Input, Tag};
 
 /// A probe that waits for an answer of the application's.
 fn holding() -> Job {
@@ -144,27 +144,6 @@ fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
     );
 }
 
-/// The entries a foreground change ends leave no room for later ones.
-#[test]
-fn a_pump_whose_entries_end_unrun_resumes_before_later_arrivals() {
-    let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(pumping()));
-    rig.step(Input::Probe(holding()));
-    for text in ["first", "second"] {
-        let leaving = says(text).leaving("left");
-        rig.step(Input::Probe(leaving));
-    }
-    rig.answer(APP, activated());
-    rig.foreground(follow, 2);
-    rig.step(Input::Probe(says("later")));
-    rig.took();
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say resumed", "say later"]);
-}
-
 /// What the pump waits for is a round, so nothing replaces it.
 #[test]
 fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
@@ -241,25 +220,6 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     assert_eq!(dump.paused(), [Some(Stage::Caret.into())]);
     rig.answer(APP, activated());
     assert_eq!(rig.took(), ["say Ok(None)", "say resumed"]);
-}
-
-/// A waiting entry ended by the foreground lets its held key go, ahead of
-/// the entries still waiting.
-#[test]
-fn a_foreground_change_ends_the_entries_that_do_not_stay() {
-    let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    super::keys::press(&mut rig, 1, says("leaving").leaving("left"));
-    rig.step(Input::Probe(says("staying")));
-    rig.took();
-    rig.foreground(follow, 2);
-    assert_eq!(rig.took(), ["keys held 1"]);
-    let ended = Decision::EndedWaiting(EndedWaiting::Foreground("left"));
-    assert!(rig.decisions.contains(&ended));
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say staying"]);
 }
 
 #[test]

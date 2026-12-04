@@ -72,7 +72,7 @@ cx.ask(Stage::Act /* aborted by Command */, outpost, step::Activate { .. }).awai
 let copied = cx.blocking(Stage::Copy, Clipboard::Write(text)).await;
 cx.apply(|core| core.say(match copied {
     Ok(Ok(())) => msg!("copied", "Copied to clipboard"),
-    Ok(Err(_)) | Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, the work had not started by its not_after, or it was abandoned at a foreground change
+    Ok(Err(_)) | Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, the work had not started by its not_after, or the user left the focus's window
 })).await;
 ```
 
@@ -105,7 +105,7 @@ cx.ask(Stage::Wait /* aborted by Focus */, outpost, [/* probe: step undecided */
 ### Deferring for the system to catch up
 
 - NVDA: holds foreground judgement for up to two pump cycles until the system's state is consistent. `IAccessibleHandler/internalWinEventHandler.py:233` (`_shouldGetEvents`).
-- Verbatim: the listener's `PendingForeground::Holding { until: Due, .. }`; the in-front judgement is still made live at the candidate's turn.
+- Verbatim: the listener's `PendingForeground::Holding { until: Due, .. }`; each event is told with what is in front as it is released.
 - Trap: pump cycles mean nothing across processes; a listener deciding by its own cycle count drops or admits what Core would judge otherwise.
 
 ```rust
@@ -306,7 +306,7 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 
 ```rust
 // in the commit's transition: the new follow's Call replaces the old in the committed value, whose drop cancels the old follow
-let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus, Ends::Never);
+let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus);
 ```
 
 ### Bounded callback queue that drops the oldest

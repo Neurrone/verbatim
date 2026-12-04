@@ -28,7 +28,7 @@ struct EditFacts { selection: Selection, ime: Ime, protection: Protection }
 ### Weak table of live objects reused by event address
 
 - NVDA: a weak dictionary maps an event's window, object and child ids to a live object. `IAccessibleHandler/__init__.py:73` and 586.
-- Verbatim: the outpost's elements keyed by node, with the MSAA creation-identity check; held views decide each element's life, not a garbage collector.
+- Verbatim: the outpost's elements keyed by node; held views decide each element's life, not a garbage collector.
 - Trap: lifetime by garbage collection across processes cannot be known, and the release runs on whatever thread drops the last reference.
 
 ```rust
@@ -183,7 +183,7 @@ enum Output { Silent, Speaking { current: Current, preempted: BTreeMap<Priority,
 
 ```rust
 cx.apply(|core| {
-    let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus, Ends::Never);
+    let follow = core.call(outpost, step::Follow::of(target), RecordKey::Focus);
     core.versions.commit(focus, follow)   // the old committed value, and its follow's Call, dropped here
 }).await;
 ```

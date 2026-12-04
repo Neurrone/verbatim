@@ -6,16 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Batch, Done, Following, MOST_ABANDONED, Malformed, StepOutcome};
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
-    HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Time, ToPeer,
+    HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Role, Time, ToPeer,
     Unanswered, WINDOW,
 };
-use verbatim_model::request::NodeWindow;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::tell::{Payload, TellWindow};
+use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, UtteranceId, WindowHandle};
 
 use super::cx::Wanted;
@@ -25,15 +23,18 @@ use super::links::{
     Owner, Peer, Posed, State, Unsent,
 };
 use super::peers;
-use super::queue::{Arrival, EndedWaiting, Entry, Foreground, Policy, Stay, Tag, Waits};
+use super::queue::{Arrival, Entry, Policy, Tag, Waits};
 use super::speech::{Speech, SpeechItem};
-use super::tickets::{Due, Notice, Timed, Timers, Wake, WakeCause};
+use super::tickets::{Notice, Timed, Timers, Wake, WakeCause};
 use super::turn::{Emit, after};
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
 use crate::features::{self, Job, RecordKey, Stage, probe};
 
+mod check;
 mod runner;
+
+pub use self::check::InUse;
 
 /// How long a peer may be silent before it is probed.
 pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
@@ -41,8 +42,9 @@ pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
 /// How long a probed peer may stay silent before it is judged dead.
 pub(crate) const PROBED_FOR: Duration = Duration::from_secs(6);
 
-/// How often the windows of the requests out are checked for a hang.
-pub(crate) const HANG_CHECK: Duration = Duration::from_millis(500);
+/// How often the check is made, and how long a wait lasts before it is ended
+/// or frees its reader.
+pub(crate) const CHECK: Duration = Duration::from_millis(500);
 
 /// What Core's shell hands the driver.
 #[derive(Debug)]
@@ -67,8 +69,10 @@ pub enum Input {
     KeysReset,
     /// The shell did not send this request, since its window is hung.
     RefusedHung(RequestNumber),
-    /// The windows of these requests are hung.
-    Hung(Vec<RequestNumber>),
+    /// The answer of the last [`Effect::Check`], read as it is given: the
+    /// requests whose windows are hung, and what is in use, `None` with no
+    /// window in front.
+    Checked(Vec<RequestNumber>, Option<InUse>),
     /// A job's blocking work ended; `None` when it had not started in time.
     Worked(RequestNumber, Option<WorkDone>),
     /// The time of the last [`Effect::WakeAt`] came.
@@ -88,8 +92,8 @@ pub enum Effect {
     Say(UtteranceId, KeySeq, Speech),
     /// Send the program these keys.
     SendKeys(Vec<SentTransition>),
-    /// Find which of these requests' windows are hung.
-    CheckHung(Vec<(RequestNumber, WindowHandle)>),
+    /// Find which of these requests' windows are hung, and what is in use.
+    Check(Vec<(RequestNumber, WindowHandle)>),
     /// Do this blocking work, unless this time has passed.
     Work(RequestNumber, ShellWork, Time),
     /// Give up on the worker doing this blocking work.
@@ -113,10 +117,10 @@ pub enum Decision {
     Dropped(&'static str),
     /// A newer job with this tag replaced a queued one.
     Superseded(Tag),
-    /// A waiting entry ended without running.
-    EndedWaiting(EndedWaiting),
-    /// The front's read, or its blocking work, was aborted.
+    /// The front's read was aborted.
     Aborted(Stage, AbortedBy),
+    /// The user had left what this request or blocking work was about.
+    Left(RequestNumber),
     /// A peer's generation ended.
     Ended(Peer, PeerGeneration),
     /// A served process ended, for this reason.
@@ -149,8 +153,7 @@ pub struct Driver {
     core: Core,
     wanted: (Sender<Wanted>, Receiver<Wanted>),
     notices: Receiver<Notice>,
-    /// The next check for hung windows, while a request is out.
-    hang: Option<Due>,
+    check: check::Next,
     wake_at: Option<Time>,
     effects: Vec<Effect>,
     /// Whether what jobs have read is changed as each pumps.
@@ -238,7 +241,7 @@ impl Driver {
             core: Core::new(now, Timers::new(notice)),
             wanted: channel(),
             notices,
-            hang: None,
+            check: check::Next::None,
             wake_at: None,
             effects: Vec::new(),
             #[cfg(feature = "sim")]
@@ -343,11 +346,7 @@ impl Driver {
             Input::RefusedHung(number) => {
                 self.settle(number, EndedBy::Shell, Err(Unanswered::NotResponding));
             }
-            Input::Hung(numbers) => {
-                for number in numbers {
-                    self.withdraw(number, CancelReason::Withdrawn, Unanswered::NotResponding);
-                }
-            }
+            Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(number, done) => self.worked(number, done),
             Input::Time => {}
             Input::Probe(job) => self.arrive(job.into(), None),
@@ -411,12 +410,12 @@ impl Driver {
             self.opened(follow, answer.part);
             return;
         }
-        if !up.out.contains_key(&number) {
+        let Some(out) = up.out.get(&number) else {
             self.count(from, Fate::Late);
             self.log(Decision::Late(number));
             return;
-        }
-        let answer = answer.parse(from, &mut up.brought);
+        };
+        let answer = answer.parse(from, out.program, &mut up.brought);
         self.count(from, Fate::Stepped);
         match answer.part {
             Part::Item { item, .. } => self.item(number, item),
@@ -477,22 +476,19 @@ impl Driver {
             Item::Mark { utterance, mark } => self.spoken(utterance, SpeechItem::Mark(mark)),
             Item::Ended { utterance } => self.spoken(utterance, SpeechItem::Ended),
             Item::Event(_) | Item::Process { .. } | Item::ProcessExited { .. } => {
-                if let Item::Event(tell) = &item {
-                    if tell.kind == EventKind::Foreground
-                        && let TellWindow::Found(facts) = &tell.window
-                    {
-                        let foreground = Foreground {
-                            window: facts.window.handle,
-                            owners: tell.owners.clone(),
-                        };
-                        self.foreground(foreground);
-                    }
-                    if let Payload::DesktopSwitch {
+                if let Item::Event(tell) = &item
+                    && let Payload::DesktopSwitch {
                         input_desktop_open: false,
                     } = tell.payload
-                    {
-                        // The keys held were not for the desktop in front.
-                        self.core.keys.reset();
+                {
+                    // The keys held were not for the desktop in front.
+                    self.core.keys.reset();
+                }
+                if let Item::ProcessExited { pid } = item {
+                    let gone = Role::Outpost(pid).program();
+                    for (_, up) in self.core.links.all_up() {
+                        up.withdrawn
+                            .retain(|(_, about)| Some(about.program) != gone);
                     }
                 }
                 match features::told(item) {
@@ -530,24 +526,6 @@ impl Driver {
         }
     }
 
-    /// The foreground changed: each waiting entry is judged by it.
-    fn foreground(&mut self, foreground: Foreground) {
-        let ended = self
-            .core
-            .queue
-            .end_waiting(|job| match job.foreground_changed(&foreground) {
-                Stay::Stay => None,
-                Stay::End(reason) => Some(EndedWaiting::Foreground(reason)),
-            });
-        self.core.queue.foreground_told(foreground);
-        self.ended_waiting(ended);
-    }
-
-    fn ended_waiting(&mut self, ended: Vec<EndedWaiting>) {
-        let ended = ended.into_iter().map(Decision::EndedWaiting);
-        self.effects.extend(ended.map(Effect::Log));
-    }
-
     // Timers and dropped tickets.
 
     fn fired(&mut self, timed: Timed, cause: WakeCause) {
@@ -569,25 +547,8 @@ impl Driver {
                 }
             }
             Timed::Key(key) => self.let_go(key),
-            Timed::Hang => {
-                self.hang = None;
-                let windows = self.checked();
-                if !windows.is_empty() {
-                    self.effects.push(Effect::CheckHung(windows));
-                }
-            }
+            Timed::Check => self.ask_check(),
         }
-    }
-
-    /// The requests out whose windows are checked for a hang: a follow has
-    /// no due, and its worker absorbs the wait.
-    fn checked(&self) -> Vec<(RequestNumber, WindowHandle)> {
-        let requests = self.core.links.requests();
-        let checked = requests.into_iter().filter_map(|(number, out)| {
-            let window = out.window.filter(|_| out.opening == Opening::None)?;
-            Some((number, window.handle))
-        });
-        checked.collect()
     }
 
     fn take_notices(&mut self) {
@@ -621,12 +582,11 @@ impl Driver {
         };
         let from = match by {
             EndedBy::Peer(from) => {
-                if let (Some(window), Some(up)) = (out.window, self.core.links.up(from)) {
-                    // A window's requests are answered in their order, so the
-                    // calls of those before it have returned.
-                    up.withdrawn.retain(|(withdrawn, of)| {
-                        *withdrawn > number || of.handle != window.handle
-                    });
+                // A bare "not there" can come while the call is still stuck.
+                if let (Ok(_), Some(about), Some(up)) =
+                    (&ending, out.about(), self.core.links.up(from))
+                {
+                    up.returned(number, &about);
                 }
                 Some(from)
             }
@@ -649,21 +609,15 @@ impl Driver {
         reason: CancelReason,
     ) {
         if let Some(up) = sent_to.and_then(|generation| self.core.links.up(generation)) {
-            let in_front = |window: &NodeWindow| {
-                let front = self.core.queue.foreground();
-                front.is_some_and(|front| front.holds(window))
-            };
             let batch = match out.opening {
                 Opening::None => Some(number),
                 Opening::Asked(batch) => Some(batch),
                 Opening::Opened => None,
             };
-            let left = out
-                .window
-                .filter(in_front)
-                .and_then(|window| Some((batch?, window)));
-            if let (CancelReason::Withdrawn, Some(left)) = (reason, left) {
-                up.withdrawn.push(left);
+            if let (CancelReason::Withdrawn, Some(batch), Some(about)) =
+                (reason, batch, out.about())
+            {
+                up.withdrawn.push((batch, about));
             }
             if let Opening::Asked(batch) = out.opening {
                 up.cancels.push((batch, reason));
@@ -688,7 +642,7 @@ impl Driver {
                     front.run.waits = Waits::Nothing;
                 }
             }
-            Owner::Record(key, _, deliver) => {
+            Owner::Record(key, deliver) => {
                 let Delivered { outcome, malformed } = deliver(ending);
                 self.refused(from, malformed);
                 let request = number;
@@ -727,10 +681,15 @@ impl Driver {
             .and_then(|to| Ok((to, links::batch(posed.steps, &posed.names, to)?)));
         let follow = posed.number != posed.sent_as;
         let at = (!follow).then_some(due);
+        let named = posed.names.iter().flatten().next();
+        let program = peer.role().and_then(Role::program);
+        let program = program.or_else(|| named.and_then(|object| object.program()));
         let mut out = Out {
             owner: owner(posed.deliver),
             _names: posed.names,
+            program,
             window: posed.window,
+            sent: self.core.now,
             opening: if follow {
                 Opening::Asked(posed.sent_as)
             } else {
@@ -782,7 +741,9 @@ impl Driver {
             out: Out {
                 owner,
                 _names: Names::new(),
+                program: None,
                 window: None,
+                sent: self.core.now,
                 opening: Opening::None,
                 due,
             },
@@ -806,8 +767,9 @@ impl Driver {
             sent_as: number,
             bound: due,
             ask,
-            out,
+            mut out,
         } = unsent;
+        out.sent = self.core.now;
         let window = out.window.filter(|_| out.opening == Opening::None);
         let held = match window {
             // The shell may refuse to send it, so it tells the peer nothing
@@ -959,11 +921,9 @@ impl Driver {
                     self.effects.push(Effect::Say(utterance, fence, speech));
                 }
                 Emit::Push(job) => self.arrive(job, None),
-                Emit::Call(peer, key, ends, posed) => {
+                Emit::Call(peer, key, posed) => {
                     let due = after(self.core.now, HANDLING_DEADLINE);
-                    self.ask(peer, posed, due, |deliver| {
-                        Owner::Record(key, ends, deliver)
-                    });
+                    self.ask(peer, posed, due, |deliver| Owner::Record(key, deliver));
                 }
                 Emit::Serve(peer, generation) => self.serve(peer, generation),
                 Emit::Unserve(peer) => {
@@ -991,12 +951,7 @@ impl Driver {
             self.effects
                 .push(Effect::Send(generation, ToPeer::Ack(held), None));
         }
-        if self.checked().is_empty() {
-            self.hang = None;
-        } else if self.hang.is_none() {
-            let at = after(self.core.now, HANG_CHECK);
-            self.hang = Some(self.core.timers.at(at, Timed::Hang));
-        }
+        self.plan_check();
         self.take_notices();
         let wake_at = self.core.timers.next();
         if wake_at != self.wake_at {
@@ -1025,13 +980,5 @@ fn ending(outcome: Outcome) -> Ending {
         Outcome::NotThere => Err(Unanswered::NotThere),
         Outcome::NotResponding => Err(Unanswered::NotResponding),
         Outcome::Ended(reason) => Err(Unanswered::Ended(reason)),
-    }
-}
-
-/// Why a reader is told that `by` aborted a read.
-const fn reason(by: AbortedBy) -> CancelReason {
-    match by {
-        AbortedBy::ForegroundLeft => CancelReason::ForegroundStop,
-        AbortedBy::Command | AbortedBy::Focus => CancelReason::Withdrawn,
     }
 }

@@ -8,7 +8,7 @@ use verbatim_model::{KeySeq, UtteranceId};
 
 use super::links::{AnyOutcome, Peer, Posed};
 use super::speech::Speech;
-use super::tickets::{Call, Due, Ends, Timed};
+use super::tickets::{Call, Due, Timed};
 use crate::core::Core;
 use crate::features::{Job, RecordKey};
 
@@ -17,7 +17,7 @@ use crate::features::{Job, RecordKey};
 pub(crate) enum Emit {
     Say(UtteranceId, Speech),
     Push(Job),
-    Call(Peer, RecordKey, Ends, Posed<AnyOutcome>),
+    Call(Peer, RecordKey, Posed<AnyOutcome>),
     Serve(Peer, PeerGeneration),
     Unserve(Peer),
     Pass(KeySeq),
@@ -95,7 +95,6 @@ impl<'a> Turn<'a> {
         peer: Peer,
         batch: B,
         key: RecordKey,
-        ends: Ends,
     ) -> Call<B::Answer> {
         let number = self.core.mint();
         let opens = self.core.mint();
@@ -106,7 +105,7 @@ impl<'a> Turn<'a> {
             outcome
         });
         let call = Call::new(posed.number, drops);
-        self.emitted.push(Emit::Call(peer, key, ends, posed));
+        self.emitted.push(Emit::Call(peer, key, posed));
         call
     }
 

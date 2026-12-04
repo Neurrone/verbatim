@@ -279,8 +279,6 @@ pub trait Platform: Sized {
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts>;
     /// A window's ancestor.
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle>;
-    /// Whether `window` is a descendant of `parent`.
-    fn is_child(&mut self, parent: WindowHandle, window: WindowHandle) -> bool;
     /// The desktop window.
     fn desktop(&mut self) -> Option<WindowHandle>;
     /// The foreground window.

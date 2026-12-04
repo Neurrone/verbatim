@@ -14,9 +14,7 @@ use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId, SetMismatc
 
 use crate::core::NotSend;
 use crate::machinery::cx::Cx;
-use crate::machinery::queue::{
-    Arrival, Ended, Entry, Foreground, Policy, QueueView, Running, Stay, Tag,
-};
+use crate::machinery::queue::{Arrival, Ended, Entry, Policy, QueueView, Running, Tag};
 use crate::machinery::speech::SpeechItem;
 use crate::machinery::tickets::{Call, Due, Wake};
 
@@ -27,8 +25,6 @@ pub enum Stage {
     Read,
     /// A queued command or focus does, as a caret key's.
     Caret,
-    /// The foreground's leaving does.
-    Hanging,
 }
 
 impl From<Stage> for crate::features::Stage {
@@ -44,7 +40,6 @@ impl Stage {
         match self {
             Self::Read => &[],
             Self::Caret => &[AbortedBy::Command, AbortedBy::Focus],
-            Self::Hanging => &[AbortedBy::ForegroundLeft],
         }
     }
 }
@@ -61,7 +56,6 @@ pub struct Job {
     tag: Option<Tag>,
     policy: Policy,
     arrive: Arrive,
-    leaves: Option<&'static str>,
     script: Script,
 }
 
@@ -88,7 +82,6 @@ impl Job {
             tag: None,
             policy: Policy::KeepAll,
             arrive: Box::new(|queue| Arrival::Join(queue.back())),
-            leaves: None,
             script: Box::new(move |cx| Box::pin(script(cx))),
         }
     }
@@ -113,13 +106,6 @@ impl Job {
         self.arrive = Box::new(arrive);
         self
     }
-
-    /// Ends, waiting, when the foreground changes, for this reason.
-    #[must_use]
-    pub const fn leaving(mut self, reason: &'static str) -> Self {
-        self.leaves = Some(reason);
-        self
-    }
 }
 
 impl Entry for Job {
@@ -133,10 +119,6 @@ impl Entry for Job {
 
     fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
         (self.arrive)(queue)
-    }
-
-    fn foreground_changed(&self, _foreground: &Foreground) -> Stay {
-        self.leaves.map_or(Stay::Stay, Stay::End)
     }
 
     fn run(self, cx: Cx) -> Running {
@@ -237,7 +219,7 @@ pub struct Probe {
     woke: Vec<Woke>,
     /// The elements of the last two events, in order.
     elements: Vec<Element>,
-    /// A node it keeps.
+    /// A node it keeps, which stands for the announced focus.
     node: Option<IdRef<Node>>,
     /// A request it awaits.
     call: Option<Call<Answers>>,

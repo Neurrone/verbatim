@@ -5,7 +5,6 @@
 use std::fmt;
 use std::sync::mpsc::Sender;
 
-use verbatim_model::peer::RequestNumber;
 use verbatim_model::{KeySeq, UtteranceId};
 
 /// A rule a run keeps.
@@ -33,6 +32,12 @@ pub enum Rule {
     Pumped,
     /// Blocking work answers the job that began it.
     Work,
+    /// Core gives up a wait at a check alone, once the user has left its window
+    /// and the focus's.
+    Left,
+    /// With no faults, a read for a live window is sent and answered, unless a
+    /// cause or a check ends it.
+    Sent,
     /// A read ends by the causes its owner declares, as soon as one holds,
     /// and by no other.
     Aborts,
@@ -79,8 +84,10 @@ pub enum Report {
     Ended(KeySeq),
     /// The record awaits this utterance.
     Awaits(UtteranceId),
-    /// The record's request declares that nothing aborts it.
-    Never(RequestNumber),
+    /// A wait about this window was given up, 0 for blocking work.
+    Left(u64),
+    /// A read about this window was not answered, "not responding".
+    Silent(u64),
     /// Its blocking work answered this.
     Worked(Option<String>),
 }
@@ -158,4 +165,6 @@ pub enum Wrong {
     WakesLate,
     /// The shell never finishes blocking work.
     LosesWork,
+    /// The shell answers a check with what was in front at the one before.
+    StaleFront,
 }

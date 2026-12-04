@@ -13,7 +13,7 @@ use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use super::message::RequestNumber;
+use super::message::{Program, RequestNumber};
 use crate::request::NodeWindow;
 
 /// Who keeps an object in a reader.
@@ -77,6 +77,7 @@ pub struct Object {
     id: Id,
     window: Option<NodeWindow>,
     of: PeerGeneration,
+    program: Option<Program>,
 }
 
 impl Object {
@@ -96,6 +97,12 @@ impl Object {
     #[must_use]
     pub const fn of(&self) -> PeerGeneration {
         self.of
+    }
+
+    /// The program it was read from; `None` when its reader brought it unasked.
+    #[must_use]
+    pub const fn program(&self) -> Option<Program> {
+        self.program
     }
 }
 
@@ -152,20 +159,14 @@ impl Reference {
         }
     }
 
-    /// The run of the reader that keeps its object, which Core alone knows.
-    fn of(&self) -> Option<PeerGeneration> {
-        match &self.0 {
-            Form::Sent(_) => None,
-            Form::Held(object) => Some(object.of),
-        }
-    }
-
-    /// Makes it Core's own, of an object of the reader `of`.
-    pub(super) fn hold(&mut self, of: PeerGeneration) -> Weak<Object> {
+    /// Makes it Core's own, of an object that the reader `of` read from
+    /// `program`.
+    pub(super) fn hold(&mut self, of: PeerGeneration, program: Option<Program>) -> Weak<Object> {
         let object = Arc::new(Object {
             id: self.id(),
             window: self.window(),
             of,
+            program,
         });
         let held = Arc::downgrade(&object);
         self.0 = Form::Held(object);
@@ -223,9 +224,18 @@ impl<K> IdRef<K> {
         self.reference.id()
     }
 
+    /// The record of its object; `None` unless it is Core's own.
+    #[must_use]
+    pub fn object(&self) -> Option<&Object> {
+        match &self.reference.0 {
+            Form::Sent(_) => None,
+            Form::Held(object) => Some(object),
+        }
+    }
+
     /// Whether `other` came of the same keeping of the same object.
     pub(super) fn is(&self, other: &Self) -> bool {
-        let which = |each: &Self| (each.reference.of(), each.id());
+        let which = |each: &Self| (each.object().map(Object::of), each.id());
         which(self) == which(other)
     }
 }

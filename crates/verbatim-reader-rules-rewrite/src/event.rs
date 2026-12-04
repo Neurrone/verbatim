@@ -12,7 +12,7 @@ use verbatim_model::request::{MsaaIds, NodeWindow, Probe, probe_stands};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read, Relation, TellWindow, WindowFacet};
 use verbatim_model::{Pid, Role, WindowHandle};
 
-use crate::arena::Lent;
+use crate::arena::Names;
 use crate::node::{backend_by_class, has_usable_provider, nearest_window, place, top};
 use crate::platform::{Access, Ancestor, Condition, Platform, Transit, Value, Walk};
 use crate::values::{self, uia};
@@ -71,7 +71,6 @@ impl About {
             cached: self.cached,
             payload: self.payload,
             window,
-            owners: Vec::new(),
             checked: None,
         }
     }
@@ -117,10 +116,53 @@ pub struct Msaa {
     pub ids: MsaaIds,
     /// Its window, with its facts ([`acceptance`]).
     pub window: TellWindow,
-    /// For a foreground event, its window's owners, nearest first.
-    pub owners: Vec<WindowHandle>,
+    /// What is in front.
+    pub front: Front,
+}
+
+/// What Windows says is in front, each Windows' own null handle for none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Front {
     /// The foreground window.
-    pub front: Option<WindowHandle>,
+    pub window: WindowHandle,
+    /// Its root owner.
+    pub root_owner: WindowHandle,
+    /// The active window of the foreground thread.
+    pub active: WindowHandle,
+}
+
+impl Front {
+    /// What is in front now.
+    pub fn read<P: Platform>(platform: &mut P) -> Self {
+        const NONE: WindowHandle = WindowHandle(0);
+        let window = platform.foreground().unwrap_or(NONE);
+        let root_owner = platform.ancestor(window, Ancestor::RootOwner);
+        let thread = platform.foreground_thread();
+        Self {
+            window,
+            root_owner: root_owner.unwrap_or(NONE),
+            active: thread.and_then(|thread| thread.active).unwrap_or(NONE),
+        }
+    }
+
+    /// Has a window's facts say how it stands to what is in front.
+    pub fn judge(self, facts: &mut AcceptanceFacts) {
+        // What is in front is top-level, so it is over what has it as root.
+        let relation = |window, root, to| match to {
+            to if to == window => Relation::Equal,
+            to if to == root => Relation::Under,
+            _ => Relation::Outside,
+        };
+        let (window, root) = (facts.window.handle, facts.root.handle);
+        let root_owner = facts.root_owner.handle;
+        facts.foreground = self.window;
+        facts.foreground_root_owner = self.root_owner;
+        facts.window_to_foreground = relation(window, root, self.window);
+        facts.root_owner_to_foreground = relation(root_owner, root_owner, self.window);
+        facts.root_owner_is_foregrounds = root_owner == self.root_owner;
+        facts.active_window = self.active;
+        facts.window_to_active = relation(window, root, self.active);
+    }
 }
 
 /// The calls to make as an event is delivered.
@@ -132,8 +174,6 @@ pub struct EventCheck<E> {
     pub element: Transit<E>,
     /// Its runtime id.
     pub runtime_id: RuntimeId,
-    /// The kept elements with its runtime id, whose focus is read.
-    pub kept: Vec<(Id, Lent<E>)>,
     /// The application's probes of the last half second.
     pub probes: Vec<Probe>,
 }
@@ -167,19 +207,18 @@ impl<E> EventCheck<E> {
         let element = Merged::Element(self.runtime_id.clone());
         self.about.kind.merge_key(&self.about.payload, element)
     }
-
-    /// The elements it holds, to release when its calls are not made.
-    pub(crate) fn leavings(self) -> Vec<Transit<E>> {
-        let kept = self.kept.into_iter().map(|(_, kept)| kept.element);
-        kept.chain([self.element]).collect()
-    }
 }
 
 impl<E: Clone> EventCheck<E> {
-    /// Makes the calls, in the order of NVDA's handler for the event
+    /// Makes the calls, on it and on the kept elements with its runtime id, in
+    /// the order of NVDA's handler for the event
     /// (`UIAHandler/__init__.py` 874 to 960 for a focus, 819 to 832 for the
     /// others, and 1114 to 1119 for a notification).
-    pub(crate) fn run<P: Platform<Element = E>>(self, platform: &mut P) -> CheckedEvent<E> {
+    pub(crate) fn run<P: Platform<Element = E>>(
+        self,
+        platform: &mut P,
+        kept: &Names<E>,
+    ) -> CheckedEvent<E> {
         let element = self.element.clone().arrive();
         let notification = self.about.kind == EventKind::UiaNotification;
         let focus = matches!(
@@ -211,7 +250,7 @@ impl<E: Clone> EventCheck<E> {
             found.probe = self.probe(platform, window);
         }
         if focus {
-            let kept = self.kept.iter();
+            let kept = kept.iter();
             let kept =
                 kept.map(|(id, kept)| (*id, has_focus(platform, &kept.element.clone().arrive())));
             found.kept = kept.collect();
@@ -338,48 +377,32 @@ pub fn acceptance<P: Platform>(platform: &mut P, window: WindowHandle) -> TellWi
 }
 
 fn facts<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<AcceptanceFacts> {
-    /// Windows' own null handle, as the facts name no window.
-    const NONE: WindowHandle = WindowHandle(0);
     let own = platform.window(window)?;
     let root = top(platform, window, Ancestor::Root)?;
     let root_owner = top(platform, window, Ancestor::RootOwner)?;
     let parent = platform.ancestor(window, Ancestor::Parent);
-    let foreground = platform.foreground().unwrap_or(NONE);
-    let foregrounds = platform.ancestor(foreground, Ancestor::RootOwner);
-    let foreground_root_owner = foregrounds.unwrap_or(NONE);
-    let active = platform.foreground_thread();
-    let active_window = active.and_then(|thread| thread.active).unwrap_or(NONE);
-    let mut relation = |window, to| {
-        if window == to {
-            Relation::Equal
-        } else if platform.is_child(to, window) {
-            Relation::Under
-        } else {
-            Relation::Outside
-        }
-    };
-    let window_to_foreground = relation(window, foreground);
-    let root_owner_to_foreground = relation(root_owner, foreground);
-    let window_to_active = relation(window, active_window);
     let owner_hidden = platform.window(root_owner)?.hidden_frame;
-    Some(AcceptanceFacts {
+    let front = Front::read(platform);
+    let mut facts = AcceptanceFacts {
         parent_class: parent
             .and_then(|parent| platform.window(parent))
             .map_or_else(String::new, |parent| parent.class),
         window_topmost: own.topmost,
         root_topmost: platform.window(root)?.topmost,
-        foreground,
-        foreground_root_owner,
-        window_to_foreground,
-        root_owner_to_foreground,
-        root_owner_is_foregrounds: root_owner == foreground_root_owner,
-        active_window,
-        window_to_active,
+        foreground: front.window,
+        foreground_root_owner: front.root_owner,
+        window_to_foreground: Relation::Outside,
+        root_owner_to_foreground: Relation::Outside,
+        root_owner_is_foregrounds: false,
+        active_window: front.active,
+        window_to_active: Relation::Outside,
         desktop: platform.desktop() == Some(window),
         hidden_frame: own.hidden_frame,
         hidden_frame_owned: owner_hidden && !own.hidden_frame,
         window: facet(platform, window)?,
         root: facet(platform, root)?,
         root_owner: facet(platform, root_owner)?,
-    })
+    };
+    front.judge(&mut facts);
+    Some(facts)
 }

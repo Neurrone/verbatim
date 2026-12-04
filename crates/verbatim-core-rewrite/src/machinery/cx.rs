@@ -153,7 +153,7 @@ impl Cx {
     ///
     /// # Errors
     ///
-    /// When it had not started in time, or the foreground left it.
+    /// When it had not started in time, or the user left what it was about.
     pub async fn blocking<W: Blocking>(
         &mut self,
         stage: impl Into<Stage>,

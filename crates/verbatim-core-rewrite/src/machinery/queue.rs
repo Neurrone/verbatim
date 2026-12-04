@@ -6,9 +6,8 @@ use std::collections::VecDeque;
 use std::pin::Pin;
 use std::sync::mpsc::Sender;
 
+use verbatim_model::KeySeq;
 use verbatim_model::peer::{RequestNumber, Time};
-use verbatim_model::request::NodeWindow;
-use verbatim_model::{KeySeq, WindowHandle};
 
 use super::cx::{Cx, Worked};
 use super::keys::HeldKey;
@@ -65,22 +64,6 @@ pub enum Policy {
     SupersedeQueued,
 }
 
-/// What becomes of a waiting entry as the foreground changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stay {
-    /// It stays.
-    Stay,
-    /// It ends, for this reason.
-    End(&'static str),
-}
-
-/// Why a waiting entry ended without running.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EndedWaiting {
-    /// The foreground changed.
-    Foreground(&'static str),
-}
-
 /// A job's future, which may hold no fact of a record's.
 pub type Running = Pin<Box<dyn Future<Output = Ended> + Send>>;
 
@@ -103,31 +86,8 @@ pub trait Entry: Sized {
         Arrival::Join(queue.back())
     }
 
-    /// Whether it stays as `foreground` comes to the front.
-    fn foreground_changed(&self, _foreground: &Foreground) -> Stay {
-        Stay::Stay
-    }
-
     /// Its job.
     fn run(self, cx: Cx) -> Running;
-}
-
-/// The newest foreground window told.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Foreground {
-    /// The window.
-    pub(super) window: WindowHandle,
-    /// Its owners, nearest first.
-    pub(super) owners: Vec<WindowHandle>,
-}
-
-impl Foreground {
-    /// Whether a window lies in the foreground window's tree or its owner
-    /// chain's.
-    #[must_use]
-    pub fn holds(&self, window: &NodeWindow) -> bool {
-        self.window == window.top_level || self.owners.contains(&window.top_level)
-    }
 }
 
 /// What a waiting entry runs.
@@ -154,9 +114,10 @@ pub(crate) struct Waiting {
 pub(crate) struct Run {
     pub(super) future: Running,
     pub(super) waits: Waits,
-    /// When its chain of requests is given up, from the first of them (ADR
-    /// 0003). Another kind of wait ends the chain (Claude, 2026-12-04).
-    pub(super) due: Option<Time>,
+    /// When its blocking work or its chain of requests began, from which the
+    /// chain's one due time is counted (ADR 0003). Another kind of wait ends
+    /// the chain (Claude, 2026-12-04).
+    pub(super) began: Option<Time>,
     #[cfg(feature = "sim")]
     pub(super) reads: super::reads::Reads,
 }
@@ -167,8 +128,8 @@ pub(super) enum Waits {
     Nothing,
     /// The answer of this request.
     Answer(RequestNumber),
-    /// Blocking work, with the foreground window it began under.
-    Work(RequestNumber, Option<WindowHandle>, Worked),
+    /// Blocking work.
+    Work(RequestNumber, Worked),
 }
 
 impl std::fmt::Debug for Run {
@@ -213,7 +174,6 @@ pub struct Queue {
     front: Option<Front>,
     paused: Vec<Paused>,
     newest_key: KeySeq,
-    foreground: Option<Foreground>,
     _not_send: NotSend,
 }
 
@@ -256,23 +216,6 @@ impl Queue {
             Work::Wake(_) => true,
         });
         before.saturating_sub(self.waiting.len())
-    }
-
-    /// Drops every waiting job that `ends` gives an ending; those endings.
-    pub(super) fn end_waiting(
-        &mut self,
-        ends: impl Fn(&Job) -> Option<EndedWaiting>,
-    ) -> Vec<EndedWaiting> {
-        let mut ended = Vec::new();
-        self.waiting.retain(|entry| {
-            let why = match &entry.work {
-                Work::Job(job) => ends(job),
-                Work::Wake(_) => None,
-            };
-            ended.extend(why);
-            why.is_none()
-        });
-        ended
     }
 
     /// Takes the first entry, the current round's alone under a paused job,
@@ -357,14 +300,6 @@ impl Queue {
     /// A key was pressed: what arrives from now on is fenced by it.
     pub(super) fn pressed(&mut self, key: KeySeq) {
         self.newest_key = self.newest_key.max(key);
-    }
-
-    pub(super) fn foreground_told(&mut self, foreground: Foreground) {
-        self.foreground = Some(foreground);
-    }
-
-    pub(super) const fn foreground(&self) -> Option<&Foreground> {
-        self.foreground.as_ref()
     }
 }
 

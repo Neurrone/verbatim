@@ -5,14 +5,14 @@ use std::time::Duration;
 
 use verbatim_model::KeySeq;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Item, RequestNumber, Time, fixtures, step};
+use verbatim_model::peer::{Item, Time, fixtures, step};
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::tell::Payload;
 
 use super::{APP, OTHER, Rig, activated, ask, says};
 use crate::features::RecordKey;
 use crate::probe::{Job, Stage};
-use crate::{Arrival, Core, Cx, Defect, Ended, Ends, Input, KeyState, Peer, Press, Tag};
+use crate::{Arrival, Core, Cx, Defect, Ended, Input, KeyState, Peer, Press, Tag};
 
 fn stroke(vk: u16) -> Stroke {
     Stroke {
@@ -54,7 +54,7 @@ fn caret() -> Job {
         let state = state.expect("it is held");
         cx.apply(move |core| {
             core.pass();
-            let call = core.call(OTHER, super::plan(1).0, RecordKey::Probe, Ends::Never);
+            let call = core.call(OTHER, super::plan(1).0, RecordKey::Probe);
             core.features.probe.keep_call(Some(call));
             core.say(format!("{state:?}"));
         })
@@ -182,15 +182,15 @@ fn a_key_let_go_is_sent_before_the_request_asked_next() {
 
 /// Has the press's job, waiting in line, end one way, with the listener's
 /// follow given.
-type End = fn(&mut Rig, RequestNumber);
+type End = fn(&mut Rig);
 
 /// Each way its job can end sends the key once, and the next job runs.
 #[test]
 fn a_key_goes_once_however_its_job_ends() {
-    let endings: [(&str, End); 9] = [
-        ("ends", |rig, _| press(rig, 1, says("ends"))),
-        ("passes and ends", |rig, _| press(rig, 1, caret())),
-        ("passes twice", |rig, _| {
+    let endings: [(&str, End); 8] = [
+        ("ends", |rig| press(rig, 1, says("ends"))),
+        ("passes and ends", |rig| press(rig, 1, caret())),
+        ("passes twice", |rig| {
             let twice = Job::new("twice", |mut cx: Cx| async move {
                 cx.apply(|core| {
                     core.pass();
@@ -204,19 +204,15 @@ fn a_key_goes_once_however_its_job_ends() {
             });
             press(rig, 1, twice);
         }),
-        ("dropped as it arrives", |rig, _| {
+        ("dropped as it arrives", |rig| {
             press(rig, 1, says("").arriving(|_| Arrival::Drop("dropped")));
         }),
-        ("replaced", |rig, _| {
+        ("replaced", |rig| {
             press(rig, 1, caret().tagged(Tag::MouseMove));
             let newest = says("newest").tagged(Tag::MouseMove).superseding();
             rig.step(Input::Probe(newest));
         }),
-        ("ended by a switch", |rig, follow| {
-            press(rig, 1, says("").leaving("left"));
-            rig.foreground(follow, 2);
-        }),
-        ("waits for nothing", |rig, _| {
+        ("waits for nothing", |rig| {
             rig.defects.push(Defect::StrayWait);
             let stray = Job::new("stray", |_cx| async {
                 std::future::pending::<()>().await;
@@ -224,22 +220,21 @@ fn a_key_goes_once_however_its_job_ends() {
             });
             press(rig, 1, stray);
         }),
-        ("outlasts its key", |rig, _| {
+        ("outlasts its key", |rig| {
             press(rig, 1, caret());
             rig.pass(Duration::from_millis(150));
         }),
-        ("loses its reader", |rig, _| {
+        ("loses its reader", |rig| {
             press(rig, 1, caret());
             rig.step(Input::PipeEnded(rig.generation(APP)));
         }),
     ];
     for (name, end) in endings {
         let mut rig = Rig::new();
-        let follow = rig.listening();
         rig.up(APP);
         rig.up(OTHER);
         rig.probe(|cx| ask(cx, Stage::Read, OTHER, 1));
-        end(&mut rig, follow);
+        end(&mut rig);
         rig.step(Input::Probe(says("next")));
         rig.answer(OTHER, activated());
         if !rig.idle() {

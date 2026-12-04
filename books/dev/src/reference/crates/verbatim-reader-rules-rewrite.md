@@ -49,7 +49,11 @@ Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects 
 
 `EventCheck` is the calls NVDA's handler makes as an event is delivered, in
 its order. `Crew::check` replaces a waiting check that the new event merges
-with, so a flood costs no calls.
+with, so a flood costs no calls. The elements of earlier events it compares with
+are looked up as a worker takes it (`Crew::dispatch`).
+
+`Front` is what is in front as a callback reads it. `Front::judge` says by it
+whether a window is in front or under the window that is, with no call.
 
 ## The platform
 

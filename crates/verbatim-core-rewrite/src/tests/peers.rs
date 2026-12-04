@@ -26,19 +26,6 @@ fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
 }
 
 #[test]
-fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front() {
-    let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.apply(|core| core.serve(APP));
-    rig.probe(|cx| ask(cx, Stage::Hanging, APP, 1));
-    rig.took();
-    rig.foreground(follow, 3);
-    assert_eq!(rig.took(), ["say Ended(Aborted(ForegroundLeft))"]);
-    rig.ready(APP);
-    assert_eq!(rig.took(), [""; 0]);
-}
-
-#[test]
 fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
     let mut rig = Rig::new();
     rig.up(APP);

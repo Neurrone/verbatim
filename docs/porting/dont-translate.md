@@ -24,6 +24,6 @@ Part of [the porting guide](readme.md). NVDA mechanisms that are replaced rather
 | The add-on loader: `addonHandler`, `appModuleHandler`'s module loading, `globalPluginHandler` | the extension host, `module.toml` and the loader ([extensions](extensions.md)) |
 | `scriptHandler`'s script lookup and `__gestures` tables | the command table in `features.rs` and the hook's published gesture map |
 | `log` calls deciding nothing | the `Log` effect and the trace |
-| `watchdog` and its cancellable calls | the outpost's worker abandonment on Core's foreground stop, the `ForegroundLeft` abort cause |
+| `watchdog` and its cancellable calls | Core's half-second check, which gives up a wait the user has left, and the outpost's worker abandonment on Core's foreground stop |
 | `garbageHandler`, `__del__` | an owner's end dropping its record |
 | Try and except that swallow a failed read | the request's typed outcome, matched exhaustively |

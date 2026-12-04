@@ -15,11 +15,11 @@ use verbatim_model::peer::{
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
-use verbatim_model::tell::{Payload, Read as Answered, TellWindow};
+use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
 use verbatim_reader_rules_rewrite::event::{
-    About, Heard, Msaa, Object, Running, acceptance, named_window,
+    About, Front, Heard, Msaa, Object, Running, acceptance, named_window,
 };
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
 use verbatim_reader_rules_rewrite::values::uia;
@@ -70,6 +70,15 @@ fn running(created: u64) -> Running {
     }
 }
 
+/// A top-level window in front, with no owner.
+const fn front_of(window: WindowHandle) -> Front {
+    Front {
+        window,
+        root_owner: window,
+        active: window,
+    }
+}
+
 impl Served {
     fn new() -> Self {
         let mut served = Self {
@@ -78,7 +87,7 @@ impl Served {
             now: 0,
             process: (PROCESS, Some(running(1))),
         };
-        served.input(Input::Due);
+        served.input(Input::Due(front_of(NOTEPAD)));
         served.bench.did();
         served
     }
@@ -168,8 +177,7 @@ impl Served {
                 child: 0,
             },
             window: facts,
-            owners: Vec::new(),
-            front: Some(front),
+            front: front_of(front),
         };
         let heard = Heard {
             about: self.about(kind),
@@ -564,11 +572,89 @@ fn a_foreground_that_never_comes_is_told_after_its_wait() {
     let mut served = Served::following(&[]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.now = FOREGROUND_HOLD_US - 1;
-    served.input(Input::Due);
+    served.input(Input::Due(front_of(NOTEPAD)));
     assert_eq!(served.kinds(), []);
     served.now = FOREGROUND_HOLD_US;
-    served.input(Input::Due);
+    served.input(Input::Due(front_of(NOTEPAD)));
     assert_eq!(served.kinds(), [(EventKind::Foreground, 40)]);
+}
+
+/// How each event told stands to the window in front, and its root owner to
+/// it, by the window in front as it was told.
+fn judged(served: &mut Served) -> Vec<(WindowHandle, Relation, Relation)> {
+    let told = served.told().into_iter().map(|tell| match tell.window {
+        TellWindow::Found(facts) => {
+            let relations = (facts.window_to_foreground, facts.root_owner_to_foreground);
+            (facts.foreground, relations.0, relations.1)
+        }
+        window => panic!("{window:?}"),
+    });
+    told.collect()
+}
+
+#[test]
+fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
+    let in_terminal = (TERMINAL, Relation::Equal, Relation::Equal);
+    for by_event in [true, false] {
+        let mut served = Served::following(&[]);
+        served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
+        served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
+        assert_eq!(judged(&mut served), []);
+        if by_event {
+            served.msaa(EventKind::Alert, TERMINAL, TERMINAL);
+            assert_eq!(judged(&mut served), [in_terminal; 3]);
+        } else {
+            served.now = FOREGROUND_HOLD_US;
+            served.input(Input::Due(front_of(TERMINAL)));
+            assert_eq!(judged(&mut served), [in_terminal; 2]);
+        }
+    }
+}
+
+/// Nothing but an event or the timer says what is in front.
+#[test]
+fn no_other_input_ends_a_hold_by_time() {
+    let mut served = Served::following(&[]);
+    served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
+    served.now = FOREGROUND_HOLD_US;
+    served.send(2, vec![step(Ping {}.into())]);
+    assert_eq!(served.kinds(), []);
+}
+
+/// The document's root is the window in front, and a pop-up's owner is not
+/// under the pop-up.
+#[test]
+fn a_window_is_under_the_one_in_front_that_is_its_root() {
+    let bench = Bench::new(WORLD).expect("the world loads");
+    let TellWindow::Found(mut facts) = acceptance(&mut bench.platform(0), WindowHandle(31)) else {
+        panic!("the window is there");
+    };
+    let relations = |facts: &AcceptanceFacts| {
+        let to_front = (facts.window_to_foreground, facts.root_owner_to_foreground);
+        (to_front.0, to_front.1, facts.window_to_active)
+    };
+    let (equal, under, outside) = (Relation::Equal, Relation::Under, Relation::Outside);
+    assert_eq!(relations(&facts), (under, equal, under));
+    facts.root_owner.handle = TERMINAL;
+    front_of(NOTEPAD).judge(&mut facts);
+    assert_eq!(relations(&facts), (under, outside, under));
+    front_of(TERMINAL).judge(&mut facts);
+    assert_eq!(relations(&facts), (outside, equal, outside));
+}
+
+/// The first one's check runs as the second arrives.
+#[test]
+fn a_repeated_focus_sees_the_element_of_the_one_before() {
+    let mut served = Served::following(&[]);
+    served.uia(EventKind::UiaFocus);
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let told = served.told();
+    let [first, second] = told.as_slice() else {
+        panic!("{told:?}");
+    };
+    let kept = &second.checked.as_ref().expect("its calls").kept;
+    assert_eq!(kept.of(&token(first)), Some(Answered::Answered(true)));
 }
 
 #[test]

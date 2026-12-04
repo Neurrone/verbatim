@@ -30,15 +30,6 @@ pub(crate) enum Notice {
     Misread(RequestNumber),
 }
 
-/// What may end a record's request besides its answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ends {
-    /// Nothing.
-    Never,
-    /// The foreground leaving its window.
-    ForegroundLeft,
-}
-
 /// A request a record awaits, held by the variant that awaits it. Dropping
 /// it cancels the request.
 pub struct Call<A> {
@@ -145,8 +136,8 @@ pub(crate) enum Timed {
     Silent(PeerGeneration),
     /// Sends this held key.
     Key(KeySeq),
-    /// Checks whether the windows of the requests out are hung.
-    Hang,
+    /// Has the next check made.
+    Check,
 }
 
 /// The timers, each until it fires or its [`Due`] is dropped.

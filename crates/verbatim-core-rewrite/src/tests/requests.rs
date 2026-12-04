@@ -18,12 +18,9 @@ use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 
 use super::{APP, OTHER, Rig, activated, ask, ids, just_under, plan, says};
 use crate::features::RecordKey;
-use crate::machinery::driver::HANG_CHECK;
+use crate::machinery::driver::CHECK;
 use crate::probe::{Job, Nothing, Stage, Woke};
-use crate::{
-    Clipboard, Cx, Decision, Defect, Ended, Ends, Input, Peer, SpeechItem, Tag, WorkDone,
-    WorkFailed,
-};
+use crate::{Clipboard, Cx, Decision, Defect, Ended, Input, Peer, SpeechItem, Tag, WorkDone};
 
 /// The read of `node`.
 fn read(node: u64) -> StepOutcome {
@@ -52,10 +49,10 @@ fn act(node: &IdRef) -> step::Activate {
 }
 
 /// The application's record request, answered by the probe's record.
-fn call(rig: &mut Rig, ends: Ends) {
+fn call(rig: &mut Rig) {
     rig.apply(move |core| {
         let (plan, _) = plan(1);
-        let call = core.call(APP, plan, RecordKey::Probe, ends);
+        let call = core.call(APP, plan, RecordKey::Probe);
         core.features.probe.keep_call(Some(call));
     });
 }
@@ -131,7 +128,7 @@ fn a_chain_of_requests_shares_one_due_time_from_the_first() {
             let _ = cx.ask(Stage::Read, APP, plan).await;
         }
         let (plan, _) = plan(1);
-        let unsent = cx.ask(Stage::Hanging, APP, plan).await;
+        let unsent = cx.ask(Stage::Read, APP, plan).await;
         let unsent = format!("{:?}", unsent.map(|_| ()));
         cx.apply(move |core| core.say(unsent)).await;
         Ended::Done
@@ -142,8 +139,7 @@ fn a_chain_of_requests_shares_one_due_time_from_the_first() {
     rig.pass(Duration::from_micros(1));
     assert_eq!(
         rig.took(),
-        ["check 1", "say Err(NotResponding)", "cancel 40 Withdrawn"],
-        "the half second's check falls due just before"
+        ["say Err(NotResponding)", "cancel 40 Withdrawn"]
     );
 }
 
@@ -153,16 +149,17 @@ fn the_windows_of_the_requests_out_are_checked_each_half_second() {
     rig.up(APP);
     rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
     rig.took();
-    for _ in 0..2 {
-        rig.pass(HANG_CHECK);
-        assert_eq!(rig.took(), ["check 1"]);
+    let number = rig.last(APP);
+    for checks in 1..3 {
+        rig.pass(CHECK);
+        assert_eq!(rig.checked, vec![vec![number]; checks]);
+        assert_eq!(rig.took(), [""; 0]);
     }
-    let hung = rig.checked.clone();
-    rig.step(Input::Hung(hung.clone()));
+    rig.hung.push(fixtures::window(1).handle);
+    rig.pass(CHECK);
     assert_eq!(rig.took(), ["say NotResponding", "cancel 40 Withdrawn"]);
-    rig.step(Input::Hung(hung));
-    rig.pass(HANG_CHECK * 2);
-    assert_eq!(rig.took(), [""; 0], "none is out");
+    rig.pass(CHECK * 2);
+    assert_eq!(rig.checked.len(), 3, "none is out");
 }
 
 #[test]
@@ -259,73 +256,19 @@ fn a_job_that_asks_on_after_its_due_time_finishes() {
 }
 
 #[test]
-fn the_foreground_leaving_its_window_stops_a_request() {
-    let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.up(APP);
-    rig.probe(|cx| ask(cx, Stage::Hanging, APP, 1));
-    rig.took();
-    rig.foreground(follow, 1);
-    assert_eq!(rig.took(), [""; 0], "the window is in front");
-    let owned = fixtures::foreground(2, &[1]);
-    rig.item(Peer::Listener, follow, Item::Event(Box::new(owned)));
-    assert_eq!(rig.took(), [""; 0], "the window owns the one in front");
-    rig.foreground(follow, 3);
-    assert_eq!(
-        rig.took(),
-        [
-            "say Ended(Aborted(ForegroundLeft))",
-            "cancel 40 ForegroundStop"
-        ]
-    );
-}
-
-/// A worker may still be in the call of a request that was withdrawn.
-#[test]
-fn the_foreground_leaving_its_window_stops_a_withdrawn_requests_call() {
-    for answered in [false, true] {
-        let mut rig = Rig::new();
-        let follow = rig.listening();
-        rig.up(APP);
-        rig.foreground(follow, 1);
-        rig.took();
-        for withdrawn in [true, !answered] {
-            rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
-            if withdrawn {
-                rig.pass(HANDLING_DEADLINE);
-            }
-        }
-        if answered {
-            rig.answer(APP, activated());
-        }
-        rig.took();
-        rig.foreground(follow, 3);
-        let stops: &[&str] = if answered {
-            &[]
-        } else {
-            &["cancel 40 ForegroundStop ForegroundStop"]
-        };
-        assert_eq!(rig.took(), stops);
-        rig.foreground(follow, 1);
-        rig.foreground(follow, 3);
-        assert_eq!(rig.took(), [""; 0], "each is stopped once");
-    }
-}
-
-#[test]
 fn a_records_request_wakes_it_with_each_ending() {
     let mut rig = Rig::new();
     rig.up(APP);
-    call(&mut rig, Ends::Never);
+    call(&mut rig);
     rig.answer(APP, activated());
     assert_eq!(rig.woke(), [Woke::Answered]);
-    call(&mut rig, Ends::Never);
+    call(&mut rig);
     rig.answer(APP, Outcome::NotThere);
     assert_eq!(rig.woke(), [Woke::Unanswered(Unanswered::NotThere)]);
-    call(&mut rig, Ends::Never);
+    call(&mut rig);
     rig.pass(HANDLING_DEADLINE);
     assert_eq!(rig.woke(), [Woke::Unanswered(Unanswered::NotResponding)]);
-    call(&mut rig, Ends::Never);
+    call(&mut rig);
     let outpost = rig.generation(APP);
     rig.step(Input::PipeEnded(outpost));
     let ended = Unanswered::Ended(EndReason::PeerEnded);
@@ -337,11 +280,10 @@ fn a_records_request_wakes_it_with_each_ending() {
 #[test]
 fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
     rig.apply(|core| core.serve(APP));
-    call(&mut rig, Ends::Never);
+    call(&mut rig);
     rig.took();
-    rig.foreground(follow, 2);
+    rig.goes_to(&[2]);
     rig.ready(APP);
     assert_eq!(rig.took(), ["ask 40 Activate"]);
     rig.answer(APP, activated());
@@ -353,7 +295,7 @@ fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_se
     for dropped in [true, false] {
         let mut rig = Rig::new();
         rig.apply(|core| core.serve(APP));
-        call(&mut rig, Ends::Never);
+        call(&mut rig);
         if dropped {
             rig.apply(|core| core.features.probe.keep_call(None));
             assert_eq!(rig.woke(), []);
@@ -372,14 +314,13 @@ fn a_records_request_on_a_hung_window_wakes_it() {
     let hung = [Woke::Unanswered(Unanswered::NotResponding)];
     let mut rig = Rig::new();
     rig.up(APP);
-    call(&mut rig, Ends::Never);
+    call(&mut rig);
     let refused = rig.last(APP);
     rig.step(Input::RefusedHung(refused));
     assert_eq!(rig.woke(), hung);
-    call(&mut rig, Ends::Never);
-    rig.pass(HANG_CHECK);
-    let checked = rig.checked.clone();
-    rig.step(Input::Hung(checked));
+    call(&mut rig);
+    rig.hung.push(fixtures::window(1).handle);
+    rig.pass(CHECK);
     assert_eq!(rig.woke(), hung);
 }
 
@@ -387,29 +328,12 @@ fn a_records_request_on_a_hung_window_wakes_it() {
 fn a_record_that_drops_its_request_cancels_it() {
     let mut rig = Rig::new();
     rig.up(APP);
-    call(&mut rig, Ends::Never);
+    call(&mut rig);
     rig.took();
     rig.apply(|core| core.features.probe.keep_call(None));
     assert_eq!(rig.took(), ["cancel 40 Withdrawn"]);
     rig.answer(APP, activated());
     assert_eq!(rig.woke(), []);
-}
-
-#[test]
-fn the_foreground_stops_only_the_record_requests_that_declare_it() {
-    for ends in [Ends::Never, Ends::ForegroundLeft] {
-        let mut rig = Rig::new();
-        let follow = rig.listening();
-        rig.up(APP);
-        call(&mut rig, ends);
-        rig.took();
-        rig.foreground(follow, 2);
-        if ends == Ends::Never {
-            assert_eq!(rig.took(), [""; 0]);
-        } else {
-            assert_eq!(rig.took(), ["cancel 40 ForegroundStop"]);
-        }
-    }
 }
 
 /// A follow's ticket ends with the follow, never with the batch that opens
@@ -674,7 +598,7 @@ fn a_question_and_a_watch_keep_what_they_name() {
         let _ = cx.ask(Stage::Read, APP, asked).await;
         let follow = step::Follow::of(&node(&mut cx).await, FollowGroup::Base, None);
         cx.apply(move |core| {
-            let call = core.call(APP, follow, RecordKey::Probe, Ends::Never);
+            let call = core.call(APP, follow, RecordKey::Probe);
             core.features.probe.keep_follow(Some(call));
         })
         .await;
@@ -779,7 +703,7 @@ fn a_call_may_name_an_id_the_same_change_moves_into_a_record() {
         let node = node(&mut cx).await;
         cx.apply(move |core| {
             let follow = step::Follow::of(&node, FollowGroup::Base, None);
-            let call = core.call(APP, follow, RecordKey::Probe, Ends::Never);
+            let call = core.call(APP, follow, RecordKey::Probe);
             core.features.probe.commit(Some(node), call);
         })
         .await;
@@ -825,14 +749,14 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
 
 async fn copy(mut cx: Cx) -> Ended {
     let copied = cx
-        .blocking(Stage::Hanging, Clipboard::write("text".to_owned()))
+        .blocking(Stage::Read, Clipboard::write("text".to_owned()))
         .await;
     cx.apply(move |core| core.say(format!("{copied:?}"))).await;
     Ended::Done
 }
 
 #[test]
-fn blocking_work_ends_by_its_completion_or_the_foregrounds_change() {
+fn blocking_work_answers_its_job() {
     for (ending, said) in [
         (Some(WorkDone::Written(Ok(()))), "say Ok(Ok(()))"),
         (None, "say Err(NotResponding)"),
@@ -840,21 +764,12 @@ fn blocking_work_ends_by_its_completion_or_the_foregrounds_change() {
         let mut rig = Rig::new();
         rig.probe(copy);
         assert_eq!(rig.took(), ["work WriteClipboard(\"text\")"]);
-        rig.pass(HANDLING_DEADLINE * 2);
+        rig.pass(just_under(HANDLING_DEADLINE));
         rig.took();
         let work = rig.work.expect("work began");
         rig.step(Input::Worked(work, ending));
         assert_eq!(rig.took(), [said]);
     }
-    let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.probe(copy);
-    rig.took();
-    rig.foreground(follow, 2);
-    assert_eq!(rig.took(), ["abandon work", "say Err(NotResponding)"]);
-    let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, Some(WorkDone::Written(Ok(())))));
-    assert_eq!(rig.decisions.last(), Some(&Decision::Late(work)));
 }
 
 #[test]
@@ -887,7 +802,7 @@ fn a_records_answer_brings_its_ids() {
     rig.up(APP);
     rig.apply(|core| {
         let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
-        let read = core.call(APP, read, RecordKey::Probe, Ends::Never);
+        let read = core.call(APP, read, RecordKey::Probe);
         core.features.probe.keep_read(read);
     });
     rig.answer(APP, found(1));
@@ -904,7 +819,7 @@ fn a_records_request_keeps_the_ids_it_names() {
         let (mut plan, acts) = (Plan::new(), act(&node(&mut cx).await));
         plan.add(acts);
         cx.apply(move |core| {
-            let call = core.call(APP, plan, RecordKey::Probe, Ends::Never);
+            let call = core.call(APP, plan, RecordKey::Probe);
             core.features.probe.keep_call(Some(call));
         })
         .await;
@@ -931,26 +846,6 @@ fn a_paused_jobs_ids_are_kept() {
     });
     rig.answer(APP, found(1));
     assert_eq!(rig.keeps(APP), ids(&[1]));
-}
-
-/// Blocking work abandoned to a stuck clipboard answers no later work.
-#[test]
-fn late_blocking_work_is_not_the_next_works_answer() {
-    let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.probe(copy);
-    let stuck = rig.work.expect("work began");
-    rig.foreground(follow, 2);
-    rig.probe(copy);
-    rig.took();
-    rig.step(Input::Worked(
-        stuck,
-        Some(WorkDone::Written(Err(WorkFailed))),
-    ));
-    assert_eq!(rig.took(), [""; 0]);
-    let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, Some(WorkDone::Written(Ok(())))));
-    assert_eq!(rig.took(), ["say Ok(Ok(()))"]);
 }
 
 /// Has a job read node 1, and then in one change queue a job that waits for

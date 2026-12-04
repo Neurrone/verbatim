@@ -29,28 +29,28 @@ pub fn request(number: u64) -> RequestNumber {
     RequestNumber(NonZeroU64::new(number).unwrap_or(NonZeroU64::MIN))
 }
 
-/// A top-level window of process 40.
+/// A top-level window of process 40, on a thread of its own.
 #[must_use]
-pub const fn window(handle: u64) -> NodeWindow {
+pub fn window(handle: u64) -> NodeWindow {
     NodeWindow {
         handle: WindowHandle(handle),
         top_level: WindowHandle(handle),
         root_owner: WindowHandle(handle),
         process: Some(Pid(40)),
-        thread: 41,
+        thread: u32::try_from(handle).unwrap_or(u32::MAX),
         desktop: false,
     }
 }
 
 /// A reference a reader sends, to its object `number` in window `handle`.
 #[must_use]
-pub const fn sent<K>(number: u64, handle: u64) -> IdRef<K> {
+pub fn sent<K>(number: u64, handle: u64) -> IdRef<K> {
     IdRef::sent(Id::mint(Keeper::Root, number), Some(window(handle)))
 }
 
 /// The read of node `number` in window `handle`.
 #[must_use]
-pub const fn node_read(number: u64, handle: u64, values: PropertyValues) -> NodeRead {
+pub fn node_read(number: u64, handle: u64, values: PropertyValues) -> NodeRead {
     NodeRead {
         node: sent(number, handle),
         window: window(handle),
@@ -101,14 +101,13 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
         cached: PropertyValues::default(),
         payload: Payload::None,
         window: TellWindow::NoWindow,
-        owners: Vec::new(),
         checked: None,
     }
 }
 
-/// A foreground event of window `handle`, owned by `owners`.
+/// A foreground event of window `handle`.
 #[must_use]
-pub fn foreground(handle: u64, owners: &[u64]) -> Tell {
+pub fn foreground(handle: u64) -> Tell {
     let facet = || WindowFacet {
         handle: WindowHandle(handle),
         class: "Window".to_owned(),
@@ -136,7 +135,6 @@ pub fn foreground(handle: u64, owners: &[u64]) -> Tell {
     };
     Tell {
         window: TellWindow::Found(Box::new(facts)),
-        owners: owners.iter().copied().map(WindowHandle).collect(),
         ..tell(EventKind::Foreground, handle.0)
     }
 }

@@ -73,7 +73,6 @@ Job.name: &'static str -- owner
 Job.tag: Option<Tag> -- owner
 Job.policy: Policy -- owner
 Job.arrive: Arrive -- handle
-Job.leaves: Option<&'static str> -- owner
 Job.script: Script -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<String> -- owner
@@ -113,7 +112,7 @@ Effect::Say.0: UtteranceId -- owner
 Effect::Say.1: KeySeq -- owner
 Effect::Say.2: Speech -- owner
 Effect::SendKeys.0: Vec<SentTransition> -- owner
-Effect::CheckHung.0: Vec<(RequestNumber, WindowHandle)> -- owner
+Effect::Check.0: Vec<(RequestNumber, WindowHandle)> -- owner
 Effect::Work.0: RequestNumber -- owner
 Effect::Work.1: ShellWork -- owner
 Effect::Work.2: Time -- owner
@@ -126,9 +125,9 @@ Decision::Malformed.1: Option<Malformed> -- owner
 Decision::Untaken.0: RequestNumber -- owner
 Decision::Dropped.0: &'static str -- owner
 Decision::Superseded.0: Tag -- owner
-Decision::EndedWaiting.0: EndedWaiting -- owner
 Decision::Aborted.0: Stage -- owner
 Decision::Aborted.1: AbortedBy -- owner
+Decision::Left.0: RequestNumber -- owner
 Decision::Ended.0: Peer -- owner
 Decision::Ended.1: PeerGeneration -- owner
 Decision::ServeEnded.0: PeerGeneration -- owner
@@ -142,10 +141,13 @@ Defect::Carried.1: Option<Stage> -- owner
 Driver.core: Core -- owner
 Driver.wanted: (Sender<Wanted>, Receiver<Wanted>) -- handle
 Driver.notices: Receiver<Notice> -- handle
-Driver.hang: Option<Due> -- handle
+Driver.check: check::Next -- owner
 Driver.wake_at: Option<Time> -- own-outbound-record
 Driver.effects: Vec<Effect> -- owner
 Driver.disturbs: bool -- configuration
+
+## crates/verbatim-core-rewrite/src/machinery/driver/check.rs
+Next::Due._timer: Due -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
 HeldKey.key: KeySeq -- owner
@@ -162,17 +164,20 @@ KeyLine._not_send: NotSend -- handle
 Peer::Outpost.0: Pid -- owner
 Owner::Front.0: Deliver<()> -- request-table
 Owner::Record.0: RecordKey -- request-table
-Owner::Record.1: Ends -- request-table
-Owner::Record.2: Deliver<AnyOutcome> -- request-table
+Owner::Record.1: Deliver<AnyOutcome> -- request-table
 Owner::Serve.0: PeerGeneration -- request-table
 Owner::Listen.0: PeerGeneration -- request-table
 Owner::Ping.0: PeerGeneration -- request-table
 Opening::Asked.0: RequestNumber -- request-table
 Out.owner: Owner -- request-table
 Out._names: Names -- handle
+Out.program: Option<Program> -- request-table
 Out.window: Option<NodeWindow> -- request-table
+Out.sent: Time -- request-table
 Out.opening: Opening -- request-table
 Out.due: Option<Due> -- request-table
+About.program: Program -- request-table
+About.window: NodeWindow -- request-table
 Life::Heard.0: Due -- handle
 Life::Probed.0: RequestNumber -- owner
 Unsent.number: RequestNumber -- request-table
@@ -184,7 +189,7 @@ Generation.out: BTreeMap<RequestNumber, Out> -- request-table
 Generation.counted: Counted -- owner
 Generation.told: Handled -- own-outbound-record
 Generation.life: Life -- owner
-Generation.withdrawn: Vec<(RequestNumber, NodeWindow)> -- request-table
+Generation.withdrawn: Vec<(RequestNumber, About)> -- request-table
 Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
@@ -211,9 +216,6 @@ Job::Exited.0: Pid -- owner
 ## crates/verbatim-core-rewrite/src/machinery/queue.rs
 EntryId.0: u64 -- owner
 Place.arrived: Time -- owner
-EndedWaiting::Foreground.0: &'static str -- owner
-Foreground.window: WindowHandle -- owner
-Foreground.owners: Vec<WindowHandle> -- owner
 Work::Job.0: Job -- owner
 Work::Wake.0: Wake -- owner
 Waiting.id: EntryId -- owner
@@ -223,12 +225,11 @@ Waiting.key: Option<HeldKey> -- owner
 Waiting.work: Work -- owner
 Run.future: Running -- handle
 Run.waits: Waits -- owner
-Run.due: Option<Time> -- owner
+Run.began: Option<Time> -- owner
 Run.reads: super::reads::Reads -- owner
 Waits::Answer.0: RequestNumber -- owner
 Waits::Work.0: RequestNumber -- owner
-Waits::Work.1: Option<WindowHandle> -- ordered-snapshot Queue.foreground, as the work began
-Waits::Work.2: Worked -- handle
+Waits::Work.1: Worked -- handle
 Front.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
 Front.key: Option<HeldKey> -- owner
 Front.stage: Option<Stage> -- owner
@@ -242,7 +243,6 @@ Queue.waiting: VecDeque<Waiting> -- owner
 Queue.front: Option<Front> -- owner
 Queue.paused: Vec<Paused> -- owner
 Queue.newest_key: KeySeq -- owner
-Queue.foreground: Option<Foreground> -- owner
 Queue._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/reads.rs
@@ -923,7 +923,7 @@ Listener.registering: Slot -- handle
 Listener.waiting: BTreeMap<RequestNumber, (Slot, Run<E>)> -- request-table
 Listener.desktop: Option<Desktop> -- owner
 Listener.apps: BTreeMap<Pid, ListenedApp> -- owner
-Listener.pending: Pending<(About, Msaa)> -- owner
+Listener.pending: Pending<HeldEvent> -- owner
 
 ## crates/verbatim-listener-logic/src/kept.rs
 Kept::Told.element: E -- owner
@@ -1053,6 +1053,7 @@ PeerGeneration.0: RequestNumber -- owner
 Object.id: Id -- owner
 Object.window: Option<NodeWindow> -- cache-of-application-data
 Object.of: PeerGeneration -- owner
+Object.program: Option<Program> -- owner
 Sent.id: Id -- owner
 Sent.window: Option<NodeWindow> -- cache-of-application-data
 Form::Sent.0: Sent -- owner
@@ -1075,6 +1076,7 @@ Bound::At.0: Time -- owner
 Asked::Batch.0: Batch -- owner
 Asked::Serve.0: Role -- owner
 Role::Outpost.0: Pid -- owner
+Program.0: Pid -- owner
 Cancel.cancelled: Vec<(RequestNumber, CancelReason)> -- owner
 Cancel.held: HeldView -- owner
 HeldView.handled: Handled -- owner
@@ -1310,10 +1312,6 @@ TextSupport.unsupported: Attributes -- owner
 TextSupport.supported: Attributes -- owner
 TextSupport.colours_at: Option<(u32, u32)> -- owner
 
-## crates/verbatim-reader-rules-rewrite/src/arena.rs
-Lent.element: Transit<E> -- handle
-Lent.window: NodeWindow -- cache-of-application-data
-
 ## crates/verbatim-reader-rules-rewrite/src/crew.rs
 Slot.0: u64 -- handle
 WorkerId.0: u64 -- handle
@@ -1340,14 +1338,9 @@ About.cached: PropertyValues -- cache-of-application-data
 About.payload: Payload -- owner
 Running.created: Option<u64> -- cache-of-application-data
 Running.identity: String -- cache-of-application-data
-Msaa.ids: MsaaIds -- owner
-Msaa.window: TellWindow -- cache-of-application-data
-Msaa.owners: Vec<WindowHandle> -- cache-of-application-data
-Msaa.front: Option<WindowHandle> -- cache-of-application-data
 EventCheck.about: About -- owner
 EventCheck.element: Transit<E> -- handle
 EventCheck.runtime_id: RuntimeId -- owner
-EventCheck.kept: Vec<(Id, Lent<E>)> -- ordered-snapshot Ids.objects, as the check was given
 EventCheck.probes: Vec<Probe> -- ordered-snapshot ListenedApp.probes, as the check was given
 CheckedEvent.about: About -- owner
 CheckedEvent.runtime_id: RuntimeId -- owner
@@ -1415,13 +1408,6 @@ Run.found: Vec<Found> -- owner
 Run.kept: Vec<Id> -- owner
 Run.opened: Vec<Opened<E>> -- owner
 
-## crates/verbatim-reader-rules-rewrite/src/values.rs
-Object::Uia.0: P::Element -- handle
-Object::Msaa.0: P::Object -- handle
-Msaa.platform: &'a mut P -- handle
-Msaa.object: &'a P::Object -- handle
-Msaa.window: WindowHandle -- owner
-
 ## crates/verbatim-reader-rules-rewrite/src/worker.rs
 Job::Steps.0: Run<E> -- owner
 Job::Look.0: Run<E> -- owner
@@ -1440,11 +1426,6 @@ Outcome::Ran.0: Run<E> -- owner
 Outcome::Checked.0: Box<CheckedEvent<E>> -- owner
 Outcome::Registered.0: RequestNumber -- owner
 Outcome::Registered.1: Call<()> -- owner
-
-## crates/verbatim-reader-rules-rewrite/src/world.rs
-Element.id: ElementId -- handle
-Element.cache: Cached -- handle
-Element._shared: Rc<Reference> -- handle
 
 ## crates/verbatim-speech/src/host.rs
 Mirror.state: Mutex<Description> -- owner

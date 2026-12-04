@@ -1,3 +1,6 @@
+/// What becomes of slow calls, in runs whose every step is given.
+mod slow;
+
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -87,6 +90,7 @@ fn faults_keep_the_rules_and_every_kind_is_reached() {
         Fault::Late,
         Fault::Abandoned,
         Fault::Stopped,
+        Fault::Left,
         Fault::Gone,
         Fault::Together,
         Fault::Between,
@@ -124,6 +128,7 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
         (Wrong::NeverWakes, Rule::Wakes),
         (Wrong::WakesLate, Rule::DueTimes),
         (Wrong::LosesWork, Rule::Drains),
+        (Wrong::StaleFront, Rule::Left),
     ];
     for (wrong, rule) in found {
         // Only a hung call is still awaited at its due time, and holds its
@@ -178,7 +183,7 @@ fn asks_another_peer(_key: KeySeq, found: Reports) -> Job {
             then: Then::Activate,
         };
         if let Some(node) = jobs::node(&mut cx, read(one), &found).await {
-            let knows = jobs::activate(&mut cx, read(other), node).await;
+            let knows = jobs::activate(&mut cx, read(other), node, &found).await;
             if !knows {
                 found.broke(Rule::Named, "another peer's node");
             }
@@ -231,7 +236,7 @@ fn each_mistake_of_a_job_breaks_its_rule() {
 fn a_failing_run_shrinks_to_choices_that_replay_it() {
     let press: Option<PressJob> = Some(carries_across_ask);
     let profile = Profile { press, ..PLAIN };
-    let ran = seeded(5, profile);
+    let ran = seeded(27, profile);
     let least = shrunk(&ran, profile).to_string();
     // A key press, and a read that takes as long as a key is held.
     assert_eq!(least, "script 0 12, outposts 6");

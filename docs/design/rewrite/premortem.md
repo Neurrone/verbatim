@@ -106,7 +106,7 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 
 ### Lost elements blur the strict invariant
 
-- The invariant "no `NotThere` for an id Core's records name" carries an exception for elements lost with an abandoned worker (line 461), so a premature release can be explained as a loss. Mitigation: the reader logs every `NotThere` it answers for a `Lost` element, and the invariant checks the log, which adds no kind of reply. A distinct `Lost` reply is the other option and is Dickson's.
+- The invariant "no `NotThere` for an id Core's records name" carries an exception for elements lost with an abandoned worker (line 461), so a premature release can be explained as a loss.
 
 ## Generic messages and standing requests
 
@@ -311,4 +311,3 @@ The first draft's semantic-coverage check, one live test per world-server operat
 - The speech-text stage's asker: a stage host owned by the speech root alone, with a context the speech root owns (recommended), or through Core.
 - The property projection: accepting `props!` per feature as a change to the surface of his "cost of a feature" decision.
 - Commands of a module whose holding hooks keep cancelling them: accept and log (recommended for now), or bound the cancellations, which adds state to the instance record.
-- Lost elements: the reader's log checked by the invariant (recommended, no new reply), or a distinct `Lost` reply.

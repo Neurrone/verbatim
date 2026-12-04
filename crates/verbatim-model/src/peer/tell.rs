@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::ids::{IdRef, Node, Token, names_no_ids};
-use super::message::Time;
+use super::message::{Program, Time};
 use crate::event_kind::{EventKind, Merge};
 use crate::property::{PropertyId, PropertyValues, RuntimeId};
 use crate::request::{MsaaIds, Probe};
@@ -31,9 +31,6 @@ pub struct Tell {
     pub payload: Payload,
     /// The window it is judged by, with the facts it is judged on.
     pub window: TellWindow,
-    /// For a foreground event, the foreground window's owners, nearest
-    /// first; empty for any other.
-    pub owners: Vec<WindowHandle>,
     /// What the listener found at delivery, for an event it checks.
     pub checked: Option<Checked>,
 }
@@ -103,6 +100,12 @@ impl EventKind {
 }
 
 impl Tell {
+    /// The program its elements are of.
+    #[must_use]
+    pub const fn program(&self) -> Program {
+        Program(self.process)
+    }
+
     /// The event's key, `None` for one never merged.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey> {

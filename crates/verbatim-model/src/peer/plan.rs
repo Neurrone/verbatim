@@ -25,6 +25,8 @@ pub enum Unanswered {
     NotThere,
     /// The application did not respond.
     NotResponding,
+    /// The user left what it was about, and it held up something newer.
+    Left,
     /// It ended with no answer.
     Ended(EndReason),
 }

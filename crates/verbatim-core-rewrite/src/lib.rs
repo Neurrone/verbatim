@@ -134,13 +134,11 @@ mod tests;
 pub use core::{Core, NotSend};
 pub use features::probe;
 pub use machinery::cx::{Cx, Readable};
-pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, Input};
+pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, InUse, Input};
 pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
-pub use machinery::queue::{
-    Arrival, Ended, EndedWaiting, Entry, Place, Policy, QueueView, Stay, Tag,
-};
+pub use machinery::queue::{Arrival, Ended, Entry, Place, Policy, QueueView, Tag};
 pub use machinery::speech::{Speech, SpeechItem};
-pub use machinery::tickets::{Call, Due, Ends, Wake};
+pub use machinery::tickets::{Call, Due, Wake};
 pub use machinery::turn::Turn;
 pub use machinery::work::{Blocking, Clipboard, Shell, ShellWork, WorkDone, WorkFailed};

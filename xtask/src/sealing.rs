@@ -40,7 +40,7 @@ const OPEN: &[(&str, &[&str])] = &[
     ("driver.rs", &["Input", "Effect", "Decision", "Defect"]),
     ("links.rs", &["Peer"]),
     ("peers.rs", &["Job"]),
-    ("queue.rs", &["Arrival", "EndedWaiting", "Stay"]),
+    ("queue.rs", &["Arrival"]),
     ("speech.rs", &["SpeechItem"]),
     ("work.rs", &["ShellWork", "WorkDone"]),
 ];

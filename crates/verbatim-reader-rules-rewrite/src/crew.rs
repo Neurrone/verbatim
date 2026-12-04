@@ -143,7 +143,7 @@ impl<E> Crew<E> {
                 jobs.remove(place)
             });
             if let Some(Job::Check(older)) = older {
-                self.release(slot, older.leavings());
+                self.release(slot, vec![older.element]);
             }
         }
         self.give(slot, Job::Check(Box::new(check)));
@@ -262,20 +262,17 @@ impl<E> Crew<E> {
         }
     }
 
-    /// Gives each idle worker its next job, with what `names` says a batch
-    /// is lent.
-    pub(crate) fn dispatch(&mut self, names: impl Fn(&Run<E>) -> Names<E>) {
+    /// Gives each idle worker its next job, with what `names` says it is
+    /// lent.
+    pub(crate) fn dispatch(&mut self, names: impl Fn(&Job<E>) -> Names<E>) {
         let effects = &mut self.effects;
         self.posts.retain(|_, post| {
             if post.stage != Stage::Idle {
                 return true;
             }
             if let Some(job) = post.jobs.pop_front() {
-                let (stage, names) = match &job {
-                    Job::Steps(run) | Job::Look(run, _) => (Stage::Running(run.number), names(run)),
-                    _ => (Stage::Busy, Names::new()),
-                };
-                post.stage = stage;
+                post.stage = request(&job).map_or(Stage::Busy, Stage::Running);
+                let names = names(&job);
                 effects.push(Effect::Job(post.worker, job, names));
             } else if post.closing {
                 effects.push(Effect::End(post.worker, Outcome::Done));

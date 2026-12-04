@@ -2,6 +2,7 @@
 //! shell and for every peer, each with its [`Side`] of the protocol, so a
 //! request or a cancel that breaks it fails whichever test sent it.
 
+mod front;
 mod keys;
 mod peers;
 mod queue;
@@ -24,7 +25,7 @@ use verbatim_model::{Pid, SegmentContent, WindowHandle};
 use crate::machinery::driver::SILENT_FOR;
 use crate::machinery::turn::after;
 use crate::probe::{Job, Stage};
-use crate::{Cx, Decision, Defect, Driver, Effect, Ended, Input, Peer, Speech, Turn};
+use crate::{Cx, Decision, Defect, Driver, Effect, Ended, InUse, Input, Peer, Speech, Turn};
 
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(Pid(40));
@@ -51,9 +52,18 @@ struct Rig {
     /// What the last batch sent names, and the window it is judged by.
     named: Vec<Id>,
     judged: Option<WindowHandle>,
-    /// The last hang check asked, and the last blocking work.
-    checked: Vec<RequestNumber>,
+    /// The requests each check asked about.
+    checked: Vec<Vec<RequestNumber>>,
+    /// The check the shell has yet to answer.
+    asked_of: Option<Vec<(RequestNumber, WindowHandle)>>,
+    /// The windows that are hung.
+    hung: Vec<WindowHandle>,
+    /// The last blocking work.
     work: Option<RequestNumber>,
+    /// Whether the shell answers no check by itself.
+    stalled: bool,
+    /// What is in use.
+    front: Option<InUse>,
 }
 
 impl Rig {
@@ -72,7 +82,11 @@ impl Rig {
             named: Vec::new(),
             judged: None,
             checked: Vec::new(),
+            asked_of: None,
+            hung: Vec::new(),
             work: None,
+            stalled: false,
+            front: None,
         };
         rig.step(Input::Time);
         assert_eq!(rig.took(), ["ask Speech Listen"]);
@@ -88,6 +102,19 @@ impl Rig {
         }
         while let Some((peer, ping)) = self.pings.pop() {
             self.send(peer, fixtures::ended(ping, vitals(false, 0)));
+        }
+        if !self.stalled {
+            self.answer_check();
+        }
+    }
+
+    /// The shell answers the check asked of it.
+    fn answer_check(&mut self) {
+        if let Some(windows) = self.asked_of.take() {
+            let hung = windows.into_iter();
+            let hung = hung.filter(|(_, window)| self.hung.contains(window));
+            let hung = hung.map(|(number, _)| number).collect();
+            self.step(Input::Checked(hung, self.front));
         }
     }
 
@@ -159,9 +186,12 @@ impl Rig {
                 });
                 format!("keys {}", keys.collect::<Vec<_>>().join(", "))
             }
-            Effect::CheckHung(windows) => {
-                self.checked = windows.iter().map(|(number, _)| *number).collect();
-                format!("check {}", windows.len())
+            Effect::Check(windows) => {
+                let checked = windows.iter().map(|(number, _)| *number);
+                self.checked.push(checked.collect());
+                let unanswered = self.asked_of.replace(windows);
+                assert_eq!(unanswered, None, "the last check is answered");
+                return None;
             }
             Effect::Work(number, work, _) => {
                 self.work = Some(number);
@@ -225,10 +255,12 @@ impl Rig {
         self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
     }
 
-    /// The listener tells that window `handle` is in front.
-    fn foreground(&mut self, follow: RequestNumber, handle: u64) {
-        let tell = fixtures::foreground(handle, &[]);
-        self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+    /// The user goes to the first of `windows`, which the others own, nearest
+    /// first.
+    fn goes_to(&mut self, windows: &[u64]) {
+        let root_owner = fixtures::window(windows[windows.len() - 1]).handle;
+        let thread = fixtures::window(windows[0]).thread;
+        self.front = Some(InUse::new(root_owner, thread));
     }
 
     /// The last request sent to `peer`.
@@ -286,7 +318,7 @@ impl Rig {
             };
             let follow = step::Follow::desktop(filters);
             let key = crate::features::RecordKey::Probe;
-            let call = core.call(Peer::Listener, follow, key, crate::Ends::Never);
+            let call = core.call(Peer::Listener, follow, key);
             core.features.probe.keep_follow(Some(call));
         });
         assert_eq!(self.took(), ["ask Listener Follow"]);

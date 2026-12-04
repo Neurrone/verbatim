@@ -17,11 +17,13 @@ use verbatim_model::peer::{
     RequestNumber, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{Probe, probe_stands};
+use verbatim_model::request::{MsaaIds, Probe, probe_stands};
 use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
-use verbatim_reader_rules_rewrite::event::{About, CheckedEvent, EventCheck, Heard, Msaa, Object};
+use verbatim_reader_rules_rewrite::event::{
+    About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object,
+};
 use verbatim_reader_rules_rewrite::execute::of_worker;
 use verbatim_reader_rules_rewrite::platform::Transit;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
@@ -48,8 +50,8 @@ pub enum Input<E> {
     Exited(ProcessKey),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
-    /// What was due is.
-    Due,
+    /// What was due is, with what is in front.
+    Due(Front),
 }
 
 /// The desktop's follow.
@@ -80,6 +82,9 @@ struct ListenedApp {
     workers: Option<Workers>,
 }
 
+/// An MSAA event that waits for its foreground.
+type HeldEvent = (About, MsaaIds, TellWindow);
+
 /// The listener's root.
 #[derive(Debug)]
 pub struct Listener<E> {
@@ -90,7 +95,7 @@ pub struct Listener<E> {
     waiting: BTreeMap<RequestNumber, (Slot, Run<E>)>,
     desktop: Option<Desktop>,
     apps: BTreeMap<Pid, ListenedApp>,
-    pending: Pending<(About, Msaa)>,
+    pending: Pending<HeldEvent>,
 }
 
 impl<E: Clone> Default for Listener<E> {
@@ -126,7 +131,7 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
     let taken = match kind {
         EventKind::NameChange => ids.object != CURSOR,
         // A window's is taken of the one in front alone (ADR 0003).
-        EventKind::Show if of_window => msaa.front == Some(ids.window),
+        EventKind::Show if of_window => msaa.front.window == ids.window,
         EventKind::Show => ids.object == CLIENT || ids.object > 0,
         _ => true,
     };
@@ -162,10 +167,11 @@ impl<E: Clone> Listener<E> {
             Input::Heard(heard) => self.heard(heard, now),
             Input::Exited(process) => self.exited(process),
             Input::Stalled(stalled) => self.reader.stalled = stalled,
-            Input::Due => {}
+            Input::Due(front) => {
+                let due = self.pending.due(now);
+                self.tell_held(due, front);
+            }
         }
-        let due = self.pending.due(now);
-        self.tell_held(due);
         for (slot, run) in std::mem::take(&mut self.waiting).into_values() {
             self.advance(slot, run);
         }
@@ -380,8 +386,9 @@ impl<E: Clone> Listener<E> {
             (Object::Msaa(msaa), None) if awaited => {
                 let event = (about.kind, msaa.ids.window);
                 let front = msaa.front;
-                let told = self.pending.place(event, front, now, (about, *msaa));
-                self.tell_held(told);
+                let held = (about, msaa.ids, msaa.window);
+                let told = self.pending.place(event, front.window, now, held);
+                self.tell_held(told, front);
             }
             (object, hang) => {
                 if let Some(hang) = hang.filter(|_| awaited) {
@@ -406,7 +413,6 @@ impl<E: Clone> Listener<E> {
             probes: Vec::new(),
         });
         let check = EventCheck {
-            kept: self.reader.ids.kept(&runtime_id),
             probes: workers.probes.clone(),
             about,
             element,
@@ -479,13 +485,13 @@ impl<E: Clone> Listener<E> {
     }
 
     /// Tells Core the MSAA events whose foreground has come, or whose wait
-    /// is over.
-    fn tell_held(&mut self, held: Vec<(About, Msaa)>) {
-        for (about, msaa) in held {
-            self.tell(Tell {
-                owners: msaa.owners,
-                ..about.tell(Told::Msaa(msaa.ids), msaa.window)
-            });
+    /// is over, judged by what is in front now.
+    fn tell_held(&mut self, held: Vec<HeldEvent>, front: Front) {
+        for (about, ids, mut window) in held {
+            if let TellWindow::Found(facts) = &mut window {
+                front.judge(facts);
+            }
+            self.tell(about.tell(Told::Msaa(ids), window));
         }
     }
 

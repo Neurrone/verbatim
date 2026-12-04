@@ -10,6 +10,7 @@ use super::fixtures::{ended, item, node_read, request, result, sent, tell, windo
 use super::plan::{Asks, OneShot, Plan, StepMiss};
 use super::set::{PropertySet, property_set, props};
 use super::*;
+use crate::Pid;
 use crate::batch::Relation;
 use crate::event_kind::EventKind;
 use crate::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
@@ -108,7 +109,7 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let reader = PeerGeneration(request(2));
     let mut brought = Vec::new();
     let event = Item::Event(Box::new(tell(EventKind::UiaFocus, 5)));
-    let told = item(request(3), 1, event).parse(reader, &mut brought);
+    let told = item(request(3), 1, event).parse(reader, None, &mut brought);
     let Part::Item {
         item: Item::Event(event),
         ..
@@ -142,12 +143,41 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     assert!(encoded(&steps).contains(r#"{"id":{"keeper":"Root","number":5},"window":null}"#));
 }
 
+/// An event of the listener's says whose its elements are, however the window
+/// it names is served. What a request is about says it for all it brings.
+#[test]
+fn an_object_is_of_the_program_it_was_read_from() {
+    let outpost = Role::Outpost(Pid(50)).program();
+    for (about, process, program) in [
+        (None, 40, Role::Outpost(Pid(40)).program()),
+        (None, 60, Role::Outpost(Pid(60)).program()),
+        (outpost, 60, outpost),
+    ] {
+        let told = Tell {
+            process: Pid(process),
+            ..tell(EventKind::UiaFocus, 5)
+        };
+        let told = item(request(3), 1, Item::Event(Box::new(told)));
+        let read = result(request(3), read());
+        let mut brought = Vec::new();
+        let reader = PeerGeneration(request(2));
+        let kept = [told, read].map(|answer| answer.parse(reader, about, &mut brought));
+        let of: Vec<_> = brought
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect();
+        let of: Vec<_> = of.iter().map(|object| object.program()).collect();
+        assert_eq!(of, [program, about], "{kept:?}");
+    }
+    assert_eq!(Role::Listener.program(), None);
+}
+
 /// An old focus has gone, and a selected item now has its runtime id.
 #[test]
 fn each_kept_element_answers_for_itself_alone() {
     let held = |number, run| {
         let mut element = sent::<Token>(number, 1);
-        element.names_ids(&mut |each| drop(each.hold(PeerGeneration(request(run)))));
+        element.names_ids(&mut |each| drop(each.hold(PeerGeneration(request(run)), None)));
         element
     };
     let (gone, selected) = (Answered::Answered(false), Answered::Answered(true));

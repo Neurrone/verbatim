@@ -116,8 +116,7 @@ impl<E: Clone> Ids<E> {
     }
 
     /// The elements kept for events that have this runtime id.
-    #[must_use]
-    pub fn kept(&self, runtime_id: &RuntimeId) -> Vec<(Id, Lent<E>)> {
+    pub(crate) fn kept(&self, runtime_id: &RuntimeId) -> Names<E> {
         let objects = self.objects.iter();
         let kept = objects.filter_map(|(id, object)| match &object.backing {
             Backing::Lent(_, _, of) if of == runtime_id => Some((*id, object.lent()?)),

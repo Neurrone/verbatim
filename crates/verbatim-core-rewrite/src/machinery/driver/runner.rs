@@ -3,17 +3,16 @@
 
 use std::task::{Context, Poll, Waker};
 
+use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::peer::{AbortedBy, CancelReason, EndReason, RequestNumber, Time, Unanswered};
-use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 
-use super::{Decision, Defect, Driver, Effect, reason};
+use super::{Decision, Defect, Driver, Effect};
 use crate::features::{self, Stage};
 use crate::machinery::cx::{Cx, Wanted};
 use crate::machinery::links::{Owner, Peer, Posed};
 use crate::machinery::queue::{Entry, Front, Resume, Run, Tag, Waits, Work};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
-use crate::machinery::tickets::Ends;
 use crate::machinery::turn::{Turn, after};
 use crate::machinery::work::WorkDone;
 
@@ -32,7 +31,6 @@ impl Driver {
             #[cfg(feature = "sim")]
             assert!(times.next().is_some(), "a step never ends");
             self.take_notices();
-            self.foreground_left();
             let front = self.core.queue.front();
             let ran = match front.map(|front| &front.run.waits) {
                 Some(Waits::Nothing) => {
@@ -64,7 +62,7 @@ impl Driver {
                     Work::Wake(wake) => features::wake(wake, cx),
                 },
                 waits: Waits::Nothing,
-                due: None,
+                began: None,
                 #[cfg(feature = "sim")]
                 reads: crate::machinery::reads::Reads::default(),
             },
@@ -114,8 +112,8 @@ impl Driver {
             }
             Ok(Wanted::Ask(stage, peer, pose)) => {
                 front.stage = Some(stage);
-                let first = after(self.core.now, HANDLING_DEADLINE);
-                let due = *front.run.due.get_or_insert(first);
+                let began = *front.run.began.get_or_insert(self.core.now);
+                let due = after(began, HANDLING_DEADLINE);
                 let (number, opens) = (self.core.mint(), self.core.mint());
                 if let Some(front) = self.core.queue.front_mut() {
                     front.run.waits = Waits::Answer(number);
@@ -125,18 +123,17 @@ impl Driver {
             }
             Ok(Wanted::Pending(stage, resume)) => {
                 front.stage = Some(stage);
-                front.run.due = None;
+                front.run.began = None;
                 #[cfg(feature = "sim")]
                 self.before_pause();
                 self.core.queue.pause(Resume(resume));
             }
             Ok(Wanted::Work(stage, work, deliver)) => {
                 front.stage = Some(stage);
-                front.run.due = None;
+                front.run.began = Some(self.core.now);
                 let number = self.core.mint();
-                let waits = Waits::Work(number, self.front_window(), deliver);
                 if let Some(front) = self.core.queue.front_mut() {
-                    front.run.waits = waits;
+                    front.run.waits = Waits::Work(number, deliver);
                 }
                 let not_after = after(self.core.now, HANDLING_DEADLINE);
                 self.effects.push(Effect::Work(number, work, not_after));
@@ -151,9 +148,8 @@ impl Driver {
     /// Asks for the front entry, unless its chain's due time has passed or a
     /// cause that aborts its stage's reads holds already.
     fn ask_at(&mut self, stage: Stage, peer: Peer, posed: Posed<()>, due: Time) {
-        let window = posed.window;
         let mut causes = stage.aborted_by().iter().copied();
-        let why = if let Some(cause) = causes.find(|cause| self.holds(*cause, window)) {
+        let why = if let Some(cause) = causes.find(|cause| self.holds(*cause)) {
             self.log(Decision::Aborted(stage, cause));
             Unanswered::Ended(EndReason::Aborted(cause))
         } else if due <= self.core.now {
@@ -168,18 +164,13 @@ impl Driver {
         }
     }
 
-    /// Whether `cause` holds for a request judged by `window`.
-    fn holds(&self, cause: AbortedBy, window: Option<verbatim_model::request::NodeWindow>) -> bool {
-        match cause {
-            AbortedBy::ForegroundLeft => self
-                .core
-                .queue
-                .foreground()
-                .zip(window)
-                .is_some_and(|(foreground, window)| !foreground.holds(&window)),
-            AbortedBy::Command => self.core.queue_view().queued(Tag::Command),
-            AbortedBy::Focus => self.core.queue_view().queued(Tag::Focus),
-        }
+    /// Whether `cause` holds.
+    fn holds(&self, cause: AbortedBy) -> bool {
+        let tag = match cause {
+            AbortedBy::Command => Tag::Command,
+            AbortedBy::Focus => Tag::Focus,
+        };
+        self.core.queue_view().queued(tag)
     }
 
     /// Aborts what the front entry waits for if a cause its stage declares
@@ -188,72 +179,18 @@ impl Driver {
         let Some(front) = self.core.queue.front() else {
             return false;
         };
-        let Some(stage) = front.stage else {
+        let (Some(stage), Waits::Answer(number)) = (front.stage, &front.run.waits) else {
             return false;
         };
-        let causes = stage.aborted_by();
-        match &front.run.waits {
-            Waits::Work(number, began, _) => {
-                let number = *number;
-                let left = causes.contains(&AbortedBy::ForegroundLeft);
-                if !left || *began == self.front_window() {
-                    return false;
-                }
-                self.log(Decision::Aborted(stage, AbortedBy::ForegroundLeft));
-                self.effects.push(Effect::AbandonWork(number));
-                self.work_ended(Err(Unanswered::NotResponding));
-                true
-            }
-            Waits::Answer(number) => {
-                let number = *number;
-                let requests = self.core.links.requests().into_iter();
-                let mut windows = requests.filter(|(each, _)| *each == number);
-                let window = windows.next().and_then(|(_, out)| out.window);
-                let mut causes = causes.iter().copied();
-                let Some(cause) = causes.find(|cause| self.holds(*cause, window)) else {
-                    return false;
-                };
-                self.log(Decision::Aborted(stage, cause));
-                let why = Unanswered::Ended(EndReason::Aborted(cause));
-                self.withdraw(number, reason(cause), why);
-                true
-            }
-            Waits::Nothing => false,
-        }
-    }
-
-    /// Ends the records' requests whose windows the foreground has left, and
-    /// stops the calls of those withdrawn before.
-    pub(super) fn foreground_left(&mut self) {
-        let requests = self.core.links.requests().into_iter();
-        let left: Vec<RequestNumber> = requests
-            .filter(|(_, out)| {
-                matches!(out.owner, Owner::Record(_, Ends::ForegroundLeft, _))
-                    && self.holds(AbortedBy::ForegroundLeft, out.window)
-            })
-            .map(|(number, _)| number)
-            .collect();
-        for number in left {
-            self.withdraw(
-                number,
-                CancelReason::ForegroundStop,
-                Unanswered::NotResponding,
-            );
-        }
-        let Some(front) = self.core.queue.foreground().cloned() else {
-            return;
+        let number = *number;
+        let mut causes = stage.aborted_by().iter().copied();
+        let Some(cause) = causes.find(|cause| self.holds(*cause)) else {
+            return false;
         };
-        for up in self.core.links.all_up() {
-            let left = up
-                .withdrawn
-                .extract_if(.., |(_, window)| !front.holds(window));
-            let stops = left.map(|(number, _)| (number, CancelReason::ForegroundStop));
-            up.cancels.extend(stops);
-        }
-    }
-
-    fn front_window(&self) -> Option<WindowHandle> {
-        self.core.queue.foreground().map(|front| front.window)
+        self.log(Decision::Aborted(stage, cause));
+        let why = Unanswered::Ended(EndReason::Aborted(cause));
+        self.withdraw(number, CancelReason::Withdrawn, why);
+        true
     }
 
     pub(super) fn worked(&mut self, number: RequestNumber, done: Option<WorkDone>) {
@@ -268,9 +205,9 @@ impl Driver {
 
     pub(super) fn work_ended(&mut self, ending: Result<WorkDone, Unanswered>) {
         if let Some(front) = self.core.queue.front_mut()
-            && let Waits::Work(_, _, deliver) =
-                std::mem::replace(&mut front.run.waits, Waits::Nothing)
+            && let Waits::Work(_, deliver) = std::mem::replace(&mut front.run.waits, Waits::Nothing)
         {
+            front.run.began = None;
             deliver(ending);
         }
     }

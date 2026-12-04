@@ -4,12 +4,12 @@
 
 pub mod probe;
 
-use verbatim_model::peer::{AbortedBy, Item};
+use verbatim_model::peer::{AbortedBy, IdRef, Item, Node};
 
 use crate::machinery::cx::Cx;
 use crate::machinery::links::Peer;
 use crate::machinery::peers;
-use crate::machinery::queue::{Arrival, Entry, Foreground, Policy, QueueView, Running, Stay, Tag};
+use crate::machinery::queue::{Arrival, Entry, Policy, QueueView, Running, Tag};
 use crate::machinery::tickets::Wake;
 
 /// A job to queue.
@@ -45,6 +45,13 @@ pub struct Features {
     pub probe: probe::Probe,
 }
 
+impl Features {
+    /// The announced focus.
+    pub(crate) const fn focus(&self) -> Option<&IdRef<Node>> {
+        self.probe.node()
+    }
+}
+
 /// Implements [`Entry`] for [`Job`] by each variant's own.
 macro_rules! entries {
     ($($feature:ident),+ $(,)?) => {
@@ -59,10 +66,6 @@ macro_rules! entries {
 
             fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
                 match self { $( Self::$feature(job) => job.arrive(queue), )+ }
-            }
-
-            fn foreground_changed(&self, foreground: &Foreground) -> Stay {
-                match self { $( Self::$feature(job) => job.foreground_changed(foreground), )+ }
             }
 
             fn run(self, cx: Cx) -> Running {

@@ -29,7 +29,7 @@ impl<T> Pending<T> {
     pub(crate) fn place(
         &mut self,
         (kind, window): (EventKind, WindowHandle),
-        in_front: Option<WindowHandle>,
+        in_front: WindowHandle,
         now: Time,
         event: T,
     ) -> Vec<T> {
@@ -46,7 +46,7 @@ impl<T> Pending<T> {
         let mut events = held;
         events.push(event);
         match awaited {
-            Some((front, until)) if in_front != Some(front) && now < until => {
+            Some((front, until)) if in_front != front && now < until => {
                 *self = Self::Holding {
                     front,
                     until,

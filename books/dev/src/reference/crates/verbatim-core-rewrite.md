@@ -42,14 +42,14 @@ none of the round waits.
 A job says what it is to the jobs around it by its `Tag`, and whether it
 replaces a queued one with the same tag by its `Policy`. It replaces none of
 the current round, which is what was queued when the round began. A read's stage
-declares what aborts it: a queued job with a tag, or a fact.
+declares what aborts it: a queued job with a tag.
 
 ## Requests and wakes
 
 `Links` holds one link for each generation of a peer, with the requests out
 to it. A request leaves that table once, by its answer, its time running out,
-what its stage says aborts it, its window hanging, its owner dropping it or its
-peer ending, and each of those hands its owner the one ending, the driver
+what its stage says aborts it, a check, its owner dropping it or its peer
+ending, and each of those hands its owner the one ending, the driver
 itself included for the requests it asks.
 
 A record holds a `Call` for a request and a `Due` for a time. Dropping either
@@ -61,7 +61,7 @@ A change asks first and stores the ticket in a second statement, since the
 ask borrows all of Core:
 
 ```rust,ignore
-let call = core.call(peer, step, RecordKey::Focus, Ends::Never);
+let call = core.call(peer, step, RecordKey::Focus);
 core.focus.follow(call);
 ```
 
@@ -88,9 +88,20 @@ its first failure, then after a wait that doubles from 1 second to 30. Asking
 for one already wanted (`Turn::serve`) does nothing, so neither a second
 process is started nor the wait cut short.
 
-A request withdrawn while its window is in front may still be in a call there.
-Its peer's `Generation` remembers it until a later answer for that window, and
-sends it the foreground stop if the foreground leaves the window first.
+## The half-second check
+
+While a request with a window or blocking work is out, `driver/check.rs` has
+the shell say which of the requests' windows are hung, and which windows are in
+use (`InUse`). One check is out at a time. By its answer alone Core gives up the
+running job's wait (`Driver::give_up`) and stops the requests in a newer one's
+way (`Generation::free`); the rules are the design's "The front window". Both
+tell the owner `Unanswered::Left`.
+
+A withdrawn request may still be in a call, so its `Generation` keeps it in
+`withdrawn` until the call is known to have returned (`Generation::returned`)
+or its program exits. Which program a request is about is a `Program`, which
+only an event or an outpost's role gives, so a window's process cannot stand in
+for it.
 
 ## The key line
 

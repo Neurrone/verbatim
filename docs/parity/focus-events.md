@@ -574,11 +574,12 @@ with each tell, and for the hold ("Event acceptance"); **different
 focus listener's foreground report, the one report that a window came to
 the foreground, sent for every foreground event whose window is in
 front, Program Manager's and the taskbar's included. Attention is the
-application of the newest report. Core's inbox applies the report at
-once: it stops waiting for requests whose window is outside the new
-foreground window's tree or owner chain ("A slow read the user has moved
-on from"), and the keyboard hook takes its view of the foreground from
-it.
+application of the newest report. Today's Core
+(`verbatim-core`) applies the report at once, stops waiting for requests
+whose window is outside the new foreground window's tree or owner chain,
+and gives the keyboard hook its view of the foreground. The rewrite's Core
+(`verbatim-core-rewrite`) handles the report at its turn in the event
+queue, and it ends no request ("A slow read the user has moved on from").
 
 - Attention moves only on the listener's foreground report, never on a
   focus, so a topmost popup menu that takes focus without becoming the
@@ -610,12 +611,12 @@ acceptance", above). Verbatim: **partial**.
   queued, as NVDA's Explorer module queues them, and other UIA
   notifications only from the focus's application, as NVDA drops
   notifications from any other. Accepted background events never move
-  the focus. A toast, a help balloon or tooltip, an MSAA alert accepted
-  as topmost and a desktop-window event, all accepted by something other
-  than the foreground relation, are exempt from Core's stop at a
-  foreground change, so a toast waiting behind a slow focus read is
-  spoken after an Alt+Tab, as NVDA speaks it (Dickson, 2026-11-16; Core's
-  `a_toast_and_a_show_are_exempt_from_the_foreground_stop_and_a_selection_is_not`).
+  the focus. In both Cores, one that waits in line behind a slow focus
+  read is still spoken after an Alt+Tab (today's
+  `a_toast_and_a_show_are_exempt_from_the_foreground_stop_and_a_selection_is_not`,
+  the rewrite's `a_job_waiting_in_line_behind_a_slow_read_still_reads`).
+  In the rewrite's alone, one that is itself slow to read can be dropped
+  once the user has left, as NVDA drops it (Dickson, 2026-12-04).
 - Matched: a help balloon, shown in a standard tooltip window
   (`tooltips_class32`), is spoken from any application as NVDA speaks it
   by default, and an ordinary tooltip is not, as NVDA's tooltip
@@ -656,47 +657,31 @@ watchdog: detection" and "What a live capture shows"). NVDA's watchdog
 cancels only its main thread's call (`nvda/source/watchdog.py`,
 `_recoverAttempt`, line 237).
 
-Verbatim: **different** (ADR 0003, "A frozen window"; Dickson,
-2026-11-13). No reader has a rule of its own for the user having moved
-on, nor a deadline of its own: only Core stops waiting. When the
-listener's foreground report names a window, Core's inbox at once stops
-waiting for the request out whose window is outside the new foreground
-window's tree or owner chain, and ends each waiting entry whose request
-would name such a window, so keys behind it are freed. On that stop the
-reader abandons a thread still inside the call and starts a fresh one,
-since the window may still answer for a later request; the call's answer,
-if it comes, is dropped by its request's number. Core's
-`the_one_judge_ends_the_front_for_each_cause` (the foreground leaving the
-window, even in its own application),
-`a_request_out_stays_when_the_foreground_holds_its_window` and
-`a_waiting_request_ends_unsent_when_the_foreground_leaves_its_window`;
-no end-to-end scenario makes an application slow enough to show it. By
-case:
+Verbatim: **matched** in the rewrite's Core (`verbatim-core-rewrite`; ADR
+0003, "A frozen window"), which this entry describes. Today's Core
+(`verbatim-core`) differs: it stops a read as soon as a foreground report
+names an unrelated window, and exempts notifications. At a half-second
+check, Core asks Windows which window is in front (Dickson, 2026-12-04).
+It stops waiting for a read that has taken half a second, if neither its
+own window nor the committed focus's is in use. A slow notification can be
+dropped this way too (Dickson, 2026-12-04). A late answer is dropped by its
+request's number. Core's `a_wait_is_given_up_once_neither_window_is_in_use`
+and `a_job_waiting_in_line_behind_a_slow_read_still_reads`. By case:
 
-- Different, deliberately: Core stops at once, where NVDA waits half a
-  second, so a switch frees the keys at once.
-- Different: the test is by the request's window, not by threads or by
-  the focus object's window, so a move to another top-level window of
-  the same application, on any thread, stops a read in the window left,
-  and a move to a window owned by it does not. A focus of a form whose
-  read is slow when its owned dialog comes in front is related through
-  the dialog's owner chain and still read, as NVDA takes it; a focus whose
-  read is slow when the user moves to an unrelated window is dropped,
-  where NVDA speaks it when its slowness came after its own test. NVDA's
-  other triggers, no focused window and an unacknowledged system menu,
-  are not ported, nor its allowlist of window classes that always get
+- Kept difference: a slow first read of the new window is not dropped.
+- Pending: with no window in front, as on the lock screen, nothing is
+  dropped, where NVDA starts cancelling.
+- NVDA's other triggers, no focused window and an unacknowledged system
+  menu, are not ported, nor its allowlist of window classes that always get
   the long wait (`safeWindowClassSet`).
-- Exempt, as the ADR rules (Dickson, 2026-11-16): entries accepted by
-  something other than the foreground relation, a toast, a help balloon
-  or tooltip, an MSAA alert accepted as topmost and a desktop-window
-  event, whose hang check and due time still bound them (Core's
-  `an_exempt_entrys_request_out_stays_when_the_foreground_changes`).
-- Not stopped, deliberately (ruled 2026-11-15): requests outside the
-  event queue, from Verbatim's own dialogs, the control plane, the tree
-  dump, the taskbar list's reads and a terminal's output reads, which
-  hold no key, since the notification-area list sends its click-position
-  read as its dialog closes and Windows then activates another window
-  (Core's
+- Requests outside the event queue: the user leaving their window doesn't
+  end them (Dickson, 2026-11-15). Core stops one only when it holds up a
+  newer request about another window of its program, and its own isn't in
+  use (Dickson, 2026-12-04). They are those of Verbatim's own dialogs, the
+  control plane, the tree dump, the taskbar list and a terminal's output,
+  and hold no key. The notification-area list sends its click-position
+  read as its dialog closes, and Windows then activates another window
+  (the rewrite's `giving_up_ends_no_records_request`, today's
   `a_request_outside_the_queue_out_is_untouched_by_the_foreground`).
 - Matched: the calls NVDA's UI Automation handlers make at delivery,
   which NVDA makes on its callback thread and never cancels, are made by
