@@ -2160,6 +2160,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-listener-logic-rewrite"
+version = "0.1.0"
+dependencies = [
+ "verbatim-model",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-world",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-model"
 version = "0.1.0"
 dependencies = [
@@ -2213,6 +2223,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-outpost-logic-rewrite"
+version = "0.1.0"
+dependencies = [
+ "verbatim-model",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-world",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-process"
 version = "0.1.0"
 dependencies = [
@@ -2233,6 +2253,16 @@ dependencies = [
  "tracing",
  "verbatim-model",
  "verbatim-text",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-reader-rules-rewrite"
+version = "0.1.0"
+dependencies = [
+ "verbatim-model",
+ "verbatim-text",
+ "verbatim-world",
  "workspace-hack",
 ]
 

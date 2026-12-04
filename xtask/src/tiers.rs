@@ -84,8 +84,11 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-core",
             "verbatim-core-rewrite",
             "verbatim-reader-rules",
+            "verbatim-reader-rules-rewrite",
             "verbatim-outpost-logic",
+            "verbatim-outpost-logic-rewrite",
             "verbatim-listener-logic",
+            "verbatim-listener-logic-rewrite",
         ],
     ),
     (
@@ -134,8 +137,16 @@ pub const TIERS: &[(Tier, &[&str])] = &[
 
 /// The roles' crates, each role's apart from every other's.
 pub const ROLES: &[&[&str]] = &[
-    &["verbatim-outpost", "verbatim-outpost-logic"],
-    &["verbatim-listener", "verbatim-listener-logic"],
+    &[
+        "verbatim-outpost",
+        "verbatim-outpost-logic",
+        "verbatim-outpost-logic-rewrite",
+    ],
+    &[
+        "verbatim-listener",
+        "verbatim-listener-logic",
+        "verbatim-listener-logic-rewrite",
+    ],
     &["verbatim-supervisor"],
 ];
 
@@ -166,7 +177,9 @@ pub const REDUCERS: &[&str] = &[
     "verbatim-core",
     "verbatim-core-rewrite",
     "verbatim-outpost-logic",
+    "verbatim-outpost-logic-rewrite",
     "verbatim-listener-logic",
+    "verbatim-listener-logic-rewrite",
     "verbatim-input",
 ];
 

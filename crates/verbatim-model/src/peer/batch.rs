@@ -939,7 +939,8 @@ impl Op {
     }
 
     /// Its subject, `None` for a step that names no object.
-    fn subject(&self) -> Option<&Subject> {
+    #[must_use]
+    pub fn subject(&self) -> Option<&Subject> {
         Some(match self {
             Self::Read(step) => &step.subject,
             Self::Test(step) => &step.subject,

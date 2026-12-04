@@ -1,0 +1,24 @@
+[package]
+name = "verbatim-reader-rules-rewrite"
+description = "What the rewrite's listener and outposts share: the calls they make, the step executor, and the rules of their messages to Core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# The platform over the world server, for the simulator and tests.
+world = ["dep:verbatim-world"]
+
+[dependencies]
+verbatim-model.workspace = true
+verbatim-text.workspace = true
+verbatim-world = { workspace = true, optional = true }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-world.workspace = true
+
+[lints]
+workspace = true

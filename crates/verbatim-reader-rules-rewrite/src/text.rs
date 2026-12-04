@@ -1,0 +1,320 @@
+//! Reading a UI Automation element's text: the caret, units from a point,
+//! and the text between points (`docs/design/rewrite/text-interface.md`).
+//! A point is a collapsed range.
+
+use std::cmp::Ordering;
+
+use verbatim_model::property::TextSummary;
+use verbatim_model::{
+    LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, TextMovement, TextUnit,
+};
+
+use crate::platform::{Call, CallError, End, Platform, RangeUnit, Value};
+use crate::values::uia;
+
+/// Why a text read gave nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Miss {
+    /// The text has no such unit.
+    NoSuchUnit,
+    /// A call failed.
+    Call(CallError),
+}
+
+impl From<CallError> for Miss {
+    fn from(error: CallError) -> Self {
+        Self::Call(error)
+    }
+}
+
+/// A text subject.
+#[derive(Debug)]
+pub struct Text<'a, P: Platform> {
+    /// The platform.
+    pub platform: &'a mut P,
+    /// The element.
+    pub element: &'a P::Element,
+}
+
+/// Where the caret and the selection are.
+#[derive(Debug)]
+pub struct Selected<R> {
+    /// The selection, empty at the caret when nothing is selected.
+    pub range: R,
+    /// The caret, the selection's start.
+    pub caret: R,
+    /// Whether the selection is empty.
+    pub empty: bool,
+    /// Whether the provider reported one; when not, this is the text's
+    /// start.
+    pub reported: bool,
+}
+
+/// A unit of text.
+#[derive(Debug)]
+pub struct Unit<R> {
+    /// Its start.
+    pub start: R,
+    /// The whole of it.
+    pub range: R,
+    /// Its text.
+    pub text: String,
+    /// The byte offset in it of the point the read was about.
+    pub offset: u32,
+    /// Its languages.
+    pub languages: Vec<LanguageRun>,
+    /// Whether it is known to be the text's last.
+    pub last: bool,
+    /// Whether it was cut.
+    pub truncated: bool,
+}
+
+const fn range_unit(unit: TextUnit) -> Result<RangeUnit, Miss> {
+    Ok(match unit {
+        // TODO(port): a grapheme cluster, where the provider's character is
+        // less (the editable text phase).
+        TextUnit::Character => RangeUnit::Character,
+        TextUnit::Word => RangeUnit::Word,
+        TextUnit::Line => RangeUnit::Line,
+        TextUnit::Paragraph => RangeUnit::Paragraph,
+        TextUnit::Page => RangeUnit::Page,
+        // A unit UI Automation has none of.
+        _ => return Err(Miss::NoSuchUnit),
+    })
+}
+
+/// A byte offset or length as a message carries it. What is measured is
+/// bounded far below the type's end.
+fn small(number: usize) -> u32 {
+    u32::try_from(number).unwrap_or(u32::MAX)
+}
+
+/// UTF-16 text as UTF-8, cut at a character's boundary within `most` bytes,
+/// and whether it was cut.
+fn utf8(units: &[u16], most: usize) -> (String, bool) {
+    let mut text = String::from_utf16_lossy(units);
+    let cut = text.len() > most;
+    if cut {
+        text.truncate(verbatim_text::floor_boundary(&text, most));
+    }
+    (text, cut)
+}
+
+impl<P: Platform> Text<'_, P> {
+    /// `range` collapsed at `end`.
+    ///
+    /// # Errors
+    ///
+    /// When a call fails, as for every read here.
+    pub fn at(&mut self, range: &P::Range, end: End) -> Call<P::Range> {
+        let other = match end {
+            End::Start => End::Finish,
+            End::Finish => End::Start,
+        };
+        self.platform.set_end(range, other, range, end)
+    }
+
+    /// The text's start or end.
+    pub fn edge(&mut self, end: End) -> Call<P::Range> {
+        let document = self.platform.document(self.element)?;
+        self.at(&document, end)
+    }
+
+    /// Where `one` lies by `other`.
+    pub fn order(&mut self, one: &P::Range, other: &P::Range) -> Call<Ordering> {
+        let past = self.platform.compare(one, End::Start, other, End::Start)?;
+        Ok(past.cmp(&0))
+    }
+
+    /// The range between two points, in either order.
+    pub fn between(&mut self, one: &P::Range, other: &P::Range) -> Call<P::Range> {
+        let (from, to) = match self.order(one, other)? {
+            Ordering::Greater => (other, one),
+            Ordering::Less | Ordering::Equal => (one, other),
+        };
+        self.platform.set_end(from, End::Finish, to, End::Start)
+    }
+
+    /// The caret and the selection, as `UIATextInfo` takes them
+    /// (`NVDAObjects/UIA/__init__.py` 488 to 498).
+    pub fn selected(&mut self) -> Call<Selected<P::Range>> {
+        let first = self.platform.selection(self.element)?.into_iter().next();
+        let reported = first.is_some();
+        let range = match first {
+            Some(range) => range,
+            None => self.edge(End::Start)?,
+        };
+        let past = self
+            .platform
+            .compare(&range, End::Finish, &range, End::Start)?;
+        let caret = self.at(&range, End::Start)?;
+        Ok(Selected {
+            range,
+            caret,
+            empty: past == 0,
+            reported,
+        })
+    }
+
+    /// A point moved by units, with how many it went.
+    pub fn moved(
+        &mut self,
+        from: &P::Range,
+        movement: TextMovement,
+    ) -> Result<(P::Range, i32), Miss> {
+        let TextMovement { unit, count } = movement;
+        if unit == TextUnit::Document {
+            let end = if count < 0 { End::Start } else { End::Finish };
+            let to = self.edge(end)?;
+            let still = count == 0 || self.order(from, &to)? == Ordering::Equal;
+            return Ok((to, if still { 0 } else { count.signum() }));
+        }
+        let unit = range_unit(unit)?;
+        // From the unit's start, collapsed, as NVDA moves its review
+        // position: a whole unit stops short of an empty last line.
+        let expanded = self.platform.expand(from, unit)?;
+        let start = self.at(&expanded, End::Start)?;
+        Ok(self.platform.move_by(&start, unit, count)?)
+    }
+
+    /// The unit at a point.
+    pub fn unit_at(&mut self, at: &P::Range, unit: TextUnit) -> Result<Unit<P::Range>, Miss> {
+        let range = self.platform.expand(at, range_unit(unit)?)?;
+        let start = self.at(&range, End::Start)?;
+        let before = self.platform.set_end(&start, End::Finish, at, End::Start)?;
+        let offset = self.platform.text(&before, MAX_CHUNK_BYTES)?;
+        let mut found = self.unit_of(start, range)?;
+        let offset = utf8(&offset, MAX_CHUNK_BYTES).0.len().min(found.text.len());
+        found.offset = small(verbatim_text::floor_boundary(&found.text, offset));
+        Ok(found)
+    }
+
+    fn unit_of(&mut self, start: P::Range, range: P::Range) -> Call<Unit<P::Range>> {
+        let units = self.platform.text(&range, MAX_CHUNK_BYTES + 1)?;
+        let (text, truncated) = utf8(&units, MAX_CHUNK_BYTES);
+        // TODO(port): the languages of a unit in several, and formatting.
+        let culture = match self.platform.attribute(&range, uia::CULTURE) {
+            Ok(Value::I4(id)) => self.platform.locale(id),
+            _ => None,
+        };
+        let whole = (0, small(text.len()));
+        let languages = culture
+            .filter(|_| !text.is_empty())
+            .map(|language| LanguageRun {
+                start: whole.0,
+                end: whole.1,
+                language,
+            });
+        Ok(Unit {
+            start,
+            range,
+            text,
+            offset: 0,
+            languages: languages.into_iter().collect(),
+            last: false,
+            truncated,
+        })
+    }
+
+    /// `count` units from a point, fewer at the text's end or once enough
+    /// text is read.
+    pub fn units(
+        &mut self,
+        at: &P::Range,
+        unit: TextUnit,
+        count: u16,
+    ) -> Result<Vec<Unit<P::Range>>, Miss> {
+        let mut units = vec![self.unit_at(at, unit)?];
+        let mut read = units.iter().map(|unit| unit.text.len()).sum::<usize>();
+        for _ in 1..count {
+            let Some(last) = units.last_mut().filter(|_| read < MAX_READ_AHEAD_TEXT) else {
+                break;
+            };
+            let next = TextMovement { unit, count: 1 };
+            let (next, moved) = self.moved(&last.start, next)?;
+            if moved == 0 {
+                last.last = true;
+                break;
+            }
+            let found = self.unit_at(&next, unit)?;
+            read += found.text.len();
+            units.push(found);
+        }
+        Ok(units)
+    }
+
+    /// `count` units as one span, from the point itself.
+    pub fn span(
+        &mut self,
+        at: &P::Range,
+        unit: TextUnit,
+        count: u16,
+    ) -> Result<Unit<P::Range>, Miss> {
+        let count = i32::from(count);
+        let (end, moved) = self.moved(at, TextMovement { unit, count })?;
+        let end = if moved < count {
+            self.edge(End::Finish)?
+        } else {
+            end
+        };
+        let range = self.between(at, &end)?;
+        let mut span = self.unit_of(at.clone(), range)?;
+        span.last = moved < count;
+        Ok(span)
+    }
+
+    /// The text of a range, and whether it was cut.
+    pub fn range(&mut self, range: &P::Range) -> Call<(String, bool)> {
+        let units = self.platform.text(range, MAX_RANGE_BYTES + 1)?;
+        Ok(utf8(&units, MAX_RANGE_BYTES))
+    }
+
+    /// How many characters lie before a point.
+    pub fn char_offset(&mut self, at: &P::Range) -> Call<u32> {
+        let start = self.edge(End::Start)?;
+        let before = self.between(&start, at)?;
+        // PERF(port): the remote program counts where the text is.
+        let units = self.platform.text(&before, usize::MAX)?;
+        Ok(small(String::from_utf16_lossy(&units).chars().count()))
+    }
+
+    /// The point just past `passed`, the text from `from`. A provider's
+    /// character may be a UTF-16 unit, a code point or a grapheme cluster,
+    /// so each count is tried until the text passed is the one asked.
+    pub fn past(&mut self, from: &P::Range, passed: &str) -> Call<P::Range> {
+        if passed.is_empty() {
+            return Ok(from.clone());
+        }
+        let units: Vec<u16> = passed.encode_utf16().collect();
+        let clusters = verbatim_text::graphemes(passed).len();
+        let mut counts = vec![units.len(), passed.chars().count(), clusters];
+        counts.dedup();
+        for count in counts {
+            let count = i32::try_from(count).map_err(|_| CallError::Failed)?;
+            let range = self.platform.extend(from, count)?;
+            if self.platform.text(&range, units.len() + 1)? == units {
+                return self.at(&range, End::Finish);
+            }
+        }
+        Err(CallError::Failed)
+    }
+}
+
+/// What an element's text says of it, as NVDA's object speech reads it: its
+/// selected text, or else the line at its caret.
+pub(crate) fn summary<P: Platform>(
+    platform: &mut P,
+    element: &P::Element,
+) -> Call<Option<TextSummary>> {
+    let mut text = Text { platform, element };
+    let selected = text.selected()?;
+    if !selected.empty {
+        let (selection, _) = text.range(&selected.range)?;
+        return Ok(Some(TextSummary::Selected(selection)));
+    }
+    match text.unit_at(&selected.caret, TextUnit::Line) {
+        Ok(line) => Ok(Some(TextSummary::Line(line.text))),
+        Err(Miss::NoSuchUnit) => Ok(None),
+        Err(Miss::Call(error)) => Err(error),
+    }
+}
