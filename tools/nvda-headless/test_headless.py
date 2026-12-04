@@ -10,17 +10,26 @@ import sys
 import unittest
 from pathlib import Path
 
+import run
 import worlds
 
 HERE = Path(__file__).parent
 CAPTURES = HERE.parents[1] / "crates" / "verbatim-core" / "tests" / "fixtures"
 
 
-def _lines(code: str, stdin: str) -> list[dict]:
-	ran = subprocess.run(
-		[sys.executable, "-X", "utf8", "-c", f"import json, sys, run\ntext = sys.stdin.read()\n{code}\nrun.leave(0)"],
-		cwd=HERE, input=stdin, capture_output=True, encoding="utf-8", timeout=300,
+def _ran(code: str, stdin: str = "", limit: int = run.LIMIT) -> subprocess.CompletedProcess:
+	"""Runs code as the tools run theirs."""
+	whole = (
+		f"import json, sys, run\nrun.LIMIT = {limit}\ntext = sys.stdin.read()\n"
+		"run.main(lambda: exec(sys.argv[1], globals()))"
 	)
+	return subprocess.run(
+		[sys.executable, "-X", "utf8", "-c", whole, code], cwd=HERE, input=stdin, capture_output=True, encoding="utf-8",
+	)
+
+
+def _lines(code: str, stdin: str) -> list[dict]:
+	ran = _ran(code, stdin)
 	if ran.returncode:
 		raise AssertionError(ran.stderr)
 	return json.loads(ran.stdout)
@@ -113,6 +122,33 @@ class Captures(unittest.TestCase):
 
 	def test_caret_and_review_keys_in_notepad(self):
 		self.check("notepad", "s10-review-words-notepad.jsonl")
+
+
+class Endings(unittest.TestCase):
+	"""However a run ends, its process does too."""
+
+	def test_a_run_that_fails_leaves_nothing(self):
+		ran = _ran(
+			"import threading, boot\n"
+			"print(boot.folder.name)\n"
+			"threading.Thread(target=threading.Event().wait).start()\n"
+			"raise ValueError('lost')",
+		)
+		self.assertEqual(ran.returncode, 1)
+		self.assertIn("ValueError: lost", ran.stderr)
+		self.assertFalse(Path(ran.stdout.strip()).exists())
+
+	def test_a_deadlock_ends_at_the_limit(self):
+		ran = _ran(
+			"import threading, boot\n"
+			"boot.folder.cleanup()\n"
+			"lock = threading.Lock()\n"
+			"lock.acquire()\n"
+			"lock.acquire()",
+			limit=1,
+		)
+		self.assertEqual(ran.returncode, 1)
+		self.assertIn("Timeout (0:00:01)!", ran.stderr)
 
 
 class Rules(unittest.TestCase):

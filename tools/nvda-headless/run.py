@@ -4,14 +4,18 @@ Usage: python run.py <world.jsonl>, with Python 3.13. It exits with 1 when NVDA 
 answer.
 """
 
+import faulthandler
 import json
 import os
 import sys
+import traceback
+from collections.abc import Callable
 from pathlib import Path
 
 import boot
 
-
+#: How many real seconds a run may take, after which it has deadlocked.
+LIMIT = 300
 #: How many of the world's misses came as NVDA started over a recording.
 _starting = 0
 
@@ -73,17 +77,32 @@ def run(text: str, after: int = 2_000_000) -> dict:
 	return {"said": speaker.said, "misses": misses, "failures": [repr(failure) for failure in clock.failures]}
 
 
-def leave(code: int) -> None:
-	"""Ends the process: NVDA's threads wait on the simulated clock, which has stopped."""
-	sys.stdout.flush()
-	boot.folder.cleanup()
-	os._exit(code)
+def main(work: Callable[[], int | None]) -> None:
+	"""Does `work`, and ends the process with the code it answers, or 1 when it fails. A run past the limit prints where
+	each thread is, and ends with 1."""
+	faulthandler.dump_traceback_later(LIMIT, exit=True)
+	try:
+		try:
+			code = work() or 0
+		finally:
+			boot.folder.cleanup()
+			sys.stdout.flush()
+	except BaseException:
+		code = 1
+		traceback.print_exc()
+	finally:
+		# NVDA's threads wait on the simulated clock, which has stopped.
+		os._exit(code)
 
 
-if __name__ == "__main__":
+def _print() -> int:
 	answer = run(Path(sys.argv[1]).read_text(encoding="utf-8"))
 	for said in answer["said"]:
 		print(json.dumps(said))
 	for what in ("misses", "failures"):
 		print(json.dumps({what: answer[what]}))
-	leave(bool(answer["misses"] or answer["failures"]))
+	return int(bool(answer["misses"] or answer["failures"]))
+
+
+if __name__ == "__main__":
+	main(_print)

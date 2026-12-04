@@ -58,7 +58,7 @@ def trace(text: str) -> list[dict]:
 	return steps
 
 
-if __name__ == "__main__":
+def _print() -> None:
 	wanted = sys.argv[2:3]
 	made = getattr(worlds, sys.argv[1], None)
 	for step in trace(made().text() if made else Path(sys.argv[1]).read_text(encoding="utf-8")):
@@ -69,4 +69,7 @@ if __name__ == "__main__":
 			print(f"  {title}:")
 			for line in step[title]:
 				print(f"    {line}")
-	run.leave(0)
+
+
+if __name__ == "__main__":
+	run.main(_print)
