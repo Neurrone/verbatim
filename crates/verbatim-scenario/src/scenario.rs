@@ -125,7 +125,7 @@ impl Keys {
 /// One thing a step does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// `press`: the combinations, one after another.
+    /// `press`: the combinations, back to back.
     Press(Vec<Keys>),
     /// `hold`: a key held until its auto-repeat has pressed it this many
     /// times.

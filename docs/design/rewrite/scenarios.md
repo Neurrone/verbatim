@@ -34,7 +34,7 @@ Reason for this form over TOML or Rust: a step reads as what a person would do, 
 
 Each verb maps to one request the end-to-end agent already serves, so every run drives the application identically. Input is sent only while a window the fixtures opened, or a dialog of one, is in front, which is checked before each input; otherwise the run fails:
 
-- `press <keys> [<keys>]...`: key combinations, in today's key names (`downarrow`, `shift+rightarrow`, `numpaddelete`), pressed 30 ms apart, so that a key comes while the reader speaks of the one before, or a reader gesture is pressed twice. Closer together, NVDA can take a key for one it is sending on itself and ignore it, and a recording where it did is refused. `verbatim+<key>` is a reader gesture: the Verbatim modifier in Verbatim's runs, Insert in NVDA's, as compare mode presses it today.
+- `press <keys> [<keys>]...`: key combinations, in today's key names (`downarrow`, `shift+rightarrow`, `numpaddelete`), pressed back to back, so that a key comes before the reader has spoken of the one before, or a reader gesture is pressed twice. NVDA can take such a key for one it is sending on itself and ignore it, and a recording where it did is refused: run it again, and report it if it is refused twice. `verbatim+<key>` is a reader gesture: the Verbatim modifier in Verbatim's runs, Insert in NVDA's, as compare mode presses it today.
 - `hold <key> <times>`: one key held until Windows' default auto-repeat has pressed it that many times.
 - `type <text>`: typed text.
 - `invoke <automation id>` (planned): UI Automation's invoke on an element of the foreground window.
