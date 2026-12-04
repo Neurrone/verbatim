@@ -2,8 +2,9 @@
 //! soon after an event of the text (`docs/parity/text.md`).
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Batch, Subject, WaitForCaret};
+use verbatim_model::peer::batch::{Subject, WaitForCaret};
 use verbatim_model::peer::{Id, Time};
+use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::Look;
 
 /// How long after the key an event of the text is its effect.
@@ -15,6 +16,8 @@ const WORD_US: u64 = 30_000;
 /// A watch for a key's effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Watch {
+    /// The place of its step.
+    pub(crate) step: usize,
     passed_at: Time,
     poll_us: u64,
     ends: Time,
@@ -33,16 +36,17 @@ const fn after(time: Time, by: u64) -> Time {
 
 impl Watch {
     /// A watch that looks at once.
-    pub(crate) fn new(step: &WaitForCaret, batch: &Batch, now: Time) -> Self {
+    pub(crate) fn new<E>(step: &WaitForCaret, run: &Run<E>, now: Time) -> Self {
         let wait = &step.wait;
         let node = match &step.subject {
             Subject::Node(name) if wait.events => {
-                let mut ids = batch.ids().iter();
+                let mut ids = run.batch().ids().iter();
                 ids.find_map(|(place, id)| (*place == name.place()).then_some(*id))
             }
             _ => None,
         };
         Self {
+            step: run.place(),
             passed_at: wait.passed_at,
             poll_us: u64::from(wait.poll_us),
             ends: after(wait.passed_at, u64::from(wait.bound_us)),

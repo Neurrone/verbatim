@@ -17,17 +17,20 @@ at a time, and is stepped with what the job gave.
 step: it sends what there is room for, releases what is let go, and gives
 each idle worker its next job.
 
-- `Crew` is the workers. A slot keeps its jobs in order when its worker is
-  replaced, and a worker's id is never used twice (Claude, 2026-12-04). An
-  abandoned worker's late answer is logged and the worker ended.
+- `Crew` is the workers, and the one owner of where a batch at a worker is:
+  waiting, running, or withdrawn while it ran. A slot keeps its jobs in order
+  when its worker is replaced, and a worker's id is never used twice (Claude,
+  2026-12-04). A job for a slot that has ended gets a worker of its own, since
+  an object is let go only on a worker. An abandoned worker's late answer is
+  logged and the worker ended.
 - `Ids` is the objects Core holds ids of. A worker keeps the objects its
   steps make, under a `Key` that names it; abandoning it loses them. An
   event's element is kept by the root and lent to whichever worker reads it,
   so no worker's end loses it (Claude, 2026-12-04). An object is released
   when a held view leaves it out and nothing waits to bring it.
 - `outbox` sends messages in order, 64 at most beyond what Core has stepped.
-  While messages wait, a newer event replaces an older one of its kind,
-  property and object, and goes to the back.
+  While messages wait, a newer event replaces an older one it merges with, by
+  the model's table (`Tell::merge_key`), and goes to the back.
 
 ## Steps
 
@@ -39,12 +42,15 @@ acts on the application and after a follow, so that a `Cancel` is seen before
 the act, and the root has the follow before its first event. An act past its
 request's `due` is skipped with the steps after it.
 
-`Segment::look` is one look for a caret key's effect. A wait's `from` must
-name the whole selection, `CaretAt.held`, for a changed selection to be told
-from an unchanged one.
+`Segment::look` is one look for a caret key's effect.
+
+An MSAA object never takes the id of one kept before, because an address can be
+reused. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
+(`Finder::same`).
 
 `EventCheck` is the calls NVDA's handler makes as an event is delivered, in
-its order.
+its order. `Crew::check` replaces a waiting check that the new event merges
+with, so a flood costs no calls.
 
 ## The platform
 
@@ -55,7 +61,8 @@ only a worker can open, so a root can make no call.
 With the feature `world`, `WorldPlatform` answers the same calls from
 [verbatim-world](verbatim-world.md), and `Bench` runs a root's workers for a
 test and lists every effect. `tests/conformance.rs` holds `WorldPlatform` to a
-recorded world.
+recorded world. An element of the world released while its root steps
+(`world::stepping`) panics.
 
 ## Limits
 

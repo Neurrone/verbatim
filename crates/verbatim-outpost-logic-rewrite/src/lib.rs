@@ -152,7 +152,7 @@ impl<E: Clone> Outpost<E> {
             let outcome = match (run.unrun(), op) {
                 (Some(outcome), _) => outcome,
                 (None, Op::WaitForCaret(step)) => {
-                    let watch = Watch::new(step, run.batch(), now);
+                    let watch = Watch::new(step, &run, now);
                     let waiting = Request::Waiting(watch, Box::new(run));
                     self.requests.insert(number, waiting);
                     return;
@@ -199,9 +199,7 @@ impl<E: Clone> Outpost<E> {
         match outcome {
             Outcome::Ran(run) => match self.requests.remove(&run.number) {
                 // The key has shown no effect yet.
-                Some(Request::Looking(watch))
-                    if matches!(run.next(), Some(Op::WaitForCaret(_))) =>
-                {
+                Some(Request::Looking(watch)) if run.place() == watch.step => {
                     let number = run.number;
                     let waiting = Request::Waiting(watch, Box::new(run));
                     self.requests.insert(number, waiting);

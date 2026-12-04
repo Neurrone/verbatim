@@ -216,8 +216,10 @@ tell, Core asks", which the protocol below carries.
   handler or global group, an outpost's `Follow` group, or the console
   host), its `Source` (the `WinEvent` constant, the UI Automation event
   id, or for a progress bar's range value change, `UiaProgress`, the one
-  property's id) and the properties its tell carries from the event's
-  cache.
+  property's id), the properties its tell carries from the event's cache,
+  and what a newer event of the kind replaces (`Merge`), by which the
+  rewrite's `Tell::merge_key` merges waiting events. `HungWindow` is the
+  rewrite's report of an event from a hung window.
 - `tell`: `Event`, the one tell for both readers: its kind, process,
   raising thread, callback time, object (`EventObject`, a kept element's
   `ElementToken` with its runtime id, the runtime id alone of an element

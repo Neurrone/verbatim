@@ -101,7 +101,7 @@ enum Maths { Inactive, Interacting { source: Source, document: MathDocument } }
 ### Process identity read lazily
 
 - NVDA: reads the product version, the host application or the platform version when first needed and gates behaviour on it. `appModules/excel.py:112`; `appModules/msedgewebview2.py:12`; `appModules/javaw.py:35`; `UIAHandler/__init__.py:298`; `NVDAObjects/UIA/wordDocument.py:912`.
-- Verbatim: the listener resolves the identity once per process and sends `Process { pid, identity }` before the first item naming it; Core's rules and matchers read it, and a recording keeps it in its header.
+- Verbatim: the listener resolves the identity once per process and sends `Process { process, identity }` before the first item naming it; Core's rules and matchers read it, and a recording keeps it in its header.
 - Trap: each process resolving the identity itself can reach different answers during an update.
 
 ```rust

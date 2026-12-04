@@ -60,7 +60,9 @@ crates/verbatim-process/src/transport.rs 1
 # reason: a test's workers all call the one replayed Windows.
 crates/verbatim-reader-rules-rewrite/src/bench.rs 1
 # reason: the same.
-crates/verbatim-reader-rules-rewrite/src/world.rs 1
+# The simulated world's check that a root releases no element as it steps,
+# which a drop can be told only through the thread.
+crates/verbatim-reader-rules-rewrite/src/world.rs 2
 crates/verbatim-reader-rules/src/text/mod.rs 3
 crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2

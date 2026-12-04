@@ -135,7 +135,7 @@ Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each foc
 
 ## Core: `Application`, one per process
 
-Created only with its identity by the listener's `Process` item, so identity is never optional, and dropped at its `ProcessExited` item, which is its lifecycle: one struct, each per-feature fact one map.
+Created only with its identity, its process id and its creation time, by the listener's `Process` item, so identity is never optional, and dropped at its `ProcessExited` item, which is its lifecycle: one struct, each per-feature fact one map.
 
 ```rust
 struct Application {

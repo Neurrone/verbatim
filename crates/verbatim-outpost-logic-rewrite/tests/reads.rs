@@ -159,8 +159,8 @@ fn a_caret_key_is_read_once_its_effect_shows() {
 }
 
 /// Reads the focus's caret, and begins a watch for a key's effect from its
-/// selection, in a batch of number 3.
-fn watching(served: &mut Served, at: u64, word: Option<&str>) -> Id {
+/// selection, in a batch of number 3 that watches `times` times.
+fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) -> Id {
     let first = Subject::Result(StepPlace(0));
     let steps = vec![
         step(focus()),
@@ -174,23 +174,29 @@ fn watching(served: &mut Served, at: u64, word: Option<&str>) -> Id {
     let node = id_of(&ids, node.node.as_ref().expect("a node"));
     let from = id_of(&ids, &start.held);
     served.now = at;
-    let wait = CaretWait {
-        from: named(&from),
-        line: "one two\r".to_owned(),
-        offset: 0,
-        word: word.map(str::to_owned),
-        effect: EffectTest {
-            unit: true,
-            line: false,
-        },
-        passed_at: Time(at),
-        poll_us: 10_000,
-        bound_us: 100_000,
-        events: true,
+    let wait = || {
+        let wait = CaretWait {
+            from: named(&from),
+            line: "one two\r".to_owned(),
+            offset: 0,
+            word: word.map(str::to_owned),
+            effect: EffectTest {
+                unit: true,
+                line: false,
+            },
+            passed_at: Time(at),
+            poll_us: 10_000,
+            bound_us: 100_000,
+            events: true,
+        };
+        let subject = Subject::Node(named(&node));
+        step(Op::WaitForCaret(Box::new(WaitForCaret { subject, wait })))
     };
-    let subject = Subject::Node(named(&node));
-    let wait = step(Op::WaitForCaret(Box::new(WaitForCaret { subject, wait })));
-    served.send(3, &[node, from], vec![wait]);
+    served.send(
+        3,
+        &[node, from],
+        std::iter::repeat_with(wait).take(times).collect(),
+    );
     served.work();
     node
 }
@@ -198,9 +204,11 @@ fn watching(served: &mut Served, at: u64, word: Option<&str>) -> Id {
 #[test]
 fn a_key_that_collapses_a_selection_has_had_its_effect() {
     let mut served = Served::new(4_000_000);
-    watching(&mut served, 5_000_000, None);
+    watching(&mut served, 5_000_000, None, 2);
     let (_, done) = served.bench.result(3);
-    assert_eq!(done, [Done::WaitForCaret(Waited::Effect)]);
+    // The second watch looks at once, as the first did.
+    let effect = || Done::WaitForCaret(Waited::Effect);
+    assert_eq!(done, [effect(), effect()]);
     served.bench.no_misses();
 }
 
@@ -208,7 +216,7 @@ fn a_key_that_collapses_a_selection_has_had_its_effect() {
 fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
     let mut served = Served::new(0);
     // Its word is compared 30 ms after the key, or once an event says so.
-    watching(&mut served, 100_000, Some("no word of the line"));
+    watching(&mut served, 100_000, Some("no word of the line"), 1);
     served.now = 101_000;
     served.heard(20, EventKind::UiaPropertyChanged);
     assert_eq!(served.outpost.next_due(), Some(Time(110_000)));

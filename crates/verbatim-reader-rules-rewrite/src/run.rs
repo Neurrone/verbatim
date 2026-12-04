@@ -114,7 +114,9 @@ impl<E> Run<E> {
         }
     }
 
-    pub(crate) fn place(&self) -> usize {
+    /// The place of its next step.
+    #[must_use]
+    pub const fn place(&self) -> usize {
         self.outcomes.len()
     }
 

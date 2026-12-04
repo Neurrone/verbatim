@@ -188,6 +188,7 @@ Generation.out: BTreeMap<RequestNumber, Out> -- request-table
 Generation.counted: Counted -- owner
 Generation.told: Handled -- own-outbound-record
 Generation.life: Life -- owner
+Generation.withdrawn: Vec<(RequestNumber, NodeWindow)> -- request-table
 State::Starting.pid: Option<Pid> -- owner
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Up.0: Generation -- owner
@@ -912,20 +913,18 @@ Pending::Holding.until: Time -- owner
 Pending::Holding.held: Vec<T> -- owner
 
 ## crates/verbatim-listener-logic-rewrite/src/lib.rs
-Request::Running.0: Pid -- request-table
-Request::Barrier.0: Run<E> -- request-table
-Desktop::Registering.number: RequestNumber -- owner
-Desktop::Registering.filters: Filters -- owner
-Desktop::Registering.updates: Vec<(Run<E>, Filters)> -- request-table
-Desktop::Following.number: RequestNumber -- owner
-Desktop::Following.filters: Filters -- owner
-ListenedApp.check: Slot -- handle
-ListenedApp.reading: Slot -- handle
-ListenedApp.probes: Vec<Probe> -- cache-of-application-data
+Desktop.number: RequestNumber -- owner
+Desktop.filters: Filters -- owner
+Desktop.registered: bool -- owner
+Workers.check: Slot -- handle
+Workers.reading: Slot -- handle
+Workers.probes: Vec<Probe> -- cache-of-application-data
+ListenedApp.created: Option<u64> -- cache-of-application-data
+ListenedApp.workers: Option<Workers> -- owner
 Listener.reader: Reader<E> -- owner
 Listener.registering: Slot -- handle
-Listener.requests: BTreeMap<RequestNumber, Request<E>> -- request-table
-Listener.desktop: Desktop<E> -- owner
+Listener.waiting: BTreeMap<RequestNumber, (Slot, Run<E>)> -- request-table
+Listener.desktop: Option<Desktop> -- owner
 Listener.apps: BTreeMap<Pid, ListenedApp> -- owner
 Listener.pending: Pending<(About, Msaa)> -- owner
 
@@ -1108,10 +1107,11 @@ Outpost.registering: Slot -- handle
 Outpost.requests: BTreeMap<RequestNumber, Request<E>> -- request-table
 
 ## crates/verbatim-outpost-logic-rewrite/src/watch.rs
+Watch.step: usize -- ordered-snapshot the batch's place when the wait began, beside the run's own as it goes on
 Watch.passed_at: Time -- ordered-snapshot the batch's wait, which never changes
 Watch.poll_us: u64 -- ordered-snapshot the batch's wait, which never changes
 Watch.ends: Time -- ordered-snapshot the batch's wait, which never changes
-Watch.events: bool -- ordered-snapshot the batch's wait, which never changes
+Watch.node: Option<Id> -- ordered-snapshot the batch's wait, which never changes
 Watch.word: bool -- owner
 Watch.next: Time -- owner
 Watch.brought: bool -- owner
@@ -1308,38 +1308,39 @@ TextSupport.colours_at: Option<(u32, u32)> -- owner
 ## crates/verbatim-reader-rules-rewrite/src/arena.rs
 Key.0: WorkerId -- handle
 Key.1: u64 -- handle
-Identity::Uia.0: Vec<i32> -- cache-of-application-data
-Identity::Msaa.0: u64 -- cache-of-application-data
-Identity::Msaa.1: i32 -- cache-of-application-data
-Identity::Msaa.2: i32 -- cache-of-application-data
 Made.key: Key -- handle
 Made.kind: IdKind -- owner
 Made.window: Option<NodeWindow> -- cache-of-application-data
-Made.identity: Option<Identity> -- cache-of-application-data
+Made.runtime_id: Option<RuntimeId> -- cache-of-application-data
 Lent.element: Transit<E> -- handle
 Lent.window: NodeWindow -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/crew.rs
 Slot.0: u64 -- handle
 WorkerId.0: u64 -- handle
-Stage::Busy.0: Option<RequestNumber> -- request-table
+Stage::Running.0: RequestNumber -- request-table
+Stage::Withdrawn.0: RequestNumber -- request-table
 Post.worker: WorkerId -- handle
 Post.stage: Stage -- owner
 Post.jobs: VecDeque<Job<E>> -- request-table
 Post.closing: bool -- owner
+Crew.most_abandoned: Option<usize> -- configuration
 Crew.next: u64 -- owner
 Crew.posts: BTreeMap<Slot, Post<E>> -- owner
 Crew.abandoned: BTreeMap<WorkerId, Slot> -- owner
+Crew.effects: Vec<Effect<E>> -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/event.rs
 About.kind: EventKind -- owner
 About.process: Pid -- owner
-About.identity: String -- cache-of-application-data
+About.running: Option<Running> -- cache-of-application-data
 About.thread: u32 -- owner
 About.at: Time -- owner
-About.hung: bool -- cache-of-application-data
+About.hung: Option<Box<AcceptanceFacts>> -- cache-of-application-data
 About.cached: PropertyValues -- cache-of-application-data
 About.payload: Payload -- owner
+Running.created: Option<u64> -- cache-of-application-data
+Running.identity: String -- cache-of-application-data
 Msaa.ids: MsaaIds -- owner
 Msaa.window: TellWindow -- cache-of-application-data
 Msaa.owners: Vec<WindowHandle> -- cache-of-application-data
@@ -1351,7 +1352,8 @@ EventCheck.kept: Vec<(Id, Lent<E>)> -- ordered-snapshot Ids.objects, as the chec
 EventCheck.probes: Vec<Probe> -- ordered-snapshot ListenedApp.probes, as the check was given
 CheckedEvent.about: About -- owner
 CheckedEvent.runtime_id: RuntimeId -- owner
-CheckedEvent.element: Result<Lent<E>, Transit<E>> -- handle
+CheckedEvent.element: Transit<E> -- handle
+CheckedEvent.place: Option<NodeWindow> -- cache-of-application-data
 CheckedEvent.window: TellWindow -- cache-of-application-data
 CheckedEvent.probe: Option<Probe> -- cache-of-application-data
 CheckedEvent.keyboard_focus: Option<Read<bool>> -- cache-of-application-data
@@ -1365,7 +1367,7 @@ Backing::Lent.0: Slot -- handle
 Backing::Lent.1: Transit<E> -- handle
 Object.backing: Backing<E> -- owner
 Object.window: Option<NodeWindow> -- cache-of-application-data
-Object.identity: Option<Identity> -- cache-of-application-data
+Object.runtime_id: Option<RuntimeId> -- cache-of-application-data
 Object.sent: Option<Position> -- own-outbound-record
 Object.pins: u32 -- owner
 Ids.objects: BTreeMap<Id, Object<E>> -- owner
@@ -1388,15 +1390,15 @@ Effect::Send.0: Answer -- owner
 Effect::Start.0: WorkerId -- handle
 Effect::Job.0: WorkerId -- handle
 Effect::Job.1: Job<E> -- owner
+Effect::Job.2: Names<E> -- handle
 Effect::End.0: WorkerId -- handle
 Effect::End.1: Outcome<E> -- owner
-Effect::Await.0: Pid -- owner
+Effect::Await.0: ProcessKey -- owner
 Effect::Log.0: &'static str -- owner
 Reader.ids: Ids<E> -- owner
 Reader.stalled: bool -- owner
 Reader.crew: Crew<E> -- owner
 Reader.outbox: Outbox -- owner
-Reader.effects: Vec<Effect<E>> -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/run.rs
 Found.nodes: Vec<Key> -- handle
@@ -1408,7 +1410,6 @@ Opened.elements: Vec<Transit<E>> -- handle
 Opened.group: FollowGroup -- owner
 Run.number: RequestNumber -- owner
 Run.batch: Arc<Batch> -- handle
-Run.names: Names<E> -- handle
 Run.due: Bound -- owner
 Run.outcomes: Vec<StepOutcome> -- owner
 Run.found: Vec<Found> -- owner
@@ -1445,6 +1446,7 @@ Outcome::Registered.1: Call<()> -- owner
 ## crates/verbatim-reader-rules-rewrite/src/world.rs
 Element.id: ElementId -- handle
 Element.cache: Cached -- handle
+Element._shared: Rc<Reference> -- handle
 
 ## crates/verbatim-speech/src/host.rs
 Mirror.state: Mutex<Description> -- owner

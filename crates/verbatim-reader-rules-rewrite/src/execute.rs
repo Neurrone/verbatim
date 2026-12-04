@@ -220,11 +220,12 @@ impl<P: Platform> Segment<'_, P> {
                         continue;
                     };
                     let mut finder = self.finder(platform);
-                    if if at_address {
+                    let is = if at_address {
                         finder.at_address(&node, &known)?
                     } else {
                         finder.same(&node, &known)?
-                    } {
+                    };
+                    if is {
                         which = Some(place);
                         break;
                     }
