@@ -1,0 +1,18 @@
+# Notepad's Open dialog: the focus held through its controls, a caret key in
+# its file name, and its closing.
+parity docs/parity/focus-announcement.md#text-on-focus
+parity docs/parity/focus-context.md#a-dialogs-text
+local-only its snapshot awaits its first NVDA runs and live run
+fixture notepad text="alpha beta"
+
+body
+press control+o
+  until focus File name:
+hold tab 8
+  until handled
+press alt+n
+  until focus File name:
+press leftarrow
+  until handled
+press escape
+  until focus Text editor
