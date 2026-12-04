@@ -9,7 +9,7 @@ pub mod report;
 mod speaker;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::fmt::{Debug, Display};
 use std::rc::Rc;
 
@@ -77,14 +77,6 @@ enum Next {
     End,
 }
 
-/// The supervisor or the speech process.
-#[derive(Debug, Default)]
-struct Own {
-    side: Side,
-    /// What it sends once Core has taken enough of its messages.
-    waiting: VecDeque<Answer>,
-}
-
 /// A replay of a recording.
 #[derive(Debug)]
 pub struct Replay {
@@ -113,7 +105,8 @@ pub struct Replay {
     /// How many were sent.
     sent: usize,
     wake_at: Option<Time>,
-    own: BTreeMap<PeerGeneration, Own>,
+    /// The supervisor and the speech process.
+    own: BTreeMap<PeerGeneration, Side>,
     readers: BTreeMap<PeerGeneration, Reader>,
     /// When the recording's last release was.
     released: SimTime,
@@ -158,7 +151,7 @@ impl Replay {
             keyboard: Keyboard::default(),
             machine: keys::machine(),
             last_key: KeySeq::NONE_YET,
-            own: own.map(|peer| (peer, Own::default())).collect(),
+            own: own.map(|peer| (peer, Side::default())).collect(),
             driver,
             now,
             step: None,
@@ -308,10 +301,9 @@ impl Replay {
         let Some((listener, kinds)) = listener else {
             return;
         };
-        match event::heard(&self.server, self.now, kinds, (*number, event)) {
-            Ok(Some(heard)) => self.reader(listener, Given::Heard(Box::new(heard))),
-            Ok(None) => {}
-            Err(kind) => self.stop(kind),
+        let heard = event::heard(&self.server, self.now, kinds, (*number, event));
+        if let Some(heard) = heard {
+            self.reader(listener, Given::Heard(Box::new(heard)));
         }
     }
 
@@ -334,7 +326,13 @@ impl Replay {
             }
         }
         for (worker, outcome) in completed {
-            let at = SimTime(now.0 + CALLS);
+            // A worker that only let go of objects made no call that takes time.
+            let calls = if matches!(outcome, Outcome::Done) {
+                0
+            } else {
+                CALLS
+            };
+            let at = SimTime(now.0 + calls);
             self.send(at, Coming::Completed(id, worker, outcome));
         }
     }
@@ -344,9 +342,12 @@ impl Replay {
         match of {
             Followed::Desktop { filters, .. } | Followed::Filters(filters) => {
                 let mut kinds = filters.kinds.iter();
-                // Core asks for every desktop switch, and none may come.
-                let unsupported = kinds
-                    .find(|kind| event::has_payload(**kind) && **kind != EventKind::DesktopSwitch);
+                // Core asks for every desktop switch, and none may come. Which
+                // events are the shell's is not told apart.
+                let unsupported = kinds.find(|kind| {
+                    **kind == EventKind::ShellForeground
+                        || event::has_payload(**kind) && **kind != EventKind::DesktopSwitch
+                });
                 if let Some(kind) = unsupported {
                     self.stop(kind);
                 }
@@ -446,7 +447,7 @@ impl Replay {
     fn hear(&mut self, item: Item) {
         let speech = self.driver.serving(Peer::Speech).expect("it never ends");
         // Core's `Listen` is all it has open.
-        let open = self.own[&speech].side.open.first().copied();
+        let open = self.own[&speech].open.first().copied();
         let listen = open.expect("Core listens before it speaks");
         self.heard += 1;
         self.answer(speech, fixtures::item(listen, self.heard, item));
@@ -460,20 +461,19 @@ impl Replay {
             let refused = Input::RefusedHung(ask.number);
             return self.send(self.now, Coming::Core(refused));
         }
-        let Some(own) = self.own.get_mut(&to) else {
+        let Some(side) = self.own.get_mut(&to) else {
             return self.send(self.now, Coming::Message(to, message));
         };
         // Each request it has open lasts as long as Core does.
         if let ToPeer::Cancel(cancel) = &message
             && let mut cancelled = cancel.cancelled.iter()
-            && cancelled.any(|(number, _)| own.side.open.contains(number))
+            && cancelled.any(|(number, _)| side.open.contains(number))
         {
             self.stop(message);
         }
-        if let Err(how) = own.side.read(&mut message) {
+        if let Err(how) = side.read(&mut message) {
             self.stop(how);
         }
-        self.flush(to);
         let ToPeer::Ask(ask) = message else {
             return;
         };
@@ -512,21 +512,11 @@ impl Replay {
     }
 
     /// Has the supervisor or the speech process send Core a message.
-    fn answer(&mut self, from: PeerGeneration, answer: Answer) {
-        let own = self.own.get_mut(&from);
-        own.expect("it never ends").waiting.push_back(answer);
-        self.flush(from);
-    }
-
-    /// Sends what there is room for.
-    fn flush(&mut self, from: PeerGeneration) {
-        while let Some(own) = self.own.get_mut(&from)
-            && !own.side.full()
-            && let Some(mut answer) = own.waiting.pop_front()
-        {
-            own.side.send(&mut answer);
-            self.send(self.now, Coming::Core(Input::Answer(from, answer)));
-        }
+    fn answer(&mut self, from: PeerGeneration, mut answer: Answer) {
+        let side = self.own.get_mut(&from).expect("it never ends");
+        assert!(!side.full(), "Core has taken too few messages of {from:?}");
+        side.send(&mut answer);
+        self.send(self.now, Coming::Core(Input::Answer(from, answer)));
     }
 
     fn is_hung(&self, window: WindowHandle) -> bool {

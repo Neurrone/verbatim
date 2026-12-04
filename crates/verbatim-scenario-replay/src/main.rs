@@ -2,7 +2,9 @@
 //! and fails where Verbatim does not say what NVDA said.
 
 use std::path::Path;
-use std::process::ExitCode;
+use std::process::{self, ExitCode};
+use std::thread;
+use std::time::Duration;
 
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario_replay::report::Run;
@@ -10,7 +12,16 @@ use verbatim_scenario_replay::report::Run;
 /// The scenarios left out when none is named.
 const LEFT_OUT: [&str; 2] = ["review_word", "say_all_in_notepad"];
 
+/// How long the replays may take, many times what they do.
+const LIMIT: Duration = Duration::from_secs(20);
+
 fn main() -> ExitCode {
+    // Core never returns from a job that goes on for ever without waiting.
+    thread::spawn(|| {
+        thread::sleep(LIMIT);
+        println!("FAILED the next replay: a job goes on for ever without waiting");
+        process::exit(1);
+    });
     let names: Vec<String> = std::env::args().skip(1).collect();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let found = files::walk(&root).map_err(|problems| problems.join("\n"));

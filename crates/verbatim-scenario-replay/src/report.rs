@@ -8,7 +8,7 @@ use std::path::Path;
 
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::speech::{self, Line};
-use verbatim_world::{Deed, Miss, Missed, Read};
+use verbatim_world::{Deed, Miss, Missed, Read, World};
 
 use crate::Replay;
 
@@ -29,9 +29,19 @@ impl Run {
     ///
     /// # Errors
     ///
-    /// When either is not as it is written.
+    /// When either is not as it is written, or their steps differ.
     pub fn new(scenario: &str, number: usize, world: &str, nvda: &str) -> Result<Self, String> {
-        let nvda = speech::parse_nvda(nvda)?.into_iter();
+        let nvda = speech::parse_nvda(nvda)?;
+        let recorded = World::load(world).map_err(|error| error.to_string())?;
+        let steps = recorded.steps();
+        let steps = steps.map(|step| format!("step {}: {} {}", step.n, step.action, step.target));
+        if !steps.eq(nvda.iter().map(|(heading, _)| heading.as_str())) {
+            let name = files::NVDA;
+            return Err(format!(
+                "{name}: its headings are not the recording's steps"
+            ));
+        }
+        let nvda = nvda.into_iter();
         let nvda = nvda.map(|(heading, both)| (heading, both.0[number - 1].clone()));
         Ok(Self {
             scenario: scenario.to_owned(),

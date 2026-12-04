@@ -354,17 +354,31 @@ const DESKTOP_SWITCH: u32 = 0x20;
 /// The `WinEvent` of a text's selection, and the message that asks for it.
 const SELECTED: u32 = 0x8014;
 const EM_GETSEL: u32 = 176;
+/// The `WinEvents` of a window destroyed or hidden.
+pub(crate) const DESTROYED: u32 = 0x8001;
+const HIDDEN: u32 = 0x8003;
 
 fn by_window(kind: &EventKind, hwnd: Hwnd) -> bool {
     matches!(kind, EventKind::Win { object, .. } if object.hwnd == hwnd)
+}
+
+/// Whether an event says that this happened to a window, not to a thing in it.
+pub(crate) fn happened(kind: &EventKind, hwnd: Hwnd, what: u32) -> bool {
+    by_window(kind, hwnd)
+        && matches!(kind, EventKind::Win { event, object, .. }
+            if (*event, object.object) == (what, 0))
 }
 
 fn is_one_of(kind: &EventKind, events: &[u32]) -> bool {
     matches!(kind, EventKind::Win { event, .. } if events.contains(event))
 }
 
-fn by_element(kind: &EventKind, id: &ElementId) -> bool {
+pub(crate) fn by_element(kind: &EventKind, id: &ElementId) -> bool {
     matches!(kind, EventKind::Uia { sender, .. } if sender == id)
+}
+
+pub(crate) fn is_called(kind: &EventKind, event: &str) -> bool {
+    matches!(kind, EventKind::Uia { signal: Signal::Event(name), .. } if name == event)
 }
 
 /// Checks what a recorded fact names, which is stale once that has gone.
@@ -384,6 +398,7 @@ fn window_of(element: &Element) -> Option<Hwnd> {
     }
 }
 
+const WS_VISIBLE: u32 = 0x1000_0000;
 const WS_CHILD: u32 = 0x4000_0000;
 const WS_POPUP: u32 = 0x8000_0000;
 
@@ -436,7 +451,14 @@ impl<'a> View<'a> {
     fn element(&self, id: &ElementId) -> Answer<&'a Element> {
         let raised = |t, read: &Option<Element>| {
             let began = read.as_ref().and_then(|read| read.began);
-            self.raised(began.unwrap_or(t), |kind| by_element(kind, id))
+            let props = read.as_ref().map(|read| &read.props);
+            let selected = props.and_then(|props| props.get("SelectionItemIsSelected"));
+            let selected = selected.is_some_and(|is| is.plain == Value::Bool(true));
+            self.raised(began.unwrap_or(t), |kind| {
+                // That it was selected is no news of one that was read as selected.
+                let known = selected && is_called(kind, "SelectionItem_ElementSelected");
+                by_element(kind, id) && !known
+            })
         };
         let elements = &self.world.elements;
         let element = elements.read(id, self.at, self.untaken, raised)?;
@@ -476,11 +498,12 @@ impl<'a> View<'a> {
     }
 
     fn focused(&self) -> Answer<ElementId> {
-        let moved = |kind: &EventKind| {
-            matches!(kind, EventKind::Uia { signal: Signal::Event(name), .. }
-                if name == "AutomationFocusChanged")
+        // An event of the element found says the same.
+        let raised = |t, found: &ElementId| {
+            self.raised(t, |kind| {
+                is_called(kind, "AutomationFocusChanged") && !by_element(kind, found)
+            })
         };
-        let raised = |t, _: &_| self.raised(t, moved);
         let focused = self.world.focus.read(self.at, self.untaken, raised)?;
         still(&self.element(focused))?;
         Ok(focused.clone())
@@ -909,7 +932,14 @@ impl<'a> View<'a> {
     }
 
     fn window(&self, hwnd: &Hwnd) -> Answer<Window> {
-        self.window_line(hwnd).cloned()
+        let mut window = self.window_line(hwnd)?.clone();
+        // One that hid can be destroyed before it is read again.
+        let hid = |kind: &EventKind| happened(kind, *hwnd, HIDDEN);
+        if self.raised(window.ended.unwrap_or(window.t), hid) {
+            window.visible = false;
+            window.style &= !WS_VISIBLE;
+        }
+        Ok(window)
     }
 
     fn is_window(&self, hwnd: &Hwnd) -> Answer<bool> {

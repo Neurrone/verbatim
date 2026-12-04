@@ -48,11 +48,7 @@ pub(crate) const fn has_payload(kind: EventKind) -> bool {
 }
 
 /// The kind a callback that hears `kinds` takes an event for.
-fn entry(
-    platform: &mut WorldPlatform,
-    kinds: &BTreeSet<EventKind>,
-    event: &Event,
-) -> Option<&'static EventKindEntry> {
+fn entry(kinds: &BTreeSet<EventKind>, event: &Event) -> Option<&'static EventKindEntry> {
     let mut entries = EVENT_KINDS.iter();
     entries.find(|entry| {
         let of_source = match (entry.source, &event.kind) {
@@ -70,41 +66,27 @@ fn entry(
             _ => false,
         };
         // A window's destruction is not told (the crate's limits).
-        of_source
-            && entry.kind != EventKind::Destroy
-            && kinds.contains(&entry.kind)
-            && match entry.kind {
-                EventKind::Foreground => {
-                    !(kinds.contains(&EventKind::ShellForeground) && of_shell(platform, event))
-                }
-                EventKind::ShellForeground => of_shell(platform, event),
-                _ => true,
-            }
+        of_source && entry.kind != EventKind::Destroy && kinds.contains(&entry.kind)
     })
 }
 
 /// What a callback that hears `kinds` posts at `now` for the recorded event
 /// `number`; `None` for an event of no such kind.
 ///
-/// # Errors
+/// # Panics
 ///
-/// The event's kind, when it brings a payload.
+/// When the event brings a payload, as a desktop switch does.
 pub(crate) fn heard(
     server: &Rc<RefCell<Server>>,
     now: SimTime,
     kinds: &BTreeSet<EventKind>,
     (number, event): (usize, &Event),
-) -> Result<Option<Heard<Element>>, EventKind> {
+) -> Option<Heard<Element>> {
     let platform = &mut WorldPlatform::new(Rc::clone(server));
     platform.now = now;
-    let entry = entry(platform, kinds, event);
-    let Some(entry) = entry else {
-        return Ok(None);
-    };
+    let entry = entry(kinds, event)?;
     let kind = entry.kind;
-    if has_payload(kind) {
-        return Err(kind);
-    }
+    assert!(!has_payload(kind), "{kind:?} at {}", now.0);
     let (object, window, process, thread, cached) = match &event.kind {
         Recorded::Uia { .. } => {
             // The check worker reads the parent's id, which is a call.
@@ -113,12 +95,8 @@ pub(crate) fn heard(
             let cached: Vec<_> = cached.collect();
             let mut cache = values::cache_for(&cached);
             cache.push(PROCESS_ID);
-            let Ok(element) = platform.event_sender(number, &cache) else {
-                return Ok(None);
-            };
-            let Ok(runtime_id) = platform.runtime_id(&element) else {
-                return Ok(None);
-            };
+            let element = platform.event_sender(number, &cache).ok()?;
+            let runtime_id = platform.runtime_id(&element).ok()?;
             let window = values::own_window(platform, &element);
             let object = values::Object::Uia(element.clone());
             let of = (&object, window.unwrap_or(WindowHandle(0)));
@@ -137,9 +115,7 @@ pub(crate) fn heard(
         }
         Recorded::Win { object, thread, .. } => {
             let named = Some(WindowHandle(object.hwnd.0)).filter(|window| window.0 != 0);
-            let Some((handle, window)) = named_window(platform, kind, named) else {
-                return Ok(None);
-            };
+            let (handle, window) = named_window(platform, kind, named)?;
             let ids = MsaaIds {
                 window: handle,
                 object: object.object,
@@ -178,21 +154,11 @@ pub(crate) fn heard(
         cached,
         payload: Payload::None,
     };
-    Ok(Some(Heard { about, object }))
+    Some(Heard { about, object })
 }
 
 /// Whether the recording says a window is hung.
 pub(crate) fn is_hung(server: &RefCell<Server>, now: SimTime, window: WindowHandle) -> bool {
     let window = server.borrow_mut().window(now, Hwnd(window.0));
     window.is_ok_and(|window| window.hung)
-}
-
-/// Whether an event is of Program Manager or the taskbar, as `verbatim-ia2`'s
-/// `is_shell_foreground_class` says.
-fn of_shell(platform: &mut WorldPlatform, event: &Event) -> bool {
-    let Recorded::Win { object, .. } = &event.kind else {
-        return false;
-    };
-    let window = platform.window(WindowHandle(object.hwnd.0));
-    window.is_some_and(|window| matches!(&*window.class, "Progman" | "Shell_TrayWnd"))
 }

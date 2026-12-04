@@ -19,9 +19,9 @@ together, what is on its way to a process comes first, then Core's wake, then a
 reader's, then the marks and ends of speech, then what the world releases. A message takes no time.
 
 A reader's calls are made as its worker is given them, and their answer comes
-5 ms later (Claude, 2026-12-05). So code that acts on a fact that changed while
-it waited fails here as it would live, and so does code that reads an effect
-before it has come.
+5 ms later (Claude, 2026-12-05). Letting go of objects takes no time. So code
+that acts on a fact that changed while it waited fails here as it would live, and
+so does code that reads an effect before it has come.
 
 ## Keys
 
@@ -60,7 +60,8 @@ the effect, and the loop does not compile until it is handled.
 
 `cargo xtask scenario replay [<name>...]` runs the crate's program, which replays
 both worlds of each scenario and compares each step's speech with NVDA's run on
-that world, exactly (`report.rs`). `files::expected` of
+that world, exactly (`report.rs`). A run fails if the headings in `nvda.txt` are not
+the recording's steps. `files::expected` of
 [verbatim-scenario](verbatim-scenario.md) takes out the lines that need a piece of
 Verbatim that is not built. Each failing step is printed, starting with `FAILED`,
 and so is a run that a panic stopped. The traces are in
@@ -68,6 +69,9 @@ and so is a run that a panic stopped. The traces are in
 
 A step also fails for a read or a deed that the recording does not answer. A key's
 fails every later step too. One before the first step is printed and fails nothing.
+
+The program fails after 20 seconds, many times what the replays take, because Core
+never returns from a job that goes on for ever without waiting.
 
 ## What stands in for the rest
 
@@ -81,25 +85,20 @@ fails every later step too. One before the first step is printed and fails nothi
 
 Anything else stops the run with a panic that names it, the time and the step:
 Shift pausing speech, a sound, the clipboard, an outpost's watch on an object, an event that
-brings a payload, and whatever would end a reader. So does a defect, a malformed
+brings a payload, foreground events of the shell alone, and whatever would end a reader. So does a defect, a malformed
 message, or an item no feature takes.
 
 ## Limits
 
 - A held key that repeats in a text gives a release for each press, and the
   recording has one. No trial recording does that.
-- The new selection is answered 1 to 2 ms after most keys, while its event comes
-  8 to 18 ms after. So code that waits a fixed 5 ms passes here and can fail live.
+- A caret that moved is found only once its UI Automation event comes, 8 to 18 ms
+  after the key. Code that reads the caret once, at an earlier `WinEvent`, finds the
+  old one here and may find the new one live.
 - A lock key's announcement and a typed character queue no job.
 - Every call takes 5 ms. A slower call, other orders between processes, and a
   program that answers differently because it was asked later are not shown. The
   tests of real Windows behaviour and the end-to-end runs cover those.
-- Code whose calls end more than about 47 ms after the focus reaches `alpha` in
-  the first recording of `switching_windows` gets a false miss.
 - A program's exit and a window's destruction are not told. `switching_windows`
   closes a program in its first step. Core then keeps its reader, which changes
   no speech.
-- A window that closes can leave the recording with no answer for what is in
-  front until the next foreground event. In the first step of
-  `switching_windows`, a hide or a name change told to Core falls in that gap and
-  is a miss. So is a selected item's check in the second step.
