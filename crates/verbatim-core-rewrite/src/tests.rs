@@ -42,10 +42,10 @@ struct Rig {
     decisions: Vec<Decision>,
     /// The defects a test expects.
     defects: Vec<Defect>,
-    /// The peers that answer no barrier by themselves.
+    /// The peers that answer no ping by themselves.
     silent: BTreeSet<PeerGeneration>,
-    /// The barriers the others have yet to answer.
-    barriers: Vec<(PeerGeneration, RequestNumber)>,
+    /// The pings the others have yet to answer.
+    pings: Vec<(PeerGeneration, RequestNumber)>,
     /// The last hang check asked, and the last blocking work.
     checked: Vec<RequestNumber>,
     work: Option<RequestNumber>,
@@ -63,7 +63,7 @@ impl Rig {
             decisions: Vec::new(),
             defects: Vec::new(),
             silent: BTreeSet::new(),
-            barriers: Vec::new(),
+            pings: Vec::new(),
             checked: Vec::new(),
             work: None,
         };
@@ -79,8 +79,8 @@ impl Rig {
                 self.did.push(line);
             }
         }
-        while let Some((peer, barrier)) = self.barriers.pop() {
-            self.send(peer, fixtures::ended(barrier, vitals(false, 0)));
+        while let Some((peer, ping)) = self.pings.pop() {
+            self.send(peer, fixtures::ended(ping, vitals(false, 0)));
         }
     }
 
@@ -118,8 +118,8 @@ impl Rig {
                 side.read(&message).expect("the protocol's rules are kept");
                 match message {
                     ToPeer::Ask(ask) => {
-                        if kind(&ask.ask) == "Barrier" && !self.silent.contains(&to) {
-                            self.barriers.push((to, ask.number));
+                        if kind(&ask.ask) == "Ping" && !self.silent.contains(&to) {
+                            self.pings.push((to, ask.number));
                             return None;
                         }
                         self.asked.push((to, ask.number));
@@ -327,14 +327,11 @@ fn activated() -> Outcome {
     })
 }
 
-/// A barrier's answer.
+/// A ping's answer.
 fn vitals(stalled: bool, abandoned: u32) -> Outcome {
     Outcome::Result(Results {
         ids: Vec::new(),
-        steps: vec![StepOutcome::Done(Done::Barrier(Vitals {
-            stalled,
-            abandoned,
-        }))],
+        steps: vec![StepOutcome::Done(Done::Ping(Vitals { stalled, abandoned }))],
     })
 }
 

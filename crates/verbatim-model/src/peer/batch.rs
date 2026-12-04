@@ -487,8 +487,10 @@ steps! {
         /// The other.
         than: Point,
     } => Order,
-    /// Answer once every item held when this arrived has been sent.
-    Barrier {} => Vitals,
+    /// Answer at once how the peer is.
+    Ping {} => Vitals,
+    /// Answer once the peer has no work left.
+    Barrier {} => (),
 }
 
 /// A walk down the tree.
@@ -770,7 +772,7 @@ pub enum Order {
 /// How many workers abandoned to calls that never returned end a peer.
 pub const MOST_ABANDONED: u32 = 8;
 
-/// How a peer is, as its [`Barrier`] answers.
+/// How a peer is, as its [`Ping`] answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Vitals {
     /// Whether a thread of its own that must not stall has.
@@ -906,11 +908,11 @@ impl Batch {
 
     /// The batch that asks a peer how it is.
     #[must_use]
-    pub fn barrier() -> Self {
+    pub fn ping() -> Self {
         Self {
             ids: Vec::new(),
             steps: vec![BatchStep {
-                op: Barrier {}.into(),
+                op: Ping {}.into(),
                 when: None,
             }],
         }
@@ -984,7 +986,7 @@ impl Op {
             Self::FindText(step) => &step.subject,
             Self::ReadColours(step) => &step.subject,
             Self::ComparePoints(step) => &step.subject,
-            Self::Barrier(_) => return None,
+            Self::Ping(_) | Self::Barrier(_) => return None,
         })
     }
 

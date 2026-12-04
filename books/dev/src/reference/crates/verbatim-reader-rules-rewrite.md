@@ -37,7 +37,7 @@ each idle worker its next job.
 `Run` is one batch on its way: the steps' outcomes so far, and the objects
 they made. A worker's `Segment` runs the steps that read an application, and
 hands the run back at a step the root answers, which are `WaitForCaret`,
-`Barrier` and the desktop's `Follow`. It also hands it back before a step that
+`Ping`, `Barrier` and the desktop's `Follow`. It also hands it back before a step that
 acts on the application and after a follow, so that a `Cancel` is seen before
 the act, and the root has the follow before its first event. An act past its
 request's `due` is skipped with the steps after it.

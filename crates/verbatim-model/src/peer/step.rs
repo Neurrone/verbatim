@@ -16,7 +16,8 @@ use crate::request::{FollowGroup, NodeWindow};
 
 pub use super::batch::{
     Activate, Barrier, Caret, ComparePoints, CompareSelection, FindText, Followed, IsOneOf, Locate,
-    Move, MoveBySentence, ReadColours, ReadRange, ReadText, Select, Test, Visible, WaitForCaret,
+    Move, MoveBySentence, Ping, ReadColours, ReadRange, ReadText, Select, Test, Visible,
+    WaitForCaret,
 };
 
 /// A step that ends with its batch: every step but [`Follow`].
@@ -74,7 +75,8 @@ plain! {
     FindText => Vec<batch::FoundText>,
     ReadColours => Vec<Vec<crate::TerminalColourRun>>,
     ComparePoints => Order,
-    Barrier => Vitals,
+    Ping => Vitals,
+    Barrier => (),
 }
 
 /// The object whose properties the set `S` reads.

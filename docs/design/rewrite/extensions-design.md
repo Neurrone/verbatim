@@ -151,7 +151,7 @@ Limits: Verbatim does not keep content from an extension the user installed, and
 
 ### Processes
 
-- Every host is served by the supervisor through `Serve(Role::ExtensionHost(id))` (`design.md`, "What each ask means"). Its items are `Started` and `Ready`; its final outcome is `Ended(reason)`; its liveness is probed by `Barrier` as every peer's is (`design.md`, "Liveness"). Its life is that request's life, and its generation is that request's number.
+- Every host is served by the supervisor through `Serve(Role::ExtensionHost(id))` (`design.md`, "What each ask means"). Its items are `Started` and `Ready`; its final outcome is `Ended(reason)`; its liveness is probed by `Ping` as every peer's is (`design.md`, "Liveness"). Its life is that request's life, and its generation is that request's number.
 - The built-in host is started with Verbatim and always runs, since global modules and the first focus need it (Dickson, 2026-11-09). An installed extension's host is started when the extension is first needed: an instance due, or a compile at load. It is ended when no instance remains open and no compile is running (Claude, 2026-11-28, from security model X4).
 - Host and lane are the reader shape (`design.md`, "Reader reducers and workers"): the host's root reducer holds a `Lane` per open instance. Each lane is a worker whose arena holds the Wasm store, so no store crosses threads.
 - Core runs no module code and links no Wasm runtime; neither do the listener and the outposts. Only the host program and the simulator link Wasmtime.

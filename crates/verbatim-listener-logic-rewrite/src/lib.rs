@@ -238,11 +238,10 @@ impl<E: Clone> Listener<E> {
             }
             let outcome = match (run.unrun(), op) {
                 (None, Op::Follow(step)) => self.follow(step),
-                // TODO(port): a `Barrier` that waits for the checks begun
-                // before it, once the message says whether it is to.
+                (None, Op::Ping(_)) => Some(StepOutcome::Done(Done::Ping(self.reader.vitals()))),
                 (None, Op::Barrier(_)) => {
-                    let held = self.pending.until().is_some();
-                    (!held).then(|| StepOutcome::Done(Done::Barrier(self.reader.vitals())))
+                    let works = self.pending.until().is_some() || self.reader.crew.unfinished();
+                    (!works).then_some(StepOutcome::Done(Done::Barrier(())))
                 }
                 (outcome, _) => outcome.or(Some(StepOutcome::Refused(StepRefusal::Unsupported))),
             };

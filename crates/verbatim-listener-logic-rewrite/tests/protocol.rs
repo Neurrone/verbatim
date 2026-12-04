@@ -5,7 +5,7 @@
 use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Barrier, BatchStep, Done, Filters, Follow, Followed, Following, Op, Read, StepOutcome,
+    Barrier, BatchStep, Done, Filters, Follow, Followed, Following, Op, Ping, Read, StepOutcome,
     StepRefusal, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{ended, request, result};
@@ -452,9 +452,10 @@ fn msaa_events_wait_for_their_foreground() {
     let mut served = Served::following(&[]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
-    let barrier = step(Op::Barrier(Box::new(Barrier {})));
-    served.send(2, &[], vec![barrier]);
-    assert_eq!(served.kinds(), []);
+    served.send(2, &[], vec![step(Barrier {}.into())]);
+    served.send(3, &[], vec![step(Ping {}.into())]);
+    let process = served.bench.did();
+    assert_eq!(process.last(), Some(&answered(3, Done::Ping(VITALS))));
     assert_eq!(served.listener.next_due(), Some(Time(FOREGROUND_HOLD_US)));
     served.msaa(EventKind::Alert, TERMINAL, TERMINAL);
     let did = served.bench.did();
@@ -476,8 +477,57 @@ fn msaa_events_wait_for_their_foreground() {
             EventKind::Alert
         ]
     );
-    assert_eq!(*last, answered(2, Done::Barrier(VITALS)));
+    assert_eq!(*last, answered(2, Done::Barrier(())));
     assert_eq!(served.listener.next_due(), None);
+}
+
+#[test]
+fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
+    let mut served = Served::new();
+    served.send(1, &[], vec![follow(10, KINDS, &[])]);
+    served.bench.did();
+    let both = |served: &mut Served, number| {
+        served.send(number, &[], vec![step(Barrier {}.into())]);
+        served.send(number + 1, &[], vec![step(Ping {}.into())]);
+        let ping = answered(number + 1, Done::Ping(VITALS));
+        assert_eq!(served.bench.did(), [ping]);
+        served.work();
+    };
+    both(&mut served, 2);
+    assert_eq!(served.bench.did(), [answered(2, Done::Barrier(()))]);
+    served.uia(EventKind::UiaFocus);
+    served.bench.did();
+    both(&mut served, 4);
+    let did = served.bench.did();
+    let [Did::Sent(told), barrier] = did.as_slice() else {
+        panic!("{did:?}");
+    };
+    assert!(matches!(told.part, Part::Item { .. }), "{told:?}");
+    assert_eq!(*barrier, answered(4, Done::Barrier(())));
+}
+
+#[test]
+fn a_barrier_waits_for_no_call_core_has_cancelled() {
+    let mut served = Served::following(&[]);
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let token = served.told().pop().expect("a tell").ids[0].id;
+    for (number, reason) in [
+        (2, CancelReason::Withdrawn),
+        (4, CancelReason::ForegroundStop),
+    ] {
+        served.send(number, &[token], vec![read(&token)]);
+        let (worker, late) = served.bench.run(0).expect("a read");
+        served.bench.did();
+        served.send(number + 1, &[token], vec![step(Barrier {}.into())]);
+        assert_eq!(served.bench.did(), []);
+        served.cancel(number, reason);
+        let did = served.bench.did();
+        let barrier = answered(number + 1, Done::Barrier(()));
+        assert!(did.contains(&barrier), "{did:?}");
+        served.input(Input::Completed(worker, late));
+        served.work();
+    }
 }
 
 #[test]
@@ -736,8 +786,7 @@ fn it_follows_no_object_and_drops_a_cancelled_barrier() {
         [Did::Sent(result(request(2), Vec::new(), refused))]
     );
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
-    let barrier = step(Op::Barrier(Box::new(Barrier {})));
-    served.send(3, &[token], vec![read(&token), barrier]);
+    served.send(3, &[token], vec![read(&token), step(Barrier {}.into())]);
     served.work();
     served.bench.did();
     served.cancel(3, CancelReason::Withdrawn);

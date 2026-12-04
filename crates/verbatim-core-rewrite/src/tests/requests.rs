@@ -531,8 +531,8 @@ fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
         // A message to the listener carries a held view.
         rig.silent.insert(listener);
         rig.pass(SILENT_FOR);
-        let barrier = rig.last(Peer::Listener);
-        rig.send(listener, fixtures::ended(barrier, vitals(false, 0)));
+        let ping = rig.last(Peer::Listener);
+        rig.send(listener, fixtures::ended(ping, vitals(false, 0)));
         let kept = rig.peers[&listener].kept.keys();
         kept.map(|id| id.number()).collect::<Vec<_>>()
     };

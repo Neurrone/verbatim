@@ -175,7 +175,7 @@ Owner::Record.1: Ends -- request-table
 Owner::Record.2: Deliver<AnyOutcome> -- request-table
 Owner::Serve.0: PeerGeneration -- request-table
 Owner::Listen.0: PeerGeneration -- request-table
-Owner::Barrier.0: PeerGeneration -- request-table
+Owner::Ping.0: PeerGeneration -- request-table
 Opening::Asked.0: RequestNumber -- request-table
 Out.owner: Owner -- request-table
 Out.window: Option<NodeWindow> -- request-table
@@ -1112,6 +1112,7 @@ Found.read: S -- owner
 Request::Waiting.0: Watch -- owner
 Request::Waiting.1: Box<Run<E>> -- request-table
 Request::Looking.0: Watch -- owner
+Request::Held.0: Box<Run<E>> -- request-table
 Request::Following.0: Id -- request-table
 Outpost.reader: Reader<E> -- owner
 Outpost.reading: Slot -- handle

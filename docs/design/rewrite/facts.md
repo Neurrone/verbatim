@@ -113,7 +113,7 @@ No decision is made on a fact its decider cannot see. Three rows rest on a view 
 | A waiting entry ended at a foreground change | driver, through `foreground_changed` | the newest foreground told | yes |
 | A waiting entry ended at a peer's end | driver | the ids it names, the ended generation | yes |
 | The last queued focus skips a focus below the lock screen | driver | the newest lock state told, waiting or applied | yes |
-| A generation ends, or a peer that never became ready | driver | the pipe's end of file after every earlier message; the liveness judge's due and vitals; before `Ready`, the `Serve`'s `Final`, with nothing sent to the peer | yes |
+| A generation ends, or a peer that never became ready | driver | the pipe's end of file after every earlier message; the liveness judge's due and vitals; before `Ready`, the `Serve`'s `Final`, with nothing sent to the peer | not always: an answer still in the peer's pipe is read after the due is judged ("Liveness") |
 | A request out to a hung window ends | driver | the shell's half-second check of the request's window | yes: its answers are driver inputs |
 | A held key's 150 ms release sends it | driver | the key line, its press time | yes; the window it reaches is whatever is in front, an accepted limitation (key holding, "Limitations") |
 | A held key its job let go is sent | driver | the key line | yes |
@@ -129,6 +129,7 @@ No decision is made on a fact its decider cannot see. Three rows rest on a view 
 | Pass keys while Core is stale | the hook | the busy stamp, against Core's one step limit; its own line of places | yes: it defers only behind a key it holds and reads no view of Core's; the guardian alone decides a restart |
 | Drop an utterance by a cut, `Cull` or fence | speech process | the cut and `Cull` from Core; each utterance's fence | yes: they come in order on Core's pipe |
 | Filter an event, coalesce it, hold it for the window | listener | Core's filters and `handled`, from Core's pipe; the model's table of what merges; the event's own stamps | yes: by the pipe's order |
+| Answer a `Barrier` | listener; outpost | its workers' jobs; its watches; the events it holds | yes, but for an event still inside a Windows callback |
 | Hold MSAA tells behind a pending foreground | listener | the callback's stamped `GetForegroundWindow` | yes: its own reads |
 | Report every event dropped for a hung window (listener) or heard from one (outpost) | listener; outpost | the window's hang state, read as the event arrives | yes: each for its own event; neither keeps a mark, and Core's `Hung` alone judges the stall |
 | Skip blocking work past its `not_after` | Core's shell worker | the time Core set, carried with the work; the machine's clock | yes: the worker is its one judge, and Core never ends the work by its own clock |

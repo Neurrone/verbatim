@@ -159,11 +159,11 @@ Each reader's shell keeps a `Vitals` struct of busy stamps, each with exactly on
 - **Listener**: the root, the WinEvent thread, the writer, and every UI Automation callback thread, each of which claims one of 32 slots through a small lock on its first callback; a thread past the limit is not watched, and the log says so.
 - **Not watched**: the workers, whose hung calls Core's dues and abandonment already judge.
 
-When Core's `Barrier`, its liveness probe, reaches a reader, its shell reads the stamps as it hands the barrier to the root, and gives the root the role and age of any thread whose stamp is nonzero and older than one probe interval (3 seconds). The barrier's answer carries that report beside the count of abandoned workers, and the judge that ends a generation for too many abandoned workers ends it for a stall too ([the rewrite's design](rewrite/design.md), "Liveness") (Claude, 2026-12-04). The shell logs once per stall which thread is stuck and for how long. Reason: liveness is judged by any message from the peer, so a withheld answer would not end a reader whose other messages still flow; the stall is a fact the reader reports and its judge decides; and the root reads no stamp itself, since the logic crates hold no atomics. A stalled root sends nothing at all, so the liveness rule ends it.
+When Core's `Ping`, its liveness probe, reaches a reader, its shell reads the stamps as it hands the ping to the root, and gives the root the role and age of any thread whose stamp is nonzero and older than one probe interval (3 seconds). The ping's answer carries that report beside the count of abandoned workers, and the judge that ends a generation for too many abandoned workers ends it for a stall too ([the rewrite's design](rewrite/design.md), "Liveness") (Claude, 2026-12-04). The shell logs once per stall which thread is stuck and for how long. Reason: liveness is judged by any message from the peer, so a withheld answer would not end a reader whose other messages still flow; the stall is a fact the reader reports and its judge decides; and the root reads no stamp itself, since the logic crates hold no atomics. A stalled root sends nothing at all, so the liveness rule ends it.
 
 The clean shutdown is the path taken when Core's pipe closes, and the one path a panic in a reader's root or pipe I/O takes: no new work, a program stopped at its next call boundary and the MSAA call in flight cancelled through COM ([the guardian](guardian.md), section 12), the workers joined within the shutdown limit, then an exit with the code it was given. Reason: ending at once could kill a UI Automation client mid-call, the leading suspect in the Windows Terminal crash. Its exit ends the reader's `Serve` (section 1.6), and the supervisor ends it through its job at the shutdown limit, 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then, if it does not finish.
 
-Core probes the supervisor and the speech and audio process the same way, by `Barrier` ([the guardian](guardian.md), "Decided").
+Core probes the supervisor and the speech and audio process the same way, by `Ping` ([the guardian](guardian.md), "Decided").
 
 Cost: two relaxed stores per step on each watched thread and a few dozen loads per probe; no wake-up.
 
@@ -171,7 +171,7 @@ Cost: two relaxed stores per step on each watched thread and a few dozen loads p
 
 - Each completion and each message handed to Core's thread runs under `catch_unwind`; a panic or a failed wait restarts Core, as every panic in Core does, and the `assert!`s in `crates/verbatim-process/src/overlapped.rs` become errors.
 - It never stops silently: it returns only from Core's shutdown.
-- **Its beat**: Core's shell I/O increments `io_beat` in the Core page on each pass. The supervisor's `Barrier` answers arrive at least every 3 seconds, so a live loop beats at least that often with no timer of its own, and the guardian judges only whether the beat changes ([the guardian](guardian.md), section 6).
+- **Its beat**: Core's shell I/O increments `io_beat` in the Core page on each pass. The supervisor's `Ping` answers arrive at least every 3 seconds, so a live loop beats at least that often with no timer of its own, and the guardian judges only whether the beat changes ([the guardian](guardian.md), section 6).
 - A Core restart kills no reader through a job; the readers find their pipes closed and shut down cleanly ([the guardian](guardian.md), section 5).
 
 ## 7. The containment scan
@@ -188,7 +188,7 @@ An allow-list holds each exception with its reason. The scan reads syntax only, 
 - Hook bypass: none.
 - The hook's line-report flag: one boolean reset at each call, deciding `guard_hook`'s fallback.
 - The witness: four states (section 4.3).
-- A reader's stalls: the stall-reported mark in the shell, so a stall is logged once; UI Automation slots claimed once per thread. The `Barrier` answer's stall report is a value read at each probe, not a state.
+- A reader's stalls: the stall-reported mark in the shell, so a stall is logged once; UI Automation slots claimed once per thread. The `Ping` answer's stall report is a value read at each probe, not a state.
 - The clean shutdown's exit code, carried in the input that starts it.
 
 ## Costs

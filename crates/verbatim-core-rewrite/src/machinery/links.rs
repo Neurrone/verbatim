@@ -166,7 +166,7 @@ pub(crate) enum Owner {
     /// The driver, of the speech process.
     Listen(PeerGeneration),
     /// The driver, of a peer it probes.
-    Barrier(PeerGeneration),
+    Ping(PeerGeneration),
 }
 
 /// A follow's opening, whose batch is answered beside it.
@@ -195,7 +195,7 @@ impl fmt::Debug for Out {
             Owner::Record(..) => "Out(record)",
             Owner::Serve(_) => "Out(serve)",
             Owner::Listen(_) => "Out(listen)",
-            Owner::Barrier(_) => "Out(barrier)",
+            Owner::Ping(_) => "Out(ping)",
         })
     }
 }

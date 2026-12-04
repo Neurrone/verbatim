@@ -6,7 +6,7 @@ use served::{Served, focus, follow};
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Barrier, Done, Following, Missing, Op, Read, Results, StepOutcome, Subject, Vitals,
+    Barrier, Done, Following, Missing, Op, Ping, Read, Results, StepOutcome, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{ended, request, result};
 use verbatim_model::peer::{Answer, CancelReason, EndReason, Id, Item, Outcome, Part, Told};
@@ -28,6 +28,17 @@ fn read(node: &Id) -> Op {
         subject: Subject::Node(named(node)),
         set: Vec::new(),
     }))
+}
+
+fn vitals(abandoned: u32) -> Done {
+    Done::Ping(Vitals {
+        stalled: false,
+        abandoned,
+    })
+}
+
+fn answered(number: u64, done: Done) -> Did {
+    Did::Sent(result(request(number), Vec::new(), StepOutcome::Done(done)))
 }
 
 fn not_there(number: u64, node: Id) -> Did {
@@ -119,18 +130,11 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     served.work();
     assert_eq!(served.bench.did(), [not_there(3, node)]);
 
-    let barrier = |served: &mut Served, number| {
-        served
-            .ask(number, &[], vec![step(Op::Barrier(Box::new(Barrier {})))])
-            .1
+    let both = |served: &mut Served, number| {
+        let steps = vec![step(Ping {}.into()), step(Barrier {}.into())];
+        served.ask(number, &[], steps).1
     };
-    let abandoned = |abandoned| {
-        Done::Barrier(Vitals {
-            stalled: false,
-            abandoned,
-        })
-    };
-    assert_eq!(barrier(&mut served, 4), [abandoned(1)]);
+    assert_eq!(both(&mut served, 4), [vitals(1), Done::Barrier(())]);
     served.input(Input::Completed(worker, late));
     assert_eq!(
         served.bench.did(),
@@ -139,7 +143,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
             Did::Logged("an abandoned worker's answer")
         ]
     );
-    assert_eq!(barrier(&mut served, 5), [abandoned(0)]);
+    assert_eq!(both(&mut served, 5), [vitals(0), Done::Barrier(())]);
 
     let ack = served.bench.hold(1, &[]);
     served.input(Input::Core(ack));
@@ -319,21 +323,58 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
 }
 
 #[test]
+fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
+    let mut served = Served::new(0);
+    served.send(1, &[], vec![step(follow(Subject::Focus, 20))]);
+    served.bench.did();
+    served.send(2, &[], vec![step(Barrier {}.into())]);
+    served.send(3, &[], vec![step(Ping {}.into())]);
+    assert_eq!(served.bench.did(), [answered(3, vitals(0))]);
+    let (worker, read) = served.bench.run(0).expect("a read");
+    served.input(Input::Completed(worker, read));
+    assert_eq!(
+        served.bench.did(),
+        [
+            answered(1, Done::Follow(Following::Opened)),
+            Did::Gave(REGISTERING, Given::Register(20)),
+        ]
+    );
+    served.work();
+    assert_eq!(served.bench.did(), [answered(2, Done::Barrier(()))]);
+}
+
+#[test]
+fn a_barrier_waits_for_no_cancelled_call_and_releases_what_it_held_once_cancelled() {
+    let mut served = Served::new(0);
+    served.send(1, &[], vec![step(focus()), step(Barrier {}.into())]);
+    served.send(2, &[], vec![step(focus())]);
+    let (worker, read) = served.bench.run(0).expect("a read");
+    served.input(Input::Completed(worker, read));
+    served.send(3, &[], vec![step(Barrier {}.into())]);
+    served.bench.did();
+    let cancel = |served: &mut Served, number| {
+        let cancel = served.bench.cancel(number, CancelReason::Withdrawn);
+        served.input(Input::Core(cancel));
+        served.bench.did()
+    };
+    assert_eq!(cancel(&mut served, 1), []);
+    assert_eq!(cancel(&mut served, 2), [answered(3, Done::Barrier(()))]);
+    served.work();
+    // What each had read.
+    let released = || Did::Gave(READING, Given::Release(1, 0));
+    assert_eq!(served.bench.did(), [released(), released()]);
+}
+
+#[test]
 fn a_batch_answers_once_its_steps_are_done() {
     let mut served = Served::new(0);
-    let steps = vec![
-        step(Op::Barrier(Box::new(Barrier {}))),
-        step(follow(Subject::Focus, 20)),
-    ];
+    let steps = vec![step(Ping {}.into()), step(follow(Subject::Focus, 20))];
     served.send(1, &[], steps);
     served.input(Input::Stalled(true));
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(1))]);
     served.work();
     let steps = vec![
-        StepOutcome::Done(Done::Barrier(Vitals {
-            stalled: false,
-            abandoned: 0,
-        })),
+        StepOutcome::Done(vitals(0)),
         StepOutcome::Done(Done::Follow(Following::Opened)),
     ];
     let results = Outcome::Result(Results {

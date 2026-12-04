@@ -25,8 +25,8 @@ checks.
 - A foreground event whose window is not in front yet holds the MSAA events
   after it until the window is, for 20 ms at most (`Pending`). UI Automation
   events are not held.
-- A `Barrier` answers after the held events. It does not wait for an event
-  whose calls are still being made.
+- A `Ping` is answered at once. A `Barrier` is answered once no event is held
+  and no worker has anything left to do but release.
 
 It reads only elements it was told of: a batch that names none is refused.
 `tests/protocol.rs` has a test for each rule.

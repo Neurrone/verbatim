@@ -148,8 +148,8 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
 #[test]
 fn a_handle_of_another_plan_names_and_reads_nothing() {
     let mut mine = Plan::new();
-    let own = mine.add(step::Barrier {});
-    let other = Plan::new().add(step::Barrier {});
+    let own = mine.add(step::Ping {});
+    let other = Plan::new().add(step::Ping {});
     assert_eq!(mine.place(&own), StepPlace(0));
     assert_eq!(mine.place(&other), StepPlace(u8::MAX));
     let vitals = Vitals {
@@ -157,7 +157,7 @@ fn a_handle_of_another_plan_names_and_reads_nothing() {
         abandoned: 0,
     };
     let number = request(3);
-    let done = StepOutcome::Done(Done::Barrier(vitals));
+    let done = StepOutcome::Done(Done::Ping(vitals));
     let answer = result(number, vec![], done);
     let (misread, misreads) = std::sync::mpsc::channel();
     let misread = Box::new(move || misread.send(()).unwrap());

@@ -149,6 +149,8 @@ pub enum Wrong {
     Miscounts,
     /// It answers with an id it does not bring.
     Malformed,
+    /// Its reading worker answers for how it is.
+    PingsItsWorker,
     /// The shell wakes Core early.
     WakesEarly,
     /// The shell never wakes Core.
