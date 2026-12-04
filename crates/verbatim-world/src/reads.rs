@@ -468,8 +468,19 @@ impl<'a> View<'a> {
     }
 
     fn property(&self, id: &ElementId, name: &str, access: &Access) -> Answer<Value> {
-        let property = self.element(id)?.props.get(name);
-        Ok(property.ok_or(Why::PropertyNotRecorded)?.read(*access))
+        self.value(&self.element(id)?.props, name, *access)
+    }
+
+    /// A property among those one read found.
+    fn value(
+        &self,
+        props: &BTreeMap<String, Property>,
+        name: &str,
+        access: Access,
+    ) -> Answer<Value> {
+        let default = || self.world.header.defaults.get(name);
+        let property = props.get(name).or_else(default);
+        Ok(property.ok_or(Why::PropertyNotRecorded)?.read(access))
     }
 
     fn pattern(&self, id: &ElementId, name: &str) -> Answer<bool> {
@@ -502,8 +513,7 @@ impl<'a> View<'a> {
         if !cached.request.properties.contains(name) {
             return Err(Why::NotCached.into());
         }
-        let property = self.values(cached)?.0.get(name);
-        Ok(property.ok_or(Why::PropertyNotRecorded)?.read(*access))
+        self.value(self.values(cached)?.0, name, *access)
     }
 
     fn cached_pattern(&self, cached: &Cached, name: &str) -> Answer<bool> {

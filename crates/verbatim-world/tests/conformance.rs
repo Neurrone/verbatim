@@ -132,6 +132,7 @@ fn read_everything(both: &mut Both, now: u64) {
         same_element(one: id("document"), other: id("link"));
         property(element: id("document"), name: text("Name"), access: Access::Plain);
         property(element: id("link"), name: text("Name"), access: Access::Remote);
+        property(element: id("link"), name: text("HelpText"), access: Access::IgnoreDefault);
         pattern(element: id("link"), name: text("Text"));
         build_cache(element: id("document"), request: request());
         event_sender(event: 0, request: request());
@@ -147,6 +148,8 @@ fn read_everything(both: &mut Both, now: u64) {
         compare_endpoints(range: range(0, 4), end: Endpoint::Start,
             other: range(4, 7), other_end: Endpoint::End);
         expand(range: range(5, 5), unit: Unit::Word);
+        expand(range: range(9, 9), unit: Unit::Page);
+        expand(range: range(5, 5), unit: Unit::Page);
         move_range(range: range(5, 5), unit: Unit::Line, count: 1);
         move_endpoint(range: range(5, 5), end: Endpoint::End, unit: Unit::Character, count: -1);
         set_endpoint(range: range(0, 4), end: Endpoint::Start,

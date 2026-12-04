@@ -92,13 +92,20 @@ impl Text {
             return Err("its runs overlap".to_owned());
         }
         for (unit, boundaries) in &line.boundaries {
-            if let Boundaries::Starts(starts) = boundaries {
-                let first = if length == 0 { None } else { Some(&0) };
-                let rising = starts.windows(2).all(|two| two[0] < two[1]);
-                let inside = starts.last().is_none_or(|last| *last < length);
-                if starts.first() != first || !rising || !inside {
-                    return Err(format!("its {unit:?} starts are not in order from 0"));
-                }
+            let (part, starts) = match boundaries {
+                Boundaries::CodePoints | Boundaries::Whole => continue,
+                Boundaries::Starts(starts) => (Span(0, length), starts),
+                Boundaries::Part { span, starts } => (*span, starts),
+            };
+            let first = (part.0 < part.1).then_some(&part.0);
+            let rising = starts.windows(2).all(|two| two[0] < two[1]);
+            let inside = starts.last().is_none_or(|last| *last < part.1);
+            let in_text = part.0 <= part.1 && part.1 <= length;
+            if starts.first() != first || !rising || !inside || !in_text {
+                return Err(format!(
+                    "its {unit:?} starts are not in order from {}",
+                    part.0
+                ));
             }
         }
         Ok(Self {
@@ -129,33 +136,36 @@ impl Text {
         span.1 <= self.length() && self.slice(before) == old.slice(before)
     }
 
-    /// The starts of every `unit`.
-    fn starts(&self, unit: Unit) -> Result<Vec<u32>, Why> {
-        Ok(match self.line.boundaries.get(&unit) {
+    /// Where `unit` begins and ends.
+    fn units(&self, unit: Unit) -> Result<Units, Why> {
+        let mut part = Span(0, self.length());
+        let starts = match self.line.boundaries.get(&unit) {
             None => return Err(Why::UnitNotRecorded),
             Some(Boundaries::Starts(starts)) => starts.clone(),
+            Some(Boundaries::Part { span, starts }) => {
+                part = *span;
+                starts.clone()
+            }
             Some(Boundaries::Whole) => (0..self.length().min(1)).collect(),
             Some(Boundaries::CodePoints) => (0..)
                 .zip(&self.units)
                 .filter(|(_, unit)| !(0xDC00..=0xDFFF).contains(*unit))
                 .map(|(start, _)| start)
                 .collect(),
+        };
+        Ok(Units {
+            starts,
+            part,
+            length: self.length(),
         })
     }
 
-    /// The unit holding `at`; the text's end is in the last one.
-    fn unit_at(&self, starts: &[u32], at: u32) -> Span {
-        let next = starts.partition_point(|start| *start <= at);
-        let end = starts.get(next).copied().unwrap_or_else(|| self.length());
-        Span(next.checked_sub(1).map_or(0, |this| starts[this]), end)
-    }
-
     pub(crate) fn expand(&self, span: Span, unit: Unit) -> Result<Span, Why> {
-        let starts = self.starts(unit)?;
-        let one = self.unit_at(&starts, span.0);
+        let units = self.units(unit)?;
+        let one = units.at(span.0)?;
         let exact = span.0 == one.0
             && span.1 > one.1
-            && (span.1 == self.length() || starts.contains(&span.1));
+            && (span.1 == self.length() || units.starts.contains(&span.1));
         // The documentation leaves an exact number of units as it is, and
         // calls the method shortening: providers differ.
         if exact {
@@ -165,21 +175,15 @@ impl Text {
     }
 
     pub(crate) fn move_by(&self, span: Span, unit: Unit, count: i32) -> Result<(Span, i32), Why> {
-        let mut stops = self.starts(unit)?;
+        let units = self.units(unit)?;
         if span.0 == span.1 {
-            if self.line.end == TextEnd::Reachable {
-                stops.push(self.length());
-            }
-            let (at, moved) = walk(&stops, span.0, count);
+            let end = self.line.end == TextEnd::Reachable || units.part.1 < self.length();
+            let (at, moved) = units.walk(end, span.0, count)?;
             return Ok((Span(at, at), moved));
         }
-        let from = self.unit_at(&stops, span.0).0;
-        let (at, moved) = walk(&stops, from, count);
-        let to = if moved == 0 {
-            span
-        } else {
-            self.unit_at(&stops, at)
-        };
+        let from = units.at(span.0)?.0;
+        let (at, moved) = units.walk(false, from, count)?;
+        let to = if moved == 0 { span } else { units.at(at)? };
         Ok((to, moved))
     }
 
@@ -190,9 +194,8 @@ impl Text {
         unit: Unit,
         count: i32,
     ) -> Result<(Span, i32), Why> {
-        let mut stops = self.starts(unit)?;
-        stops.push(self.length());
-        let (at, moved) = walk(&stops, span.end_of(endpoint), count);
+        let units = self.units(unit)?;
+        let (at, moved) = units.walk(true, span.end_of(endpoint), count)?;
         Ok((span.with(endpoint, at), moved))
     }
 
@@ -242,19 +245,58 @@ impl Text {
     }
 }
 
-/// Walks `count` stops from `at`, as far as there are stops.
-fn walk(stops: &[u32], mut at: u32, count: i32) -> (u32, i32) {
-    let step = count.signum();
-    let mut moved = 0;
-    while moved != count {
-        let next = if step > 0 {
-            stops.iter().find(|stop| **stop > at)
-        } else {
-            stops.iter().rev().find(|stop| **stop < at)
-        };
-        let Some(next) = next else { break };
-        at = *next;
-        moved += step;
+/// Where a unit begins in the part of a text its boundaries were read in.
+struct Units {
+    starts: Vec<u32>,
+    part: Span,
+    /// The text's.
+    length: u32,
+}
+
+impl Units {
+    /// The unit holding `at`; the text's end is in the last one.
+    fn at(&self, at: u32) -> Result<Span, Why> {
+        let past = at > self.part.1 || (at == self.part.1 && at < self.length);
+        if at < self.part.0 || past {
+            return Err(Why::UnitNotRecorded);
+        }
+        let next = self.starts.partition_point(|start| *start <= at);
+        let end = self.starts.get(next).copied().unwrap_or(self.part.1);
+        Ok(Span(
+            next.checked_sub(1).map_or(0, |this| self.starts[this]),
+            end,
+        ))
     }
-    (at, moved)
+
+    /// Walks `count` starts from `at`, and the part's end for `end`, as far
+    /// as the text goes.
+    fn walk(&self, end: bool, mut at: u32, count: i32) -> Result<(u32, i32), Why> {
+        if at < self.part.0 || at > self.part.1 {
+            return Err(Why::UnitNotRecorded);
+        }
+        let last = end.then_some(&self.part.1);
+        let step = count.signum();
+        let mut moved = 0;
+        while moved != count {
+            let next = if step > 0 {
+                let mut stops = self.starts.iter().chain(last);
+                stops.find(|stop| **stop > at)
+            } else {
+                let mut stops = last.into_iter().chain(self.starts.iter().rev());
+                stops.find(|stop| **stop < at)
+            };
+            let Some(next) = next else { break };
+            at = *next;
+            moved += step;
+        }
+        let further = if step > 0 {
+            self.part.1 < self.length
+        } else {
+            self.part.0 > 0
+        };
+        if moved != count && further {
+            return Err(Why::UnitNotRecorded);
+        }
+        Ok((at, moved))
+    }
 }

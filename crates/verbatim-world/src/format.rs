@@ -4,16 +4,21 @@
 //! Every field is required. A fact the recorder looked for and did not
 //! find is written as one (`null`, `"none"`, `false`); a fact it did not
 //! look for is written as `"unrecorded"` or an incomplete list, or its
-//! name is left out of a map, and reading it is a miss. The one field that
-//! may be left out is [`Property::remote`].
+//! name is left out of a map, and reading it is a miss. The fields that may
+//! be left out are [`Property::remote`] and [`Header::defaults`].
+//!
+//! An element's name is its runtime id's numbers with dots between them in
+//! a captured world, so that whatever watched the reader can name what the
+//! reader acted on (Claude, 2026-12-04).
 //!
 //! Where the design's line kinds left a detail open, the form here was
 //! chosen (Claude, 2026-12-04): the `act`, `focus` and `thread` lines,
 //! [`Key::passed`], [`Act::event`], [`Foreground::tid`],
 //! [`MessageLine::sent`], [`Gone`] naming a window or an MSAA object as well
-//! as an element, [`TextLine::embedded`], [`TextLine::end`], and a UI
-//! Automation event's sender and what arrived with it sitting inside its
-//! kind.
+//! as an element, [`TextLine::embedded`], [`TextLine::end`],
+//! [`Header::defaults`], [`Value::Other`], [`Signal::Structure`],
+//! [`Boundaries::Part`], and a UI Automation event's sender and what arrived
+//! with it sitting inside its kind.
 
 use std::collections::BTreeMap;
 
@@ -137,6 +142,12 @@ pub struct Header {
     pub custom_properties: BTreeMap<String, i32>,
     /// The same for custom annotation types.
     pub custom_annotations: BTreeMap<String, i32>,
+    /// What a property left out of an element's `props` or an event's
+    /// `cached` is. A recorder reads every property each time, and nearly
+    /// all of them are ones the element does not support; a world with none
+    /// here leaves out what was not read.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub defaults: BTreeMap<String, Property>,
 }
 
 /// A process.
@@ -326,6 +337,8 @@ pub enum Value {
     Mixed,
     /// The call failed with this `HRESULT`.
     Failed(i32),
+    /// A variant of another type, by its `VARTYPE`, its contents not kept.
+    Other(u16),
 }
 
 /// A property's value on each access path.
@@ -394,7 +407,8 @@ pub struct Element {
     pub raw_children: List<ElementId>,
     /// Its properties, by UI Automation's name, such as `Name`.
     pub props: BTreeMap<String, Property>,
-    /// Whether it supports each pattern, by UI Automation's name.
+    /// Whether it supports each pattern, by UI Automation's name without the
+    /// word "Pattern", such as `Text` and `Text2`.
     pub patterns: BTreeMap<String, bool>,
 }
 
@@ -568,6 +582,14 @@ pub enum Boundaries {
     Whole,
     /// The units' starts, the first at 0.
     Starts(Vec<u32>),
+    /// The starts of the units in one part of the text. A read that leaves
+    /// the part is a miss.
+    Part {
+        /// The part, which begins and ends where a unit does.
+        span: Span,
+        /// The starts, the first at the part's.
+        starts: Vec<u32>,
+    },
 }
 
 /// A provider's rule for the end of its text.
@@ -667,6 +689,13 @@ pub enum Signal {
         name: String,
         /// Its new value.
         value: Value,
+    },
+    /// The element's structure changed.
+    Structure {
+        /// How, by UI Automation's number.
+        change: i32,
+        /// The runtime id that came with it, of the child it is about.
+        runtime_id: Vec<i32>,
     },
     /// A notification.
     Notification {
