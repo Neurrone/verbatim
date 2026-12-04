@@ -8,7 +8,7 @@ use std::process::{Command, ExitCode};
 use verbatim_e2e::nvda_run::{self, ENV};
 use verbatim_e2e::{artifacts, scenario_file};
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::{accept, live, speech};
+use verbatim_scenario::{accept, speech};
 
 use crate::agent::{self, Agent};
 use crate::workspace_root;
@@ -103,15 +103,11 @@ fn accept(found: &Found) -> Result<(), String> {
         .map(|text| speech::parse_nvda(&text))
         .transpose()?
         .unwrap_or_default();
-    let spans = optional(files::LIVE)?
-        .map(|text| live::parse(&text))
-        .transpose()?
-        .unwrap_or_default();
     let snapshot = accept::accept(said, &old);
     fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let path = folder.join(files::SNAPSHOT);
     fs::write(&path, speech::write_snapshot(name, &snapshot))
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    println!("{}", accept::review(&snapshot, &nvda, &spans));
+    println!("{}", accept::review(&snapshot, &nvda));
     Ok(())
 }

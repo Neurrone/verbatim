@@ -76,7 +76,7 @@ Public API:
     `CaretOffset` and `FocusNamed` (protocol version 38, private `evidence`
     module: where the focused edit's caret is, and the focused element's
     name, each waited for on UI Automation's events until it is the one a
-    scenario's step names),
+    scenario's step names; an element that has gone is waited past),
     `WaitForUiaAnswer` (protocol version 35: `WM_GETOBJECT` for
     `UiaRootObjectId` sent to a window with `SendMessageTimeoutW`, blocking
     and returning when its thread ends but not abandoning a thread Windows

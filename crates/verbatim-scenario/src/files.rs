@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 
 use verbatim_world::World;
 
-use crate::live;
-use crate::scenario::{Group, Reference, Scenario};
-use crate::speech::{self, Both, Expected, headings};
+use crate::scenario::Scenario;
+use crate::speech::{self, Both, Expected, Steps};
 
 /// The folders whose features hold scenarios, from the repository's root.
 const ROOTS: [&str; 2] = [
@@ -22,12 +21,8 @@ const ROOTS: [&str; 2] = [
 pub const SNAPSHOT: &str = "snapshot.txt";
 /// What NVDA said.
 pub const NVDA: &str = "nvda.txt";
-/// The spans a live run leaves unread.
-pub const LIVE: &str = "live.txt";
 /// The worlds of NVDA's two runs.
 pub const WORLDS: [&str; 2] = ["world-1.jsonl", "world-2.jsonl"];
-/// The world of a live run.
-pub const OWN_WORLD: &str = "world-verbatim.jsonl";
 
 /// A scenario and where it is.
 #[derive(Clone, Debug)]
@@ -115,16 +110,7 @@ pub fn check(root: &Path) -> Result<(), Vec<String>> {
     for found in walk(root)? {
         let name = &found.scenario.name;
         let mut problems = check_scenario(root, &found);
-        let folder = found.folder();
-        problems.extend(check_folder(root, &found.scenario, &folder, false));
-        match entries(&folder) {
-            Err(error) => problems.push(error),
-            Ok(inside) => {
-                for variant in inside.iter().filter(|path| path.is_dir()) {
-                    problems.extend(check_folder(root, &found.scenario, variant, true));
-                }
-            }
-        }
+        problems.extend(check_folder(root, &found));
         findings.extend(
             problems
                 .into_iter()
@@ -202,113 +188,62 @@ fn read<T>(
     }
 }
 
-/// Checks the files in `folder`, a scenario's own or a `variant`'s, which
-/// has Verbatim's own world and NVDA's headless speech on it.
-fn check_folder(root: &Path, scenario: &Scenario, folder: &Path, variant: bool) -> Vec<String> {
+/// Checks the files in the scenario's folder, which has all of NVDA's as
+/// soon as it has any file.
+fn check_folder(root: &Path, found: &Found) -> Vec<String> {
+    let scenario = &found.scenario;
+    let folder = found.folder();
     let mut problems = Vec::new();
-    for name in [WORLDS[0], WORLDS[1], OWN_WORLD] {
+    for name in WORLDS {
         let load = |text: &str| World::load(text).map_err(|error| error.to_string());
-        let Some(world) = read(folder, name, load, &mut problems) else {
+        let Some(world) = read(&folder, name, load, &mut problems) else {
             continue;
         };
-        let recorded: Vec<_> = world.steps().cloned().collect();
-        let markers = scenario.markers();
-        let same = recorded.len() == markers.len()
-            && recorded
-                .iter()
-                .zip(&markers)
-                .all(|(step, marker)| *step == marker.at(step.t));
-        if !same {
+        let mut steps = world.steps().zip(&scenario.steps);
+        if world.steps().count() != scenario.steps.len()
+            || !steps.all(|(recorded, step)| *recorded == step.marker(recorded.t))
+        {
             problems.push(format!("{name}: its steps are not the scenario's"));
         }
     }
-    let nvda = read(folder, NVDA, speech::parse_nvda, &mut problems);
-    let snapshot = read(folder, SNAPSHOT, speech::parse_snapshot, &mut problems);
-    let spans = read(folder, LIVE, live::parse, &mut problems);
-    let has = |name: &str| folder.join(name).exists();
-
-    let recorded =
-        matches!(scenario.reference, Reference::Nvda) && scenario.group != Group::Measure;
-    let mut required = Vec::new();
-    if variant {
-        required.extend([OWN_WORLD, SNAPSHOT, NVDA]);
-    } else if recorded {
-        let mut parts = vec![WORLDS[0], WORLDS[1], NVDA];
-        if has(SNAPSHOT) || parts.iter().any(|name| has(name)) {
-            required.append(&mut parts);
-        }
-    } else {
-        let kept = [WORLDS[0], WORLDS[1], NVDA];
-        problems.extend(
-            kept.iter()
-                .filter(|name| has(name))
-                .map(|name| format!("{name}: NVDA does not record this scenario")),
-        );
-        if has(SNAPSHOT) {
-            required.push(OWN_WORLD);
-        }
+    let nvda = read(&folder, NVDA, speech::parse_nvda, &mut problems);
+    let snapshot = read(&folder, SNAPSHOT, speech::parse_snapshot, &mut problems);
+    let recorded = [WORLDS[0], WORLDS[1], NVDA];
+    let has = |name: &&str| folder.join(name).exists();
+    if has(&SNAPSHOT) || recorded.iter().any(has) {
+        let missing = recorded.iter().filter(|name| !has(name));
+        problems.extend(missing.map(|name| format!("{name} is missing")));
     }
-    let judged_alone = |unit: &(_, Expected)| matches!(unit.1, Expected::Verbatim(_));
-    if snapshot.iter().flatten().any(judged_alone) {
-        required.push(OWN_WORLD);
+    if let Some(nvda) = &nvda {
+        problems.extend(check_headings(NVDA, scenario, nvda));
     }
-    if scenario.group == Group::Measure && has(SNAPSHOT) {
-        problems.push(format!("{SNAPSHOT}: a measurement asserts no speech"));
+    if let Some(snapshot) = &snapshot {
+        problems.extend(check_headings(SNAPSHOT, scenario, snapshot));
     }
-    problems.extend(
-        required
-            .iter()
-            .filter(|name| !has(name))
-            .map(|name| format!("{name} is missing")),
-    );
-
-    if let Some(nvda) = &nvda
-        && headings(nvda) != scenario.headings()
-    {
-        problems.push(format!("{NVDA}: its headings are not the body's steps"));
-    }
-    let Some(snapshot) = snapshot else {
-        return problems;
-    };
-    if headings(&snapshot) != scenario.headings() {
-        problems.push(format!("{SNAPSHOT}: its headings are not the body's steps"));
-        return problems;
-    }
-    if let Some(nvda) = nvda.filter(|nvda| nvda.len() == snapshot.len()) {
-        for ((headings, expected), (_, nvda)) in snapshot.iter().zip(&nvda) {
-            let problem = check_differs(root, expected, nvda).err();
-            problems.extend(problem.map(|problem| format!("{}: {problem}", headings.join(", "))));
-        }
-    }
-    for (headings, spans) in spans.iter().flatten() {
-        let unit = snapshot.iter().find(|unit| unit.0 == *headings);
-        for span in spans {
-            problems.extend(entry_exists(root, &span.allowed_by).err());
-            let stands = unit.is_some_and(|(_, expected)| {
-                let worlds = expected.worlds();
-                worlds.iter().any(|lines| span.within(lines).is_some())
-            });
-            if !stands {
-                problems.push(format!("{LIVE}: {}: no such span is expected", span.first));
-            }
-        }
+    if problems.is_empty() {
+        let steps = snapshot.iter().flatten().zip(nvda.iter().flatten());
+        problems.extend(steps.filter_map(|((heading, expected), (_, nvda))| {
+            let error = check_differs(root, expected, nvda).err()?;
+            Some(format!("{heading}: {error}"))
+        }));
     }
     problems
 }
 
-/// A unit cites a parity entry exactly where Verbatim differs from NVDA on
+fn check_headings<T>(name: &str, scenario: &Scenario, steps: &Steps<T>) -> Option<String> {
+    let headings = steps.iter().map(|(heading, _)| heading);
+    let same = headings.eq(&scenario.headings());
+    (!same).then(|| format!("{name}: its headings are not the scenario's steps"))
+}
+
+/// A step cites a parity entry exactly where Verbatim differs from NVDA on
 /// the world of one of its runs.
 fn check_differs(root: &Path, expected: &Expected, nvda: &Both) -> Result<(), String> {
-    match expected {
-        Expected::Verbatim(_) => Ok(()),
-        Expected::Nvda { speech, differs } => match (speech != nvda, differs) {
-            (false, None) => Ok(()),
-            (true, Some(entry)) => entry_exists(root, entry),
-            (true, None) => Err("it differs from NVDA's and cites no parity entry".to_owned()),
-            (false, Some(entry)) => {
-                Err(format!("it is NVDA's speech, so {entry} explains nothing"))
-            }
-        },
+    match (expected.speech != *nvda, &expected.differs) {
+        (false, None) => Ok(()),
+        (true, Some(entry)) => entry_exists(root, entry),
+        (true, None) => Err("it differs from NVDA's and cites no parity entry".to_owned()),
+        (false, Some(entry)) => Err(format!("it is NVDA's speech, so {entry} explains nothing")),
     }
 }
 
@@ -322,11 +257,10 @@ fixture text-box text=words.txt
 
 body
 press leftarrow
-  until next
+  until caret 0
 press a
   until handled
 ";
-    const HEADINGS: &str = "step 1: press leftarrow\nstep 2: press a\n";
 
     /// A repository with one scenario, `keys`, and `files` in its folder.
     struct Repository(PathBuf);
@@ -370,7 +304,7 @@ press a
             .filter(|line| !line.starts_with("{\"step\"") && !line.starts_with("{\"end\""))
             .map(str::to_owned)
             .collect();
-        for (n, (step, until)) in (1..).zip(steps.iter().zip(["next", "handled"])) {
+        for (n, (step, until)) in (1..).zip(steps.iter().zip(["caret 0", "handled"])) {
             lines.push(format!(
                 "{{\"step\":{{\"t\":{n},\"n\":{n},\"part\":\"body\",\"action\":\"press\",\"target\":\"{step}\",\"until\":\"{until}\"}}}}"
             ));
@@ -380,11 +314,12 @@ press a
 
     fn folder(snapshot: &str, nvda: &str) -> Vec<(&'static str, String)> {
         let world = world(&["leftarrow", "a"]);
+        let steps = |said| format!("step 1: press leftarrow\nnothing\nstep 2: press a\n{said}\n");
         vec![
             (WORLDS[0], world.clone()),
             (WORLDS[1], world),
-            (SNAPSHOT, format!("{HEADINGS}{snapshot}\n")),
-            (NVDA, format!("{HEADINGS}{nvda}\n")),
+            (SNAPSHOT, steps(snapshot)),
+            (NVDA, steps(nvda)),
         ]
     }
 
@@ -409,9 +344,7 @@ press a
         let uncited = findings("uncited", &folder("say b", "say a"));
         assert_eq!(
             uncited,
-            [
-                "keys: step 1: press leftarrow, step 2: press a: it differs from NVDA's and cites no parity entry"
-            ]
+            ["keys: step 2: press a: it differs from NVDA's and cites no parity entry"]
         );
         let stale = folder("differs docs/parity/text.md#the-caret\nsay a", "say a");
         assert!(findings("stale", &stale)[0].ends_with("explains nothing"));
@@ -443,21 +376,7 @@ press a
         files[3].1 = "step 2: press a\nsay a\n".to_owned();
         assert_eq!(
             findings("headings", &files),
-            ["keys: nvda.txt: its headings are not the body's steps"]
-        );
-        let alone = folder("world verbatim\nsay b", "say a");
-        assert_eq!(
-            findings("alone", &alone),
-            ["keys: world-verbatim.jsonl is missing"]
-        );
-        let mut files = folder("say a", "say a");
-        files.push((
-            LIVE,
-            "step 1: press a\nany a b\nallowed-by docs/parity/text.md\n".to_owned(),
-        ));
-        assert_eq!(
-            findings("span", &files),
-            ["keys: live.txt: a: no such span is expected"]
+            ["keys: nvda.txt: its headings are not the scenario's steps"]
         );
     }
 

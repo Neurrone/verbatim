@@ -9,19 +9,16 @@ use std::io;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use verbatim_agent::protocol::WindowCondition;
-use verbatim_config::Settings;
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::live::{self, Judged, Span};
-use verbatim_scenario::scenario::{
-    Action, Evidence, Fixture, Group, RUN, Scenario as File, Setting, Text,
-};
-use verbatim_scenario::speech::{self, Both, Expected, Line, Units};
+use verbatim_scenario::scenario::{Action, Evidence, Fixture, Step, Text};
+use verbatim_scenario::speech::{self, Both, Expected, Line, Steps, listed};
 
 use crate::artifacts;
 use crate::registry::ScenarioState;
-use crate::scenario::{Document, Scenario, WINDOW_TIMEOUT, run_token, workspace_root};
+use crate::scenario::{
+    Document, Scenario, WINDOW_TIMEOUT, harness_marker, run_token, workspace_root,
+};
 use crate::scenarios::{terminal, text_box};
 use crate::speech::{Heard, STEP_TIMEOUT};
 
@@ -41,30 +38,19 @@ pub fn walked() -> &'static [Found] {
     })
 }
 
-/// `text` with this run's token in place of [`RUN`].
-pub(crate) fn with_token(text: &str) -> String {
-    text.replace(RUN, run_token())
+/// What either reader said as the speech files hold it: with `{run}` in place
+/// of this run's token, and with no white space around it, which is not heard
+/// (NVDA removes it, `speech/speech.py`, `processText`).
+pub(crate) fn spoken(said: &str) -> String {
+    speech::without_token(said.trim(), run_token())
 }
 
-/// What a reader said, with [`RUN`] in place of this run's token.
-pub(crate) fn without_token(said: &str) -> String {
-    speech::without_token(said, run_token())
-}
-
-/// Whether `said` starts with `text`, as a reader words it.
+/// Whether `said` holds `text`, whatever white space is in either: NVDA breaks
+/// a word where letters and digits meet ([`crate::compare::substituted`]), as
+/// in every harness window's title.
 pub(crate) fn says(said: &str, text: &str) -> bool {
-    without_token(said).starts_with(&without_token(text))
-}
-
-/// Applies the scenario's settings.
-pub(crate) fn configure(scenario: &File, settings: &mut Settings) {
-    for setting in &scenario.settings {
-        match setting {
-            Setting::ReportBackgroundProgressBars(on) => {
-                settings.reader.report_background_progress_bars = *on;
-            }
-        }
-    }
+    let joined = |text: &str| text.split_whitespace().collect::<String>();
+    joined(said).contains(&joined(text))
 }
 
 fn text_of(found: &Found, text: &Text) -> io::Result<String> {
@@ -103,9 +89,21 @@ fn first_line(text: &str) -> &str {
         .unwrap_or("blank")
 }
 
-/// Runs `fixture` once the reader is ready. `hear` waits for the reader to
-/// have said something that starts with a text, and nothing more since.
+/// Runs the scenario's fixtures once the reader is ready. `hear` waits for
+/// the reader to have said something that holds a text, and nothing more
+/// since.
 pub(crate) fn open(
+    found: &Found,
+    scenario: &mut Scenario,
+    hear: &mut dyn FnMut(&mut Scenario, &str) -> io::Result<()>,
+) -> io::Result<Front> {
+    for fixture in &found.scenario.fixtures {
+        open_one(found, fixture, scenario, hear)?;
+    }
+    Front::of(scenario, &harness_marker(&found.scenario.name))
+}
+
+fn open_one(
     found: &Found,
     fixture: &Fixture,
     scenario: &mut Scenario,
@@ -115,27 +113,31 @@ pub(crate) fn open(
     match fixture {
         Fixture::Notepad(text) => {
             scenario.bring_document_forward(name)?;
+            // NVDA says a text's name, role and caret line in one utterance
+            // (`speech/speech.py`, `getObjectSpeech`).
             hear(scenario, first_line(&text_of(found, text)?))
         }
         Fixture::TextBox(text) => {
             let text = text_of(found, text)?.replace('\n', "\r\n");
             text_box::open(scenario, name, text_box::BOX_NAME, &text)?;
+            // As Notepad's.
             hear(scenario, first_line(&text))
         }
-        Fixture::Console | Fixture::WindowsTerminal => {
-            let state = if *fixture == Fixture::Console {
-                terminal::open_console_host(scenario, name, &[])?
-            } else {
-                terminal::open_windows_terminal(scenario, name, &[])?
-            };
+        Fixture::WindowsTerminal => {
+            let state = terminal::open_windows_terminal(scenario, name, &[])?;
             let ScenarioState::Window {
                 title, directory, ..
             } = &state
             else {
                 return Err(io::Error::other("a terminal fixture opens a window"));
             };
+            // NVDA says the window as its focus enters it, and the terminal,
+            // which has the same name (`NVDAObjects/__init__.py`,
+            // `event_focusEntered` and `event_gainFocus`).
             hear(scenario, title)?;
             terminal::show_first_prompt(scenario, title, directory)?;
+            // NVDA says each new line on its own, once the focused terminal
+            // is monitored (`NVDAObjects/behaviors.py`, `LiveText`).
             hear(scenario, terminal::PROMPT)
         }
         Fixture::ExplorerFolder(folder) => {
@@ -150,12 +152,11 @@ pub(crate) fn open(
                 .or(names.first())
                 .and_then(|name| name.split('\\').next())
                 .ok_or_else(|| io::Error::other(format!("{folder} holds no file")))?;
-            held(&Evidence::Focus(first.to_owned()), None, scenario)?;
+            held(&Evidence::Focus(first.to_owned()), scenario)?;
+            // NVDA says the item's name, whether it is selected and its place
+            // (`NVDAObjects/UIA/__init__.py`, `UIItem`), after any
+            // placeholder that had the focus before it.
             hear(scenario, first)
-        }
-        Fixture::SettingsPage(uri) => {
-            let window = scenario.open_settings_page(uri)?;
-            hear(scenario, &window.title)
         }
     }
 }
@@ -175,76 +176,62 @@ fn list(folder: &Path, under: &str, items: &mut Vec<String>) -> io::Result<()> {
     Ok(())
 }
 
-/// Does `action`.
-pub(crate) fn perform(action: &Action, scenario: &mut Scenario) -> io::Result<()> {
-    match action {
-        Action::Press(keys) => scenario.send_keys(&[&keys.pressed()]),
-        Action::PressTwice(keys) => scenario.send_keys(&[&keys.pressed(), &keys.pressed()]),
-        Action::Type(text) => scenario.type_text(text),
-        Action::Focus(id) => scenario.focus_by_automation_id(id).map(|_| ()),
-        Action::Front(window) => scenario.bring_window_forward(&with_token(&window.title)),
-        Action::Close(title) => scenario.close_launched(&with_token(title)),
+/// The window a scenario's input goes to, by its handle, since File Explorer
+/// retitles its window as it navigates.
+#[derive(Debug)]
+pub(crate) struct Front {
+    window: u64,
+}
+
+impl Front {
+    /// The window in front, which is titled with `marker`.
+    fn of(scenario: &mut Scenario, marker: &str) -> io::Result<Self> {
+        let front = scenario.agent().foreground_info()?.foreground;
+        match front {
+            Some(front) if front.title.contains(marker) => Ok(Self {
+                window: front.window,
+            }),
+            other => Err(io::Error::other(format!(
+                "the window in front is not titled {marker:?}: {other:?}"
+            ))),
+        }
+    }
+
+    /// Does `step`, and waits for its evidence. This alone sends a scenario's
+    /// input, and only to this window while it is in front.
+    pub(crate) fn step(&self, step: &Step, scenario: &mut Scenario) -> io::Result<()> {
+        let front = scenario.agent().foreground_info()?.foreground;
+        if front.as_ref().map(|front| front.window) != Some(self.window) {
+            return Err(io::Error::other(format!(
+                "another window is in front, so no input was sent: {front:?}"
+            )));
+        }
+        match &step.action {
+            Action::Press(keys) => scenario.send_keys(&[&keys.pressed()]),
+            Action::PressTwice(keys) => scenario.send_keys(&[&keys.pressed(), &keys.pressed()]),
+            Action::Type(text) => scenario.type_text(text),
+        }?;
+        held(&step.until, scenario)
     }
 }
 
-/// Where the caret is, when `until` is about its having moved since.
-pub(crate) fn before(until: &Evidence, scenario: &mut Scenario) -> io::Result<Option<u32>> {
-    match until {
-        Evidence::CaretBy(_) => scenario
-            .agent()
-            .caret_offset(None, WINDOW_TIMEOUT)
-            .map(Some),
-        _ => Ok(None),
-    }
-}
-
-/// Waits for `until` in the application, the caret having been at `before`.
-pub(crate) fn held(
-    until: &Evidence,
-    before: Option<u32>,
-    scenario: &mut Scenario,
-) -> io::Result<()> {
-    let (wanted, got) = match until {
-        Evidence::CaretAt(_) | Evidence::CaretBy(_) => {
-            let wanted = match until {
-                Evidence::CaretAt(offset) => Some(*offset),
-                Evidence::CaretBy(moved) => {
-                    before.and_then(|before| before.checked_add_signed(*moved))
-                }
-                _ => None,
-            };
-            let wanted =
-                wanted.ok_or_else(|| io::Error::other(format!("{until} from {before:?}")))?;
-            let got = scenario
-                .agent()
-                .caret_offset(Some(wanted), WINDOW_TIMEOUT)?;
-            (wanted.to_string(), got.to_string())
+/// Waits for `until` in the application.
+fn held(until: &Evidence, scenario: &mut Scenario) -> io::Result<()> {
+    let (held, got) = match until {
+        Evidence::Caret(offset) => {
+            let got = scenario.agent().caret_offset(*offset, WINDOW_TIMEOUT)?;
+            (got == *offset, got.to_string())
         }
         Evidence::Focus(name) => {
-            let name = with_token(name);
-            let got = scenario.agent().focus_named(&name, WINDOW_TIMEOUT)?;
-            (name, got)
-        }
-        Evidence::Front(window) => {
-            let title = with_token(&window.title);
-            let front = scenario.wait_for_window_in_front(&title, WINDOW_TIMEOUT)?;
-            (window.image.to_lowercase(), front.image.to_lowercase())
-        }
-        Evidence::Gone(title) => {
-            let title_contains = with_token(title);
-            let absent = WindowCondition::Absent { title_contains };
-            let (gone, _) = scenario.agent().wait_for_window(absent, WINDOW_TIMEOUT)?;
-            (
-                "gone".to_owned(),
-                if gone { "gone" } else { "open" }.to_owned(),
-            )
+            let got = scenario.agent().focus_named(name, WINDOW_TIMEOUT)?;
+            (got == *name, got)
         }
         Evidence::LastLine(line) => {
             return scenario.wait_for_last_shown_line(line, WINDOW_TIMEOUT);
         }
         Evidence::Handled => return Ok(()),
     };
-    if got == wanted {
+    if held {
         Ok(())
     } else {
         Err(io::Error::other(format!(
@@ -253,138 +240,81 @@ pub(crate) fn held(
     }
 }
 
-/// Does the scenario's teardown.
-pub(crate) fn tear_down(found: &Found, scenario: &mut Scenario) {
-    for step in &found.scenario.teardown {
-        perform(&step.action, scenario)
-            .and_then(|()| {
-                step.until
-                    .as_ref()
-                    .map_or(Ok(()), |until| held(until, None, scenario))
-            })
-            .unwrap_or_else(|error| panic!("{}: {error}", step.action));
-    }
-}
-
-/// What a scenario's folder says a live run may say.
-#[derive(Debug)]
-struct Snapshot {
-    units: Units<Expected>,
-    spans: Units<Vec<Span>>,
-}
-
 /// Verbatim's live run of a scenario file.
 #[derive(Debug)]
 pub struct Live {
     found: &'static Found,
+    front: Front,
     /// `None` until the scenario has one.
-    snapshot: Option<Snapshot>,
+    snapshot: Option<Steps<Expected>>,
     /// NVDA's worlds whose snapshot the run has said so far, from 0.
     worlds: Vec<usize>,
-    said: Units<Expected>,
-}
-
-fn read<T>(
-    folder: &Path,
-    name: &str,
-    parse: impl Fn(&str) -> Result<T, String>,
-) -> io::Result<Option<T>> {
-    let path = folder.join(name);
-    if !path.exists() {
-        return Ok(None);
-    }
-    let text = fs::read_to_string(&path)?;
-    parse(&text)
-        .map(Some)
-        .map_err(|error| io::Error::other(format!("{}: {error}", path.display())))
+    said: Steps<Expected>,
 }
 
 impl Live {
     pub(crate) fn set_up(found: &'static Found, scenario: &mut Scenario) -> io::Result<Self> {
-        let folder = found.folder();
-        let snapshot = match read(&folder, files::SNAPSHOT, speech::parse_snapshot)? {
-            None => None,
-            Some(units) => Some(Snapshot {
-                units,
-                spans: read(&folder, files::LIVE, live::parse)?.unwrap_or_default(),
-            }),
+        let path = found.folder().join(files::SNAPSHOT);
+        let snapshot = if path.exists() {
+            let parsed = speech::parse_snapshot(&fs::read_to_string(&path)?);
+            let refused = |error| io::Error::other(format!("{}: {error}", path.display()));
+            Some(parsed.map_err(refused)?)
+        } else {
+            None
         };
-        for fixture in &found.scenario.fixtures {
-            open(found, fixture, scenario, &mut |scenario, text| {
-                while !says(&scenario.speech().take_next(STEP_TIMEOUT).text, text) {}
-                scenario.take_until_idle();
-                Ok(())
-            })?;
-        }
-        for step in &found.scenario.setup {
-            perform(&step.action, scenario)?;
-            if let Some(until) = &step.until {
-                held(until, None, scenario)?;
-            }
+        let front = open(found, scenario, &mut |scenario, text| {
+            while !says(&scenario.speech().take_next(STEP_TIMEOUT).text, text) {}
             scenario.take_until_idle();
-        }
+            Ok(())
+        })?;
         Ok(Self {
             found,
+            front,
             snapshot,
             worlds: vec![0, 1],
             said: Vec::new(),
         })
     }
 
-    /// Walks the body, holding each unit's speech to the snapshot.
+    /// Walks the steps, holding each one's speech to the snapshot.
     pub(crate) fn walk(&mut self, scenario: &mut Scenario) {
-        let found = self.found;
-        for (unit, headings) in found.scenario.body.iter().zip(found.scenario.headings()) {
-            let name = headings.join(", ");
-            let moved = before(&unit.until, scenario).and_then(|caret| {
-                for action in unit.joined.iter().chain([&unit.action]) {
-                    perform(action, scenario)?;
-                }
-                held(&unit.until, caret, scenario)
-            });
-            moved.unwrap_or_else(|error| panic!("{name}: {error}"));
-            self.hear(headings, scenario)
-                .unwrap_or_else(|problem| panic!("{name}: {problem}"));
+        for step in &self.found.scenario.steps {
+            let heading = step.heading();
+            self.front
+                .step(step, scenario)
+                .map_err(|error| error.to_string())
+                .and_then(|()| self.hear(&heading, scenario))
+                .unwrap_or_else(|problem| panic!("{heading}: {problem}"));
         }
-        let folder = found.folder();
         assert!(
-            self.snapshot.is_some() || found.scenario.group == Group::Measure,
+            self.snapshot.is_some(),
             "{} has no {}: what this run said is in its artifacts, {SAID}, for cargo xtask scenario accept {}",
-            folder.display(),
+            self.found.folder().display(),
             files::SNAPSHOT,
-            found.scenario.name
+            self.found.scenario.name
         );
     }
 
-    /// Takes one unit's speech, keeps it among the artifacts, and holds it to
-    /// the snapshot of some world that the units before it met too.
-    fn hear(&mut self, headings: Vec<String>, scenario: &mut Scenario) -> Result<(), String> {
+    /// Takes one step's speech, keeps it among the artifacts, and holds it to
+    /// the snapshot of some world that the steps before it met too.
+    fn hear(&mut self, heading: &str, scenario: &mut Scenario) -> Result<(), String> {
         let expected = match &self.snapshot {
             None => None,
-            Some(snapshot) => {
-                let unit = |(of, _): &&(Vec<String>, _)| *of == headings;
-                let (_, expected) = snapshot
-                    .units
-                    .iter()
-                    .find(unit)
-                    .ok_or("the snapshot does not have it")?;
-                let spans = snapshot.spans.iter().find(|(of, _)| *of == headings);
-                Some((expected.worlds(), spans.map_or(&[][..], |spans| &spans.1)))
+            Some(steps) => {
+                let step = steps.iter().find(|(of, _)| of == heading);
+                Some(&step.ok_or("the snapshot does not have it")?.1.speech.0)
             }
         };
-        let judge = |worlds: &[usize], lines: &[Line], ended| -> Vec<(usize, Judged)> {
-            let judged = |world: &usize| {
-                expected.map(|(of, spans)| (*world, live::judge(of[*world], spans, lines, ended)))
-            };
-            worlds.iter().filter_map(judged).collect()
-        };
         let mut heard: Vec<Heard> = Vec::new();
-        loop {
+        while let Some(expected) = expected {
             let lines: Vec<Line> = heard.iter().map(|said| line(said, None)).collect();
-            let judged = judge(&self.worlds, &lines, false);
-            let whole = judged.iter().any(|(_, judged)| *judged == Judged::Whole);
-            let more = judged.iter().any(|(_, judged)| *judged == Judged::More);
-            if whole || !more {
+            let worlds = self.worlds.iter();
+            let left: Vec<usize> = worlds
+                .filter_map(|world| left(&expected[*world], &lines))
+                .collect();
+            // Once some world's speech is whole, what follows comes with the
+            // idle report.
+            if left.is_empty() || left.contains(&0) {
                 break;
             }
             heard.push(scenario.speech().take_next(STEP_TIMEOUT));
@@ -396,27 +326,25 @@ impl Live {
             let ending = ending.ok_or_else(|| format!("{:?} did not end", said.text))?;
             lines.push(line(said, Some(&ending)));
         }
-        let met: Vec<usize> = judge(&self.worlds, &lines, true)
-            .into_iter()
-            .filter(|(_, judged)| *judged == Judged::Whole)
-            .map(|(world, _)| world)
-            .collect();
-        let problem = expected.filter(|_| met.is_empty()).map(|(of, _)| {
-            let mut problem = "Verbatim said\n".to_owned();
-            listed(&lines, &mut problem);
+        let mut problem = None;
+        if let Some(expected) = expected {
+            let mut differs = format!("Verbatim said\n{}", listed(&lines));
             for world in &self.worlds {
-                let _ = writeln!(problem, "and its snapshot on world {} is", world + 1);
-                listed(of[*world], &mut problem);
+                let snapshot = listed(&expected[*world]);
+                let _ = write!(
+                    differs,
+                    "and its snapshot on world {} is\n{snapshot}",
+                    world + 1
+                );
             }
-            problem
-        });
-        if expected.is_some() {
-            self.worlds = met;
+            self.worlds.retain(|world| expected[*world] == lines);
+            problem = self.worlds.is_empty().then_some(differs);
         }
-        let speech = Both([lines.clone(), lines]);
-        let differs = None;
-        self.said
-            .push((headings, Expected::Nvda { speech, differs }));
+        let expected = Expected {
+            speech: Both([lines.clone(), lines]),
+            differs: None,
+        };
+        self.said.push((heading.to_owned(), expected));
         let name = &self.found.scenario.name;
         let dir = artifacts::scenario_dir(&artifacts::artifacts_root(), name);
         fs::create_dir_all(&dir)
@@ -426,13 +354,12 @@ impl Live {
     }
 }
 
-fn listed(lines: &[Line], out: &mut String) {
-    if lines.is_empty() {
-        out.push_str("  nothing\n");
-    }
-    for line in lines {
-        let _ = writeln!(out, "  {line}");
-    }
+/// How many of `expected`'s lines are left to say after `lines`, however
+/// those ended; `None` when they are not its start.
+fn left(expected: &[Line], lines: &[Line]) -> Option<usize> {
+    let mut both = expected.iter().zip(lines);
+    let left = expected.len().checked_sub(lines.len());
+    left.filter(|_| both.all(|(expected, line)| expected.says_as(line)))
 }
 
 /// What Verbatim said as a line of the snapshot, cut off when it ended so,
@@ -441,9 +368,36 @@ fn line(heard: &Heard, ending: Option<&UtteranceEnding>) -> Line {
     if let Some(sound) = heard.text.strip_prefix("sound: ") {
         return Line::Sound(sound.to_owned());
     }
-    let said = without_token(&heard.text);
+    let said = spoken(&heard.text);
     match ending {
         None | Some(UtteranceEnding::Completed) => Line::Say(said),
         Some(_) => Line::Cut(said),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_live_run_waits_for_the_rest_of_a_worlds_speech() {
+        let say = |text: &str| Line::Say(text.to_owned());
+        let expected = [say("a"), Line::Cut("b".to_owned())];
+        assert_eq!(left(&expected, &[]), Some(2));
+        assert_eq!(left(&expected, &[say("a")]), Some(1));
+        assert_eq!(left(&expected, &[say("b")]), None);
+        // An utterance still playing has no ending to judge.
+        assert_eq!(left(&expected, &[say("a"), say("b")]), Some(0));
+        assert_eq!(left(&expected, &[say("a"), say("b"), say("c")]), None);
+    }
+
+    #[test]
+    fn a_readers_words_hold_a_title_however_it_is_broken() {
+        assert!(says(
+            "verbatim-e 2e-x-mwp 1l terminal",
+            "verbatim-e2e-x-mwp1l"
+        ));
+        assert!(!says("terminal", "verbatim-e2e-x-mwp1l"));
+        assert_eq!(spoken("text editor alpha\r\n"), "text editor alpha");
     }
 }

@@ -1027,12 +1027,12 @@ impl AgentClient {
 
     /// Where the caret is in the focused element's text
     /// ([`Request::CaretOffset`]), once it is `want` or `timeout` has
-    /// passed when there is one.
+    /// passed.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails.
-    pub fn caret_offset(&mut self, want: Option<u32>, timeout: Duration) -> io::Result<u32> {
+    pub fn caret_offset(&mut self, want: u32, timeout: Duration) -> io::Result<u32> {
         let request = Request::CaretOffset {
             want,
             timeout_ms: millis(timeout),

@@ -506,12 +506,7 @@ fn ci() -> ExitCode {
     println!("xtask ci: scenario files");
     check(
         "scenario files",
-        verbatim_scenario::files::check(root).map_err(|problems| {
-            problems.join(
-                "
-",
-            )
-        }),
+        verbatim_scenario::files::check(root).map_err(|problems| problems.join("\n")),
     );
     println!("xtask ci: documents' links and paths");
     if docs::run() != ExitCode::SUCCESS {

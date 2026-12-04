@@ -35,8 +35,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use verbatim_scenario::scenario::Group;
-
 /// The checked-in table of median durations.
 const DURATIONS: &str = include_str!("../e2e-durations.txt");
 
@@ -142,7 +140,7 @@ pub fn read_suite() -> Result<Vec<String>, String> {
     let in_suite = files
         .into_iter()
         .map(|found| found.scenario)
-        .filter(|scenario| scenario.local_only.is_none() && scenario.group == Group::Suite);
+        .filter(|scenario| scenario.local_only.is_none());
     suite.extend(in_suite.map(|scenario| scenario.name));
     Ok(suite)
 }

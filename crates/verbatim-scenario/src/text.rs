@@ -34,39 +34,6 @@ pub fn read(written: &str) -> Result<String, String> {
     Ok(written.to_owned())
 }
 
-/// The words of `line`, separated by white space outside double quotes: a
-/// word is plain, a JSON string, or a name, `=` and either.
-///
-/// # Errors
-///
-/// Returns an error when a quote is not closed.
-pub fn words(line: &str) -> Result<Vec<String>, String> {
-    let mut words = Vec::new();
-    let mut word = String::new();
-    let mut quoted = false;
-    let mut escaped = false;
-    for c in line.chars() {
-        if c.is_whitespace() && !quoted {
-            if !word.is_empty() {
-                words.push(std::mem::take(&mut word));
-            }
-            continue;
-        }
-        if c == '"' && !escaped {
-            quoted = !quoted;
-        }
-        escaped = quoted && c == '\\' && !escaped;
-        word.push(c);
-    }
-    if quoted {
-        return Err(format!("a quote is not closed: {line}"));
-    }
-    if !word.is_empty() {
-        words.push(word);
-    }
-    Ok(words)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,18 +53,5 @@ mod tests {
         }
         assert!(read("").is_err());
         assert!(read("\"a").is_err());
-    }
-
-    #[test]
-    fn a_quoted_word_holds_white_space_and_escaped_quotes() {
-        assert_eq!(
-            words(r#"notepad  text="a \" b" x"#),
-            Ok(vec![
-                "notepad".to_owned(),
-                r#"text="a \" b""#.to_owned(),
-                "x".to_owned()
-            ])
-        );
-        assert!(words("a \"b").is_err());
     }
 }

@@ -5,6 +5,6 @@ fixture windows-terminal
 
 body
 type echo hello
-  until last-line ready>echo hello
+  until last-line ready> echo hello
 press enter
   until last-line ready>

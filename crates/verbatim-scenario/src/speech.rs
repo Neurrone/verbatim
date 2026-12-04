@@ -43,6 +43,15 @@ impl Line {
             _ => Err(format!("{line:?} is no speech line")),
         }
     }
+
+    /// Whether the two are the same speech, however each ended.
+    #[must_use]
+    pub fn says_as(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Say(one) | Self::Cut(one), Self::Say(two) | Self::Cut(two)) => one == two,
+            _ => self == other,
+        }
+    }
 }
 
 impl std::fmt::Display for Line {
@@ -56,26 +65,28 @@ impl std::fmt::Display for Line {
     }
 }
 
-/// One unit's speech in NVDA's two runs, or on their two worlds.
+/// `lines` as a person reads them, each indented.
+#[must_use]
+pub fn listed(lines: &[Line]) -> String {
+    let mut out = String::new();
+    write_lines(lines, "  ", &mut out);
+    out
+}
+
+/// One step's speech in NVDA's two runs, or on their two worlds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Both(pub [Vec<Line>; 2]);
 
 impl Both {
-    /// Whether nothing was said in either.
-    #[must_use]
-    pub fn is_silent(&self) -> bool {
-        self.0.iter().all(Vec::is_empty)
-    }
-
     fn write(&self, label: &str, out: &mut String) {
         let [first, second] = &self.0;
         if first == second {
-            write_lines(first, out);
+            write_lines(first, "", out);
             return;
         }
         for (number, lines) in [(1, first), (2, second)] {
             let _ = writeln!(out, "{label} {number}");
-            write_lines(lines, out);
+            write_lines(lines, "", out);
         }
     }
 
@@ -101,12 +112,12 @@ impl Both {
     }
 }
 
-fn write_lines(lines: &[Line], out: &mut String) {
+fn write_lines(lines: &[Line], indent: &str, out: &mut String) {
     if lines.is_empty() {
-        out.push_str("nothing\n");
+        let _ = writeln!(out, "{indent}nothing");
     }
     for line in lines {
-        let _ = writeln!(out, "{line}");
+        let _ = writeln!(out, "{indent}{line}");
     }
 }
 
@@ -118,140 +129,102 @@ fn parse_lines(lines: &[&str]) -> Result<Vec<Line>, String> {
     }
 }
 
-/// What a speech file holds for each unit of the body: its headings and its
-/// speech.
-pub type Units<T> = Vec<(Vec<String>, T)>;
+/// What a speech file holds for each step: its heading and its speech.
+pub type Steps<T> = Vec<(String, T)>;
 
-/// The headings of `units`.
-#[must_use]
-pub fn headings<T>(units: &Units<T>) -> Vec<Vec<String>> {
-    units.iter().map(|(headings, _)| headings.clone()).collect()
-}
-
-/// What Verbatim is expected to say in one unit.
+/// What Verbatim is expected to say in one step.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Expected {
-    /// On each of NVDA's worlds.
-    Nvda {
-        /// The speech.
-        speech: Both,
-        /// The parity entry that says why it differs from NVDA's.
-        differs: Option<String>,
-    },
-    /// On Verbatim's own world alone.
-    Verbatim(Vec<Line>),
-}
-
-impl Expected {
-    /// What a live run may say.
-    #[must_use]
-    pub fn worlds(&self) -> [&[Line]; 2] {
-        match self {
-            Self::Nvda { speech, .. } => [&speech.0[0], &speech.0[1]],
-            Self::Verbatim(lines) => [lines, lines],
-        }
-    }
+pub struct Expected {
+    /// The speech on each of NVDA's worlds.
+    pub speech: Both,
+    /// The parity entry that says why it differs from NVDA's.
+    pub differs: Option<String>,
 }
 
 /// `nvda.txt`'s text.
 #[must_use]
-pub fn write_nvda(name: &str, units: &Units<Both>) -> String {
-    write_units(
-        &format!("# NVDA's speech for {name}, from the body's first step."),
-        units,
+pub fn write_nvda(name: &str, steps: &Steps<Both>) -> String {
+    write_steps(
+        &format!("# NVDA's speech for {name}."),
+        steps,
         |speech, out| speech.write("run", out),
     )
 }
 
-/// The units of `nvda.txt`.
+/// The steps of `nvda.txt`.
 ///
 /// # Errors
 ///
-/// Returns an error naming the unit that is not as [`write_nvda`] writes it.
-pub fn parse_nvda(text: &str) -> Result<Units<Both>, String> {
-    parse_units(text, |lines| Both::parse("run", lines))
+/// Returns an error naming the step that is not as [`write_nvda`] writes it.
+pub fn parse_nvda(text: &str) -> Result<Steps<Both>, String> {
+    parse_steps(text, |lines| Both::parse("run", lines))
 }
 
 /// `snapshot.txt`'s text.
 #[must_use]
-pub fn write_snapshot(name: &str, units: &Units<Expected>) -> String {
-    write_units(
-        &format!("# Verbatim's expected speech for {name}, from the body's first step."),
-        units,
-        |expected, out| match expected {
-            Expected::Nvda { speech, differs } => {
-                if let Some(entry) = differs {
-                    let _ = writeln!(out, "differs {entry}");
-                }
-                speech.write("world", out);
+pub fn write_snapshot(name: &str, steps: &Steps<Expected>) -> String {
+    write_steps(
+        &format!("# Verbatim's expected speech for {name}."),
+        steps,
+        |expected, out| {
+            if let Some(entry) = &expected.differs {
+                let _ = writeln!(out, "differs {entry}");
             }
-            Expected::Verbatim(lines) => {
-                out.push_str("world verbatim\n");
-                write_lines(lines, out);
-            }
+            expected.speech.write("world", out);
         },
     )
 }
 
-/// The units of `snapshot.txt`.
+/// The steps of `snapshot.txt`.
 ///
 /// # Errors
 ///
-/// Returns an error naming the unit that is not as [`write_snapshot`]
+/// Returns an error naming the step that is not as [`write_snapshot`]
 /// writes it.
-pub fn parse_snapshot(text: &str) -> Result<Units<Expected>, String> {
-    parse_units(text, |lines| match lines {
-        ["world verbatim", lines @ ..] => parse_lines(lines).map(Expected::Verbatim),
-        [first, lines @ ..] if first.starts_with("differs ") => Ok(Expected::Nvda {
+pub fn parse_snapshot(text: &str) -> Result<Steps<Expected>, String> {
+    parse_steps(text, |mut lines| {
+        let differs = lines.first().and_then(|line| line.strip_prefix("differs "));
+        if differs.is_some() {
+            lines = &lines[1..];
+        }
+        Ok(Expected {
             speech: Both::parse("world", lines)?,
-            differs: Some(first["differs ".len()..].to_owned()),
-        }),
-        lines => Ok(Expected::Nvda {
-            speech: Both::parse("world", lines)?,
-            differs: None,
-        }),
+            differs: differs.map(str::to_owned),
+        })
     })
 }
 
-fn write_units<T>(title: &str, units: &Units<T>, write: impl Fn(&T, &mut String)) -> String {
+fn write_steps<T>(title: &str, steps: &Steps<T>, write: impl Fn(&T, &mut String)) -> String {
     let mut out = format!("{title}\n");
-    for (headings, unit) in units {
-        out.push('\n');
-        for heading in headings {
-            let _ = writeln!(out, "{heading}");
-        }
-        write(unit, &mut out);
+    for (heading, step) in steps {
+        let _ = writeln!(out, "\n{heading}");
+        write(step, &mut out);
     }
     out
 }
 
-/// The units of a speech file, each unit's lines read by `parse`.
-pub(crate) fn parse_units<T>(
+fn parse_steps<T>(
     text: &str,
     parse: impl Fn(&[&str]) -> Result<T, String>,
-) -> Result<Units<T>, String> {
+) -> Result<Steps<T>, String> {
     let is_heading = |line: &&str| line.starts_with("step ");
     let mut lines = text
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .peekable();
-    let mut units = Vec::new();
-    while lines.peek().is_some() {
-        let mut headings = Vec::new();
-        while let Some(heading) = lines.next_if(is_heading) {
-            headings.push(heading.to_owned());
+    let mut steps = Vec::new();
+    while let Some(heading) = lines.next() {
+        if !is_heading(&heading) {
+            return Err(format!("{heading:?} comes before any step"));
         }
-        let mut unit = Vec::new();
+        let mut step = Vec::new();
         while let Some(line) = lines.next_if(|line| !is_heading(line)) {
-            unit.push(line);
+            step.push(line);
         }
-        let Some(last) = headings.last() else {
-            return Err(format!("{:?} comes before any step", unit[0]));
-        };
-        let unit = parse(&unit).map_err(|error| format!("{last}: {error}"))?;
-        units.push((headings, unit));
+        let step = parse(&step).map_err(|error| format!("{heading}: {error}"))?;
+        steps.push((heading.to_owned(), step));
     }
-    Ok(units)
+    Ok(steps)
 }
 
 /// `said` with this run's `token` written [`crate::scenario::RUN`], found
@@ -293,32 +266,29 @@ mod tests {
 
     #[test]
     fn nvdas_speech_reads_back_as_written() {
-        let text = "# NVDA's speech for x, from the body's first step.
+        let text = "# NVDA's speech for x.
 
-step 1: press escape
-step 2: press downarrow
+step 1: press downarrow
 say alpha  2 of 4
 tone 440 40
 
-step 3: press a
+step 2: press a
 run 1
 nothing
 run 2
 cut \"\"
 sound error
 ";
-        let units = parse_nvda(text).expect("parses");
-        assert_eq!(units.len(), 2);
-        assert_eq!(units[0].0.len(), 2);
+        let steps = parse_nvda(text).expect("parses");
         let tone = Line::Tone { hertz: 440, ms: 40 };
-        assert_eq!(units[0].1.0[1], [say("alpha  2 of 4"), tone]);
-        assert_eq!(units[1].1.0[0], []);
-        assert_eq!(write_nvda("x", &units), text);
+        assert_eq!(steps[0].1.0[1], [say("alpha  2 of 4"), tone]);
+        assert_eq!(steps[1].1.0[0], []);
+        assert_eq!(write_nvda("x", &steps), text);
     }
 
     #[test]
     fn a_snapshot_reads_back_as_written() {
-        let text = "# Verbatim's expected speech for x, from the body's first step.
+        let text = "# Verbatim's expected speech for x.
 
 step 1: press a
 differs docs/parity/text.md#caret
@@ -328,16 +298,12 @@ world 2
 say b
 
 step 2: press b
-world verbatim
-say c
-
-step 3: press c
 nothing
 ";
-        let units = parse_snapshot(text).expect("parses");
-        assert_eq!(units[0].1.worlds(), [&[say("a")], &[say("b")]]);
-        assert_eq!(units[1].1, Expected::Verbatim(vec![say("c")]));
-        assert_eq!(write_snapshot("x", &units), text);
+        let steps = parse_snapshot(text).expect("parses");
+        assert_eq!(steps[0].1.speech.0, [[say("a")], [say("b")]]);
+        assert_eq!(steps[1].1.differs, None);
+        assert_eq!(write_snapshot("x", &steps), text);
     }
 
     #[test]

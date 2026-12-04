@@ -13,8 +13,10 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationTextPattern, IUIAutomationTextRange,
-    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, UIA_TextPatternId,
+    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, UIA_E_ELEMENTNOTAVAILABLE,
+    UIA_TextPatternId,
 };
+use windows::core::HRESULT;
 
 use crate::focus::{FocusHandler, focus_wake, found, text_handlers, through_uia, until_found};
 
@@ -27,15 +29,15 @@ fn automation() -> io::Result<IUIAutomation> {
         .map_err(io::Error::other)
 }
 
-/// The caret's offset in the focused element's text, in characters from 0, a
-/// line's end as one: read at once when `want` is `None`, and otherwise
-/// waited for up to `timeout` to be `want`. Returns the last one read.
+/// Waits up to `timeout` for the caret's offset in the focused element's
+/// text, in characters from 0, a line's end as one, to be `want`, and returns
+/// the last one read.
 ///
 /// # Errors
 ///
 /// Returns an error if UI Automation cannot be reached, the focus has no
 /// text or no caret, or a read fails.
-pub fn caret_offset(want: Option<u32>, timeout: Duration) -> io::Result<u32> {
+pub fn caret_offset(want: u32, timeout: Duration) -> io::Result<u32> {
     through_uia("CaretOffset", || {
         let automation = automation()?;
         // SAFETY: plain COM calls on live interfaces.
@@ -46,9 +48,6 @@ pub fn caret_offset(want: Option<u32>, timeout: Duration) -> io::Result<u32> {
             "GetCurrentPatternAs for the text pattern",
             || "the focused element has no text pattern".to_owned(),
         )?;
-        let Some(want) = want else {
-            return read_caret(&pattern);
-        };
         let (handlers, wakes) = text_handlers(&automation, &focus)?;
         let mut last = None;
         let met = until_found(
@@ -121,11 +120,13 @@ pub fn focus_named(name: &str, timeout: Duration) -> io::Result<String> {
             || {
                 while wakes.try_recv().is_ok() {}
                 // SAFETY: as above.
-                let focus = unsafe { automation.GetFocusedElement() }.map_err(io::Error::other)?;
-                // SAFETY: as above.
-                last = unsafe { focus.CurrentName() }
-                    .map_err(io::Error::other)?
-                    .to_string();
+                let read = unsafe { automation.GetFocusedElement() }
+                    // SAFETY: as above.
+                    .and_then(|focus| unsafe { focus.CurrentName() });
+                match unless_gone(read)? {
+                    Some(read) => last = read.to_string(),
+                    None => return Ok(None),
+                }
                 Ok((last == name).then_some(()))
             },
             &wakes,
@@ -137,9 +138,30 @@ pub fn focus_named(name: &str, timeout: Duration) -> io::Result<String> {
     })
 }
 
+/// What was read, `None` of an element that went while it was read: the
+/// focus has moved on, and its next event brings the next read. File Explorer
+/// gives the focus for a moment to a placeholder while it loads a folder.
+fn unless_gone<T>(read: windows::core::Result<T>) -> io::Result<Option<T>> {
+    match read {
+        Ok(read) => Ok(Some(read)),
+        Err(error) if error.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed()) => Ok(None),
+        Err(error) => Err(io::Error::other(error)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::characters;
+    use windows::Win32::Foundation::E_FAIL;
+
+    use super::*;
+
+    #[test]
+    fn an_element_that_went_is_waited_past_and_a_failed_read_ends_the_wait() {
+        let gone = HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed());
+        assert_eq!(unless_gone(Ok(1)).expect("read"), Some(1));
+        assert_eq!(unless_gone::<u32>(Err(gone.into())).expect("gone"), None);
+        assert!(unless_gone::<u32>(Err(E_FAIL.into())).is_err());
+    }
 
     #[test]
     fn a_lines_end_is_one_character_however_it_is_written() {

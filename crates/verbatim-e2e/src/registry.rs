@@ -294,15 +294,10 @@ impl ScenarioDef {
     /// The scenario of a file.
     #[must_use]
     pub fn of_file(found: &'static Found) -> Self {
-        use verbatim_scenario::scenario::Group as FileGroup;
         let scenario = &found.scenario;
         Self {
             name: &scenario.name,
-            group: match scenario.group {
-                FileGroup::Suite => Group::Suite,
-                FileGroup::Demo => Group::Demo,
-                FileGroup::Measure => Group::Measure,
-            },
+            group: Group::Suite,
             compare: Compare::Refused(
                 "its file drives NVDA's recording runs (cargo xtask scenario nvda)",
             ),
@@ -311,16 +306,6 @@ impl ScenarioDef {
             expected_fallback: None,
             document: None,
             steps: Steps::File(found),
-        }
-    }
-
-    /// Applies its settings to the fixed ones.
-    fn configure(&self, settings: &mut Settings) {
-        if let Some(configure) = self.settings {
-            configure(settings);
-        }
-        if let Steps::File(found) = self.steps {
-            scenario_file::configure(&found.scenario, settings);
         }
     }
 
@@ -351,7 +336,7 @@ impl ScenarioDef {
     fn tear_down(&self, scenario: &mut Scenario, state: ScenarioState) {
         match self.steps {
             Steps::Code(_, _, teardown) => teardown(scenario, state),
-            Steps::File(found) => scenario_file::tear_down(found, scenario),
+            Steps::File(_) => {}
         }
     }
 
@@ -785,10 +770,9 @@ fn run(def: &ScenarioDef, mode: Mode) {
         });
     }
 
-    let configure = |settings: &mut Settings| def.configure(settings);
     let started = def.opened().and_then(|document| match mode {
-        Mode::Verbatim => Scenario::launch_with(&configure, document),
-        Mode::Compare => Scenario::compare_with(&configure, document),
+        Mode::Verbatim => Scenario::launch_with(def.settings, document),
+        Mode::Compare => Scenario::compare_with(def.settings, document),
     });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
@@ -1416,6 +1400,13 @@ mod tests {
                 Err(r#"deviates_from_nvda(FILE, "Review cursor columns");"#.to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn no_two_scenarios_share_a_name() {
+        let mut names = std::collections::HashSet::new();
+        let shared: Vec<_> = every().filter(|def| !names.insert(def.name)).collect();
+        assert!(shared.is_empty(), "{shared:?}");
     }
 
     /// Every deviation a scenario declares names a `###` heading of a file

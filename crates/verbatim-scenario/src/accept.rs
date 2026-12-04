@@ -4,91 +4,47 @@
 
 use std::fmt::Write as _;
 
-use crate::live::Span;
-use crate::speech::{Both, Expected, Line, Units};
+use crate::speech::{Both, Expected, Steps, listed};
 
 /// The snapshot of `said`, each step with the parity entry it cited in
 /// `old`.
 #[must_use]
-pub fn accept(said: Units<Expected>, old: &Units<Expected>) -> Units<Expected> {
+pub fn accept(said: Steps<Expected>, old: &Steps<Expected>) -> Steps<Expected> {
     said.into_iter()
-        .map(|(headings, said)| {
-            let cited =
-                old.iter()
-                    .find(|(old, _)| *old == headings)
-                    .and_then(|(_, old)| match old {
-                        Expected::Nvda { differs, .. } => differs.clone(),
-                        Expected::Verbatim(_) => None,
-                    });
-            let expected = match said {
-                Expected::Nvda { speech, .. } => Expected::Nvda {
-                    speech,
-                    differs: cited,
-                },
-                alone @ Expected::Verbatim(_) => alone,
-            };
-            (headings, expected)
+        .map(|(heading, mut expected)| {
+            let cited = old.iter().find(|(old, _)| *old == heading);
+            expected.differs = cited.and_then(|(_, old)| old.differs.clone());
+            (heading, expected)
         })
         .collect()
 }
 
-/// Each step's difference from NVDA, with the entry it cites, and each of
-/// its live run's spans, with the utterances it leaves unread.
+/// Each step's difference from NVDA, with the entry it cites.
 #[must_use]
-pub fn review(snapshot: &Units<Expected>, nvda: &Units<Both>, spans: &Units<Vec<Span>>) -> String {
+pub fn review(snapshot: &Steps<Expected>, nvda: &Steps<Both>) -> String {
     let mut out = String::new();
-    for (headings, expected) in snapshot {
-        let mut unit = String::new();
-        let said = nvda.iter().find(|unit| unit.0 == *headings);
-        if let (Expected::Nvda { speech, differs }, Some((_, nvda))) = (expected, said)
-            && speech != nvda
-        {
-            let cited = differs.as_deref().unwrap_or("no parity entry");
-            let _ = writeln!(unit, "differs from NVDA, citing {cited}");
-            for world in 0..2 {
-                if speech.0[world] != nvda.0[world] {
-                    lines(
-                        &format!("NVDA, run {}", world + 1),
-                        &nvda.0[world],
-                        &mut unit,
-                    );
-                    let label = format!("Verbatim, world {}", world + 1);
-                    lines(&label, &speech.0[world], &mut unit);
-                }
+    for (heading, Expected { speech, differs }) in snapshot {
+        let Some((_, nvda)) = nvda.iter().find(|step| step.0 == *heading) else {
+            continue;
+        };
+        if speech == nvda {
+            continue;
+        }
+        let cited = differs.as_deref().unwrap_or("no parity entry");
+        let _ = writeln!(out, "{heading}\ndiffers from NVDA, citing {cited}");
+        for (n, (nvda, verbatim)) in (1..).zip(nvda.0.iter().zip(&speech.0)) {
+            if nvda != verbatim {
+                let _ = write!(out, "NVDA, run {n}:\n{}", listed(nvda));
+                let _ = write!(out, "Verbatim, world {n}:\n{}", listed(verbatim));
             }
         }
-        for span in spans
-            .iter()
-            .filter(|unit| unit.0 == *headings)
-            .flat_map(|unit| &unit.1)
-        {
-            for expected in expected.worlds() {
-                if let Some((first, last)) = span.within(expected) {
-                    let label = format!("unread in a live run, by {}", span.allowed_by);
-                    lines(&label, &expected[first..=last], &mut unit);
-                }
-            }
-        }
-        if !unit.is_empty() {
-            let _ = writeln!(out, "{}\n{unit}", headings.join("\n"));
-        }
+        out.push('\n');
     }
     out
 }
 
-fn lines(label: &str, lines: &[Line], out: &mut String) {
-    let _ = writeln!(out, "{label}:");
-    if lines.is_empty() {
-        out.push_str("  nothing\n");
-    }
-    for line in lines {
-        let _ = writeln!(out, "  {line}");
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use crate::live;
     use crate::speech::{parse_nvda, parse_snapshot, write_snapshot};
 
     use super::*;
@@ -108,30 +64,20 @@ mod tests {
     }
 
     #[test]
-    fn the_review_shows_each_difference_and_each_span() {
-        let snapshot = parse_snapshot("step 1: press a\nsay a\nstep 2: press b\nsay b\nsay c")
-            .expect("parses");
-        let nvda = parse_nvda(
-            "step 1: press a\nrun 1\nsay a\nrun 2\nnothing\nstep 2: press b\nsay b\nsay c",
-        )
-        .expect("parses");
-        let spans = live::parse("step 2: press b\nany b c\nallowed-by t.md#x").expect("parses");
+    fn the_review_shows_each_difference() {
+        let snapshot =
+            parse_snapshot("step 1: press a\nsay a\nstep 2: press b\nsay b").expect("parses");
+        let nvda =
+            parse_nvda("step 1: press a\nrun 1\nsay a\nrun 2\nnothing\nstep 2: press b\nsay b")
+                .expect("parses");
         assert_eq!(
-            review(&snapshot, &nvda, &spans),
+            review(&snapshot, &nvda),
             "step 1: press a
 differs from NVDA, citing no parity entry
 NVDA, run 2:
   nothing
 Verbatim, world 2:
   say a
-
-step 2: press b
-unread in a live run, by t.md#x:
-  say b
-  say c
-unread in a live run, by t.md#x:
-  say b
-  say c
 
 "
         );

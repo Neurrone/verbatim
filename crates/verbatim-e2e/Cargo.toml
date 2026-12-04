@@ -37,6 +37,9 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # so it can print the end-of-run summary after every test
 # (tests/e2e.rs).
 libtest-mimic.workspace = true
+# The recorder's own parser, which a recording run's lines are held to
+# (nvda_run.rs).
+verbatim-capture.workspace = true
 
 [[test]]
 name = "e2e"

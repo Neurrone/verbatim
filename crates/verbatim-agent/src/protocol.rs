@@ -441,13 +441,12 @@ pub enum Request {
         /// How long to wait, in milliseconds.
         timeout_ms: u64,
     },
-    /// Reads where the caret is in the focused element's text, in
-    /// characters from 0, a line's end as one, waiting up to `timeout_ms`
-    /// for it to be `want` when there is one. Answered by
-    /// [`ReplyPayload::CaretOffset`].
+    /// Waits up to `timeout_ms` for the caret's offset in the focused
+    /// element's text, in characters from 0, a line's end as one, to be
+    /// `want`. Answered by [`ReplyPayload::CaretOffset`].
     CaretOffset {
         /// The offset waited for.
-        want: Option<u32>,
+        want: u32,
         /// How long to wait, in milliseconds.
         timeout_ms: u64,
     },

@@ -2017,6 +2017,7 @@ dependencies = [
  "sha2",
  "tracing",
  "verbatim-agent",
+ "verbatim-capture",
  "verbatim-config",
  "verbatim-control",
  "verbatim-core",

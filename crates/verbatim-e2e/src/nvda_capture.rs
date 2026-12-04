@@ -6,6 +6,7 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
+use std::ops::Range;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,11 +15,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use verbatim_scenario::scenario::{Action, Evidence, Setting};
+use verbatim_scenario::scenario::{Action, Evidence, Step};
 use verbatim_scenario::speech::Line;
 use verbatim_world::format::{Key, Line as WorldLine};
 
-use crate::recorder::Clock;
+use crate::recorder::{Clock, Input};
+use crate::scenario_file::{says, spoken};
 use crate::timeline::Timeline;
 
 const PLUGIN: &str = include_str!("../nvda/verbatimCapture.py");
@@ -27,12 +29,15 @@ const SETTINGS: &str = include_str!("../nvda/nvda.ini");
 /// How long NVDA may take to start, and to do what was queued.
 const LIMIT: Duration = Duration::from_secs(60);
 
+/// How long it may take to exit by itself, and then to be ended.
+const EXIT: Duration = Duration::from_secs(20);
+
 /// What NVDA did, as the capture tells it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Did {
-    /// It started: its version and its process's id.
-    Ready(String, u32),
+    /// It started: its version.
+    Ready(String),
     /// It requested speech: its number and its text.
     Say(u32, String),
     /// That speech was heard to its end.
@@ -52,8 +57,9 @@ pub(crate) enum Did {
     Helper(u32),
     /// It executed an event: its name, and its object's for a focus.
     Event(String, Option<String>),
-    /// It did everything queued before this number came.
-    Answer(u64),
+    /// It did everything queued before this number came, and whether it then
+    /// had speech still to be heard.
+    Answer(u64, bool),
 }
 
 /// The hook's flag of a key's release.
@@ -94,57 +100,46 @@ impl Log {
     /// Whether NVDA has been given all that a step caused: its keys, and the
     /// event that carries its evidence. What it then does with them is done
     /// once it answers.
-    fn received(&self, from: usize, action: &Action, until: Option<&Evidence>) -> bool {
+    fn received(&self, from: usize, step: &Step) -> bool {
         let since = &self.0[from..];
-        let keys = since
-            .iter()
-            .filter(|entry| matches!(entry.did, Did::Key(_, _, flags, ..) if flags & RELEASED == 0))
-            .count();
-        let executed = |wanted: &str, named: &str| {
-            since.iter().any(|entry| match &entry.did {
-                Did::Event(event, name) => event == wanted && name.as_deref() == Some(named),
-                _ => false,
-            })
+        let pressed = since.iter().filter_map(|entry| match &entry.did {
+            Did::Key(_, _, flags, characters, ..) if flags & RELEASED == 0 => Some(characters),
+            _ => None,
+        });
+        let input = match &step.action {
+            Action::Press(keys) => pressed.count() >= keys.count(),
+            Action::PressTwice(keys) => pressed.count() >= 2 * keys.count(),
+            // Only for some objects does a typed character come from NVDA's
+            // hook; for others its helper in the application sends it
+            // (`keyboardHandler.internal_keyDownEvent`,
+            // `shouldUseToUnicodeEx`). The keys always pass the hook.
+            Action::Type(typed) => pressed.cloned().collect::<String>().contains(typed),
         };
-        let input = match action {
-            Action::Press(pressed) => keys >= pressed.pressed().split('+').count(),
-            Action::PressTwice(pressed) => keys >= 2 * pressed.pressed().split('+').count(),
-            Action::Type(typed) => {
-                let typing = |entry: &&Entry| matches!(&entry.did, Did::Event(event, _) if event == "typedCharacter");
-                since.iter().filter(typing).count() >= typed.chars().count()
-            }
-            Action::Focus(_) | Action::Front(_) | Action::Close(_) => true,
+        let event = match &step.until {
+            // `eventHandler.executeEvent` runs each focus event, and its
+            // object's `event_gainFocus` speaks it (`NVDAObjects/__init__.py`).
+            Evidence::Focus(name) => since
+                .iter()
+                .any(|entry| entry.did == Did::Event("gainFocus".to_owned(), Some(name.clone()))),
+            // A caret key's script waits for the caret itself
+            // (`editableText.py`, `_caretMovementScriptHelper`), and a
+            // terminal's text is read by a thread whose speech comes later
+            // (`NVDAObjects/behaviors.py`, `LiveText._monitor`), which the
+            // settle time covers.
+            Evidence::Caret(_) | Evidence::LastLine(_) | Evidence::Handled => true,
         };
-        input
-            && match until {
-                Some(Evidence::Focus(name)) => executed("gainFocus", name),
-                Some(Evidence::Front(window)) => executed(
-                    "foreground",
-                    &crate::scenario_file::with_token(&window.title),
-                ),
-                _ => true,
-            }
-    }
-
-    /// Whether all the speech requested since the last cancel was heard.
-    fn is_silent(&self) -> bool {
-        let last = self.0.iter().rposition(|entry| entry.did == Did::Cancel);
-        let since = &self.0[last.map_or(0, |at| at + 1)..];
-        since.iter().all(|entry| match entry.did {
-            Did::Say(number, _) => since.iter().any(|other| other.did == Did::Said(number)),
-            _ => true,
-        })
+        input && event
     }
 
     /// What NVDA said in `range`, each utterance cut off unless it was heard
     /// to its end, then or later.
-    pub(crate) fn speech(&self, range: std::ops::Range<usize>) -> Vec<Line> {
+    pub(crate) fn speech(&self, range: Range<usize>) -> Vec<Line> {
         self.0[range]
             .iter()
             .filter_map(|entry| match &entry.did {
                 Did::Say(number, text) => {
                     let heard = self.0.iter().any(|other| other.did == Did::Said(*number));
-                    let text = crate::scenario_file::without_token(text);
+                    let text = spoken(text);
                     Some(if heard {
                         Line::Say(text)
                     } else {
@@ -163,7 +158,7 @@ impl Log {
 
     /// The world's lines for the keys in `range`, each passed on when NVDA
     /// passed it, at once or after keeping it.
-    pub(crate) fn keys(&self, range: std::ops::Range<usize>, clock: Clock) -> Vec<WorldLine> {
+    pub(crate) fn keys(&self, range: Range<usize>, clock: Clock) -> Vec<WorldLine> {
         let mut keys: Vec<Key> = Vec::new();
         for entry in &self.0[range] {
             match &entry.did {
@@ -192,15 +187,26 @@ impl Log {
     }
 }
 
-/// The NVDA of a recording run, exited when this is dropped.
-pub(crate) struct Capture {
+/// A recording run's NVDA and its capture's connection, ended when this is
+/// dropped.
+pub(crate) struct Nvda {
     stream: TcpStream,
+    /// What it does, until its process has ended, which ends the connection.
     lines: mpsc::Receiver<io::Result<Entry>>,
+    ending: Ending,
     asked: u64,
     /// What it has done.
     pub(crate) log: Log,
     /// Its version.
     pub(crate) version: String,
+}
+
+/// How an NVDA that does not exit by itself is ended.
+pub(crate) struct Ending {
+    /// How long it is given first.
+    pub(crate) after: Duration,
+    /// Ends it.
+    pub(crate) quit: Box<dyn Fn() -> io::Result<()>>,
 }
 
 /// When NVDA had handled a step.
@@ -211,87 +217,108 @@ pub(crate) struct Settled {
     pub(crate) spoke: i64,
 }
 
-/// The folder NVDA is installed in.
-fn installed() -> PathBuf {
+/// A program of the installed NVDA.
+fn program(name: &str) -> Command {
     let files = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
-    Path::new(&files).join("NVDA")
+    let mut command = Command::new(PathBuf::from(files).join("NVDA").join(name));
+    command.creation_flags(crate::CREATE_NO_WINDOW);
+    command
 }
 
-/// The settings a run's NVDA has, `settings` changed from the pinned ones.
-fn configuration(settings: &[Setting]) -> String {
-    use std::fmt::Write as _;
-    let mut text = SETTINGS.to_owned();
-    for setting in settings {
-        let (path, value) = setting.nvda();
-        for (depth, name) in path.iter().enumerate() {
-            let last = depth + 1 == path.len();
-            let (open, close) = ("[".repeat(depth + 1), "]".repeat(depth + 1));
-            let _ = if last {
-                writeln!(text, "{name} = {value}")
-            } else {
-                writeln!(text, "{open}{name}{close}")
-            };
-        }
-    }
-    text
+/// Starts NVDA with `arguments`. It has UI access, so only the shell can
+/// start it, as its own slave asks it to (`nvda_slave.pyw`, `launchNVDA`).
+fn launch(arguments: &[&Path]) -> io::Result<()> {
+    program("nvda_slave.exe")
+        .arg("launchNVDA")
+        .args(arguments)
+        .status()
+        .map(|_| ())
 }
 
-impl Capture {
+/// Has a second NVDA, with the same rights, ask the running one to quit, and
+/// end it after 4 s (`nvda.pyw`, `terminateRunningNVDA`).
+fn quit() -> io::Result<()> {
+    launch(&[Path::new("--quit")])
+}
+
+impl Nvda {
     /// Starts the installed NVDA on a new configuration in `folder`, and
-    /// waits until it has reported the focus. `heard` is given each entry of
-    /// its log as it comes.
+    /// waits until it has reported the focus.
     ///
     /// # Errors
     ///
     /// Returns an error when an NVDA runs already, which this one would end,
     /// or when it does not start.
-    pub(crate) fn start(
-        folder: &Path,
-        settings: &[Setting],
-        timeline: Timeline,
-        heard: impl Fn(&Entry) -> io::Result<()> + Send + 'static,
-    ) -> io::Result<Self> {
-        let program = |name: &str| {
-            let mut command = Command::new(installed().join(name));
-            command.creation_flags(crate::CREATE_NO_WINDOW);
-            command
-        };
-        if program("nvda_noUIAccess.exe")
+    pub(crate) fn start(folder: &Path, recorder: Input, timeline: Timeline) -> io::Result<Self> {
+        let running = program("nvda_noUIAccess.exe")
             .arg("--check-running")
-            .status()?
-            .success()
-        {
+            .status()?;
+        if running.success() {
             return Err(io::Error::other(
                 "an NVDA is running, which the recording's would end: exit it first",
             ));
         }
         let plugins = folder.join(r"scratchpad\globalPlugins");
         fs::create_dir_all(&plugins)?;
-        fs::write(folder.join("nvda.ini"), configuration(settings))?;
+        fs::write(folder.join("nvda.ini"), SETTINGS)?;
         fs::write(plugins.join("verbatimCapture.py"), PLUGIN)?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
         fs::write(plugins.join("port"), port.to_string())?;
-        // NVDA has UI access, so only the shell can start it, as its own
-        // slave asks it to.
-        program("nvda_slave.exe")
-            .args(["launchNVDA", "--config-path"])
-            .arg(folder)
-            .arg("--log-file")
-            .arg(folder.join("nvda.log"))
-            .spawn()?;
+        launch(&[
+            Path::new("--config-path"),
+            folder,
+            Path::new("--log-file"),
+            &folder.join("nvda.log"),
+        ])?;
         let (connected, connection) = mpsc::channel();
         thread::spawn(move || connected.send(listener.accept()));
-        let (stream, _) = connection.recv_timeout(LIMIT).map_err(|_| {
-            io::Error::other(format!("NVDA's capture did not connect within {LIMIT:?}"))
-        })??;
+        match connection.recv_timeout(LIMIT) {
+            Ok(Ok((stream, _))) => {
+                let ending = Ending {
+                    after: EXIT,
+                    quit: Box::new(quit),
+                };
+                Self::connected(stream, ending, recorder, timeline)
+            }
+            failed => {
+                quit()?;
+                Err(io::Error::other(format!(
+                    "NVDA's capture did not connect within {LIMIT:?}, so NVDA was told to quit: {failed:?}"
+                )))
+            }
+        }
+    }
+
+    /// The NVDA whose capture has connected on `stream`, once it is ready.
+    pub(crate) fn connected(
+        stream: TcpStream,
+        ending: Ending,
+        recorder: Input,
+        timeline: Timeline,
+    ) -> io::Result<Self> {
         let (read, lines) = mpsc::channel();
-        let reader = BufReader::new(stream.try_clone()?);
+        let reader = stream.try_clone();
+        let mut nvda = Self {
+            stream,
+            lines,
+            ending,
+            asked: 0,
+            log: Log::default(),
+            version: String::new(),
+        };
+        let reader = BufReader::new(reader?);
         thread::spawn(move || {
-            for line in reader.lines() {
-                let entry = line
-                    .and_then(|line| Entry::parse(&line))
-                    .and_then(|entry| heard(&entry).map(|()| entry));
+            // A read fails only when the process has ended, as a killed one
+            // does, and would fail again.
+            for line in reader.lines().map_while(Result::ok) {
+                let entry = Entry::parse(&line).and_then(|entry| {
+                    // Told as it happens, since the world dates it by then.
+                    if let Did::Helper(helper) = entry.did {
+                        recorder.tell(&serde_json::json!({ "helper": helper }))?;
+                    }
+                    Ok(entry)
+                });
                 if let Ok(entry) = &entry
                     && entry.is_speech()
                 {
@@ -302,20 +329,14 @@ impl Capture {
                 }
             }
         });
-        let mut capture = Self {
-            stream,
-            lines,
-            asked: 0,
-            log: Log::default(),
-            version: String::new(),
-        };
         let deadline = Instant::now() + LIMIT;
-        loop {
-            if let Did::Ready(version, _) = &capture.next(deadline)?.did {
-                capture.version = version.clone();
-                return Ok(capture);
+        // `core.postNvdaStartup`, once the first focus has been reported.
+        nvda.version = loop {
+            if let Did::Ready(version) = &nvda.next(deadline)?.did {
+                break version.clone();
             }
-        }
+        };
+        Ok(nvda)
     }
 
     /// Takes what NVDA did next.
@@ -339,7 +360,7 @@ impl Capture {
             }
             Err(mpsc::RecvTimeoutError::Timeout) => Ok(false),
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(io::Error::other("NVDA's capture ended"))
+                Err(io::Error::other("NVDA's process ended"))
             }
         }
     }
@@ -350,38 +371,49 @@ impl Capture {
         Ok(())
     }
 
-    /// Waits until NVDA has handled the step that started at `from` in the
+    /// Waits until NVDA has done everything queued so far. Answers when it
+    /// had, and whether it then had speech still to be heard.
+    fn answer(&mut self, deadline: Instant) -> io::Result<(i64, bool)> {
+        self.asked += 1;
+        writeln!(self.stream, "{}", self.asked)?;
+        let asked = self.asked;
+        loop {
+            let entry = self.next(deadline)?;
+            if let Did::Answer(number, speaking) = entry.did
+                && number == asked
+            {
+                return Ok((entry.at, speaking));
+            }
+        }
+    }
+
+    /// Waits until NVDA has handled `step`, which started at `from` in the
     /// log, and has then said all it says and nothing more for `quiet`.
     pub(crate) fn settle(
         &mut self,
         from: usize,
-        step: Option<(&Action, Option<&Evidence>)>,
+        step: Option<&Step>,
         quiet: Duration,
     ) -> io::Result<Settled> {
         let deadline = Instant::now() + LIMIT;
-        while let Some((action, until)) = step
-            && !self.log.received(from, action, until)
-        {
+        while step.is_some_and(|step| !self.log.received(from, step)) {
             self.next(deadline)?;
         }
-        self.asked += 1;
-        writeln!(self.stream, "{}", self.asked)?;
-        let handled = loop {
-            let asked = self.asked;
-            let entry = self.next(deadline)?;
-            if entry.did == Did::Answer(asked) {
-                break entry.at;
-            }
-        };
-        let mut quiet_since = Instant::now();
+        let (handled, _) = self.answer(deadline)?;
         loop {
-            if !self.log.is_silent() {
-                self.next(deadline)?;
-                quiet_since = Instant::now();
-            } else if !self.next_within(quiet_since + quiet)? {
+            let mut until = Instant::now() + quiet;
+            while self.next_within(until.min(deadline))? {
+                if self.log.0.last().is_some_and(Entry::is_speech) {
+                    until = Instant::now() + quiet;
+                }
+            }
+            // NVDA itself says whether it has more to say: it drops a focus's
+            // speech that has expired without a `said` or a `cancel`
+            // (`speech/manager.py`, `_doRemoveCancelledSpeechCommands`).
+            let asked = self.log.0.len();
+            let (_, speaking) = self.answer(deadline)?;
+            if !speaking && !self.log.0[asked..].iter().any(Entry::is_speech) {
                 break;
-            } else if self.log.0.last().is_some_and(Entry::is_speech) {
-                quiet_since = Instant::now();
             }
         }
         let spoke = self.log.0[from..]
@@ -392,40 +424,55 @@ impl Capture {
         Ok(Settled { handled, spoke })
     }
 
-    /// Waits until NVDA has said something that starts with `text` since
-    /// `from` in the log.
+    /// Waits until NVDA has said something that holds `text` since `from` in
+    /// the log.
     pub(crate) fn hear(&mut self, from: usize, text: &str) -> io::Result<()> {
         let deadline = Instant::now() + LIMIT;
-        let said = |entry: &Entry| matches!(&entry.did, Did::Say(_, said) if crate::scenario_file::says(said, text));
+        let said = |entry: &Entry| matches!(&entry.did, Did::Say(_, said) if says(said, text));
         while !self.log.0[from..].iter().any(said) {
             self.next(deadline)?;
         }
         Ok(())
     }
 
-    /// Exits NVDA, which exits when its capture's connection ends, and takes
-    /// what it did as it exited.
+    /// Exits NVDA, which exits when its capture is told no more, and takes
+    /// what it did as it exited. One that does not, as with a message box
+    /// open (`core.triggerNVDAExit`), is ended, and is an error.
     pub(crate) fn exit(&mut self) -> io::Result<()> {
-        self.stream.shutdown(Shutdown::Write)?;
-        let deadline = Instant::now() + LIMIT;
+        // It fails only when the connection has ended already.
+        let _ = self.stream.shutdown(Shutdown::Write);
+        let after = self.ending.after;
+        if self.has_ended(after) {
+            return Ok(());
+        }
+        (self.ending.quit)()?;
+        let ended = self.has_ended(EXIT);
+        Err(io::Error::other(format!(
+            "NVDA did not exit in {after:?}, and was told to quit: ended {ended}"
+        )))
+    }
+
+    /// Whether its process ends within `limit`.
+    fn has_ended(&mut self, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.lines.recv_timeout(left) {
-                Ok(Ok(entry)) => self.log.0.push(entry),
-                // Its process has gone, with its end of the connection.
-                Ok(Err(_)) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    return Err(io::Error::other(format!("NVDA did not exit in {LIMIT:?}")));
-                }
+                // A line that could not be taken is not the end.
+                Ok(entry) => self.log.0.extend(entry),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return true,
+                Err(mpsc::RecvTimeoutError::Timeout) => return false,
             }
         }
     }
 }
 
-impl Drop for Capture {
-    /// A run that failed leaves no NVDA behind.
+impl Drop for Nvda {
     fn drop(&mut self) {
-        let _ = self.stream.shutdown(Shutdown::Both);
+        // One that exited has no more to end.
+        if let Err(error) = self.exit() {
+            eprintln!("{error}");
+        }
     }
 }
 
@@ -440,45 +487,45 @@ mod tests {
             .collect())
     }
 
-    fn step(action: &str, until: &str) -> (Action, Evidence) {
+    fn step(action: &str, until: &str) -> Step {
         let text = format!("body\n{action}\n  until {until}");
         let scenario = verbatim_scenario::scenario::Scenario::parse("x", &text).expect("parses");
-        let unit = &scenario.body[0];
-        (unit.action.clone(), unit.until.clone())
+        scenario.steps[0].clone()
     }
 
     #[test]
     fn a_step_is_received_with_its_keys_and_its_event() {
-        let (action, until) = step("press shift+tab", "focus alpha");
+        let tab = step("press shift+tab", "focus alpha");
         let mut lines = vec![
             r#"[1,"key",[160,42,16,"",null,2]]"#,
             r#"[3,"key",[9,15,16,"\t",null,4]]"#,
             r#"[5,"event",["gainFocus","beta"]]"#,
         ];
-        let received = |lines: &[&str]| log(lines).received(0, &action, Some(&until));
-        assert!(!received(&lines));
+        assert!(!log(&lines).received(0, &tab));
         lines.push(r#"[6,"event",["gainFocus","alpha"]]"#);
-        assert!(received(&lines));
-        assert!(!received(&lines[1..]));
+        assert!(log(&lines).received(0, &tab));
+        assert!(!log(&lines).received(1, &tab));
 
-        let (action, until) = step("type ab", "caret 2");
-        let mut lines = vec![r#"[1,"event",["typedCharacter",null]]"#];
-        assert!(!log(&lines).received(0, &action, Some(&until)));
-        lines.push(r#"[2,"event",["typedCharacter",null]]"#);
-        assert!(log(&lines).received(0, &action, Some(&until)));
+        let typing = step("type aB", "caret 2");
+        let mut lines = vec![
+            r#"[1,"key",[65,30,16,"a",null,2]]"#,
+            r#"[3,"key",[65,30,144,"",null,4]]"#,
+            r#"[5,"key",[160,42,16,"",null,6]]"#,
+        ];
+        assert!(!log(&lines).received(0, &typing));
+        lines.push(r#"[7,"key",[66,48,16,"B",null,8]]"#);
+        assert!(log(&lines).received(0, &typing));
     }
 
     #[test]
     fn speech_is_heard_to_its_end_or_cut_off() {
-        let mut log = log(&[
+        let log = log(&[
             r#"[1,"say",[1,"one"]]"#,
             r#"[2,"cancel",null]"#,
-            r#"[3,"say",[2,"two"]]"#,
+            r#"[3,"say",[2,"two "]]"#,
             r#"[4,"tone",[440,40]]"#,
+            r#"[5,"said",2]"#,
         ]);
-        assert!(!log.is_silent());
-        log.0.push(Entry::parse(r#"[5,"said",2]"#).expect("parses"));
-        assert!(log.is_silent());
         let tone = Line::Tone { hertz: 440, ms: 40 };
         let expected = [
             Line::Cut("one".to_owned()),
@@ -508,13 +555,5 @@ mod tests {
             })
             .collect();
         assert_eq!(passed, [(45, None), (40, Some(30)), (40, Some(31))]);
-    }
-
-    #[test]
-    fn a_setting_is_written_in_its_section() {
-        let text = configuration(&[Setting::ReportBackgroundProgressBars(true)]);
-        assert!(text.ends_with(
-            "[presentation]\n[[progressBarUpdates]]\nreportBackgroundProgressBars = True\n"
-        ));
     }
 }

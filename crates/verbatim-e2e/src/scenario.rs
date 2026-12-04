@@ -533,7 +533,7 @@ impl Scenario {
     /// its starting state, an earlier run's leftovers cannot be cleaned up,
     /// the recording cannot start, or Verbatim does not become ready.
     pub fn launch_with(
-        configure: &dyn Fn(&mut Settings),
+        configure: Option<fn(&mut Settings)>,
         document: Option<Document>,
     ) -> io::Result<Self> {
         Self::start(configure, document, None)
@@ -553,7 +553,7 @@ impl Scenario {
     /// run is remote, or NVDA's transcript add-on cannot be reached in the
     /// agent's session.
     pub fn compare_with(
-        configure: &dyn Fn(&mut Settings),
+        configure: Option<fn(&mut Settings)>,
         document: Option<Document>,
     ) -> io::Result<Self> {
         Self::start(configure, document, Some(connect_nvda))
@@ -567,7 +567,7 @@ impl Scenario {
     ///
     /// As [`Scenario::launch_with`], before Verbatim's launch.
     pub(crate) fn recording_with(document: Option<Document>) -> io::Result<Self> {
-        Self::start(&|_| {}, document, Some(connect_nothing))
+        Self::start(None, document, Some(connect_nothing))
     }
 
     /// The agent, for what only a scenario file's run asks of it.
@@ -582,7 +582,7 @@ impl Scenario {
         reason = "the launch's steps in order, each one's failure cleaned up where it happens"
     )]
     fn start(
-        configure: &dyn Fn(&mut Settings),
+        configure: Option<fn(&mut Settings)>,
         document: Option<Document>,
         other: Option<fn(&mut AgentClient) -> io::Result<OtherReader>>,
     ) -> io::Result<Self> {
@@ -4175,9 +4175,11 @@ fn files_match(source: &Path, destination: &Path) -> io::Result<bool> {
 
 /// The settings a run writes: [`Settings::for_e2e`] selecting eSpeak NG
 /// ([`ESPEAK_ID`]), with the scenario's own `configure` applied.
-fn run_settings(configure: &dyn Fn(&mut Settings)) -> Settings {
+fn run_settings(configure: Option<fn(&mut Settings)>) -> Settings {
     let mut settings = Settings::for_e2e(ESPEAK_ID);
-    configure(&mut settings);
+    if let Some(configure) = configure {
+        configure(&mut settings);
+    }
     settings
 }
 
@@ -5990,10 +5992,10 @@ mod tests {
 
     #[test]
     fn a_scenario_s_settings_change_only_what_it_configures() {
-        assert_eq!(run_settings(&|_| {}), Settings::for_e2e(ESPEAK_ID));
-        let configured = run_settings(&|settings: &mut Settings| {
+        assert_eq!(run_settings(None), Settings::for_e2e(ESPEAK_ID));
+        let configured = run_settings(Some(|settings| {
             settings.reader.speak_terminal_passwords = true;
-        });
+        }));
         let mut expected = Settings::for_e2e(ESPEAK_ID);
         expected.reader.speak_terminal_passwords = true;
         assert_eq!(configured, expected);

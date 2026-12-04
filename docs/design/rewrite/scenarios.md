@@ -14,7 +14,7 @@ The format is line-based, so it reads in source as a list:
 
 - One statement per line. A line starting with `#` is a comment; blank lines are ignored.
 - The header comes first: fields, then fixtures.
-- Then optional setup steps under a line reading `setup`, the body's steps under a line reading `body`, and optional teardown steps under a line reading `teardown`.
+- Then the body's steps under a line reading `body`. Optional setup steps come before them under a line reading `setup`, and optional teardown steps after them under a line reading `teardown` (both planned).
 - A step is a verb and its argument. The line below it, indented and starting with `until`, names the evidence that ends it.
 - Text arguments run to the end of the line. Text with a leading or trailing space, or empty text, is written as a JSON string in double quotes.
 
@@ -22,26 +22,26 @@ Reason for this form over TOML or Rust: a step reads as what a person would do, 
 
 ### Header fields
 
-- `reference nvda`, the default, or `reference none <reason>`: whether NVDA records the scenario. `none` is for what NVDA has no counterpart of, such as Verbatim's own menu and settings dialog, or a setting NVDA lacks, and for every terminal flood scenario (the design's "Scenarios and recordings"). A `none` scenario's world comes from Verbatim's live run ("Where Verbatim's own world is used").
+- `reference nvda`, the default, or `reference none <reason>` (planned): whether NVDA records the scenario. `none` is for what NVDA has no counterpart of, such as Verbatim's own menu and settings dialog, or a setting NVDA lacks, and for every terminal flood scenario (the design's "Scenarios and recordings"). A `none` scenario's world comes from Verbatim's live run ("Where Verbatim's own world is used").
 - `parity <link>`: the parity ledger entry the scenario exercises, as a path with its anchor; optional, and repeated for several.
 - `local-only <reason>`: as today's registry, the one record that a scenario is off GitHub's runs, with what would let it back.
-- `group suite`, the default, `group demo` or `group measure`: as today's groups. A measure scenario has no snapshot and no NVDA runs; a demonstration has both.
-- `setting <key> <value>`: a Verbatim setting changed from the fixed end-to-end settings. The runner's one table maps each setting to NVDA's configuration key; a setting with no entry there needs `reference none`.
+- `group suite`, the default, `group demo` or `group measure` (planned): as today's groups. A measure scenario has no snapshot and no NVDA runs; a demonstration has both.
+- `setting <key> <value>` (planned): a Verbatim setting changed from the fixed end-to-end settings. The runner's one table maps each setting to NVDA's configuration key; a setting with no entry there needs `reference none`.
 - `start body` (planned): only in the startup and exit scenario, where the reader's start is the body's first step and its exit the last.
 - `fixture <name> [<key>=<value>]...`: a named setup ("Fixtures"), in the order they run.
 
 ### Steps
 
-Each verb maps to one request the end-to-end agent already serves, so every run drives the application identically:
+Each verb maps to one request the end-to-end agent already serves, so every run drives the application identically. Input is sent only while the window the fixtures left in front is still in front, which is checked by its handle before each step; otherwise the run fails:
 
 - `press <keys>`: one key combination, in today's key names (`downarrow`, `shift+rightarrow`, `numpaddelete`). `verbatim+<key>` is a reader gesture: the Verbatim modifier in Verbatim's runs, Insert in NVDA's, as compare mode presses it today.
 - `press-twice <keys>`: the combination pressed twice within the 500 ms multi-press timeout, one step, as a reader's double-press gesture.
 - `type <text>`: typed text.
 - `invoke <automation id>` (planned): UI Automation's invoke on an element of the foreground window.
-- `focus <automation id>`: set the focus to an element, as the harness's `FocusByAutomationId`.
+- `focus <automation id>` (planned): set the focus to an element, as the harness's `FocusByAutomationId`.
 - `launch <image> [<argument>]...` (planned), with `launch-minimized` and `launch-without-foreground` as the harness launches terminals, mockapp and folders today.
-- `front <image>=<title>`: bring a window forward as its taskbar button does.
-- `close <title>`: close a window the scenario opened, by its handle, with `WM_CLOSE`.
+- `front <image>=<title>` (planned): bring a window forward as its taskbar button does.
+- `close <title>` (planned): close a window the scenario opened, by its handle, with `WM_CLOSE`.
 - `write <path> <file>` (planned): write a file in the harness folder from a file beside the scenario.
 - `start-reader` and `quit-reader` (planned): only in the startup and exit scenario.
 - `check <fact> <value>` (planned): a fact of Verbatim's own run that is not speech, such as `check exit-code 0` or `check toggled capslock on`. Checked in Verbatim's runs only, from a fixed list in the runner.
@@ -54,22 +54,22 @@ A step ends as the design's "Scenarios and recordings" rules: on the application
 
 The application's evidence is read by the agent, independently of either screen reader, so it is the same in every run. Every body step names its evidence with `until`; the checker refuses a body step without one. The kinds:
 
-- `until caret <offset>` or `until caret +<n>` and `-<n>`: the focused edit's caret, by character offset, absolute or relative to before the step (the agent's `CaretOffset`, through UI Automation).
+- `until caret <offset>`, or `until caret +<n>` and `-<n>` (planned): the focused edit's caret, by character offset, absolute or relative to before the step (the agent's `CaretOffset`, through UI Automation).
 - `until focus <name>`: the focused element's name (`FocusNamed`).
-- `until front <image>=<title>`: the foreground window (`WaitForWindow`).
-- `until gone <title>`: a window the scenario opened has closed.
+- `until front <image>=<title>` (planned): the foreground window (`WaitForWindow`).
+- `until gone <title>` (planned): a window the scenario opened has closed.
 - `until last-line <text>`: the focused terminal's last shown line (`WaitForLastShownLine`).
 - `until file <path>` (planned): a file exists, such as the one a terminal's shell writes at its first prompt (`WaitForFile`).
 - `until exit` (planned): the reader's process has exited (`quit-reader` and a quit through Verbatim's menu).
 - `until handled`: the step changes nothing the agent can read, as a reader gesture, a lock key or a value changing in place, so its evidence is the reader's report that it handled the step's input (below).
-- `until next`: only on a step that says nothing, in both NVDA runs and in the snapshot, as a key an application ignores. It has no end of its own: it and the following step are one unit, compared together, as today's rule that a key saying nothing is followed by one whose words show nothing came between. The checker refuses it on a step whose speech is not `nothing`, since a step that speaks always ends on its own (Claude, 2026-12-04).
+- `until next` (planned): only on a step that says nothing, in both NVDA runs and in the snapshot, as a key an application ignores. It has no end of its own: it and the following step are one unit, compared together, as today's rule that a key saying nothing is followed by one whose words show nothing came between. The checker refuses it on a step whose speech is not `nothing`, since a step that speaks always ends on its own (Claude, 2026-12-04).
 
-Setup and teardown steps carry their verb's own evidence (a launch waits for its window, `front` for the foreground), and a `until` may add to it.
+Setup and teardown steps (planned) carry their verb's own evidence (a launch waits for its window, `front` for the foreground), and a `until` may add to it.
 
 Settling, per reader:
 
-- Verbatim's live run: once the evidence holds, the runner waits for the step's speech in one of the scenario's known worlds' snapshots (with `live.txt`'s spans) to arrive, then for the control protocol's idle report for the step's input (Core has handled every key the harness numbered, has had every reader answer a `Barrier`, which a reader answers only after telling everything it held when the barrier arrived, and its queue and speech are done). This is today's harness: every step waits for its expected speech (`expect_sequence_within`, `crates/verbatim-e2e/src/speech.rs`) and then for idle, never for idle alone, since idle can come before a late event reaches Core, as a File Explorer focus 2.08 s late did (`docs/flaky-tests.md`, "UI Automation focus never delivered on GitHub's runner"). For `until handled` the idle report is the evidence. Speech beyond the snapshot falls into the next step's span, or the run's end, which also waits for idle, and fails there.
-- NVDA's runs: once the evidence holds, the capture loaded into NVDA reports when NVDA has executed the event that carries the evidence (the focus event for the element named, the caret script or caret event for the key, the foreground event for the window) or, for `until handled`, the script or pass-through of the step's input, and its event and speech queues are empty. The step ends after the settle time for its kind with nothing requested since. A late event therefore delays the end rather than slipping into the next step.
+- Verbatim's live run: once the evidence holds, the runner waits for the step's speech in one of the scenario's known worlds' snapshots (with `live.txt`'s spans, planned) to arrive, then for the control protocol's idle report for the step's input (Core has handled every key the harness numbered, has had every reader answer a `Barrier`, which a reader answers only after telling everything it held when the barrier arrived, and its queue and speech are done). This is today's harness: every step waits for its expected speech (`expect_sequence_within`, `crates/verbatim-e2e/src/speech.rs`) and then for idle, never for idle alone, since idle can come before a late event reaches Core, as a File Explorer focus 2.08 s late did (`docs/flaky-tests.md`, "UI Automation focus never delivered on GitHub's runner"). For `until handled` the idle report is the evidence. Speech beyond the snapshot falls into the next step's span, or the run's end, which also waits for idle, and fails there.
+- NVDA's runs: once the evidence holds, the capture loaded into NVDA reports when NVDA has executed the event that carries the evidence (the focus event for the element named, the caret script or caret event for the key, the foreground event for the window) or, for `until handled`, the script or pass-through of the step's input, and its event and speech queues are empty, as NVDA itself answers. The step ends after the settle time for its kind with nothing requested since. A late event therefore delays the end rather than slipping into the next step.
 - The settle time is measured, never chosen: the first batch's NVDA runs wait a long bound after each step, and the settle time for each step kind (by verb and evidence kind) is the longest gap the batch shows from the capture's report to that step's last speech, kept in the runner's table with the batch that measured it, and never under NVDA's 500 ms multi-press timeout, so that a key is not taken as a double press. A kind not yet measured waits 10 seconds, and its run prints the gap.
 - Before the body's first step, the runner waits for the setup's last step to settle, so that no setup speech is counted in the body.
 
@@ -83,9 +83,9 @@ A fixture is a named, common setup, implemented once in the runner in Rust with 
 
 - `notepad text=<file>`: Windows 11 Notepad with a harness document holding the text of a file beside the scenario, or `text="..."` inline, opened before the reader and brought forward after it.
 - `text-box text=<file>`: the Windows Forms text box the harness creates.
-- `console` and `windows-terminal`: a shell at its first prompt in a fresh harness folder.
+- `windows-terminal`, and `console` (planned): a shell at its first prompt in a fresh harness folder.
 - `explorer-folder files=<folder>`: a File Explorer window on a harness folder filled from a folder beside the scenario.
-- `settings-page uri=<ms-settings uri>`: a page of the Settings app.
+- `settings-page uri=<ms-settings uri>` (planned): a page of the Settings app.
 - `mockapp mode=<mode>` (planned): mockapp in one of its scripted modes.
 
 Every window the harness opens has a title holding the harness marker and the run's token, as today. Both speech files write the token as `{run}`, found as written and as spoken, so that runs compare.
@@ -111,7 +111,7 @@ press leftarrow
 Its snapshot, `notepad_typing_and_left/snapshot.txt`, written by Verbatim's replay over each of NVDA's two worlds, which agree here so each step's lines are written once, and reviewed against `nvda.txt` beside it (the speech here shows the layout, not a capture):
 
 ```text
-# Verbatim's expected speech for notepad_typing_and_left, from the body's first step.
+# Verbatim's expected speech for notepad_typing_and_left.
 
 step 1: type cat
 say c
@@ -131,10 +131,10 @@ The runs, and which reader runs in each, are the design's ("Scenarios and record
 A recording is the whole run, setup and teardown included (Dickson, 2026-12-03). The world capture's `step` line carries the markers, and two line kinds join it:
 
 - `step { t, n, part, action, target, until }`: written as the step's input is sent. `n` counts every step of the run from 1; `part` is `setup`, `body` or `teardown`. The body's first step is the first line whose `part` is `body`: speech is compared from its `t`.
-- `end { t, n, evidence_t, handled_t }`: the step's end, with when its evidence held and when the reader that ran reported the step handled (NVDA's capture in an NVDA world, Verbatim's idle report after the step's speech in a live run's world). A step joined by `until next` has no `end` of its own.
+- `end { t, n, evidence_t, handled_t }`: the step's end, with when its evidence held and when the reader that ran reported the step handled (NVDA's capture in an NVDA world, Verbatim's idle report after the step's speech in a live run's world). A step joined by `until next` (planned) has no `end` of its own.
 - `reader { t, reader, event }`: the reader started, ready, or exited, so the startup and exit scenario has its body in the world.
 
-The recorder writes the markers, since the runner tells it each step as it sends it. In replay, each step's input is released at its recorded `t`, and the speech attributed to a step is what is said from its `t` to the next step's. A recording is not admitted when NVDA's capture shows speech caused by a step's evidence event or input after that step's `end`, since its settle time was too short for that kind and is measured again.
+The recorder writes the markers, since the runner tells it each step as it sends it. In replay, each step's input is released at its recorded `t`, and the speech attributed to a step is what is said from its `t` to the next step's. A recording is not admitted when NVDA's capture shows speech after a step's `end` and before the next step, or within 10 seconds after the last step's, since its settle time was too short for that kind and is measured again.
 
 ## The files a scenario produces
 
@@ -144,17 +144,17 @@ In the scenario's folder, committed:
 - `<name>/world-1.jsonl` and `<name>/world-2.jsonl`: the worlds of NVDA's two runs.
 - `<name>/nvda.txt`: NVDA's speech per body step, both runs, written by the runner and never edited.
 - `<name>/snapshot.txt`: Verbatim's expected speech per body step on each of NVDA's worlds, written by `cargo xtask scenario accept` from the replays, reviewed, and owned by the developer.
-- `<name>/live.txt`: only where a live run's speech is left to Verbatim's own timing (below), edited by hand.
-- `<name>/world-verbatim.jsonl`: only where Verbatim's own world is used (below), taken from a live run.
-- `<name>/variant-<what differs>/`: a variant recording, made when a live run met a new world (the design's triage), holding that live run's `world-verbatim.jsonl`, its `snapshot.txt`, and an `nvda.txt` from headless NVDA on that world, since live NVDA cannot be put into it, which says so in its first line.
+- `<name>/live.txt` (planned): only where a live run's speech is left to Verbatim's own timing (below), edited by hand.
+- `<name>/world-verbatim.jsonl` (planned): only where Verbatim's own world is used (below), taken from a live run.
+- `<name>/variant-<what differs>/` (planned): a variant recording, made when a live run met a new world (the design's triage), holding that live run's `world-verbatim.jsonl`, its `snapshot.txt`, and an `nvda.txt` from headless NVDA on that world, since live NVDA cannot be put into it, which says so in its first line.
 
 In `target/e2e-artifacts`, not committed, in `<name>` for the live run and `<name>-nvda-1` and `<name>-nvda-2` for NVDA's: the video, the timeline, the logs, the trace dumps, NVDA's raw speech stream with times, and the live run's captured world. Losing one fails the run, as today.
 
 ### The speech files
 
-`nvda.txt` and `snapshot.txt` share one layout, so they read side by side. A heading line per body step, `step <n>: <the step as in the scenario>`, with a unit's joined steps as consecutive headings; under it, one line per utterance:
+`nvda.txt` and `snapshot.txt` share one layout, so they read side by side. A heading line per body step, `step <n>: <the step as in the scenario>`, with a unit's joined steps as consecutive headings (planned); under it, one line per utterance:
 
-- `say <text>`: heard in full.
+- `say <text>`: heard in full. The white space around an utterance is left out, since NVDA removes its own before speaking.
 - `cut <text>`: not heard to its end, whether or not it had started.
 - `sound <name>` and `tone <hertz> <milliseconds>`: a sound or a beep on its own.
 - `nothing`: the step said nothing, written so that silence is never an omission.
@@ -166,13 +166,13 @@ The snapshot is one per NVDA world, each exact (Claude, 2026-12-04): Verbatim's 
 `snapshot.txt` adds:
 
 - `differs <parity link>`: on each step where Verbatim's lines on world k differ from NVDA's run k, for either k, the parity entry that explains it, pending until Dickson rules (Dickson, 2026-12-03). Verbatim on world k is compared only with NVDA's run k, the run that world was recorded in. A step equal to NVDA's on both worlds carries none, so a stale citation fails.
-- `world verbatim`: the step is judged on `world-verbatim.jsonl` alone, since Verbatim misses on NVDA's worlds there after one widening.
+- `world verbatim` (planned): the step is judged on `world-verbatim.jsonl` alone, since Verbatim misses on NVDA's worlds there after one widening.
 
 The script that regenerates the known-differences list reads the `differs` lines.
 
 A live run passes two checks (Dickson, 2026-12-04; the design's "Scenarios and recordings"). First, the replay of the run's own captured world must equal its live speech exactly, outside `live.txt`'s spans. Then the captured world, compared step by step by its events and its answers with timing ignored, must match one of the scenario's known worlds (NVDA's two, `world-verbatim.jsonl` and each variant), whose snapshot CI already holds the replay to. A run that meets a new world fails and is triaged; a run whose replay differs from its live speech is a defect in the world server, the reaction model or the capture, investigated to its root cause.
 
-An utterance that some runs say and others do not is not an allowance: the runs that say it met a different world from those that do not, and each world is known, with its own exact snapshot. `live.txt`, only in a scenario that needs it, holds only the spans left to Verbatim's own timing, which the replay of the run's own world does not reproduce. Under each body step's heading:
+An utterance that some runs say and others do not is not an allowance: the runs that say it met a different world from those that do not, and each world is known, with its own exact snapshot. `live.txt` (planned), only in a scenario that needs it, holds only the spans left to Verbatim's own timing, which the replay of the run's own world does not reproduce. Under each body step's heading:
 
 - `any` or `any cut`, with the span's first and last utterance, each in double quotes: a live run may take that span unread, or unread and each cut off, for the testing standard's three owner-approved exceptions.
 - `allowed-by <entry>`, on the line below it: required on each span, naming the testing standard's entry that approves it.
@@ -185,16 +185,16 @@ The replay never reads `live.txt`.
 
 - Each scenario parses, names a unique stem, and has an `until` on each body step.
 - Each recording's worlds load in the current format, and their `step` lines match the scenario's steps.
-- A `reference none` scenario has no `nvda.txt` and no NVDA worlds; a scenario with a `world verbatim` step has `world-verbatim.jsonl`.
+- (planned) A `reference none` scenario has no `nvda.txt` and no NVDA worlds; a scenario with a `world verbatim` step has `world-verbatim.jsonl`.
 - `snapshot.txt` and `nvda.txt` have the scenario's body steps as headings, in order.
 - Each step where Verbatim on some world differs from NVDA's run of that world cites a parity entry that exists, and no step equal on both does.
-- Each span in `live.txt` names a span in the snapshot and has its `allowed-by`.
-- The replay of each touched recording over each of its worlds gives that world's snapshot exactly (on GitHub, of every recording).
-- `until next` stands only on a step whose lines are `nothing` in the snapshot and in both of NVDA's runs.
+- (planned) Each span in `live.txt` names a span in the snapshot and has its `allowed-by`.
+- (planned) The replay of each touched recording over each of its worlds gives that world's snapshot exactly (on GitHub, of every recording).
+- (planned) `until next` stands only on a step whose lines are `nothing` in the snapshot and in both of NVDA's runs.
 
 ## Where Verbatim's own world is used
 
-The cases are the design's ("Scenarios and recordings"), and its misses are judged by "World capture"'s rules. Here, such a world is committed as `world-verbatim.jsonl`, kept from a live run by `--keep-world`; a step judged on it alone carries `world verbatim` in the snapshot, and a `reference none` scenario's snapshot is that world's replay.
+This is planned. The cases are the design's ("Scenarios and recordings"), and its misses are judged by "World capture"'s rules. Here, such a world is committed as `world-verbatim.jsonl`, kept from a live run by `--keep-world`; a step judged on it alone carries `world verbatim` in the snapshot, and a `reference none` scenario's snapshot is that world's replay.
 
 ## How the runner finds scenarios
 
@@ -208,7 +208,7 @@ The commands, all Windows-only except `replay` and `accept`:
 
 - `cargo xtask scenario nvda <name>...`: NVDA's two runs of each with the recorder beside it, serially, on the desktop.
 - `cargo xtask scenario replay [<name>...]` (planned): headless replay of the recordings named, or of those the change touches.
-- `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replays over each world, keeping its `differs` lines where their steps are unchanged; `live.txt` is edited by hand. Until the replay exists it takes the speech of the scenario's last live run, `said.txt` in its artifacts (Claude, 2026-12-04). It then prints two diffs per step, which the author and the reviewer read: each world's snapshot against NVDA's run of that world in `nvda.txt`, each difference with the parity entry its `differs` line cites, and the snapshot against `live.txt`'s spans, each with the utterances it loosens. The same comparisons run as checks in CI (below), so a drift fails even where no one reads the diff (Dickson, 2026-12-04).
+- `cargo xtask scenario accept <name>`: writes `snapshot.txt` from the replays over each world, keeping its `differs` lines where their steps are unchanged; `live.txt` (planned) is edited by hand. Until the replay exists it takes the speech of the scenario's last live run, `said.txt` in its artifacts (Claude, 2026-12-04). It then prints two diffs per step, which the author and the reviewer read: each world's snapshot against NVDA's run of that world in `nvda.txt`, each difference with the parity entry its `differs` line cites, and, once there is a `live.txt`, the snapshot against its spans, each with the utterances it loosens. The same comparisons run as checks in CI (below), so a drift fails even where no one reads the diff (Dickson, 2026-12-04).
 - `cargo xtask e2e <name>... --runs <n>`: live runs, as today; with world capture on, once Verbatim's readers capture one, `--keep-world` commits the run's world as `world-verbatim.jsonl` for the cases above.
 
 ## Converting today's scenarios

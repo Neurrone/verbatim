@@ -9,6 +9,6 @@ press rightarrow
 press control+rightarrow
   until caret 6
 press downarrow
-  until caret +17
+  until caret 23
 press home
   until caret 17

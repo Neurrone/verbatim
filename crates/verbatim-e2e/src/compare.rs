@@ -331,19 +331,19 @@ pub struct ReportHeader {
     pub quiet: QuietPeriod,
 }
 
-/// The `nvda` submodule's pin under `root`, as `git describe --tags
-/// --always` words it, and whether it is the build `nvda_version` names: an
+/// The `nvda` submodule's pin under `root`, which a worktree without the
+/// submodule has too, as `git describe --tags --always` words it, and whether it is the build `nvda_version` names: an
 /// NVDA alpha's version ends with its commit after a comma
 /// (`alpha-58022,732d1ce2`), and a release's is the submodule's tag
 /// without its `release-` prefix.
 #[must_use]
 pub fn submodule_pin(root: &Path, nvda_version: &str) -> (String, Option<bool>) {
-    let git = |args: &[&str]| -> Option<String> {
+    let git = |folder: &Path, args: &[&str]| -> Option<String> {
         use std::os::windows::process::CommandExt as _;
         let output = std::process::Command::new("git")
             .creation_flags(crate::CREATE_NO_WINDOW)
             .arg("-C")
-            .arg(root.join("nvda"))
+            .arg(folder)
             .args(args)
             .output()
             .ok()?;
@@ -352,15 +352,17 @@ pub fn submodule_pin(root: &Path, nvda_version: &str) -> (String, Option<bool>) 
             .success()
             .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
-    let Some(commit) = git(&["rev-parse", "HEAD"]) else {
+    let Some(commit) = git(root, &["rev-parse", "HEAD:nvda"]) else {
         return (
             "(the nvda submodule's commit could not be read)".to_owned(),
             None,
         );
     };
+    let nvda = root.join("nvda");
     let short: String = commit.chars().take(9).collect();
-    let described = git(&["describe", "--tags", "--always"]).unwrap_or_else(|| short.clone());
-    let tags = git(&["tag", "--points-at", "HEAD"]).unwrap_or_default();
+    let described =
+        git(&nvda, &["describe", "--tags", "--always", &commit]).unwrap_or_else(|| short.clone());
+    let tags = git(&nvda, &["tag", "--points-at", &commit]).unwrap_or_default();
     let tags: Vec<&str> = tags.lines().collect();
     (
         format!("{short} ({described})"),

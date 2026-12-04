@@ -8,7 +8,7 @@ The runner copies this into the scratchpad of NVDA's pinned configuration
 folder, with the file `port`, which holds the port it listens on. Each line
 sent is `[count, kind, value]`, with `count` the performance counter:
 
-- `ready`: NVDA has started and reported the focus. Its version and process id.
+- `ready`: NVDA has started and reported the focus. Its version.
 - `say`: speech was requested. Its number and its text, as `pre_speech` sees it.
 - `said`: that speech was heard to its end.
 - `cancel`: NVDA cancelled its speech.
@@ -20,7 +20,8 @@ sent is `[count, kind, value]`, with `count` the performance counter:
 - `helper`: NVDA's helper registered in a process. The process's id.
 - `event`: NVDA has executed an event. Its name, and its object's for a focus.
 - `answer`: the answer to a number the runner sent, once NVDA has done
-  everything that was queued when it came.
+  everything that was queued when it came. The number, and whether NVDA has
+  speech still to be heard.
 
 A line the runner sends is a number to answer. NVDA exits when the connection
 ends, however the runner did.
@@ -40,6 +41,7 @@ import globalPluginHandler
 import keyboardHandler
 import nvwave
 import queueHandler
+import speech.speech
 import tones
 import winInputHook
 from speech.commands import CallbackCommand
@@ -83,12 +85,12 @@ class _End(CallbackCommand):
 
 
 def _text(speechSequence):
-	return " ".join(item for item in speechSequence if isinstance(item, str)).strip()
+	return " ".join(item for item in speechSequence if isinstance(item, str))
 
 
 def _markEnd(speechSequence):
 	global _spoken
-	if not _text(speechSequence):
+	if not _text(speechSequence).strip():
 		return speechSequence
 	_spoken += 1
 	return [*speechSequence, _End(_spoken)]
@@ -118,7 +120,7 @@ def _onStarted():
 	for process, module in list(appModuleHandler.runningTable.items()):
 		if module.helperLocalBindingHandle:
 			_send("helper", process)
-	_send("ready", [buildVersion.version, os.getpid()])
+	_send("ready", buildVersion.version)
 
 
 def _name(obj):
@@ -181,10 +183,19 @@ def _wrapKeys(decide, released):
 	return decided
 
 
+def _answer(number):
+	# NVDA's speech manager takes a sequence out of its queues when it was
+	# heard, cancelled or dropped as expired.
+	queues = speech.speech._manager._priQueues.values()
+	sequences = (sequence for queue in queues for sequence in queue.pendingSequences)
+	speaking = any(isinstance(item, str) for sequence in sequences for item in sequence)
+	_send("answer", [number, speaking])
+
+
 def _serve():
 	try:
 		for line in _connection.makefile("r", encoding="utf-8"):
-			queueHandler.queueFunction(queueHandler.eventQueue, _send, "answer", int(line))
+			queueHandler.queueFunction(queueHandler.eventQueue, _answer, int(line))
 	finally:
 		core.triggerNVDAExit()
 

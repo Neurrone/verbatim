@@ -698,11 +698,11 @@ Verbatim's run.
 
 `registry::every` gives the registered scenarios and then those of the scenario files ([verbatim-scenario](verbatim-scenario.md)), each a `ScenarioDef` whose `steps` is its file, so a file's live run is an ordinary run. Three modules run them:
 
-- `scenario_file`: the fixtures, the actions and the evidence, the same for both readers, and the live run. Each step waits for its evidence, then takes speech until a world's snapshot is met or none can be, then until Verbatim is idle. The worlds that a step does not meet are out for the steps after it. What Verbatim said is kept as `said.txt`, and a scenario with no snapshot fails at its end.
-- `nvda_run`: one of NVDA's two runs, chosen by `VERBATIM_E2E_NVDA_RUN`. A step has ended when its evidence holds, NVDA has been given its keys and its event, NVDA has done everything then queued, and NVDA has said nothing for the step's settle time (`SETTLE`). Speech between that end and the next step fails the run.
-- `nvda_capture`: NVDA on a new configuration folder, and the plugin `nvda/verbatimCapture.py` in its scratchpad, which sends what NVDA does as JSON Lines. NVDA exits when the connection ends, so a failed run leaves none.
+- `scenario_file`: the fixtures, the steps and their evidence, the same for both readers, and the live run. `Front::step` alone sends input, after checking that the fixtures' window is still in front. In a live run each step takes speech until some world's snapshot is met or none can be, then until Verbatim is idle. The worlds that a step does not meet are out for the steps after it. What Verbatim said is kept as `said.txt`, and a scenario with no snapshot fails at its end.
+- `nvda_run`: one of NVDA's two runs, chosen by `VERBATIM_E2E_NVDA_RUN`. A step has ended when its evidence holds, NVDA has been given its keys and its event, NVDA has done everything then queued and has no speech left, and it has said nothing for the step's settle time (`SETTLE`). Speech after that end fails the run. `Run` owns NVDA and the recorder, so dropping it, on any path, ends both within a bound.
+- `nvda_capture`: `Nvda` is NVDA on a new configuration folder, with the plugin `nvda/verbatimCapture.py` in its scratchpad, which sends what NVDA does as JSON Lines. NVDA exits when the runner closes its half of the connection, and one that does not is told to quit, which ends it after 4 s.
 
-`recorder` is all the runner knows of the world recorder: it starts `verbatim-recorder.exe`, tells it the run's markers, keys and helpers, and ends it.
+`recorder` starts `verbatim-recorder.exe`, tells it the run's markers, keys and helpers, and ends it. Tests of `nvda_run` play the plugin over a socket and read what the recorder was told with the recorder's own parser (`verbatim_capture::markers`).
 
 ## The registry
 
