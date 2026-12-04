@@ -45,7 +45,8 @@ pub enum RecordKey {
 /// The features' records.
 #[derive(Debug, Default, NamesIds)]
 pub struct Features {
-    pub(crate) probe: probe::Probe,
+    /// The probe's record.
+    pub probe: probe::Probe,
 }
 
 /// Implements [`Entry`] for [`Job`] by each variant's own.
@@ -89,6 +90,13 @@ impl Stage {
             Self::Probe(stage) => stage.aborted_by(),
         }
     }
+}
+
+/// The jobs that change each fact of each feature's record, by which the
+/// simulator finds a value carried across a pump.
+#[cfg(feature = "sim")]
+pub(crate) fn disturbances() -> [Job; 1] {
+    [probe::disturbance().into()]
 }
 
 /// The job of a follow's item; `None` for one no feature takes.

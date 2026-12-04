@@ -143,7 +143,7 @@ mod trace;
 
 /// The crates `ci` lints and tests on a host other than Windows, each
 /// passed to cargo as `-p`: the platform-neutral tier, the logic crates,
-/// and xtask itself, so
+/// the simulator, and xtask itself, so
 /// the unit tests of the documentation check and the scans run there too
 /// (`books/dev/src/reference/crates/readme.md`). Every crate here
 /// must build on Linux, which GitHub's `ci-linux` job proves.
@@ -164,6 +164,7 @@ const LINUX_CRATES: &[&str] = &[
     "verbatim-outpost-logic",
     "verbatim-listener-logic",
     "verbatim-replay",
+    "verbatim-sim",
     "xtask",
 ];
 
@@ -712,6 +713,20 @@ fn windows_steps() -> Vec<Step> {
                 "clippy",
                 "--workspace",
                 "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ]),
+        ),
+        // The workspace's build turns `sim` on for it, and the product's
+        // does not.
+        (
+            "clippy without the simulator",
+            args(&[
+                "clippy",
+                "-p",
+                "verbatim-core-rewrite",
+                "--lib",
                 "--",
                 "-D",
                 "warnings",

@@ -62,6 +62,8 @@ changed crate's own guide leaves those claims stale.
   and dump format.
 - [verbatim-core-rewrite](verbatim-core-rewrite.md) — the rewrite's Core: one
   queue of async jobs, its driver, and the peers it asks.
+- [verbatim-sim](verbatim-sim.md) — the simulator: the rewrite's Core run from
+  a seed against fake peers, with faults, every run checked.
 - [verbatim-replay](verbatim-replay.md) — a dump replayed through the
   reducer, each input and its effects on one line (`cargo xtask replay`).
 - [verbatim-world](verbatim-world.md) — the world server: accessibility

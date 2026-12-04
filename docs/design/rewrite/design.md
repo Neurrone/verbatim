@@ -517,7 +517,7 @@ The rules:
    - Under `cfg(feature = "sim")`, each `cx.read` a job makes is logged in the job's read set with its call site and its result; read results are `PartialEq` under `sim` only.
    - At each wait, the simulator changes the world in a way the application model allows: the focus moves, the element is destroyed, or the foreground changes. A monitor changes as its inputs say, and "run what's pending" runs the jobs it lets through.
    - At every "run what's pending", the simulator also queues, before the pause takes effect, a job that changes each fact the paused job read before it, so a value carried across the pump is caught on every run, not only on a seed that happens to queue one (Claude, 2026-12-04).
-   - At each decision, the simulator runs each read the job made before its latest wait again, against Core's current state, and compares the results. A read whose result changed, and which the job did not make again after the wait, is a violation; reads of the entry's own data or of what the request sent are not logged.
+   - At each decision, which is an apply, an ask or blocking work (Claude, 2026-12-04), the simulator runs each read the job made before its latest wait again, against Core's current state, and compares the results. The queue's waiting line counts as empty for this (Claude, 2026-12-04), since what a job reads of it says only whether to run what is pending, which empties it. A read whose result changed, and which the job did not make again after the wait, is a violation; reads of the entry's own data or of what the request sent are not logged.
    - Nothing is kept by hand: there are no per-accessor versions to bump, so no transition can blind the check by forgetting one.
    - A violation names the read's call site, the stage and the decision.
 5. Every wait ends through its request's single ending. `cx.ask` resolves only from its ticket, which resolves exactly once, by one of four endings:
@@ -672,10 +672,10 @@ The same shape in the listener, each outpost, the supervisor and the hosts:
 
   ```rust
   trait Process {
-      type Input; type Effect;
-      fn step(&mut self, input: Self::Input, now: SimTime) -> Vec<Self::Effect>;
-      fn next_due(&self) -> Option<SimTime>;
-      fn dump(&self) -> Dump;                // records, stages, open requests, the last held view per reader
+      type Input; type Effect; type Dump;
+      fn step(&mut self, input: Self::Input, now: Time) -> Vec<Self::Effect>;
+      fn next_due(&self) -> Option<Time>;
+      fn dump(&self) -> Self::Dump;          // records, stages, open requests, the last held view per reader
   }
   ```
 

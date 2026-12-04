@@ -12,6 +12,8 @@ use crate::machinery::cx::{Cx, Wanted};
 use crate::machinery::ids::EntryIds;
 use crate::machinery::links::{Owner, Peer, Posed};
 use crate::machinery::queue::{Entry, Front, Resume, Run, Tag, Waits, Work};
+#[cfg(feature = "sim")]
+use crate::machinery::reads::Reads;
 use crate::machinery::tickets::Ends;
 use crate::machinery::turn::{Turn, after};
 use crate::machinery::work::WorkDone;
@@ -55,6 +57,8 @@ impl Driver {
                 },
                 waits: Waits::Nothing,
                 due: None,
+                #[cfg(feature = "sim")]
+                reads: crate::machinery::reads::Reads::default(),
             },
         });
         true
@@ -62,6 +66,14 @@ impl Driver {
 
     /// Runs the front job to its next wait, and does what it wants there.
     fn poll(&mut self) {
+        #[cfg(feature = "sim")]
+        self.judge_reads(Reads::resumed);
+        self.poll_front();
+        #[cfg(feature = "sim")]
+        self.judge_reads(Reads::stopped);
+    }
+
+    fn poll_front(&mut self) {
         let Some(front) = self.core.queue.front_mut() else {
             return;
         };
@@ -70,7 +82,17 @@ impl Driver {
             self.core.queue.end_front();
             return;
         }
-        match self.wanted.1.try_recv() {
+        let wanted = self.wanted.1.try_recv();
+        #[cfg(feature = "sim")]
+        if let Ok(wanted) = &wanted {
+            self.effects.extend(carried(front, wanted));
+        }
+        match wanted {
+            #[cfg(feature = "sim")]
+            Ok(Wanted::Read(read)) => {
+                let read = read(&self.core);
+                self.judge_reads(|reads, core| reads.made(read, core));
+            }
             Ok(Wanted::Access(access)) => {
                 let mut turn = Turn::new(&mut self.core);
                 access(&mut turn);
@@ -93,6 +115,8 @@ impl Driver {
             Ok(Wanted::Pending(stage, resume)) => {
                 front.stage = Some(stage);
                 front.run.due = None;
+                #[cfg(feature = "sim")]
+                self.before_pause();
                 self.core.queue.pause(Resume(resume));
             }
             Ok(Wanted::Work(stage, work, deliver)) => {
@@ -228,4 +252,46 @@ impl Driver {
             deliver(ending);
         }
     }
+}
+
+/// The world-change check.
+#[cfg(feature = "sim")]
+impl Driver {
+    /// Has the front job's reads judged by Core, without its waiting line:
+    /// what a job reads of that says what to do next, as whether to pump.
+    fn judge_reads(&mut self, judge: impl FnOnce(&mut Reads, &crate::Core)) {
+        let Some(front) = self.core.queue.front_mut() else {
+            return;
+        };
+        let mut reads = std::mem::take(&mut front.run.reads);
+        let line = std::mem::take(self.core.queue.line());
+        judge(&mut reads, &self.core);
+        *self.core.queue.line() = line;
+        if let Some(front) = self.core.queue.front_mut() {
+            front.run.reads = reads;
+        }
+    }
+
+    /// The front job is about to pump.
+    fn before_pause(&mut self) {
+        self.judge_reads(Reads::stopped);
+        if self.disturbs {
+            for job in features::disturbances() {
+                self.arrive(job, EntryIds::default());
+            }
+        }
+    }
+}
+
+/// Logs what `front` carried across its last wait, if `wanted` acts on it.
+#[cfg(feature = "sim")]
+fn carried(front: &mut Front, wanted: &Wanted) -> Vec<Effect> {
+    if matches!(wanted, Wanted::Read(_) | Wanted::Pending(..)) {
+        return Vec::new();
+    }
+    let carried = front.run.reads.carried().into_iter();
+    let defects = carried.map(|at| Defect::Carried(at, front.stage));
+    defects
+        .map(|defect| Effect::Log(Decision::Defect(defect)))
+        .collect()
 }

@@ -136,6 +136,10 @@ pub enum Defect {
     Plan(RequestNumber),
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
+    /// A job acted on what it had read here, which changed across its wait
+    /// at this stage.
+    #[cfg(feature = "sim")]
+    Carried(&'static std::panic::Location<'static>, Option<Stage>),
 }
 
 /// Core's driver.
@@ -148,6 +152,9 @@ pub struct Driver {
     cancels: BTreeMap<PeerGeneration, Vec<(RequestNumber, CancelReason)>>,
     wake_at: Option<Time>,
     effects: Vec<Effect>,
+    /// Whether what jobs have read is changed as each pumps.
+    #[cfg(feature = "sim")]
+    disturbs: bool,
 }
 
 /// What a dump shows of the driver.
@@ -155,11 +162,14 @@ pub struct Driver {
 pub struct Dump {
     /// The stage the front entry waits at.
     front: Option<Stage>,
+    /// The request it awaits.
+    awaited: Option<RequestNumber>,
     /// The stages of the jobs paused under it, the last to resume first.
     paused: Vec<Option<Stage>>,
     /// How many entries wait.
     waiting: usize,
-    /// The requests out, whoever owns them.
+    /// The requests out, whoever owns them, with each batch that is to open a
+    /// follow.
     requests: Vec<RequestNumber>,
     /// How many utterances records await.
     utterances: usize,
@@ -170,6 +180,12 @@ impl Dump {
     #[must_use]
     pub const fn front(&self) -> Option<Stage> {
         self.front
+    }
+
+    /// The request the front entry awaits.
+    #[must_use]
+    pub const fn awaited(&self) -> Option<RequestNumber> {
+        self.awaited
     }
 
     /// The stages of the jobs paused under it, the last to resume first.
@@ -184,7 +200,8 @@ impl Dump {
         self.waiting
     }
 
-    /// The requests out, whoever owns them.
+    /// The requests out, whoever owns them, with each batch that is to open a
+    /// follow.
     #[must_use]
     pub fn requests(&self) -> &[RequestNumber] {
         &self.requests
@@ -216,6 +233,8 @@ impl Driver {
             cancels: BTreeMap::new(),
             wake_at: None,
             effects: Vec::new(),
+            #[cfg(feature = "sim")]
+            disturbs: false,
         };
         for peer in [Peer::Supervisor, Peer::Speech] {
             let generation = PeerGeneration(driver.core.mint());
@@ -245,13 +264,32 @@ impl Driver {
     pub fn dump(&self) -> Dump {
         let mut paused = self.core.queue.paused_stages();
         paused.reverse();
+        let front = self.core.queue.front();
         Dump {
-            front: self.core.queue.front().and_then(|front| front.stage),
+            front: front.and_then(|front| front.stage),
+            awaited: front.and_then(|front| match front.run.waits {
+                Waits::Answer(number) => Some(number),
+                Waits::Nothing | Waits::Work(..) => None,
+            }),
             paused,
             waiting: self.core.queue.len(),
-            requests: self.core.links.requests().iter().map(|it| it.0).collect(),
+            requests: self.core.links.awaited(),
             utterances: self.core.utterances.awaited(),
         }
+    }
+
+    /// When the earliest timer is due.
+    #[must_use]
+    pub fn next_due(&self) -> Option<Time> {
+        self.core.timers.next()
+    }
+
+    /// Has each pump also run a job that changes what the pumping one read.
+    #[cfg(feature = "sim")]
+    #[must_use]
+    pub const fn disturbing(mut self) -> Self {
+        self.disturbs = true;
+        self
     }
 
     /// Takes `input` at `now`, and runs what it lets run.

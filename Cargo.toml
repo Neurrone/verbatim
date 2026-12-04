@@ -83,6 +83,7 @@ verbatim-capture = { path = "crates/verbatim-capture" }
 verbatim-config = { path = "crates/verbatim-config" }
 verbatim-control = { path = "crates/verbatim-control" }
 verbatim-core = { path = "crates/verbatim-core" }
+verbatim-core-rewrite = { path = "crates/verbatim-core-rewrite" }
 verbatim-e2e = { path = "crates/verbatim-e2e" }
 verbatim-ext = { path = "crates/verbatim-ext" }
 verbatim-ext-api = { path = "crates/verbatim-ext-api" }

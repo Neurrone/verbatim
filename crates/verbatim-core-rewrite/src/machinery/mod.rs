@@ -8,6 +8,8 @@ pub(crate) mod keys;
 pub(crate) mod links;
 pub(crate) mod peers;
 pub(crate) mod queue;
+#[cfg(feature = "sim")]
+mod reads;
 pub(crate) mod speech;
 pub(crate) mod tickets;
 pub(crate) mod turn;

@@ -26,9 +26,25 @@ pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, Unanswered>) + Send>;
 pub(crate) type Pose =
     Box<dyn FnOnce(&EntryIds, (RequestNumber, RequestNumber), Sender<Notice>) -> Posed + Send>;
 
+/// What a job may read from Core's records. The simulator compares it with
+/// what the same read finds later.
+#[cfg(not(feature = "sim"))]
+pub trait Readable: Send + 'static {}
+#[cfg(not(feature = "sim"))]
+impl<T: Send + 'static> Readable for T {}
+
+/// What a job may read from Core's records. The simulator compares it with
+/// what the same read finds later.
+#[cfg(feature = "sim")]
+pub trait Readable: PartialEq + Send + 'static {}
+#[cfg(feature = "sim")]
+impl<T: PartialEq + Send + 'static> Readable for T {}
+
 /// What a job asks of the driver.
 pub(crate) enum Wanted {
     Access(Access),
+    #[cfg(feature = "sim")]
+    Read(Box<dyn FnOnce(&Core) -> super::reads::Read + Send>),
     Ask(Stage, Peer, Pose),
     Pending(Stage, Sender<()>),
     Work(Stage, ShellWork, Worked),
@@ -66,11 +82,25 @@ impl Cx {
     }
 
     /// Reads Core's records.
-    pub async fn read<T: Send + 'static>(
+    #[cfg(not(feature = "sim"))]
+    pub async fn read<T: Readable>(&mut self, read: impl Fn(&Core) -> T + Send + 'static) -> T {
+        self.apply(move |turn| read(turn)).await
+    }
+
+    /// Reads Core's records, keeping the read for the world-change check.
+    #[cfg(feature = "sim")]
+    #[track_caller]
+    pub fn read<T: Readable>(
         &mut self,
-        read: impl FnOnce(&Core) -> T + Send + 'static,
-    ) -> T {
-        self.apply(|turn| read(turn)).await
+        read: impl Fn(&Core) -> T + Send + 'static,
+    ) -> impl Future<Output = T> {
+        let at = std::panic::Location::caller();
+        self.want(move |answer| {
+            Wanted::Read(Box::new(move |core| {
+                let _ = answer.send(read(core));
+                super::reads::Read::new(at, read, core)
+            }))
+        })
     }
 
     /// Changes Core's records, and speaks, queues and asks for them.

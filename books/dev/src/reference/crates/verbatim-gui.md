@@ -192,7 +192,7 @@ runtime in `RelWithDebInfo`, with debug information embedded in the
 libraries; x64 uses Ninja, ARM64 the Visual Studio generator (with the
 ARM64-hosted toolset on an ARM64 machine). The result goes to a fixed
 directory, `<root>/3.3.3-<architecture>`, where `<root>` is
-`VERBATIM_WX_DIR` or else `wxwidgets` in the cargo target directory; only
+`VERBATIM_WX_DIR` or else `wxwidgets` in the main tree's `target`, which its worktrees share; only
 the headers, the libraries, and a stamp naming the recipe are kept, and a
 lock file serializes concurrent builds. CI caches the directory, keyed on
 `build/wx.rs`. `build.rs` then compiles the bridge and `cpp/gui.cpp` with
