@@ -1,9 +1,16 @@
 # The port list
 
-Part of [the porting guide](../readme.md). Everything in NVDA's pinned source that a port could miss, read mechanically so that nothing is forgotten: application modules, classes (of objects, text, tree interceptors and drivers), where a class is chosen for an object, its text or its browse document, event handlers and what raises events, scripts, gesture bindings and settings. Dialogs, menu items and NVDA's C++ helper are not read.
+Part of [the porting guide](../readme.md). Everything in NVDA's pinned source that a port could miss, read mechanically so that nothing is forgotten: application modules, classes (of objects, text, tree interceptors and drivers), where a class is chosen for an object, its text or its browse document, event handlers and what raises events, scripts, gesture bindings, settings, dialogs and menu items. NVDA's C++ helper is not read.
 
 - `items.tsv` is generated and never edited. An item is identified by its kind, its file under `nvda/source/` and its name; its lines and a detail follow.
 - `rulings.tsv` is edited by hand and never regenerated. A row names an item and gives its phase (a file under `docs/roadmap/`), its ruling and the reason. The ruling is `core`, `extension` or `out`, or is empty until it is made; `out` needs a reason. An item with no row has no phase and no ruling (Claude, 2026-12-04).
+
+Dialogs and menus are listed as a user meets them (Claude, 2026-12-04):
+
+- `dialog`: each class of a window, a settings panel included.
+- `message dialog`: each place that shows a message, or that gives a dialog's class texts of its own.
+- `control`: each control a user can change or press, named by its dialog and label, or by its variable where no label is given with it. A control and the setting it saves are two items, because a port can have one without the other; the detail names the setting. The choices in a list, text that only explains, and buttons such as OK that have no label of their own belong to their dialog.
+- `menu item`: each item of a menu, submenus included, named by its label.
 
 The `form` column is empty for an item the source states whole. Any other item is listed by its own code, without comments or layout, for a person to read:
 

@@ -338,6 +338,7 @@ class	NVDAObjects/window/excel.py	ExcelFormControlDropDown	office
 class	NVDAObjects/window/excel.py	ExcelFormControlListBox	office		
 class	NVDAObjects/window/excel.py	ExcelFormControlScrollBar	office		
 class	NVDAObjects/window/excel.py	ExcelMergedCell	office		
+class	NVDAObjects/window/excel.py	ExcelQuickNavItem	office		
 class	NVDAObjects/window/excel.py	ExcelSelection	office		
 class	NVDAObjects/window/excel.py	ExcelWorksheet	office		
 class	NVDAObjects/window/scintilla.py	Scintilla	product		
@@ -933,6 +934,444 @@ class choice	virtualBuffers/__init__.py	VirtualBuffer.TextInfo: choose VirtualBu
 class choice	virtualBuffers/adobeAcrobat.py	AdobeAcrobat.TextInfo: choose AdobeAcrobat_TextInfo	browse		
 class choice	virtualBuffers/gecko_ia2.py	Gecko_ia2.TextInfo: choose Gecko_ia2_TextInfo	browse		
 class choice	virtualBuffers/webKit.py	WebKit.TextInfo: choose WebKit_TextInfo	browse		
+control	_remoteClient/dialogs.py	CertificateUnauthorizedDialog: Connect	remote		
+control	_remoteClient/dialogs.py	CertificateUnauthorizedDialog: Connect and do not ask again for this server	remote		
+control	_remoteClient/dialogs.py	ClientPanel: Generate Key	remote		
+control	_remoteClient/dialogs.py	ClientPanel: Host:	remote		
+control	_remoteClient/dialogs.py	ClientPanel: Key:	remote		
+control	_remoteClient/dialogs.py	DirectConnectDialog: Mode:	remote		
+control	_remoteClient/dialogs.py	DirectConnectDialog: Server:	remote		
+control	_remoteClient/dialogs.py	ServerPanel: External IP:	remote		
+control	_remoteClient/dialogs.py	ServerPanel: Generate Key	remote		
+control	_remoteClient/dialogs.py	ServerPanel: Get External IP	remote		
+control	_remoteClient/dialogs.py	ServerPanel: Key	remote		
+control	_remoteClient/dialogs.py	ServerPanel: Port:	remote		
+control	brailleViewer/brailleViewerGui.py	BrailleViewerFrame: Hover for cell routing	braille		
+control	brailleViewer/brailleViewerGui.py	BrailleViewerFrame: Show Braille Viewer on Startup	braille		
+control	brailleViewer/brailleViewerGui.py	BrailleViewerFrame: _brailleOutput	braille		
+control	brailleViewer/brailleViewerGui.py	BrailleViewerFrame: _rawTextOutput	braille		
+control	browseMode.py	ElementsListDialog: Activate	browse		
+control	browseMode.py	ElementsListDialog: Filter by:	browse		
+control	browseMode.py	ElementsListDialog: Move to	browse		
+control	browseMode.py	ElementsListDialog: Type:	browse		
+control	browseMode.py	ElementsListDialog: tree	browse		
+control	cursorManager.py	FindDialog: Case sensitive	browse		
+control	cursorManager.py	FindDialog: Type the text you wish to find	browse		
+control	gui/_SetURLDialog.py	_SetURLDialog: Test	installation		
+control	gui/_SetURLDialog.py	_SetURLDialog: URL:	installation		
+control	gui/__init__.py	MainFrame: Copy version number	product		
+control	gui/addonGui.py	ConfirmAddonInstallDialog: About add-on	extensions		
+control	gui/addonGui.py	ConfirmAddonInstallDialog: No	extensions		
+control	gui/addonGui.py	ConfirmAddonInstallDialog: Yes	extensions		
+control	gui/addonGui.py	ErrorAddonInstallDialog: About add-on	extensions		
+control	gui/addonGui.py	ErrorAddonInstallDialog: OK	extensions		
+control	gui/addonGui.py	IncompatibleAddonsDialog: About add-on	extensions		
+control	gui/addonGui.py	IncompatibleAddonsDialog: Close	extensions		
+control	gui/addonGui.py	IncompatibleAddonsDialog: Incompatible add-ons	extensions		
+control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: About add-on	extensions		
+control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: No	extensions		
+control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: Remember this choice for subsequent add-ons	extensions		
+control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: Yes	extensions		
+control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: About add-on	installation		
+control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Add-ons	installation		
+control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Cancel	installation		
+control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Continue	installation		
+control	gui/configManagement.py	FactoryResetUndoDialog: Undo	configurability		
+control	gui/configProfiles.py	NewProfileDialog: Profile name:	configurability		
+control	gui/configProfiles.py	NewProfileDialog: Use this profile for:	configurability		
+control	gui/configProfiles.py	ProfilesDialog: Delete	configurability		
+control	gui/configProfiles.py	ProfilesDialog: New	configurability		
+control	gui/configProfiles.py	ProfilesDialog: Rename	configurability		
+control	gui/configProfiles.py	ProfilesDialog: Temporarily disable all triggers	configurability		
+control	gui/configProfiles.py	ProfilesDialog: Triggers	configurability		
+control	gui/configProfiles.py	ProfilesDialog: changeStateButton	configurability		
+control	gui/configProfiles.py	ProfilesDialog: profileList	configurability		
+control	gui/configProfiles.py	TriggersDialog: Profile	configurability		
+control	gui/configProfiles.py	TriggersDialog: Triggers	configurability		
+control	gui/exit.py	ExitDialog: What would you like to do?	product		
+control	gui/inputGestures.py	InputGesturesDialog: Add	configurability		
+control	gui/inputGestures.py	InputGesturesDialog: Change	configurability		
+control	gui/inputGestures.py	InputGesturesDialog: Remove	configurability		
+control	gui/inputGestures.py	InputGesturesDialog: Reset to factory defaults	configurability		
+control	gui/inputGestures.py	InputGesturesDialog: filterCtrl	configurability		
+control	gui/inputGestures.py	InputGesturesDialog: tree	configurability		
+control	gui/installerGui.py	InstallerDialog: Continue	installation		
+control	gui/installerGui.py	InstallerDialog: Copy portable configuration to current user account	installation		
+control	gui/installerGui.py	InstallerDialog: Create desktop icon and shortcut key (control+alt+n)	installation		
+control	gui/installerGui.py	InstallerDialog: Keep existing desktop shortcut	installation		
+control	gui/installerGui.py	InstallerDialog: Review add-ons	installation		
+control	gui/installerGui.py	InstallerDialog: Use NVDA during sign-in	installation		
+control	gui/installerGui.py	InstallerDialog: getAddonCompatibilityConfirmationMessage()	installation		
+control	gui/installerGui.py	InstallingOverNewerVersionDialog: Proceed with installation (not recommended)	installation		
+control	gui/installerGui.py	PortableCreaterDialog: Browse	installation		
+control	gui/installerGui.py	PortableCreaterDialog: Continue	installation		
+control	gui/installerGui.py	PortableCreaterDialog: Copy current user configuration	installation		
+control	gui/installerGui.py	PortableCreaterDialog: Create a new folder for the portable copy	installation		
+control	gui/installerGui.py	PortableCreaterDialog: Start the new portable copy after creation	installation		
+control	gui/logViewer.py	LogViewer: outputCtrl	installation		
+control	gui/nvdaControls.py	_ContinueCancelDialog: Cancel	product		
+control	gui/nvdaControls.py	_ContinueCancelDialog: Continue	product		
+control	gui/settingsDialogs.py	AddSymbolDialog: Symbol:	configurability		
+control	gui/settingsDialogs.py	AdvancedPanel: I understand that changing these settings may cause NVDA to function incorrectly.	product		
+control	gui/settingsDialogs.py	AdvancedPanel: Restore defaults	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Attempt to cancel speech for expired focus events:	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Caret movement timeout (in ms)	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Enable loading custom code from Developer Scratchpad directory	console		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Load Chromium virtual buffer when document busy.	browse		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Play a sound for logged errors:	installation		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report 'has details' for structured annotations	browse		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report aria-description always	browse		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report live regions:	braille		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report transparent color values	configurability		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Speak new text in Windows Terminal via:	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Speak passwords in all enhanced terminals (may improve performance)	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Trim leading silence in speech audio	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use UIA with Microsoft Edge and other Chromium based browsers when available:	browse		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced event processing (requires restart)	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced typed character support in legacy Windows Console when available	product		
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use modern regular expression engine for speech dictionary entries:	configurability		
+control	gui/settingsDialogs.py	AdvancedPanelControls: self.textParagraphRegexLabelText	browse		
+control	gui/settingsDialogs.py	AudioPanel: Audio ducking mode:	product		
+control	gui/settingsDialogs.py	AudioPanel: Audio output device:	product		
+control	gui/settingsDialogs.py	AudioPanel: Modes available in the 'Cycle sound split mode' command:	positional-sound		
+control	gui/settingsDialogs.py	AudioPanel: Sound split mode:	product		
+control	gui/settingsDialogs.py	AudioPanel: Time to keep audio device awake after speech (seconds)	product		
+control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds	product		
+control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds follows voice volume	product		
+control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Braille display:	braille		
+control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Displays to detect automatically:	braille		
+control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Port:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsPanel: Change	braille		
+control	gui/settingsDialogs.py	BrailleSettingsPanel: displayNameCtrl	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Automatic scroll rate	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Blink cursor	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Braille mode:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor blink rate (ms)	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor shape for focus:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor shape for review:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Expand to computer braille for the word at the cursor	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Focus context presentation:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Formatting display	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Input table:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Interrupt speech while scrolling	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Message timeout (sec)	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Move system caret when routing review cursor	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Output table:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Paragraph start marker:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Read by paragraph	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show cursor	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show messages	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show selection	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Speak character when routing cursor in text	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Speak when navigating by line or paragraph	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Tether Braille:	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Text wrap	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Unicode normalization	braille		
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Use Chinese word segmentation	braille		
+control	gui/settingsDialogs.py	BrowseModePanel: Audio indication of focus and browse modes	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Automatic Say All on page load	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Automatic focus mode for caret movement	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Automatic focus mode for focus changes	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Enable browse mode on page load	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Include layout tables	configurability		
+control	gui/settingsDialogs.py	BrowseModePanel: Keep search history	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Maximum number of characters on one line	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Native selection mode	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Number of lines per page	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Touch navigation elements:	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Trap all non-command gestures from reaching the document	browse		
+control	gui/settingsDialogs.py	BrowseModePanel: Use screen layout (when supported)	browse		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Alignment	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Articles	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Block quotes	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Bookmarks	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell borders:	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell coordinates	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Clickable	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Colors	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Comments	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Editor revisions	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Emphasis	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Figures and captions	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font attributes	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font name	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font size	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Frames	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Graphics	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Groupings	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Headers	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Headings	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Highlighted (marked) text	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Ignore blank lines for line indentation reporting	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Indent tone duration (ms):	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Landmarks and regions	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line indentation reporting:	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line numbers	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line spacing	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Link type	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Links	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Lists	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Pages	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Paragraph indentation	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Report formatting changes after the cursor (can cause a lag)	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Spelling or grammar errors	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Style	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Superscripts and subscripts	configurability		
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Tables	configurability		
+control	gui/settingsDialogs.py	DocumentNavigationPanel: Paragraph style:	configurability		
+control	gui/settingsDialogs.py	DocumentNavigationPanel: Word Segmentation Standard:	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Automatically check for updates to NVDA	installation		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Change	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: NVDA Language (requires restart):	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Notify for pending update on startup	installation		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Play sounds when starting or exiting NVDA	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Prevent display from turning off during say all or reading with braille	configurability		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Save configuration when exiting NVDA	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Show exit options when exiting NVDA	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Start NVDA after I sign in	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Use NVDA during sign-in (requires administrator privileges)	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Use currently saved settings during sign-in and on secure screens (requires administrator privileges)	product		
+control	gui/settingsDialogs.py	GeneralSettingsPanel: mirrorURLTextBox	product		
+control	gui/settingsDialogs.py	InputCompositionPanel: Always include short character description when announcing candidates	configurability		
+control	gui/settingsDialogs.py	InputCompositionPanel: Announce selected candidate	configurability		
+control	gui/settingsDialogs.py	InputCompositionPanel: Automatically report all available candidates	configurability		
+control	gui/settingsDialogs.py	InputCompositionPanel: Report changes to the composition string	configurability		
+control	gui/settingsDialogs.py	InputCompositionPanel: Report changes to the reading string	configurability		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Allow skim reading in Say All	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Beep if typing lowercase letters when caps lock is on	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Handle keys from other applications	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Keyboard layout:	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Multiple key press timeout (ms):	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Play sound for spelling errors while typing	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Select NVDA Modifier Keys	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speak command keys	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speak typed characters:	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speak typed words:	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speech interrupt for Enter key	product		
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speech interrupt for typed characters	product		
+control	gui/settingsDialogs.py	LanguageRestartDialog: Restart later	configurability		
+control	gui/settingsDialogs.py	LanguageRestartDialog: Restart now	configurability		
+control	gui/settingsDialogs.py	MagnifierPanel: Color filter:	magnifier		
+control	gui/settingsDialogs.py	MagnifierPanel: Enable magnifier (immediate effect)	magnifier		
+control	gui/settingsDialogs.py	MagnifierPanel: Panning step size (%):	magnifier		
+control	gui/settingsDialogs.py	MagnifierPanel: Tracking mode:	magnifier		
+control	gui/settingsDialogs.py	MagnifierPanel: Zoom (%):	magnifier		
+control	gui/settingsDialogs.py	MagnifierPanel: label	magnifier		
+control	gui/settingsDialogs.py	MathSettingsPanel: Automatically zoom out of two-dimensional notation	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Beep at the beginning and end of math	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Chemical formulae:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Copy math as:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Decimal separator for numbers:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Default navigation mode:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Highlight navigation focus with dots 7 and 8	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Impairment:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Language:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Navigation verbosity:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Output code:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Pause factor	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Relative speech rate	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Reset to the default navigation mode for each new equation	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Speech style:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Speech verbosity:	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: Use native math support in Word and Outlook	maths		
+control	gui/settingsDialogs.py	MathSettingsPanel: When entering an equation:	maths		
+control	gui/settingsDialogs.py	MouseSettingsPanel: Brightness controls audio coordinates volume	positional-sound		
+control	gui/settingsDialogs.py	MouseSettingsPanel: Enable mouse tracking	configurability		
+control	gui/settingsDialogs.py	MouseSettingsPanel: Ignore mouse input from other applications	configurability		
+control	gui/settingsDialogs.py	MouseSettingsPanel: Play audio coordinates when mouse moves	positional-sound		
+control	gui/settingsDialogs.py	MouseSettingsPanel: Report mouse shape changes	configurability		
+control	gui/settingsDialogs.py	MouseSettingsPanel: Report object when mouse enters it	configurability		
+control	gui/settingsDialogs.py	MouseSettingsPanel: Text unit resolution:	configurability		
+control	gui/settingsDialogs.py	MultiCategorySettingsDialog: catListCtrl	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Guess object position information when unavailable	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Play a sound when auto-suggestions appear	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Progress bar output:	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report background progress bars	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report dynamic content changes	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report notifications	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object descriptions	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object position information	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object shortcut keys	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report tooltips	product		
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report when objects support multiple selection	product		
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Allow NV Access to gather NVDA usage statistics	curtain		
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Logging level:	curtain		
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Make screen black (immediate effect)	curtain		
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Play sound when toggling Screen Curtain	curtain		
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: screenCurtain._screenCurtain.WARN_ON_LOAD_CHECKBOX_TEXT	curtain		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Automatically connect after NVDA starts	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Confirm before disconnecting when controlled	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Delete all trusted fingerprints	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Enable Remote Access	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Host:	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Key:	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Mode:	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Mute when controlling the local computer	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Port:	remote		
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Server:	remote		
+control	gui/settingsDialogs.py	ReviewCursorPanel: Follow System Caret	product		
+control	gui/settingsDialogs.py	ReviewCursorPanel: Follow mouse cursor	configurability		
+control	gui/settingsDialogs.py	ReviewCursorPanel: Follow system focus	product		
+control	gui/settingsDialogs.py	ReviewCursorPanel: Simple review mode	product		
+control	gui/settingsDialogs.py	SpeechSettingsPanel: Change	product		
+control	gui/settingsDialogs.py	SpeechSettingsPanel: synthNameCtrl	product		
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Add	configurability		
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Filter by:	configurability		
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Level	configurability		
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Remove	configurability		
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Replacement	configurability		
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Send actual symbol to synthesizer	configurability		
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Symbols	configurability		
+control	gui/settingsDialogs.py	SynthesizerSelectionDialog: Synthesizer:	product		
+control	gui/settingsDialogs.py	TouchInteractionPanel: Enable edge gestures	configurability		
+control	gui/settingsDialogs.py	TouchInteractionPanel: Enable touch interaction support	configurability		
+control	gui/settingsDialogs.py	TouchInteractionPanel: Touch typing mode	configurability		
+control	gui/settingsDialogs.py	UwpOcrPanel: Automatically say all on result	ocr		
+control	gui/settingsDialogs.py	UwpOcrPanel: Periodically refresh recognized content	ocr		
+control	gui/settingsDialogs.py	UwpOcrPanel: Recognition language:	ocr		
+control	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper: Enable	curtain		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Automatic dialect switching (when supported)	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Automatic language switching (when supported)	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Beep for capitals	product		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Capital pitch change percentage	product		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Delayed descriptions for characters on cursor movement	product		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Extra dictionaries for character and symbol processing:	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Modes available in the Cycle speech mode command:	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Punctuation/symbol level:	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Report 'Normalized' when navigating by character	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Report language changes while reading	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Report when switching to language is not supported by synthesizer	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Say all reads by	product		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Say cap before capitals	product		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Speech dictionaries:	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Trust voice's language when processing characters and symbols	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Unicode normalization	configurability		
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Use spelling functionality if supported	product		
+control	gui/speechDict.py	DictionaryDialog: Add	configurability		
+control	gui/speechDict.py	DictionaryDialog: Dictionary entries	configurability		
+control	gui/speechDict.py	DictionaryDialog: Edit	configurability		
+control	gui/speechDict.py	DictionaryDialog: Remove	configurability		
+control	gui/speechDict.py	DictionaryDialog: Remove all	configurability		
+control	gui/speechDict.py	DictionaryEntryDialog: Case sensitive	configurability		
+control	gui/speechDict.py	DictionaryEntryDialog: Comment	configurability		
+control	gui/speechDict.py	DictionaryEntryDialog: Pattern	configurability		
+control	gui/speechDict.py	DictionaryEntryDialog: Replacement	configurability		
+control	gui/speechDict.py	DictionaryEntryDialog: Type	configurability		
+control	gui/startupDialogs.py	LauncherDialog: Continue running	installation		
+control	gui/startupDialogs.py	LauncherDialog: Create portable copy	installation		
+control	gui/startupDialogs.py	LauncherDialog: Exit	installation		
+control	gui/startupDialogs.py	LauncherDialog: I have read and agree to the license agreement	installation		
+control	gui/startupDialogs.py	LauncherDialog: Install NVDA on this computer	installation		
+control	gui/startupDialogs.py	LauncherDialog: View License	installation		
+control	gui/startupDialogs.py	WelcomeDialog: Keyboard layout:	installation		
+control	gui/startupDialogs.py	WelcomeDialog: Show this dialog when NVDA starts	installation		
+control	gui/startupDialogs.py	WelcomeDialog: Start NVDA after I sign in	installation		
+control	gui/startupDialogs.py	WelcomeDialog: Use CapsLock as an NVDA modifier key	installation		
+control	pythonConsole.py	ConsoleUI: inputCtrl	console		
+control	pythonConsole.py	ConsoleUI: outputCtrl	console		
+control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: Always show a warning when enabling Screen Curtain	curtain		
+control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: No	curtain		
+control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: Yes	curtain		
+control	speechViewer.py	SpeechViewerFrame: Show Speech Viewer on Startup	installation		
+control	speechViewer.py	SpeechViewerFrame: textCtrl	installation		
+control	updateCheck.py	DonateRequestDialog: Donate	installation		
+control	updateCheck.py	DonateRequestDialog: Not now	installation		
+control	updateCheck.py	UpdateAskInstallDialog: Postpone update	installation		
+control	updateCheck.py	UpdateAskInstallDialog: Review add-ons	installation		
+control	updateCheck.py	UpdateAskInstallDialog: Update now	installation		
+control	updateCheck.py	UpdateAskInstallDialog: getAddonCompatibilityConfirmationMessage()	installation		
+control	updateCheck.py	UpdateResultDialog: Close	installation		
+control	updateCheck.py	UpdateResultDialog: Download update	installation		
+control	updateCheck.py	UpdateResultDialog: Re-download update	installation		
+control	updateCheck.py	UpdateResultDialog: Remind me later	installation		
+control	updateCheck.py	UpdateResultDialog: Review add-ons	installation		
+control	updateCheck.py	UpdateResultDialog: Update to NVDA {version}	installation		
+control	updateCheck.py	UpdateResultDialog: getAddonCompatibilityConfirmationMessage()	installation		
+control	visionEnhancementProviders/NVDAHighlighter.py	NVDAHighlighterGuiPanel: Enable Highlighting	curtain		
+dialog	NVDAObjects/UIA/wordDocument.py	ElementsListDialog	office		
+dialog	NVDAObjects/window/excel.py	EditCommentDialog	office		
+dialog	NVDAObjects/window/excel.py	ElementsListDialog	office		
+dialog	NVDAObjects/window/winword.py	ElementsListDialog	office		
+dialog	_remoteClient/dialogs.py	CertificateUnauthorizedDialog	remote		
+dialog	_remoteClient/dialogs.py	ClientPanel	remote		
+dialog	_remoteClient/dialogs.py	DirectConnectDialog	remote		
+dialog	_remoteClient/dialogs.py	ServerPanel	remote		
+dialog	appModules/kindle.py	ElementsListDialog	office		
+dialog	brailleViewer/brailleViewerGui.py	BrailleViewerFrame	braille		
+dialog	browseMode.py	ElementsListDialog	browse		
+dialog	cursorManager.py	FindDialog	browse		
+dialog	gui/_SetURLDialog.py	_SetURLDialog	installation		
+dialog	gui/__init__.py	IndeterminateProgressDialog	installation		
+dialog	gui/__init__.py	MainFrame	product		
+dialog	gui/addonGui.py	ConfirmAddonInstallDialog	extensions		
+dialog	gui/addonGui.py	ErrorAddonInstallDialog	extensions		
+dialog	gui/addonGui.py	IncompatibleAddonsDialog	extensions		
+dialog	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons	extensions		
+dialog	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog	installation		
+dialog	gui/configManagement.py	FactoryResetUndoDialog	configurability		
+dialog	gui/configProfiles.py	NewProfileDialog	configurability		
+dialog	gui/configProfiles.py	ProfilesDialog	configurability		
+dialog	gui/configProfiles.py	RenameProfileDialog	configurability		
+dialog	gui/configProfiles.py	TriggersDialog	configurability		
+dialog	gui/exit.py	ExitDialog	product		
+dialog	gui/inputGestures.py	InputGesturesDialog	configurability		
+dialog	gui/installerGui.py	InstallerDialog	installation		
+dialog	gui/installerGui.py	InstallingOverNewerVersionDialog	installation		
+dialog	gui/installerGui.py	PortableCopyOverNewerVersionDialog	installation		
+dialog	gui/installerGui.py	PortableCreaterDialog	installation		
+dialog	gui/logViewer.py	LogViewer	installation		
+dialog	gui/message.py	HtmlMessageDialog	browse		
+dialog	gui/message.py	MessageDialog	product		
+dialog	gui/nvdaControls.py	DPIScaledDialog	product		
+dialog	gui/nvdaControls.py	MessageDialog	product		
+dialog	gui/nvdaControls.py	_ContinueCancelDialog	product		
+dialog	gui/settingsDialogs.py	AddSymbolDialog	configurability		
+dialog	gui/settingsDialogs.py	AdvancedPanel	product		
+dialog	gui/settingsDialogs.py	AudioPanel	product		
+dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog	braille		
+dialog	gui/settingsDialogs.py	BrailleSettingsPanel	braille		
+dialog	gui/settingsDialogs.py	BrailleSettingsSubPanel	braille		
+dialog	gui/settingsDialogs.py	BrowseModePanel	browse		
+dialog	gui/settingsDialogs.py	DocumentFormattingPanel	configurability		
+dialog	gui/settingsDialogs.py	DocumentNavigationPanel	configurability		
+dialog	gui/settingsDialogs.py	GeneralSettingsPanel	product		
+dialog	gui/settingsDialogs.py	InputCompositionPanel	configurability		
+dialog	gui/settingsDialogs.py	KeyboardSettingsPanel	product		
+dialog	gui/settingsDialogs.py	LanguageRestartDialog	configurability		
+dialog	gui/settingsDialogs.py	MagnifierPanel	magnifier		
+dialog	gui/settingsDialogs.py	MathSettingsPanel	maths		
+dialog	gui/settingsDialogs.py	MouseSettingsPanel	configurability		
+dialog	gui/settingsDialogs.py	MultiCategorySettingsDialog	product		
+dialog	gui/settingsDialogs.py	NVDASettingsDialog	product		
+dialog	gui/settingsDialogs.py	ObjectPresentationPanel	product		
+dialog	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel	curtain		
+dialog	gui/settingsDialogs.py	RemoteSettingsPanel	remote		
+dialog	gui/settingsDialogs.py	ReviewCursorPanel	product		
+dialog	gui/settingsDialogs.py	SettingsDialog	product		
+dialog	gui/settingsDialogs.py	SpeechSettingsPanel	product		
+dialog	gui/settingsDialogs.py	SpeechSymbolsDialog	configurability		
+dialog	gui/settingsDialogs.py	SynthesizerSelectionDialog	product		
+dialog	gui/settingsDialogs.py	TouchInteractionPanel	configurability		
+dialog	gui/settingsDialogs.py	UwpOcrPanel	ocr		
+dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Settings	curtain		
+dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper	curtain		
+dialog	gui/settingsDialogs.py	VisionSettingsPanel	curtain		
+dialog	gui/settingsDialogs.py	VoiceSettingsPanel	product		
+dialog	gui/speechDict.py	DefaultDictionaryDialog	configurability		
+dialog	gui/speechDict.py	DictionaryDialog	configurability		
+dialog	gui/speechDict.py	DictionaryEntryDialog	configurability		
+dialog	gui/speechDict.py	TemporaryDictionaryDialog	configurability		
+dialog	gui/speechDict.py	VoiceDictionaryDialog	configurability		
+dialog	gui/startupDialogs.py	LauncherDialog	installation		
+dialog	gui/startupDialogs.py	WelcomeDialog	installation		
+dialog	pythonConsole.py	ConsoleUI	console		
+dialog	screenCurtain/_screenCurtain.py	WarnOnLoadDialog	curtain		
+dialog	speechViewer.py	SpeechViewerFrame	installation		
+dialog	updateCheck.py	DonateRequestDialog	installation		
+dialog	updateCheck.py	UpdateAskInstallDialog	installation		
+dialog	updateCheck.py	UpdateResultDialog	installation		
+dialog	virtualBuffers/adobeAcrobat.py	ElementsListDialog	browse		
+dialog	visionEnhancementProviders/NVDAHighlighter.py	NVDAHighlighterGuiPanel	curtain		
 event handler	JABHandler.py	event_caret	java		
 event handler	JABHandler.py	event_descriptionChange	java		
 event handler	JABHandler.py	event_enterJavaWindow	java		
@@ -2628,6 +3067,159 @@ gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script_zoomOut: kb:upA
 gesture	mathPres/MathCAT/navCommands.py	_buildNavCommands.script_zoomOutAll: kb:control+shift+upArrow	maths		
 gesture	mathPres/__init__.py	MathInteractionNVDAObject.script_exit: kb:escape	maths		
 gesture	virtualBuffers/__init__.py	VirtualBuffer.script_refreshBuffer: kb:NVDA+f5	browse		
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Copy link	remote		
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Mute remote	remote		
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Remote Access	remote		
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send clipboard	remote		
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send control+alt+delete	remote		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Braille viewer	braille		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Create portable copy	installation		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Donate	installation		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Exit	product		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Input gestures	configurability		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Install NVDA	installation		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Preferences	product		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Punctuation/symbol pronunciation	configurability		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Python console	console		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Reload plugins	extensions		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Run System Accessibility Repair Tool	installation		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Settings	product		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Speech dictionaries	configurability		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Speech viewer	installation		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Tools	product		
+menu item	gui/__init__.py	SysTrayIcon.__init__: View log	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Configuration profiles	configurability		
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Reset configuration to factory defaults	configurability		
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Revert to saved configuration	configurability		
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Save configuration	product		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: About	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Check for update	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Commands Quick Reference	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Help	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Help, training and support	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: License	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: NV Access shop	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: NV Access web site	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: User Guide	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Welcome dialog	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: What's new	installation		
+menu item	gui/__init__.py	SysTrayIcon._appendPendingUpdateSection: Install pending update	installation		
+menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Default dictionary	configurability		
+menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Temporary dictionary	configurability		
+menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Voice dictionary	configurability		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Delete	configurability		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Manual deactivate or Manual activate	configurability		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: New	configurability		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Rename	configurability		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Triggers	configurability		
+menu item	gui/inputGestures.py	InputGesturesDialog._addCaptured: gestureVM.displayName	configurability		
+menu item	gui/inputGestures.py	InputGesturesDialog.onContextMenu: Add	configurability		
+menu item	gui/inputGestures.py	InputGesturesDialog.onContextMenu: Change	configurability		
+menu item	gui/inputGestures.py	InputGesturesDialog.onContextMenu: Remove	configurability		
+menu item	gui/logViewer.py	LogViewer.__init__: Exit	installation		
+menu item	gui/logViewer.py	LogViewer.__init__: Log	installation		
+menu item	gui/logViewer.py	LogViewer.__init__: Refresh F5	installation		
+menu item	gui/logViewer.py	LogViewer.__init__: Save as... Ctrl+S	installation		
+menu item	gui/speechDict.py	DictionaryDialog.onContextMenu: Edit	configurability		
+menu item	gui/speechDict.py	DictionaryDialog.onContextMenu: Remove	configurability		
+menu item	pythonConsole.py	ConsoleUI.complete: comp.rsplit('.', 1)[-1]	console		
+message dialog	NVDAObjects/IAccessible/winword.py	WordDocument.script_reportCurrentComment: browseableMessage textRange.comments[1].range.text	office		
+message dialog	NVDAObjects/UIA/excel.py	ExcelCell.script_showCellAppearanceInfo: browseableMessage '\n'.join(infoList)	office		
+message dialog	NVDAObjects/UIA/wordDocument.py	WordDocument.script_reportCurrentComment: browseableMessage '\n'.join(lines)	office		
+message dialog	NVDAObjects/window/excel.py	ExcelCell.script_editComment: EditCommentDialog Editing note for cell {address}: Note	office		
+message dialog	NVDAObjects/window/excel.py	ExcelCell.script_reportComment: browseableMessage commentObj.text() or None	office		
+message dialog	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor._activateLongDesc: browseableMessage controlField.get('longdescription')	office		
+message dialog	_remoteClient/dialogs.py	ClientPanel._generateKeyCommand: IndeterminateProgressDialog Generating key: Generating key...	remote		
+message dialog	_remoteClient/dialogs.py	ClientPanel._handleConnectionFailed: messageBox Unable to connect to {host}. Check that you have internet access, and that there are no mistakes in the host field.	remote		
+message dialog	_remoteClient/dialogs.py	ClientPanel._onGenerateKey: messageBox Host must be set.	remote		
+message dialog	_remoteClient/dialogs.py	DirectConnectDialog._onOk: messageBox Both host and key must be set. or Both port and key must be set.	remote		
+message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIP: IndeterminateProgressDialog Getting external IP: Getting external IP...	remote		
+message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPFail: MessageBox Unable to contact portcheck server, please manually retrieve your IP address	remote		
+message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Retrieved external IP, but port {port} is most likely not currently forwarded.	remote		
+message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Successfully retrieved IP address. Port {port} is open.	remote		
+message dialog	appModules/outlook.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Outlook...	office		
+message dialog	appModules/poedit.py	AppModule._reportControlScriptHelper: browseableMessage obj.name.replace(LEFT_TO_RIGHT_EMBEDDING, '')	extensions		
+message dialog	appModules/powerpnt.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Powerpoint...	office		
+message dialog	cursorManager.py	CursorManager.doFindText: messageBox text "%s" not found	browse		
+message dialog	globalCommands.py	GlobalCommands.script_repeatLastSpokenInformation: browseableMessage CHUNK_SEPARATOR.join((i for i in lastSpeechSeq if isinstance(i, str)))	extensions		
+message dialog	globalCommands.py	GlobalCommands.script_reportCaretLanguage: browseableMessage {languageDescription} (not supported)	configurability		
+message dialog	globalCommands.py	GlobalCommands.script_reportCurrentSelection: browseableMessage info.text	product		
+message dialog	globalCommands.py	GlobalCommands.script_reportLinkDestination: browseableMessage link.destination	browse		
+message dialog	globalCommands.py	GlobalCommands.script_review_currentSymbol: browseableMessage Character: {character} Replacement: {replacement}	product		
+message dialog	gui/_SetURLDialog.py	_SetURLDialog._failure: messageBox The URL you have entered failed the connection test. {tip}	installation		
+message dialog	gui/_SetURLDialog.py	_SetURLDialog._onTest: IndeterminateProgressDialog Validating URL...	installation		
+message dialog	gui/_SetURLDialog.py	_SetURLDialog._success: messageBox Successfully connected to the given URL.	installation		
+message dialog	gui/_SetURLDialog.py	_SetURLDialog.onOk: messageBox The URL you have entered failed the connection test. Are you sure you want to save it anyway? or The URL you have entered has not been tested. Are you sure you want to save it without attempting to connect to it first?	installation		
+message dialog	gui/addonGui.py	_performExternalAddonBundleInstall: IndeterminateProgressDialog Installing Add-on: Please wait while the add-on is being installed.	extensions		
+message dialog	gui/addonGui.py	_performExternalAddonBundleInstall: messageBox Failed to install add-on from %s	extensions		
+message dialog	gui/addonGui.py	installAddon: messageBox Failed to open add-on package file at %s - missing file or invalid file format	extensions		
+message dialog	gui/addonGui.py	installAddon: messageBox You are about to install version {newVersion} of {summary}, which appears to be already installed. Would you still like to update? or A version of this add-on is already installed. Would you like to update {summary} version {curVersion} to version {newVersion}?	extensions		
+message dialog	gui/addonGui.py	promptUserForRestart: messageBox Changes were made to add-ons. You must restart NVDA for these changes to take effect. Would you like to restart now?	extensions		
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog.onContinue: messageBox '\n\n'.join(messageStrings)	installation		
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox Error creating profile - probably read only file system.	configurability		
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox That profile already exists. Please choose a different name.	configurability		
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox This trigger is already associated with another profile. If you continue, it will be removed from that profile and associated with this one. Are you sure you want to continue?	configurability		
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox To edit this profile, you will need to manually activate it. Once you have finished editing, you will need to manually deactivate it to resume normal usage. Do you wish to manually activate it now?	configurability		
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox You must choose a name for this profile.	configurability		
+message dialog	gui/configProfiles.py	ProfilesDialog.onChangeState: messageBox Error activating profile.	configurability		
+message dialog	gui/configProfiles.py	ProfilesDialog.onDelete: messageBox Error deleting profile.	configurability		
+message dialog	gui/configProfiles.py	ProfilesDialog.onDelete: messageBox The profile {name} will be permanently deleted. This action cannot be undone.	configurability		
+message dialog	gui/configProfiles.py	ProfilesDialog.onRename: RenameProfileDialog Rename Profile: New name:	configurability		
+message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox A profile cannot have an empty name.	configurability		
+message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox Error renaming profile.	configurability		
+message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox That profile already exists. Please choose a different name.	configurability		
+message dialog	gui/configProfiles.py	ProfilesDialog.saveTriggers: messageBox Error saving configuration profile triggers - probably read only file system.	configurability		
+message dialog	gui/inputGestures.py	InputGesturesDialog.onOk: messageBox Error saving user defined gestures - probably read only file system.	configurability		
+message dialog	gui/inputGestures.py	InputGesturesDialog.onReset: messageBox Are you sure you want to reset all gestures to their factory defaults? All of your user defined gestures, whether previously set or defined during this session, will be lost. This cannot be undone.	configurability		
+message dialog	gui/inputGestures.py	InputGesturesDialog.onReset: messageBox Error saving user defined gestures - probably read only file system.	configurability		
+message dialog	gui/installerGui.py	PortableCreaterDialog.onCreatePortable: messageBox Please specify a directory in which to create the portable copy.	installation		
+message dialog	gui/installerGui.py	PortableCreaterDialog.onCreatePortable: messageBox Please specify the absolute path where the portable copy should be created. It must start with a drive letter (e.g. C:). It may include system variables (e.g. %temp%, %homepath%) as placeholders for parts of the path. Current path: {path}.	installation		
+message dialog	gui/installerGui.py	_showPostInstallDialog: MessageDialog Successfully updated your installation of NVDA. It is recommended to restart Windows after updating. NVDA may malfunction without a restart. or Successfully installed NVDA. It is recommended to restart Windows after installing. NVDA may malfunction without a restart.	installation		
+message dialog	gui/installerGui.py	_showPostInstallDialog: messageBox Failed to restart Windows. Please restart Windows manually.	installation		
+message dialog	gui/installerGui.py	_warnAndConfirmForNonEmptyDirectory: messageBox A portable copy already exists in the directory '{portableDirectory}'. Do you want to update it?	installation		
+message dialog	gui/installerGui.py	_warnAndConfirmForNonEmptyDirectory: messageBox The specified directory '{portableDirectory}' is not empty. Proceeding will delete and replace existing files in the directory. Do you want to overwrite the contents of this folder?	installation		
+message dialog	gui/installerGui.py	_warnAndConfirmIfInstallingRemotely: MessageDialog Updating NVDA when connected to NVDA Remote Access as the controlled computer is not recommended. or Installing NVDA when connected to NVDA Remote Access as the controlled computer is not recommended. You will be unable to respond to User Account Control (UAC) prompts from the controlling computer. You should only proceed if you have physical access to the controlled computer. Are you sure you want to continue?	installation		
+message dialog	gui/installerGui.py	doCreatePortable: IndeterminateProgressDialog Creating Portable Copy: Please wait while a portable copy of NVDA is created.	installation		
+message dialog	gui/installerGui.py	doCreatePortable: MessageBox NVDA is unable to remove or overwrite a file.	installation		
+message dialog	gui/installerGui.py	doCreatePortable: messageBox Failed to create portable copy: {error}.	installation		
+message dialog	gui/installerGui.py	doCreatePortable: messageBox Successfully created a portable copy of NVDA at {dir}	installation		
+message dialog	gui/installerGui.py	doInstall: IndeterminateProgressDialog Updating NVDA or Installing NVDA: Please wait while your previous installation of NVDA is being updated. or Please wait while NVDA is being installed	installation		
+message dialog	gui/installerGui.py	doInstall: MessageBox The installation is unable to remove or overwrite a file. Another copy of NVDA may be running on another logged-on user account. Please make sure all installed copies of NVDA are shut down and try the installation again.	installation		
+message dialog	gui/installerGui.py	doInstall: messageBox The installation of NVDA failed. Please check the Log Viewer for more information.	installation		
+message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: messageBox Error saving log: %s	installation		
+message dialog	gui/logViewer.py	activate: messageBox Log is unavailable	installation		
+message dialog	gui/settingsDialogs.py	AudioPanel.isValid: _validationErrorMessageBox At least one sound split mode has to be checked.	product		
+message dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog.onOk: messageBox Could not load the {display} display.	braille		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onChangeMirrorURL: _SetURLDialog Set NVDA Update Mirror	product		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onCopySettings: IndeterminateProgressDialog Copying Settings: Please wait while settings are copied to the system configuration.	product		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onCopySettings: MessageBox Unable to copy a file. Perhaps it is currently being used by another process or you have run out of disc space on the drive you are copying to.	product		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onCopySettings: messageBox Error copying NVDA user settings	product		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onCopySettings: messageBox Successfully copied NVDA user settings	product		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onSave: MessageDialog Unable to change the setting to start NVDA after you sign in.	product		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onSave: MessageDialog Unable to change the setting to use NVDA during sign-in.	product		
+message dialog	gui/settingsDialogs.py	KeyboardSettingsPanel.isValid: _validationErrorMessageBox At least one key must be used as the NVDA key.	product		
+message dialog	gui/settingsDialogs.py	MagnifierPanel._showMagnifierStartError: messageBox message	magnifier		
+message dialog	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel._confirmLogLevelChange: MessageDialog Setting the logging level to "debug (unredacted)" will write sensitive information to the log without redaction, including passwords, API keys, or other private data. Only enable this temporarily if you explicitly need unredacted diagnostic logs. Do you want to continue? or Setting the logging level above info may record sensitive information such as typed input, speech output, or other private data in the log. Only enable higher logging levels temporarily while troubleshooting. Do you want to continue?	curtain		
+message dialog	gui/settingsDialogs.py	RemoteSettingsPanel.isValid: messageBox Both host and key must be set in the Remote Access section in order to automatically connect using an existing server after NVDA starts. or Both port and key must be set in the Remote Access category in order to automatically connect using a locally hosted server after NVDA starts.	remote		
+message dialog	gui/settingsDialogs.py	RemoteSettingsPanel.onDeleteFingerprints: messageBox This will cause NVDA to forget all previously trusted Remote Access servers. When connecting to a previously trusted unrecognised server, you will again be asked whether to trust its certificate. Are you sure you want to continue?	remote		
+message dialog	gui/settingsDialogs.py	SpeechSymbolsDialog.OnAddClick: messageBox Symbol "%s" is already present.	configurability		
+message dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper._nonEnableableGUI: messageBox Unable to configure user interface for Vision Enhancement Provider, it can not be enabled.	curtain		
+message dialog	gui/settingsDialogs.py	VoiceSettingsPanel._onSpeechModesListChange: messageBox You did not choose Talk as one of your speech mode options. Please note that this may result in no speech output at all. Are you sure you want to continue?	product		
+message dialog	gui/settingsDialogs.py	VoiceSettingsPanel.isValid: _validationErrorMessageBox At least two speech modes have to be checked.	product		
+message dialog	gui/speechDict.py	DictionaryDialog.onAddClick: DictionaryEntryDialog Add Dictionary Entry	configurability		
+message dialog	gui/speechDict.py	DictionaryDialog.onRemoveAll: messageBox Are you sure you want to remove all the entries in this dictionary?	configurability		
+message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox A pattern is required.	configurability		
+message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox Regular Expression error in the pattern field: "{error}".	configurability		
+message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox Regular Expression error in the replacement field: "{error}".	configurability		
+message dialog	gui/startupDialogs.py	WelcomeDialog.onOk: MessageDialog Unable to change the setting to start NVDA after you sign in.	installation		
+message dialog	gui/startupDialogs.py	WelcomeDialog.onOk: messageBox At least one NVDA modifier key must be set. Caps lock will remain as an NVDA modifier key.	installation		
+message dialog	screenCurtain/_screenCurtain.py	ScreenCurtain._postInitialisationActivationFailureMessage: alert There was a problem enabling Screen Curtain. The contents of your screen are still visible. You may attempt to enable Screen Curtain manually.	curtain		
+message dialog	updateCheck.py	UpdateAskInstallDialog._callbackFactory.callback: messageBox Unable to postpone update.	installation		
+message dialog	updateCheck.py	UpdateChecker._error: messageBox Error checking for update. {tip}	installation		
+message dialog	updateCheck.py	UpdateChecker._started: IndeterminateProgressDialog Checking for Update: Checking for update	installation		
+message dialog	updateCheck.py	UpdateDownloader._error: messageBox Error downloading update.	installation		
+message dialog	updateCheck.py	UpdateDownloader.start: ProgressDialog Connecting	installation		
+message dialog	updateCheck.py	_warnAndConfirmIfUpdatingRemotely: MessageDialog Updating NVDA when connected to NVDA Remote Access as the controlled computer is not recommended. The currently active connection may not be continued during or after the update. Even if the connection is continued, you will be unable to respond to User Account Control (UAC) prompts from the controlling computer. You should only proceed if you have physical access to the controlled computer. Are you sure you want to continue?	installation		
 script	NVDAObjects/IAccessible/SysMonthCal32.py	SysMonthCal32.script_valueChange	extensions		
 script	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_activate	configurability		
 script	NVDAObjects/IAccessible/mscandui.py	MSCandUI21_candidateMenuItem.script_changePage	configurability		

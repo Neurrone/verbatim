@@ -35,7 +35,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 - [Extensions and built-ins](extensions.md): what is an extension, how a built-in module is laid out and written.
 - [Tests, scenarios and recordings](verification.md): what a ported behaviour carries to prove it.
 - [Don't translate](dont-translate.md): NVDA mechanisms replaced rather than ported.
-- [The port list](port-list/readme.md): every script, event handler, application module, class, key binding and setting in NVDA's source, with its phase and ruling.
+- [The port list](port-list/readme.md): every script, event handler, application module, class, key binding, setting, dialog and menu item in NVDA's source, with its phase and ruling.
 - [Markers and the per-item record](markers.md): `TODO(port)`, `PERF(port)`, and what each finished item records for the measures.
 
 ## Sketch conventions

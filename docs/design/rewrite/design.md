@@ -84,7 +84,7 @@ Elsewhere, and not repeated here:
 
 (Dickson, 2026-12-03) The rules porters follow are [the porting guide](../../porting/readme.md)'s.
 
-- The port list is generated mechanically from NVDA's source as a superset (every script, event handler, app module, overlay class, gesture binding and setting); each item is ported, placed in an extension or ruled out with a reason. Parity is tracked as one number per phase.
+- The port list is generated mechanically from NVDA's source as a superset (every script, event handler, app module, overlay class, gesture binding, setting, dialog and menu item); each item is ported, placed in an extension or ruled out with a reason. Parity is tracked as one number per phase.
 - GPL-tier feature code matches NVDA's structure (names, order, control flow), so it can be reviewed side by side.
 - Porters flag rather than guess: `TODO(port)` and `PERF(port)` markers, counted in CI. The translation guide has a "don't translate" list of the NVDA mechanisms replaced rather than ported.
 - An open question does not block a porter's other items: it goes in the phase file's questions, the item stays unchecked, and the porter goes on with the next item.

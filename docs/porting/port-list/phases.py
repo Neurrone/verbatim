@@ -10,7 +10,10 @@ its line, while the list is made from the commit the phase files cite; a
 setting does not, because its cited line is one too low in places. An
 application module takes the phase its file is cited in, a key binding its
 script's, an event the script's or class's that raises it, a chosen class the
-application module's that chooses it, or else the class's own. An item named in several phases gets none.
+application module's that chooses it, or else the class's own. A control takes
+the phase of the setting it saves, or else its dialog's. A panel, a menu item or
+a message dialog takes the phase of the class or script it is in, or else of its
+file's dialogs, where all are in one. An item named in several phases gets none.
 """
 import re, subprocess, sys
 from collections import Counter, defaultdict
@@ -18,6 +21,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RAISES = re.compile(r': (queueEvent|executeEvent|requestEvents) ')
+MENU_ITEM = re.compile(r'Menu item (?:"([^"]+)"|`([^`]+)`)')
+# NVDA's main window opens every feature's dialogs, so its own phase says nothing of them.
+MAIN_WINDOW = 'MainFrame'
 COLUMNS = ['kind', 'file', 'name', 'phase', 'ruling', 'reason']
 # The commit the phase files' line numbers are for (docs/porting/readme.md).
 CITED_COMMIT = '732d1ce2f'
@@ -31,12 +37,13 @@ def entries(roadmap):
             cited = defaultdict(set)
             for path, number, more in CITATION.findall(line):
                 cited[path].update([number, *re.findall(r'\d+', more)])
-            if cited and re.match(r'\s*- (\[.\]|\*\*`)', line):
+            if cited and re.match(r'\s*- (\[.\]|\*\*(`|Dialog|Menu item))', line):
                 names = set(re.findall(r'\b[A-Z]\w+_\w+', line))
                 for span in re.findall(r'`([^`]+)`', line):
                     for dotted in re.findall(r'[\w.]+', '' if 'nvda/source' in span else span):
                         parts = [re.sub('^(script|event)_', '', part) for part in dotted.split('.')]
                         names.update(parts, ('.'.join(parts[:end]) for end in range(1, len(parts))))
+                names.update(''.join(label).removesuffix('...') for label in MENU_ITEM.findall(line))
                 yield page.stem, names, cited, bool(re.match(r"- \[.\] The .* driver's gesture map", line))
 
 
@@ -44,10 +51,12 @@ def names_of(kind, name):
     """What an item is called, after the class or section it belongs to."""
     if kind == 'setting':
         return [part for part in name.rpartition('.') if part.strip('.')]
+    if kind == 'menu item':
+        return [name.partition(': ')[2].replace('...', '')]
     if kind in ('class choice', 'event source'):
         name = re.sub(r'^.*?: (insert |remove |choose )?', '', name)
     parts = [re.sub(r'^(script|event)_', '', part) for part in name.split('.')]
-    return parts[-1:] if kind in ('class choice', 'event source', 'class') else parts[-2:]
+    return parts[-1:] if kind in ('class choice', 'event source', 'class', 'dialog') else parts[-2:]
 
 
 def match(items, found, lines_hold):
@@ -64,7 +73,8 @@ def match(items, found, lines_hold):
         parts, exact, named, cited_only = names_of(kind, name), set(), set(), set()
         for phase, names, cited, _ in by_file[path]:
             at_line = lines_hold and kind != 'setting' and bool(set(lines.split()) & cited[path])
-            if RAISES.search(name):  # an entry naming the event names none of the many places that raise it
+            # An entry naming an event names none of the many places that raise it, and a text names no place.
+            if RAISES.search(name) or kind in ('control', 'message dialog'):
                 (cited_only if at_line else set()).add(phase)
             elif kind == 'app module' or set(parts) <= names or (
                     parts[-1] in names and alone[kind, path, parts[-1]] == 1):
@@ -78,12 +88,19 @@ def match(items, found, lines_hold):
     def around(path, owner):
         """The phases of the script, handler or class that `owner` is in, or of its application module."""
         while owner:
-            for kind in ('script', 'event handler', 'class'):
+            for kind in ('script', 'event handler', 'class', 'dialog'):
                 if found := phases.get((kind, path, owner)):
                     return found
             owner = owner.rpartition('.')[0]
         return phases.get(('app module', path, re.sub(r'^appModules/|\.py$', '', path)), set())
 
+    def beside(path):
+        """The phase of a file's dialogs, where they are all in one."""
+        found = set().union(*(phases[item] for item in phases if item[:2] == ('dialog', path)))
+        return found if len(found) == 1 else set()
+
+    for item in [item for item in phases if item[0] == 'dialog' and item[2].endswith('Panel')]:
+        phases[item] = phases[item] or beside(item[1])  # a panel is part of another dialog
     for kind, path, name, _, detail in items:
         owner, _, done = name.partition(': ')
         if kind == 'class choice':
@@ -96,6 +113,12 @@ def match(items, found, lines_hold):
                 (own and by_class or around(path, owner)) if made_here else by_class)
         elif kind == 'event source' and RAISES.search(name):
             phases[kind, path, name] = phases[kind, path, name] or around(path, owner)
+        elif kind == 'control':  # a control goes with the setting it saves, or else with its dialog
+            saved = [phases.get(('setting', 'config/configSpec.py', path), set())
+                     for path in re.findall(r'saves ([\w.]+)', detail)]
+            phases[kind, path, name] = phases[kind, path, name] or set().union(*saved) or around(path, owner)
+        elif kind in ('menu item', 'message dialog') and owner.partition('.')[0] != MAIN_WINDOW:
+            phases[kind, path, name] = phases[kind, path, name] or around(path, owner) or beside(path)
         elif name.startswith('executable '):  # an executable goes where the module it uses goes
             module = detail.removeprefix('uses ')
             phases[kind, path, name] = phases.get((kind, f'appModules/{module}.py', module), set())
@@ -114,7 +137,7 @@ def rulings_by_item(lines):
     """The rows of rulings.tsv by their kind, file and name. An item ruled on twice is refused."""
     rulings, places = {}, {}
     for number, line in enumerate(lines[1:], 2):
-        row = line.split('	')
+        row = line.split('\t')
         key = tuple(row[:3])
         if key in rulings:
             sys.exit(f'rulings.tsv, lines {places[key]} and {number} rule on one item, {" ".join(key)}: '

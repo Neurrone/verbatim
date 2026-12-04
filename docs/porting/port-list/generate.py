@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 # Python writes parsed code back with differences between its versions, and items are named by it.
 PYTHON = (3, 14)
 KINDS = ('app module', 'class', 'class choice', 'event handler', 'event source',
-         'script', 'gesture', 'setting')
+         'script', 'gesture', 'setting', 'dialog', 'message dialog', 'control', 'menu item')
 COLUMNS = ('kind', 'file', 'name', 'lines', 'form', 'detail')
 # An item's form is empty when the source states it whole. Otherwise:
 COMPUTED = 'computed'    # the name holds an expression's source, which one or more values come from
@@ -28,12 +28,20 @@ BINDING_CALLS = ('bindGesture', 'bindGestures', 'removeGestureBinding', 'clearGe
 EVENT_CALLS = {'queueEvent': 'raises', 'executeEvent': 'raises', 'requestEvents': 'asks for'}
 # The attributes an object's classes of text and of browse document are chosen by.
 CLASS_ATTRIBUTES = ('treeInterceptorClass', 'TextInfo', '_TextInfo', 'InnerTextInfoClass',
-                    'controlFieldNVDAObjectClass')
+                    'controlFieldNVDAObjectClass', 'quickNavItemClass', 'QuickNavItemClass')
 GESTURE_LOOKUPS = ('getScript', 'getAlternativeScript')
 OBJECT = 'NVDAObjects.NVDAObject'
 # Every class made from one of these is listed, and every class with a base that cannot be resolved.
 ROOTS = {OBJECT, 'textInfos.TextInfo', 'treeInterceptorHandler.TreeInterceptor', 'driverHandler.Driver'}
+SETTINGS = 'config/configSpec.py'
+CHOSEN = ROOTS - {'driverHandler.Driver'}
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+# What a wxPython class is, by its name. Text, lines and group boxes are no controls a user can change or press.
+WINDOW = re.compile(r'(Dialog|Frame|Panel)$')
+CONTROL = re.compile(r'(?!Static|Message)\w*(Ctrl|Button|Box|Choice|Slider|Notebook)$')
+MESSAGES = re.compile(r'\w*[mM]essageBox|browseableMessage|MessageDialog|DisplayableError')
+MENU_CALL = re.compile(r'(Append|Insert|Prepend)(SubMenu|CheckItem|RadioItem)?$')
+TRANSLATIONS = ('_', 'gettext', 'pgettext', 'ngettext', 'npgettext')
 
 
 def last_name(node):
@@ -54,11 +62,11 @@ def text_of(node):
 
 
 def argument(call, position, name):
-    """A call's argument, given by position or by name, or None."""
+    """A call's argument, given by position (None where it has none) or by name, or None."""
     for keyword in call.keywords:
         if keyword.arg == name:
             return keyword.value
-    return call.args[position] if len(call.args) > position else None
+    return call.args[position] if position is not None and len(call.args) > position else None
 
 
 def assigned(node):
@@ -119,7 +127,7 @@ class Source:
     def __init__(self, files):
         self.modules = {m.name: m for m in (Module(p, t) for p, t in sorted(files.items())
                                             if p.endswith(('.py', '.pyw')))}
-        self.bases, self.unresolved = {}, set()
+        self.bases, self.outside, self.unresolved = {}, {}, set()
         for module in self.modules.values():
             for found in module.classes.values():
                 for name, node in found:
@@ -132,6 +140,11 @@ class Source:
                             bases.append(known)
                         elif not self.is_outside(module, base):
                             self.unresolved.add(full)
+                        else:
+                            head, _, rest = (dotted(base) or '').partition('.')
+                            outer = module.imports.get(head, head) + (f'.{rest}' if rest else '')
+                            if outer.startswith('wx.'):
+                                self.outside.setdefault(full, set()).add(outer.rpartition('.')[2])
 
     def is_outside(self, module, base):
         """Whether a base comes from Python or another package, so is no class of NVDA's."""
@@ -195,6 +208,9 @@ class Extractor:
             self.visit(module.tree, '')
             self.literals(module.tree, '')
         self.add_classes()
+        for module in self.source.modules.values():
+            self.module, self.functions, self.fields = module, [], ({}, {})
+            self.windows(module.tree, '', '')
         for path, text in files.items():
             if path.endswith('gestures.ini'):
                 bindings = re.findall(r'^\s*[^#\s][^=\n]*=', text, re.M)
@@ -256,6 +272,11 @@ class Extractor:
                 self.choose(name, 'choose', found)
             if not returned:
                 self.add('class choice', f'{name}: choose nothing', node)
+        elif node.name != '__getattr__':  # which only serves a module's old names
+            for value in self.returned(node):
+                found = self.source.resolve(self.module, dotted(value))
+                if found and CHOSEN & {found, *self.source.ancestors(found)}:
+                    self.choose(name, 'choose', value)
         if not node.name.startswith('script_'):
             return
         description = ''
@@ -481,6 +502,206 @@ class Extractor:
                         bases = ', '.join(self.code(b) for b in node.bases)
                         form = COMPUTED if f'{module.name}.{name}' in self.source.unresolved else ''
                         self.add('class', name, node, form, f'bases: {bases}' if bases else '')
+
+    def wx_names(self, name):
+        """The wxPython classes that a class, as named in this module, is made from."""
+        found = self.source.resolve(self.module, name)
+        if not found:
+            head, _, rest = (name or '').partition('.')
+            full = self.module.imports.get(head, head) + (f'.{rest}' if rest else '')
+            return {full.rpartition('.')[2]} if full.startswith('wx.') else set()
+        return {outside for one in (found, *self.source.ancestors(found))
+                for outside in self.source.outside.get(one, ())}
+
+    def label(self, node):
+        """The text a user is shown, and whether the source states it whole."""
+        if text_of(node) is not None:
+            return text_of(node), True
+        if isinstance(node, ast.Call) and last_name(node.func) in TRANSLATIONS and node.args:
+            return self.label(node.args[{'ngettext': 0, 'npgettext': 1}.get(last_name(node.func), -1)])
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'format':
+            return self.label(node.func.value)[0], False
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+            return self.label(node.left)[0], False
+        if isinstance(node, (ast.BinOp, ast.IfExp)):
+            parts = (node.left, node.right) if isinstance(node, ast.BinOp) else (node.body, node.orelse)
+            (one, whole), (other, also) = map(self.label, parts)
+            return one + ('' if isinstance(node, ast.BinOp) else ' or ') + other, whole and also
+        if isinstance(node, ast.Name) and not self.is_given(node) and (values := self.values_before(node)):
+            texts = [*map(self.label, values)]
+            return ' or '.join(dict.fromkeys(text for text, _ in texts)), all(whole for _, whole in texts)
+        return self.code(node), False
+
+    def values_before(self, name):
+        """What a name can hold at this use of it: its last value, and those of the other branches that set it."""
+        for function in reversed(self.functions):
+            found = [value for one in ast.walk(function) for targets, value in [assigned(one)]
+                     if value and value.end_lineno < name.lineno
+                     and any(isinstance(t, ast.Name) and t.id == name.id for t in targets)]
+            if found:
+                last = max(found, key=lambda value: value.lineno)
+                start = min((one.lineno for one in ast.walk(function) if isinstance(one, ast.If)
+                             and one.lineno <= last.lineno <= one.end_lineno < name.lineno), default=last.lineno)
+                return [value for value in found if value.lineno >= start]
+        return [self.module.values[name.id]] if name.id in self.module.values else []
+
+    def is_given(self, node):
+        """Whether a value is the function's own parameter, so that its caller gives the text."""
+        return isinstance(node, ast.Name) and any(
+            isinstance(one, ast.arg) and one.arg == node.id for f in self.functions for one in ast.walk(f.args))
+
+    @staticmethod
+    def is_text(node):
+        return isinstance(node, ast.JoinedStr) or any(
+            isinstance(one, ast.Call) and last_name(one.func) in TRANSLATIONS for one in ast.walk(node))
+
+    @staticmethod
+    def shown(text):
+        """A label without its access key's mark and the dots that say a dialog follows."""
+        return text.replace('&', '').strip().removesuffix('...')
+
+    def windows(self, node, owner, holder):
+        """Records the dialogs, what is in them and the menu items. `holder` is the class they are in."""
+        for child in ast.iter_child_nodes(node):
+            name = owner
+            if isinstance(child, (ast.ClassDef, *FUNCTIONS)):
+                name = f'{owner}.{child.name}' if owner else child.name
+            if isinstance(child, ast.ClassDef):
+                self.dialog(child, name)
+                outer, self.fields = self.fields, self.fields_of(child)
+                self.windows(child, name, name)
+                self.fields = outer
+            elif isinstance(child, FUNCTIONS):
+                self.functions.append(child)
+                self.windows(child, name, holder)
+                self.functions.pop()
+            else:
+                if isinstance(child, ast.Call):
+                    self.window_call(child, owner or 'module', holder or owner or 'module')
+                self.windows(child, name, holder)
+
+    def dialog(self, node, name):
+        if not any(map(WINDOW.search, self.wx_names(node.name))):
+            return
+        titles = [value for one in node.body for targets, value in [assigned(one)]
+                  if any(last_name(t) == 'title' for t in targets)]
+        titles += [value for one in ast.walk(node) if isinstance(one, ast.Call) and last_name(one.func) == '__init__'
+                   for value in [argument(one, None, 'title')] if value]
+        shown = [f'title: {self.shown(text)}' for text, whole in map(self.label, titles) if text and whole]
+        self.add('dialog', name, node, detail='; '.join([*shown, 'bases: ' + ', '.join(map(self.code, node.bases))]))
+
+    def fields_of(self, node):
+        """The name each call in a class is assigned to, and the settings saved from each name."""
+        names, settings = {}, {}
+        for one in ast.walk(node):
+            targets, value = assigned(one)
+            for inner in ast.walk(value) if value else ():
+                if isinstance(inner, ast.Call) and any(map(last_name, targets)):
+                    names[id(inner)] = last_name(targets[-1])
+                elif isinstance(inner, ast.Attribute) and dotted(inner.value) == 'self':
+                    settings.setdefault(inner.attr, []).extend(filter(None, map(self.setting_path, targets)))
+        return names, settings
+
+    @staticmethod
+    def setting_path(node):
+        """`general.ask` for `config.conf["general"]["ask"]`, or None."""
+        parts = []
+        while isinstance(node, ast.Subscript) and text_of(node.slice):
+            parts.insert(0, text_of(node.slice))
+            node = node.value
+        return '.'.join(parts) if last_name(node) == 'conf' else None
+
+    def window_call(self, node, where, holder):
+        name = last_name(node.func) or ''
+        receiver = last_name(node.func.value) if isinstance(node.func, ast.Attribute) else None
+        for place, later in enumerate(node.args[:-1]):  # `wx.CallAfter(gui.messageBox, text, title)`
+            if self.is_message(later):
+                self.message(where, last_name(later), later, node.args[place + 1:], node)
+        if self.is_message(node.func):
+            self.message(where, name, node.func, node.args, node)
+        elif any(map(WINDOW.search, self.wx_names(dotted(node.func)))):
+            # A dialog of a class listed already is listed again where it is given texts of its own.
+            values = [k.value for k in node.keywords if k.arg in ('title', 'caption', 'message')] + node.args
+            texts = [self.label(v) for v in values if self.is_text(v) or isinstance(v, ast.Name) and any(
+                map(self.is_text, self.values_before(v)))]
+            if not texts and name.endswith('ProgressDialog'):
+                texts = [(self.code(node), False)]
+            if texts:
+                self.add('message dialog', f"{where}: {name} {': '.join(text for text, _ in texts)}", node,
+                         '' if all(whole for _, whole in texts) else COMPUTED)
+        elif name.endswith('ActionVM') and (label := argument(node, None, 'displayName')):
+            text, whole = self.label(label)
+            self.add('menu item', f'{where}: {self.shown(text)}', node, '' if whole else COMPUTED)
+        elif re.fullmatch(r'Set\w+Labels?', name) and name != 'SetItemLabel':
+            for label in node.args:
+                self.control(holder, node, 'Button', label)
+        elif MENU_CALL.fullmatch(name) and receiver:
+            self.menu_item(where, node, receiver)
+        elif name == 'SetItemLabel' and node.args:
+            self.add('menu item', f'{where}: {self.shown(self.label(node.args[0])[0])}', node, RUN_TIME)
+        elif name in ('addLabeledControl', 'LabeledControlHelper'):
+            place = int(name == 'LabeledControlHelper')
+            made = argument(node, place + 1, 'wxCtrlClass')
+            self.control(holder, node, last_name(made) or self.code(made), argument(node, place, 'labelText'))
+        elif name == 'PathSelectionHelper':
+            self.control(holder, node, 'TextCtrl and its Button', argument(node, 1, 'buttonText'))
+        elif re.fullmatch(r'add(\w+)?Button', name) or name == 'Button' and argument(node, None, 'label'):
+            self.control(holder, node, 'Button')
+        elif any(map(CONTROL.match, self.wx_names(dotted(node.func)))):
+            self.control(holder, node, name)
+
+    @staticmethod
+    def is_message(function):
+        """Whether calling `function` shows a dialog that has no class of its own."""
+        owner, _, name = (dotted(function) or '').rpartition('.')
+        return bool(MESSAGES.fullmatch(name)) or owner == 'wx' and name.endswith('Dialog') or (
+            name in ('alert', 'confirm', 'ask') and owner.endswith('MessageDialog'))
+
+    def message(self, where, name, function, values, node):
+        """A dialog made by one call, named by its message. A helper that shows its caller's text makes none."""
+        # wx's own dialogs take their parent first, and Windows' message box takes its owner.
+        after = int('Dialog' in name or name == 'MessageBox' and dotted(function) != 'wx.MessageBox')
+        given = {keyword.arg: keyword.value for keyword in node.keywords}
+        values = dict(enumerate(values))
+        message = given.get('message') or given.get('displayMessage') or values.get(after)
+        title = given.get('caption') or given.get('title') or given.get('titleMessage') or values.get(after + 1)
+        if not node.args and not node.keywords or self.is_given(message) and (title is None or self.is_given(title)):
+            return
+        text, whole = self.label(message or title) if message or title else (self.code(node), False)
+        self.add('message dialog', f'{where}: {name} {text}', node, '' if whole else COMPUTED,
+                 f'title: {self.label(title)[0]}' if title and message else '')
+
+    def menu_item(self, where, node, receiver):
+        """A call that adds a menu item. One that adds back an item made before has neither an identifier nor a text."""
+        given = {keyword.arg: keyword.value for keyword in node.keywords}
+        values = [*node.args, *given.values()]
+        if not any((dotted(v) or '').startswith('wx.ID_') for v in values) and not (
+                'menu' in f'{receiver}.{node.func.attr}'.lower() and any(map(self.is_text, values))):
+            return
+        texts = [v for v in node.args if self.is_text(v)]
+        text, whole = self.label(given.get('item') or (texts or node.args[1:])[0])
+        if text.strip():
+            self.add('menu item', f'{where}: {self.shown(text)}', node, '' if whole else COMPUTED,
+                     'a submenu' if 'SubMenu' in node.func.attr else self.label(texts[1])[0] if texts[1:] else '')
+
+    def control(self, holder, node, made, label=None):
+        """A control, named by its label, or else by what it is assigned to."""
+        given = {keyword.arg: keyword.value for keyword in node.keywords}
+        label = label or given.get('label') or next(filter(self.is_text, node.args), None)
+        names, settings = self.fields
+        field = names.get(id(node))
+        standard = any((dotted(v) or '').startswith('wx.ID_') and dotted(v) != 'wx.ID_ANY'
+                       for v in [*node.args, *given.values()])
+        # A button such as OK has no label of its own, and a helper passes on what its caller gives.
+        if self.is_given(label) or None in given or label is None and (standard or not field):
+            return
+        text, whole = self.label(label) if label else (field, True)
+        paths = [*settings.get(field, ())]
+        if path := given.get('keyPath'):
+            paths.append('.'.join(text_of(part) or '' for part in getattr(path, 'elts', ())))
+        saved = [f'saves {path}' for path in sorted(set(paths)) if ('setting', SETTINGS, path) in self.items]
+        self.add('control', f'{holder}: {self.shown(text)}', node, '' if whole else COMPUTED,
+                 '; '.join([f'a {made}', *saved]))
 
     def rows(self):
         order = sorted(self.items.items(), key=lambda i: (KINDS.index(i[0][0]), i[0][1:]))

@@ -178,6 +178,105 @@ class Plain:
         self.assertEqual(rows[0], rows[1])
         self.assertEqual(len(rows[0]), 1)
 
+    WINDOWS = '''import wx
+from gui import guiHelper, messageBox
+class Base(wx.Dialog):
+	pass
+class General(Base):
+	title = _("General")
+	def makeSettings(self, sizer):
+		# Translators: a comment in no name
+		text = _("&Language:")
+		self.language = sizer.addLabeledControl(text, wx.Choice, choices=[])
+		self.ask = sizer.addItem(wx.CheckBox(self, label=_("As&k")))
+		sizer.addItem(wx.StaticText(self, label=_("Explained")))
+		for name in self.names:
+			sizer.addItem(wx.CheckBox(self, label=name))
+		self.path = wx.TextCtrl(self)
+		self.close = wx.Button(self, id=wx.ID_CLOSE)
+		buttons.addButton(self, label=_("Chan&ge..."))
+	def onSave(self):
+		config.conf["general"]["ask"] = self.ask.IsChecked()
+		messageBox(_("Not saved"), _("Error"))
+		wx.CallAfter(messageBox, _("Later"), _("Error"))
+		wx.FileDialog(self, _("Choose"))
+class Tray(wx.Menu):
+	def fill(self, tools):
+		item = self.Append(wx.ID_ANY, _("&Open..."), _("Opens it"))
+		tools.AppendSubMenu(self, _("&Tools"))
+		self.Insert(2, item)
+		names.Append(text)
+		item.SetItemLabel(_("Close"))
+'''
+
+    def test_dialog(self):
+        self.check('dialog', self.WINDOWS, [('Base', '3', '', 'bases: wx.Dialog'),
+                                            ('General', '5', '', 'title: General; bases: Base')])
+
+    def test_message_dialog(self):
+        self.check('message dialog', self.WINDOWS, [
+            ('General.onSave: FileDialog Choose', '22', '', ''),
+            ('General.onSave: messageBox Later', '21', '', 'title: Error'),
+            ('General.onSave: messageBox Not saved', '20', '', 'title: Error')])
+
+    def test_control_of_a_dialog(self):
+        config = 'configSpecString = \"\"\"\n[general]\n\task = boolean(default=true)\n\"\"\"\n'
+        self.check('control', self.WINDOWS, [
+            ('General: Ask', '11', '', 'a CheckBox; saves general.ask'),
+            ('General: Change', '17', '', 'a Button'),
+            ('General: Language:', '10', '', 'a Choice'),
+            ('General: name', '14', 'computed', 'a CheckBox'),
+            ('General: path', '15', '', 'a TextCtrl')], others={'config/configSpec.py': config})
+
+    def test_menu_item(self):
+        self.check('menu item', self.WINDOWS, [
+            ('Tray.fill: Close', '29', 'run time', ''),
+            ('Tray.fill: Open', '25', '', 'Opens it'),
+            ('Tray.fill: Tools', '26', '', 'a submenu')])
+
+    def test_text_chosen_before_a_dialog_is_shown(self):
+        self.check('message dialog', '''import wx
+class Ask(wx.Dialog):
+	pass
+def save(failed):
+	text = _("Unrelated")
+	if failed:
+		text = _("Not saved")
+	else:
+		text = _("Saved")
+	gui.messageBox(text)
+	Ask(None, _("Sure?"), title=_("Delete"))
+	Ask(None)
+	raise DisplayableError(displayMessage=_("Offline"))
+''', [('save: Ask Delete: Sure?', '11', '', ''),
+      ('save: DisplayableError Offline', '13', '', ''),
+      ('save: messageBox Not saved or Saved', '10', '', '')])
+
+    def test_button_and_menu_item_made_from_data(self):
+        source = '''class About:
+	def show(self):
+		copy = Button(id=wx.ID_COPY, label=_("&Copy"))
+		self.SetYesNoLabels(_("Connect"), _("Stop"))
+		return [AddonActionVM(displayName=_("&Install"), actionHandler=self.install)]
+'''
+        self.check('control', source, [('About: Connect', '4', '', 'a Button'), ('About: Copy', '3', '', 'a Button'),
+                                       ('About: Stop', '4', '', 'a Button')])
+        self.check('menu item', source, [('About.show: Install', '5', '', '')])
+
+    def test_class_returned_by_a_helper(self):
+        self.check('class choice', '''from NVDAObjects import NVDAObject
+class Edit(NVDAObject):
+	pass
+class Other:
+	pass
+def choose(obj):
+	return Edit if obj else None
+def pick(obj):
+	if obj:
+		return Other
+	return Edit
+''', [('pick: choose Edit', '11', '', 'example.Edit')], others={'NVDAObjects/__init__.py': 'class NVDAObject: pass'})
+
     def test_class_choice(self):
         self.check('class choice', '''class Edit:
 	pass

@@ -356,25 +356,44 @@ class	NVDAObjects/window/edit.py	RichEdit20	1103		bases: RichEdit
 class	NVDAObjects/window/edit.py	RichEdit30	1107		bases: RichEdit
 class	NVDAObjects/window/edit.py	RichEdit50	1111		bases: RichEdit
 class	NVDAObjects/window/edit.py	UnidentifiedEdit	1115		bases: RichEdit
+class	NVDAObjects/window/excel.py	CommentExcelCellInfoQuickNavItem	1520		bases: ExcelCellInfoQuickNavItem
 class	NVDAObjects/window/excel.py	Excel7Window	887		bases: ExcelBase
 class	NVDAObjects/window/excel.py	ExcelBase	782		bases: Window
 class	NVDAObjects/window/excel.py	ExcelBrowseModeTreeInterceptor	579		bases: browseMode.BrowseModeTreeInterceptor
 class	NVDAObjects/window/excel.py	ExcelCell	1610		bases: ExcelBase
+class	NVDAObjects/window/excel.py	ExcelCellInfoQuickNavItem	1478		bases: browseMode.QuickNavItem
 class	NVDAObjects/window/excel.py	ExcelCellTextInfo	1340		bases: NVDAObjectTextInfo
+class	NVDAObjects/window/excel.py	ExcelChartQuickNavItem	347		bases: ExcelQuickNavItem
+class	NVDAObjects/window/excel.py	ExcelCommentQuickNavItem	423		bases: ExcelRangeBasedQuickNavItem
 class	NVDAObjects/window/excel.py	ExcelDropdown	2098		bases: Window
 class	NVDAObjects/window/excel.py	ExcelDropdownItem	2068		bases: Window
 class	NVDAObjects/window/excel.py	ExcelFormControl	2181		bases: ExcelBase
 class	NVDAObjects/window/excel.py	ExcelFormControlDropDown	2572		bases: ExcelFormControl
 class	NVDAObjects/window/excel.py	ExcelFormControlListBox	2497		bases: ExcelFormControl
+class	NVDAObjects/window/excel.py	ExcelFormControlQuickNavItem	2318		bases: ExcelQuickNavItem
 class	NVDAObjects/window/excel.py	ExcelFormControlScrollBar	2607		bases: ExcelFormControl
+class	NVDAObjects/window/excel.py	ExcelFormulaQuickNavItem	434		bases: ExcelRangeBasedQuickNavItem
 class	NVDAObjects/window/excel.py	ExcelMergedCell	2170		bases: ExcelCell
+class	NVDAObjects/window/excel.py	ExcelQuickNavItem	331		bases: browseMode.QuickNavItem
+class	NVDAObjects/window/excel.py	ExcelRangeBasedQuickNavItem	397		bases: ExcelQuickNavItem
 class	NVDAObjects/window/excel.py	ExcelSelection	2015		bases: ExcelBase
+class	NVDAObjects/window/excel.py	ExcelSheetQuickNavItem	527		bases: ExcelQuickNavItem
 class	NVDAObjects/window/excel.py	ExcelWorksheet	908		bases: ExcelBase
+class	NVDAObjects/window/excel.py	FormulaExcelCellInfoQuickNavItem	1536		bases: ExcelCellInfoQuickNavItem
 class	NVDAObjects/window/scintilla.py	Scintilla	324		bases: EditableTextWithAutoSelectDetection, Window
 class	NVDAObjects/window/scintilla.py	ScintillaTextInfo	69		bases: textInfos.offsets.OffsetsTextInfo
 class	NVDAObjects/window/winConsole.py	WinConsole	16		bases: Terminal, EditableTextWithoutAutoSelectDetection, Window
 class	NVDAObjects/window/winword.py	BrowseModeWordDocumentTextInfo	1476		bases: browseMode.BrowseModeDocumentTextInfo, treeInterceptorHandler.RootProxyTextInfo
 class	NVDAObjects/window/winword.py	WordDocument	1665		bases: Window, EditableTextBase
+class	NVDAObjects/window/winword.py	WordDocumentChartQuickNavItem	604		bases: WordDocumentCollectionQuickNavItem
+class	NVDAObjects/window/winword.py	WordDocumentCollectionQuickNavItem	541		bases: browseMode.TextInfoQuickNavItem
+class	NVDAObjects/window/winword.py	WordDocumentCommentQuickNavItem	564		bases: WordDocumentCollectionQuickNavItem
+class	NVDAObjects/window/winword.py	WordDocumentEndnoteQuickNavItem	655		bases: WordDocumentReferenceQuickNavItem
+class	NVDAObjects/window/winword.py	WordDocumentFieldQuickNavItem	578		bases: WordDocumentCollectionQuickNavItem
+class	NVDAObjects/window/winword.py	WordDocumentFootnoteQuickNavItem	644		bases: WordDocumentReferenceQuickNavItem
+class	NVDAObjects/window/winword.py	WordDocumentReferenceQuickNavItem	636		bases: WordDocumentCollectionQuickNavItem
+class	NVDAObjects/window/winword.py	WordDocumentRevisionQuickNavItem	583		bases: WordDocumentCollectionQuickNavItem
+class	NVDAObjects/window/winword.py	WordDocumentSpellingErrorQuickNavItem	624		bases: WordDocumentCollectionQuickNavItem
 class	NVDAObjects/window/winword.py	WordDocumentTextInfo	851		bases: textInfos.TextInfo
 class	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor	1489		bases: browseMode.BrowseModeDocumentTreeInterceptor
 class	NVDAObjects/window/winword.py	WordDocument_WwN	2199		bases: WordDocument
@@ -554,6 +573,8 @@ class	brailleDisplayDrivers/superBrl.py	BrailleDisplayDriver	28		bases: braille.
 class	browseMode.py	BrowseModeDocumentTextInfo	1809		bases: textInfos.TextInfo
 class	browseMode.py	BrowseModeDocumentTreeInterceptor	1820		bases: documentBase.DocumentWithTableNavigation, cursorManager.CursorManager, BrowseModeTreeInterceptor, treeInterceptorHandler.DocumentTreeInterceptor
 class	browseMode.py	BrowseModeTreeInterceptor	299		bases: treeInterceptorHandler.TreeInterceptor
+class	browseMode.py	QuickNavItem	114		
+class	browseMode.py	TextInfoQuickNavItem	176		bases: QuickNavItem
 class	compoundDocuments.py	CompoundDocument	512		bases: EditableText, DocumentTreeInterceptor
 class	compoundDocuments.py	CompoundTextInfo	27		bases: textInfos.TextInfo
 class	compoundDocuments.py	CompoundTextLeafTextInfo	503		bases: textInfos.offsets.OffsetsTextInfo
@@ -747,6 +768,8 @@ class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Figure	198		NVDAObjects.IAccessible.chromium.Figure
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert PresentationalList	196		NVDAObjects.IAccessible.chromium.PresentationalList
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ToggleButton	194		NVDAObjects.IAccessible.chromium.ToggleButton
+class choice	NVDAObjects/IAccessible/ia2TextMozilla.py	_getRawTextInfo: choose IA2TextTextInfo	27		NVDAObjects.IAccessible.IA2TextTextInfo
+class choice	NVDAObjects/IAccessible/ia2TextMozilla.py	_getRawTextInfo: choose NVDAObjectTextInfo	26		NVDAObjects.NVDAObjectTextInfo
 class choice	NVDAObjects/IAccessible/ia2Web.py	Editor.TextInfo: choose MozillaCompoundTextInfo	289		NVDAObjects.IAccessible.ia2TextMozilla.MozillaCompoundTextInfo
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Application	512		NVDAObjects.IAccessible.ia2Web.Application
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Article	492		NVDAObjects.IAccessible.ia2Web.Article
@@ -932,11 +955,27 @@ class choice	NVDAObjects/window/akelEdit.py	AkelEdit.TextInfo: choose AkelEditTe
 class choice	NVDAObjects/window/edit.py	Edit._get_TextInfo: choose EditTextInfo	1045		NVDAObjects.window.edit.EditTextInfo
 class choice	NVDAObjects/window/edit.py	Edit._get_TextInfo: choose ITextDocumentTextInfo	1043		NVDAObjects.window.edit.ITextDocumentTextInfo
 class choice	NVDAObjects/window/edit.py	RichEdit.makeTextInfo.TextInfo: choose EditTextInfo	1099		NVDAObjects.window.edit.EditTextInfo
+class choice	NVDAObjects/window/excel.py	ChartExcelCollectionQuicknavIterator.quickNavItemClass: choose ExcelChartQuickNavItem	493		NVDAObjects.window.excel.ExcelChartQuickNavItem
+class choice	NVDAObjects/window/excel.py	CommentExcelCellInfoQuicknavIterator.QuickNavItemClass: choose CommentExcelCellInfoQuickNavItem	1595		NVDAObjects.window.excel.CommentExcelCellInfoQuickNavItem
+class choice	NVDAObjects/window/excel.py	CommentExcelCollectionQuicknavIterator.quickNavItemClass: choose ExcelCommentQuickNavItem	502		NVDAObjects.window.excel.ExcelCommentQuickNavItem
 class choice	NVDAObjects/window/excel.py	ExcelCell.TextInfo: choose ExcelCellTextInfo	1771		NVDAObjects.window.excel.ExcelCellTextInfo
+class choice	NVDAObjects/window/excel.py	ExcelCellInfoQuicknavIterator.QuickNavItemClass: choose nothing	1546		
+class choice	NVDAObjects/window/excel.py	ExcelFormControlQuicknavIterator.quickNavItemClass: choose ExcelFormControlQuickNavItem	2413		NVDAObjects.window.excel.ExcelFormControlQuickNavItem
 class choice	NVDAObjects/window/excel.py	ExcelWorksheet.treeInterceptorClass: choose ExcelBrowseModeTreeInterceptor	909		NVDAObjects.window.excel.ExcelBrowseModeTreeInterceptor
+class choice	NVDAObjects/window/excel.py	FormulaExcelCellInfoQuicknavIterator.QuickNavItemClass: choose FormulaExcelCellInfoQuickNavItem	1603		NVDAObjects.window.excel.FormulaExcelCellInfoQuickNavItem
+class choice	NVDAObjects/window/excel.py	FormulaExcelCollectionQuicknavIterator.quickNavItemClass: choose ExcelFormulaQuickNavItem	517		NVDAObjects.window.excel.ExcelFormulaQuickNavItem
+class choice	NVDAObjects/window/excel.py	SheetsExcelCollectionQuicknavIterator.quickNavItemClass: choose ExcelSheetQuickNavItem	565		NVDAObjects.window.excel.ExcelSheetQuickNavItem
 class choice	NVDAObjects/window/scintilla.py	Scintilla.TextInfo: choose ScintillaTextInfo	325		NVDAObjects.window.scintilla.ScintillaTextInfo
 class choice	NVDAObjects/window/winConsole.py	WinConsole._get_TextInfo: choose super().TextInfo	41	computed	
 class choice	NVDAObjects/window/winConsole.py	WinConsole._get_TextInfo: choose winConsoleHandler.WinConsoleTextInfo	40		winConsoleHandler.WinConsoleTextInfo
+class choice	NVDAObjects/window/winword.py	ChartWinWordCollectionQuicknavIterator.quickNavItemClass: choose WordDocumentChartQuickNavItem	818		NVDAObjects.window.winword.WordDocumentChartQuickNavItem
+class choice	NVDAObjects/window/winword.py	CommentWinWordCollectionQuicknavIterator.quickNavItemClass: choose WordDocumentCommentQuickNavItem	764		NVDAObjects.window.winword.WordDocumentCommentQuickNavItem
+class choice	NVDAObjects/window/winword.py	EndnoteWinWordCollectionQuicknavIterator.quickNavItemClass: choose WordDocumentEndnoteQuickNavItem	795		NVDAObjects.window.winword.WordDocumentEndnoteQuickNavItem
+class choice	NVDAObjects/window/winword.py	FootnoteWinWordCollectionQuicknavIterator.quickNavItemClass: choose WordDocumentFootnoteQuickNavItem	785		NVDAObjects.window.winword.WordDocumentFootnoteQuickNavItem
+class choice	NVDAObjects/window/winword.py	LinkWinWordCollectionQuicknavIterator.quickNavItemClass: choose WordDocumentFieldQuickNavItem	749		NVDAObjects.window.winword.WordDocumentFieldQuickNavItem
+class choice	NVDAObjects/window/winword.py	RevisionWinWordCollectionQuicknavIterator.quickNavItemClass: choose WordDocumentRevisionQuickNavItem	771		NVDAObjects.window.winword.WordDocumentRevisionQuickNavItem
+class choice	NVDAObjects/window/winword.py	SpellingErrorWinWordCollectionQuicknavIterator.quickNavItemClass: choose WordDocumentSpellingErrorQuickNavItem	778		NVDAObjects.window.winword.WordDocumentSpellingErrorQuickNavItem
+class choice	NVDAObjects/window/winword.py	WinWordCollectionQuicknavIterator.quickNavItemClass: choose WordDocumentCollectionQuickNavItem	672		NVDAObjects.window.winword.WordDocumentCollectionQuickNavItem
 class choice	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor.TextInfo: choose BrowseModeWordDocumentTextInfo	1490		NVDAObjects.window.winword.BrowseModeWordDocumentTextInfo
 class choice	UIAHandler/browseMode.py	UIABrowseModeDocument.TextInfo: choose UIABrowseModeDocumentTextInfo	503		UIAHandler.browseMode.UIABrowseModeDocumentTextInfo
 class choice	appModules/azardi20.py	AppModule.chooseNVDAObjectOverlayClasses: insert AzardiDocument	42		appModules.azardi20.AzardiDocument
@@ -4158,3 +4197,744 @@ setting	visionEnhancementProviders/_exampleProvider_autoGui.py	AutoGuiTestSettin
 setting	visionEnhancementProviders/_exampleProvider_autoGui.py	AutoGuiTestSettings.getPreInitSettings: nameOfSomething	74		a DriverSetting
 setting	visionEnhancementProviders/_exampleProvider_autoGui.py	AutoGuiTestSettings.getPreInitSettings: shouldDoX	59		a BooleanDriverSetting
 setting	visionEnhancementProviders/_exampleProvider_autoGui.py	AutoGuiTestSettings.getPreInitSettings: shouldDoY	64		a BooleanDriverSetting
+dialog	NVDAObjects/UIA/wordDocument.py	ElementsListDialog	72		bases: browseMode.ElementsListDialog
+dialog	NVDAObjects/window/excel.py	EditCommentDialog	775		bases: gui.contextHelp.ContextHelpMixin, wx.TextEntryDialog
+dialog	NVDAObjects/window/excel.py	ElementsListDialog	753		bases: browseMode.ElementsListDialog
+dialog	NVDAObjects/window/winword.py	ElementsListDialog	2223		bases: browseMode.ElementsListDialog
+dialog	_remoteClient/dialogs.py	CertificateUnauthorizedDialog	477		bases: wx.MessageDialog
+dialog	_remoteClient/dialogs.py	ClientPanel	32		bases: ContextHelpMixin, wx.Panel
+dialog	_remoteClient/dialogs.py	DirectConnectDialog	314		bases: ContextHelpMixin, wx.Dialog
+dialog	_remoteClient/dialogs.py	ServerPanel	177		bases: ContextHelpMixin, wx.Panel
+dialog	appModules/kindle.py	ElementsListDialog	34		bases: browseMode.ElementsListDialog
+dialog	brailleViewer/brailleViewerGui.py	BrailleViewerFrame	246		bases: gui.contextHelp.ContextHelpMixin, wx.Frame
+dialog	browseMode.py	ElementsListDialog	1454		title: Elements List; bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	cursorManager.py	FindDialog	43		title: Find; bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/_SetURLDialog.py	_SetURLDialog	29		bases: SettingsDialog
+dialog	gui/__init__.py	IndeterminateProgressDialog	968		bases: wx.ProgressDialog
+dialog	gui/__init__.py	MainFrame	142		bases: wx.Frame
+dialog	gui/addonGui.py	ConfirmAddonInstallDialog	48		bases: nvdaControls.MessageDialog
+dialog	gui/addonGui.py	ErrorAddonInstallDialog	86		bases: nvdaControls.MessageDialog
+dialog	gui/addonGui.py	IncompatibleAddonsDialog	272		title: Incompatible Add-ons; bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/addonStoreGui/controls/details.py	AddonDetails	32		bases: wx.Panel, DpiScalingHelperMixinWithoutInit
+dialog	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons	71		bases: ErrorAddonInstallDialog
+dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog	390		title: Add-on updates available; bases: ContextHelpMixin, wx.Dialog
+dialog	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog	638		bases: DpiScalingHelperMixinWithoutInit, ContextHelpMixin, wx.Dialog
+dialog	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog	330		title: Add-on Store Warning; bases: ContextHelpMixin, wx.Dialog
+dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog	37		title: Add-on Store; bases: SettingsDialog
+dialog	gui/configManagement.py	FactoryResetUndoDialog	22		bases: MessageDialog
+dialog	gui/configProfiles.py	NewProfileDialog	483		title: New Profile; bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/configProfiles.py	ProfilesDialog	16		title: Configuration Profiles; bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/configProfiles.py	RenameProfileDialog	649		bases: gui.contextHelp.ContextHelpMixin, wx.TextEntryDialog
+dialog	gui/configProfiles.py	TriggersDialog	391		title: Profile Triggers; bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/exit.py	ExitDialog	61		title: Exit NVDA; bases: wx.Dialog
+dialog	gui/inputGestures.py	InputGesturesDialog	593		title: Input Gestures; bases: SettingsDialog
+dialog	gui/installerGui.py	InstallerDialog	325		title: Install NVDA; bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/installerGui.py	InstallingOverNewerVersionDialog	473		title: Warning; bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/installerGui.py	PortableCopyOverNewerVersionDialog	546		bases: InstallingOverNewerVersionDialog
+dialog	gui/installerGui.py	PortableCreaterDialog	685		title: Create Portable NVDA; bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/logViewer.py	LogViewer	19		bases: gui.contextHelp.ContextHelpMixin, wx.Frame
+dialog	gui/message.py	HtmlMessageDialog	1203		bases: MessageDialog
+dialog	gui/message.py	MessageDialog	390		bases: DpiScalingHelperMixinWithoutInit, ContextHelpMixin, wx.Dialog
+dialog	gui/nvdaControls.py	DPIScaledDialog	258		bases: wx.Dialog, DpiScalingHelperMixin
+dialog	gui/nvdaControls.py	MessageDialog	274		bases: gui.message.MessageDialog
+dialog	gui/nvdaControls.py	_ContinueCancelDialog	331		bases: MessageDialog
+dialog	gui/settingsDialogs.py	AddSymbolDialog	6747		title: Add Symbol; bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/settingsDialogs.py	AddonStorePanel	3847		title: Add-on Store; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	AdvancedPanel	4969		title: Advanced; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	AdvancedPanelControls	4320		bases: gui.contextHelp.ContextHelpMixin, wx.Panel
+dialog	gui/settingsDialogs.py	AudioPanel	3688		title: Audio; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog	5129		title: Select Braille Display; bases: SettingsDialog
+dialog	gui/settingsDialogs.py	BrailleSettingsPanel	5054		title: Braille; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	BrailleSettingsSubPanel	5278		bases: AutoSettingsMixin, SettingsPanel
+dialog	gui/settingsDialogs.py	BrowseModePanel	2600		title: Browse Mode; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	DocumentFormattingPanel	3235		title: Document Formatting; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	DocumentNavigationPanel	3638		title: Document Navigation; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	GeneralSettingsPanel	804		title: General; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	InputCompositionPanel	2341		title: Input Composition; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	KeyboardSettingsPanel	2044		title: Keyboard; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	LanguageRestartDialog	1140		title: Language Configuration Change; bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/settingsDialogs.py	MagnifierPanel	6178		title: Magnifier; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	MathSettingsPanel	2782		title: Math; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	MouseSettingsPanel	2216		title: Mouse; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	MultiCategorySettingsDialog	508		bases: SettingsDialog
+dialog	gui/settingsDialogs.py	NVDASettingsDialog	6666		title: NVDA Settings; bases: MultiCategorySettingsDialog
+dialog	gui/settingsDialogs.py	ObjectPresentationPanel	2438		title: Object Presentation; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel	6419		title: Privacy and Security; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	RemoteSettingsPanel	3966		title: Remote Access; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	ReviewCursorPanel	2303		title: Review Cursor; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	SettingsDialog	117		bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/settingsDialogs.py	SettingsPanel	363		bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Panel
+dialog	gui/settingsDialogs.py	SpeechSettingsPanel	1179		title: Speech; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	SpeechSymbolsDialog	6772		bases: SettingsDialog
+dialog	gui/settingsDialogs.py	SynthesizerSelectionDialog	1262		title: Select Synthesizer; bases: SettingsDialog
+dialog	gui/settingsDialogs.py	TouchInteractionPanel	4236		title: Touch Interaction; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	UwpOcrPanel	4267		title: Windows OCR; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Settings	6041		bases: AutoSettingsMixin, SettingsPanel
+dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper	6071		bases: SettingsPanel
+dialog	gui/settingsDialogs.py	VisionSettingsPanel	5909		title: Vision; bases: SettingsPanel
+dialog	gui/settingsDialogs.py	VoiceSettingsPanel	1654		title: Voice; bases: AutoSettingsMixin, SettingsPanel
+dialog	gui/speechDict.py	DefaultDictionaryDialog	350		bases: DictionaryDialog
+dialog	gui/speechDict.py	DictionaryDialog	148		bases: SettingsDialog
+dialog	gui/speechDict.py	DictionaryEntryDialog	23		bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/speechDict.py	TemporaryDictionaryDialog	370		bases: DictionaryDialog
+dialog	gui/speechDict.py	VoiceDictionaryDialog	360		bases: DictionaryDialog
+dialog	gui/startupDialogs.py	AskAllowUsageStatsDialog	287		title: NVDA Usage Data Collection; bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/startupDialogs.py	LauncherDialog	187		bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	gui/startupDialogs.py	WelcomeDialog	22		bases: gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	pythonConsole.py	ConsoleUI	299		bases: gui.contextHelp.ContextHelpMixin, wx.Frame
+dialog	screenCurtain/_screenCurtain.py	WarnOnLoadDialog	59		bases: MessageDialog
+dialog	speechViewer.py	SpeechViewerFrame	21		title: NVDA Speech Viewer; bases: gui.contextHelp.ContextHelpMixin, wx.Frame
+dialog	updateCheck.py	DonateRequestDialog	939		title: Please Donate; bases: wx.Dialog
+dialog	updateCheck.py	UpdateAskInstallDialog	623		title: NVDA Update; bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	updateCheck.py	UpdateResultDialog	488		title: NVDA Update; bases: DpiScalingHelperMixinWithoutInit, gui.contextHelp.ContextHelpMixin, wx.Dialog
+dialog	virtualBuffers/adobeAcrobat.py	ElementsListDialog	174		bases: browseMode.ElementsListDialog
+dialog	visionEnhancementProviders/NVDAHighlighter.py	NVDAHighlighterGuiPanel	344		bases: AutoSettingsMixin, SettingsPanel
+message dialog	NVDAObjects/IAccessible/winword.py	WordDocument.script_reportCurrentComment: browseableMessage textRange.comments[1].range.text	372	computed	title: Comment
+message dialog	NVDAObjects/UIA/excel.py	ExcelCell.script_showCellAppearanceInfo: browseableMessage '\n'.join(infoList)	291	computed	title: Cell Appearance
+message dialog	NVDAObjects/UIA/wordDocument.py	WordDocument.script_reportCurrentComment: browseableMessage '\n'.join(lines)	1173	computed	title: Comment
+message dialog	NVDAObjects/window/excel.py	ExcelCell.script_editComment: EditCommentDialog Editing note for cell {address}: Note	1955	computed	
+message dialog	NVDAObjects/window/excel.py	ExcelCell.script_reportComment: browseableMessage commentObj.text() or None	1938	computed	title: Note
+message dialog	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor._activateLongDesc: browseableMessage controlField.get('longdescription')	1496	computed	title: Table description
+message dialog	_remoteClient/client.py	RemoteClient.doConnect: DirectConnectDialog Connect to Another Computer	378		
+message dialog	_remoteClient/client.py	RemoteClient.doConnect: messageBox A Remote Access session is already in progress. Disconnect before starting a new session.	364		title: Already Connected
+message dialog	_remoteClient/client.py	RemoteClient.doDisconnect: MessageDialog Are you sure you want to disconnect from the Remote Access session?	242		title: Confirm Disconnection
+message dialog	_remoteClient/client.py	RemoteClient.onConnectAsLeaderFailed: messageBox Unable to connect to the remote computer	313		title: Error Connecting
+message dialog	_remoteClient/client.py	RemoteClient.verifyAndConnect: messageBox A Remote Access session is already in progress. Disconnect before starting a new session.	715		title: Already Connected
+message dialog	_remoteClient/client.py	RemoteClient.verifyAndConnect: messageBox Do you wish to control the computer on server {server} with key {key}? or Do you wish to allow this computer to be controlled on server {server} with key {key}?	753	computed	title: Remote Access Connection Request
+message dialog	_remoteClient/dialogs.py	ClientPanel._generateKeyCommand: IndeterminateProgressDialog Generating key: Generating key...	76		
+message dialog	_remoteClient/dialogs.py	ClientPanel._handleConnectionFailed: messageBox Unable to connect to {host}. Check that you have internet access, and that there are no mistakes in the host field.	120	computed	title: Host connection failed
+message dialog	_remoteClient/dialogs.py	ClientPanel._onGenerateKey: messageBox Host must be set.	63		title: Error
+message dialog	_remoteClient/dialogs.py	DirectConnectDialog._onOk: messageBox Both host and key must be set. or Both port and key must be set.	427		title: Error
+message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIP: IndeterminateProgressDialog Getting external IP: Getting external IP...	233		
+message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPFail: MessageBox Unable to contact portcheck server, please manually retrieve your IP address	307		title: Error
+message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Retrieved external IP, but port {port} is most likely not currently forwarded.	292	computed	title: Warning
+message dialog	_remoteClient/dialogs.py	ServerPanel.onGetIPSucceeded: MessageBox Successfully retrieved IP address. Port {port} is open.	281	computed	title: Success
+message dialog	_remoteClient/session.py	RemoteSession.handleMOTD: messageBox motd	190	computed	title: Message from Remote Access Server
+message dialog	addonStore/dataManager.py	_DataManager._do_displayError: DisplayableError displayMessage	331	computed	title: titleMessage or self._updateFailureMessage
+message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Add-on not supported %s	51	computed	
+message dialog	addonStore/install.py	_getAddonBundleToInstallIfValid: DisplayableError Failed to open add-on package file at {filePath} - missing file or invalid file format	39	computed	
+message dialog	addonStore/install.py	installAddon: DisplayableError Failed to install add-on from %s	90	computed	
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Add-on download not safe: checksum failed for {name}	374	computed	title: Add-on download failure
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Unable to download add-on: {name}	348	computed	title: Add-on download failure
+message dialog	addonStore/network.py	AddonFileDownloader._download: DisplayableError Unable to save add-on as a file: {name}	358	computed	title: Add-on download failure
+message dialog	appModules/outlook.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Outlook...	138		
+message dialog	appModules/poedit.py	AppModule._reportControlScriptHelper: browseableMessage obj.name.replace(LEFT_TO_RIGHT_EMBEDDING, '')	108	computed	title: description.title()
+message dialog	appModules/powerpnt.py	AppModule._registerCOMWithFocusJuggle: Dialog Waiting for Powerpoint...	1625		
+message dialog	argsParsing.py	NoConsoleOptionParser.error: MessageBox self.format_usage()	41	computed	title: Command-line Argument Error
+message dialog	argsParsing.py	NoConsoleOptionParser.print_help: MessageBox self.format_help()	34	computed	title: Help
+message dialog	core.py	_showAddonsErrors: messageBox Some operations on add-ons failed. See the log file for more details. {failureMsg}	113	computed	title: Error
+message dialog	core.py	doStartupDialogs: messageBox The following command line parameters are unknown to NVDA: {params}	146	computed	title: Unknown command line parameters
+message dialog	core.py	doStartupDialogs: messageBox Your configuration file contains errors. Your configuration has been reset to factory defaults. More details about the errors can be found in the log file.	159		title: Configuration File Error
+message dialog	core.py	doStartupDialogs: messageBox Your gesture map file contains errors. More details about the errors can be found in the log file.	183		title: gesture map File Error
+message dialog	cursorManager.py	CursorManager.doFindText: messageBox text "%s" not found	309	computed	title: 0 matches
+message dialog	documentationUtils.py	displayLicense: browseableMessage _getSanitizedHtmlLicense()	95	computed	title: NVDA License
+message dialog	documentationUtils.py	reportNoDocumentation: messageBox No documentation found.	71		title: Error
+message dialog	globalCommands.py	GlobalCommands._reportFormattingHelper: browseableMessage '\n'.join((stringItem for stringItem in textList if isinstance(stringItem, str)))	2734	computed	title: Formatting
+message dialog	globalCommands.py	GlobalCommands.script_repeatLastSpokenInformation: browseableMessage CHUNK_SEPARATOR.join((i for i in lastSpeechSeq if isinstance(i, str)))	5579	computed	title: Last spoken information
+message dialog	globalCommands.py	GlobalCommands.script_reportCaretLanguage: browseableMessage {languageDescription} (not supported)	5460	computed	title: Language at caret position
+message dialog	globalCommands.py	GlobalCommands.script_reportCurrentSelection: browseableMessage info.text	450	computed	
+message dialog	globalCommands.py	GlobalCommands.script_reportLinkDestination: browseableMessage link.destination	4573	computed	title: Destination of: {name}
+message dialog	globalCommands.py	GlobalCommands.script_review_currentSymbol: browseableMessage Character: {character} Replacement: {replacement}	2507	computed	title: Expanded symbol ({lang})
+message dialog	gui/_SetURLDialog.py	_SetURLDialog._failure: messageBox The URL you have entered failed the connection test. {tip}	213	computed	title: Error
+message dialog	gui/_SetURLDialog.py	_SetURLDialog._onTest: IndeterminateProgressDialog Validating URL...	147		
+message dialog	gui/_SetURLDialog.py	_SetURLDialog._success: messageBox Successfully connected to the given URL.	172		title: Success
+message dialog	gui/_SetURLDialog.py	_SetURLDialog.onOk: messageBox The URL you have entered failed the connection test. Are you sure you want to save it anyway? or The URL you have entered has not been tested. Are you sure you want to save it without attempting to connect to it first?	102		title: Warning
+message dialog	gui/__init__.py	MainFrame.onAboutCommand: MessageDialog versionInfo.aboutMessage	436	computed	title: About NVDA
+message dialog	gui/__init__.py	MainFrame.onRunCOMRegistrationFixesCommand: IndeterminateProgressDialog System Accessibility Repair Tool: Please wait while NVDA attempts to repair your system's accessibility registrations...	590		
+message dialog	gui/__init__.py	MainFrame.onRunCOMRegistrationFixesCommand: _ContinueCancelDialog System Accessibility Repair Tool	580		
+message dialog	gui/__init__.py	MainFrame.onRunCOMRegistrationFixesCommand: messageBox The System Accessibility Repair Tool has completed successfully. It is highly recommended that you restart your computer now, to make sure the changes take full effect.	629		title: System Accessibility Repair Tool
+message dialog	gui/__init__.py	MainFrame.onRunCOMRegistrationFixesCommand: messageBox The System Accessibility Repair Tool was unsuccessful. This Windows error may provide more information. {error}	618	computed	title: System Accessibility Repair Failed
+message dialog	gui/__init__.py	MainFrame.onSaveConfigurationCommand: messageBox Could not save configuration - probably read only file system	247		title: Error
+message dialog	gui/__init__.py	MainFrame.onSaveConfigurationCommand: messageBox Could not save configuration; see the log for more details.	256		title: Error
+message dialog	gui/__init__.py	MainFrame.popupSettingsDialog: messageBox The settings panel you tried to open is unavailable on this system.	272		title: Error
+message dialog	gui/addonGui.py	_performExternalAddonBundleInstall: IndeterminateProgressDialog Installing Add-on: Please wait while the add-on is being installed.	227		
+message dialog	gui/addonGui.py	_performExternalAddonBundleInstall: messageBox Failed to install add-on from %s	253	computed	title: Error
+message dialog	gui/addonGui.py	installAddon: messageBox Failed to open add-on package file at %s - missing file or invalid file format	133	computed	title: Error
+message dialog	gui/addonGui.py	installAddon: messageBox You are about to install version {newVersion} of {summary}, which appears to be already installed. Would you still like to update? or A version of this add-on is already installed. Would you like to update {summary} version {curVersion} to version {newVersion}?	187	computed	title: Add-on Installation
+message dialog	gui/addonGui.py	promptUserForRestart: messageBox Changes were made to add-ons. You must restart NVDA for these changes to take effect. Would you like to restart now?	35		title: Restart NVDA
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog.onClose: IndeterminateProgressDialog gui.IndeterminateProgressDialog(self, AddonStoreDialog._installationPromptTitle, AddonStoreDialog._installationPromptMsg(nAddonsPendingInstall))	538	computed	
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog.onClose: messageBox AddonStoreDialog._cancelInstallationPromptMsg(numInProgress)	523	computed	title: AddonStoreDialog._installationPromptTitle
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog.onContinue: messageBox '\n\n'.join(messageStrings)	894	computed	title: Warning
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldEnableWhenAddonTooOldDialog: ErrorAddonInstallDialogWithYesNoButtons Enable add-on: Warning: add-on is incompatible: {name} {version}. Check for an updated version of this add-on if possible. This add-on was last tested with NVDA {lastTestedNVDAVersion}. NVDA requires this add-on to be tested with NVDA {nvdaVersion} or higher. Enabling may cause unstable behavior in NVDA. Proceed with enabling anyway?	230	computed	
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldInstallWhenAddonTooOldDialog: ErrorAddonInstallDialogWithYesNoButtons Install add-on: Warning: add-on is incompatible: {name} {version}. Check for an updated version of this add-on if possible. This add-on was last tested with NVDA {lastTestedNVDAVersion}. NVDA requires this add-on to be tested with NVDA {nvdaVersion} or higher. Installation may cause unstable behavior in NVDA. Proceed with installation anyway?	197	computed	
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldProceedToRemoveAddonDialog: ErrorAddonInstallDialogWithYesNoButtons Remove add-on: Are you sure you wish to remove the {addon} add-on from NVDA? This cannot be undone.	164	computed	
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_shouldProceedWhenInstalledAddonVersionUnknown: ErrorAddonInstallDialogWithYesNoButtons Install add-on: Warning: add-on installation may result in downgrade: {name}. The installed add-on version cannot be compared with the add-on store version. Installed version: {oldVersion}. Available version: {version}. Proceed with installation anyway?	141	computed	
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showAddonInfo: messageBox '\n'.join(message)	327	computed	title: Add-on Information
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showAddonRequiresNVDAUpdateDialog: ErrorAddonInstallDialog Add-on installation failure: Installation of {summary} {version} has been blocked. The minimum NVDA version required for this add-on is {minimumNVDAVersion}, your current NVDA version is {NVDAVersion}	258	computed	
+message dialog	gui/addonStoreGui/controls/messageDialogs.py	_showConfirmAddonInstallDialog: ConfirmAddonInstallDialog Add-on Installation: Are you sure you want to install this add-on? Only install add-ons from trusted sources. Addon: {summary} {version}	283	computed	
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.onClose: IndeterminateProgressDialog gui.IndeterminateProgressDialog(self, self._installationPromptTitle, self._installationPromptMsg(nAddonsPendingInstall))	263	computed	
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.onClose: messageBox self._cancelInstallationPromptMsg(numInProgress)	248	computed	title: self._installationPromptTitle
+message dialog	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog.openExternalInstall: FileDialog Choose Add-on Package File	446		
+message dialog	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._handleEnableDisable: DisplayableError self._enableErrorMessage or self._disableErrorMessage	425	computed	
+message dialog	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: browseableMessage markdown(str(cast(_AddonStoreModel, aVM.model).changelog))	299	computed	title: Changes for {curVersion}
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox Error creating profile - probably read only file system.	576		title: Error
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox That profile already exists. Please choose a different name.	564		title: Error
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox This trigger is already associated with another profile. If you continue, it will be removed from that profile and associated with this one. Are you sure you want to continue?	531		title: Warning
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox To edit this profile, you will need to manually activate it. Once you have finished editing, you will need to manually deactivate it to resume normal usage. Do you wish to manually activate it now?	593		title: Manual Activation
+message dialog	gui/configProfiles.py	NewProfileDialog.onOk: messageBox You must choose a name for this profile.	549		title: Error
+message dialog	gui/configProfiles.py	ProfilesDialog.onChangeState: messageBox Error activating profile.	217		title: Error
+message dialog	gui/configProfiles.py	ProfilesDialog.onDelete: messageBox Error deleting profile.	254		title: Error
+message dialog	gui/configProfiles.py	ProfilesDialog.onDelete: messageBox The profile {name} will be permanently deleted. This action cannot be undone.	236	computed	title: Confirm Deletion
+message dialog	gui/configProfiles.py	ProfilesDialog.onRename: RenameProfileDialog Rename Profile: New name:	293		
+message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox A profile cannot have an empty name.	306		title: Error
+message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox Error renaming profile.	330		title: Error
+message dialog	gui/configProfiles.py	ProfilesDialog.onRename: messageBox That profile already exists. Please choose a different name.	321		title: Error
+message dialog	gui/configProfiles.py	ProfilesDialog.saveTriggers: messageBox Error saving configuration profile triggers - probably read only file system.	372		title: Error
+message dialog	gui/guiHelper.py	PathSelectionHelper.onBrowseForDirectory: DirDialog self._browseForDirectoryTitle	337	computed	
+message dialog	gui/inputGestures.py	InputGesturesDialog.onOk: messageBox Error saving user defined gestures - probably read only file system.	916		title: Error
+message dialog	gui/inputGestures.py	InputGesturesDialog.onReset: messageBox Are you sure you want to reset all gestures to their factory defaults? All of your user defined gestures, whether previously set or defined during this session, will be lost. This cannot be undone.	885		title: Reset gestures
+message dialog	gui/inputGestures.py	InputGesturesDialog.onReset: messageBox Error saving user defined gestures - probably read only file system.	904		title: Error
+message dialog	gui/installerGui.py	PortableCreaterDialog.onCreatePortable: messageBox Please specify a directory in which to create the portable copy.	754		title: Error
+message dialog	gui/installerGui.py	PortableCreaterDialog.onCreatePortable: messageBox Please specify the absolute path where the portable copy should be created. It must start with a drive letter (e.g. C:). It may include system variables (e.g. %temp%, %homepath%) as placeholders for parts of the path. Current path: {path}.	765	computed	title: Error
+message dialog	gui/installerGui.py	_showPostInstallDialog: MessageDialog Successfully updated your installation of NVDA. It is recommended to restart Windows after updating. NVDA may malfunction without a restart. or Successfully installed NVDA. It is recommended to restart Windows after installing. NVDA may malfunction without a restart.	142		title: Success
+message dialog	gui/installerGui.py	_showPostInstallDialog: messageBox Failed to restart Windows. Please restart Windows manually.	177		title: Error
+message dialog	gui/installerGui.py	_warnAndConfirmForNonEmptyDirectory: messageBox A portable copy already exists in the directory '{portableDirectory}'. Do you want to update it?	597	computed	title: Portable Copy Exists
+message dialog	gui/installerGui.py	_warnAndConfirmForNonEmptyDirectory: messageBox The specified directory '{portableDirectory}' is not empty. Proceeding will delete and replace existing files in the directory. Do you want to overwrite the contents of this folder?	619	computed	title: Directory Exists
+message dialog	gui/installerGui.py	_warnAndConfirmIfInstallingRemotely: MessageDialog Updating NVDA when connected to NVDA Remote Access as the controlled computer is not recommended. or Installing NVDA when connected to NVDA Remote Access as the controlled computer is not recommended. You will be unable to respond to User Account Control (UAC) prompts from the controlling computer. You should only proceed if you have physical access to the controlled computer. Are you sure you want to continue?	637		title: Warning
+message dialog	gui/installerGui.py	doCreatePortable: IndeterminateProgressDialog Creating Portable Copy: Please wait while a portable copy of NVDA is created.	824		
+message dialog	gui/installerGui.py	doCreatePortable: MessageBox NVDA is unable to remove or overwrite a file.	841		title: File in Use
+message dialog	gui/installerGui.py	doCreatePortable: messageBox Failed to create portable copy: {error}.	843	computed	title: Error
+message dialog	gui/installerGui.py	doCreatePortable: messageBox Successfully created a portable copy of NVDA at {dir}	854	computed	title: Success
+message dialog	gui/installerGui.py	doInstall: IndeterminateProgressDialog Updating NVDA or Installing NVDA: Please wait while your previous installation of NVDA is being updated. or Please wait while NVDA is being installed	209		
+message dialog	gui/installerGui.py	doInstall: MessageBox The installation is unable to remove or overwrite a file. Another copy of NVDA may be running on another logged-on user account. Please make sure all installed copies of NVDA are shut down and try the installation again.	250		title: File in Use
+message dialog	gui/installerGui.py	doInstall: messageBox The installation of NVDA failed. Please check the Log Viewer for more information.	261		title: Error
+message dialog	gui/logViewer.py	LogViewer.onSaveAsCommand: messageBox Error saving log: %s	108	computed	title: Error
+message dialog	gui/logViewer.py	activate: messageBox Log is unavailable	138		title: Error
+message dialog	gui/settingsDialogs.py	AddonStorePanel.onChangeMirrorURL: _SetURLDialog Set Add-on Store Mirror Server	3921		
+message dialog	gui/settingsDialogs.py	AdvancedPanelControls.isValid: _validationErrorMessageBox Failed to compile text paragraph regular expression: %s	4837	computed	
+message dialog	gui/settingsDialogs.py	AudioPanel.isValid: _validationErrorMessageBox At least one sound split mode has to be checked.	3836		
+message dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog.onOk: messageBox Could not load the {display} display.	5259	computed	title: Braille Display Error
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onChangeMirrorURL: _SetURLDialog Set NVDA Update Mirror	984		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onCopySettings: IndeterminateProgressDialog Copying Settings: Please wait while settings are copied to the system configuration.	1013		
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onCopySettings: MessageBox Unable to copy a file. Perhaps it is currently being used by another process or you have run out of disc space on the drive you are copying to.	1035		title: Error Copying
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onCopySettings: messageBox Error copying NVDA user settings	1047		title: Error
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onCopySettings: messageBox Successfully copied NVDA user settings	1049		title: Success
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onSave: MessageDialog Unable to change the setting to start NVDA after you sign in.	1082		title: Error
+message dialog	gui/settingsDialogs.py	GeneralSettingsPanel.onSave: MessageDialog Unable to change the setting to use NVDA during sign-in.	1100		title: Error
+message dialog	gui/settingsDialogs.py	KeyboardSettingsPanel.isValid: _validationErrorMessageBox At least one key must be used as the NVDA key.	2186		
+message dialog	gui/settingsDialogs.py	MagnifierPanel._showMagnifierStartError: messageBox message	6410	computed	title: Magnifier
+message dialog	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel._confirmLogLevelChange: MessageDialog Setting the logging level to "debug (unredacted)" will write sensitive information to the log without redaction, including passwords, API keys, or other private data. Only enable this temporarily if you explicitly need unredacted diagnostic logs. Do you want to continue? or Setting the logging level above info may record sensitive information such as typed input, speech output, or other private data in the log. Only enable higher logging levels temporarily while troubleshooting. Do you want to continue?	6455		title: High risk logging level or Warning
+message dialog	gui/settingsDialogs.py	RemoteSettingsPanel.isValid: messageBox Both host and key must be set in the Remote Access section in order to automatically connect using an existing server after NVDA starts. or Both port and key must be set in the Remote Access category in order to automatically connect using a locally hosted server after NVDA starts.	4201		title: Remote Access Error
+message dialog	gui/settingsDialogs.py	RemoteSettingsPanel.onDeleteFingerprints: messageBox This will cause NVDA to forget all previously trusted Remote Access servers. When connecting to a previously trusted unrecognised server, you will again be asked whether to trust its certificate. Are you sure you want to continue?	4166		title: Delete All Trusted Fingerprints
+message dialog	gui/settingsDialogs.py	SettingsPanel._validationErrorMessageBox: messageBox {message} Category: "{category}" Option: "{option}"	457	computed	title: Invalid configuration
+message dialog	gui/settingsDialogs.py	SpeechSymbolsDialog.OnAddClick: messageBox Symbol "%s" is already present.	6987	computed	title: Error
+message dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper._nonEnableableGUI: messageBox Unable to configure user interface for Vision Enhancement Provider, it can not be enabled.	6141		title: Error
+message dialog	gui/settingsDialogs.py	VoiceSettingsPanel._onSpeechModesListChange: messageBox You did not choose Talk as one of your speech mode options. Please note that this may result in no speech output at all. Are you sure you want to continue?	2003		title: Warning
+message dialog	gui/settingsDialogs.py	VoiceSettingsPanel.isValid: _validationErrorMessageBox At least two speech modes have to be checked.	2032		
+message dialog	gui/settingsDialogs.py	_synthWarningDialog: messageBox Could not load the %s synthesizer.	3677	computed	title: Synthesizer Error
+message dialog	gui/settingsDialogs.py	showStartErrorForProviders: messageBox Could not load the {providerName} vision enhancement provider or Could not load the following vision enhancement providers: {providerNames}	5790	computed	title: Vision Enhancement Provider Error
+message dialog	gui/settingsDialogs.py	showTerminationErrorForProviders: messageBox Could not gracefully terminate the {providerName} vision enhancement provider or Could not gracefully terminate the following vision enhancement providers: {providerNames}	5820	computed	title: Vision Enhancement Provider Error
+message dialog	gui/speechDict.py	DictionaryDialog.onAddClick: DictionaryEntryDialog Add Dictionary Entry	278		
+message dialog	gui/speechDict.py	DictionaryDialog.onRemoveAll: messageBox Are you sure you want to remove all the entries in this dictionary?	332		title: Remove all
+message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox A pattern is required.	90		title: Dictionary Entry Error
+message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox Regular Expression error in the pattern field: "{error}".	114	computed	title: Dictionary Entry Error
+message dialog	gui/speechDict.py	DictionaryEntryDialog.onOk: messageBox Regular Expression error in the replacement field: "{error}".	132	computed	title: Dictionary Entry Error
+message dialog	gui/startupDialogs.py	WelcomeDialog.onOk: MessageDialog Unable to change the setting to start NVDA after you sign in.	145		title: Error
+message dialog	gui/startupDialogs.py	WelcomeDialog.onOk: messageBox At least one NVDA modifier key must be set. Caps lock will remain as an NVDA modifier key.	126		title: Error
+message dialog	nvda.pyw	module: MessageBox NVDA cannot detect the Python virtual environment. To run NVDA from source, please use runnvda.bat in the root of this repository.	45		title: Error
+message dialog	nvda.pyw	module: MessageBox ctypes.FormatError(winUser.ERROR_OLD_WIN_VERSION)	74	computed	title: None
+message dialog	nvda.pyw	module: MessageBox f"Couldn't terminate existing NVDA process, abandoning start:\nException: {e}"	161	computed	title: Error
+message dialog	nvda_slave.pyw	main: MessageBox Cannot install NVDA add-on from {path}. You must be running NVDA to be able to install add-ons.	110	computed	title: 0
+message dialog	screenCurtain/_screenCurtain.py	ScreenCurtain._postInitialisationActivationFailureMessage: alert There was a problem enabling Screen Curtain. The contents of your screen are still visible. You may attempt to enable Screen Curtain manually.	178		title: Could not enable screen curtain
+message dialog	ui.py	_warnBrowsableMessageNotAvailableOnSecureScreens: messageBox This feature is unavailable while on secure screens such as the sign-on screen or UAC prompt. or This feature ({title}) is unavailable while on secure screens such as the sign-on screen or UAC prompt.	82	computed	title: Feature unavailable.
+message dialog	ui.py	browseableMessage: HtmlMessageDialog title	142	computed	
+message dialog	updateCheck.py	UpdateAskInstallDialog._callbackFactory.callback: messageBox Unable to postpone update.	745		title: Error
+message dialog	updateCheck.py	UpdateChecker._error: messageBox Error checking for update. {tip}	430	computed	title: Error
+message dialog	updateCheck.py	UpdateChecker._started: IndeterminateProgressDialog Checking for Update: Checking for update	399		
+message dialog	updateCheck.py	UpdateDownloader._error: messageBox Error downloading update.	917		title: Error
+message dialog	updateCheck.py	UpdateDownloader.start: ProgressDialog Connecting	804		
+message dialog	updateCheck.py	_warnAndConfirmIfUpdatingRemotely: MessageDialog Updating NVDA when connected to NVDA Remote Access as the controlled computer is not recommended. The currently active connection may not be continued during or after the update. Even if the connection is continued, you will be unable to respond to User Account Control (UAC) prompts from the controlling computer. You should only proceed if you have physical access to the controlled computer. Are you sure you want to continue?	1005		title: Warning
+message dialog	utils/security.py	warnSessionLockStateUnknown: messageBox NVDA is unable to determine if Windows is locked. While this instance of NVDA is running, your desktop will not be secure when Windows is locked. Restarting Windows may address this. If this error is ongoing then disabling the Windows lock screen is recommended.	394		title: Lock screen not secure while using NVDA
+message dialog	visionEnhancementProviders/_exampleProvider_autoGui.py	AutoGuiTestProvider._showCurrentConfig: messageBox f'AutoGuiTestProvider:\nx: {self._settings.shouldDoX}\ny: {self._settings.shouldDoY}\nz: {self._settings.amountOfZ}\nname: {self._settings.nameOfSomething}\nruntimeOnlySetting_externalValueLoad: {self._settings.runtimeOnlySetting_externalValueLoad}\nruntimeOnlySetting_localDefault: {self._settings.runtimeOnlySetting_localDefault}\n'	186	computed	title: started
+control	_remoteClient/dialogs.py	CertificateUnauthorizedDialog: Connect	498		a Button
+control	_remoteClient/dialogs.py	CertificateUnauthorizedDialog: Connect and do not ask again for this server	498		a Button
+control	_remoteClient/dialogs.py	ClientPanel: Generate Key	55		a Button
+control	_remoteClient/dialogs.py	ClientPanel: Host:	44		a ComboBox
+control	_remoteClient/dialogs.py	ClientPanel: Key:	49		a TextCtrl
+control	_remoteClient/dialogs.py	DirectConnectDialog: Mode:	323		a Choice
+control	_remoteClient/dialogs.py	DirectConnectDialog: Server:	333		a Choice
+control	_remoteClient/dialogs.py	ServerPanel: External IP:	190		a ExpandoTextCtrl
+control	_remoteClient/dialogs.py	ServerPanel: Generate Key	217		a Button
+control	_remoteClient/dialogs.py	ServerPanel: Get External IP	197		a Button
+control	_remoteClient/dialogs.py	ServerPanel: Key	215		a TextCtrl
+control	_remoteClient/dialogs.py	ServerPanel: Port:	206		a SelectOnFocusSpinCtrl
+control	brailleViewer/brailleViewerGui.py	BrailleViewerFrame: Hover for cell routing	399		a CheckBox; saves brailleViewer.shouldHoverRouteToCell
+control	brailleViewer/brailleViewerGui.py	BrailleViewerFrame: Show Braille Viewer on Startup	386		a CheckBox; saves brailleViewer.showBrailleViewerAtStartup
+control	brailleViewer/brailleViewerGui.py	BrailleViewerFrame: _brailleOutput	355		a TextCtrl
+control	brailleViewer/brailleViewerGui.py	BrailleViewerFrame: _rawTextOutput	370		a TextCtrl
+control	browseMode.py	ElementsListDialog: Activate	1539		a Button
+control	browseMode.py	ElementsListDialog: Filter by:	1529		a TextCtrl
+control	browseMode.py	ElementsListDialog: Move to	1544		a Button
+control	browseMode.py	ElementsListDialog: Type:	1494		a RadioBox
+control	browseMode.py	ElementsListDialog: tree	1507		a TreeCtrl
+control	cursorManager.py	FindDialog: Case sensitive	113		a CheckBox
+control	cursorManager.py	FindDialog: Type the text you wish to find	103 111		a ComboBox; a TextCtrl
+control	gui/_SetURLDialog.py	_SetURLDialog: Test	79		a Button
+control	gui/_SetURLDialog.py	_SetURLDialog: URL:	71		a TextCtrl
+control	gui/__init__.py	MainFrame: Copy version number	428		a Button
+control	gui/addonGui.py	ConfirmAddonInstallDialog: About add-on	59		a Button
+control	gui/addonGui.py	ConfirmAddonInstallDialog: No	76		a Button
+control	gui/addonGui.py	ConfirmAddonInstallDialog: Yes	66		a Button
+control	gui/addonGui.py	ErrorAddonInstallDialog: About add-on	97		a Button
+control	gui/addonGui.py	ErrorAddonInstallDialog: OK	105		a Button
+control	gui/addonGui.py	IncompatibleAddonsDialog: About add-on	356		a Button
+control	gui/addonGui.py	IncompatibleAddonsDialog: Close	360		a Button
+control	gui/addonGui.py	IncompatibleAddonsDialog: Incompatible add-ons	341		a AutoWidthColumnListCtrl
+control	gui/addonStoreGui/controls/details.py	AddonDetails: descriptionTextCtrl	118		a TextCtrl
+control	gui/addonStoreGui/controls/details.py	AddonDetails: otherDetailsTextCtrl	158		a TextCtrl
+control	gui/addonStoreGui/controls/details.py	AddonDetails: self._actionsLabelText	137	computed	a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: About add-on	77		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: No	93		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: Remember this choice for subsequent add-ons	104		a CheckBox
+control	gui/addonStoreGui/controls/messageDialogs.py	ErrorAddonInstallDialogWithYesNoButtons: Yes	85		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Close	461		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Open Add-on Store	443		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: Update (and enable) all or Update all	453		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	UpdatableAddonsDialog: addonsList	473		a AddonVirtualList
+control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: About add-on	766		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Add-ons	747		a _CheckListCtrl
+control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Cancel	776		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	_CopyAddonsDialog: Continue	773		a Button
+control	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog: Don't show this message again	364		a CheckBox
+control	gui/addonStoreGui/controls/messageDialogs.py	_SafetyWarningDialog: OK	377		a Button
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Channel:	163		a Choice
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Enabled/disabled:	185		a Choice
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Include incompatible add-ons	175		a CheckBox
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Install from external source	123		a Button
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: Sort by column:	154		a Choice
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: addonListTabs	69		a Notebook
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: addonListView	103		a AddonVirtualList
+control	gui/addonStoreGui/controls/storeDialog.py	AddonStoreDialog: searchFilterCtrl	197		a TextCtrl
+control	gui/configManagement.py	FactoryResetUndoDialog: Undo	34		a Button
+control	gui/configProfiles.py	NewProfileDialog: Profile name:	497		a TextCtrl
+control	gui/configProfiles.py	NewProfileDialog: Use this profile for:	504		a RadioBox
+control	gui/configProfiles.py	ProfilesDialog: Delete	85		a Button
+control	gui/configProfiles.py	ProfilesDialog: New	75		a Button
+control	gui/configProfiles.py	ProfilesDialog: Rename	80		a Button
+control	gui/configProfiles.py	ProfilesDialog: Temporarily disable all triggers	105		a CheckBox
+control	gui/configProfiles.py	ProfilesDialog: Triggers	100		a Button
+control	gui/configProfiles.py	ProfilesDialog: changeStateButton	63		a Button
+control	gui/configProfiles.py	ProfilesDialog: profileList	50		a ListBox
+control	gui/configProfiles.py	TriggersDialog: Profile	436		a Choice
+control	gui/configProfiles.py	TriggersDialog: Triggers	429		a ListBox
+control	gui/exit.py	ExitDialog: What would you like to do?	116		a Choice
+control	gui/guiHelper.py	PathSelectionHelper: _textCtrl	317		a TextCtrl
+control	gui/inputGestures.py	InputGesturesDialog: Add	627		a Button
+control	gui/inputGestures.py	InputGesturesDialog: Change	632		a Button
+control	gui/inputGestures.py	InputGesturesDialog: Remove	637		a Button
+control	gui/inputGestures.py	InputGesturesDialog: Reset to factory defaults	643		a Button
+control	gui/inputGestures.py	InputGesturesDialog: filterCtrl	606		a TextCtrl
+control	gui/inputGestures.py	InputGesturesDialog: tree	615		a _GesturesTree
+control	gui/installerGui.py	InstallerDialog: Continue	429		a Button
+control	gui/installerGui.py	InstallerDialog: Copy portable configuration to current user account	413		a CheckBox
+control	gui/installerGui.py	InstallerDialog: Create desktop icon and shortcut key (control+alt+n)	406		a CheckBox
+control	gui/installerGui.py	InstallerDialog: Keep existing desktop shortcut	399		a CheckBox
+control	gui/installerGui.py	InstallerDialog: Review add-ons	424		a Button
+control	gui/installerGui.py	InstallerDialog: Use NVDA during sign-in	388		a CheckBox
+control	gui/installerGui.py	InstallerDialog: getAddonCompatibilityConfirmationMessage()	372	computed	a CheckBox
+control	gui/installerGui.py	InstallingOverNewerVersionDialog: Proceed with installation (not recommended)	515		a Button
+control	gui/installerGui.py	PortableCreaterDialog: Browse	714		a TextCtrl and its Button
+control	gui/installerGui.py	PortableCreaterDialog: Continue	739		a Button
+control	gui/installerGui.py	PortableCreaterDialog: Copy current user configuration	727		a CheckBox
+control	gui/installerGui.py	PortableCreaterDialog: Create a new folder for the portable copy	722		a CheckBox
+control	gui/installerGui.py	PortableCreaterDialog: Start the new portable copy after creation	733		a CheckBox
+control	gui/installerGui.py	_showPostInstallDialog: Exit NVDA	162		a Button
+control	gui/installerGui.py	_showPostInstallDialog: Restart Windows	153		a Button
+control	gui/installerGui.py	_showPostInstallDialog: Start NVDA	152		a Button
+control	gui/logViewer.py	LogViewer: outputCtrl	33		a TextCtrl
+control	gui/message.py	DefaultButton: Apply	347		a Button
+control	gui/message.py	DefaultButton: Cancel	343		a Button
+control	gui/message.py	DefaultButton: Close	349		a Button
+control	gui/message.py	DefaultButton: Help	351		a Button
+control	gui/message.py	DefaultButton: No	341		a Button
+control	gui/message.py	DefaultButton: OK	337		a Button
+control	gui/message.py	DefaultButton: Save	345		a Button
+control	gui/message.py	DefaultButton: Yes	339		a Button
+control	gui/nvdaControls.py	_ContinueCancelDialog: Cancel	374		a Button
+control	gui/nvdaControls.py	_ContinueCancelDialog: Continue	368		a Button
+control	gui/settingsDialogs.py	AddSymbolDialog: Symbol:	6761		a TextCtrl
+control	gui/settingsDialogs.py	AddonStorePanel: Allow automatic updates to install incompatible add-ons	3881		a CheckBox; saves addonStore.allowIncompatibleUpdates
+control	gui/settingsDialogs.py	AddonStorePanel: Automatic updates:	3856		a Choice
+control	gui/settingsDialogs.py	AddonStorePanel: Change	3905		a Button
+control	gui/settingsDialogs.py	AddonStorePanel: Default update channel:	3865		a Choice; saves addonStore.defaultUpdateChannel
+control	gui/settingsDialogs.py	AddonStorePanel: mirrorURLTextBox	3898		a ExpandoTextCtrl
+control	gui/settingsDialogs.py	AdvancedPanel: I understand that changing these settings may cause NVDA to function incorrectly.	5011		a CheckBox
+control	gui/settingsDialogs.py	AdvancedPanel: Restore defaults	5019		a Button
+control	gui/settingsDialogs.py	AdvancedPanelControls: Attempt to cancel speech for expired focus events:	4650		a Choice; saves featureFlag.cancelExpiredFocusSpeech
+control	gui/settingsDialogs.py	AdvancedPanelControls: Caret movement timeout (in ms)	4720		a SelectOnFocusSpinCtrl; saves editableText.caretMoveTimeoutMs
+control	gui/settingsDialogs.py	AdvancedPanelControls: Diff algorithm:	4603		a Choice
+control	gui/settingsDialogs.py	AdvancedPanelControls: Enable loading custom code from Developer Scratchpad directory	4347		a CheckBox; saves development.enableScratchpadDir
+control	gui/settingsDialogs.py	AdvancedPanelControls: Enabled logging categories	4785		a CustomCheckListBox
+control	gui/settingsDialogs.py	AdvancedPanelControls: Load Chromium virtual buffer when document busy.	4700		a FeatureFlagCombo; saves virtualBuffers.loadChromiumVBufOnBusyState
+control	gui/settingsDialogs.py	AdvancedPanelControls: Open developer scratchpad directory	4358		a Button
+control	gui/settingsDialogs.py	AdvancedPanelControls: Play a sound for logged errors:	4806		a Choice; saves featureFlag.playErrorSound
+control	gui/settingsDialogs.py	AdvancedPanelControls: Registration for UI Automation events and property changes:	4398		a Choice
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report 'has details' for structured annotations	4521		a CheckBox; saves annotations.reportDetails
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report aria-description always	4529		a CheckBox; saves annotations.reportAriaDescription
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report live regions:	4541		a FeatureFlagCombo; saves braille.reportLiveRegions
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report transparent color values	4744		a CheckBox; saves documentFormatting.reportTransparentColor
+control	gui/settingsDialogs.py	AdvancedPanelControls: Speak new text in Windows Terminal via:	4617		a FeatureFlagCombo; saves terminals.wtStrategy
+control	gui/settingsDialogs.py	AdvancedPanelControls: Speak passwords in all enhanced terminals (may improve performance)	4560		a CheckBox; saves terminals.speakPasswords
+control	gui/settingsDialogs.py	AdvancedPanelControls: Trim leading silence in speech audio	4666		a CheckBox; saves speech.trimLeadingSilence
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use UI Automation to access Microsoft Excel spreadsheet controls when available	4439		a CheckBox; saves UIA.useInMSExcelWhenAvailable
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use UI Automation to access Microsoft Word document controls	4431		a Choice; saves UIA.allowInMSWord
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use UIA with Microsoft Edge and other Chromium based browsers when available:	4494		a Choice; saves UIA.allowInChromium
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use WASAPI for SAPI 4 audio output:	4674		a FeatureFlagCombo; saves speech.useWASAPIForSAPI4
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced event processing (requires restart)	4501		a FeatureFlagCombo; saves UIA.enhancedEventProcessing
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use enhanced typed character support in legacy Windows Console when available	4569		a CheckBox; saves terminals.keyboardSupportInLegacy
+control	gui/settingsDialogs.py	AdvancedPanelControls: Use modern regular expression engine for speech dictionary entries:	4685		a FeatureFlagCombo; saves featureFlag.speechDictsUseModernRegex
+control	gui/settingsDialogs.py	AdvancedPanelControls: Windows Console support:	4467		a Choice
+control	gui/settingsDialogs.py	AdvancedPanelControls: self.textParagraphRegexLabelText	4818	computed	a TextCtrl; saves virtualBuffers.textParagraphRegex
+control	gui/settingsDialogs.py	AudioPanel: Audio ducking mode:	3714		a Choice
+control	gui/settingsDialogs.py	AudioPanel: Audio output device:	3700		a Choice
+control	gui/settingsDialogs.py	AudioPanel: Modes available in the 'Cycle sound split mode' command:	3778		a CustomCheckListBox; saves audio.includedSoundSplitModes
+control	gui/settingsDialogs.py	AudioPanel: Sound split mode:	3747		a Choice
+control	gui/settingsDialogs.py	AudioPanel: Time to keep audio device awake after speech (seconds)	3767		a SelectOnFocusSpinCtrl; saves audio.audioAwakeTime
+control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds	3736		a EnhancedInputSlider; saves audio.soundVolume
+control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds follows voice volume	3728		a CheckBox; saves audio.soundVolumeFollowsVoice
+control	gui/settingsDialogs.py	AutoSettingsMixin: f'{setting.displayNameWithAccelerator}:'	1435 1489	computed	a EnhancedInputSlider; a Choice
+control	gui/settingsDialogs.py	AutoSettingsMixin: setting.displayNameWithAccelerator	1525	computed	a CheckBox
+control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Braille display:	5141		a Choice
+control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Displays to detect automatically:	5147		a CustomCheckListBox; saves braille.auto.excludedDisplays
+control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Port:	5156		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsPanel: Change	5077		a Button
+control	gui/settingsDialogs.py	BrailleSettingsPanel: displayNameCtrl	5068		a ExpandoTextCtrl
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Automatic scroll rate	5654		a EnhancedInputSlider; saves braille.autoScrollRate
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Blink cursor	5385		a CheckBox; saves braille.cursorBlink
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Braille mode:	5353		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor blink rate (ms)	5401		a SelectOnFocusSpinCtrl; saves braille.cursorBlinkRate
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor shape for focus:	5417		a Choice; saves braille.cursorShapeFocus
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Cursor shape for review:	5433		a Choice; saves braille.cursorShapeReview
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Expand to computer braille for the word at the cursor	5368		a CheckBox; saves braille.expandAtCursor
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Focus context presentation:	5562		a Choice; saves braille.focusContextPresentation
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Formatting display	5590		a FeatureFlagCombo; saves braille.fontFormattingDisplay
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Input table:	5335		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Interrupt speech while scrolling	5641		a FeatureFlagCombo; saves braille.interruptSpeechWhileScrolling
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Message timeout (sec)	5477		a SelectOnFocusSpinCtrl; saves braille.messageTimeout
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Move system caret when routing review cursor	5516		a FeatureFlagCombo; saves braille.reviewRoutingMovesSystemCaret
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Output table:	5308		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Paragraph start marker:	5545		a Choice; saves braille.paragraphStartMarker
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Read by paragraph	5537		a CheckBox; saves braille.readByParagraph
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show cursor	5376		a CheckBox; saves braille.showCursor
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show messages	5456		a Choice; saves braille.showMessages
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Show selection	5577		a FeatureFlagCombo; saves braille.showSelection
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Speak character when routing cursor in text	5603		a CheckBox; saves braille.speakOnRouting
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Speak when navigating by line or paragraph	5611		a CheckBox; saves braille.speakOnNavigatingByUnit
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Tether Braille:	5499		a Choice
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Text wrap	5620		a FeatureFlagCombo; saves braille.textWrap
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Unicode normalization	5630		a FeatureFlagCombo; saves braille.unicodeNormalization
+control	gui/settingsDialogs.py	BrailleSettingsSubPanel: Use Chinese word segmentation	5671		a CheckBox; saves braille.useChineseWordSegmentation
+control	gui/settingsDialogs.py	BrowseModePanel: Audio indication of focus and browse modes	2693		a CheckBox; saves virtualBuffers.passThroughAudioIndication
+control	gui/settingsDialogs.py	BrowseModePanel: Automatic Say All on page load	2650		a CheckBox; saves virtualBuffers.autoSayAllOnPageLoad
+control	gui/settingsDialogs.py	BrowseModePanel: Automatic focus mode for caret movement	2679		a CheckBox; saves virtualBuffers.autoPassThroughOnCaretMove
+control	gui/settingsDialogs.py	BrowseModePanel: Automatic focus mode for focus changes	2665		a CheckBox; saves virtualBuffers.autoPassThroughOnFocusChange
+control	gui/settingsDialogs.py	BrowseModePanel: Enable browse mode on page load	2643		a CheckBox; saves virtualBuffers.enableOnPageLoad
+control	gui/settingsDialogs.py	BrowseModePanel: Include layout tables	2657		a CheckBox; saves documentFormatting.includeLayoutTables
+control	gui/settingsDialogs.py	BrowseModePanel: Keep search history	2715		a FeatureFlagCombo; saves virtualBuffers.findHistory
+control	gui/settingsDialogs.py	BrowseModePanel: Maximum number of characters on one line	2610		a SelectOnFocusSpinCtrl; saves virtualBuffers.maxLineLength
+control	gui/settingsDialogs.py	BrowseModePanel: Native selection mode	2726		a FeatureFlagCombo; saves virtualBuffers.nativeSelectionMode
+control	gui/settingsDialogs.py	BrowseModePanel: Number of lines per page	2623		a SelectOnFocusSpinCtrl; saves virtualBuffers.linesPerPage
+control	gui/settingsDialogs.py	BrowseModePanel: Touch navigation elements:	2743		a CustomCheckListBox; saves virtualBuffers.browseModeTouchNavigationElements
+control	gui/settingsDialogs.py	BrowseModePanel: Trap all non-command gestures from reaching the document	2707		a CheckBox; saves virtualBuffers.trapNonCommandGestures
+control	gui/settingsDialogs.py	BrowseModePanel: Use screen layout (when supported)	2636		a CheckBox; saves virtualBuffers.useScreenLayout
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Alignment	3447		a CheckBox; saves documentFormatting.reportAlignment
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Articles	3544		a CheckBox; saves documentFormatting.reportArticles
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Block quotes	3526		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Bookmarks	3335		a CheckBox; saves documentFormatting.reportBookmarks
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell borders:	3480		a Choice; saves documentFormatting.reportCellBorders
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell coordinates	3475		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Clickable	3561		a CheckBox; saves documentFormatting.reportClickable
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Colors	3315		a CheckBox; saves documentFormatting.reportColor
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Comments	3329		a CheckBox; saves documentFormatting.reportComments
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Editor revisions	3341		a CheckBox; saves documentFormatting.reportRevisions
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Emphasis	3293		a CheckBox; saves documentFormatting.reportEmphasis
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Figures and captions	3555		a CheckBox; saves documentFormatting.reportFigures
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font attributes	3272		a Choice; saves documentFormatting.fontAttributeReporting
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font name	3259		a CheckBox; saves documentFormatting.reportFontName
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font size	3265		a CheckBox; saves documentFormatting.reportFontSize
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Frames	3549		a CheckBox; saves documentFormatting.reportFrames
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Graphics	3516		a CheckBox; saves documentFormatting.reportGraphics
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Groupings	3533		a CheckBox; saves documentFormatting.reportGroupings
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Headers	3464		a Choice; saves documentFormatting.reportTableHeaders
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Headings	3499		a CheckBox; saves documentFormatting.reportHeadings
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Highlighted (marked) text	3300		a CheckBox; saves documentFormatting.reportHighlight
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Ignore blank lines for line indentation reporting	3401		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Indent tone duration (ms):	3413		a SpinCtrl; saves documentFormatting.indentToneDuration
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Landmarks and regions	3539		a CheckBox; saves documentFormatting.reportLandmarks
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line indentation reporting:	3383		a Choice; saves documentFormatting.reportLineIndentation
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line numbers	3379		a CheckBox; saves documentFormatting.reportLineNumber
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line spacing	3440		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Link type	3510		a CheckBox; saves documentFormatting.reportLinkType
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Links	3504		a CheckBox; saves documentFormatting.reportLinks
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Lists	3521		a CheckBox; saves documentFormatting.reportLists
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Pages	3373		a CheckBox; saves documentFormatting.reportPage
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Paragraph indentation	3431		a CheckBox
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Report formatting changes after the cursor (can cause a lag)	3567		a CheckBox; saves documentFormatting.detectFormatAfterCursor
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Spelling or grammar errors	3344		a CustomCheckListBox; saves documentFormatting.reportSpellingErrors2
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Style	3309		a CheckBox; saves documentFormatting.reportStyle
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Superscripts and subscripts	3284		a CheckBox; saves documentFormatting.reportSuperscriptsAndSubscripts
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Tables	3460		a CheckBox; saves documentFormatting.reportTables
+control	gui/settingsDialogs.py	DocumentNavigationPanel: Paragraph style:	3648		a FeatureFlagCombo; saves documentNavigation.paragraphStyle
+control	gui/settingsDialogs.py	DocumentNavigationPanel: Word Segmentation Standard:	3658		a FeatureFlagCombo; saves documentNavigation.wordSegmentationStandard
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Automatically check for updates to NVDA	912		a CheckBox; saves update.autoCheck
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Change	957		a Button
+control	gui/settingsDialogs.py	GeneralSettingsPanel: NVDA Language (requires restart):	827		a Choice
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Notify for pending update on startup	925		a CheckBox; saves update.startupNotification
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Play sounds when starting or exiting NVDA	857		a CheckBox; saves general.playStartAndExitSounds
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Prevent display from turning off during say all or reading with braille	970		a CheckBox; saves general.preventDisplayTurningOff
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Save configuration when exiting NVDA	844		a CheckBox; saves general.saveConfigurationOnExit
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Show exit options when exiting NVDA	852		a CheckBox; saves general.askToExit
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Start NVDA after I sign in	869		a CheckBox
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Use NVDA during sign-in (requires administrator privileges)	878		a CheckBox
+control	gui/settingsDialogs.py	GeneralSettingsPanel: Use currently saved settings during sign-in and on secure screens (requires administrator privileges)	895		a Button
+control	gui/settingsDialogs.py	GeneralSettingsPanel: mirrorURLTextBox	950		a ExpandoTextCtrl
+control	gui/settingsDialogs.py	InputCompositionPanel: Always include short character description when announcing candidates	2374		a CheckBox; saves inputComposition.alwaysIncludeShortCharacterDescriptionInCandidateName
+control	gui/settingsDialogs.py	InputCompositionPanel: Announce selected candidate	2359		a CheckBox; saves inputComposition.announceSelectedCandidate
+control	gui/settingsDialogs.py	InputCompositionPanel: Automatically report all available candidates	2347		a CheckBox; saves inputComposition.autoReportAllCandidates
+control	gui/settingsDialogs.py	InputCompositionPanel: Report changes to the composition string	2404		a CheckBox; saves inputComposition.reportCompositionStringChanges
+control	gui/settingsDialogs.py	InputCompositionPanel: Report changes to the reading string	2389		a CheckBox; saves inputComposition.reportReadingStringChanges
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Allow skim reading in Say All	2129		a CheckBox; saves keyboard.allowSkimReadingInSayAll
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Beep if typing lowercase letters when caps lock is on	2139		a CheckBox; saves keyboard.beepForLowercaseWithCapslock
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Handle keys from other applications	2165		a CheckBox; saves keyboard.handleInjectedKeys
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Keyboard layout:	2057		a Choice
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Multiple key press timeout (ms):	2173		a SelectOnFocusSpinCtrl; saves keyboard.multiPressTimeout
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Play sound for spelling errors while typing	2155		a CheckBox; saves keyboard.alertForSpellingErrors
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Select NVDA Modifier Keys	2069		a CustomCheckListBox; saves keyboard.NVDAModifierKeys
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speak command keys	2147		a CheckBox; saves keyboard.speakCommandKeys
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speak typed characters:	2085		a Choice; saves keyboard.speakTypedCharacters
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speak typed words:	2096		a Choice; saves keyboard.speakTypedWords
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speech interrupt for Enter key	2120		a CheckBox; saves keyboard.speechInterruptForEnter
+control	gui/settingsDialogs.py	KeyboardSettingsPanel: Speech interrupt for typed characters	2108		a CheckBox; saves keyboard.speechInterruptForCharacters
+control	gui/settingsDialogs.py	LanguageRestartDialog: Restart later	1163		a Button
+control	gui/settingsDialogs.py	LanguageRestartDialog: Restart now	1158		a Button
+control	gui/settingsDialogs.py	MagnifierPanel: Color filter:	6271		a Choice
+control	gui/settingsDialogs.py	MagnifierPanel: Enable magnifier (immediate effect)	6236		a CheckBox
+control	gui/settingsDialogs.py	MagnifierPanel: Panning step size (%):	6288		a SpinCtrl
+control	gui/settingsDialogs.py	MagnifierPanel: Tracking mode:	6342		a Choice
+control	gui/settingsDialogs.py	MagnifierPanel: Zoom (%):	6249		a SpinCtrl
+control	gui/settingsDialogs.py	MagnifierPanel: label	6330	computed	a CheckBox
+control	gui/settingsDialogs.py	MathSettingsPanel: Automatically zoom out of two-dimensional notation	3040		a CheckBox
+control	gui/settingsDialogs.py	MathSettingsPanel: Beep at the beginning and end of math	2974		a CheckBox
+control	gui/settingsDialogs.py	MathSettingsPanel: Chemical formulae:	2980		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Copy math as:	3064		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Decimal separator for numbers:	2901		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Default navigation mode:	3018		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Highlight navigation focus with dots 7 and 8	3106		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Impairment:	2869		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Language:	2882		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Navigation verbosity:	3046		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Output code:	3091		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Pause factor	2961		a EnhancedInputSlider
+control	gui/settingsDialogs.py	MathSettingsPanel: Relative speech rate	2948		a EnhancedInputSlider
+control	gui/settingsDialogs.py	MathSettingsPanel: Reset to the default navigation mode for each new equation	3033		a CheckBox
+control	gui/settingsDialogs.py	MathSettingsPanel: Speech style:	2920		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Speech verbosity:	2934		a Choice
+control	gui/settingsDialogs.py	MathSettingsPanel: Use native math support in Word and Outlook	3132		a CheckBox
+control	gui/settingsDialogs.py	MathSettingsPanel: When entering an equation:	2998		a Choice
+control	gui/settingsDialogs.py	MouseSettingsPanel: Brightness controls audio coordinates volume	2277		a CheckBox; saves mouse.audioCoordinates_detectBrightness
+control	gui/settingsDialogs.py	MouseSettingsPanel: Enable mouse tracking	2234		a CheckBox; saves mouse.enableMouseTracking
+control	gui/settingsDialogs.py	MouseSettingsPanel: Ignore mouse input from other applications	2286		a CheckBox; saves mouse.ignoreInjectedMouseInput
+control	gui/settingsDialogs.py	MouseSettingsPanel: Play audio coordinates when mouse moves	2269		a CheckBox; saves mouse.audioCoordinatesOnMouseMove
+control	gui/settingsDialogs.py	MouseSettingsPanel: Report mouse shape changes	2227		a CheckBox; saves mouse.reportMouseShapeChanges
+control	gui/settingsDialogs.py	MouseSettingsPanel: Report object when mouse enters it	2261		a CheckBox; saves mouse.reportObjectRoleOnMouseEnter
+control	gui/settingsDialogs.py	MouseSettingsPanel: Text unit resolution:	2245		a Choice; saves mouse.mouseTextUnit
+control	gui/settingsDialogs.py	MultiCategorySettingsDialog: catListCtrl	592		a AutoWidthColumnListCtrl
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Guess object position information when unavailable	2507		a CheckBox; saves presentation.guessObjectPositionInformationWhenUnavailable
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Play a sound when auto-suggestions appear	2569		a CheckBox; saves presentation.reportAutoSuggestionsWithSound
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Progress bar output:	2533		a Choice; saves presentation.progressBarUpdates.progressBarOutputMode
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report background progress bars	2546		a CheckBox; saves presentation.progressBarUpdates.reportBackgroundProgressBars
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report dynamic content changes	2559		a CheckBox; saves presentation.reportDynamicContentChanges
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report notifications	2486		a CheckBox; saves presentation.reportHelpBalloons
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object descriptions	2525		a CheckBox; saves presentation.reportObjectDescriptions
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object position information	2500		a CheckBox; saves presentation.reportObjectPositionInformation
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report object shortcut keys	2493		a CheckBox; saves presentation.reportKeyboardShortcuts
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report tooltips	2479		a CheckBox; saves presentation.reportTooltips
+control	gui/settingsDialogs.py	ObjectPresentationPanel: Report when objects support multiple selection	2516		a CheckBox; saves presentation.reportMultiSelect
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Allow NV Access to gather NVDA usage statistics	6547		a CheckBox; saves update.allowUsageStats
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Logging level:	6522		a Choice
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Make screen black (immediate effect)	6477		a CheckBox
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: Play sound when toggling Screen Curtain	6506		a CheckBox
+control	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel: screenCurtain._screenCurtain.WARN_ON_LOAD_CHECKBOX_TEXT	6497	computed	a CheckBox
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Automatically connect after NVDA starts	4013		a CheckBox
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Confirm before disconnecting when controlled	3992		a CheckBox
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Delete all trusted fingerprints	4091		a Button
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Enable Remote Access	3978		a CheckBox
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Host:	4051		a TextCtrl
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Key:	4081		a TextCtrl
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Mode:	4032		a Choice
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Mute when controlling the local computer	4002		a CheckBox
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Port:	4059		a SelectOnFocusSpinCtrl
+control	gui/settingsDialogs.py	RemoteSettingsPanel: Server:	4041		a Choice
+control	gui/settingsDialogs.py	ReviewCursorPanel: Follow System Caret	2317		a CheckBox; saves reviewCursor.followCaret
+control	gui/settingsDialogs.py	ReviewCursorPanel: Follow mouse cursor	2323		a CheckBox; saves reviewCursor.followMouse
+control	gui/settingsDialogs.py	ReviewCursorPanel: Follow system focus	2311		a CheckBox; saves reviewCursor.followFocus
+control	gui/settingsDialogs.py	ReviewCursorPanel: Simple review mode	2329		a CheckBox; saves reviewCursor.simpleReviewMode
+control	gui/settingsDialogs.py	SpeechSettingsPanel: Change	1209		a Button
+control	gui/settingsDialogs.py	SpeechSettingsPanel: synthNameCtrl	1199		a ExpandoTextCtrl
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Add	6880		a Button
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Filter by:	6805		a TextCtrl
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Level	6864		a Choice
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Remove	6883		a Button
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Replacement	6853		a TextCtrl
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Send actual symbol to synthesizer	6871		a Choice
+control	gui/settingsDialogs.py	SpeechSymbolsDialog: Symbols	6814		a AutoWidthColumnListCtrl
+control	gui/settingsDialogs.py	SynthesizerSelectionDialog: Synthesizer:	1273		a Choice
+control	gui/settingsDialogs.py	TouchInteractionPanel: Enable edge gestures	4255		a CheckBox; saves touch.edgeGestures
+control	gui/settingsDialogs.py	TouchInteractionPanel: Enable touch interaction support	4246		a CheckBox; saves touch.enabled
+control	gui/settingsDialogs.py	TouchInteractionPanel: Touch typing mode	4251		a CheckBox; saves touch.touchTyping
+control	gui/settingsDialogs.py	UwpOcrPanel: Automatically say all on result	4308		a CheckBox; saves uwpOcr.autoSayAllOnResult
+control	gui/settingsDialogs.py	UwpOcrPanel: Periodically refresh recognized content	4300		a CheckBox; saves uwpOcr.autoRefresh
+control	gui/settingsDialogs.py	UwpOcrPanel: Recognition language:	4289		a Choice
+control	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper: Enable	6087		a CheckBox
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Automatic dialect switching (when supported)	1709		a CheckBox; saves speech.autoDialectSwitching
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Automatic language switching (when supported)	1693		a CheckBox; saves speech.autoLanguageSwitching
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Beep for capitals	1864		a CheckBox
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Capital pitch change percentage	1837		a SelectOnFocusSpinCtrl
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Delayed descriptions for characters on cursor movement	1938		a CheckBox
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Extra dictionaries for character and symbol processing:	1890		a CustomCheckListBox; saves speech.symbolDictionaries
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Modes available in the Cycle speech mode command:	1920		a CustomCheckListBox; saves speech.excludedSpeechModes
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Punctuation/symbol level:	1756		a Choice; saves speech.symbolLevel
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Report 'Normalized' when navigating by character	1803		a CheckBox; saves speech.reportNormalizedForCharacterNavigation
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Report language changes while reading	1718		a CheckBox; saves speech.reportLanguage
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Report when switching to language is not supported by synthesizer	1734		a Choice; saves speech.reportNotSupportedLanguage
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Say all reads by	1788		a FeatureFlagCombo; saves speech.sayAllReadingUnit
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Say cap before capitals	1853		a CheckBox
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Speech dictionaries:	1906		a CustomCheckListBox; saves speech.speechDictionaries
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Trust voice's language when processing characters and symbols	1771		a CheckBox; saves speech.trustVoiceLanguage
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Unicode normalization	1776		a FeatureFlagCombo; saves speech.unicodeNormalization
+control	gui/settingsDialogs.py	VoiceSettingsPanel: Use spelling functionality if supported	1878		a CheckBox
+control	gui/speechDict.py	DictionaryDialog: Add	215		a Button
+control	gui/speechDict.py	DictionaryDialog: Dictionary entries	179		a ListCtrl
+control	gui/speechDict.py	DictionaryDialog: Edit	221		a Button
+control	gui/speechDict.py	DictionaryDialog: Remove	227		a Button
+control	gui/speechDict.py	DictionaryDialog: Remove all	235		a Button
+control	gui/speechDict.py	DictionaryEntryDialog: Case sensitive	61		a CheckBox
+control	gui/speechDict.py	DictionaryEntryDialog: Comment	57		a TextCtrl
+control	gui/speechDict.py	DictionaryEntryDialog: Pattern	48		a TextCtrl
+control	gui/speechDict.py	DictionaryEntryDialog: Replacement	53		a TextCtrl
+control	gui/speechDict.py	DictionaryEntryDialog: Type	69		a RadioBox
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: No	328		a Button
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: Remind me later	332		a Button
+control	gui/startupDialogs.py	AskAllowUsageStatsDialog: Yes	324		a Button
+control	gui/startupDialogs.py	LauncherDialog: Continue running	223		a Button
+control	gui/startupDialogs.py	LauncherDialog: Create portable copy	217		a Button
+control	gui/startupDialogs.py	LauncherDialog: Exit	228		a Button
+control	gui/startupDialogs.py	LauncherDialog: I have read and agree to the license agreement	252		a CheckBox
+control	gui/startupDialogs.py	LauncherDialog: Install NVDA on this computer	212		a Button
+control	gui/startupDialogs.py	LauncherDialog: View License	246		a Button
+control	gui/startupDialogs.py	WelcomeDialog: Keyboard layout:	71		a Choice
+control	gui/startupDialogs.py	WelcomeDialog: Show this dialog when NVDA starts	96		a CheckBox
+control	gui/startupDialogs.py	WelcomeDialog: Start NVDA after I sign in	87		a CheckBox
+control	gui/startupDialogs.py	WelcomeDialog: Use CapsLock as an NVDA modifier key	80		a CheckBox
+control	pythonConsole.py	ConsoleUI: inputCtrl	327		a TextCtrl
+control	pythonConsole.py	ConsoleUI: outputCtrl	312		a TextCtrl
+control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: Always show a warning when enabling Screen Curtain	94		a CheckBox
+control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: No	113		a Button
+control	screenCurtain/_screenCurtain.py	WarnOnLoadDialog: Yes	104		a Button
+control	speechViewer.py	SpeechViewerFrame: Show Speech Viewer on Startup	87		a CheckBox; saves speechViewer.showSpeechViewerAtStartup
+control	speechViewer.py	SpeechViewerFrame: textCtrl	77		a TextCtrl
+control	ui.py	browseableMessage: Copy	145		a Button
+control	updateCheck.py	DonateRequestDialog: Donate	960		a Button
+control	updateCheck.py	DonateRequestDialog: Not now	965		a Button
+control	updateCheck.py	UpdateAskInstallDialog: Postpone update	681		a Button
+control	updateCheck.py	UpdateAskInstallDialog: Review add-ons	665		a Button
+control	updateCheck.py	UpdateAskInstallDialog: Update now	668		a Button
+control	updateCheck.py	UpdateAskInstallDialog: getAddonCompatibilityConfirmationMessage()	656	computed	a CheckBox
+control	updateCheck.py	UpdateResultDialog: Close	582		a Button
+control	updateCheck.py	UpdateResultDialog: Download update	565		a Button
+control	updateCheck.py	UpdateResultDialog: Re-download update	556		a Button
+control	updateCheck.py	UpdateResultDialog: Remind me later	573		a Button
+control	updateCheck.py	UpdateResultDialog: Review add-ons	543		a Button
+control	updateCheck.py	UpdateResultDialog: Update to NVDA {version}	545	computed	a Button
+control	updateCheck.py	UpdateResultDialog: getAddonCompatibilityConfirmationMessage()	532	computed	a CheckBox
+control	visionEnhancementProviders/NVDAHighlighter.py	NVDAHighlighterGuiPanel: Enable Highlighting	381		a CheckBox
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Copy link	52		Copy a link to the current Remote Access session to the clipboard.
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Mute remote	29		Mute speech and sounds from the remote computer.
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Remote Access	78		a submenu
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send clipboard	39		Send the clipboard text to the remote computer.
+menu item	_remoteClient/menu.py	RemoteMenu.__init__: Send control+alt+delete	65		Send control+alt+delete to the controlled computer.
+menu item	_remoteClient/menu.py	RemoteMenu._switchToConnectItem: Connect	156	run time	
+menu item	_remoteClient/menu.py	RemoteMenu._switchToDisconnectItem: Disconnect	176	run time	
+menu item	gui/__init__.py	SysTrayIcon.__init__: Add-on store	705		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Braille viewer	690		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Create portable copy	715		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Donate	737		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Exit	743		Exit NVDA
+menu item	gui/__init__.py	SysTrayIcon.__init__: Input gestures	671		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Install NVDA	719		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Preferences	674		a submenu
+menu item	gui/__init__.py	SysTrayIcon.__init__: Punctuation/symbol pronunciation	668		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Python console	710		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Reload plugins	725		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Run System Accessibility Repair Tool	722		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Settings	656		NVDA settings
+menu item	gui/__init__.py	SysTrayIcon.__init__: Speech dictionaries	666		a submenu
+menu item	gui/__init__.py	SysTrayIcon.__init__: Speech viewer	682		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Tools	728		a submenu
+menu item	gui/__init__.py	SysTrayIcon.__init__: View log	679		
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Configuration profiles	813		
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Reset configuration to factory defaults	823		Reset all settings to default state
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Revert to saved configuration	815		Reset all settings to saved state
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Save configuration	834		Write the current configuration to nvda.ini
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: About	885		About NVDA
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Check for update	881		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Commands Quick Reference	851		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Help	889		a submenu
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Help, training and support	863		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: License	872		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: NV Access shop	866		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: NV Access web site	860		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: User Guide	848		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Welcome dialog	876		
+menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: What's new	854		
+menu item	gui/__init__.py	SysTrayIcon._appendPendingUpdateSection: Install pending update	902		Execute a previously downloaded NVDA update
+menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Default dictionary	780		A dialog where you can set default dictionary by adding dictionary entries to the list
+menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Temporary dictionary	800		A dialog where you can set temporary dictionary by adding dictionary entries to the edit box
+menu item	gui/__init__.py	SysTrayIcon._createSpeechDictsSubMenu: Voice dictionary	788		A dialog where you can set voice-specific dictionary by adding dictionary entries to the list
+menu item	gui/addonStoreGui/controls/actions.py	_ActionsContextMenuP._insertToContextMenu: action.displayName	62	computed	
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Cancel install of selected add-ons	245		
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Disable selected add-ons	274		
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Enable selected add-ons	267		
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Install selected add-ons	207		
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Remove selected add-ons	252		
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Retry installing selected add-ons	238		
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update (and enable) selected add-ons	227		
+menu item	gui/addonStoreGui/controls/actions.py	_BatchActionsContextMenu._actions: Update selected add-ons	217		
+menu item	gui/addonStoreGui/controls/actions.py	_MonoActionsContextMenu._appendUpdateChannelSubMenu: Update channel	167		a submenu
+menu item	gui/addonStoreGui/controls/actions.py	_UpdateChannelSubMenu._insertToContextMenu: action.displayName	128	computed	
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Cancel install	184		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Community reviews	273		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Disable	191		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Enable	198		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Enable (override incompatibility)	205		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Help	227		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Homepage	245		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Install	115		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Install (override incompatibility)	122		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: License	252		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Remove	212		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Replace	176		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Retry install	169		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Source Code	266		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update	129		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (and enable)	138		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (and enable, override incompatibility)	158		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: Update (override incompatibility)	148		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: VirusTotal scan results	287		
+menu item	gui/addonStoreGui/viewModels/store.py	AddonStoreVM._makeActionsList: What's new	296		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Delete	201		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Manual deactivate or Manual activate	197		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: New	184		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Rename	199		
+menu item	gui/configProfiles.py	ProfilesDialog.onContextMenu: Triggers	186		
+menu item	gui/inputGestures.py	InputGesturesDialog._addCaptured: gestureVM.displayName	820	computed	
+menu item	gui/inputGestures.py	InputGesturesDialog.onContextMenu: Add	684		
+menu item	gui/inputGestures.py	InputGesturesDialog.onContextMenu: Change	688		
+menu item	gui/inputGestures.py	InputGesturesDialog.onContextMenu: Remove	692		
+menu item	gui/logViewer.py	LogViewer.__init__: Exit	58		
+menu item	gui/logViewer.py	LogViewer.__init__: Log	61		
+menu item	gui/logViewer.py	LogViewer.__init__: Refresh F5	51		
+menu item	gui/logViewer.py	LogViewer.__init__: Save as... Ctrl+S	54		
+menu item	gui/speechDict.py	DictionaryDialog.onContextMenu: Edit	253		
+menu item	gui/speechDict.py	DictionaryDialog.onContextMenu: Remove	255		
+menu item	pythonConsole.py	ConsoleUI.complete: comp.rsplit('.', 1)[-1]	428	computed	

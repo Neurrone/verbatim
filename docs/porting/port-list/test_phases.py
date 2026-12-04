@@ -1,10 +1,10 @@
 """Tests of phases.py, which runs them before it writes anything."""
-import sys, unittest
+import sys, tempfile, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
-from phases import COLUMNS, match, rulings_by_item  # noqa: E402
+from phases import COLUMNS, entries, match, rulings_by_item  # noqa: E402
 
 
 def row(*columns):
@@ -35,6 +35,34 @@ class Phases(unittest.TestCase):
         found = [('office', {'Cell', 'next'}, {'excel.py': {'3'}}, False),
                  ('product', {'gainFocus'}, {'excel.py': {'8'}}, False)]
         self.assertEqual(match(items, found, True)[source], {'office'})
+
+    def test_windows(self):
+        panel = ('dialog', 'gui.py', 'General')
+        saved = ('control', 'gui.py', 'General: Ask')
+        other = ('control', 'gui.py', 'General: Change')
+        shown = ('message dialog', 'gui.py', 'General.onSave: messageBox Not saved')
+        in_frame = ('message dialog', 'gui.py', 'MainFrame.onRepair: messageBox Done')
+        menu = ('menu item', 'gui.py', 'Tray.__init__: Save as...')
+        items = [('setting', 'config/configSpec.py', 'update.ask', '1', ''),
+                 (*panel, '3', ''), ('dialog', 'gui.py', 'MainFrame', '20', 'bases: wx.Frame'),
+                 (*saved, '5', 'a CheckBox; saves update.ask'), (*other, '6', 'a Button'), (*shown, '9', ''),
+                 (*in_frame, '25', ''), (*menu, '30', '')]
+        found = [('installation', {'update', 'ask'}, {'config/configSpec.py': {'1'}}, False),
+                 ('product', {'General'}, {'gui.py': {'3'}}, False),
+                 ('product', {'MainFrame'}, {'gui.py': {'20'}}, False),
+                 ('configurability', {'Save as'}, {'gui.py': {'99'}}, False)]
+        phases = match(items, found, True)
+        self.assertEqual([phases[item] for item in (panel, saved, other, shown, in_frame, menu)],
+                         [{'product'}, {'installation'}, {'product'}, {'product'}, set(), {'configurability'}])
+
+    def test_menu_item_is_named_by_its_label(self):
+        page = ('- [ ] **Menu item "Save as Ctrl+S"** `nvda/source/a.py:5`.\n'
+                '- [ ] Menu item `Settings...` (NVDA settings). `nvda/source/a.py:9`.\n')
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'product.md').write_text(page, encoding='utf-8')
+            names = [entry[1] for entry in entries(Path(folder))]
+        self.assertIn('Save as Ctrl+S', names[0])
+        self.assertIn('Settings', names[1])
 
     def test_rulings_are_read_by_item(self):
         ruled = row('script', 'a.py', 'A.script_x', 'browse', 'core', '')
