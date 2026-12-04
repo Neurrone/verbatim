@@ -1,6 +1,8 @@
 //! What becomes of a peer that ended, in turn: it is run again, or forgotten
 //! with its program.
 
+use verbatim_model::Pid;
+
 use super::cx::Cx;
 use super::driver::Shared;
 use super::links::Peer;
@@ -8,13 +10,18 @@ use super::queue::{Entry, Running};
 use super::tickets::{Timed, Wake, after};
 use crate::features::RecordKey;
 
-/// What became of a peer.
+/// What became of a peer, which the driver alone says.
 #[derive(Clone, Copy, Debug)]
-pub enum Job {
+pub struct Job(pub(super) Became);
+
+/// The same, as the driver writes it.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Became {
     /// It ended.
     Ended(Peer),
-    /// It was not run, since its program is gone or cannot be opened.
-    Gone(Peer),
+    /// The outpost of this program was not run, since the program is gone or
+    /// cannot be opened.
+    Gone(Pid),
 }
 
 impl From<Job> for crate::features::Job {
@@ -30,9 +37,9 @@ impl Entry for Job {
 
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
-            cx.with(true, |shared| match self {
-                Self::Ended(peer) => shared.peer_ended(peer),
-                Self::Gone(peer) => shared.core.peers.gone(peer),
+            cx.with(true, |shared| match self.0 {
+                Became::Ended(peer) => shared.peer_ended(peer),
+                Became::Gone(program) => shared.core.peers.gone(program),
             });
             Ok(())
         })

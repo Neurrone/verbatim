@@ -448,17 +448,16 @@ fn a_follow_whose_node_has_gone_ends_as_not_there() {
 
 #[test]
 fn an_outpost_follows_no_desktop() {
-    let filters = || Filters {
-        kinds: Vec::new(),
-        ignored: Vec::new(),
+    let desktop = Followed::Desktop {
+        filters: Filters::default(),
         known: Vec::new(),
     };
     let follow = |of| vec![step(Op::Follow(Box::new(Follow { of })))];
     let mut served = Served::new(0);
-    served.send(1, follow(Followed::Desktop(filters())));
+    served.send(1, follow(desktop));
     let refused = Outcome::Refused(Refusal::Unsupported);
     assert_eq!(served.bench.did(), [Did::Sent(ended(request(1), refused))]);
-    served.send(2, follow(Followed::Filters(filters())));
+    served.send(2, follow(Followed::Filters(Filters::default())));
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
     assert_eq!(served.bench.did(), [Did::Sent(result(request(2), refused))]);
 }

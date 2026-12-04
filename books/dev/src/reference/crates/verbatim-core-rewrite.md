@@ -20,8 +20,9 @@ in order. It does four things:
 2. It fires the timers that are due.
 3. It runs jobs until the front one waits for something outside Core, or none
    is left.
-4. It sends each peer one `Cancel` for the requests Core stopped awaiting, an
-   `Ack` where the peer's window is full, and says when Core must be woken.
+4. It sends the listener its filters if they changed, each peer one `Cancel` for
+   the requests Core stopped awaiting, and an `Ack` where the peer's window is
+   full, and says when Core must be woken.
 
 A job is an async function that holds a `Cx`. Only `Cx::ask`,
 `Cx::send_key_then_ask`, `Cx::run_pending` and `Cx::blocking` are awaited, and
@@ -74,8 +75,17 @@ A record holds a `Call` for a request and a `Due` for a time. Dropping either
 sends its number on a channel the driver reads, which ends the request or the
 timer. A follow's `Call` ends with the follow.
 
-A follow is a request with no due time, so no check judges it. If the listener
-ends the desktop's follow, Core ends the listener, which is then run again.
+A follow is a request with no due time, so no check judges it.
+
+The driver owns the listener's follow of the desktop, through which every event
+is heard. `Shared::tell_filters` ends each step: it opens the follow for a new
+listener, and sends it the filters when `Features::filters`, with the desktop switches the
+driver itself needs, gives others. If the
+follow ends, or a change of filters fails, `Shared::watch_failed` ends the
+listener, which is then run again. A feature changes what is told by its own
+record alone, and may get an event that only another wanted.
+`Shared.programs` keeps the programs the listener told of, so that the next one
+tells which have closed.
 
 A job asks first, and then stores the ticket:
 
@@ -113,7 +123,7 @@ already wanted neither starts a second process nor cuts the wait short. The
 listener is run as Core starts.
 
 The supervisor ends a program's reader as the program exits. Core asks for it
-again, is told "not there", and forgets it (`peers::Job::Gone`). One that is not
+again, is told "not there", and forgets it (`peers::Became::Gone`). One that is not
 ready 11 seconds after it started is ended and run again.
 
 ## The half-second check

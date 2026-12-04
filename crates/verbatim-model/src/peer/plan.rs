@@ -13,6 +13,7 @@ use super::batch::{
     StepRefusal, Subject,
 };
 use super::message::AbortedBy;
+use super::step::sealed::Sealed;
 use super::step::{CaretWatch, Follow, If, Step, WaitForCaret};
 
 /// Why a question, a step of one, or anything else a job waits for or sends
@@ -267,7 +268,23 @@ impl<A> fmt::Debug for Prepared<A> {
 }
 
 /// What a request can ask: a [`Plan`], one lone step, or a [`Follow`].
-pub trait Asks: Sized {
+/// Nothing else is, as with [`Step`]:
+///
+/// ```compile_fail
+/// use verbatim_model::peer::Asks;
+/// use verbatim_model::peer::plan::Prepared;
+///
+/// struct Mine(Prepared<()>);
+///
+/// impl Asks for Mine {
+///     type Answer = ();
+///
+///     fn prepare(self) -> Prepared<()> {
+///         self.0
+///     }
+/// }
+/// ```
+pub trait Asks: Sized + Sealed {
     /// Its answer.
     type Answer: Send + 'static;
 
@@ -296,6 +313,8 @@ fn outcome<S: Step>(
         },
     })
 }
+
+impl Sealed for Plan {}
 
 impl Asks for Plan {
     type Answer = Answers;

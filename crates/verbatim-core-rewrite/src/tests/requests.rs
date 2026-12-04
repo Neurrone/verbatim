@@ -352,18 +352,40 @@ fn a_record_that_drops_its_request_cancels_it() {
     assert_eq!(rig.woke(), []);
 }
 
-/// What it is told before then is no ending.
+/// Has the probe's record watch a node of the application's, by this request.
+pub(super) fn watch_node(rig: &mut Rig) -> RequestNumber {
+    rig.up(APP);
+    rig.probe(|mut cx: Cx| async move {
+        let node = node(&mut cx).await;
+        let follow = step::Follow::of(&node, FollowGroup::Base, None);
+        let call = cx.call(&node, follow, RecordKey::Probe);
+        cx.change(|core| core.features.probe.keep_follow(Some(call)));
+        Ok(())
+    });
+    rig.answer(APP, found(1));
+    assert_eq!(rig.took(), ["ask 40 Read", "ask 40 Follow"]);
+    rig.last(APP)
+}
+
 #[test]
-fn a_follow_wakes_its_record_at_its_ending_alone() {
+fn an_event_under_the_desktops_watch_reaches_its_job() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.tell(follow, EventKind::UiaFocus, 7);
     assert_eq!(rig.woke(), []);
     let told = rig.change(|core| core.features.probe.told().to_vec());
     assert_eq!(told.len(), 1);
-    let ended = Outcome::Ended(EndReason::FollowEnded);
-    let listener = rig.generation(Peer::Listener);
-    rig.send(listener, fixtures::ended(follow, ended));
+}
+
+/// What it is told before then is no ending.
+#[test]
+fn a_follow_wakes_its_record_at_its_ending_alone() {
+    let mut rig = Rig::new();
+    let follow = watch_node(&mut rig);
+    let tell = fixtures::tell(EventKind::NameChange, 7);
+    rig.item(APP, follow, Item::Event(Box::new(tell)));
+    assert_eq!(rig.woke(), []);
+    rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
     let why = NoAnswer::WatchEnded;
     assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
 }
@@ -382,47 +404,38 @@ fn a_follow_that_cannot_be_opened_wakes_its_record() {
         (activated(), NoAnswer::Malformed),
     ] {
         let mut rig = Rig::new();
-        let follow = rig.listening();
-        let listener = rig.generation(Peer::Listener);
-        rig.answer(Peer::Listener, outcome);
-        let cancel = |did: &String| did.starts_with("cancel Listener");
-        assert!(!rig.took().iter().any(cancel));
+        let follow = watch_node(&mut rig);
+        rig.answer(APP, outcome);
+        assert_eq!(rig.took(), [""; 0], "it is not cancelled");
         assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
-        let ended = Outcome::Ended(EndReason::FollowEnded);
-        rig.send(listener, fixtures::ended(follow, ended));
+        rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
         assert_eq!(rig.woke(), []);
+        assert_eq!(rig.decisions.last(), Some(&Decision::Late(follow)));
     }
 }
 
 #[test]
 fn dropping_a_follow_cancels_it() {
     let mut rig = Rig::new();
-    rig.listening();
+    watch_node(&mut rig);
     rig.change(|core| core.features.probe.keep_follow(None));
-    assert_eq!(rig.took(), ["cancel Listener Withdrawn"]);
-    let open = &rig.peers[&rig.generation(Peer::Listener)].open;
+    assert_eq!(rig.took(), ["cancel 40 Withdrawn"]);
+    let open = &rig.peers[&rig.generation(APP)].open;
     assert_eq!(open.len(), 0);
 }
 
-/// It waits as long as its reader takes to start.
 #[test]
-fn a_follow_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
+fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
     for dropped in [false, true] {
         let mut rig = Rig::new();
-        rig.does(|cx| cx.serve(Peer::Listener));
-        rig.watch_desktop();
-        rig.pass(HANDLING_DEADLINE * 2);
+        call(&mut rig);
         assert_eq!(rig.woke(), []);
         if dropped {
-            rig.change(|core| core.features.probe.keep_follow(None));
+            rig.change(|core| core.features.probe.keep_call(None));
         }
         rig.took();
-        rig.ready(Peer::Listener);
-        let sent: &[&str] = if dropped {
-            &[]
-        } else {
-            &["ask Listener Follow"]
-        };
+        rig.ready(APP);
+        let sent: &[&str] = if dropped { &[] } else { &["ask 40 Activate"] };
         assert_eq!(rig.took(), sent);
     }
 }
@@ -729,7 +742,10 @@ fn a_call_may_name_an_id_the_next_change_moves_into_a_record() {
 #[test]
 fn a_full_window_is_acknowledged() {
     let mut rig = Rig::new();
+    // It sends events alone.
+    rig.deaf.insert(rig.generation(Peer::Listener));
     let follow = rig.listening();
+    assert_eq!(rig.watch, Some(follow));
     for number in 1..WINDOW {
         rig.tell(follow, EventKind::UiaFocus, number);
     }
@@ -744,7 +760,10 @@ fn a_full_window_is_acknowledged() {
 #[test]
 fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
     let mut rig = Rig::new();
+    // It sends events alone.
+    rig.deaf.insert(rig.generation(Peer::Listener));
     let follow = rig.listening();
+    assert_eq!(rig.watch, Some(follow));
     for number in 1..WINDOW {
         rig.tell(follow, EventKind::UiaFocus, number);
     }

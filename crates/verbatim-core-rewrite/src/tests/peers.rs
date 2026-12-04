@@ -1,13 +1,20 @@
 //! The peers' links: their starts, their ends, and how Core judges that
 //! each lives.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{MOST_ABANDONED, Results};
-use verbatim_model::peer::{EndReason, Item, NoAnswer, Outcome, Refusal, fixtures};
+use verbatim_model::peer::batch::{
+    Filters, Followed, MOST_ABANDONED, Malformed, Missing, Results, StepOutcome,
+};
+use verbatim_model::peer::{
+    Bound, EndReason, Item, NoAnswer, Outcome, ProcessKey, Refusal, RequestNumber, fixtures,
+};
+use verbatim_model::{HANDLING_DEADLINE, Pid};
 
-use super::{APP, OTHER, Rig, activated, ask, just_under, plan, says, vitals};
+use super::requests::watch_node;
+use super::{APP, OTHER, Rig, activated, ask, changed, just_under, plan, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::tickets::after;
 use crate::probe::Woke;
@@ -153,6 +160,8 @@ fn a_new_generation_starts_afresh() {
     let late = fixtures::tell(EventKind::UiaFocus, 8);
     let late = fixtures::item(follow, 2, Item::Event(Box::new(late)));
     rig.step(Input::Answer(old, late));
+    // It sends nothing.
+    rig.deaf.insert(rig.generation(Peer::Listener));
     rig.ready(Peer::Listener);
     assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
     rig.probe(|mut cx| async move {
@@ -171,7 +180,7 @@ fn a_new_generation_starts_afresh() {
 fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let mut rig = Rig::new();
     let follow = rig.listening();
-    rig.up(APP);
+    watch_node(&mut rig);
     rig.probe(|cx| ask(cx, APP, 1));
     rig.tell(follow, EventKind::UiaFocus, 7);
     rig.step(Input::Probe(says("naming none")));
@@ -190,14 +199,15 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
 fn a_readers_end_ends_its_follow_once() {
     for told in [false, true] {
         let mut rig = Rig::new();
-        let follow = rig.listening();
+        let follow = watch_node(&mut rig);
         if told {
-            rig.tell(follow, EventKind::UiaFocus, 7);
+            let tell = fixtures::tell(EventKind::NameChange, 7);
+            rig.item(APP, follow, Item::Event(Box::new(tell)));
         }
-        let listener = rig.generation(Peer::Listener);
-        rig.step(Input::PipeEnded(listener));
+        let outpost = rig.generation(APP);
+        rig.step(Input::PipeEnded(outpost));
         let late = Outcome::Ended(EndReason::FollowEnded);
-        rig.step(Input::Answer(listener, fixtures::ended(follow, late)));
+        rig.step(Input::Answer(outpost, fixtures::ended(follow, late)));
         let why = NoAnswer::ReaderEnded;
         assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
     }
@@ -218,8 +228,6 @@ fn a_listener_that_ends_the_desktops_follow_is_ended_and_run_again() {
             "ask Supervisor Serve Listener"
         ]
     );
-    let why = NoAnswer::WatchEnded;
-    assert_eq!(rig.woke(), [Woke::FollowEnded(why)]);
 }
 
 /// An id of an ended generation names nothing of the next one's.
@@ -409,4 +417,255 @@ fn a_time_that_has_come_is_asked_for_again() {
     assert_eq!(rig.wake_at, Some(due));
     let mut effects = rig.driver.step(Input::Time, due).into_iter();
     assert!(effects.any(|it| matches!(it, Effect::WakeAt(Some(at)) if at == due)));
+}
+
+/// Filters that let events of these kinds through, but not process `ignored`'s.
+fn filters(kinds: &[EventKind], ignored: u32) -> Filters {
+    Filters {
+        kinds: kinds.iter().copied().collect(),
+        ignored: BTreeSet::from([Pid(ignored)]),
+    }
+}
+
+/// The filters of a feature that has yet to change them.
+fn first() -> Filters {
+    Filters {
+        kinds: BTreeSet::from([EventKind::UiaFocus]),
+        ignored: BTreeSet::new(),
+    }
+}
+
+fn set(rig: &mut Rig, filters: Filters) {
+    rig.change(|core| core.features.probe.set_filters(filters));
+}
+
+/// What the listener is told when the features want `filters`: the driver hears
+/// of desktop switches whatever they want.
+fn sent(mut filters: Filters) -> Filters {
+    filters.kinds.insert(EventKind::DesktopSwitch);
+    filters
+}
+
+/// A change of the listener's filters.
+fn change(filters: Filters) -> String {
+    format!("ask Listener {:?}", Followed::Filters(sent(filters)))
+}
+
+/// The opening of the watch on the desktop, with the change behind it.
+fn opening(filters: Filters, known: &[ProcessKey]) -> [String; 2] {
+    let watch = Followed::Desktop {
+        filters: sent(filters.clone()),
+        known: known.to_vec(),
+    };
+    [format!("ask Listener {watch:?}"), change(filters)]
+}
+
+#[test]
+fn desktop_switches_are_told_though_no_feature_wants_them() {
+    let mut rig = Rig::new();
+    set(&mut rig, Filters::default());
+    let filters = Filters {
+        kinds: BTreeSet::from([EventKind::DesktopSwitch]),
+        ignored: BTreeSet::new(),
+    };
+    let change = Followed::Filters(filters);
+    assert_eq!(starts(&mut rig)[1], format!("ask Listener {change:?}"));
+}
+
+/// The listener that is starting becomes ready. What it is sent, which is left
+/// to the test to answer.
+fn starts(rig: &mut Rig) -> Vec<String> {
+    rig.took();
+    rig.deaf.insert(rig.generation(Peer::Listener));
+    rig.ready(Peer::Listener);
+    rig.took()
+}
+
+const RESTARTS: [&str; 3] = [
+    "close gone",
+    "cancel Supervisor Withdrawn",
+    "ask Supervisor Serve Listener",
+];
+
+#[test]
+fn each_listener_is_sent_the_desktops_watch_and_then_one_change() {
+    let mut rig = Rig::new();
+    assert_eq!(starts(&mut rig), opening(first(), &[]));
+    assert_eq!(
+        rig.bound,
+        Some(Bound::At(after(rig.now, HANDLING_DEADLINE)))
+    );
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    rig.pass(Duration::ZERO);
+    assert_eq!(starts(&mut rig), opening(first(), &[]));
+    rig.answer(Peer::Listener, changed());
+    rig.pass(Duration::from_mins(1));
+    assert_eq!(rig.took(), [""; 0]);
+}
+
+/// Each way that a request ends without a result.
+fn endings() -> [Outcome; 4] {
+    [
+        Outcome::NotThere,
+        Outcome::NotResponding,
+        Outcome::Refused(Refusal::Unsupported),
+        Outcome::Ended(EndReason::FollowEnded),
+    ]
+}
+
+#[test]
+fn a_listener_whose_watch_on_the_desktop_ends_is_run_again_once() {
+    for outcome in endings().into_iter().chain([changed()]) {
+        let label = format!("{outcome:?}");
+        let mut rig = Rig::new();
+        starts(&mut rig);
+        let listener = rig.generation(Peer::Listener);
+        rig.answer(Peer::Listener, changed());
+        let watch = rig.asked[rig.asked.len() - 2].1;
+        let wrong = matches!(outcome, Outcome::Result(_));
+        rig.send(listener, fixtures::ended(watch, outcome));
+        let logged = Decision::Malformed(listener, Some(Malformed::Kind));
+        assert_eq!(rig.decisions.contains(&logged), wrong, "{label}");
+        rig.pass(Duration::ZERO);
+        assert_eq!(rig.took(), RESTARTS, "{label}");
+        assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
+        rig.answer(Peer::Listener, changed());
+        rig.pass(Duration::from_mins(1));
+        assert_eq!(rig.took(), [""; 0], "{label}");
+    }
+}
+
+#[test]
+fn a_listener_that_does_not_take_a_change_of_filters_is_run_again_once() {
+    let missing = vec![StepOutcome::NotThere(Missing::Object)];
+    let wrong = [Vec::new(), missing].map(|steps| Outcome::Result(Results { steps }));
+    let wrong = wrong.into_iter().chain([activated()]);
+    let answers = endings().into_iter().chain(wrong).map(Some);
+    for outcome in answers.chain([None]) {
+        let label = format!("{outcome:?}");
+        let mut rig = Rig::new();
+        starts(&mut rig);
+        let listener = rig.generation(Peer::Listener);
+        let wrong = matches!(outcome, Some(Outcome::Result(_)));
+        match outcome {
+            Some(outcome) => rig.answer(Peer::Listener, outcome),
+            None => rig.pass(just_under(HANDLING_DEADLINE)),
+        }
+        let logged = Decision::Malformed(listener, Some(Malformed::Kind));
+        assert_eq!(rig.decisions.contains(&logged), wrong, "{label}");
+        rig.pass(Duration::from_micros(1));
+        assert_eq!(rig.took(), RESTARTS, "{label}");
+        assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
+        rig.answer(Peer::Listener, changed());
+        rig.pass(Duration::from_mins(1));
+        assert_eq!(rig.took(), [""; 0], "{label}");
+    }
+}
+
+#[test]
+fn a_change_of_filters_answered_just_in_time_ends_nothing() {
+    let mut rig = Rig::new();
+    starts(&mut rig);
+    rig.pass(just_under(HANDLING_DEADLINE));
+    rig.answer(Peer::Listener, changed());
+    rig.pass(HANDLING_DEADLINE);
+    assert_eq!(rig.took(), [""; 0]);
+}
+
+/// Each changes the kinds of event and the processes ignored.
+#[test]
+fn the_filters_a_step_leaves_changed_are_sent_once() {
+    let new = || filters(&[EventKind::UiaFocus, EventKind::Alert], 60);
+    let mut rig = Rig::new();
+    starts(&mut rig);
+    set(&mut rig, new());
+    assert_eq!(rig.took(), [change(new())]);
+    set(&mut rig, new());
+    assert_eq!(rig.took(), [""; 0], "none changed");
+    let twice = |rig: &mut Rig, last: Filters| {
+        rig.does(|cx| {
+            cx.change(|core| core.features.probe.set_filters(filters(&[], 70)));
+            cx.change(|core| core.features.probe.set_filters(last));
+        });
+        rig.took()
+    };
+    assert_eq!(twice(&mut rig, first()), [change(first())]);
+    assert_eq!(twice(&mut rig, first()), [""; 0], "changed back");
+}
+
+#[test]
+fn filters_changed_with_no_listener_up_are_in_the_next_opening() {
+    let mut rig = Rig::new();
+    let starting = || filters(&[EventKind::Alert], 60);
+    set(&mut rig, starting());
+    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(starts(&mut rig), opening(starting(), &[]));
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    rig.pass(Duration::ZERO);
+    // The second failure's replacement waits a second.
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    let waiting = || filters(&[EventKind::NameChange], 70);
+    set(&mut rig, waiting());
+    rig.pass(Duration::from_secs(1));
+    assert_eq!(starts(&mut rig), opening(waiting(), &[]));
+}
+
+/// The process `pid`, as the listener knows it.
+fn program(pid: u32) -> ProcessKey {
+    ProcessKey {
+        pid: Pid(pid),
+        created: Some(1),
+    }
+}
+
+/// The listener tells of it, before its first event.
+fn tells_of(rig: &mut Rig, watch: RequestNumber, pid: u32) {
+    let process = program(pid);
+    let identity = "notepad".to_owned();
+    let item = Item::Process { process, identity };
+    rig.item(Peer::Listener, watch, item);
+}
+
+#[test]
+fn a_new_listener_is_told_which_programs_core_knows() {
+    let mut rig = Rig::new();
+    let exits = |rig: &mut Rig, watch, pid| {
+        let exited = Item::ProcessExited { pid: Pid(pid) };
+        rig.item(Peer::Listener, watch, exited);
+    };
+    let watch = rig.listening();
+    tells_of(&mut rig, watch, 60);
+    tells_of(&mut rig, watch, 70);
+    exits(&mut rig, watch, 60);
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    rig.pass(Duration::ZERO);
+    assert_eq!(starts(&mut rig), opening(first(), &[program(70)]));
+    let watch = rig.asked[rig.asked.len() - 2].1;
+    exits(&mut rig, watch, 70);
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    rig.pass(Duration::from_secs(1));
+    assert_eq!(starts(&mut rig), opening(first(), &[]));
+    let untaken = |it: &Decision| matches!(it, Decision::Untaken(_));
+    assert!(!rig.decisions.iter().any(untaken));
+}
+
+#[test]
+fn a_program_told_of_as_its_listener_ends_is_known_whatever_job_runs() {
+    let mut rig = Rig::new();
+    let watch = rig.listening();
+    rig.up(APP);
+    rig.probe(|cx| ask(cx, APP, 1));
+    tells_of(&mut rig, watch, 60);
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    rig.answer(APP, activated());
+    rig.pass(Duration::ZERO);
+    assert_eq!(starts(&mut rig), opening(first(), &[program(60)]));
+}
+
+#[test]
+fn the_filters_are_the_probes_while_it_is_the_one_feature() {
+    let mut rig = Rig::new();
+    let set_to = || filters(&[EventKind::Alert], 60);
+    set(&mut rig, set_to());
+    assert_eq!(rig.driver.core().features.filters(), set_to());
 }

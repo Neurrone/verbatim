@@ -213,14 +213,16 @@ fn event(answer: Answer) -> Option<Tell> {
 
 fn filters(kinds: &[EventKind], ignored: &[Pid]) -> Filters {
     Filters {
-        kinds: kinds.to_vec(),
-        ignored: ignored.to_vec(),
-        known: Vec::new(),
+        kinds: kinds.iter().copied().collect(),
+        ignored: ignored.iter().copied().collect(),
     }
 }
 
 fn follow(kinds: &[EventKind], ignored: &[Pid]) -> BatchStep {
-    let of = Followed::Desktop(filters(kinds, ignored));
+    let of = Followed::Desktop {
+        filters: filters(kinds, ignored),
+        known: Vec::new(),
+    };
     step(Op::Follow(Box::new(Follow { of })))
 }
 
@@ -765,10 +767,10 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
 #[test]
 fn a_replaced_listener_tells_which_processes_have_exited() {
     let mut served = Served::new();
-    let of = Followed::Desktop(Filters {
+    let of = Followed::Desktop {
+        filters: filters(KINDS, &[]),
         known: vec![KEY],
-        ..filters(KINDS, &[])
-    });
+    };
     served.send(10, vec![step(Op::Follow(Box::new(Follow { of })))]);
     assert_eq!(
         served.bench.did(),

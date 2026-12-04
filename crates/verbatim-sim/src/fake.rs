@@ -129,7 +129,7 @@ fn names(op: &Op) -> Option<Id> {
         Op::Activate(activate) => about(&activate.subject),
         Op::Follow(follow) => match &follow.of {
             Followed::Object { node, .. } => Some(node.id()),
-            Followed::Desktop(_) | Followed::Filters(_) => None,
+            Followed::Desktop { .. } | Followed::Filters(_) => None,
         },
         _ => None,
     }

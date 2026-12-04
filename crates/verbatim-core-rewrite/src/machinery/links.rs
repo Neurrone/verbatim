@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use verbatim_model::Pid;
-use verbatim_model::peer::batch::{Batch, BatchStep, MAX_NODES, Malformed, Results};
+use verbatim_model::peer::batch::{Batch, BatchStep, Filters, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, NoAnswer, Object, PeerGeneration,
@@ -158,6 +158,10 @@ pub(crate) enum Owner {
     Listen(PeerGeneration),
     /// The driver, of a peer it probes.
     Ping(PeerGeneration),
+    /// The driver, of the listener's watch on the desktop.
+    Desktop(PeerGeneration),
+    /// The driver, of a change of that watch's filters.
+    Filters(PeerGeneration),
 }
 
 /// A request out to a peer.
@@ -205,6 +209,8 @@ impl fmt::Debug for Out {
             Owner::Serve(_) => "Out(serve)",
             Owner::Listen(_) => "Out(listen)",
             Owner::Ping(_) => "Out(ping)",
+            Owner::Desktop(_) => "Out(desktop)",
+            Owner::Filters(_) => "Out(filters)",
         })
     }
 }
@@ -244,6 +250,9 @@ pub(crate) struct Generation {
     pub(super) brought: Vec<Weak<Object>>,
     /// Whether it was logged that Core holds too many.
     pub(super) crowded: bool,
+    /// What the listener was last told to tell Core of; `None` until its watch
+    /// on the desktop is opened, and for every other peer.
+    pub(super) filters: Option<Filters>,
 }
 
 impl Generation {
@@ -483,9 +492,9 @@ impl Peers {
         self.serving.insert(peer, serving);
     }
 
-    /// The peer's program is gone.
-    pub(super) fn gone(&mut self, peer: Peer) {
-        self.serving.remove(&peer);
+    /// This program is gone.
+    pub(super) fn gone(&mut self, program: Pid) {
+        self.serving.remove(&Peer::Outpost(program));
     }
 
     /// The peer ended; how long its replacement waits, `None` when Core wants

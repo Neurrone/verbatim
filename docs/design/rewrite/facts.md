@@ -20,7 +20,8 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Which window is in front | Windows; Core keeps no copy | Windows | Core, which asks at its half-second check (Dickson, 2026-12-04); the listener, with each event | "The front window" |
 | An application's identity, creation time, sleep mode, hung windows and sound mark, backend verdicts, bars' last reported percentages, documents | its `Application` | its `Process` item's entry creates it; in-turn entries and wakes (a backend verdict by the job of the tell that carries it, a stall by a hung-window tell's job); its `ProcessExited` entry ends it | jobs; the hook view's publication (sleep) | "Core", `Application`; "The listener" |
 | The serving lifecycle of the listener, an application, a host | `Serving` in `Peers` | the first question about the program; the `PeerEnded` entry; the due's wake that asks `Serve` again; the `Gone` entry | jobs | "Core", `Peers` |
-| The listener's desktop follow, and an update of it out | the listener's `Extra`: `Following { follow }` or `Updating { follow, update }` | the listener's start, which asks the follow and one update; a filter change, asking a `Follow` of `Filters`; the update's wake | jobs; readiness; the pipe's order for which filters a tell passed | "What each ask means" |
+| The filters the listener was last told, `None` until its desktop follow is opened | the driver, `Generation.filters` | the end of a step, from the features' records and the settings | the driver, which sends any difference | "What each ask means" |
+| The programs a listener told of, which have not exited | the driver, `Shared.programs` | the listener's `Process` and `ProcessExited`, as they arrive | the opening of the next listener's desktop follow | "What each ask means" |
 | Settings and the profile stack | `Settings` | in-turn jobs | jobs; the background-setting stamp (driver, at arrival); the listener's filters, sent | "Core", `Settings` |
 | Each feature's state (say-all with `held` and `spoken`, navigator, start marker, menus, typed word, elements list, the shell list's walk and items, extensions' lifecycle) | its record in `Features` | its jobs and wakes; the shell list's chosen row told by the GUI as an input | jobs; the say-all stamp at a key's arrival (driver) | the state plan, "Core: feature records"; "Who owns a request" |
 | Focus speech's tags | the focus-speech map | the focus job at its `Say`; the ending's wake removes | the `Cull` judgement in turn | the state plan, "Core: the focus" |
@@ -76,7 +77,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| The desktop follow's filters, with the processes Core held as it opened | the listener's `Following` | the follow's ask, and each later `Follow` of `Filters`, applied in place in the reader step that reads it | the listener's root | "What each ask means" |
+| The desktop follow's filters | the listener's `Desktop` | the follow's opening, and each later `Follow` of `Filters`, applied in place in the reader step that reads it | the listener's root | "What each ask means" |
 | Event registration | `Registration` | the registering worker's completions | the root | "The listener" |
 | The pending-foreground hold | `PendingForeground` | the root, from what is in front as the callback or the hold's timer reads it | the root | "The listener" |
 | Per application: its process's creation time, worker slots, the probes begun in the last half second | `ListenedApp` | the root; the waiter's completion ends it | the root | "The listener" |
@@ -133,12 +134,12 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Hold MSAA tells behind a pending foreground, and say what is in front of each | listener | what is in front as the callback or the hold's timer reads it | yes: its own reads |
 | Report every event dropped for a hung window (listener) or heard from one (outpost) | listener; outpost | the window's hang state, read as the event arrives | yes: each for its own event; neither keeps a mark, and Core's `Hung` alone judges the stall |
 | Skip blocking work past its `not_after` | Core's shell worker | the time Core set, carried with the work; the machine's clock | yes: the worker is its one judge, and Core never ends the work by its own clock |
-| An application's exit | listener | its waiter on the process handle; for a process Core knew before the listener started, its id and creation time, from the filters | yes |
+| An application's exit | listener | its waiter on the process handle; for a process Core knew before the listener started, its id and creation time, from the follow's opening | yes |
 | A watch's check counts as the key's effect | outpost | the starting point; caret reads; UI Automation caret and text events of the followed node within 60 ms; the bound from the time Core sent the key, which the watch carries | yes: the watch is asked after Core has sent the key |
 | Skip an act after a `Cancel`; stop at `not_after` | outpost | Core's `Cancel` and due | yes |
 | Mark elements `Lost`; abandon a worker | outpost | Core's foreground-stop `Cancel`; its own destroy hook on the application | yes |
 | End an outpost as its target exits; refuse a relaunch for a gone target; launch only after the old one is reaped | supervisor | its own process handles | yes |
-| Readiness | Core, in turn | its keyboard hook installed; the first update of the listener's desktop follow answered; its first focus committed | yes: each is written in turn |
+| Readiness | Core, in turn | its keyboard hook installed; the first change of the listener's filters answered; its first focus committed | yes: each is written in turn |
 | Restart or stop Core; a hang | guardian | exit codes; the busy stamp, `io_beat`, `startup_progress`; the breaker's history | yes |
 | Abandon a lane past the grace | extension host | its lane's call state and clock | yes |
 

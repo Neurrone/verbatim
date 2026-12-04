@@ -18,7 +18,7 @@ checks.
   Core. At most two reading workers are abandoned for each.
 - Core is told of a process before its first event, and of its exit after the
   endings of the requests it was to answer. Nothing of a process is told after
-  its exit. The follow's filters name the processes Core knows already, and the
+  its exit. The follow's opening names the processes Core knows already, and the
   listener tells of those that have exited, by their ids and creation times.
 - An event from a hung window is dropped and reported, as an event of the kind
   `HungWindow`, except those that end something.

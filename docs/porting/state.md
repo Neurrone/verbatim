@@ -148,7 +148,7 @@ struct Application {
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
-enum Serving<Extra> { Served { extra: Extra }, WaitingOut { until: Due } }   // the listener's, an outpost's and a host's one serving lifecycle, moved in turn; in `Peers`, since an Application is dropped while its outpost may still be ending
+enum Serving { Served, WaitingOut { until: Due } }   // the listener's, an outpost's and a host's one serving lifecycle, moved in turn; in `Peers`, since an Application is dropped while its outpost may still be ending
 // the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Ready, a Serve's Final before Ready, and the peer's end
 enum Link { Starting { waiting: Vec<Out>, due: Option<Due> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each ReaderEnded and queues PeerEnded, or for a program that has gone, answers each NotThere and queues Gone
 ```
@@ -235,7 +235,7 @@ The caps are constants and the pending counts are predicates over `waiting`. "Ru
 
 ## The listener
 
-- The desktop follow: a `Following { number, filters, next_item }` among the listener's requests, one per listener generation, its `filters` and registration updated in place by a later `Follow` of `Filters`, whose own request is one-shot.
+- The desktop follow: `Desktop { number, filters, registered }`, one per listener generation, which Core's driver opens. A later `Follow` of `Filters`, whose own request is one-shot, updates its `filters` in place.
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
 - `PendingForeground: Idle | Holding { window: WindowHandle, until: Due, held: NonEmpty<Tell> }`.
 - `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; the console thread map; identity.

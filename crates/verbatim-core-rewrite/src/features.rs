@@ -4,6 +4,7 @@
 
 pub mod probe;
 
+use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::{IdRef, Item, Node};
 
 use crate::machinery::cx::Cx;
@@ -42,6 +43,14 @@ impl Features {
     /// The announced focus.
     pub(crate) const fn focus(&self) -> Option<&IdRef<Node>> {
         self.probe.node()
+    }
+
+    /// What the listener tells Core of: each kind of event a feature wants,
+    /// but for the processes the settings ignore, whose place the probe's take.
+    /// It names every record, so that a new one is not forgotten here.
+    pub(crate) fn filters(&self) -> Filters {
+        let Self { probe } = self;
+        probe.filters().clone()
     }
 }
 

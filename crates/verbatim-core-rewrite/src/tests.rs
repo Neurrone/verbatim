@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Activate, CaretAt, CaretWait, Done, EffectTest, Filters, MIN_POLL_US, Results, StepOutcome,
-    Subject, Vitals,
+    Activate, CaretAt, CaretWait, Done, EffectTest, Followed, MIN_POLL_US, Op, Results,
+    StepOutcome, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
@@ -33,9 +33,7 @@ use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
 use crate::machinery::driver::SILENT_FOR;
 use crate::machinery::tickets::after;
 use crate::probe::Job;
-use crate::{
-    Core, Cx, Decision, Defect, Desktop, Driver, Effect, InUse, Input, Peer, Press, Speech,
-};
+use crate::{Core, Cx, Decision, Defect, Driver, Effect, InUse, Input, Peer, Press, Speech};
 
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(Pid(40));
@@ -57,8 +55,13 @@ struct Rig {
     defects: Vec<Defect>,
     /// The peers that answer no ping by themselves.
     silent: BTreeSet<PeerGeneration>,
-    /// The pings the others have yet to answer.
-    pings: Vec<(PeerGeneration, RequestNumber)>,
+    /// The listeners that answer no change of filters by themselves, and whose
+    /// watch on the desktop is shown.
+    deaf: BTreeSet<PeerGeneration>,
+    /// The last watch on the desktop opened.
+    watch: Option<RequestNumber>,
+    /// What the others have yet to answer.
+    owed: Vec<(PeerGeneration, Answer)>,
     /// What the last batch sent names, and the window it is judged by.
     named: Vec<Id>,
     judged: Option<WindowHandle>,
@@ -92,7 +95,9 @@ impl Rig {
             decisions: Vec::new(),
             defects: Vec::new(),
             silent: BTreeSet::new(),
-            pings: Vec::new(),
+            deaf: BTreeSet::new(),
+            watch: None,
+            owed: Vec::new(),
             named: Vec::new(),
             judged: None,
             bound: None,
@@ -117,8 +122,8 @@ impl Rig {
                 self.did.push(line);
             }
         }
-        while let Some((peer, ping)) = self.pings.pop() {
-            self.send(peer, fixtures::ended(ping, vitals(false, 0)));
+        while let Some((peer, answer)) = self.owed.pop() {
+            self.send(peer, answer);
         }
         if !self.stalled {
             self.answer_check();
@@ -170,18 +175,32 @@ impl Rig {
                     .expect("the protocol's rules are kept");
                 match message {
                     ToPeer::Ask(mut ask) => {
+                        let of = of_desktop(&ask.ask);
+                        if let Some(Followed::Desktop { .. }) = of {
+                            self.watch = Some(ask.number);
+                        }
+                        if let Some(of) = of.filter(|_| !self.deaf.contains(&to)) {
+                            if let Followed::Filters(_) = of {
+                                self.owed.push((to, fixtures::ended(ask.number, changed())));
+                            } else {
+                                self.asked.push((to, ask.number));
+                            }
+                            return None;
+                        }
+                        let what = of.map_or_else(|| kind(&ask.ask), |of| format!("{of:?}"));
                         if let Asked::Batch(batch) = &mut ask.ask {
                             self.named.clear();
                             batch.names_ids(&mut |named| self.named.push(named.id()));
                         }
                         self.judged = judged;
                         self.bound = Some(ask.due);
-                        if kind(&ask.ask) == "Ping" && !self.silent.contains(&to) {
-                            self.pings.push((to, ask.number));
+                        if what == "Ping" && !self.silent.contains(&to) {
+                            let answer = fixtures::ended(ask.number, vitals(false, 0));
+                            self.owed.push((to, answer));
                             return None;
                         }
                         self.asked.push((to, ask.number));
-                        format!("ask {peer} {}", kind(&ask.ask))
+                        format!("ask {peer} {what}")
                     }
                     ToPeer::Cancel(cancel) => {
                         let reasons = cancel.cancelled.iter().map(|(_, reason)| reason);
@@ -339,27 +358,10 @@ impl Rig {
         self.item(Peer::Supervisor, serve, Item::Ready);
     }
 
-    /// Has the probe's record watch the desktop.
-    fn watch_desktop(&mut self) {
-        self.does(|cx| {
-            let filters = Filters {
-                kinds: vec![EventKind::UiaFocus],
-                ignored: Vec::new(),
-                known: Vec::new(),
-            };
-            let follow = step::Follow::desktop(filters);
-            let key = crate::features::RecordKey::Probe;
-            let call = cx.call(Desktop, follow, key);
-            cx.change(|core| core.features.probe.keep_follow(Some(call)));
-        });
-    }
-
-    /// The listener with its desktop follow open, whose number this is.
+    /// Brings the listener up. The number of its watch on the desktop.
     fn listening(&mut self) -> RequestNumber {
         self.up(Peer::Listener);
-        self.watch_desktop();
-        assert_eq!(self.took(), ["ask Listener Follow"]);
-        self.last(Peer::Listener)
+        self.watch.expect("it was opened")
     }
 
     /// The ids `peer` keeps, as of a message sent to it now.
@@ -545,6 +547,24 @@ fn says(text: &'static str) -> Job {
         cx.say(text);
         Ok(())
     })
+}
+
+/// The answer of a change of filters.
+fn changed() -> Outcome {
+    Outcome::Result(Results {
+        steps: vec![StepOutcome::Done(Done::Follow(()))],
+    })
+}
+
+/// What `asked` opens or changes of the watch on the desktop.
+fn of_desktop(asked: &Asked) -> Option<&Followed> {
+    let Asked::Batch(batch) = asked else {
+        return None;
+    };
+    match &batch.steps()[0].op {
+        Op::Follow(step) if !matches!(step.of, Followed::Object { .. }) => Some(&step.of),
+        _ => None,
+    }
 }
 
 fn kind(asked: &Asked) -> String {

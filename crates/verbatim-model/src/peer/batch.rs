@@ -6,6 +6,8 @@
 //! Each step is declared once, with its answer, so a batch and the parse of
 //! its answer cannot disagree.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
@@ -208,25 +210,26 @@ pub enum Followed {
         /// parent of a slider's thumb.
         extra: Option<IdRef<Node>>,
     },
-    /// Every event of the desktop that passes these filters, of the
-    /// listener alone.
-    Desktop(Filters),
+    /// Every event of the desktop, of the listener alone.
+    Desktop {
+        /// What it tells.
+        filters: Filters,
+        /// The processes Core knows. A listener that replaces another tells
+        /// which of them have exited since.
+        known: Vec<ProcessKey>,
+    },
     /// Nothing more: changes the filters of the open follow of the desktop,
-    /// and is answered at once.
+    /// and is answered once its events are registered.
     Filters(Filters),
 }
 
 /// What the listener tells Core of.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filters {
     /// The kinds of event.
-    pub kinds: Vec<EventKind>,
+    pub kinds: BTreeSet<EventKind>,
     /// The processes whose events are left out.
-    pub ignored: Vec<Pid>,
-    /// The processes Core knows as the follow starts, which a change leaves
-    /// as they were. A listener that replaces another tells which of them
-    /// have exited since.
-    pub known: Vec<ProcessKey>,
+    pub ignored: BTreeSet<Pid>,
 }
 
 /// Declares the steps: each one's fields and its answer.
@@ -891,9 +894,28 @@ impl Batch {
     /// The batch that asks a peer how it is.
     #[must_use]
     pub fn ping() -> Self {
+        Self::lone(Ping {})
+    }
+
+    /// The batch that opens the desktop's follow. `known` are the processes
+    /// Core knows.
+    #[must_use]
+    pub fn desktop(filters: Filters, known: Vec<ProcessKey>) -> Self {
+        let of = Followed::Desktop { filters, known };
+        Self::lone(Follow { of })
+    }
+
+    /// The batch that changes its filters.
+    #[must_use]
+    pub fn filters(filters: Filters) -> Self {
+        let of = Followed::Filters(filters);
+        Self::lone(Follow { of })
+    }
+
+    fn lone(step: impl Into<Op>) -> Self {
         Self {
             steps: vec![BatchStep {
-                op: Ping {}.into(),
+                op: step.into(),
                 when: None,
             }],
         }
@@ -911,7 +933,7 @@ impl Batch {
     pub fn watch(&self) -> Option<&Followed> {
         match self.steps.first().map(|step| &step.op) {
             Some(Op::Follow(step)) => match &step.of {
-                of @ (Followed::Object { .. } | Followed::Desktop(_)) => Some(of),
+                of @ (Followed::Object { .. } | Followed::Desktop { .. }) => Some(of),
                 Followed::Filters(_) => None,
             },
             _ => None,

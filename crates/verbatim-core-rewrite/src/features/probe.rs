@@ -2,10 +2,12 @@
 //! is built: a job given as an async function, and a record that holds
 //! whatever the job gives it and keeps what it was woken with.
 
+use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 use verbatim_model::UtteranceId;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{Answers, IdRef, NoAnswer, Node, PropertySet, Tell, Token, Told};
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId, SetMismatch};
@@ -72,7 +74,8 @@ pub(crate) fn told(tell: Tell) -> Job {
     })
 }
 
-/// The probe that changes each fact of the record a job may read.
+/// The probe that changes each fact of the record a job may read, which its
+/// filters are not.
 #[cfg(feature = "sim")]
 pub(crate) fn disturbance() -> Job {
     Job::new("disturbance", |mut cx: Cx| async move {
@@ -139,8 +142,10 @@ pub enum Woke {
 }
 
 /// The probe's record.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Probe {
+    /// What it wants told, and the processes ignored.
+    filters: Filters,
     /// The events told, in order.
     told: Vec<Happened>,
     /// What woke it, in order.
@@ -162,7 +167,39 @@ pub struct Probe {
     _not_send: NotSend,
 }
 
+impl Default for Probe {
+    fn default() -> Self {
+        Self {
+            filters: Filters {
+                kinds: BTreeSet::from([EventKind::UiaFocus]),
+                ignored: BTreeSet::new(),
+            },
+            told: Vec::new(),
+            woke: Vec::new(),
+            elements: Vec::new(),
+            node: None,
+            call: None,
+            read: None,
+            follow: None,
+            node_follow: None,
+            due: None,
+            _not_send: NotSend::default(),
+        }
+    }
+}
+
 impl Probe {
+    /// What it wants told, and the processes ignored.
+    #[must_use]
+    pub const fn filters(&self) -> &Filters {
+        &self.filters
+    }
+
+    /// Wants these told in place of the last.
+    pub fn set_filters(&mut self, filters: Filters) {
+        self.filters = filters;
+    }
+
     /// The events told, in order.
     #[must_use]
     pub fn told(&self) -> &[Happened] {
@@ -212,12 +249,6 @@ impl Probe {
     #[must_use]
     pub const fn awaits(&self) -> bool {
         self.call.is_some() || self.read.is_some() || self.due.is_some()
-    }
-
-    /// Whether it keeps a follow that has not ended.
-    #[must_use]
-    pub const fn follows(&self) -> bool {
-        self.follow.is_some()
     }
 
     /// Keeps this follow in place of the last.
