@@ -375,11 +375,11 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
 [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
 "The protocol". Two things are worth knowing to read the code:
 
-- An object a reader keeps has an `Id` only the reader mints. A message that
-  brings ids carries them in a table, and everything else in it names one by
-  its place: the request's number and the index in that answer's table. A job
-  holds an `IdRef`, such a place, which cannot be copied, so Core's records of
-  what it holds stay exact.
+- An object a reader keeps has an `Id` that the reader gives it and never uses
+  again. An `IdRef` is a reference to one. As it travels it is the id and the
+  nearest window; `Answer::parse` makes it Core's own, whose copies share one
+  record of the object. `Checked.kept` says which of the earlier elements has
+  the focus, and is read only through `Kept::of`.
 - A batch is written as a `Plan` of typed steps. Adding a step gives a
   `Handle`, which reads that step's answer, of that step's type, once, and by
   which a later step names it. The

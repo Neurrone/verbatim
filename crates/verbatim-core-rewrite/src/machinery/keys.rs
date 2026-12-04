@@ -1,7 +1,7 @@
 //! The key line: the keys the keyboard hook held or deferred that Core has
 //! yet to send, in the hook's order (`docs/design/rewrite/design.md`, "What
 //! Core may ask"). It is the driver's own, written as keys arrive, as a job
-//! lets its key go, and as a held key's time runs out.
+//! passes its key or ends, and as a held key's time runs out.
 
 use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
@@ -10,10 +10,9 @@ use std::time::Duration;
 use verbatim_model::KeySeq;
 use verbatim_model::peer::Time;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
-use verbatim_names_ids::{NamesIds, NamesPlaces};
 
-use super::ids::NotSend;
-use super::tickets::{Drops, Due, Notice};
+use super::tickets::{Due, Notice};
+use crate::core::NotSend;
 
 /// How long after its press a held key is sent if no job has passed it, so
 /// the keyboard stays alive.
@@ -39,25 +38,22 @@ impl Press {
     }
 }
 
-/// A key the hook held back, which its press's job owns. Dropping it sends
-/// the key, unless it was dropped or sent already.
-#[derive(Debug, NamesPlaces)]
-pub struct HeldKey {
+/// A key the hook held back, kept in the queue with its press's job. Dropping
+/// it, as every ending of the job does, sends the key, unless it was dropped
+/// or sent already.
+#[derive(Debug)]
+pub(crate) struct HeldKey {
     key: KeySeq,
-    drops: Drops,
+    drops: Sender<Notice>,
 }
 
 impl HeldKey {
     pub(super) const fn new(key: KeySeq, drops: Sender<Notice>) -> Self {
-        Self {
-            key,
-            drops: Drops(drops),
-        }
+        Self { key, drops }
     }
 
-    /// Its number, by which its job asks what became of it.
-    #[must_use]
-    pub const fn number(&self) -> KeySeq {
+    /// Its number.
+    pub(super) const fn number(&self) -> KeySeq {
         self.key
     }
 }
@@ -65,7 +61,7 @@ impl HeldKey {
 impl Drop for HeldKey {
     fn drop(&mut self) {
         // With the driver gone there is nothing left to send it.
-        let _ = self.drops.0.send(Notice::Key(self.key));
+        let _ = self.drops.send(Notice::Key(self.key));
     }
 }
 
@@ -81,31 +77,30 @@ pub enum KeyState {
 }
 
 /// One place in the line.
-#[derive(Debug, NamesIds)]
+#[derive(Debug)]
 enum InLine {
-    /// A held key, which holds the line until it is let go or released.
+    /// A held key, which holds the line until it is sent.
     Held {
         key: KeySeq,
         stroke: HeldStroke,
-        release: Due,
+        _release: Due,
     },
     /// A key that goes once no held key is ahead of it.
     Follows(SentTransition),
     /// A held key that will never be sent. It holds nothing, and stays for
-    /// its job to find until the job lets it go.
+    /// its job to find until the job ends.
     Dropped(KeySeq),
 }
 
 /// The line of keys.
-#[derive(Debug, Default, NamesIds)]
+#[derive(Debug, Default)]
 pub struct KeyLine {
     line: VecDeque<InLine>,
-    not_send: NotSend,
+    _not_send: NotSend,
 }
 
 impl KeyLine {
-    /// What became of the held key `key`, whose job still owns it. The job
-    /// asks again after a wait, since its time may have run out meanwhile.
+    /// What became of the held key `key`, whose job has not ended.
     #[must_use]
     pub fn state(&self, key: KeySeq) -> KeyState {
         let found = self.line.iter().find_map(|place| match place {
@@ -122,7 +117,7 @@ impl KeyLine {
         self.line.push_back(InLine::Held {
             key,
             stroke,
-            release,
+            _release: release,
         });
     }
 
@@ -140,7 +135,7 @@ impl KeyLine {
         self.ready()
     }
 
-    /// The job of `key` let it go, or its time ran out; what may go now.
+    /// The job of `key` ended, or its time ran out; what may go now.
     pub(super) fn let_go(&mut self, key: KeySeq) -> Vec<SentTransition> {
         self.line
             .retain(|place| !matches!(place, InLine::Dropped(dropped) if *dropped == key));

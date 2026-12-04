@@ -59,11 +59,10 @@ pub struct Running {
 }
 
 impl About {
-    /// The event as Core is told it, with no id and nothing found.
+    /// The event as Core is told it, with nothing found.
     #[must_use]
     pub fn tell(self, object: Told, window: TellWindow) -> Tell {
         Tell {
-            ids: Vec::new(),
             kind: self.kind,
             process: self.process,
             thread: self.thread,

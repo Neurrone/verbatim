@@ -324,7 +324,7 @@ enum Recognition { Idle, Recognizing { call: Call<RecogResult> }, Showing { resu
 - Trap: minting a reader id per synthetic child makes the reader keep elements that do not exist.
 
 ```rust
-// the reference names the parent as a Named<NodeId> and an index: shape undecided
+// the reference names the parent as a IdRef and an index: shape undecided
 ```
 
 ### Object model with an event sink, and the registration dance
@@ -357,7 +357,7 @@ cx.apply(|core| { let overtaken = core.focus_speech.overtaken_by(&line, &core.fo
 - Trap: a closure sent to the speech process runs Core's logic outside Core.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: Named<NodeId>, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: Named<NodeId>, spoken: BTreeMap<UtteranceId, Units> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<UtteranceId, Units> } }
 ```
 
 ### Composition that reads the output device

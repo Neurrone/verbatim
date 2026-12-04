@@ -44,7 +44,8 @@ pub enum Rule {
     /// Core asks by the protocol's rules, and a reader keeps every id Core's
     /// records name.
     Protocol,
-    /// What a job just read is there for it to name.
+    /// What a job just read is there for it to name, and each answer about an
+    /// element is about that one.
     Named,
     /// Once all is quiet, a reader keeps what Core's records name alone, at
     /// most [`MOST_KEPT`] objects however long the run.
@@ -63,9 +64,9 @@ pub enum Rule {
     Determinism,
 }
 
-/// The most objects Core's records name: the probe's record keeps a node and
-/// a token, and its request names a node.
-pub const MOST_KEPT: usize = 3;
+/// The most objects of one reader Core's records name: the probe's record
+/// keeps a node, the elements of two events and a follow of a node.
+pub const MOST_KEPT: usize = 4;
 
 /// What a job tells the simulator.
 #[derive(Debug)]
@@ -145,7 +146,7 @@ pub enum Wrong {
     KeepsUnsent,
     /// It counts messages it never sent.
     Miscounts,
-    /// It answers with an id it does not bring.
+    /// It answers a step as one of another kind.
     Malformed,
     /// Its reading worker answers for how it is.
     PingsItsWorker,

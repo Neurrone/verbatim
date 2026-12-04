@@ -5,7 +5,6 @@
 pub mod probe;
 
 use verbatim_model::peer::{AbortedBy, Item};
-use verbatim_names_ids::{NamesIds, NamesPlaces};
 
 use crate::machinery::cx::Cx;
 use crate::machinery::links::Peer;
@@ -13,8 +12,8 @@ use crate::machinery::peers;
 use crate::machinery::queue::{Arrival, Entry, Foreground, Policy, QueueView, Running, Stay, Tag};
 use crate::machinery::tickets::Wake;
 
-/// A job to queue, which says what ids it names.
-#[derive(Debug, NamesPlaces)]
+/// A job to queue.
+#[derive(Debug)]
 #[must_use]
 pub enum Job {
     /// What becomes of a peer.
@@ -24,14 +23,14 @@ pub enum Job {
 }
 
 /// Where a job waits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     /// A probe's.
     Probe(probe::Stage),
 }
 
 /// A record that holds a request or a time, or awaits an utterance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, NamesIds)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordKey {
     /// Whether a peer is served.
     Peer(Peer),
@@ -40,7 +39,7 @@ pub enum RecordKey {
 }
 
 /// The features' records.
-#[derive(Debug, Default, NamesIds)]
+#[derive(Debug, Default)]
 pub struct Features {
     /// The probe's record.
     pub probe: probe::Probe,

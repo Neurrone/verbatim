@@ -6,11 +6,11 @@ use verbatim_model::peer::batch::{
     CaretAt, Chunk, Chunks, Done, HeldSelection, Moved, Op, Order, Point, PointOf, RangeText,
     StepRefusal, Through, VisibleText,
 };
-use verbatim_model::peer::{IdKind, IdRef};
+use verbatim_model::peer::{Id, IdRef};
 use verbatim_model::{TerminalText, TextUnit};
 
-use super::{Answered, Segment, UNSUPPORTED, Unanswered};
-use crate::arena::{Held, Key, Made, Node};
+use super::{Answered, GONE, Segment, UNSUPPORTED, Unanswered};
+use crate::arena::{Held, Node};
 use crate::platform::{End, Platform};
 use crate::run::Found;
 use crate::text::{Text, Unit, small};
@@ -37,7 +37,6 @@ const fn place<P: Platform>(at: P::Range) -> Held<P> {
 }
 
 impl<P: Platform> Segment<'_, P> {
-    #[expect(clippy::too_many_lines, reason = "an arm for each step")]
     pub(super) fn text_step(
         &mut self,
         platform: &mut P,
@@ -51,13 +50,13 @@ impl<P: Platform> Segment<'_, P> {
                     && let Ok(text) = text_of(platform, &node)
                     && text.platform.document(text.element).is_err()
                 {
-                    node = self.by_id(platform, adopt)?.swap_remove(0);
+                    node = self.by_id(platform, adopt)?;
                 }
                 Done::Caret(self.caret(platform, &node, step.char_offset, found)?)
             }
             Op::ReadText(step) => {
                 let node = self.one(platform, &step.subject)?;
-                let mut at = self.point(platform, &node, step.at)?;
+                let mut at = self.point(platform, &node, &step.at)?;
                 let mut text = text_of(platform, &node)?;
                 let mut moved = 0;
                 if let Some(movement) = step.movement {
@@ -75,22 +74,21 @@ impl<P: Platform> Segment<'_, P> {
                 let char_offset = char_offset.transpose()?;
                 let padded = step.trim.then(|| units.iter_mut().flat_map(trim).collect());
                 for (of, at) in [(PointOf::ChunkStart, start), (PointOf::ChunkEnd, end)] {
-                    let key = self.arena.keep(place(at));
-                    self.run.spare.push(key);
-                    found.points.push((of, key));
+                    let id = self.keep(place(at));
+                    found.points.push((of, id));
                 }
                 let chunks = units.into_iter();
                 let chunks = chunks.map(|unit| self.chunk(&node, step.unit, unit));
                 Done::ReadText(Chunks {
                     moved,
-                    chunks: chunks.collect::<Answered<_>>()?,
+                    chunks: chunks.collect(),
                     padded,
                     char_offset,
                 })
             }
             Op::ReadRange(step) => {
                 let node = self.one(platform, &step.subject)?;
-                let ends = (step.start, step.end, step.through.as_ref());
+                let ends = (&step.start, &step.end, step.through.as_ref());
                 let range = self.range(platform, &node, ends)?;
                 let (text, truncated) = text_of(platform, &node)?.range(&range)?;
                 Done::ReadRange(if step.trim {
@@ -110,7 +108,7 @@ impl<P: Platform> Segment<'_, P> {
             }
             Op::Select(step) => {
                 let node = self.one(platform, &step.subject)?;
-                let ends = (step.start, step.end, step.through.as_ref());
+                let ends = (&step.start, &step.end, step.through.as_ref());
                 let range = self.range(platform, &node, ends)?;
                 let began = platform.now();
                 platform.select(&range)?;
@@ -122,14 +120,14 @@ impl<P: Platform> Segment<'_, P> {
             }
             Op::Move(step) => {
                 let node = self.one(platform, &step.subject)?;
-                let from = self.point(platform, &node, step.at)?;
+                let from = self.point(platform, &node, &step.at)?;
                 let mut text = text_of(platform, &node)?;
                 let (to, moved) = text.moved(&from, step.movement)?;
                 let char_offset = step.char_offset.then(|| text.char_offset(&to));
                 let char_offset = char_offset.transpose()?;
-                let (_, from) = self.anchor(&node, place(from))?;
-                let (key, to) = self.anchor(&node, place(to))?;
-                found.points.push((PointOf::Moved, key));
+                let (_, from) = self.anchor(&node, place(from));
+                let (id, to) = self.anchor(&node, place(to));
+                found.points.push((PointOf::Moved, id));
                 found.holds = moved != 0;
                 Done::Move(Moved {
                     moved,
@@ -140,7 +138,7 @@ impl<P: Platform> Segment<'_, P> {
             }
             Op::ComparePoints(step) => {
                 let node = self.one(platform, &step.subject)?;
-                let points = (step.point, step.than);
+                let points = (&step.point, &step.than);
                 Done::ComparePoints(self.order(platform, &node, points)?)
             }
             // TODO(port): the steps of the selection, sentence, search,
@@ -167,13 +165,13 @@ impl<P: Platform> Segment<'_, P> {
             let at_text_start = text.order(&selected.caret, &top)?.is_eq();
             ends = Some((text.at(&selected.range, End::Finish)?, at_text_start));
         }
-        let (caret, caret_id) = self.anchor(node, place(selected.caret.clone()))?;
-        let mut keys = (caret, caret);
+        let (caret, caret_ref) = self.anchor(node, place(selected.caret.clone()));
+        let mut ids = (caret, caret);
         let mut selection = None;
         if let Some((end, at_text_start)) = ends {
-            let (start_key, start) = self.anchor(node, place(selected.caret))?;
-            let (end_key, end) = self.anchor(node, place(end))?;
-            keys = (start_key, end_key);
+            let (start_id, start) = self.anchor(node, place(selected.caret));
+            let (end_id, end) = self.anchor(node, place(end));
+            ids = (start_id, end_id);
             selection = Some(HeldSelection {
                 start,
                 end,
@@ -183,12 +181,12 @@ impl<P: Platform> Segment<'_, P> {
         found.holds = selection.is_some();
         found.points = vec![
             (PointOf::Caret, caret),
-            (PointOf::SelectionStart, keys.0),
-            (PointOf::SelectionEnd, keys.1),
+            (PointOf::SelectionStart, ids.0),
+            (PointOf::SelectionEnd, ids.1),
         ];
-        let (_, held) = self.anchor(node, Held::Selection(selected.range))?;
+        let (_, held) = self.anchor(node, Held::Selection(selected.range));
         Ok(CaretAt {
-            caret: caret_id,
+            caret: caret_ref,
             selection,
             held,
             // UI Automation's text does not count by offsets.
@@ -217,11 +215,11 @@ impl<P: Platform> Segment<'_, P> {
         let (start, end) = (text.at(&range, End::Start)?, text.at(&range, End::Finish)?);
         let at_text_start = text.order(&start, &top)?.is_eq();
         let read = TerminalText::unpadded(&text.range(&range)?.0);
-        let (start_key, start) = self.anchor(node, place(start))?;
-        let (end_key, end) = self.anchor(node, place(end))?;
+        let (start_id, start) = self.anchor(node, place(start));
+        let (end_id, end) = self.anchor(node, place(end));
         found.points = vec![
-            (PointOf::VisibleStart, start_key),
-            (PointOf::VisibleEnd, end_key),
+            (PointOf::VisibleStart, start_id),
+            (PointOf::VisibleEnd, end_id),
         ];
         Ok(VisibleText {
             start,
@@ -232,61 +230,52 @@ impl<P: Platform> Segment<'_, P> {
         })
     }
 
-    fn chunk(&mut self, node: &Node<P>, unit: TextUnit, read: Unit<P::Range>) -> Answered<Chunk> {
+    fn chunk(&mut self, node: &Node<P>, unit: TextUnit, read: Unit<P::Range>) -> Chunk {
         let start = Held::Point {
             at: read.start,
             text: read.text.clone(),
         };
-        Ok(Chunk {
+        Chunk {
             unit,
             text: read.text,
-            start: self.anchor(node, start)?.1,
+            start: self.anchor(node, start).1,
             offset: read.offset,
             languages: read.languages,
             formats: Vec::new(),
             first: false,
             last: read.last,
             truncated: read.truncated,
-        })
+        }
     }
 
     /// Keeps a place in a node's text for the answer.
-    fn anchor<K>(&mut self, node: &Node<P>, held: Held<P>) -> Answered<(Key, IdRef<K>)> {
-        let key = self.arena.keep(held);
-        let made = Made {
-            key,
-            kind: IdKind::Anchor,
-            window: Some(node.window),
-            runtime_id: None,
-        };
-        Ok((key, self.run.bring(made).ok_or(Unanswered::Failed)?))
+    fn anchor<K>(&mut self, node: &Node<P>, held: Held<P>) -> (Id, IdRef<K>) {
+        let id = self.keep(held);
+        (id, IdRef::sent(id, Some(node.window)))
     }
 
-    fn point(&mut self, platform: &mut P, node: &Node<P>, point: Point) -> Answered<P::Range> {
-        let (held, offset) = match point {
+    fn point(&mut self, platform: &mut P, node: &Node<P>, point: &Point) -> Answered<P::Range> {
+        let (id, offset) = match point {
             Point::Start => return Ok(text_of(platform, node)?.edge(End::Start)?),
             Point::End => return Ok(text_of(platform, node)?.edge(End::Finish)?),
-            Point::Held { anchor, offset } => (self.named(&anchor)?, offset as usize),
+            Point::Held { anchor, offset } => (anchor.id(), *offset as usize),
             Point::Of(step, of) => {
-                let mut points = self.earlier(step)?.points.iter();
-                let key = points.find_map(|(point, key)| (*point == of).then_some(*key));
-                let held = key.and_then(|key| self.arena.get(key));
-                (held.cloned().ok_or(Unanswered::Failed)?, 0)
+                let mut points = self.earlier(*step)?.points.iter();
+                let id = points.find_map(|(point, id)| (point == of).then_some(*id));
+                (id.ok_or(Unanswered::Failed)?, 0)
             }
         };
+        let Some(Held::Point {
+            at,
+            text: following,
+        }) = self.held(id)
+        else {
+            return Err(GONE);
+        };
         let mut text = text_of(platform, node)?;
-        match held {
-            Held::Point {
-                at,
-                text: following,
-            } => {
-                let outside = Unanswered::Refused(StepRefusal::OutsideText);
-                let passed = following.get(..offset).ok_or(outside)?;
-                Ok(text.past(&at, passed)?)
-            }
-            Held::Selection(range) if offset == 0 => Ok(text.at(&range, End::Start)?),
-            Held::Selection(_) | Held::Node(_) => Err(Unanswered::Failed),
-        }
+        let outside = Unanswered::Refused(StepRefusal::OutsideText);
+        let passed = following.get(..offset).ok_or(outside)?;
+        Ok(text.past(&at, passed)?)
     }
 
     /// The range between two points, through the character at its later end
@@ -295,16 +284,16 @@ impl<P: Platform> Segment<'_, P> {
         &mut self,
         platform: &mut P,
         node: &Node<P>,
-        (start, end, through): (Point, Point, Option<&Through>),
+        (start, end, through): (&Point, &Point, Option<&Through>),
     ) -> Answered<P::Range> {
         let mut from = self.point(platform, node, start)?;
         let mut to = self.point(platform, node, end)?;
         if let Some(through) = through {
             let past = if text_of(platform, node)?.order(&from, &to)?.is_gt() {
                 from = to;
-                through.start
+                &through.start
             } else {
-                through.end
+                &through.end
             };
             to = self.point(platform, node, past)?;
         }
@@ -315,7 +304,7 @@ impl<P: Platform> Segment<'_, P> {
         &mut self,
         platform: &mut P,
         node: &Node<P>,
-        (point, than): (Point, Point),
+        (point, than): (&Point, &Point),
     ) -> Answered<Order> {
         let point = self.point(platform, node, point)?;
         let than = self.point(platform, node, than)?;

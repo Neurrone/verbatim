@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU32;
 
 use verbatim_model::peer::{
-    Answer, Counted, Fate, Handled, Item, ItemSeq, MergeKey, Minted, Outcome, Part, RequestNumber,
-    WINDOW,
+    Answer, Counted, Fate, Handled, Id, Item, ItemSeq, MergeKey, NamesIds, Outcome, Part,
+    RequestNumber, WINDOW,
 };
 
 use crate::ids::Ids;
@@ -19,12 +19,13 @@ enum Content {
 }
 
 impl Content {
-    fn ids(&self) -> &[Minted] {
-        match self {
-            Self::Item(Item::Event(tell)) => &tell.ids,
-            Self::Final(Outcome::Result(results)) => &results.ids,
-            Self::Item(_) | Self::Final(_) => &[],
-        }
+    /// Calls `each` for each object it names.
+    fn ids(&mut self, mut each: impl FnMut(Id)) {
+        let content: &mut dyn NamesIds = match self {
+            Self::Item(item) => item,
+            Self::Final(outcome) => outcome,
+        };
+        content.names_ids(&mut |named| each(named.id()));
     }
 
     /// What a newer event replaces this one by.
@@ -74,11 +75,9 @@ impl Outbox {
             let older =
                 since.find(|(_, (of, held))| *of == number && held.key().as_ref() == Some(&key));
             let place = older.map(|(place, _)| place);
-            if let Some((_, older)) = place.and_then(|place| self.waiting.remove(place)) {
+            if let Some((_, mut older)) = place.and_then(|place| self.waiting.remove(place)) {
                 self.counted.count(Fate::Coalesced);
-                for minted in older.ids() {
-                    ids.unpin(minted.id);
-                }
+                older.ids(|id| ids.unpin(id));
             }
         }
         self.add(number, item, ids);
@@ -94,37 +93,31 @@ impl Outbox {
         self.add(number, Content::Final(outcome), ids);
     }
 
-    fn add<E: Clone>(&mut self, number: RequestNumber, content: Content, ids: &mut Ids<E>) {
-        for minted in content.ids() {
-            ids.pin(minted.id);
-        }
+    fn add<E: Clone>(&mut self, number: RequestNumber, mut content: Content, ids: &mut Ids<E>) {
+        content.ids(|id| ids.pin(id));
         self.waiting.push_back((number, content));
     }
 
     /// Drops what waits of a request Core awaits no more.
     pub(crate) fn cancel<E: Clone>(&mut self, number: RequestNumber, ids: &mut Ids<E>) {
-        self.waiting.retain(|(of, content)| {
+        self.waiting.retain_mut(|(of, content)| {
             if *of == number {
-                for minted in content.ids() {
-                    ids.unpin(minted.id);
-                }
+                content.ids(|id| ids.unpin(id));
             }
             *of != number
         });
         self.items.remove(&number);
     }
 
-    /// The next message there is room for, its ids marked sent.
+    /// The next message there is room for, its objects marked sent.
     pub(crate) fn next<E: Clone>(&mut self, ids: &mut Ids<E>) -> Option<Answer> {
         if self.counted.beyond(self.handled) >= WINDOW {
             return None;
         }
-        let (number, content) = self.waiting.pop_front()?;
+        let (number, mut content) = self.waiting.pop_front()?;
         self.counted.count(Fate::Sent);
         if let Handled::Through(at) = self.counted.through() {
-            for minted in content.ids() {
-                ids.sent(minted.id, at);
-            }
+            content.ids(|id| ids.sent(id, at));
         }
         let part = match content {
             Content::Item(item) => {

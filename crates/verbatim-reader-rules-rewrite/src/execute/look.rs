@@ -4,7 +4,7 @@ use verbatim_model::peer::batch::{CaretWait, Done, Op, StepOutcome, Waited};
 use verbatim_model::{Compared, TextUnit, had_effect};
 
 use super::text::text_of;
-use super::{Answered, Segment, Unanswered};
+use super::{Answered, GONE, Segment, Unanswered};
 use crate::arena::Held;
 use crate::platform::{End, Platform};
 use crate::text::{Miss, Selected, Text};
@@ -23,8 +23,8 @@ impl<P: Platform> Segment<'_, P> {
             return Some(StepOutcome::Failed);
         };
         let shown = self.one(platform, &step.subject).and_then(|node| {
-            let Held::Selection(start) = self.named(&step.wait.from)? else {
-                return Err(Unanswered::Failed);
+            let Some(Held::Selection(start)) = self.held(step.wait.from.id()) else {
+                return Err(GONE);
             };
             effect(
                 &mut text_of(platform, &node)?,

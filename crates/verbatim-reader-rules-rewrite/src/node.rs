@@ -362,13 +362,10 @@ impl<P: Platform> Finder<'_, P> {
             let met = match known {
                 Known::Runtime(id) => runtime_id.as_ref() == Some(id),
                 Known::Window(window) => own == Some(*window),
-                Known::Node(name) => {
-                    let name = self.names.get(&name.place());
-                    match name.and_then(|name| self.arena.named(name)) {
-                        Some(Held::Node(known)) => self.same(node, &known)?,
-                        _ => false,
-                    }
-                }
+                Known::Node(known) => match self.arena.get(known.id(), self.names) {
+                    Some(Held::Node(known)) => self.same(node, &known)?,
+                    _ => false,
+                },
             };
             if met {
                 return Ok(Some(place));

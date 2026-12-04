@@ -4,15 +4,14 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Done, MOST_ABANDONED, Results, StepOutcome};
+use verbatim_model::peer::batch::MOST_ABANDONED;
 use verbatim_model::peer::{EndReason, Item, Outcome, fixtures};
-use verbatim_model::property::PropertyValues;
 
 use super::{APP, OTHER, Rig, activated, ask, just_under, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::turn::after;
 use crate::probe::Stage;
-use crate::{Decision, Effect, Ended, EndedWaiting, Input, Peer};
+use crate::{Decision, Effect, Ended, Input, Peer};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
@@ -168,7 +167,7 @@ fn a_new_generation_starts_afresh() {
     let old = rig.generation(Peer::Listener);
     rig.step(Input::PipeEnded(old));
     rig.pass(Duration::ZERO);
-    let late = fixtures::tell(follow, EventKind::UiaFocus, 8);
+    let late = fixtures::tell(EventKind::UiaFocus, 8);
     let late = fixtures::item(follow, 2, Item::Event(Box::new(late)));
     rig.step(Input::Answer(old, late));
     rig.ready(Peer::Listener);
@@ -177,13 +176,13 @@ fn a_new_generation_starts_afresh() {
     let new = rig.generation(Peer::Listener);
     let held = verbatim_model::peer::HeldView {
         handled: verbatim_model::peer::Handled::NoneYet,
-        ids: Vec::new(),
+        ids: std::collections::BTreeSet::new(),
     };
     assert_eq!(rig.peers[&new].held, held);
 }
 
 #[test]
-fn a_peers_end_answers_its_requests_and_ends_the_entries_naming_its_ids() {
+fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
@@ -193,28 +192,14 @@ fn a_peers_end_answers_its_requests_and_ends_the_entries_naming_its_ids() {
     rig.took();
     let listener = rig.generation(Peer::Listener);
     rig.step(Input::PipeEnded(listener));
-    let ended = Decision::EndedWaiting(EndedWaiting::PeerEnded(listener));
-    assert!(rig.decisions.contains(&ended));
     let outpost = rig.generation(APP);
     rig.step(Input::PipeEnded(outpost));
     assert_eq!(rig.took(), ["say Ended(PeerEnded)", "say naming none"]);
-    assert_eq!(rig.apply(|core| core.features.probe.told().len()), 0);
+    assert_eq!(rig.apply(|core| core.features.probe.told().len()), 1);
     let gone = crate::probe::Woke::FollowEnded(verbatim_model::peer::Unanswered::Ended(
         EndReason::PeerEnded,
     ));
     assert_eq!(rig.woke(), [gone]);
-}
-
-/// An outpost's end leaves the waiting entries of other peers.
-#[test]
-fn a_peers_end_leaves_the_entries_naming_other_peers_ids() {
-    let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.up(APP);
-    rig.probe(|cx| ask(cx, Stage::Read, APP, 1));
-    rig.tell(follow, EventKind::UiaFocus, 7);
-    rig.step(Input::PipeEnded(rig.generation(APP)));
-    assert_eq!(rig.apply(|core| core.features.probe.told().len()), 1);
 }
 
 /// An id of an ended generation names nothing of the next one's.
@@ -231,9 +216,9 @@ fn an_old_generations_id_is_not_there_and_is_not_sent() {
     rig.took();
     rig.probe(|mut cx| async move {
         let token = cx
-            .apply(|core| core.hold(|core| core.features.probe.token()))
-            .await
-            .expect("the record names it");
+            .read(|core| core.features.probe.elements().to_vec())
+            .await;
+        let token = token[0].0.clone();
         let activate = verbatim_model::peer::step::Activate {
             subject: (&token).into(),
         };
@@ -354,34 +339,12 @@ fn a_message_of_an_ended_generation_is_dropped() {
     assert_eq!(held.handled, verbatim_model::peer::Handled::NoneYet);
 }
 
-/// A read's answer naming an id it does not bring.
-fn malformed(rig: &Rig, peer: Peer) -> Outcome {
-    let read = fixtures::node_read(rig.last(peer), 1, PropertyValues::default());
-    Outcome::Result(Results {
-        ids: Vec::new(),
-        steps: vec![StepOutcome::Done(Done::Read(read))],
-    })
-}
-
-#[test]
-fn a_probed_peer_whose_answer_is_malformed_is_ended() {
-    let mut rig = Rig::new();
-    rig.up(APP);
-    let outpost = rig.generation(APP);
-    rig.silent.insert(outpost);
-    rig.pass(SILENT_FOR);
-    let answer = malformed(&rig, APP);
-    rig.answer(APP, answer);
-    assert!(rig.decisions.contains(&Decision::Ended(APP, outpost)));
-}
-
 #[test]
 fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     let mut rig = Rig::new();
     rig.apply(|core| core.serve(APP));
     let serve = rig.generation(APP);
-    let answer = malformed(&rig, Peer::Supervisor);
-    rig.answer(Peer::Supervisor, answer);
+    rig.answer(Peer::Supervisor, activated());
     assert!(rig.decisions.contains(&Decision::Ended(APP, serve)));
     rig.took();
     rig.pass(Duration::ZERO);
@@ -435,6 +398,6 @@ fn a_time_that_has_come_is_asked_for_again() {
     let due = after(rig.now, PROBED_FOR);
     rig.pass(just_under(PROBED_FOR));
     assert_eq!(rig.wake_at, Some(due));
-    let effects = rig.driver.step(Input::Time, due);
-    assert!(effects.contains(&Effect::WakeAt(Some(due))));
+    let mut effects = rig.driver.step(Input::Time, due).into_iter();
+    assert!(effects.any(|it| matches!(it, Effect::WakeAt(Some(at)) if at == due)));
 }

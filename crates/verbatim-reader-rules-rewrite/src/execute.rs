@@ -12,10 +12,10 @@ use verbatim_model::peer::batch::{
     Missing, NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, View, Walk,
     WalkEnd,
 };
-use verbatim_model::peer::{Bound, IdKind, IdName, IdPlace};
+use verbatim_model::peer::{Bound, Id, IdRef};
 use verbatim_model::property::{PropertyId, PropertyValues};
 
-use crate::arena::{Arena, Held, Key, Made, Names, Node};
+use crate::arena::{Arena, Held, Names, Node};
 use crate::node::Finder;
 use crate::platform::{self, CallError, Platform, Transit};
 use crate::run::{Found, Opened, Run};
@@ -42,7 +42,7 @@ const fn acts(op: &Op) -> bool {
 pub struct Segment<'a, P: Platform> {
     pub(crate) run: &'a mut Run<P::Element>,
     pub(crate) arena: &'a mut Arena<P>,
-    /// What its batch names.
+    /// What its batch is lent.
     pub(crate) names: &'a Names<P::Element>,
 }
 
@@ -85,6 +85,9 @@ impl From<Unanswered> for StepOutcome {
 }
 
 type Answered<T> = Result<T, Unanswered>;
+
+/// Of a reference to an object no longer there, or of the wrong sort.
+const GONE: Unanswered = Unanswered::NotThere(Missing::Id);
 
 const UNSUPPORTED: Unanswered = Unanswered::Refused(StepRefusal::Unsupported);
 
@@ -129,8 +132,8 @@ impl<P: Platform> Segment<'_, P> {
 
     /// Whether a step's condition lets it run.
     fn runs(&mut self, platform: &mut P, op: &Op, when: &Condition) -> Answered<bool> {
-        let holds = match when.test {
-            Holds::Step { on, .. } => match self.run.holds(on) {
+        let holds = match &when.test {
+            Holds::Step { on, .. } => match self.run.holds(*on) {
                 Some(holds) => holds,
                 None => return Ok(false),
             },
@@ -142,7 +145,7 @@ impl<P: Platform> Segment<'_, P> {
                 match self.order(platform, &node, (point, than)) {
                     Ok(order) => order != Order::After,
                     Err(Unanswered::Skipped) => return Ok(false),
-                    Err(missing @ Unanswered::NotThere(Missing::Id(_))) => return Err(missing),
+                    Err(missing @ Unanswered::NotThere(Missing::Id)) => return Err(missing),
                     Err(_) => false,
                 }
             }
@@ -150,7 +153,6 @@ impl<P: Platform> Segment<'_, P> {
         Ok(holds != when.negated)
     }
 
-    #[expect(clippy::too_many_lines, reason = "an arm for each step")]
     fn step(&mut self, platform: &mut P, step: &BatchStep, found: &mut Found) -> Answered<Done> {
         if let Some(when) = &step.when
             && !self.runs(platform, &step.op, when)?
@@ -216,7 +218,7 @@ impl<P: Platform> Segment<'_, P> {
                 let mut which = None;
                 for (place, (name, at_address)) in (0..).zip(names) {
                     // A node no longer kept is none the subject is.
-                    let Some(Held::Node(known)) = self.held(name.place()) else {
+                    let Some(Held::Node(known)) = self.held(name.id()) else {
                         continue;
                     };
                     let mut finder = self.finder(platform);
@@ -234,29 +236,20 @@ impl<P: Platform> Segment<'_, P> {
                 Done::IsOneOf(which)
             }
             Op::Follow(step) => {
-                let Followed::Object {
-                    subject,
-                    group,
-                    extra,
-                } = &step.of
-                else {
+                let Followed::Object { node, group, extra } = &step.of else {
                     return Err(UNSUPPORTED);
                 };
-                let mut nodes = vec![self.one(platform, subject)?];
-                if let Some(extra) = extra {
-                    nodes.extend(self.by_id(platform, extra)?);
-                }
-                let elements = nodes.iter().filter_map(|node| match &node.object {
-                    Object::Uia(element) => Some(Transit::of(element.clone())),
+                let mut elements = Vec::new();
+                for followed in [Some(node), extra.as_ref()].into_iter().flatten() {
                     // The listener hears the events of an MSAA object.
-                    Object::Msaa(_) => None,
-                });
-                let elements = elements.collect();
-                let node = nodes.swap_remove(0);
-                let node = self.keep(platform, node);
+                    if let Object::Uia(element) = self.by_id(platform, followed)?.object {
+                        elements.push(Transit::of(element));
+                    }
+                }
+                // Core holds the node as long as the follow lasts.
                 self.run.opened.push(Opened {
                     number: step.number,
-                    node,
+                    node: node.id(),
                     elements,
                     group: *group,
                 });
@@ -266,20 +259,21 @@ impl<P: Platform> Segment<'_, P> {
         })
     }
 
-    fn held(&self, place: IdPlace) -> Option<Held<P>> {
-        self.arena.named(self.names.get(&place)?)
+    fn held(&self, id: Id) -> Option<Held<P>> {
+        self.arena.get(id, self.names)
     }
 
-    /// What a message's id names.
-    fn named<K>(&self, name: &IdName<K>) -> Answered<Held<P>> {
-        let missing = Unanswered::NotThere(Missing::Id(name.place()));
-        self.held(name.place()).ok_or(missing)
+    /// Keeps an object for its batch.
+    fn keep(&mut self, held: Held<P>) -> Id {
+        let id = self.arena.keep(held);
+        self.run.kept.push(id);
+        id
     }
 
-    /// The node a key names.
-    fn kept(&self, key: Key) -> Answered<Node<P>> {
-        match self.arena.get(key) {
-            Some(Held::Node(node)) => Ok(node.clone()),
+    /// The node an earlier step found.
+    fn kept(&self, id: Id) -> Answered<Node<P>> {
+        match self.held(id) {
+            Some(Held::Node(node)) => Ok(node),
             _ => Err(Unanswered::NotThere(Missing::Object)),
         }
     }
@@ -292,16 +286,16 @@ impl<P: Platform> Segment<'_, P> {
     /// The objects a subject names.
     fn subjects(&mut self, platform: &mut P, subject: &Subject) -> Answered<Vec<Node<P>>> {
         let found = match subject {
-            Subject::Node(name) => return self.by_id(platform, name),
-            Subject::Token(name) => return self.by_id(platform, name),
+            Subject::Node(name) => return Ok(vec![self.by_id(platform, name)?]),
+            Subject::Token(name) => return Ok(vec![self.by_id(platform, name)?]),
             Subject::Result(of) => {
                 let nodes = self.earlier(*of)?.nodes.iter();
-                return nodes.map(|key| self.kept(*key)).collect();
+                return nodes.map(|id| self.kept(*id)).collect();
             }
             Subject::Item { of, index } => {
-                let key = self.earlier(*of)?.nodes.get(*index as usize);
-                let key = *key.ok_or(Unanswered::NotThere(Missing::Object))?;
-                return Ok(vec![self.kept(key)?]);
+                let id = self.earlier(*of)?.nodes.get(*index as usize);
+                let id = *id.ok_or(Unanswered::NotThere(Missing::Object))?;
+                return Ok(vec![self.kept(id)?]);
             }
             Subject::Msaa { ids, redirect } => self.finder(platform).msaa(*ids, *redirect),
             Subject::Route(route) => self.finder(platform).route(route),
@@ -318,13 +312,12 @@ impl<P: Platform> Segment<'_, P> {
         Ok(vec![found?])
     }
 
-    fn by_id<K>(&mut self, platform: &mut P, name: &IdName<K>) -> Answered<Vec<Node<P>>> {
-        let missing = Unanswered::NotThere(Missing::Id(name.place()));
-        let Held::Node(node) = self.named(name)? else {
-            return Err(missing);
+    fn by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Node<P>> {
+        let Some(Held::Node(node)) = self.held(name.id()) else {
+            return Err(GONE);
         };
-        self.finder(platform).still(&node).map_err(|_| missing)?;
-        Ok(vec![node])
+        self.finder(platform).still(&node).map_err(|_| GONE)?;
+        Ok(node)
     }
 
     /// What an earlier step found.
@@ -374,23 +367,14 @@ impl<P: Platform> Segment<'_, P> {
     ) -> Answered<NodeRead> {
         let values = values::read(platform, (&node.object, node.window.handle), set)?;
         let window = node.window;
-        let made = self.keep(platform, node);
-        found.nodes.push(made.key);
+        let id = self.keep(Held::Node(node));
+        found.nodes.push(id);
         found.holds = true;
         Ok(NodeRead {
-            node: self.run.bring(made),
+            node: IdRef::sent(id, Some(window)),
             window,
             values,
         })
-    }
-
-    fn keep(&mut self, platform: &mut P, node: Node<P>) -> Made {
-        Made {
-            kind: IdKind::Node,
-            window: Some(node.window),
-            runtime_id: self.finder(platform).runtime_id(&node.object),
-            key: self.arena.keep(Held::Node(node)),
-        }
     }
 
     /// Visits a node and what is under it.

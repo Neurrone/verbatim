@@ -8,14 +8,17 @@ use std::num::NonZeroU64;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Batch, BatchStep, Done, Followed, Following, Missing, Op, Results, StepOutcome, Vitals,
+    Batch, BatchStep, Done, Followed, Following, Missing, NodeRead, Op, Results, StepOutcome,
+    Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
-    AbortedBy, Answer, Asked, CancelReason, EndReason, Fate, IdKind, Item, Minted, Outcome, Part,
-    PeerGeneration, Position, RequestNumber, Role, Tell, Time, ToPeer,
+    AbortedBy, Answer, Asked, CancelReason, EndReason, Fate, Id, IdRef, Item, Node, Outcome, Part,
+    PeerGeneration, Position, RequestNumber, Role, Tell, Time, ToPeer, Told,
 };
-use verbatim_model::property::{PropertyAnswer, PropertyValues};
+use verbatim_model::property::{
+    PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
+};
 use verbatim_model::{KeySeq, Pid, UtteranceId};
 
 use crate::Process;
@@ -116,6 +119,27 @@ fn follows(batch: &Batch) -> bool {
     matches!(batch.steps(), [BatchStep { op, .. }] if matches!(op, Op::Follow(_)))
 }
 
+/// The object the step `op` names.
+fn names(op: &Op) -> Option<Id> {
+    match op {
+        Op::Read(read) => about(&read.subject),
+        Op::Activate(activate) => about(&activate.subject),
+        Op::Follow(follow) => match &follow.of {
+            Followed::Object { node, .. } => Some(node.id()),
+            Followed::Desktop(_) => None,
+        },
+        _ => None,
+    }
+}
+
+fn about(subject: &Subject) -> Option<Id> {
+    match subject {
+        Subject::Node(node) => Some(node.id()),
+        Subject::Token(token) => Some(token.id()),
+        _ => None,
+    }
+}
+
 /// A fake peer, whatever its role: what it is asked says what it does.
 #[derive(Debug, Default)]
 pub(crate) struct Fake {
@@ -129,15 +153,19 @@ pub(crate) struct Fake {
     calls: u64,
     /// Its follow of the desktop.
     desktop: Option<RequestNumber>,
-    /// Its follows of elements.
-    elements: BTreeSet<RequestNumber>,
+    /// Its follows of nodes.
+    nodes: BTreeSet<RequestNumber>,
     /// Core's `Listen`.
     listen: Option<RequestNumber>,
     /// The processes it runs.
     runs: BTreeSet<RequestNumber>,
     /// The newest key pressed.
     newest: KeySeq,
+    /// Its run, by which its elements' runtime ids differ from any other's.
+    run: u64,
     minted: u64,
+    /// The runtime id of each element it has told an event of.
+    elements: BTreeMap<Id, RuntimeId>,
     /// Its application's window.
     window: u64,
     wrong: Option<Wrong>,
@@ -210,8 +238,7 @@ impl Fake {
     /// The process of `generation`, which reads `window`'s application.
     pub(crate) fn new(generation: PeerGeneration, window: u64, wrong: Option<Wrong>) -> Self {
         Self {
-            // No two processes mint the same id.
-            minted: generation.0.0.get() << 32,
+            run: generation.0.0.get(),
             window,
             wrong,
             ..Self::default()
@@ -355,21 +382,21 @@ impl Fake {
     }
 
     /// Puts `answer` on the pipe, unless Core has ended its request.
-    fn post(&mut self, answer: Answer) {
+    fn post(&mut self, mut answer: Answer) {
         if !self.side.open.contains(&answer.number) {
             return;
         }
-        self.side.send(&answer);
+        self.side.send(&mut answer);
         if self.is(Wrong::Miscounts) {
             self.side.counted.count(Fate::Sent);
         }
         self.does.push(Does::Send(answer));
     }
 
-    fn read(&mut self, message: ToPeer) {
+    fn read(&mut self, mut message: ToPeer) {
         let before = self.side.kept.clone();
         let open = self.side.open.clone();
-        if let Err(how) = self.side.read(&message) {
+        if let Err(how) = self.side.read(&mut message) {
             self.broke(Rule::Protocol, how);
         }
         match self.wrong {
@@ -416,64 +443,21 @@ impl Fake {
         }
     }
 
-    fn answer(&mut self, number: RequestNumber, ids: Vec<Minted>, step: StepOutcome) {
-        self.send(fixtures::result(number, ids, step));
-    }
-
-    fn mint(&mut self, kind: IdKind) -> Minted {
+    fn mint<K>(&mut self) -> IdRef<K> {
         self.minted += 1;
-        fixtures::minted(kind, self.minted, self.window)
+        fixtures::sent(self.minted, self.window)
     }
 
-    /// Answers the one step of `batch`, if Core still awaits it: a worker's
-    /// answer after its batch was cancelled mints no id and opens no follow.
+    /// Answers `batch`, if Core still awaits it: a worker's answer after its
+    /// batch was cancelled keeps nothing and opens no follow.
     fn ran(&mut self, number: RequestNumber, batch: &Batch, gone: bool) {
-        let [step] = batch.steps() else { return };
         if !self.side.open.contains(&number) {
             if self.is(Wrong::KeepsUnsent) {
                 let unsent = Position(NonZeroU64::MAX);
-                let minted = self.mint(IdKind::Node);
-                self.side.kept.insert(minted.id, unsent);
+                let kept = self.mint::<Node>();
+                self.side.kept.insert(kept.id(), unsent);
             }
             return;
-        }
-        let mut named = batch.ids().iter();
-        let released = named.find(|(_, id)| !self.side.kept.contains_key(id));
-        let mut ids = Vec::new();
-        let outcome = match &step.op {
-            Op::Ping(_) => StepOutcome::Done(Done::Ping(Vitals {
-                stalled: false,
-                abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
-            })),
-            Op::Follow(follow) if matches!(follow.of, Followed::Desktop(_)) => {
-                let open = self.desktop.filter(|open| self.side.open.contains(open));
-                if open.is_some() {
-                    StepOutcome::Done(Done::Follow(Following::Updated))
-                } else {
-                    self.desktop = Some(follow.number);
-                    StepOutcome::Done(Done::Follow(Following::Opened))
-                }
-            }
-            _ if let Some((place, _)) = released => StepOutcome::NotThere(Missing::Id(*place)),
-            _ if gone => StepOutcome::NotThere(Missing::Object),
-            Op::Follow(follow) => {
-                self.elements.insert(follow.number);
-                StepOutcome::Done(Done::Follow(Following::Opened))
-            }
-            Op::Read(read) => {
-                ids.push(self.mint(IdKind::Node));
-                let values = read.set.iter().map(|id| PropertyAnswer {
-                    id: *id,
-                    value: None,
-                });
-                let values = PropertyValues(values.collect());
-                let read = fixtures::node_read(number, self.window, values);
-                StepOutcome::Done(Done::Read(read))
-            }
-            _ => StepOutcome::Done(Done::Activate(None)),
-        };
-        if self.is(Wrong::Malformed) {
-            ids.clear();
         }
         if self.is(Wrong::SaysAborted) {
             let aborted = Outcome::Ended(EndReason::Aborted(AbortedBy::Command));
@@ -482,14 +466,56 @@ impl Fake {
         }
         if self.is(Wrong::AnswersTwice) {
             // Past its own side, which knows better.
-            let none = Results {
-                ids: Vec::new(),
-                steps: Vec::new(),
-            };
+            let none = Results { steps: Vec::new() };
             let again = fixtures::ended(number, Outcome::Result(none));
             self.does.push(Does::Send(again));
         }
-        self.answer(number, ids, outcome);
+        let steps = batch.steps().iter();
+        let steps = steps.map(|step| self.did_step(&step.op, gone)).collect();
+        self.send(fixtures::ended(number, Outcome::Result(Results { steps })));
+    }
+
+    /// What the step `op` answers.
+    fn did_step(&mut self, op: &Op, gone: bool) -> StepOutcome {
+        let named = names(op);
+        if named.is_some_and(|id| !self.side.kept.contains_key(&id)) {
+            return StepOutcome::NotThere(Missing::Id);
+        }
+        StepOutcome::Done(match op {
+            Op::Ping(_) => Done::Ping(Vitals {
+                stalled: false,
+                abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
+            }),
+            Op::Follow(follow) if matches!(follow.of, Followed::Desktop(_)) => {
+                let open = self.desktop.filter(|open| self.side.open.contains(open));
+                Done::Follow(if open.is_some() {
+                    Following::Updated
+                } else {
+                    self.desktop = Some(follow.number);
+                    Following::Opened
+                })
+            }
+            _ if gone => return StepOutcome::NotThere(Missing::Object),
+            _ if self.is(Wrong::Malformed) => Done::Follow(Following::Opened),
+            Op::Follow(follow) => {
+                self.nodes.insert(follow.number);
+                Done::Follow(Following::Opened)
+            }
+            Op::Read(read) => {
+                let runtime_id = named.and_then(|id| self.elements.get(&id));
+                let value = runtime_id.cloned().map(PropertyValue::RuntimeId);
+                let values = read.set.iter().map(|id| PropertyAnswer {
+                    id: *id,
+                    value: value.clone().filter(|_| *id == PropertyId::RuntimeId),
+                });
+                Done::Read(NodeRead {
+                    node: self.mint(),
+                    window: fixtures::window(self.window),
+                    values: PropertyValues(values.collect()),
+                })
+            }
+            _ => Done::Activate(None),
+        })
     }
 
     /// Tells Core what happened under each follow that hears of it.
@@ -500,33 +526,37 @@ impl Fake {
                 for follow in desktop {
                     self.item(follow, Item::ProcessExited { pid });
                 }
-                for follow in std::mem::take(&mut self.elements) {
+                for follow in std::mem::take(&mut self.nodes) {
                     let ended = Outcome::Ended(EndReason::FollowEnded);
                     self.send(fixtures::ended(follow, ended));
                 }
             }
             Happened::Focus => {
                 for follow in desktop {
-                    self.event(fixtures::tell(follow, EventKind::UiaFocus, 0), follow);
+                    self.event(fixtures::tell(EventKind::UiaFocus, 0), follow);
                 }
             }
             Happened::Foreground(window) => {
                 for follow in desktop {
-                    self.event(fixtures::foreground(follow, window, &[]), follow);
+                    self.event(fixtures::foreground(window, &[]), follow);
                 }
             }
             Happened::Changed => {
-                self.elements
-                    .retain(|follow| self.side.open.contains(follow));
-                for follow in self.elements.clone() {
-                    self.event(fixtures::tell(follow, EventKind::NameChange, 0), follow);
+                self.nodes.retain(|follow| self.side.open.contains(follow));
+                for follow in self.nodes.clone() {
+                    self.event(fixtures::tell(EventKind::NameChange, 0), follow);
                 }
             }
         }
     }
 
     fn event(&mut self, tell: Tell, of: RequestNumber) {
-        let ids = vec![self.mint(IdKind::Token)];
-        self.item(of, Item::Event(Box::new(Tell { ids, ..tell })));
+        let token = self.mint();
+        let parts = [self.run, self.minted];
+        let parts = parts.map(|part| i32::try_from(part).expect("a run is short"));
+        let runtime_id = RuntimeId(parts.to_vec());
+        self.elements.insert(token.id(), runtime_id.clone());
+        let object = Told::Element { token, runtime_id };
+        self.item(of, Item::Event(Box::new(Tell { object, ..tell })));
     }
 }

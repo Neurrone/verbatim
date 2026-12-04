@@ -49,7 +49,7 @@ Decisions waiting for Dickson:
 - [ ] Records as [the state plan](../porting/state.md) shapes them: each owner's lifecycle outermost, each variant holding the fields valid in it; queue first, only the running job writing Core's records and the driver only its own out of turn (Dickson, 2026-12-04); a request or due in the variant that awaits it, its answer or firing queuing the record's wake, which carries the outcome and names its request or timer, taken at its turn only while the current variant still holds that request or timer (Claude, 2026-12-04); the terminal monitor, owner of every terminal's model, the one monitor this phase builds; one map and one removal per owner; `FocusKind` on the committed focus; sleep mode a field of the application's record.
 - [ ] Out-of-turn input as NVDA: a key's speech cut a queued job, say-all stopping inside it; a desktop switch a queued focus ending the running job's wait through the pending-focus abort cause.
 - [ ] Tickets, abort causes and the front view: every request has exactly one answer path, Core's one request mechanism; dropping the owner's ticket cancels the request; `ForegroundLeft` among the abort causes.
-- [ ] Release by held views computed from Core's records.
+- [ ] Release by held views computed from Core's references.
 - [ ] The listener walks a kept element's ancestors by plain calls, never by a remote program.
 - [ ] Reader roots and workers: threads hold no state, a worker's arena holds its COM objects, a completion carries its worker generation; executors generic over `Platform` so the simulator runs them.
 - [ ] The supervisor's root as a pure state machine, with the clock and I/O completions as inputs. Readiness is Core's decision, announced once its keyboard hook is installed, the listener's desktop follow is registered and its first focus commits (Claude, 2026-12-04; design.md, "Core").
@@ -63,7 +63,7 @@ Decisions waiting for Dickson:
 - [ ] The shared-state ratchet (`xtask/src/shared_state.rs`) at zero for the logic crates and Core.
 - [ ] Sealing: private fields, data-carrying enums private to their module, one fixture per record module, no struct literal of a ledger type outside its module.
 - [x] The `!Send` rule for Core's fact types, with a `compile_fail` doctest holding a fact across a wait.
-- [x] `#[derive(NamesIds)]`, id values made only where a reader's message is parsed.
+- [x] `#[derive(NamesIds)]` on messages, and references made only by readers.
 - [ ] Tiers: the model crate and the world server platform-neutral, Core and the reader logic crates GPL logic with no Windows crate, the NVDA harness test tooling.
 - [ ] The existing checks kept: no sleeps in tests (`xtask/src/waits.rs`), the documentation check, Clippy pedantic, and the determinism `clippy.toml` extended to the logic crates.
 

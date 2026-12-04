@@ -59,7 +59,6 @@ macro_rules! peer_property_set {
     ) => {
         #[doc = ::core::concat!("The fields of a [`", ::core::stringify!($set), "`], by name.")]
         #[derive(Debug)]
-        #[cfg_attr(feature = "sim", derive(PartialEq))]
         $vis struct $fields {
             $(
                 $(#[$field_doc])*
@@ -72,7 +71,6 @@ macro_rules! peer_property_set {
 
         $(#[$doc])*
         #[derive(Debug)]
-        #[cfg_attr(feature = "sim", derive(PartialEq))]
         $vis struct $set {
             fields: $fields,
         }

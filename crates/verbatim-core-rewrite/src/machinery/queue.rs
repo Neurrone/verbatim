@@ -6,14 +6,14 @@ use std::collections::VecDeque;
 use std::pin::Pin;
 use std::sync::mpsc::Sender;
 
-use verbatim_model::peer::{PeerGeneration, RequestNumber, Time};
+use verbatim_model::peer::{RequestNumber, Time};
 use verbatim_model::request::NodeWindow;
 use verbatim_model::{KeySeq, WindowHandle};
-use verbatim_names_ids::NamesIds;
 
 use super::cx::{Cx, Worked};
-use super::ids::{EntryIds, NotSend};
+use super::keys::HeldKey;
 use super::tickets::Wake;
+use crate::core::NotSend;
 use crate::features::{Job, Stage};
 
 /// How a job ended.
@@ -79,8 +79,6 @@ pub enum Stay {
 pub enum EndedWaiting {
     /// The foreground changed.
     Foreground(&'static str),
-    /// It named an id of a peer's generation that ended.
-    PeerEnded(PeerGeneration),
 }
 
 /// A job's future, which may hold no fact of a record's.
@@ -142,12 +140,13 @@ pub(crate) enum Work {
 }
 
 /// An entry in the line.
-#[derive(Debug, NamesIds)]
+#[derive(Debug)]
 pub(crate) struct Waiting {
     pub(super) id: EntryId,
     pub(super) place: Place,
     pub(super) fence: KeySeq,
-    pub(super) ids: EntryIds,
+    /// Its press's, if the hook held it.
+    pub(super) key: Option<HeldKey>,
     pub(super) work: Work,
 }
 
@@ -183,16 +182,16 @@ impl std::fmt::Debug for Run {
 }
 
 /// The entry at the front, or one paused under it.
-#[derive(Debug, NamesIds)]
+#[derive(Debug)]
 pub(crate) struct Front {
     pub(super) fence: KeySeq,
-    pub(super) ids: EntryIds,
+    pub(super) key: Option<HeldKey>,
     pub(super) stage: Option<Stage>,
     pub(super) run: Run,
 }
 
 /// A job paused while what was pending runs.
-#[derive(Debug, NamesIds)]
+#[derive(Debug)]
 struct Paused {
     front: Front,
     resume: Resume,
@@ -203,7 +202,7 @@ struct Paused {
 pub(super) struct Resume(pub(super) Sender<()>);
 
 /// The queue and what it knows of arrivals.
-#[derive(Debug, Default, NamesIds)]
+#[derive(Debug, Default)]
 pub struct Queue {
     last: EntryId,
     /// The last entry of the current round: what was queued when an entry
@@ -215,10 +214,8 @@ pub struct Queue {
     paused: Vec<Paused>,
     newest_key: KeySeq,
     foreground: Option<Foreground>,
-    not_send: NotSend,
+    _not_send: NotSend,
 }
-
-verbatim_model::names_no_ids!(EntryId, Foreground, Place, Resume, Run, Work);
 
 impl Queue {
     /// The line as `arrive` hooks and jobs see it at `now`.
@@ -226,26 +223,26 @@ impl Queue {
         QueueView { queue: self, now }
     }
 
-    fn entry(&mut self, work: Work, ids: EntryIds, now: Time) -> Waiting {
+    fn entry(&mut self, work: Work, key: Option<HeldKey>, now: Time) -> Waiting {
         self.last = EntryId(self.last.0.saturating_add(1));
         Waiting {
             id: self.last,
             place: Place { arrived: now },
             fence: self.newest_key,
-            ids,
+            key,
             work,
         }
     }
 
     /// Queues a wake behind every entry.
-    pub(super) fn wake(&mut self, wake: Wake, ids: EntryIds, now: Time) {
-        let entry = self.entry(Work::Wake(wake), ids, now);
+    pub(super) fn wake(&mut self, wake: Wake, now: Time) {
+        let entry = self.entry(Work::Wake(wake), None, now);
         self.waiting.push_back(entry);
     }
 
-    /// Queues `job` at `place`.
-    pub(super) fn join(&mut self, job: Job, ids: EntryIds, place: Place) {
-        let entry = self.entry(Work::Job(job), ids, place.arrived);
+    /// Queues `job` at `place`, with its press's key.
+    pub(super) fn join(&mut self, job: Job, key: Option<HeldKey>, place: Place) {
+        let entry = self.entry(Work::Job(job), key, place.arrived);
         self.waiting.push_back(entry);
     }
 
@@ -264,12 +261,12 @@ impl Queue {
     /// Drops every waiting job that `ends` gives an ending; those endings.
     pub(super) fn end_waiting(
         &mut self,
-        ends: impl Fn(&Job, &EntryIds) -> Option<EndedWaiting>,
+        ends: impl Fn(&Job) -> Option<EndedWaiting>,
     ) -> Vec<EndedWaiting> {
         let mut ended = Vec::new();
         self.waiting.retain(|entry| {
             let why = match &entry.work {
-                Work::Job(job) => ends(job, &entry.ids),
+                Work::Job(job) => ends(job),
                 Work::Wake(_) => None,
             };
             ended.extend(why);
@@ -334,6 +331,12 @@ impl Queue {
     /// How many entries wait.
     pub(super) fn len(&self) -> usize {
         self.waiting.len()
+    }
+
+    /// The number of the running job's key, if the hook held it.
+    pub(crate) fn key(&self) -> Option<KeySeq> {
+        let front = self.front.as_ref()?;
+        front.key.as_ref().map(HeldKey::number)
     }
 
     pub(super) const fn front(&self) -> Option<&Front> {

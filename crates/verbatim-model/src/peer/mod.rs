@@ -1,7 +1,7 @@
 //! The messages between Core and its peers, the processes it asks
 //! (`docs/design/rewrite/design.md`, "The protocol"): three kinds Core
-//! sends, one it receives, the steps a batch is made of, and the ids of the
-//! objects they name.
+//! sends, one it receives, the steps a batch is made of, and the references
+//! to the objects they name.
 
 pub mod batch;
 #[cfg(any(test, feature = "fixtures"))]
@@ -18,8 +18,8 @@ pub mod tell;
 mod tests;
 
 pub use ids::{
-    Anchor, Baseline, Id, IdKind, IdName, IdPlace, IdRef, Kind, Minted, NamesIds, NamesPlaces,
-    Node, PeerGeneration, SeenId, SeenPlace, Token,
+    Anchor, Baseline, Id, IdRef, Keeper, NamesIds, Node, Object, PeerGeneration, Reference,
+    SeenRef, Token,
 };
 pub use message::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, EndReason, Handled, HeldView, Item,
@@ -28,4 +28,4 @@ pub use message::{
 pub use plan::{Answers, Asks, EndsAt, Handle, Misread, OneShot, Plan, StepMiss, Unanswered};
 pub use position::{Counted, Fate, Position, WINDOW};
 pub use set::{PropertySet, property_set, props};
-pub use tell::{Checked, MergeKey, Merged, Tell, Told};
+pub use tell::{Checked, Kept, MergeKey, Merged, Tell, Told};

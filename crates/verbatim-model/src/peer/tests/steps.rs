@@ -3,17 +3,16 @@
 
 use super::super::batch::{
     Activate, Ancestors, Barrier, Batch, BatchStep, Before, Caret, CaretWait, Check, ComparePoints,
-    CompareSelection, Condition, Descendants, EffectTest, FindText, Follow, Followed, Holds,
-    IsOneOf, Locate, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES,
-    MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, Malformed, Move, MoveBySentence, Op, Point, PointOf,
-    Read, ReadColours, ReadRange, ReadText, Related, Select, StepPlace, Subject, Test, Through,
-    View, Visible, WaitForCaret, Walk,
+    CompareSelection, Condition, Descendants, EffectTest, FindText, Holds, IsOneOf, Locate,
+    MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS,
+    MAX_WHOLE_UNITS, MIN_POLL_US, Malformed, Move, MoveBySentence, Op, Point, PointOf, Read,
+    ReadColours, ReadRange, ReadText, Related, Select, StepPlace, Subject, Test, Through, View,
+    Visible, WaitForCaret, Walk,
 };
-use super::super::fixtures::{id, request};
-use super::super::{Anchor, Baseline, Id, IdKind, IdName, IdRef, Time};
+use super::super::fixtures::sent;
+use super::super::{Anchor, Baseline, IdRef, Time};
 use crate::batch::Relation;
 use crate::matcher::Matcher;
-use crate::request::FollowGroup;
 use crate::{TextDetails, TextMovement, TextUnit};
 
 // The places of the steps [`earlier`] gives.
@@ -25,13 +24,13 @@ const MOVE: StepPlace = StepPlace(4);
 const BARRIER: StepPlace = StepPlace(5);
 
 /// The anchor the steps name.
-fn anchor() -> IdRef<Anchor> {
-    id(request(1), 0)
+const fn anchor() -> IdRef<Anchor> {
+    sent(7, 1)
 }
 
 /// The selection they name.
-fn baseline() -> IdName<Baseline> {
-    (&id(request(1), 0)).into()
+const fn baseline() -> IdRef<Baseline> {
+    sent(8, 1)
 }
 
 const fn read_text(subject: Subject, at: Point, count: u16, whole: bool) -> ReadText {
@@ -130,10 +129,9 @@ fn earlier() -> Vec<Op> {
 
 /// The batch of `op` after the earlier steps, run when `when` holds.
 fn after_them(op: Op, when: Option<Condition>) -> Result<Batch, Malformed> {
-    let anchor = (anchor().place(), Id::mint(IdKind::Anchor, 7));
     let earlier = earlier().into_iter().map(|op| BatchStep { op, when: None });
     let steps = earlier.chain([BatchStep { op, when }]);
-    Batch::new(vec![anchor], steps.collect())
+    Batch::new(steps.collect())
 }
 
 /// Every kind of step with a subject, its subject the answer of `of`.
@@ -176,15 +174,6 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
         }
         .into(),
         Activate { subject: subject() }.into(),
-        Follow {
-            number: request(9),
-            of: Followed::Object {
-                subject: subject(),
-                group: FollowGroup::Base,
-                extra: None,
-            },
-        }
-        .into(),
         caret(subject()).into(),
         CompareSelection {
             subject: subject(),
@@ -194,7 +183,7 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
         .into(),
         MoveBySentence {
             subject: subject(),
-            from: (&anchor()).into(),
+            from: anchor(),
             forward: true,
             details: TextDetails::NONE,
         }
@@ -212,13 +201,13 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
         }
         .into(),
     ];
-    steps.extend(with_points(of, Point::Start, Point::End));
+    steps.extend(with_points(of, &Point::Start, &Point::End));
     steps
 }
 
 /// Every kind of step with points, each with `point` in one place and
 /// `other` in the rest.
-fn with_points(of: StepPlace, point: Point, other: Point) -> Vec<Op> {
+fn with_points(of: StepPlace, point: &Point, other: &Point) -> Vec<Op> {
     let subject = || Subject::Result(of);
     let range = |start, end, through| ReadRange {
         subject: subject(),
@@ -227,31 +216,32 @@ fn with_points(of: StepPlace, point: Point, other: Point) -> Vec<Op> {
         through,
         trim: false,
     };
+    let (point, other) = (|| point.clone(), || other.clone());
     let past = |start, end| Some(Through { start, end });
     vec![
-        read_text(subject(), point, 1, false).into(),
-        range(point, other, None).into(),
-        range(other, point, None).into(),
-        range(other, other, past(point, other)).into(),
-        range(other, other, past(other, point)).into(),
+        read_text(subject(), point(), 1, false).into(),
+        range(point(), other(), None).into(),
+        range(other(), point(), None).into(),
+        range(other(), other(), past(point(), other())).into(),
+        range(other(), other(), past(other(), point())).into(),
         Select {
             subject: subject(),
-            start: other,
-            end: point,
+            start: other(),
+            end: point(),
             through: None,
         }
         .into(),
         Locate {
             subject: subject(),
-            at: point,
+            at: point(),
         }
         .into(),
-        moved(subject(), point).into(),
-        find(subject(), point, 1, 1, 1).into(),
+        moved(subject(), point()).into(),
+        find(subject(), point(), 1, 1, 1).into(),
         ComparePoints {
             subject: subject(),
-            point: other,
-            than: point,
+            point: other(),
+            than: point(),
         }
         .into(),
     ]
@@ -260,7 +250,7 @@ fn with_points(of: StepPlace, point: Point, other: Point) -> Vec<Op> {
 #[test]
 fn a_subject_is_an_earlier_answer_of_nodes() {
     let kinds: std::collections::BTreeSet<_> = with_subject(READ).iter().map(Op::kind).collect();
-    assert_eq!(kinds.len(), 21, "every kind but the barrier");
+    assert_eq!(kinds.len(), 20, "every kind with a subject");
     for op in with_subject(READ) {
         let kind = op.kind();
         assert_eq!(after_them(op, None).err(), None, "{kind:?}");
@@ -275,12 +265,12 @@ fn a_subject_is_an_earlier_answer_of_nodes() {
 #[test]
 fn every_point_a_step_names_is_one_its_earlier_step_answers() {
     let caret = Point::Of(CARET, PointOf::Caret);
-    for op in with_points(READ, caret, Point::Start) {
+    for op in with_points(READ, &caret, &Point::Start) {
         let label = format!("{op:?}");
         assert_eq!(after_them(op, None).err(), None, "{label}");
     }
     let none = Point::Of(BARRIER, PointOf::Caret);
-    for op in with_points(READ, none, Point::Start) {
+    for op in with_points(READ, &none, &Point::Start) {
         let label = format!("{op:?}");
         let refused = after_them(op, None).err();
         assert_eq!(refused, Some(Malformed::StepNamed), "{label}");
@@ -360,12 +350,13 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
     let caret = Point::Of(CARET, PointOf::Caret);
     let none = Point::Of(READ, PointOf::Caret);
     for (point, than, expected) in [
-        (caret, Point::End, None),
-        (none, Point::End, refused),
+        (caret.clone(), Point::End, None),
+        (none.clone(), Point::End, refused),
         (Point::Start, none, refused),
     ] {
+        let label = format!("{point:?} {than:?}");
         let found = when(Holds::NotAfter { point, than });
-        assert_eq!(found, expected, "{point:?} {than:?}");
+        assert_eq!(found, expected, "{label}");
     }
 }
 

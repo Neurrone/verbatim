@@ -13,8 +13,8 @@ use verbatim_model::peer::batch::{
     Done, Filters, Follow, Followed, Following, Op, StepOutcome, StepRefusal,
 };
 use verbatim_model::peer::{
-    Ask, Asked, CancelReason, Checked, EndReason, IdPlace, IdRef, Item, Outcome as Ending,
-    ProcessKey, Refusal, RequestNumber, Tell, Time, ToPeer, Told,
+    Ask, Asked, CancelReason, Checked, EndReason, Item, Outcome as Ending, ProcessKey, Refusal,
+    RequestNumber, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{Probe, probe_stands};
@@ -85,8 +85,8 @@ struct ListenedApp {
 pub struct Listener<E> {
     reader: Reader<E>,
     registering: Slot,
-    /// The batches whose next step must wait, each with the slot of what it
-    /// has brought.
+    /// The batches whose next step must wait, each with the slot of what is
+    /// kept for it.
     waiting: BTreeMap<RequestNumber, (Slot, Run<E>)>,
     desktop: Option<Desktop>,
     apps: BTreeMap<Pid, ListenedApp>,
@@ -194,7 +194,7 @@ impl<E: Clone> Listener<E> {
             }) => {
                 self.reader.held(&held);
                 match ask {
-                    // A batch no worker has run brings nothing.
+                    // Nothing is kept for a batch no worker has run.
                     Asked::Batch(batch) => {
                         self.advance(self.registering, Run::new(number, due, batch));
                     }
@@ -220,15 +220,15 @@ impl<E: Clone> Listener<E> {
 
     /// Takes a batch on, which `slot` has run so far: answers the steps that
     /// are the root's, and gives the others to the worker that reads for the
-    /// application its ids are of.
+    /// application that has what it names.
     fn advance(&mut self, slot: Slot, mut run: Run<E>) {
         while let Some(op) = run.next() {
             if of_worker(op) && !matches!(op, Op::Follow(_)) {
-                if let Some(slot) = self.reader.ids.slot(run.batch()) {
+                if let Some(slot) = self.reader.ids.slot(run.ids()) {
                     return self.reader.crew.give(slot, Job::Steps(run));
                 }
                 // It reads what it heard, and nothing else.
-                let ending = if run.batch().ids().is_empty() {
+                let ending = if run.ids().is_empty() {
                     Ending::Refused(Refusal::Unsupported)
                 } else {
                     Ending::NotThere
@@ -428,12 +428,12 @@ impl<E: Clone> Listener<E> {
             kept,
             previous_sibling,
         } = checked;
-        let number = self.passes(about.kind, about.process);
+        let passes = self.passes(about.kind, about.process).is_some();
         let app = self.apps.get_mut(&about.process);
         let workers = app.and_then(|app| app.workers.as_mut());
         // One that has exited since has other workers, or none.
-        let workers = workers.filter(|workers| workers.check == slot);
-        let (Some(number), Some(workers)) = (number, workers) else {
+        let workers = workers.filter(|workers| passes && workers.check == slot);
+        let Some(workers) = workers else {
             return self.reader.crew.release(slot, vec![element]);
         };
         workers
@@ -442,40 +442,29 @@ impl<E: Clone> Listener<E> {
         workers.probes.extend(probe);
         // A progress bar's change is spoken from what came with it.
         let of = of.filter(|_| about.kind != EventKind::UiaProgress);
-        let place = |at| IdPlace { of: number.0, at };
-        let mut ids = Vec::new();
         let object = if let Some(window) = of {
             let lent = Lent { element, window };
-            let token = self
-                .reader
-                .ids
-                .keep(workers.reading, lent, runtime_id.clone());
-            ids.push(token);
-            let token = IdRef::at(place(0));
+            let ids = &mut self.reader.ids;
+            let token = ids.keep(workers.reading, lent, runtime_id.clone());
             Told::Element { token, runtime_id }
         } else {
             self.reader.crew.release(slot, vec![element]);
             Told::Followed { runtime_id }
         };
-        let mut still = Vec::new();
-        for (id, focus) in kept {
-            // One released since is no one's last focus.
-            if let (Some(minted), Ok(at)) = (self.reader.ids.minted(id), u16::try_from(ids.len())) {
-                ids.push(minted);
-                still.push((IdRef::at(place(at)), focus));
-            }
-        }
+        // One released since is no one's last focus.
+        let kept = kept.into_iter();
+        let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
+        let kept = kept.collect();
         if let TellWindow::Found(facts) = &window {
             about.thread = facts.window.thread;
         }
         let checked = Checked {
             probe,
             keyboard_focus,
-            kept: still,
+            kept,
             previous_sibling,
         };
         self.tell(Tell {
-            ids,
             checked: Some(checked),
             ..about.tell(object, window)
         });

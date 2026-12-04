@@ -40,7 +40,7 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 - Evidence here: none cited; the first draft's commits did not show the class [review, "Evidence"].
 - Published experience: Tokio lists `write_all` among the methods that are not cancellation safe ([Tokio, `select!`](https://docs.rs/tokio/latest/tokio/macro.select.html)); a two-part write stopped between its parts is the same shape.
 - Likely and bad: medium, medium.
-- Mitigation, a type change: the first transition returns an obligation token that only the second consumes. The token is stored in the entry's ids record in `Queue`, beside the entry, so the entry's end must discharge it, whether or not the entry ran, and a token left at an entry's end fails the simulator's run. This is the design's own ticket pattern applied to a two-step change; it adds one field kind to the ids record.
+- Mitigation, a type change: the first transition returns an obligation token that only the second consumes. The token is stored in `Queue`, beside the entry, so the entry's end must discharge it, whether or not the entry ran, and a token left at an entry's end fails the simulator's run. This is the design's own ticket pattern applied to a two-step change.
 
 ### Nested access to Core through the thread-local
 
@@ -80,7 +80,7 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 - Likely and bad: medium, low to medium.
 - Mitigation, a report from the simulator: each request's decision-log line carries its wait behind other requests on its pipe; the simulator reports the worst case per world, and the desktop figure is reported, not ratcheted, since a shared desktop's timing flakes [review S3].
 
-## Held views, `Named` ids and the `NamesIds` check
+## Held views and the `NamesIds` check
 
 ### Position accounting
 
@@ -90,17 +90,12 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 - Likely and bad: high, medium.
 - Mitigation, a table and a generated test: the design states, per message kind in both directions, whether it counts toward a position and whether its ids count as sent, in one table in the model crate that both ends read; the simulator's fault profile coalesces, holds, refuses and cancels late in every combination and checks the quiet-world equality.
 
-### A record that names its ids incompletely
+### A message whose references are found incompletely
 
-- How it arises: the check fails the build when a ledger type holds a `Named<Id>` without implementing `NamesIds` (line 160). It cannot see an implementation that forgets one field or one enum variant.
-- Evidence here: none in the history; the first draft's three commits show other classes [review M4]. 48431c2f reverted a change that left told-only elements out of the listener's duplicate-check read, so the check found none and a focus was said twice: a reader judging what Core has read, a class CLAUDE.md already names. 7c507787 was retention by count and time, which held views replace. 17adee32 named an id of the wrong kind.
-- Likely and bad: low to medium, medium.
-- Mitigation, mechanical and cheap: `#[derive(NamesIds)]` only, with hand-written implementations refused, and the constructor of a raw id private to each reader's intake, so an id cannot live outside a `Named` or an `IdRef`. For 17adee32's class, ids of each kind (node, anchor, token) are distinct types, so a flat offset cannot be named as an anchor.
-
-### Use of an `IdRef` after `let_go`
-
-- How it arises: `IdRef` is a place in the entry's ids record; if a copy outlives `let_go`, a reused place names another id.
-- Mitigation, a type [review S3]: `IdRef` is neither `Copy` nor `Clone`, and `let_go` consumes it, so no stale one exists and no `Stale` answer is needed.
+- How it arises: a visit of a message's references that forgets one field or one enum variant leaves an object out of the held view while Core uses it.
+- Evidence here: none in the history. 7c507787 was retention by count and time, which held views replace. 17adee32 named an id of the wrong kind.
+- Likely and bad: low, medium.
+- Mitigation, mechanical and cheap: `#[derive(NamesIds)]` requires each field's type to say whether it holds references, and only readers make one. References to nodes, anchors and tokens are distinct types, so a flat offset cannot be named as an anchor.
 
 ### Leaks that move from the reader into Core's records
 
@@ -286,7 +281,7 @@ The first draft's semantic-coverage check, one live test per world-server operat
 
 ## What the mitigations cost
 
-- The obligation token adds one field kind to the ids record; the `replace` wrapper, `IdRef` moves and `&mut self` on `Cx` add none.
+- The obligation token adds one field to the entry; the `replace` wrapper and `&mut self` on `Cx` add none.
 - `Fresh<T>` adds a wrapper type and, in the simulator only, the version log the design already has.
 - Acks at half a window add at most one message per half-window of items.
 - The independent recorder path adds a raw writer beside the readers' reads, measured with world capture's cost (line 489).
@@ -298,13 +293,13 @@ The first draft's semantic-coverage check, one live test per world-server operat
 1. Expectation files hold NVDA's output whole plus Verbatim's differing steps as overrides citing rulings, replacing the allowlist's per-world entries; Verbatim's full view printed on demand; NVDA's side changed only with the harness or world and a passing copy check; pending overrides only falling. Dickson's.
 2. The recorder writes raw calls and raw variants through a path independent of Verbatim's parsing; every generated-world rule cites its recording; the report gives the share of steps with no live NVDA capture.
 3. Position accounting stated once per message kind in a table both ends read, with a generated fault test over coalescing, items held outside the window, refusals and late answers.
-4. The ticket's `replace(new) -> Cancel` wrapper, consuming `let_go`, and `&mut self` on `Cx`.
+4. The ticket's `replace(new) -> Cancel` wrapper, and `&mut self` on `Cx`.
 5. Obligation tokens for two-step changes across records.
 6. The interleaving mode: record answers and arrivals on both sides of each front wait, with the reference model judging Verbatim-only behaviour.
 7. A bare `Ack` at half a window when Core has nothing else to send, with its liveness invariant.
 8. The driver refusing a re-ask under a stage whose cause already ended it in the same poll; stages as a generated enum in the front view.
 9. One filter function, generated from the WIT types, for scope and the lock screen.
-10. `#[derive(NamesIds)]` only, private raw-id constructors, and a type per id kind.
+10. `#[derive(NamesIds)]` on messages, references made only by readers, and a type per kind of reference.
 11. `Fresh<T>` as a narrowing, with the version check in the simulator only.
 12. A skipped act after a `Cancel` between steps, and `not_after` on jobs.
 13. The mid-run dump round trip in the simulator, and the trace's common window.

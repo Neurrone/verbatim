@@ -9,7 +9,7 @@ use super::batch::{
     self, Ancestry, CaretAt, Chunks, Descended, Done, Malformed, Moved, NodeRead, Op, Order,
     SentenceMoved, Tested, VisibleText, Vitals, Walk, WalkEnd,
 };
-use super::ids::{IdName, IdRef, Node};
+use super::ids::{IdRef, Node};
 use super::set::PropertySet;
 use crate::ActionName;
 use crate::request::{FollowGroup, NodeWindow};
@@ -96,7 +96,7 @@ impl<S> Read<S> {
         }
     }
 
-    /// Answers the node too, for a subject Core has no id of yet.
+    /// Answers the node too, for a subject Core has no reference to yet.
     #[must_use]
     pub const fn with_node(self) -> ReadNode<S> {
         ReadNode(self)
@@ -139,10 +139,10 @@ impl<S: PropertySet> Step for ReadNode<S> {
 }
 
 /// A node a step found, with the set it read.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Found<S> {
-    /// The node; `None` when the reader keeps none.
-    pub node: Option<IdRef<Node>>,
+    /// The node.
+    pub node: IdRef<Node>,
     /// Its nearest window.
     pub window: NodeWindow,
     /// Its properties.
@@ -221,7 +221,7 @@ walks! {
 }
 
 /// An [`Ancestors`]' answer.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Line<S> {
     /// The ancestors, nearest first.
     pub ancestors: Vec<Found<S>>,
@@ -240,7 +240,7 @@ impl<S: PropertySet> Line<S> {
 }
 
 /// A [`Descendants`]' answer.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Tree<S> {
     /// The nodes, in tree order.
     pub nodes: Vec<Branch<S>>,
@@ -249,7 +249,7 @@ pub struct Tree<S> {
 }
 
 /// One node of a [`Tree`].
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Branch<S> {
     /// The node.
     pub node: Found<S>,
@@ -285,9 +285,9 @@ impl Follow {
     #[must_use]
     pub fn of(node: &IdRef<Node>, group: FollowGroup, extra: Option<&IdRef<Node>>) -> Self {
         Self(Followed::Object {
-            subject: node.into(),
+            node: node.clone(),
             group,
-            extra: extra.map(IdName::from),
+            extra: extra.cloned(),
         })
     }
 

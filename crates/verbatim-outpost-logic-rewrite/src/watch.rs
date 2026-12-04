@@ -39,10 +39,7 @@ impl Watch {
     pub(crate) fn new<E>(step: &WaitForCaret, run: &Run<E>, now: Time) -> Self {
         let wait = &step.wait;
         let node = match &step.subject {
-            Subject::Node(name) if wait.events => {
-                let mut ids = run.batch().ids().iter();
-                ids.find_map(|(place, id)| (*place == name.place()).then_some(*id))
-            }
+            Subject::Node(node) if wait.events => Some(node.id()),
             _ => None,
         };
         Self {

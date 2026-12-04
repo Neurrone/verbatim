@@ -1,5 +1,5 @@
-//! A batch as it travels: steps from the one shared list, the ids they
-//! name in one table, and each step's outcome
+//! A batch as it travels: steps from the one shared list, and each step's
+//! outcome
 //! (`docs/design/rewrite/design.md`, "What Core may ask"). Core writes one
 //! through a [`Plan`](super::plan::Plan) of typed steps.
 //!
@@ -7,9 +7,9 @@
 //! its answer cannot disagree.
 
 use serde::{Deserialize, Serialize};
-use verbatim_names_ids::NamesPlaces;
+use verbatim_names_ids::NamesIds;
 
-use super::ids::{Anchor, Baseline, Id, IdName, IdPlace, IdRef, Minted, NamesPlaces, Node, Token};
+use super::ids::{Anchor, Baseline, IdRef, Node, Token, names_no_ids};
 use super::message::{ProcessKey, RequestNumber, Time};
 pub use crate::batch::{
     Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
@@ -31,12 +31,12 @@ use crate::{
 pub struct StepPlace(pub u8);
 
 /// How a step names its object.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Subject {
     /// A node.
-    Node(IdName<Node>),
+    Node(IdRef<Node>),
     /// An element the reader kept for a tell.
-    Token(IdName<Token>),
+    Token(IdRef<Token>),
     /// An MSAA object, with or without NVDA's focus redirect.
     Msaa {
         /// Its ids.
@@ -70,30 +70,30 @@ pub enum Subject {
 
 impl From<&IdRef<Node>> for Subject {
     fn from(node: &IdRef<Node>) -> Self {
-        Self::Node(node.into())
+        Self::Node(node.clone())
     }
 }
 
 impl From<&IdRef<Token>> for Subject {
     fn from(token: &IdRef<Token>) -> Self {
-        Self::Token(token.into())
+        Self::Token(token.clone())
     }
 }
 
 /// An ancestor Core already knows, at which a walk up the tree stops.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Known {
     /// An element, by its runtime id.
     Runtime(RuntimeId),
     /// A window.
     Window(WindowHandle),
     /// A node.
-    Node(IdName<Node>),
+    Node(IdRef<Node>),
 }
 
 /// How the listener reached an element: it and its ancestors below its
 /// nearest window, nearest first.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Route {
     /// The element's nearest window.
     pub window: WindowHandle,
@@ -158,7 +158,7 @@ impl PointOf {
 }
 
 /// A point in a subject's text.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Point {
     /// The text's start.
     Start,
@@ -167,7 +167,7 @@ pub enum Point {
     /// A byte offset into the text of the chunk that began at an anchor.
     Held {
         /// The anchor.
-        anchor: IdName<Anchor>,
+        anchor: IdRef<Anchor>,
         /// The offset.
         offset: u32,
     },
@@ -177,7 +177,7 @@ pub enum Point {
 
 /// The points just past the characters at a range's two ends, so that it
 /// runs through the character at its later end.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub struct Through {
     /// Just past the character at the start.
     pub start: Point,
@@ -186,26 +186,27 @@ pub struct Through {
 }
 
 /// What a comparison of selections takes as the earlier one.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Before {
     /// A baseline Core holds.
-    Baseline(IdName<Baseline>),
+    Baseline(IdRef<Baseline>),
     /// The selection an earlier [`Caret`] read.
     SelectionOf(StepPlace),
 }
 
 /// What a [`Follow`] follows.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Followed {
-    /// An object's changes.
+    /// A node's changes. It is followed as the reader keeps it, so the
+    /// follow's events and a caret watch name one node by one reference.
     Object {
-        /// The object.
-        subject: Subject,
+        /// The node.
+        node: IdRef<Node>,
         /// Its event group.
         group: FollowGroup,
         /// Another object whose value changes are followed with it: the
         /// parent of a slider's thumb.
-        extra: Option<IdName<Node>>,
+        extra: Option<IdRef<Node>>,
     },
     /// Every event of the desktop that passes these filters, of the
     /// listener alone.
@@ -234,14 +235,14 @@ macro_rules! steps {
     ),+ $(,)?) => {
         $(
             $(#[$doc])*
-            #[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+            #[derive(Debug, Serialize, Deserialize, NamesIds)]
             pub struct $step {
                 $( $(#[$field_doc])* pub $field: $type, )*
             }
         )+
 
         /// A step's operation.
-        #[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+        #[derive(Debug, Serialize, Deserialize, NamesIds)]
         pub enum Op {
             $( $(#[$doc])* $step(Box<$step>), )+
         }
@@ -253,7 +254,7 @@ macro_rules! steps {
         }
 
         /// What a step answered, of its own kind.
-        #[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+        #[derive(Debug, Serialize, Deserialize, NamesIds)]
         pub enum Done {
             $( $(#[$doc])* $step($answer), )+
         }
@@ -325,9 +326,9 @@ steps! {
         /// The object.
         subject: Subject,
         /// The node met by NVDA's equality.
-        equal: Option<IdName<Node>>,
+        equal: Option<IdRef<Node>>,
         /// The nodes met only at their addresses.
-        at_address: Vec<IdName<Node>>,
+        at_address: Vec<IdRef<Node>>,
     } => Option<u32>,
     /// The subject's default action.
     Activate {
@@ -348,7 +349,7 @@ steps! {
         subject: Subject,
         /// The element of a caret tell, adopted when the node's own has no
         /// text.
-        adopt: Option<IdName<Token>>,
+        adopt: Option<IdRef<Token>>,
         /// Whether the caret's character offset is answered.
         char_offset: bool,
     } => CaretAt,
@@ -420,7 +421,7 @@ steps! {
         /// The text subject.
         subject: Subject,
         /// The starting point.
-        from: IdName<Anchor>,
+        from: IdRef<Anchor>,
         /// Forward, or else back.
         forward: bool,
         /// What it reads beyond the text.
@@ -514,10 +515,10 @@ pub struct Walk {
 
 /// How a [`WaitForCaret`] compares the caret with its starting point, from
 /// the moment the key was sent.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct CaretWait {
     /// The selection as it was.
-    pub from: IdName<Baseline>,
+    pub from: IdRef<Baseline>,
     /// The starting line's text.
     pub line: String,
     /// The caret's byte offset in it.
@@ -537,10 +538,10 @@ pub struct CaretWait {
 }
 
 /// An object's properties as a reader read them.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct NodeRead {
-    /// The node; `None` when the reader keeps none.
-    pub node: Option<IdRef<Node>>,
+    /// The node.
+    pub node: IdRef<Node>,
     /// Its nearest window.
     pub window: NodeWindow,
     /// The properties.
@@ -548,7 +549,7 @@ pub struct NodeRead {
 }
 
 /// A [`Test`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Tested {
     /// Whether the subject matched.
     pub matched: bool,
@@ -557,7 +558,7 @@ pub struct Tested {
 }
 
 /// An [`Ancestors`]' answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Ancestry {
     /// The ancestors, nearest first.
     pub ancestors: Vec<NodeRead>,
@@ -566,7 +567,7 @@ pub struct Ancestry {
 }
 
 /// A node a walk down the tree answered.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Descendant {
     /// The node.
     pub node: NodeRead,
@@ -577,7 +578,7 @@ pub struct Descendant {
 }
 
 /// A [`Descendants`]' answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Descended {
     /// The nodes, in tree order.
     pub nodes: Vec<Descendant>,
@@ -595,7 +596,7 @@ pub enum Following {
 }
 
 /// A selection's ends, held.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct HeldSelection {
     /// Its start.
     pub start: IdRef<Anchor>,
@@ -606,7 +607,7 @@ pub struct HeldSelection {
 }
 
 /// A [`Caret`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct CaretAt {
     /// The caret.
     pub caret: IdRef<Anchor>,
@@ -625,7 +626,7 @@ pub struct CaretAt {
 
 /// One unit of text. One whose offsets are not character boundaries of its
 /// text does not decode.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 #[serde(try_from = "ChunkFields")]
 pub struct Chunk {
     /// The unit.
@@ -696,7 +697,7 @@ impl TryFrom<ChunkFields> for Chunk {
 }
 
 /// A [`ReadText`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Chunks {
     /// How many units the movement went, signed as asked.
     pub moved: i32,
@@ -709,7 +710,7 @@ pub struct Chunks {
 }
 
 /// Where a move by sentence took the caret.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, NamesIds)]
 pub enum Sentence {
     /// To this sentence.
     Moved(String),
@@ -720,7 +721,7 @@ pub enum Sentence {
 }
 
 /// A [`MoveBySentence`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct SentenceMoved {
     /// Where the caret went.
     pub to: Sentence,
@@ -731,7 +732,7 @@ pub struct SentenceMoved {
 }
 
 /// A [`Visible`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct VisibleText {
     /// Its start.
     pub start: IdRef<Anchor>,
@@ -746,7 +747,7 @@ pub struct VisibleText {
 }
 
 /// A [`Move`]'s answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Moved {
     /// How many units it went, signed as asked.
     pub moved: i32,
@@ -782,7 +783,7 @@ pub struct Vitals {
 }
 
 /// What a [`Condition`] tests.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Holds {
     /// What an earlier step found.
     Step {
@@ -801,7 +802,7 @@ pub enum Holds {
 }
 
 /// What must hold, or when `negated` must not, for a step to run.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub struct Condition {
     /// The test.
     pub test: Holds,
@@ -810,7 +811,7 @@ pub struct Condition {
 }
 
 /// One step of a batch.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct BatchStep {
     /// Its operation.
     pub op: Op,
@@ -820,17 +821,15 @@ pub struct BatchStep {
 
 /// A batch as it travels. One that breaks a rule of [`Batch::new`] does not
 /// decode, so a reader's executor checks none of them again.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 #[serde(try_from = "BatchFields")]
 pub struct Batch {
-    ids: Vec<(IdPlace, Id)>,
     steps: Vec<BatchStep>,
 }
 
 /// A [`Batch`] before its rules are checked.
 #[derive(Deserialize)]
 struct BatchFields {
-    ids: Vec<(IdPlace, Id)>,
     steps: Vec<BatchStep>,
 }
 
@@ -838,7 +837,7 @@ impl TryFrom<BatchFields> for Batch {
     type Error = Malformed;
 
     fn try_from(fields: BatchFields) -> Result<Self, Malformed> {
-        Self::new(fields.ids, fields.steps)
+        Self::new(fields.steps)
     }
 }
 
@@ -851,8 +850,6 @@ pub enum Malformed {
     Bounds,
     /// A step names a later one, or an answer its kind does not give.
     StepNamed,
-    /// An id is named that the message's table does not hold.
-    IdNamed,
     /// An answer is not of the kind its request asks.
     Kind,
     /// An answer's properties are not the ones its step asks.
@@ -865,7 +862,6 @@ impl std::fmt::Display for Malformed {
             Self::StepCount => "the number of steps is not one the request may have",
             Self::Bounds => "a step is out of its bounds",
             Self::StepNamed => "a step names an answer it cannot",
-            Self::IdNamed => "an id is named that the message does not bring",
             Self::Kind => "an answer is not of its request's kind",
             Self::Properties => "an answer's properties are not its step's",
         })
@@ -875,14 +871,14 @@ impl std::fmt::Display for Malformed {
 impl std::error::Error for Malformed {}
 
 impl Batch {
-    /// The batch of `steps`, which name the ids `ids` gives.
+    /// The batch of `steps`.
     ///
     /// # Errors
     ///
     /// When it has no steps or too many, a step is out of its bounds, or
-    /// one names a later step, a kind of answer an earlier one does not
-    /// give, or an id not among `ids`.
-    pub fn new(ids: Vec<(IdPlace, Id)>, steps: Vec<BatchStep>) -> Result<Self, Malformed> {
+    /// one names a later step or a kind of answer an earlier one does not
+    /// give.
+    pub fn new(steps: Vec<BatchStep>) -> Result<Self, Malformed> {
         if steps.is_empty() || steps.len() > MAX_STEPS {
             return Err(Malformed::StepCount);
         }
@@ -893,24 +889,14 @@ impl Batch {
             if !step.names_earlier(steps.get(..place).unwrap_or_default()) {
                 return Err(Malformed::StepNamed);
             }
-            let mut named = true;
-            step.names_places(&mut |kind, at| {
-                named &= ids
-                    .iter()
-                    .any(|(place, id)| *place == at && id.kind() == kind);
-            });
-            if !named {
-                return Err(Malformed::IdNamed);
-            }
         }
-        Ok(Self { ids, steps })
+        Ok(Self { steps })
     }
 
     /// The batch that asks a peer how it is.
     #[must_use]
     pub fn ping() -> Self {
         Self {
-            ids: Vec::new(),
             steps: vec![BatchStep {
                 op: Ping {}.into(),
                 when: None,
@@ -922,12 +908,6 @@ impl Batch {
     #[must_use]
     pub fn steps(&self) -> &[BatchStep] {
         &self.steps
-    }
-
-    /// The ids its steps name, by their places.
-    #[must_use]
-    pub fn ids(&self) -> &[(IdPlace, Id)] {
-        &self.ids
     }
 }
 
@@ -969,10 +949,6 @@ impl Op {
             Self::Descendants(step) => &step.subject,
             Self::IsOneOf(step) => &step.subject,
             Self::Activate(step) => &step.subject,
-            Self::Follow(step) => match &step.of {
-                Followed::Object { subject, .. } => subject,
-                Followed::Desktop(_) => return None,
-            },
             Self::Caret(step) => &step.subject,
             Self::ReadText(step) => &step.subject,
             Self::ReadRange(step) => &step.subject,
@@ -986,25 +962,29 @@ impl Op {
             Self::FindText(step) => &step.subject,
             Self::ReadColours(step) => &step.subject,
             Self::ComparePoints(step) => &step.subject,
-            Self::Ping(_) | Self::Barrier(_) => return None,
+            Self::Follow(_) | Self::Ping(_) | Self::Barrier(_) => return None,
         })
     }
 
     /// The points it names.
-    fn points(&self) -> Vec<Point> {
-        let range = |start: Point, end: Point, through: Option<Through>| {
+    fn points(&self) -> Vec<&Point> {
+        fn range<'a>(
+            start: &'a Point,
+            end: &'a Point,
+            past: Option<&'a Through>,
+        ) -> Vec<&'a Point> {
             let mut points = vec![start, end];
-            points.extend(through.into_iter().flat_map(|past| [past.start, past.end]));
+            points.extend(past.into_iter().flat_map(|past| [&past.start, &past.end]));
             points
-        };
+        }
         match self {
-            Self::ReadText(step) => vec![step.at],
-            Self::Locate(step) => vec![step.at],
-            Self::Move(step) => vec![step.at],
-            Self::FindText(step) => vec![step.at],
-            Self::ReadRange(step) => range(step.start, step.end, step.through),
-            Self::Select(step) => range(step.start, step.end, step.through),
-            Self::ComparePoints(step) => vec![step.point, step.than],
+            Self::ReadText(step) => vec![&step.at],
+            Self::Locate(step) => vec![&step.at],
+            Self::Move(step) => vec![&step.at],
+            Self::FindText(step) => vec![&step.at],
+            Self::ReadRange(step) => range(&step.start, &step.end, step.through.as_ref()),
+            Self::Select(step) => range(&step.start, &step.end, step.through.as_ref()),
+            Self::ComparePoints(step) => vec![&step.point, &step.than],
             _ => Vec::new(),
         }
     }
@@ -1015,8 +995,8 @@ impl BatchStep {
     fn names_earlier(&self, earlier: &[Self]) -> bool {
         let kind = |place: StepPlace| earlier.get(usize::from(place.0)).map(|step| step.op.kind());
         let mut points = self.op.points();
-        let mut holds = match self.when.map(|when| when.test) {
-            Some(Holds::Step { on, check }) => kind(on).is_some_and(|kind| kind.answers(check)),
+        let mut holds = match self.when.as_ref().map(|when| &when.test) {
+            Some(Holds::Step { on, check }) => kind(*on).is_some_and(|kind| kind.answers(*check)),
             Some(Holds::NotAfter { point, than }) => {
                 points.extend([point, than]);
                 true
@@ -1041,7 +1021,7 @@ impl BatchStep {
         }
         holds
             && points.into_iter().all(|point| match point {
-                Point::Of(place, of) => kind(place) == Some(of.kind()),
+                Point::Of(place, of) => kind(*place) == Some(of.kind()),
                 Point::Start | Point::End | Point::Held { .. } => true,
             })
     }
@@ -1074,14 +1054,16 @@ impl OpKind {
 /// What a step found not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Missing {
-    /// An id the reader no longer has.
-    Id(IdPlace),
+    /// An object named by a reference, that the reader no longer has or that
+    /// is of another sort.
+    Id,
     /// The object its subject names by no id.
     Object,
 }
 
 /// One step's outcome.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+#[expect(clippy::large_enum_variant, reason = "nearly every step is done")]
 pub enum StepOutcome {
     /// Its answer.
     Done(Done),
@@ -1095,16 +1077,14 @@ pub enum StepOutcome {
     Skipped,
 }
 
-/// A batch's result: the ids it brings, and each step's outcome.
-#[derive(Debug, PartialEq, Serialize, Deserialize, NamesPlaces)]
+/// A batch's result: each step's outcome.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Results {
-    /// The ids, which the outcomes name by their places here.
-    pub ids: Vec<Minted>,
     /// The outcomes, in the steps' order.
     pub steps: Vec<StepOutcome>,
 }
 
-crate::names_no_ids!(
+names_no_ids!(
     Check,
     Filters,
     Following,

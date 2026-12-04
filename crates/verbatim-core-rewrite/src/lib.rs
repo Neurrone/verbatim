@@ -86,61 +86,6 @@
 //!     let _ = cx.ask(Stage::Read, Peer::Listener, update).await;
 //! }
 //! ```
-//!
-//! Nor a record that keeps an id as a job holds it, which names nothing once
-//! the job ends:
-//!
-//! ```compile_fail
-//! use verbatim_model::peer::IdRef;
-//!
-//! #[derive(verbatim_names_ids::NamesIds)]
-//! struct Record {
-//!     node: Option<IdRef>,
-//! }
-//! ```
-//!
-//! The same record compiles with the id a record keeps:
-//!
-//! ```
-//! use verbatim_core_rewrite::Named;
-//!
-//! #[derive(verbatim_names_ids::NamesIds)]
-//! struct Record {
-//!     node: Option<Named>,
-//! }
-//! ```
-//!
-//! Nor a record that keeps a held key, whose press's job alone owns it:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::HeldKey;
-//!
-//! #[derive(verbatim_names_ids::NamesIds)]
-//! struct Record {
-//!     key: Option<HeldKey>,
-//! }
-//! ```
-//!
-//! Nor a copy of one:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::HeldKey;
-//!
-//! fn copied(key: &HeldKey) -> HeldKey {
-//!     key.clone()
-//! }
-//! ```
-//!
-//! A job may keep one:
-//!
-//! ```
-//! use verbatim_core_rewrite::HeldKey;
-//!
-//! #[derive(verbatim_names_ids::NamesPlaces)]
-//! struct Job {
-//!     key: Option<HeldKey>,
-//! }
-//! ```
 
 #![forbid(unsafe_code)]
 // Non-test code never panics, overflows or truncates silently: arithmetic
@@ -186,12 +131,11 @@ mod machinery;
 #[cfg(test)]
 mod tests;
 
-pub use core::Core;
+pub use core::{Core, NotSend};
 pub use features::probe;
 pub use machinery::cx::{Cx, Readable};
 pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, Input};
-pub use machinery::ids::{Named, NotSend};
-pub use machinery::keys::{HeldKey, KeyLine, KeyState, Press};
+pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
 pub use machinery::queue::{
     Arrival, Ended, EndedWaiting, Entry, Place, Policy, QueueView, Stay, Tag,

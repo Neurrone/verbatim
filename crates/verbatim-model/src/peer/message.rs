@@ -1,12 +1,15 @@
 //! The messages between Core and its peers: three Core sends and one a peer
 //! sends (`docs/design/rewrite/design.md`, "Messages").
 
+use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
+use std::sync::Weak;
 
 use serde::{Deserialize, Serialize};
+use verbatim_names_ids::NamesIds;
 
-use super::batch::{Batch, Malformed, Results};
-use super::ids::{Id, Minted, NamesPlaces};
+use super::batch::{Batch, Results};
+use super::ids::{Id, NamesIds, Object, PeerGeneration, names_no_ids};
 use super::position::Position;
 use super::tell::Tell;
 use crate::{Pid, UtteranceId};
@@ -26,7 +29,7 @@ pub struct RequestNumber(pub NonZeroU64);
 pub struct ItemSeq(pub NonZeroU32);
 
 /// What Core sends a peer.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum ToPeer {
     /// A request.
     Ask(Ask),
@@ -37,13 +40,13 @@ pub enum ToPeer {
 }
 
 /// A request.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Ask {
     /// Its number.
     pub number: RequestNumber,
     /// Core's own bound; a peer never times out a request.
     pub due: Bound,
-    /// What Core's records name of this peer's as the request is sent.
+    /// What Core holds of this peer's as the request is sent.
     pub held: HeldView,
     /// What is asked.
     pub ask: Asked,
@@ -59,7 +62,7 @@ pub enum Bound {
 }
 
 /// What a request asks.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Asked {
     /// Steps from the shared list, of any reader.
     Batch(Batch),
@@ -84,7 +87,7 @@ pub enum Role {
 pub struct Cancel {
     /// Each, with its reason.
     pub cancelled: Vec<(RequestNumber, CancelReason)>,
-    /// What Core's records name of this peer's.
+    /// What Core holds of this peer's.
     pub held: HeldView,
 }
 
@@ -97,13 +100,13 @@ pub enum CancelReason {
     Withdrawn,
 }
 
-/// The ids of one reader's that Core's records name.
+/// The objects of one reader's that Core has references to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldView {
     /// How far Core had stepped the reader's messages.
     pub handled: Handled,
     /// The ids.
-    pub ids: Vec<Id>,
+    pub ids: BTreeSet<Id>,
 }
 
 impl HeldView {
@@ -129,7 +132,7 @@ pub enum Handled {
 }
 
 /// What a peer sends Core.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Answer {
     /// The request it answers.
     pub number: RequestNumber,
@@ -138,7 +141,7 @@ pub struct Answer {
 }
 
 /// A part of a request's answer.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Part {
     /// An item of a standing request.
     Item {
@@ -152,7 +155,7 @@ pub enum Part {
 }
 
 /// How a request ended.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Outcome {
     /// Its result.
     Result(Results),
@@ -212,7 +215,7 @@ pub struct ProcessKey {
 }
 
 /// An item of a standing request.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Item {
     /// Of a follow: an event.
     Event(Box<Tell>),
@@ -253,32 +256,13 @@ pub enum Item {
 }
 
 impl Answer {
-    /// This answer, parsed: every id its content names is one its table
-    /// brings, of that kind.
-    ///
-    /// # Errors
-    ///
-    /// [`Malformed::IdNamed`] when one is not.
-    pub fn parse(self) -> Result<Self, Malformed> {
-        let (ids, content): (&[Minted], &dyn NamesPlaces) = match &self.part {
-            Part::Item {
-                item: Item::Event(tell),
-                ..
-            } => (&tell.ids, tell),
-            Part::Final(Outcome::Result(results)) => (&results.ids, results),
-            Part::Item { .. } | Part::Final(_) => return Ok(self),
-        };
-        let mut named = true;
-        content.names_places(&mut |kind, place| {
-            named &= place.of == self.number.0
-                && ids
-                    .get(usize::from(place.at))
-                    .is_some_and(|minted| minted.id.kind() == kind);
-        });
-        if named {
-            Ok(self)
-        } else {
-            Err(Malformed::IdNamed)
-        }
+    /// This answer, its references turned into Core's own, of objects of the
+    /// reader `of` that sent it. Adds each one's record to `brought`.
+    #[must_use]
+    pub fn parse(mut self, of: PeerGeneration, brought: &mut Vec<Weak<Object>>) -> Self {
+        self.names_ids(&mut |reference| brought.push(reference.hold(of)));
+        self
     }
 }
+
+names_no_ids!(EndReason, ItemSeq, ProcessKey, Refusal, UtteranceId);

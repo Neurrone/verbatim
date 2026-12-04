@@ -12,13 +12,13 @@ use verbatim_model::peer::batch::{
     Read, Related, Relation, Select, StepOutcome, StepPlace, Subject, Visible, WaitForCaret,
     Waited, WalkEnd, WindowOf,
 };
-use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{Bound, Id, Item, Outcome, Part, Time, ToPeer, Told};
+use verbatim_model::peer::fixtures::{request, text};
+use verbatim_model::peer::{Bound, CancelReason, Item, Outcome, Part, Time, ToPeer, Told};
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
-use verbatim_reader_rules_rewrite::bench::{id_of, named, step};
+use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
 
 fn texts(chunks: &Chunks) -> Vec<&str> {
@@ -57,7 +57,7 @@ fn a_focus_is_read_with_its_ancestors() {
             depth: 8,
         }))),
     ];
-    let (ids, done) = served.ask(1, &[], steps);
+    let done = served.ask(1, steps);
     let [Done::Read(read), Done::Ancestors(above)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -77,7 +77,6 @@ fn a_focus_is_read_with_its_ancestors() {
         .collect();
     assert_eq!(names, [text("fruit - Notepad")]);
     assert_eq!(above.end, WalkEnd::Top);
-    assert_eq!(ids.len(), 2);
     served.bench.no_misses();
 }
 
@@ -96,7 +95,7 @@ fn a_caret_key_is_read_once_its_effect_shows() {
         step(caret(Subject::Result(first))),
         step(line(first)),
     ];
-    let (ids, done) = served.ask(1, &[], steps);
+    let done = served.ask(1, steps);
     let [Done::Read(node), Done::Caret(start), Done::ReadText(before)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -105,10 +104,9 @@ fn a_caret_key_is_read_once_its_effect_shows() {
 
     served.now = 1_000_400;
     served.pass_down();
-    let node = id_of(&ids, node.node.as_ref().expect("a node"));
-    let from = id_of(&ids, &start.held);
+    let (node, from) = (node.node.clone(), start.held.clone());
     let wait = CaretWait {
-        from: named(&from),
+        from: from.clone(),
         line: "one two\r".to_owned(),
         offset: 0,
         word: None,
@@ -121,7 +119,7 @@ fn a_caret_key_is_read_once_its_effect_shows() {
         bound_us: 100_000,
         events: true,
     };
-    let subject = || Subject::Node(named(&node));
+    let subject = || Subject::from(&node);
     let steps = vec![
         step(Op::WaitForCaret(Box::new(WaitForCaret {
             subject: subject(),
@@ -133,7 +131,7 @@ fn a_caret_key_is_read_once_its_effect_shows() {
             Point::Of(StepPlace(1), PointOf::Caret),
         )),
     ];
-    served.send(2, &[node, from], steps);
+    served.send(2, steps);
     served.work();
     // No effect shows, so it looks again an interval later.
     assert_eq!(served.outpost.next_due(), Some(Time(1_010_400)));
@@ -142,7 +140,7 @@ fn a_caret_key_is_read_once_its_effect_shows() {
     assert_eq!(served.outpost.next_due(), Some(Time(1_020_400)));
     served.now = 1_020_400;
     served.due();
-    let (_, done) = served.bench.result(2);
+    let done = served.bench.result(2);
     let [
         Done::WaitForCaret(waited),
         Done::Caret(now),
@@ -160,23 +158,19 @@ fn a_caret_key_is_read_once_its_effect_shows() {
 
 /// Reads the focus's caret, and begins a watch for a key's effect from its
 /// selection, in a batch of number 3 that watches `times` times.
-fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) -> Id {
+fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) {
     let first = Subject::Result(StepPlace(0));
-    let steps = vec![
-        step(focus()),
-        step(caret(first)),
-        step(served::follow(Subject::Focus, 20)),
-    ];
-    let (ids, done) = served.ask(1, &[], steps);
-    let [Done::Read(node), Done::Caret(start), Done::Follow(_)] = done.as_slice() else {
+    let steps = vec![step(focus()), step(caret(first))];
+    let done = served.ask(1, steps);
+    let [Done::Read(node), Done::Caret(start)] = done.as_slice() else {
         panic!("{done:?}");
     };
-    let node = id_of(&ids, node.node.as_ref().expect("a node"));
-    let from = id_of(&ids, &start.held);
+    let (node, from) = (node.node.clone(), start.held.clone());
+    served.ask(2, vec![step(served::follow(&node, 20))]);
     served.now = at;
     let wait = || {
         let wait = CaretWait {
-            from: named(&from),
+            from: from.clone(),
             line: "one two\r".to_owned(),
             offset: 0,
             word: word.map(str::to_owned),
@@ -189,26 +183,21 @@ fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) -> I
             bound_us: 100_000,
             events: true,
         };
-        let subject = Subject::Node(named(&node));
+        let subject = Subject::from(&node);
         step(Op::WaitForCaret(Box::new(WaitForCaret { subject, wait })))
     };
-    served.send(
-        3,
-        &[node, from],
-        std::iter::repeat_with(wait).take(times).collect(),
-    );
+    served.send(3, std::iter::repeat_with(wait).take(times).collect());
     served.work();
-    node
 }
 
 #[test]
 fn a_key_that_collapses_a_selection_has_had_its_effect() {
     let mut served = Served::new(4_000_000);
     watching(&mut served, 5_000_000, None, 2);
-    let (_, done) = served.bench.result(3);
+    let done = served.bench.result(3);
     // The second watch looks at once, as the first did.
     let effect = || Done::WaitForCaret(Waited::Effect);
-    assert_eq!(done, [effect(), effect()]);
+    assert_eq!(text(&done), text(&[effect(), effect()]));
     served.bench.no_misses();
 }
 
@@ -223,9 +212,61 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
     served.bench.did();
     served.heard(20, EventKind::UiaTextChanged);
     served.work();
-    let (_, done) = served.bench.result(3);
-    assert_eq!(done, [Done::WaitForCaret(Waited::Effect)]);
+    let done = served.bench.result(3);
+    assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Effect)]));
     assert_eq!(served.outpost.next_due(), None);
+}
+
+#[test]
+fn a_watched_node_that_is_read_again_still_brings_its_looks_forward() {
+    let mut served = Served::new(0);
+    watching(&mut served, 100_000, Some("one "), 1);
+    served.now = 101_000;
+    served.focus(4);
+    // The first event's element is kept, as another object again.
+    for now in [102_000, 103_000] {
+        served.now = now;
+        served.heard(20, EventKind::UiaTextSelectionChanged);
+        served.work();
+        let jobs = served.bench.did();
+        assert!(jobs.contains(&Did::Gave(0, Given::Look(3))), "{jobs:?}");
+        assert_eq!(served.outpost.next_due(), Some(Time(now + 10_000)));
+    }
+}
+
+#[test]
+fn a_watch_cancelled_between_two_looks_releases_what_its_batch_kept() {
+    let mut served = Served::new(0);
+    let first = Subject::Result(StepPlace(0));
+    let done = served.ask(1, vec![step(focus()), step(caret(first))]);
+    let [Done::Read(node), Done::Caret(start)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    let held = served.bench.kept(0);
+    let wait = CaretWait {
+        from: start.held.clone(),
+        line: "one two\r".to_owned(),
+        offset: 0,
+        word: None,
+        effect: EffectTest {
+            unit: false,
+            line: false,
+        },
+        passed_at: Time(0),
+        poll_us: 10_000,
+        bound_us: 100_000,
+        events: true,
+    };
+    let subject = Subject::from(&node.node);
+    let wait = Op::WaitForCaret(Box::new(WaitForCaret { subject, wait }));
+    served.send(2, vec![step(focus()), step(wait)]);
+    served.work();
+    assert_eq!(served.outpost.next_due(), Some(Time(10_000)));
+    assert_eq!(served.bench.kept(0), held + 1);
+    let cancel = served.bench.cancel(2, CancelReason::Withdrawn);
+    served.input(Input::Core(cancel));
+    served.work();
+    assert_eq!(served.bench.kept(0), held);
 }
 
 #[test]
@@ -233,7 +274,7 @@ fn a_barrier_waits_for_a_caret_watch() {
     let mut served = Served::new(0);
     watching(&mut served, 100_000, Some("no word of the line"), 1);
     served.bench.did();
-    served.send(4, &[], vec![step(Barrier {}.into())]);
+    served.send(4, vec![step(Barrier {}.into())]);
     assert_eq!(served.bench.did(), []);
     served.now = 101_000;
     served.heard(20, EventKind::UiaTextChanged);
@@ -255,7 +296,7 @@ fn an_act_past_its_due_time_is_skipped() {
         })))
     };
     for (number, late) in [(1, true), (2, false)] {
-        let mut batch = served.bench.batch(number, &[], vec![select()]);
+        let mut batch = served.bench.batch(number, vec![select()]);
         if let ToPeer::Ask(ask) = &mut batch {
             ask.due = Bound::At(Time(3_100_000 - u64::from(late)));
         }
@@ -271,7 +312,7 @@ fn an_act_past_its_due_time_is_skipped() {
         } else {
             StepOutcome::Failed
         };
-        assert_eq!(results.steps, [outcome]);
+        assert_eq!(text(&results.steps), text(&[outcome]));
     }
 }
 
@@ -305,7 +346,7 @@ fn an_msaa_objects_ancestors_are_met_by_nvdas_equality() {
             set: vec![PropertyId::Name],
         })))
     };
-    let (ids, done) = served.ask(1, &[], vec![read(), up(Vec::new())]);
+    let done = served.ask(1, vec![read(), up(Vec::new())]);
     let [Done::Read(fruit), Done::Ancestors(above)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -319,9 +360,8 @@ fn an_msaa_objects_ancestors_are_met_by_nvdas_equality() {
     assert_eq!(own, name("Folders"));
 
     // The tree view was reached from its item, so no event's ids name it.
-    let tree = id_of(&ids, tree.node.as_ref().expect("a node"));
-    let steps = vec![read(), up(vec![Known::Node(named(&tree))])];
-    let (_, done) = served.ask(2, &[tree], steps);
+    let steps = vec![read(), up(vec![Known::Node(tree.node.clone())])];
+    let done = served.ask(2, steps);
     let [_, Done::Ancestors(above)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -329,7 +369,7 @@ fn an_msaa_objects_ancestors_are_met_by_nvdas_equality() {
 }
 
 #[test]
-fn an_msaa_object_takes_no_kept_id_and_is_one_by_nvdas_equality() {
+fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     let mut served = Served::new(0);
     let read = |child| {
         step(Op::Read(Box::new(Read {
@@ -337,19 +377,21 @@ fn an_msaa_object_takes_no_kept_id_and_is_one_by_nvdas_equality() {
             set: Vec::new(),
         })))
     };
-    let (ids, _) = served.ask(1, &[], vec![read(5), read(5)]);
-    let [fruit, again] = [ids[0].id, ids[1].id];
-    assert_ne!(fruit, again);
+    let done = served.ask(1, vec![read(5)]);
+    let [Done::Read(fruit)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
     let is = |child, equal: bool| {
         step(Op::IsOneOf(Box::new(IsOneOf {
             subject: item(child),
-            equal: equal.then(|| named(&fruit)),
-            at_address: Vec::from_iter((!equal).then(|| named(&fruit))),
+            equal: equal.then(|| fruit.node.clone()),
+            at_address: Vec::from_iter((!equal).then(|| fruit.node.clone())),
         })))
     };
     for (number, child, which) in [(2, 5, Some(0)), (3, 6, None)] {
-        let (_, done) = served.ask(number, &[fruit], vec![is(child, true), is(child, false)]);
-        assert_eq!(done, [Done::IsOneOf(which), Done::IsOneOf(which)]);
+        let done = served.ask(number, vec![is(child, true), is(child, false)]);
+        let expected = [Done::IsOneOf(which), Done::IsOneOf(which)];
+        assert_eq!(text(&done), text(&expected));
     }
     served.bench.no_misses();
 }
@@ -358,18 +400,18 @@ fn an_msaa_object_takes_no_kept_id_and_is_one_by_nvdas_equality() {
 fn a_review_key_reads_on_from_the_point_core_holds() {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    let steps = vec![step(read_text(Subject::Node(named(&node)), Point::Start))];
-    let (ids, done) = served.ask(2, &[node], steps);
+    let steps = vec![step(read_text(Subject::from(&node), Point::Start))];
+    let done = served.ask(2, steps);
     let [Done::ReadText(line)] = done.as_slice() else {
         panic!("{done:?}");
     };
-    let start = id_of(&ids, &line.chunks[0].start);
-    let subject = || Subject::Node(named(&node));
+    let start = line.chunks[0].start.clone();
+    let subject = || Subject::from(&node);
     let steps = vec![
         step(Op::Move(Box::new(Move {
             subject: subject(),
             at: Point::Held {
-                anchor: named(&start),
+                anchor: start,
                 offset: 4,
             },
             movement: TextMovement {
@@ -383,7 +425,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
             Point::Of(StepPlace(0), PointOf::Moved),
         )),
     ];
-    let (_, done) = served.ask(3, &[node, start], steps);
+    let done = served.ask(3, steps);
     let [Done::Move(moved), Done::ReadText(line)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -396,11 +438,11 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
 fn say_all_reads_lines_ahead_and_moves_the_caret() {
     let mut served = Served::new(2_000_000);
     let node = served.focus(1);
-    let mut read = read_text(Subject::Node(named(&node)), Point::Start);
+    let mut read = read_text(Subject::from(&node), Point::Start);
     if let Op::ReadText(read) = &mut read {
         read.count = 8;
     }
-    let (ids, done) = served.ask(2, &[node], vec![step(read)]);
+    let done = served.ask(2, vec![step(read)]);
     let [Done::ReadText(lines)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -409,19 +451,18 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     assert_eq!(last, [false, false, true]);
 
     served.now = 3_100_000;
-    let at = id_of(&ids, &lines.chunks[2].start);
     let point = Point::Held {
-        anchor: named(&at),
+        anchor: lines.chunks[2].start.clone(),
         offset: 0,
     };
     let select = Op::Select(Box::new(Select {
-        subject: Subject::Node(named(&node)),
-        start: point,
+        subject: Subject::from(&node),
+        start: point.clone(),
         end: point,
         through: None,
     }));
-    let (_, done) = served.ask(3, &[node, at], vec![step(select)]);
-    assert_eq!(done, [Done::Select(Time(3_100_000))]);
+    let done = served.ask(3, vec![step(select)]);
+    assert_eq!(text(&done), text(&[Done::Select(Time(3_100_000))]));
     served.bench.no_misses();
 }
 
@@ -441,25 +482,19 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
         relation: Relation::FirstChild,
         set: Vec::new(),
     }));
-    let follow = served::follow(
-        Subject::Item {
-            of: StepPlace(1),
-            index: 0,
-        },
-        20,
-    );
-    let steps = vec![step(window), step(child), step(follow)];
-    let (ids, done) = served.ask(1, &[], steps);
-    let [Done::Read(_), Done::Related(screen), Done::Follow(_)] = done.as_slice() else {
+    let steps = vec![step(window), step(child)];
+    let done = served.ask(1, steps);
+    let [Done::Read(_), Done::Related(screen)] = done.as_slice() else {
         panic!("{done:?}");
     };
-    let screen: Id = id_of(&ids, screen[0].node.as_ref().expect("a node"));
+    let screen = &screen[0].node;
+    served.ask(2, vec![step(served::follow(screen, 20))]);
     let visible = || {
         step(Op::Visible(Box::new(Visible {
-            subject: Subject::Node(named(&screen)),
+            subject: screen.into(),
         })))
     };
-    let (_, done) = served.ask(2, &[screen], vec![visible()]);
+    let done = served.ask(3, vec![visible()]);
     let [Done::Visible(shown)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -482,9 +517,11 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
         panic!("{told:?}");
     };
     assert_eq!(told.number, request(20));
-    assert!(matches!(tell.object, Told::Node(_)), "{tell:?}");
-    assert_eq!(tell.ids[0].id, screen);
-    let (_, done) = served.ask(3, &[screen], vec![visible()]);
+    assert!(
+        matches!(&tell.object, Told::Node(node) if node.id() == screen.id()),
+        "{tell:?}"
+    );
+    let done = served.ask(4, vec![visible()]);
     let [Done::Visible(shown)] = done.as_slice() else {
         panic!("{done:?}");
     };

@@ -43,6 +43,9 @@ as Windows and the peers are, and nothing is filtered out afterwards:
   it does. It gives its work to workers, each doing one job at a time: one runs
   batches, one registers follows, and one speaks. `Ping` is the root's own.
   A foreground stop abandons the worker only if it is stuck in that batch.
+  Each run of one counts its ids from 1, as a real reader does, and gives each
+  element a runtime id no other run has, so an answer about another reader's
+  object shows.
 - `verbatim-model`'s `fixtures::Side` keeps the protocol's state at each end of
   a pipe: the requests open, the ids kept, and the window.
 - The `Keyboard` keeps the keys Core has yet to send, as the hook does, and now
@@ -79,7 +82,7 @@ reach it.
 
 - No fake plays an extension host: the protocol has no such role yet.
 - The peers answer whatever they are asked, with no world behind them. They
-  refuse nothing, send no `Process`, and answer batches of one step.
+  refuse nothing and send no `Process`.
 - Elements found by an abandoned worker are not lost.
 - `Rule::Processes` can fail a run where Core does as it should, rarely and
   with faults on alone (seeds 9398 and 25720). While a job is stuck, an

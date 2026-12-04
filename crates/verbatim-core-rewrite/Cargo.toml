@@ -8,11 +8,10 @@ license.workspace = true
 
 [features]
 # The simulator's checks, which compare what jobs read.
-sim = ["verbatim-model/sim"]
+sim = []
 
 [dependencies]
 verbatim-model.workspace = true
-verbatim-names-ids.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
