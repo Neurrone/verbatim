@@ -152,6 +152,40 @@ class Endings(unittest.TestCase):
 		self.assertFalse(Path(ran.stdout.strip()).exists())
 
 
+class Recordings(unittest.TestCase):
+	"""A recording of a reader that started while it was made."""
+
+	def test_nvda_starts_when_the_recorded_reader_was_ready(self):
+		world = worlds.explorer()
+		first = next(at for at, line in enumerate(world.lines) if "step" in line)
+		world.lines.insert(first, {"reader": {"t": 1_000_000, "reader": "nvda", "event": "ready"}})
+		answer = _lines(
+			"import boot\n"
+			"began, real = [], boot.start\n"
+			"def ask(pid):\n"
+			"	import world\n"
+			"	from misses import Miss\n"
+			"	try: world.read('process', pid=pid)\n"
+			"	except Miss: pass\n"
+			"def start():\n"
+			"	real()\n"
+			"	import clock, wx\n"
+			"	began.append(clock.now)\n"
+			"	ask(1)\n"
+			"	wx.CallLater(500, ask, 2)\n"
+			"boot.start = start\n"
+			"answer = run.run(text)\n"
+			"print(json.dumps([began, list(answer['misses']), answer['failures']]))",
+			world.text(),
+		)
+		# What it missed as it started is left out.
+		missed = [
+			"world: process {'pid': 2}: never_recorded",
+			'{"now": 1500000, "step": null, "what": {"read": {"process": {"pid": 2}}}, "why": "never_recorded"}',
+		]
+		self.assertEqual(answer, [[1_000_000], missed, []])
+
+
 class Rules(unittest.TestCase):
 	"""Each rule by its number in the design."""
 
