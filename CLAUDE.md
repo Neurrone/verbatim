@@ -56,7 +56,7 @@ Evidence:
 - A claim about NVDA cites its pinned source under `nvda/` or a capture already made, or is left out.
 - Speech a change alters is recorded from NVDA before its expectation is written, always twice, with only one screen reader running at a time; where the two runs differ, NVDA's source decides and the test says so. Only this machine runs NVDA, so a batch's NVDA runs come first, one after another, and headless work runs alongside.
 - `cargo xtask nvda compare` is an exploration tool for drafting expectations against NVDA; it is never run in CI and its output is never committed or checked (`books/dev/src/how-to/nvda.md`, "Comparing a scenario").
-- A recording of the real application is made when a stand-in's event order is in doubt, not by default.
+- Tests follow the rewrite's verification strategy (`docs/design/rewrite/design.md`, "Three kinds of test"). Verbatim's behaviour is tested by replaying recordings of real applications, real Windows behaviour by the API matrix, and the whole product by end-to-end scenarios. Unit tests are for logic that needs no recording. No recording or stand-in application is written by hand; a crash or a hang is a step in a scenario.
 - Measurements are made where a change could pass a performance budget, and at a phase's end.
 - The agent that writes a desktop script runs it; one agent at a time holds the desktop, named in its brief, until it reports.
 

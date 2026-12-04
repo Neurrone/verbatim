@@ -22,6 +22,12 @@ the subagent's context with what it does not need. Read parity entries and
 NVDA or design sections with
 `python -I .claude/skills/port/scripts/entry.py <file> "<name>"`.
 
+A task that writes or records tests also reads the verification strategy
+(`docs/design/rewrite/design.md`, "Three kinds of test" and "Scenarios and
+recordings"), because a brief that left it out had tests built on recordings
+written by hand. A task that ports or records NVDA's behaviour starts with
+`tools/nvda-headless/trace.py`.
+
 ## How work is done
 
 Point to the "How work is done" section of `CLAUDE.md`.
