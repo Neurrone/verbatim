@@ -79,8 +79,9 @@ fn a_slow_background_read_costs_the_focus_no_object() {
     stalls(&mut sim, 2, 3 * SECOND);
     sim.queue(Job::new("slow call", |mut cx: Cx| async move {
         let subject = Subject::Focus;
-        let (asked, _) = jobs::plan(2, step::Activate { subject });
-        let call = cx.call(Peer::Outpost(APPS[0]), asked, RecordKey::Probe);
+        let (asked, _) = jobs::plan(step::Activate { subject });
+        let window = jobs::at(Peer::Outpost(APPS[0]), 2);
+        let call = cx.call(&window, asked, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_call(Some(call)));
         Ok(())
     }));
@@ -106,9 +107,9 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let reads = |at: usize| step::Read::<Nothing>::of(&elements[at].0);
         let older = reads(0).with_node();
-        let older = cx.call(Peer::Listener, older, RecordKey::Probe);
+        let older = cx.call(&elements[0].0, older, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_read(older));
-        let read = cx.ask(Peer::Listener, reads(1)).await;
+        let read = cx.ask(&elements[1].0, reads(1)).await;
         cx.say(format!("{}", read.is_ok()));
         Ok(())
     }));

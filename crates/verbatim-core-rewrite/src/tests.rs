@@ -10,6 +10,7 @@ mod kinds;
 mod peers;
 mod queue;
 mod requests;
+mod things;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::channel;
@@ -25,13 +26,16 @@ use verbatim_model::peer::{
     AfterKey, Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, NoAnswer, Node,
     Outcome, PeerGeneration, Plan, RequestNumber, Time, ToPeer, fixtures, step,
 };
+use verbatim_model::request::NodeWindow;
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
 
 use crate::machinery::driver::SILENT_FOR;
 use crate::machinery::tickets::after;
 use crate::probe::Job;
-use crate::{Core, Cx, Decision, Defect, Driver, Effect, InUse, Input, Peer, Press, Speech};
+use crate::{
+    Core, Cx, Decision, Defect, Desktop, Driver, Effect, InUse, Input, Peer, Press, Speech,
+};
 
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(Pid(40));
@@ -101,7 +105,8 @@ impl Rig {
             front: None,
         };
         rig.step(Input::Time);
-        assert_eq!(rig.took(), ["ask Speech Listen"]);
+        let did = ["ask Speech Listen", "ask Supervisor Serve Listener"];
+        assert_eq!(rig.took(), did);
         rig
     }
 
@@ -344,7 +349,7 @@ impl Rig {
             };
             let follow = step::Follow::desktop(filters);
             let key = crate::features::RecordKey::Probe;
-            let call = cx.call(Peer::Listener, follow, key);
+            let call = cx.call(Desktop, follow, key);
             cx.change(|core| core.features.probe.keep_follow(Some(call)));
         });
     }
@@ -402,10 +407,20 @@ fn text(speech: &Speech) -> String {
     texts.collect()
 }
 
-/// A batch of one step, judged by window `handle`.
-fn plan(handle: u64) -> (Plan, verbatim_model::peer::Handle<Activate>) {
+/// Window `handle` of `peer`'s application.
+fn at(peer: Peer, handle: u64) -> NodeWindow {
+    let Peer::Outpost(pid) = peer else {
+        panic!("{peer:?} reads no one application");
+    };
+    NodeWindow {
+        process: Some(pid),
+        ..fixtures::window(handle)
+    }
+}
+
+/// A batch of one step.
+fn plan() -> (Plan, verbatim_model::peer::Handle<Activate>) {
     let mut plan = Plan::new();
-    plan.in_window(fixtures::window(handle));
     let activate = plan.add(Activate {
         subject: Subject::Focus,
     });
@@ -436,8 +451,8 @@ fn vitals(stalled: bool, abandoned: u32) -> Outcome {
 
 /// Asks `peer` about window `handle`, and says how that ended.
 async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Result<(), NoAnswer> {
-    let (plan, activate) = plan(handle);
-    let said = match cx.ask(peer, plan).await {
+    let (plan, activate) = plan();
+    let said = match cx.ask(&at(peer, handle), plan).await {
         Ok(mut got) => format!("{:?}", got.get(activate)),
         Err(why) => format!("{why:?}"),
     };
@@ -452,7 +467,7 @@ async fn baseline(cx: &mut Cx) -> IdRef<Baseline> {
         adopt: None,
         char_offset: false,
     };
-    let found = cx.ask(APP, caret).await;
+    let found = cx.ask(&at(APP, 1), caret).await;
     found.expect("read").held
 }
 
@@ -495,7 +510,8 @@ fn caret_watch(from: IdRef<Baseline>) -> step::WaitForCaret {
 /// how that ended.
 async fn watch(cx: &mut Cx, from: IdRef<Baseline>) {
     let (question, watched) = AfterKey::new(caret_watch(from));
-    let said = match cx.send_key_then_ask(APP, question).await {
+    let window = at(APP, 1);
+    let said = match cx.send_key_then_ask(&window, question).await {
         Ok(mut got) => format!("{:?}", got.get(watched)),
         Err(why) => format!("{why:?}"),
     };

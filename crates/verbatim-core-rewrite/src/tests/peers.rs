@@ -7,16 +7,15 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{MOST_ABANDONED, Results};
 use verbatim_model::peer::{EndReason, Item, NoAnswer, Outcome, Refusal, fixtures};
 
-use super::{APP, OTHER, Rig, activated, ask, just_under, says, vitals};
+use super::{APP, OTHER, Rig, activated, ask, just_under, plan, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::tickets::after;
 use crate::probe::Woke;
-use crate::{Decision, Effect, Input, Peer};
+use crate::{Decision, Desktop, Effect, Input, Peer};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
     let mut rig = Rig::new();
-    rig.does(|cx| cx.serve(APP));
     rig.probe(|cx| ask(cx, APP, 1));
     assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
     rig.ready(APP);
@@ -86,10 +85,7 @@ fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
 fn a_peer_served_twice_is_run_once_and_answers_both_who_asked() {
     let mut rig = Rig::new();
     for _ in 0..2 {
-        rig.probe(|mut cx| async move {
-            cx.serve(APP);
-            ask(cx, APP, 1).await
-        });
+        rig.probe(|cx| ask(cx, APP, 1));
     }
     assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
     rig.ready(APP);
@@ -108,9 +104,9 @@ fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
     rig.took();
     // The second failure's replacement waits a second.
     rig.step(Input::PipeEnded(rig.generation(APP)));
-    rig.does(|cx| cx.serve(APP));
+    rig.probe(|cx| ask(cx, APP, 1));
     rig.pass(just_under(Duration::from_secs(1)));
-    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(rig.took(), ["say ReaderEnded"]);
     rig.pass(Duration::from_micros(1));
     assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
 }
@@ -159,7 +155,10 @@ fn a_new_generation_starts_afresh() {
     rig.step(Input::Answer(old, late));
     rig.ready(Peer::Listener);
     assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
-    rig.probe(|cx| ask(cx, Peer::Listener, 1));
+    rig.probe(|mut cx| async move {
+        let _ = cx.ask(Desktop, plan().0).await;
+        Ok(())
+    });
     let new = rig.generation(Peer::Listener);
     let held = verbatim_model::peer::HeldView {
         handled: verbatim_model::peer::Handled::NoneYet,
@@ -241,7 +240,7 @@ fn an_old_generations_id_is_not_there_and_is_not_sent() {
         let activate = verbatim_model::peer::step::Activate {
             subject: (&token).into(),
         };
-        let got = cx.ask(Peer::Listener, activate).await;
+        let got = cx.ask(Desktop, activate).await;
         cx.say(format!("{got:?}"));
         Ok(())
     });
@@ -336,18 +335,18 @@ fn a_peer_is_ended_for_its_vitals() {
     }
 }
 
+/// The supervisor, asked to run it again, says that its program is gone.
 #[test]
 fn an_applications_exit_lets_go_of_its_outpost() {
     let mut rig = Rig::new();
-    let follow = rig.listening();
     rig.up(APP);
     rig.up(OTHER);
-    let pid = verbatim_model::Pid(40);
-    rig.item(Peer::Listener, follow, Item::ProcessExited { pid });
-    assert_eq!(rig.took(), ["cancel Supervisor Withdrawn"]);
     let outpost = rig.generation(APP);
     rig.step(Input::PipeEnded(outpost));
-    rig.pass(Duration::from_secs(1));
+    rig.pass(Duration::ZERO);
+    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
+    rig.answer(Peer::Supervisor, Outcome::NotThere);
+    rig.pass(Duration::from_mins(1));
     assert_eq!(rig.took(), [""; 0]);
     assert!(rig.driver.core().peers().wants(OTHER));
     assert!(!rig.driver.core().peers().wants(APP));
@@ -394,30 +393,6 @@ fn a_second_ready_changes_nothing() {
     rig.took();
     rig.answer(APP, activated());
     assert_eq!(rig.took(), ["say Ok(None)"]);
-}
-
-/// Windows may give a new application the process id of one whose outpost
-/// is still ending.
-#[test]
-fn an_old_outposts_end_is_not_its_successors() {
-    let mut rig = Rig::new();
-    let follow = rig.listening();
-    rig.up(APP);
-    let old = rig.generation(APP);
-    let pid = verbatim_model::Pid(40);
-    rig.item(Peer::Listener, follow, Item::ProcessExited { pid });
-    rig.up(APP);
-    let new = rig.generation(APP);
-    assert_ne!(new, old);
-    rig.step(Input::PipeEnded(old));
-    rig.pass(Duration::from_secs(1));
-    assert_eq!(rig.took(), [""; 0], "no third is run");
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["ask 40 Activate", "say Ok(None)"]);
-    rig.step(Input::PipeEnded(new));
-    rig.pass(Duration::ZERO);
-    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
 }
 
 /// The shell waits once for each time it is told, so a time that has just

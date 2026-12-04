@@ -4,7 +4,7 @@ use std::sync::mpsc::{Sender, channel};
 
 use verbatim_model::peer::Time;
 
-use super::{APP, Rig, activated, ask, plan, says};
+use super::{APP, Rig, activated, ask, at, plan, says};
 use crate::{Core, Cx, Defect};
 
 /// Uses its context as it is dropped, and tells that it did.
@@ -45,7 +45,7 @@ fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
                 match goes {
                     Goes::Ends => {}
                     Goes::Strays => std::future::pending().await,
-                    Goes::Asks => drop(last.0.ask(APP, plan(1).0).await),
+                    Goes::Asks => drop(last.0.ask(&at(APP, 1), plan().0).await),
                     Goes::Pauses => {
                         last.0
                             .queue(crate::probe::Job::new("asks", |cx| ask(cx, APP, 1)));
@@ -88,7 +88,8 @@ fn a_ticket_dropped_in_a_change_ends_its_request_once() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.does(|cx| {
-        let call = cx.call(APP, plan(1).0, crate::features::RecordKey::Probe);
+        let key = crate::features::RecordKey::Probe;
+        let call = cx.call(&at(APP, 1), plan().0, key);
         cx.change(move |_core| drop(call));
         cx.say("after");
     });
@@ -138,9 +139,9 @@ mod sim {
             3 => cx.queue(says("it")),
             4 => drop(cx.send_key()),
             5 => cx.serve(APP),
-            6 => drop(cx.call(APP, plan(1).0, RecordKey::Probe)),
+            6 => drop(cx.call(&at(APP, 1), plan().0, RecordKey::Probe)),
             7 => drop(cx.due_in(Duration::ZERO, RecordKey::Probe)),
-            8 => drop(cx.ask(APP, plan(1).0).await),
+            8 => drop(cx.ask(&at(APP, 1), plan().0).await),
             9 => drop(cx.blocking(Clipboard::read()).await),
             _ => cx.run_pending().await,
         }

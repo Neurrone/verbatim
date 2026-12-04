@@ -23,7 +23,7 @@ let duplicate = cx.read_for(|core, id| core.queue.last_queued_focus().is(id), se
 
 ```rust
 /// eventHandler.py 330 to 332: follow focusRedirect before the commit
-let target = cx.ask(outpost, step::Related { .. }).await?;
+let target = cx.ask(node, step::Related { .. }).await?;
 ```
 
 ### Focus bounce: a focus handler hands focus to another object
@@ -79,7 +79,7 @@ cx.queue(FocusJob::retake());
 let mut p = Plan::new();
 let line = p.add(step::Ancestors { .. });
 let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
-let got = cx.ask(outpost, p).await?;
+let got = cx.ask(node, p).await?;
 ```
 
 ### Live system read at judgement time
@@ -199,7 +199,7 @@ fn find_overlay_classes(read: &FocusRead) -> FocusKind { /* NVDA's predicates, i
 let mut p = Plan::new();
 let read = p.add(step::Read::<FocusRead>::of(node));
 let target = p.add(step::Related { .. });
-let got = cx.ask(outpost, p).await?;   // got.get(read) and got.get(target), each a Result<_, NoAnswer>
+let got = cx.ask(node, p).await?;   // got.get(read) and got.get(target), each a Result<_, NoAnswer>
 ```
 
 ### Object that rewrites another's presentation
@@ -219,7 +219,7 @@ fn announce_line(line: &Line) -> Words { /* the worksheet rule reads the parent 
 - Trap: the outpost caching the flag holds a copy of an extension's rule.
 
 ```rust
-cx.ask(outpost, step::ReadText { .. }).await;   // the rule's field travels in the step
+cx.ask(node, step::ReadText { .. }).await;   // the rule's field travels in the step
 ```
 
 ### Gestures bound per object class

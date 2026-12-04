@@ -6,7 +6,7 @@ use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, StepRefus
 use verbatim_model::peer::{AfterKey, EndReason, NoAnswer, Outcome, Refusal, RequestNumber};
 
 use super::{
-    APP, OTHER, Rig, activated, ask, baseline, caret_key, caret_read, caret_watch, plan, says,
+    APP, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_watch, plan, says,
     unheld, watches,
 };
 use crate::machinery::driver::CHECK;
@@ -17,11 +17,13 @@ use crate::{Clipboard, Cx, Decision, Defect, Input, WaitPoint, WorkDone};
 /// Waits in every way there is, and gives up if any wait has no answer.
 async fn waits(mut cx: Cx) -> Result<(), NoAnswer> {
     cx.run_pending().await;
-    let (plan, activate) = plan(1);
-    cx.ask(APP, plan).await?.get(activate)?;
+    let (plan, activate) = plan();
+    let window = at(APP, 1);
+    cx.ask(&window, plan).await?.get(activate)?;
     let from = baseline(&mut cx).await;
     let (question, watched) = AfterKey::new(caret_watch(from));
-    cx.send_key_then_ask(APP, question).await?.get(watched)?;
+    let mut got = cx.send_key_then_ask(&window, question).await?;
+    got.get(watched)?;
     cx.blocking(Clipboard::read()).await?;
     cx.say("went on");
     Ok(())

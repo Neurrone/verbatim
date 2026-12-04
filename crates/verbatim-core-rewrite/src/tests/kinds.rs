@@ -9,8 +9,8 @@ use verbatim_model::property::PropertyId;
 use verbatim_model::tell::Payload;
 
 use super::{
-    APP, Rig, activated, ask, baseline, caret_key, caret_read, caret_watch, says, unheld, watch,
-    watches,
+    APP, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_watch, says, unheld,
+    watch, watches,
 };
 use crate::machinery::kinds::Kind;
 use crate::probe::Job;
@@ -131,8 +131,8 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
         question.add(step::Visible {
             subject: Subject::Focus,
         });
-        let ended = cx.send_key_then_ask(APP, question).await.map(|_answers| ());
-        cx.say(format!("{ended:?}"));
+        let ended = cx.send_key_then_ask(&at(APP, 1), question).await;
+        cx.say(format!("{:?}", ended.map(|_answers| ())));
         Ok(())
     });
     rig.answer(APP, caret_read());

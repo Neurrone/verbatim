@@ -12,10 +12,10 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 
 ```rust
 /// editableText.py 181 to 192, _caretMovementScriptHelper
-let start = cx.ask(outpost, step::Read::<CaretStart>::of(node)).await?;   // no answer: the job ends, which lets the key go
+let start = cx.ask(node, step::Read::<CaretStart>::of(node)).await?;   // no answer: the job ends, which lets the key go
 let (mut question, _) = AfterKey::new(step::WaitForCaret { .. });   // from the starting point
 let line = question.add(step::ReadText { .. });                           // the read that follows it
-let mut got = cx.send_key_then_ask(outpost, question).await?;             // the stroke goes before the watch's Ask
+let mut got = cx.send_key_then_ask(node, question).await?;                // the stroke goes before the watch's Ask
 let found = got.get(line)?;   // said even if the watch itself failed, as NVDA does
 cx.change(move |core| core.review.caret_moved(found.caret));
 cx.say(found.text);
@@ -30,7 +30,7 @@ cx.say(found.text);
 ```rust
 /// NVDAObjects/IAccessible/SysMonthCal32.py 21: send, then read the value
 cx.send_key()?;   // fails only if the key never reaches the program
-let day = cx.ask(outpost, step::Read::<DayRead>::of(node)).await?;
+let day = cx.ask(node, step::Read::<DayRead>::of(node)).await?;
 ```
 
 ### Send a key, then set own state
@@ -55,7 +55,7 @@ pass-through = true   # the call is due before the key's events
 ```rust
 /// globalCommands.py 333, script_leftMouseClick: speak, then act
 cx.say(msg!("left-click", "Left click"));
-cx.ask(outpost, step::Activate { .. }).await?;
+cx.ask(node, step::Activate { .. }).await?;
 ```
 
 ### Synchronous action, then speech by its result
@@ -96,7 +96,7 @@ action = "veto-focus"
 
 ```rust
 /// NVDAObjects/IAccessible/wx.py 51 to 60
-cx.ask(outpost, [/* probe: step undecided */]).await;
+cx.ask(window, [/* probe: step undecided */]).await;
 ```
 
 ### Deferring for the system to catch up
@@ -117,9 +117,9 @@ enum PendingForeground { Idle, Holding { window: WindowHandle, until: Due, held:
 
 ```rust
 /// wordDocument.py 1100: one job, one stage per try, each failure a typed outcome
-let moved = match cx.ask(outpost, [/* remote program */]).await {
+let moved = match cx.ask(node, [/* remote program */]).await {
     Ok(m) => m,
-    Err(_) => cx.ask(outpost, [/* object model */]).await?,
+    Err(_) => cx.ask(node, [/* object model */]).await?,
 };
 ```
 
@@ -299,7 +299,7 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 
 ```rust
 // given to the commit's transition: the new follow's Call replaces the old in the committed value, whose drop cancels the old follow
-let follow = cx.call(outpost, step::Follow::of(target), RecordKey::Focus);
+let follow = cx.call(target, step::Follow::of(target), RecordKey::Focus);
 ```
 
 ### Bounded callback queue that drops the oldest

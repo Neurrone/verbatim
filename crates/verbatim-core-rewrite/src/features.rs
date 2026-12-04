@@ -73,7 +73,6 @@ pub(crate) fn disturbances() -> [Job; 1] {
 pub(crate) fn told(item: Item) -> Option<Job> {
     match item {
         Item::Event(tell) => Some(Job::Probe(probe::told(*tell))),
-        Item::ProcessExited { pid } => Some(Job::Peers(peers::Job::Exited(pid))),
         _ => None,
     }
 }

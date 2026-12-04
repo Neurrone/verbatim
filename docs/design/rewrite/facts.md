@@ -19,7 +19,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | The foreground applied, the input desktop, the lock state and what it saved, the plain object's facts | `Foreground` | foreground, desktop and lock entries | jobs; `PlainAnswerer`; the driver, with the waiting entries: the last queued focus's lock-screen test | "Core", `Foreground` |
 | Which window is in front | Windows; Core keeps no copy | Windows | Core, which asks at its half-second check (Dickson, 2026-12-04); the listener, with each event | "The front window" |
 | An application's identity, creation time, sleep mode, hung windows and sound mark, backend verdicts, bars' last reported percentages, documents | its `Application` | its `Process` item's entry creates it; in-turn entries and wakes (a backend verdict by the job of the tell that carries it, a stall by a hung-window tell's job); its `ProcessExited` entry ends it | jobs; the hook view's publication (sleep) | "Core", `Application`; "The listener" |
-| The serving lifecycle of the listener, an application, a host | `Serving` in its peer record | the `PeerEnded` entry; the due's wake that asks `Serve` again | jobs | "Core", `Peers` |
+| The serving lifecycle of the listener, an application, a host | `Serving` in `Peers` | the first question about the program; the `PeerEnded` entry; the due's wake that asks `Serve` again; the `Gone` entry | jobs | "Core", `Peers` |
 | The listener's desktop follow, and an update of it out | the listener's `Extra`: `Following { follow }` or `Updating { follow, update }` | the listener's start, which asks the follow and one update; a filter change, asking a `Follow` of `Filters`; the update's wake | jobs; readiness; the pipe's order for which filters a tell passed | "What each ask means" |
 | Settings and the profile stack | `Settings` | in-turn jobs | jobs; the background-setting stamp (driver, at arrival); the listener's filters, sent | "Core", `Settings` |
 | Each feature's state (say-all with `held` and `spoken`, navigator, start marker, menus, typed word, elements list, the shell list's walk and items, extensions' lifecycle) | its record in `Features` | its jobs and wakes; the shell list's chosen row told by the GUI as an input | jobs; the say-all stamp at a key's arrival (driver) | the state plan, "Core: feature records"; "Who owns a request" |
@@ -97,7 +97,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|---|
 | Children: role, stage, target | `Children` | the supervisor's root, from `Serve`, `Cancel` and worker completions | the root | "The supervisor" |
 | Spares and their probes and backoff | `spares` | the root | the root | "The supervisor" |
-| A target's exit, for refusing a relaunch | the supervisor's target handle | Windows, through the waiter | the root | "What each ask means" |
+| A target's exit, for ending its outpost and refusing a relaunch | the supervisor's target handle | Windows, through the waiter | the root | "What each ask means" |
 | The instance mutex, the restart breaker's history, the session-ending mark, the watched fields' last values | the guardian | the guardian | the guardian | the guardian, sections 3, 6 and 8 |
 | A host's lanes: instance store, call state | `HostRoot` | the host's root | the root; the lane's worker by arena | extensions-design, "The host's root" |
 | What an instance holds | the host's lane, reported whole by `Holding` | the guest | Core's `held`, written by the reports alone | extensions-design, "Held views and generations" |
@@ -113,7 +113,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Give up the running job's wait; stop a request in a newer one's way | driver | the check's `InUse`; the requests' windows and programs; the announced focus | yes, but for what is in use, which is as old as its read |
 | A waiting entry ended at a peer's end | driver | the ids it names, the ended generation | yes |
 | The last queued focus skips a focus below the lock screen | driver | the newest lock state told, waiting or applied | yes |
-| A generation ends, or a peer that never became ready | driver | the pipe's end of file after every earlier message; the liveness judge's due and vitals; before `Ready`, the `Serve`'s `Final`, with nothing sent to the peer | not always: an answer still in the peer's pipe is read after the due is judged ("Liveness") |
+| A generation ends, or a peer that never became ready | driver | the pipe's end of file after every earlier message; the liveness judge's due and vitals; before `Ready`, the `Serve`'s `Final` or its due, 11 seconds after `Started`, with nothing sent to the peer | not always: an answer still in the peer's pipe is read after the due is judged ("Liveness") |
 | A request out to a hung window ends | driver | the shell's half-second check of the request's window | yes: its answers are driver inputs |
 | A held key's 150 ms release sends it | driver | the key line, its press time | yes; the window it reaches is whatever is in front, an accepted limitation (key holding, "Limitations") |
 | A held key its job let go is sent | driver | the key line | yes |
@@ -137,7 +137,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | A watch's check counts as the key's effect | outpost | the starting point; caret reads; UI Automation caret and text events of the followed node within 60 ms; the bound from the time Core sent the key, which the watch carries | yes: the watch is asked after Core has sent the key |
 | Skip an act after a `Cancel`; stop at `not_after` | outpost | Core's `Cancel` and due | yes |
 | Mark elements `Lost`; abandon a worker | outpost | Core's foreground-stop `Cancel`; its own destroy hook on the application | yes |
-| Refuse a relaunch for a gone target; launch only after the old one is reaped | supervisor | its own process handles | yes |
+| End an outpost as its target exits; refuse a relaunch for a gone target; launch only after the old one is reaped | supervisor | its own process handles | yes |
 | Readiness | Core, in turn | its keyboard hook installed; the first update of the listener's desktop follow answered; its first focus committed | yes: each is written in turn |
 | Restart or stop Core; a hang | guardian | exit codes; the busy stamp, `io_beat`, `startup_progress`; the breaker's history | yes |
 | Abandon a lane past the grace | extension host | its lane's call state and clock | yes |

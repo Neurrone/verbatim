@@ -18,10 +18,11 @@ use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::keys::KeyState;
 #[cfg(feature = "sim")]
 use crate::machinery::kinds::Kind;
-use crate::machinery::links::{Owner, Peer, Posed};
+use crate::machinery::links::{Owner, Posed};
 use crate::machinery::queue::{Entry, Front, Resume, Run, Waits, Work};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::{Read, Reads};
+use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::after;
 use crate::machinery::work::{ShellWork, WorkDone};
 
@@ -161,18 +162,19 @@ impl Shared {
 
     // The front job's waits.
 
-    /// Asks `peer` for the front job, which waits at `at` for `answer`, as
+    /// Asks about `about` for the front job, which waits at `at` for `answer`, as
     /// `waits` has it.
     pub(in crate::machinery) fn ask_front<A: Send + 'static>(
         &mut self,
         at: &'static Location<'static>,
-        peer: Peer,
+        about: Thing,
         asked: Prepared<A>,
         answer: Sender<Result<A, NoAnswer>>,
         waits: fn(RequestNumber) -> Waits,
     ) {
         let number = self.core.mint();
-        let posed = Posed::new(asked, number, self.core.timers.drops(), move |outcome| {
+        let drops = self.core.timers.drops();
+        let posed = Posed::new(asked, about.window, number, drops, move |outcome| {
             let _ = answer.send(outcome);
         });
         let Some(front) = self.core.queue.front_mut() else {
@@ -181,21 +183,21 @@ impl Shared {
         front.at = Some(at);
         front.run.waits = waits(number);
         let began = *front.run.began.get_or_insert(self.core.now);
-        self.ask_at(peer, posed, after(began, HANDLING_DEADLINE));
+        self.ask_at(about.reader, posed, after(began, HANDLING_DEADLINE));
     }
 
-    /// Sends the front job's key, and asks `peer` what it did, unless the
+    /// Sends the front job's key, and asks what it did to `about`, unless the
     /// program had it already or never will.
     pub(in crate::machinery) fn send_key_then_ask(
         &mut self,
         at: &'static Location<'static>,
-        peer: Peer,
+        about: Thing,
         question: AfterKey,
         answer: Sender<Result<Answers, NoAnswer>>,
     ) {
         let why = match self.pass_key() {
             Some(KeyState::Held) => {
-                return self.ask_front(at, peer, question.prepare(), answer, Waits::CaretWatch);
+                return self.ask_front(at, about, question.prepare(), answer, Waits::CaretWatch);
             }
             Some(KeyState::Sent) | None => NoAnswer::KeySent,
             Some(KeyState::Dropped) => NoAnswer::KeyNeverSent,
@@ -242,14 +244,14 @@ impl Shared {
 
     /// Asks for the front entry, unless its chain's due time has passed or
     /// something that ends its caret watch waits already.
-    fn ask_at(&mut self, peer: Peer, posed: Posed<()>, due: Time) {
+    fn ask_at(&mut self, reader: Reader, posed: Posed<()>, due: Time) {
         let why = if let Some((number, by)) = self.ends_watch() {
             self.log(Decision::Aborted(number, by));
             by.into()
         } else if due <= self.core.now {
             NoAnswer::NotResponding
         } else {
-            self.ask(peer, posed, due, Owner::Front);
+            self.ask(reader, posed, due, Owner::Front);
             return;
         };
         (posed.deliver)(Err(why));

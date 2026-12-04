@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use verbatim_core_rewrite::features::RecordKey;
 use verbatim_core_rewrite::probe::{Job, Nothing};
-use verbatim_core_rewrite::{Clipboard, Core, Cx, KeyState, Peer};
+use verbatim_core_rewrite::{Clipboard, Core, Cx, Desktop, KeyState, Peer};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Subject};
 use verbatim_model::peer::set::{property_set, props};
 use verbatim_model::peer::{IdRef, NoAnswer, Node, Plan, fixtures, step};
-use verbatim_model::request::FollowGroup;
+use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::{KeySeq, Pid};
 
 use crate::check::{Report, Reports, Rule};
@@ -34,21 +34,12 @@ pub(crate) struct Read {
     pub(crate) then: Then,
 }
 
-fn serves(peer: Peer) -> Job {
-    Job::new("serve", move |mut cx: Cx| async move {
-        cx.serve(peer);
-        Ok(())
-    })
-}
-
-/// Has the listener run.
-pub(crate) fn listener() -> Job {
-    serves(Peer::Listener)
-}
-
 /// Has the outpost of application `pid` run.
 pub(crate) fn outpost(pid: Pid) -> Job {
-    serves(Peer::Outpost(pid))
+    Job::new("serve", move |mut cx: Cx| async move {
+        cx.serve(Peer::Outpost(pid));
+        Ok(())
+    })
 }
 
 fn filters() -> Filters {
@@ -63,7 +54,7 @@ fn filters() -> Filters {
 pub(crate) fn follow() -> Job {
     Job::new("follow", |mut cx: Cx| async move {
         let follow = step::Follow::desktop(filters());
-        let call = cx.call(Peer::Listener, follow, RecordKey::Probe);
+        let call = cx.call(Desktop, follow, RecordKey::Probe);
         cx.change(|core| core.features.probe.keep_follow(Some(call)));
         Ok(())
     })
@@ -74,7 +65,7 @@ pub(crate) fn updates() -> Job {
     Job::new("update", move |mut cx: Cx| async move {
         if cx.read(|core| core.features.probe.follows()) {
             let change = step::ChangeFilters::new(filters());
-            let _ = cx.ask(Peer::Listener, change).await;
+            let _ = cx.ask(Desktop, change).await;
         }
         Ok(())
     })
@@ -97,10 +88,21 @@ pub(crate) fn says_for_record(found: Reports) -> Job {
     })
 }
 
-/// A plan of one step about window `window`.
-pub(crate) fn plan<S: step::Step>(window: u64, step: S) -> (Plan, verbatim_model::peer::Handle<S>) {
+/// Window `window`, which `peer` reads.
+pub(crate) fn at(peer: Peer, window: u64) -> NodeWindow {
+    let process = match peer {
+        Peer::Outpost(pid) => Some(pid),
+        _ => None,
+    };
+    NodeWindow {
+        process,
+        ..fixtures::window(window)
+    }
+}
+
+/// A plan of one step.
+pub(crate) fn plan<S: step::Step>(step: S) -> (Plan, verbatim_model::peer::Handle<S>) {
     let mut plan = Plan::new();
-    plan.in_window(fixtures::window(window));
     let handle = plan.add(step);
     (plan, handle)
 }
@@ -122,8 +124,8 @@ fn judge(window: u64, why: NoAnswer, found: &Reports) {
 /// Reads a node, as `read` says.
 pub(crate) async fn node(cx: &mut Cx, read: Read, found: &Reports) -> Option<IdRef<Node>> {
     let step = step::Read::<Nothing>::of(Subject::Focus).with_node();
-    let (asked, handle) = plan(read.window, step);
-    match cx.ask(read.peer, asked).await {
+    let (asked, handle) = plan(step);
+    match cx.ask(&at(read.peer, read.window), asked).await {
         Ok(mut got) => Some(got.get(handle).ok()?.node),
         Err(why) => {
             judge(read.window, why, found);
@@ -135,8 +137,8 @@ pub(crate) async fn node(cx: &mut Cx, read: Read, found: &Reports) -> Option<IdR
 /// Has `read`'s peer act on `node`; whether it knows the node.
 pub(crate) async fn activate(cx: &mut Cx, read: Read, node: IdRef<Node>, found: &Reports) -> bool {
     let subject = (&node).into();
-    let (asked, _) = plan(read.window, step::Activate { subject });
-    let got = cx.ask(read.peer, asked).await;
+    let (asked, _) = plan(step::Activate { subject });
+    let got = cx.ask(&at(read.peer, read.window), asked).await;
     if let Err(why) = &got {
         judge(read.window, *why, found);
     }
@@ -151,7 +153,7 @@ pub(crate) fn reads(read: Read, found: Reports) -> Job {
         match (node(&mut cx, read, &found).await, read.then) {
             (Some(node), Then::Keep) => {
                 let follow = step::Follow::of(&node, FollowGroup::Base, None);
-                let call = cx.call(read.peer, follow, RecordKey::Probe);
+                let call = cx.call(&node, follow, RecordKey::Probe);
                 cx.change(|core| core.features.probe.commit(Some(node), call));
             }
             (Some(node), Then::Activate) => {
@@ -175,6 +177,9 @@ property_set! {
 pub(crate) fn compares(found: Reports) -> Job {
     Job::new("compare", move |mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
+        let Some((first, _)) = elements.first().cloned() else {
+            return Ok(());
+        };
         let mut plan = Plan::new();
         let asked: Vec<_> = elements
             .into_iter()
@@ -183,11 +188,8 @@ pub(crate) fn compares(found: Reports) -> Job {
                 (read, element.1)
             })
             .collect();
-        if asked.is_empty() {
-            return Ok(());
-        }
         // Another reader's, or one that has ended, is not there.
-        if let Ok(mut got) = cx.ask(Peer::Listener, plan).await {
+        if let Ok(mut got) = cx.ask(&first, plan).await {
             for (read, runtime_id) in asked {
                 if let Ok(read) = got.get(read)
                     && read.runtime_id() != Some(&runtime_id)
@@ -217,14 +219,14 @@ pub(crate) fn calls(peer: Peer, window: u64, awaits: Awaits) -> Job {
     Job::new("call", move |mut cx: Cx| async move {
         if matches!(awaits, Awaits::Node) {
             let step = step::Read::<Nothing>::of(Subject::Focus).with_node();
-            let read = cx.call(peer, step, RecordKey::Probe);
+            let read = cx.call(&at(peer, window), step, RecordKey::Probe);
             cx.change(|core| core.features.probe.keep_read(read));
             return Ok(());
         }
         let node = cx.read(|core| core.features.probe.node().cloned());
         let subject = node.as_ref().map_or(Subject::Focus, Subject::from);
-        let (asked, _) = plan(window, step::Activate { subject });
-        let call = cx.call(peer, asked, RecordKey::Probe);
+        let (asked, _) = plan(step::Activate { subject });
+        let call = cx.call(&at(peer, window), asked, RecordKey::Probe);
         let kept = matches!(awaits, Awaits::Answer).then_some(call);
         cx.change(|core| core.features.probe.keep_call(kept));
         Ok(())
@@ -299,9 +301,10 @@ pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
         let _lasts = lasts;
         let asked = || {
             let subject = Subject::Focus;
-            plan(read.window, step::Activate { subject }).0
+            plan(step::Activate { subject }).0
         };
-        if let Err(why) = cx.ask(read.peer, asked()).await {
+        let window = at(read.peer, read.window);
+        if let Err(why) = cx.ask(&window, asked()).await {
             judge(read.window, why, &found);
         }
         match read.then {
@@ -313,7 +316,7 @@ pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
             let _ = cx.send_key();
             found.tell(Report::Passes(key));
         }
-        if let Err(why) = cx.ask(read.peer, asked()).await {
+        if let Err(why) = cx.ask(&window, asked()).await {
             judge(read.window, why, &found);
         }
         Ok(())

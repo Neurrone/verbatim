@@ -79,25 +79,22 @@ pub(crate) struct Posed<T> {
     pub(super) steps: Vec<BatchStep>,
     pub(super) names: Names,
     /// The window it is judged by: that of the first object it names with
-    /// one, or its own.
+    /// one, or of the thing it is about.
     pub(super) window: Option<NodeWindow>,
     pub(super) deliver: Deliver<T>,
 }
 
 impl<T> Posed<T> {
-    /// The request `number` that asks `asked`, whose outcome `deliver` hands
-    /// on.
+    /// The request `number` that asks `asked` about a thing in `window`, whose
+    /// outcome `deliver` hands on.
     pub(super) fn new<A: 'static>(
         asked: Prepared<A>,
+        window: Option<NodeWindow>,
         number: RequestNumber,
         notices: Sender<Notice>,
         deliver: impl FnOnce(Result<A, NoAnswer>) -> T + Send + 'static,
     ) -> Self {
-        let Prepared {
-            mut steps,
-            window,
-            parse,
-        } = asked;
+        let Prepared { mut steps, parse } = asked;
         let mut names = Names::new();
         steps.names_ids(&mut |named| names.push(named.release()));
         let judged_by = names.iter().flatten().find_map(|object| object.window());
@@ -272,6 +269,8 @@ pub(super) enum State {
     Starting {
         /// What it is asked once ready.
         waiting: Vec<Unsent>,
+        /// When it is given up, once its process has started.
+        due: Option<Due>,
     },
     /// It takes requests.
     Up(Generation),
@@ -304,11 +303,10 @@ impl Links {
         self.links.get_mut(&generation)
     }
 
-    /// The newest generation of `peer`, whose older ones are ending.
+    /// The generation of `peer` that is starting or up.
     pub(super) fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
         self.links
             .iter()
-            .rev()
             .find_map(|(generation, link)| (link.peer == peer).then_some(*generation))
     }
 
@@ -425,8 +423,8 @@ pub struct Serving {
 
 #[derive(Debug)]
 enum ServingState {
-    /// The supervisor was asked to run this generation of it.
-    Served { by: PeerGeneration },
+    /// The supervisor was asked to run it.
+    Served,
     /// It ended; it is run again once this comes.
     WaitingOut { until: Due },
 }
@@ -474,10 +472,10 @@ impl Peers {
     }
 
     /// The supervisor is asked to run the peer.
-    pub(super) fn served(&mut self, peer: Peer, by: PeerGeneration, now: Time) {
+    pub(super) fn served(&mut self, peer: Peer, now: Time) {
         let failures = self.serving.get(&peer).map_or(0, |before| before.failures);
         let serving = Serving {
-            state: ServingState::Served { by },
+            state: ServingState::Served,
             since: now,
             failures,
             _not_send: NotSend::default(),
@@ -485,22 +483,15 @@ impl Peers {
         self.serving.insert(peer, serving);
     }
 
-    /// The peer's owner is gone.
+    /// The peer's program is gone.
     pub(super) fn gone(&mut self, peer: Peer) {
         self.serving.remove(&peer);
     }
 
-    /// This generation of the peer ended; how long its replacement waits,
-    /// `None` when Core wants none run or has another already.
-    pub(super) fn failed(
-        &mut self,
-        peer: Peer,
-        generation: PeerGeneration,
-        now: Time,
-    ) -> Option<Duration> {
-        let serving = self.serving.get_mut(&peer)?;
-        matches!(serving.state, ServingState::Served { by } if by == generation)
-            .then(|| serving.failed(now))
+    /// The peer ended; how long its replacement waits, `None` when Core wants
+    /// none run.
+    pub(super) fn failed(&mut self, peer: Peer, now: Time) -> Option<Duration> {
+        Some(self.serving.get_mut(&peer)?.failed(now))
     }
 
     /// The peer is run again once `until` comes.
