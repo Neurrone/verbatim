@@ -73,7 +73,8 @@ Job.tag: Option<Tag> -- owner
 Job.policy: Policy -- owner
 Job.arrive: Arrive -- handle
 Job.leaves: Option<&'static str> -- owner
-Job.held: Option<KeySeq> -- owner
+Job.key: Option<HeldKey> -- owner
+Job.names: Vec<IdName> -- owner
 Job.script: Script -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<u64> -- owner
@@ -141,7 +142,6 @@ Driver.core: Core -- owner
 Driver.wanted: (Sender<Wanted>, Receiver<Wanted>) -- handle
 Driver.notices: Receiver<Notice> -- handle
 Driver.hang: Option<Due> -- handle
-Driver.cancels: BTreeMap<PeerGeneration, Vec<(RequestNumber, CancelReason)>> -- owner
 Driver.wake_at: Option<Time> -- own-outbound-record
 Driver.effects: Vec<Effect> -- owner
 Driver.disturbs: bool -- configuration
@@ -151,16 +151,17 @@ NotSend.0: PhantomData<*const ()> -- handle
 Named.of: PeerGeneration -- owner
 Named.minted: Minted -- cache-of-application-data
 Named.kind: PhantomData<*const K> -- handle
-Brought.by: PeerGeneration -- owner
-Brought.ids: Vec<Option<Minted>> -- owner
-EntryIds.brought: BTreeMap<NonZeroU64, Brought> -- owner
+EntryIds.held: BTreeMap<IdPlace, (PeerGeneration, Minted)> -- owner
 EntryIds.not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
+HeldKey.key: KeySeq -- owner
+HeldKey.drops: Drops -- handle
 InLine::Held.key: KeySeq -- owner
 InLine::Held.stroke: HeldStroke -- owner
 InLine::Held.release: Due -- handle
 InLine::Passed.0: HeldStroke -- owner
+InLine::Dropped.0: KeySeq -- owner
 InLine::Deferred.pressed: bool -- owner
 InLine::Deferred.stroke: Stroke -- owner
 KeyLine.line: VecDeque<InLine> -- owner
@@ -168,10 +169,10 @@ KeyLine.not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/links.rs
 Peer::Outpost.0: Pid -- owner
-Owner::Front.0: Deliver -- request-table
+Owner::Front.0: Deliver<()> -- request-table
 Owner::Record.0: RecordKey -- request-table
 Owner::Record.1: Ends -- request-table
-Owner::Record.2: Deliver -- request-table
+Owner::Record.2: Deliver<AnyOutcome> -- request-table
 Owner::Serve.0: PeerGeneration -- request-table
 Owner::Listen.0: PeerGeneration -- request-table
 Owner::Barrier.0: PeerGeneration -- request-table
@@ -192,7 +193,7 @@ Generation.counted: Counted -- owner
 Generation.told: Handled -- own-outbound-record
 Generation.life: Life -- owner
 Generation.withdrawn: Vec<(RequestNumber, NodeWindow)> -- request-table
-State::Starting.pid: Option<Pid> -- owner
+Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Up.0: Generation -- owner
 Link.peer: Peer -- owner
@@ -267,6 +268,7 @@ Utterances.not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/machinery/tickets.rs
 Notice::Call.0: RequestNumber -- owner
 Notice::Due.0: TimerNumber -- handle
+Notice::Key.0: KeySeq -- owner
 Notice::Misread.0: RequestNumber -- owner
 Call.number: RequestNumber -- owner
 Call.names: Vec<(PeerGeneration, Id)> -- owner
@@ -279,7 +281,7 @@ Due.not_send: NotSend -- handle
 Timed::Record.0: RecordKey -- owner
 Timed::Request.0: RequestNumber -- owner
 Timed::Silent.0: PeerGeneration -- owner
-Timed::Key.0: verbatim_model::KeySeq -- owner
+Timed::Key.0: KeySeq -- owner
 Timers.last: u64 -- owner
 Timers.waiting: BTreeMap<TimerNumber, (Time, Timed)> -- owner
 Timers.drops: Drops -- handle
@@ -1125,6 +1127,7 @@ Watch.node: Option<Id> -- ordered-snapshot the batch's wait, which never changes
 Watch.word: bool -- owner
 Watch.next: Time -- owner
 Watch.brought: bool -- owner
+
 ## crates/verbatim-outpost-logic/src/charge.rs
 Request.generation: u64 -- owner
 Request.number: u64 -- owner

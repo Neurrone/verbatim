@@ -150,9 +150,8 @@ struct Application {
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
 enum Serving<Extra> { Served { by: PeerGeneration, extra: Extra }, WaitingOut { until: Due } }   // the listener's, an application's and a host's one serving lifecycle, moved in turn
-// the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Started, Ready, a Serve's Final before Ready, and the peer's end
-enum Link { Starting { pid: Started, waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each Ended and queues PeerEnded
-enum Started { NotYet, Pid(Pid) }
+// the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Ready, a Serve's Final before Ready, and the peer's end
+enum Link { Starting { waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each Ended and queues PeerEnded
 ```
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Due, sound: Sound } }` with `enum Sound { Owed, Played }`.
@@ -199,14 +198,14 @@ enum Integrity { Level(u32), Unreadable(QueryError) }
 enum InputDesktop { User, Other { return_check: Due } }
 enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 
-enum Stroke { Held { release: Due }, Deferred { state: Pressed } }   // release: 150 ms from the press, fired by the driver whatever the front; a passed stroke leaves the line
+enum Stroke { Held { release: Due }, Passed, Dropped, Deferred { state: Pressed } }   // release: 150 ms from the press, fired by the driver whatever the front; Passed: let go by its job behind an earlier held stroke; Dropped: never sent, kept until its job lets go; a sent stroke leaves the line
 
 enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 enum Role { Leader { control: Control, muted: Muted }, Follower }
 enum Control { Local, Remote }
 ```
 
-- The key line, its `Stroke`s and say-all's modifier carry-over, is the driver's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's 150 ms release fires, and when a job passes a key with `core.pass` (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)). Core's process is the one sender of every key; a stroke goes with every transition deferred behind it up to the next unsent held stroke, in one `SendInput`.
+- The key line, its `Stroke`s and say-all's modifier carry-over, is the driver's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's 150 ms release fires, and when a job passes its key or lets it go (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)). Core's process is the one sender of every key; a stroke goes with every transition deferred behind it up to the next unsent held stroke, in one `SendInput`.
 - Core's own integrity level is read once at start, not per foreground.
 - The mouse: `LastReported<Point>`. The hook view: a publication carrying the version of Core's records it was computed from.
 

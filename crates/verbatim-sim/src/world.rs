@@ -67,7 +67,7 @@ impl Keyboard {
     }
 
     /// Holds the press of a key with a command.
-    pub(crate) fn press(&mut self, now: Time) -> (KeySeq, Input) {
+    pub(crate) fn press(&mut self, now: Time) -> (KeySeq, Press) {
         self.last = KeySeq::after(self.last);
         let stroke = HeldStroke {
             stroke: self.stroke(40),
@@ -77,10 +77,7 @@ impl Keyboard {
             key: SentTransition::Held(stroke.clone()),
             held: Some((self.last, Time(now.0 + HELD_FOR))),
         });
-        (
-            self.last,
-            Input::Pressed(Press::new(self.last, Some(stroke), now)),
-        )
+        (self.last, Press::new(self.last, Some(stroke), now))
     }
 
     /// Takes a letter's press or release, which the hook lets through unless
@@ -97,11 +94,24 @@ impl Keyboard {
         Some(Input::Deferred { stroke, pressed })
     }
 
-    /// A job passed `key`.
+    /// The running job passed `key`, with every key ahead of it.
     pub(crate) fn passed(&mut self, key: KeySeq) {
+        for kept in &mut self.kept {
+            kept.held = kept.held.filter(|(held, _)| *held > key);
+        }
+    }
+
+    /// The job of `key` ended.
+    pub(crate) fn let_go(&mut self, key: KeySeq) {
         for kept in &mut self.kept {
             kept.held = kept.held.filter(|(held, _)| *held != key);
         }
+    }
+
+    /// Drops what is kept; whether a key is held.
+    pub(crate) fn reset(&mut self) -> bool {
+        let mut kept = std::mem::take(&mut self.kept).into_iter();
+        kept.any(|kept| kept.held.is_some())
     }
 
     /// Core sends `keys`; what is wrong with that.

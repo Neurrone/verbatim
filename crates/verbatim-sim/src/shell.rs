@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 use verbatim_core_rewrite::probe::Woke;
 use verbatim_core_rewrite::{
-    Decision, Defect, Effect, Input, Peer, ShellWork, SpeechItem, Tag, WorkDone,
+    Decision, Defect, Effect, Input, KeyState, Peer, ShellWork, SpeechItem, Tag, WorkDone,
 };
 use verbatim_model::peer::{
     AbortedBy, Asked, Bound, CancelReason, PeerGeneration, RequestNumber, Time, ToPeer,
@@ -186,7 +186,15 @@ impl Sim {
         while let Ok(report) = self.found.1.try_recv() {
             match report {
                 Report::Broke(Broken { rule, how }) => self.broke(rule, how),
-                Report::Passed(key) => self.keyboard.passed(key),
+                Report::Passes(key) => self.keyboard.passed(key),
+                Report::Ended(key) => {
+                    self.keyboard.let_go(key);
+                    let state = self.core.core().keys().state(key);
+                    if state != KeyState::Sent {
+                        let how = format!("the job of {key:?} has ended, and it is {state:?}");
+                        self.broke(Rule::Keys, how);
+                    }
+                }
                 Report::Awaits(utterance) => self.awaited.push(utterance),
                 Report::Never(number) => drop(self.never.insert(number)),
                 Report::Worked(text) => {

@@ -82,6 +82,8 @@ pub enum Fault {
     Together,
     /// An event reached Core with an awaited answer on its way.
     Between,
+    /// The hook dropped a held key whose job had yet to pass it.
+    KeyDropped,
 }
 
 /// A pipe, first in and first out.
@@ -125,6 +127,8 @@ pub(crate) enum Later {
     Happens(u64, Happened),
     /// A letter is pressed or released.
     Types(bool),
+    /// The hook drops the keys it keeps.
+    ResetKeys,
     /// An application starts.
     Launch,
 }
@@ -410,6 +414,12 @@ impl Sim {
                     if let Some(input) = self.keyboard.types(pressed) {
                         self.feed(input);
                     }
+                }
+                Later::ResetKeys => {
+                    if self.keyboard.reset() {
+                        self.reached.insert(Fault::KeyDropped);
+                    }
+                    self.feed(Input::KeysReset);
                 }
                 Later::Launch => self.launch(),
             },
@@ -793,17 +803,21 @@ impl Sim {
         self.queue(job);
     }
 
-    /// Presses a key the hook holds, and queues its command. A letter may
-    /// follow it.
+    /// Presses a key the hook holds, with its command. A letter may follow
+    /// it.
     fn press(&mut self, read: Read) {
-        let (key, pressed) = self.keyboard.press(self.now);
+        let (key, press) = self.keyboard.press(self.now);
         self.pressed(key);
-        self.feed(pressed);
         let found = self.found.0.clone();
-        self.queue(match self.profile.press {
+        let job = match self.profile.press {
             Some(job) => job(key, found),
-            None => jobs::passes(key, read, found),
-        });
+            None => jobs::caret(key, read, found),
+        };
+        self.feed(Input::Pressed(press, Some(job)));
+        if self.profile.faults && self.chooser.draw(Stream::Script, 8) == 7 {
+            let at = after(self.now, 10_000);
+            self.later.push((at, Later::ResetKeys));
+        }
         if self.chooser.draw(Stream::Script, 2) == 1 {
             let types = [(20_000, true), (90_000, false)];
             let types = types.map(|(wait, down)| (after(self.now, wait), Later::Types(down)));

@@ -14,13 +14,13 @@ use verbatim_model::peer::{
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValues};
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 
-use super::{APP, Rig, activated, ask, just_under, plan, says, vitals};
+use super::{APP, OTHER, Rig, activated, ask, just_under, plan, says, vitals};
 use crate::features::RecordKey;
 use crate::machinery::driver::{HANG_CHECK, SILENT_FOR};
 use crate::probe::{Job, Nothing, Stage, Woke};
 use crate::{
-    Clipboard, Cx, Decision, Defect, Ended, Ends, Input, Peer, SpeechItem, Tag, WorkDone,
-    WorkFailed,
+    Clipboard, Cx, Decision, Defect, Ended, EndedWaiting, Ends, Input, Peer, SpeechItem, Tag,
+    WorkDone, WorkFailed,
 };
 
 property_set! {
@@ -832,4 +832,90 @@ fn late_blocking_work_is_not_the_next_works_answer() {
     let work = rig.work.expect("work began");
     rig.step(Input::Worked(work, Some(WorkDone::Written(Ok(())))));
     assert_eq!(rig.took(), ["say Ok(Ok(()))"]);
+}
+
+/// Has a job read node 1, and then in one change ask its application
+/// something and queue a job that acts on the node. Another job runs between
+/// the two, until it is answered.
+fn queues_a_job_about_a_node(rig: &mut Rig) {
+    rig.up(APP);
+    rig.up(OTHER);
+    rig.probe(|mut cx: Cx| async move {
+        let read = step::Read::<Named>::of(Subject::Focus);
+        let found = cx.ask(Stage::Read, APP, read.with_node()).await;
+        let node = found.expect("answered").expect("read").node;
+        let node = node.expect("a node");
+        cx.apply(move |core| {
+            let (asked, _) = plan(1);
+            let call = core.call(APP, asked, RecordKey::Probe, Ends::Never);
+            core.features.probe.keep_call(Some(call));
+            let activate = Activate {
+                subject: (&node).into(),
+            };
+            core.push(Job::new("between", |cx| ask(cx, Stage::Read, OTHER, 1)));
+            let acts = Job::new("acts", move |mut cx: Cx| async move {
+                let got = cx.ask(Stage::Read, APP, activate).await;
+                cx.apply(move |core| core.say(format!("{got:?}"))).await;
+                Ended::Done
+            });
+            core.push(acts.naming(&node));
+        })
+        .await;
+        Ended::Done
+    });
+    let answer = node_answer(rig, 1);
+    rig.took();
+    rig.answer(APP, answer);
+    assert_eq!(rig.took(), ["ask 40 Activate", "ask 50 Activate"]);
+}
+
+#[test]
+fn a_queued_job_keeps_the_ids_it_names_until_it_ends() {
+    let mut rig = Rig::new();
+    queues_a_job_about_a_node(&mut rig);
+    let outpost = rig.generation(APP);
+    let side = &rig.peers[&outpost];
+    assert_eq!(side.kept.len(), 1, "the ask before it was queued names it");
+    rig.answer(OTHER, activated());
+    assert_eq!(rig.took(), ["say Ok(None)", "ask 40 Activate"]);
+    rig.answer(APP, activated());
+    assert_eq!(rig.took(), ["say Ok(Ok(None))"]);
+    assert_eq!(kept(&mut rig), [0; 0]);
+}
+
+#[test]
+fn a_queued_job_is_dropped_when_the_reader_of_an_id_it_names_ends() {
+    let mut rig = Rig::new();
+    queues_a_job_about_a_node(&mut rig);
+    let outpost = rig.generation(APP);
+    rig.step(Input::PipeEnded(outpost));
+    let ended = Decision::EndedWaiting(EndedWaiting::PeerEnded(outpost));
+    assert!(rig.decisions.contains(&ended));
+    rig.answer(OTHER, activated());
+    assert_eq!(rig.took(), ["say Ok(None)"], "the job between runs alone");
+}
+
+#[test]
+fn a_key_is_sent_when_a_peers_end_drops_its_job() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.up(OTHER);
+    let pushes = Job::of_key("pushes", |mut cx: Cx, key| async move {
+        let read = step::Read::<Named>::of(Subject::Focus);
+        let found = cx.ask(Stage::Read, APP, read.with_node()).await;
+        let node = found.expect("answered").expect("read").node;
+        let node = node.expect("a node");
+        cx.apply(move |core| {
+            core.push(Job::new("between", |cx| ask(cx, Stage::Read, OTHER, 1)));
+            core.push(says("acts").naming(&node).owning(key));
+        })
+        .await;
+        Ended::Done
+    });
+    super::keys::press(&mut rig, 1, pushes);
+    let answer = node_answer(&rig, 1);
+    rig.answer(APP, answer);
+    assert_eq!(rig.took(), ["ask 40 Read", "ask 50 Activate"]);
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(rig.took(), ["keys held 1"]);
 }

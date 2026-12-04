@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use verbatim_core_rewrite::probe::{Job, Stage};
-use verbatim_core_rewrite::{Cx, Ended, Peer};
+use verbatim_core_rewrite::{Cx, Ended, KeyState, Peer};
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step;
 use verbatim_model::{KeySeq, Pid};
@@ -87,6 +87,7 @@ fn faults_keep_the_rules_and_every_kind_is_reached() {
         Fault::Gone,
         Fault::Together,
         Fault::Between,
+        Fault::KeyDropped,
     ];
     assert_eq!(reached, BTreeSet::from(every));
 }
@@ -133,16 +134,16 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
     }
 }
 
-/// Acts after a slow read on whether `key` was held before it.
+/// Acts after a slow read on what had become of `key` before it.
 fn carries_across_ask(key: KeySeq, _found: Reports) -> Job {
-    Job::new("carries", move |mut cx: Cx| async move {
-        let held = cx.read(move |core| core.keys().holds(key)).await;
+    Job::of_key("carries", move |mut cx: Cx, held| async move {
+        let state = cx.read(move |core| core.keys().state(key)).await;
         let subject = Subject::Focus;
         let (asked, _) = jobs::plan(1, step::Activate { subject });
         let peer = Peer::Outpost(APPS[0]);
         let _ = cx.ask(Stage::Read, peer, asked).await;
-        if held {
-            cx.apply(move |core| core.pass(key)).await;
+        if let (KeyState::Held, Some(held)) = (state, held) {
+            cx.apply(move |core| core.pass(held)).await;
         }
         Ended::Done
     })

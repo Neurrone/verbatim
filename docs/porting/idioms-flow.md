@@ -7,14 +7,14 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer is applied it passes the key with `core.pass(press)`, so the driver's key line sends the stroke, and asks the watch, `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. The stages' abort causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a key so released says nothing. Any probe other than the caret is undecided (index, "Undecided").
+- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer is applied it passes the key with `core.pass(held)`, `held` being the key itself, which the job owns, so the driver's key line sends the stroke, and asks the watch, `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. The stages' abort causes are NVDA's `isScriptWaiting` and pending-focus checks, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a key so released says nothing. Any probe other than the caret is undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 ```rust
 /// editableText.py 181 to 192, _caretMovementScriptHelper
 let start = cx.ask(Stage::Start /* aborted by Command, Focus */, outpost, step::Read::<CaretStart>::of(node)).await;
-// a stage ended, or the stroke already released by its 150 ms bound (the key line read again): pass silently and return
-let watch = cx.apply(|core| { core.pass(press); core.call_watch(start) }).await;   // the stroke goes before the watch's Ask
+// a stage ended, or the stroke already sent or dropped (the key line read again): return, which lets the key go
+let watch = cx.apply(|core| { core.pass(held); core.call_watch(start) }).await;   // the stroke goes before the watch's Ask
 let watched = cx.ask(
     Stage::Watch /* aborted by Command, Focus */,
     outpost,
@@ -32,7 +32,7 @@ cx.apply(|core| { core.review.caret_moved(found.caret); core.say(found.text) }).
 
 ```rust
 /// NVDAObjects/IAccessible/SysMonthCal32.py 21: send, then read the value
-cx.apply(|core| core.pass(press)).await;                                    // the stroke's SendInput is emitted as this closure returns
+cx.apply(|core| core.pass(held)).await;                                     // the stroke's SendInput is emitted as this closure returns
 let read = cx.ask(Stage::Read /* aborted by Command */, outpost, step::Read::<DayRead>::of(node)).await;   // its Ask follows the stroke
 ```
 
@@ -131,7 +131,7 @@ let moved = match cx.ask(Stage::MoveRemote, outpost, [/* remote program */]).awa
 ### Nested pump inside a handler
 
 - NVDA: calls `api.processPendingEvents` inside a script or handler so queued events run first, then continues, often checking the focus again. `api.py:381`; `NVDAObjects/IAccessible/__init__.py:2035`; `browseMode.py:768`; `editableText.py:96`; `NVDAObjects/window/edit.py:1076`; `NVDAObjects/window/excel.py:1222`; `appModules/msimn.py:92`; `appModules/winamp.py:77`.
-- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate or an abort cause is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, and reads every fact after it, not before; the world-change check catches a read carried across it.
+- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate or an abort cause is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
 - Trap: re-entering Core's step from inside a job breaks the one-job-at-a-time order; a "pump" in a reader cannot run Core's queue at all, so a literal port becomes a sleep and a re-read.
 
 ```rust

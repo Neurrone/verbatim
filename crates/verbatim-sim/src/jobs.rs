@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use verbatim_core_rewrite::features::RecordKey;
 use verbatim_core_rewrite::probe::{Job, Nothing, Stage};
-use verbatim_core_rewrite::{Clipboard, Cx, Ended, Ends, Peer, Tag};
+use verbatim_core_rewrite::{Clipboard, Cx, Ended, Ends, HeldKey, KeyState, Peer, Tag};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Subject};
 use verbatim_model::peer::{EndReason, IdRef, Node, Plan, Unanswered, fixtures, step};
@@ -257,27 +257,42 @@ pub(crate) fn copies(stage: Stage, found: Reports) -> Job {
     })
 }
 
-/// Passes the held key `key`, after a read when it is still held.
-pub(crate) fn passes(key: KeySeq, read: Read, found: Reports) -> Job {
-    Job::new("caret key", move |mut cx: Cx| async move {
-        let (asked, _) = plan(
-            read.window,
-            step::Activate {
-                subject: Subject::Focus,
-            },
-        );
+/// Held by the job of this key for as long as it lasts.
+struct Lasts(KeySeq, Reports);
+
+impl Drop for Lasts {
+    fn drop(&mut self) {
+        self.1.tell(Report::Ended(self.0));
+    }
+}
+
+/// The job of the held key `key`: it passes the key after a read, unless the
+/// key has gone or `read` lets its node go. One that acts on its node first
+/// runs what is pending, as NVDA's pass-through script does.
+pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
+    let lasts = Lasts(key, found.clone());
+    let script = move |mut cx: Cx, held: Option<HeldKey>| async move {
+        let _lasts = lasts;
+        let subject = Subject::Focus;
+        let (asked, _) = plan(read.window, step::Activate { subject });
         let _ = cx.ask(read.stage, read.peer, asked).await;
-        if cx.read(move |core| core.keys().holds(key)).await {
+        match read.then {
+            Then::Keep => {}
+            Then::LetGo => return Ended::Done,
+            Then::Activate => cx.run_pending(read.stage).await,
+        }
+        let state = cx.read(move |core| core.keys().state(key)).await;
+        if let (KeyState::Held, Some(held)) = (state, held) {
             cx.apply(move |core| {
-                core.pass(key);
-                found.tell(Report::Passed(key));
+                core.pass(held);
+                found.tell(Report::Passes(key));
             })
             .await;
         }
         Ended::Done
-    })
-    .tagged(Tag::Command)
-    .leaving("left", key)
+    };
+    let job = Job::of_key("caret key", script);
+    job.tagged(Tag::Command).leaving("left")
 }
 
 /// Queues `count` jobs with one tag, each replacing those before it.

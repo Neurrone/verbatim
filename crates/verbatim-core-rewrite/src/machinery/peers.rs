@@ -3,6 +3,7 @@
 
 use verbatim_model::Pid;
 use verbatim_model::peer::PeerGeneration;
+use verbatim_names_ids::NamesPlaces;
 
 use super::cx::Cx;
 use super::links::Peer;
@@ -11,7 +12,7 @@ use super::tickets::Wake;
 use crate::features::RecordKey;
 
 /// What became of a peer.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, NamesPlaces)]
 pub enum Job {
     /// This generation of it ended.
     Ended(Peer, PeerGeneration),
@@ -48,7 +49,7 @@ impl Entry for Job {
 pub(crate) async fn wake(peer: Peer, wake: Wake, mut cx: Cx) -> Ended {
     cx.apply(move |core| {
         if core.peers.waited_out(peer, wake) {
-            core.serve(peer);
+            core.start(peer);
         }
     })
     .await;

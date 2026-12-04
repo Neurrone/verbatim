@@ -904,6 +904,18 @@ impl Batch {
         Ok(Self { ids, steps })
     }
 
+    /// The batch that asks a peer how it is.
+    #[must_use]
+    pub fn barrier() -> Self {
+        Self {
+            ids: Vec::new(),
+            steps: vec![BatchStep {
+                op: Barrier {}.into(),
+                when: None,
+            }],
+        }
+    }
+
     /// The steps.
     #[must_use]
     pub fn steps(&self) -> &[BatchStep] {

@@ -3,11 +3,12 @@
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
+use verbatim_model::UtteranceId;
 use verbatim_model::peer::{Asks, IdRef, Kind, PeerGeneration, Time, Unanswered};
-use verbatim_model::{KeySeq, UtteranceId};
 
 use super::ids::{EntryIds, Named};
-use super::links::{Peer, Posed};
+use super::keys::HeldKey;
+use super::links::{AnyOutcome, Peer, Posed};
 use super::speech::Speech;
 use super::tickets::{Call, Due, Ends, Timed};
 use crate::core::Core;
@@ -17,11 +18,11 @@ use crate::features::{Job, RecordKey};
 /// sent for it sees every record as the change left it.
 pub(crate) enum Emit {
     Say(UtteranceId, Speech),
-    Push(Job),
-    Call(Peer, RecordKey, Ends, Posed),
+    Push(Job, EntryIds),
+    Call(Peer, RecordKey, Ends, Posed<AnyOutcome>),
     Serve(Peer, PeerGeneration),
     Unserve(Peer),
-    Pass(KeySeq),
+    Pass(HeldKey),
 }
 
 /// Core's records in a job's turn, with what the job may emit.
@@ -83,9 +84,11 @@ impl<'a> Turn<'a> {
         utterance
     }
 
-    /// Queues `job`.
+    /// Queues `job`, which holds the ids it names as the running one does.
     pub fn push(&mut self, job: impl Into<Job>) {
-        self.emitted.push(Emit::Push(job.into()));
+        let job = job.into();
+        let ids = self.ids().map_or_default(|ids| ids.named_by(&job));
+        self.emitted.push(Emit::Push(job, ids));
     }
 
     /// A time `delay` from now, at which the record `key` is woken.
@@ -110,8 +113,8 @@ impl<'a> Turn<'a> {
         let ids = self.core.queue.front().map_or(&none, |front| &front.ids);
         let posed = Posed::new(batch, ids, (number, opens), drops.clone(), |outcome| {
             let outcome: Result<B::Answer, Unanswered> = outcome;
-            let outcome: Box<dyn std::any::Any + Send> = Box::new(outcome);
-            Some(outcome)
+            let outcome: AnyOutcome = Box::new(outcome);
+            outcome
         });
         let names = posed.table.values().flatten();
         let names = names.map(|(of, minted)| (*of, minted.id));
@@ -120,14 +123,22 @@ impl<'a> Turn<'a> {
         call
     }
 
-    /// Passes the held key `key` to the program, with every key behind it
-    /// up to the next held one.
-    pub fn pass(&mut self, key: KeySeq) {
+    /// Sends the program the held key `key`, ahead of what this change asks
+    /// next, with every key ahead of it and those behind it up to the next
+    /// held one.
+    pub fn pass(&mut self, key: HeldKey) {
         self.emitted.push(Emit::Pass(key));
     }
 
-    /// Has the supervisor run `peer`.
+    /// Has the supervisor run `peer`, unless Core wants it run already.
     pub fn serve(&mut self, peer: Peer) {
+        if !self.core.peers.wants(peer) {
+            self.start(peer);
+        }
+    }
+
+    /// Has the supervisor run `peer` anew.
+    pub(super) fn start(&mut self, peer: Peer) {
         let now = self.core.now;
         let generation = PeerGeneration(self.core.mint());
         self.core.peers.served(peer, generation, now);
@@ -167,17 +178,4 @@ pub(crate) fn after(now: Time, delay: Duration) -> Time {
         now.0
             .saturating_add(u64::try_from(delay.as_micros()).unwrap_or(u64::MAX)),
     )
-}
-
-/// What the ending of an entry that never ran may do: pass its held key.
-#[derive(Debug)]
-pub struct EndCx<'a> {
-    pub(super) passed: &'a mut Vec<KeySeq>,
-}
-
-impl EndCx<'_> {
-    /// Passes the held key `key`, in press order.
-    pub fn pass(&mut self, key: KeySeq) {
-        self.passed.push(key);
-    }
 }

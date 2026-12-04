@@ -45,7 +45,8 @@ as Windows and the peers are, and nothing is filtered out afterwards:
   A foreground stop abandons the worker only if it is stuck in that batch.
 - `verbatim-model`'s `fixtures::Side` keeps the protocol's state at each end of
   a pipe: the requests open, the ids kept, and the window.
-- The `Keyboard` keeps the keys Core has yet to send, as the hook does.
+- The `Keyboard` keeps the keys Core has yet to send, as the hook does, and now
+  and then drops them all.
 
 Messages mostly take under a millisecond and calls a few, with a few slow ones.
 `jobs.rs` holds the jobs a run queues in the features' place.

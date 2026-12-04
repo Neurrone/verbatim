@@ -92,6 +92,11 @@ impl Driver {
             return;
         }
         let wanted = self.wanted.1.try_recv();
+        // A key the job let go is sent before what it asks next.
+        self.take_notices();
+        let Some(front) = self.core.queue.front_mut() else {
+            return;
+        };
         #[cfg(feature = "sim")]
         if let Ok(wanted) = &wanted {
             self.effects.extend(carried(front, wanted));
@@ -148,7 +153,7 @@ impl Driver {
 
     /// Asks for the front entry, unless its chain's due time has passed or a
     /// cause that aborts its stage's reads holds already.
-    fn ask_at(&mut self, stage: Stage, peer: Peer, posed: Posed, due: Time) {
+    fn ask_at(&mut self, stage: Stage, peer: Peer, posed: Posed<()>, due: Time) {
         let window = posed.window;
         let mut causes = stage.aborted_by().iter().copied();
         let why = if let Some(cause) = causes.find(|cause| self.holds(*cause, window)) {
@@ -157,7 +162,7 @@ impl Driver {
         } else if due <= self.core.now {
             Unanswered::NotResponding
         } else {
-            self.ask(peer, posed, due, None);
+            self.ask(peer, posed, due, Owner::Front);
             return;
         };
         (posed.deliver)(Err(why));
@@ -241,16 +246,12 @@ impl Driver {
         let Some(front) = self.core.queue.foreground().cloned() else {
             return;
         };
-        for (generation, up) in self.core.links.all_up() {
+        for up in self.core.links.all_up() {
             let left = up
                 .withdrawn
                 .extract_if(.., |(_, window)| !front.holds(window));
-            let stops: Vec<_> = left
-                .map(|(number, _)| (number, CancelReason::ForegroundStop))
-                .collect();
-            if !stops.is_empty() {
-                self.cancels.entry(generation).or_default().extend(stops);
-            }
+            let stops = left.map(|(number, _)| (number, CancelReason::ForegroundStop));
+            up.cancels.extend(stops);
         }
     }
 

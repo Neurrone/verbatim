@@ -9,24 +9,26 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::mpsc::Sender;
 
-use verbatim_model::UtteranceId;
 use verbatim_model::peer::{
     Id, NamesIds, PeerGeneration, Refusal, RequestNumber, SeenId, Time, Unanswered,
 };
+use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_names_ids::NamesIds;
 
 use super::ids::NotSend;
 use super::speech::SpeechItem;
 use crate::features::RecordKey;
 
-/// What the driver hears of on its own thread: a ticket dropped, or an answer
-/// misread.
+/// What the driver hears of on its own thread: a ticket or a held key
+/// dropped, or an answer misread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Notice {
     /// A request's ticket was dropped.
     Call(RequestNumber),
     /// A timer's ticket was dropped.
     Due(TimerNumber),
+    /// A job let this held key go.
+    Key(KeySeq),
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
 }
@@ -159,7 +161,7 @@ pub(crate) enum Timed {
     /// Probes a silent peer.
     Silent(PeerGeneration),
     /// Sends this held key.
-    Key(verbatim_model::KeySeq),
+    Key(KeySeq),
     /// Checks whether the windows of the requests out are hung.
     Hang,
 }
@@ -173,9 +175,9 @@ pub(crate) struct Timers {
     not_send: NotSend,
 }
 
-/// Where every ticket sends its number as it drops.
+/// Where every ticket and held key sends its number as it drops.
 #[derive(Debug)]
-struct Drops(Sender<Notice>);
+pub(super) struct Drops(pub(super) Sender<Notice>);
 
 verbatim_model::names_no_ids!(Drops, Timed, TimerNumber);
 

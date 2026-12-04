@@ -70,7 +70,9 @@ core.focus.follow(call);
 Each message to a peer carries the ids of that peer's that Core's records
 name, computed from the records as it is sent. An id a job reads is named by
 the job's entry until the job moves it into a record (`Turn::name`), lets go
-of it (`Cx::let_go`) or ends. A record can hold only the `Named` id that move
+of it (`Cx::let_go`) or ends. A job it queues (`Turn::push`) gets its own
+copy of the ids that job names, which is why every feature's job derives
+`NamesPlaces`. A record can hold only the `Named` id that move
 gives. An id belongs to the generation that minted it,
 so one kept past its peer's end is answered "not there", unsent.
 
@@ -79,7 +81,9 @@ so one kept past its peer's end is answered "not there", unsent.
 A peer silent for 3 seconds is sent a `Barrier`, and one silent for 6 more,
 stalled, or with too many abandoned workers is ended. `Peers`, which only jobs
 change, says which peers Core wants: one that ends is run again at once after
-its first failure, then after a wait that doubles from 1 second to 30.
+its first failure, then after a wait that doubles from 1 second to 30. Asking
+for one already wanted (`Turn::serve`) does nothing, so neither a second
+process is started nor the wait cut short.
 
 A request withdrawn while its window is in front may still be in a call there.
 Its peer's `Generation` remembers it until a later answer for that window, and
@@ -87,9 +91,16 @@ sends it the foreground stop if the foreground leaves the window first.
 
 ## The key line
 
-`KeyLine` keeps the keys the hook held or deferred, in order. A held key goes
-when a job passes it, or 150 milliseconds after its press whatever job is
-running, with the keys behind it up to the next held one.
+`KeyLine` keeps the keys the hook held or deferred, in order. The job of a
+held key's press owns it as a `HeldKey`. The key goes when the job passes it
+(`Turn::pass`) or drops it, or 150 milliseconds after its press whatever job is
+running, with the keys behind it up to the next held one. The drop reaches the
+driver on the same channel as a dropped ticket's, and the driver reads that
+channel after each poll, before it does what the job asked.
+
+Passing a key also passes those ahead of it, which paused jobs own; dropping one
+does not. After a wait a job asks `KeyLine::state` whether its key is still held,
+was sent, or was dropped by a desktop switch or a reset of the hook's line.
 
 ## Tests
 

@@ -96,6 +96,39 @@ fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
     }
 }
 
+#[test]
+fn a_peer_served_twice_is_run_once_and_answers_both_who_asked() {
+    let mut rig = Rig::new();
+    for _ in 0..2 {
+        rig.probe(|mut cx| async move {
+            cx.apply(|core| core.serve(APP)).await;
+            ask(cx, Stage::Read, APP, 1).await
+        });
+    }
+    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
+    rig.ready(APP);
+    rig.answer(APP, activated());
+    rig.answer(APP, activated());
+    let each = ["ask 40 Activate", "say Ok(None)"];
+    assert_eq!(rig.took(), [each, each].concat());
+}
+
+#[test]
+fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    rig.pass(Duration::ZERO);
+    rig.took();
+    // The second failure's replacement waits a second.
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    rig.apply(|core| core.serve(APP));
+    rig.pass(just_under(Duration::from_secs(1)));
+    assert_eq!(rig.took(), [""; 0]);
+    rig.pass(Duration::from_micros(1));
+    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
+}
+
 /// The wait stops doubling at 30 seconds, and a minute's run starts the
 /// count again.
 #[test]

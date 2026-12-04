@@ -2,8 +2,6 @@
 
 use std::time::Duration;
 
-use verbatim_model::KeySeq;
-
 use super::{APP, Rig, activated, ask, says};
 use crate::probe::{Job, Stage};
 use crate::{Arrival, Decision, Defect, Ended, EndedWaiting, Input, Tag};
@@ -156,7 +154,7 @@ fn a_pump_whose_entries_end_unrun_resumes_before_later_arrivals() {
     rig.step(Input::Probe(pumping()));
     rig.step(Input::Probe(holding()));
     for text in ["first", "second"] {
-        let leaving = says(text).leaving("left", KeySeq::new(1));
+        let leaving = says(text).leaving("left");
         rig.step(Input::Probe(leaving));
     }
     rig.answer(APP, activated());
@@ -245,7 +243,7 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     assert_eq!(rig.took(), ["say Ok(None)", "say resumed"]);
 }
 
-/// A waiting entry ended by the foreground passes its held key, ahead of
+/// A waiting entry ended by the foreground lets its held key go, ahead of
 /// the entries still waiting.
 #[test]
 fn a_foreground_change_ends_the_entries_that_do_not_stay() {
@@ -253,9 +251,7 @@ fn a_foreground_change_ends_the_entries_that_do_not_stay() {
     let follow = rig.listening();
     rig.up(APP);
     rig.step(Input::Probe(holding()));
-    rig.step(Input::Pressed(super::keys::held(1)));
-    let leaving = says("leaving").leaving("left", KeySeq::new(1));
-    rig.step(Input::Probe(leaving));
+    super::keys::press(&mut rig, 1, says("leaving").leaving("left"));
     rig.step(Input::Probe(says("staying")));
     rig.took();
     rig.foreground(follow, 2);

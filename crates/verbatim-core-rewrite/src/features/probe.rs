@@ -4,24 +4,24 @@
 
 use std::convert::Infallible;
 
+use verbatim_model::UtteranceId;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    AbortedBy, Answers, IdRef, NamesIds as _, Node, PropertySet, StepMiss, Tell, Token, Told,
-    Unanswered,
+    AbortedBy, Answers, IdName, IdRef, NamesIds as _, NamesPlaces, Node, PropertySet, SeenPlace,
+    StepMiss, Tell, Token, Told, Unanswered,
 };
 use verbatim_model::property::{PropertyId, PropertyValues, SetMismatch};
-use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_names_ids::NamesIds;
 
 use crate::machinery::cx::Cx;
 use crate::machinery::ids::{Named, NotSend};
+use crate::machinery::keys::HeldKey;
 use crate::machinery::queue::{
-    Arrival, Ended, EndedWaiting, Entry, Foreground, Policy, QueueView, Running, Stay, Tag,
+    Arrival, Ended, Entry, Foreground, Policy, QueueView, Running, Stay, Tag,
 };
 use crate::machinery::speech::SpeechItem;
 use crate::machinery::tickets::{Call, Due, Wake};
-use crate::machinery::turn::EndCx;
 
 /// Where a probe waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, NamesIds)]
@@ -53,7 +53,7 @@ impl Stage {
 }
 
 /// What a probe does when it runs.
-type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
+type Script = Box<dyn FnOnce(Cx, Option<HeldKey>) -> Running + Send>;
 
 /// How a probe arrives.
 type Arrive = Box<dyn Fn(&QueueView<'_>) -> Arrival + Send>;
@@ -65,8 +65,16 @@ pub struct Job {
     policy: Policy,
     arrive: Arrive,
     leaves: Option<&'static str>,
-    held: Option<KeySeq>,
+    key: Option<HeldKey>,
+    names: Vec<IdName>,
     script: Script,
+}
+
+/// Its script is a closure, which cannot be searched, so its ids are listed.
+impl NamesPlaces for Job {
+    fn names_places(&self, seen: &mut SeenPlace<'_>) {
+        self.names.names_places(seen);
+    }
 }
 
 impl std::fmt::Debug for Job {
@@ -82,10 +90,20 @@ impl From<Job> for crate::features::Job {
 }
 
 impl Job {
-    /// The probe `name`, which runs `script`.
+    /// The probe `name`, which runs `script`. It lets its key go as it
+    /// starts, if it is a press's.
     pub fn new<F: Future<Output = Ended> + Send + 'static>(
         name: &'static str,
         script: impl FnOnce(Cx) -> F + Send + 'static,
+    ) -> Self {
+        Self::of_key(name, |cx, _key| script(cx))
+    }
+
+    /// The probe `name` of a press, which runs `script` with its key if the
+    /// hook held it.
+    pub fn of_key<F: Future<Output = Ended> + Send + 'static>(
+        name: &'static str,
+        script: impl FnOnce(Cx, Option<HeldKey>) -> F + Send + 'static,
     ) -> Self {
         Self {
             name,
@@ -93,8 +111,9 @@ impl Job {
             policy: Policy::KeepAll,
             arrive: Box::new(|queue| Arrival::Join(queue.back())),
             leaves: None,
-            held: None,
-            script: Box::new(move |cx| Box::pin(script(cx))),
+            key: None,
+            names: Vec::new(),
+            script: Box::new(move |cx, key| Box::pin(script(cx, key))),
         }
     }
 
@@ -112,6 +131,13 @@ impl Job {
         self
     }
 
+    /// Names this node, as its script does.
+    #[must_use]
+    pub fn naming(mut self, node: &IdRef<Node>) -> Self {
+        self.names.push(node.into());
+        self
+    }
+
     /// Arrives as `arrive` says.
     #[must_use]
     pub fn arriving(mut self, arrive: impl Fn(&QueueView<'_>) -> Arrival + Send + 'static) -> Self {
@@ -119,12 +145,16 @@ impl Job {
         self
     }
 
-    /// Ends, waiting, when the foreground changes, for this reason, and
-    /// passes the held key `held`.
+    /// Ends, waiting, when the foreground changes, for this reason.
     #[must_use]
-    pub fn leaving(mut self, reason: &'static str, held: KeySeq) -> Self {
+    pub const fn leaving(mut self, reason: &'static str) -> Self {
         self.leaves = Some(reason);
-        self.held = Some(held);
+        self
+    }
+
+    /// Owns the held key of its press.
+    pub(crate) fn owning(mut self, key: Option<HeldKey>) -> Self {
+        self.key = key;
         self
     }
 }
@@ -146,14 +176,8 @@ impl Entry for Job {
         self.leaves.map_or(Stay::Stay, Stay::End)
     }
 
-    fn ended_waiting(self, _why: EndedWaiting, cx: &mut EndCx<'_>) {
-        if let Some(key) = self.held {
-            cx.pass(key);
-        }
-    }
-
     fn run(self, cx: Cx) -> Running {
-        (self.script)(cx)
+        (self.script)(cx, self.key)
     }
 }
 
