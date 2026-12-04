@@ -378,12 +378,6 @@ impl Fake {
             Some(Wrong::KeepsCancelled) => self.side.open.extend(&open),
             _ => {}
         }
-        let held = &self.side.held;
-        let kept = self.side.kept.iter();
-        let leaked = kept.filter(|(id, sent)| !held.keeps(**id, **sent)).count();
-        if leaked > 0 {
-            self.broke(Rule::Released, format!("{leaked} ids are not released"));
-        }
         match message {
             ToPeer::Ask(ask) => match ask.ask {
                 Asked::Batch(batch) => self.ask(ask.number, batch),
