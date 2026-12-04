@@ -5,7 +5,7 @@ use std::time::Duration;
 use verbatim_model::event_kind::EventKind;
 
 use super::{APP, Rig, activated, ask, ids, says};
-use crate::probe::{Happened, Job};
+use crate::probe::{self, Happened, Job};
 use crate::{Defect, Input, Peer};
 
 /// A probe that waits for an answer of the application's.
@@ -211,9 +211,8 @@ fn a_wake_waits_its_turn() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.does(|cx| {
-        let key = crate::features::RecordKey::Probe;
-        let due = cx.due_in(Duration::from_millis(10), key);
-        cx.change(|core| core.features.probe.keep_due(Some(due)));
+        cx.due_in(Duration::from_millis(10), probe::fired())
+            .keep(|core, due| core.features.probe.keep_due(Some(due)));
     });
     rig.step(Input::Probe(holding()));
     rig.pass(Duration::from_millis(20));
@@ -226,9 +225,8 @@ fn a_wake_waits_its_turn() {
 fn a_dropped_time_wakes_nothing() {
     let mut rig = Rig::new();
     rig.does(|cx| {
-        let key = crate::features::RecordKey::Probe;
-        let due = cx.due_in(Duration::from_millis(10), key);
-        cx.change(|core| core.features.probe.keep_due(Some(due)));
+        cx.due_in(Duration::from_millis(10), probe::fired())
+            .keep(|core, due| core.features.probe.keep_due(Some(due)));
     });
     rig.change(|core| core.features.probe.keep_due(None));
     rig.pass(Duration::from_millis(20));

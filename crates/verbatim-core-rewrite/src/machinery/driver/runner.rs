@@ -13,13 +13,13 @@ use verbatim_model::peer::{
 };
 
 use super::{Decision, Defect, Driver, Effect, Shared};
+#[cfg(feature = "sim")]
 use crate::features;
+use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::keys::KeyState;
-#[cfg(feature = "sim")]
-use crate::machinery::kinds::Kind;
-use crate::machinery::links::{Owner, Posed};
-use crate::machinery::queue::{Entry, Front, Resume, Run, Waits, Work};
+use crate::machinery::links::{Deliver, Owner, Posed};
+use crate::machinery::queue::{Entry, Front, Resume, Run, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::{Read, Reads};
 use crate::machinery::thing::{Reader, Thing};
@@ -36,7 +36,7 @@ enum Next {
     /// Goes on with the running job.
     Poll,
     /// Starts this job, which is at the front.
-    Start(Work),
+    Start(Job),
     /// Looks again.
     Again,
     /// Nothing, until the next step.
@@ -51,16 +51,11 @@ impl Driver {
             let next = self.cx.shared.borrow_mut().next();
             match next {
                 Next::Poll => self.poll(),
-                Next::Start(work) => {
+                Next::Start(job) => {
                     let cx = Cx {
                         shared: Rc::clone(&self.cx.shared),
                     };
-                    self.jobs.push(Box::pin(async move {
-                        match work {
-                            Work::Job(job) => job.run(cx).await,
-                            Work::Wake(wake) => features::wake(wake, cx).await,
-                        }
-                    }));
+                    self.jobs.push(Box::pin(async move { job.run(cx).await }));
                 }
                 Next::Again => {}
                 Next::Idle => return,
@@ -122,15 +117,12 @@ impl Shared {
     }
 
     /// Puts the next entry at the front, if there is one.
-    fn start(&mut self) -> Option<Work> {
+    fn start(&mut self) -> Option<Job> {
         let next = self.core.queue.next()?;
         self.core.queue.begin(Front {
             fence: next.fence,
             key: next.key,
-            job: match &next.work {
-                Work::Job(job) => job.name(),
-                Work::Wake(_) => "wake",
-            },
+            job: next.job.name(),
             at: None,
             run: Run {
                 waits: Waits::Nothing,
@@ -139,7 +131,7 @@ impl Shared {
                 reads: Reads::default(),
             },
         });
-        Some(next.work)
+        Some(next.job)
     }
 
     /// Whether the job that just stopped waits for nothing of its context's,
@@ -244,14 +236,14 @@ impl Shared {
 
     /// Asks for the front entry, unless its chain's due time has passed or
     /// something that ends its caret watch waits already.
-    fn ask_at(&mut self, reader: Reader, posed: Posed<()>, due: Time) {
+    fn ask_at(&mut self, reader: Reader, posed: Posed<Deliver<()>>, due: Time) {
         let why = if let Some((number, by)) = self.ends_watch() {
             self.log(Decision::Aborted(number, by));
             by.into()
         } else if due <= self.core.now {
             NoAnswer::NotResponding
         } else {
-            self.ask(reader, posed, due, Owner::Front);
+            self.ask(reader, posed, Some(due), Owner::Front);
             return;
         };
         (posed.deliver)(Err(why));
@@ -322,7 +314,7 @@ impl Shared {
         self.judge_reads(Reads::stopped);
         if self.disturbs {
             for job in features::disturbances() {
-                self.arrive(Kind::Other, job, None);
+                self.queue(job);
             }
         }
     }

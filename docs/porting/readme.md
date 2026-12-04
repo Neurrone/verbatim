@@ -43,12 +43,12 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 
 The code sketches use only names the design defines, each where [the design](../design/rewrite/design.md) gives its form:
 
-- The waits, in "Core's queue and its async rules": `cx.ask(thing, batch)`, `cx.send_key_then_ask(thing, question)`, `cx.run_pending()` and `cx.blocking(work)`, each but `run_pending` answering `Result<_, NoAnswer>`; the calls that act at once: `cx.read(|core| ..)` and `cx.read_for(|core, of| .., of)`, given `&Core`; `cx.change(|core| ..)`, given `&mut Core`; `cx.say(..)`, `cx.queue(job)`, `cx.send_key()`, `cx.due_in(delay, key)` and `cx.call(thing, batch, key)`, the only ways a job speaks, queues, sends its key, sets a due or makes a record's request; `core.tell(monitor, input)`, which tells a monitor; `Entry`, a job's name and what it runs; the kinds of job, which the driver gives; and `FrontView`.
-- Wakes and monitors, in "Core's state" and "Who owns a request": a record's `wake` job, `call.take(wake)` and `due.take_fired(wake)`, `RecordKey`, `Ends`, and a monitor's handler.
+- The waits, in "Core's queue and its async rules": `cx.ask(thing, batch)`, `cx.send_key_then_ask(thing, question)`, `cx.run_pending()` and `cx.blocking(work)`, each but `run_pending` answering `Result<_, NoAnswer>`; the calls that act at once: `cx.read(|core| ..)` and `cx.read_for(|core, of| .., of)`, given `&Core`; `cx.change(|core| ..)`, given `&mut Core`; `cx.say(..)`, `cx.queue(job)`, `cx.send_key()`, `cx.call(thing, batch, job)`, `cx.watch(node, group, job)`, `cx.due_in(delay, job)` and `cx.say_marked(speech)`, the only ways a job speaks, queues, sends its key or asks for a late result; `core.tell(monitor, input)`, which tells a monitor; `Entry`, a job's name and what it runs; the kinds of job, which the driver gives; and `FrontView`.
+- Late results and monitors, in "Core's state" and "Who owns a request": `.keep(|core, ticket| ..)`, which puts a late result's ticket in a record, `core.is_waiting(&ticket)`, `Ends`, and a monitor's handler.
 - Batches, in "Parsing at the boundary" and "Properties": steps as `step::<Name>` types named after the `Op` variants in `crates/verbatim-model/src/peer/batch.rs`, a batch being a `Plan` of them, or one lone step, with each step's answer read through its handle as `Result<_, NoAnswer>`, and per-read types declared with `property_set!`.
-- `features.rs`, in "The features list": the `Job`, `RecordKey` and `FocusKind` enums, the `Features` record and the `COMMANDS` registration, written by hand.
+- `features.rs`, in "The features list": the `Job` and `FocusKind` enums, the `Features` record and the `COMMANDS` registration, written by hand.
 - The text interface's `TextInfo`, its operations over a `Plan`, and `HeldRange` ([its design](../design/rewrite/text-interface.md)).
-- `Due`, `Ticket`, `Call`, `IdRef`, `#[derive(NamesIds)]`, `msg!`, and the records of [the state plan](state.md).
+- `Due`, `Ticket`, `IdRef`, `#[derive(NamesIds)]`, `msg!`, and the records of [the state plan](state.md).
 
 Where a sketch needs an operation the design has not named, it writes a stand-in or describes the gap, listed under "Undecided" until the design names it.
 

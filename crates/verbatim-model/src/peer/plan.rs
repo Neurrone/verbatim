@@ -3,18 +3,17 @@
 //! (`docs/design/rewrite/design.md`, "Parsing at the boundary").
 
 use std::any::Any;
-use std::convert::Infallible;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    self, BatchStep, Condition, Holds, Malformed, Point, PointOf, Results, StepOutcome, StepPlace,
+    BatchStep, Condition, Holds, Malformed, Point, PointOf, Results, StepOutcome, StepPlace,
     StepRefusal, Subject,
 };
 use super::message::AbortedBy;
 use super::step::sealed::Sealed;
-use super::step::{CaretWatch, Follow, If, Step, WaitForCaret};
+use super::step::{CaretWatch, If, Step, WaitForCaret};
 
 /// Why a question, a step of one, or anything else a job waits for or sends
 /// has no answer.
@@ -120,7 +119,7 @@ impl Plan {
 
     /// How a later step names the step of `handle`. Another plan's handle
     /// names no step, as one past the longest plan does, so that the plan is
-    /// refused whole when it is sent ([`batch::Batch::new`]).
+    /// refused whole when it is sent ([`Batch::new`](super::batch::Batch::new)).
     #[must_use]
     pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
         let own = Arc::ptr_eq(&self.mark, &handle.mark);
@@ -267,8 +266,8 @@ impl<A> fmt::Debug for Prepared<A> {
     }
 }
 
-/// What a request can ask: a [`Plan`], one lone step, or a [`Follow`].
-/// Nothing else is, as with [`Step`]:
+/// What a request can ask: a [`Plan`] or one lone step. Nothing else is, as
+/// with [`Step`]:
 ///
 /// ```compile_fail
 /// use verbatim_model::peer::Asks;
@@ -291,10 +290,6 @@ pub trait Asks: Sized + Sealed {
     /// The request.
     fn prepare(self) -> Prepared<Self::Answer>;
 }
-
-/// What a job may wait for: a request that is answered. A follow is not, and
-/// the wait would last as long as it.
-pub trait OneShot: Asks {}
 
 /// A step's outcome as its answer or why it has none, which is that of the
 /// step its condition tests, `tested`, when that is why it was not run.
@@ -343,8 +338,6 @@ impl Asks for Plan {
     }
 }
 
-impl OneShot for Plan {}
-
 /// The one step of a lone step's result.
 fn lone(results: Results) -> Result<StepOutcome, Malformed> {
     match <[StepOutcome; 1]>::try_from(results.steps) {
@@ -363,26 +356,6 @@ impl<S: Step> Asks for S {
                 when: None,
             }],
             parse: Box::new(|results, _misread| outcome::<S>(lone(results)?, None)),
-        }
-    }
-}
-
-impl<S: Step> OneShot for S {}
-
-impl Asks for Follow {
-    /// A follow has no result: it only ends.
-    type Answer = Infallible;
-
-    fn prepare(self) -> Prepared<Infallible> {
-        Prepared {
-            steps: vec![BatchStep {
-                op: batch::Follow {
-                    of: self.into_followed(),
-                }
-                .into(),
-                when: None,
-            }],
-            parse: Box::new(|_results, _misread| Err(Malformed::Kind)),
         }
     }
 }

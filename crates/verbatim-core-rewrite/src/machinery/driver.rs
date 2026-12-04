@@ -10,11 +10,13 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, Results, StepOutcome};
+use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, Answer, Ask, Asked, Asks, Bound, Cancel, CancelReason, Counted, EndReason, Fate,
-    Handled, HeldView, Item, NoAnswer, Outcome, Part, PeerGeneration, ProcessKey, Refusal,
+    AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
+    HeldView, IdRef, Item, NoAnswer, Node, Outcome, Part, PeerGeneration, ProcessKey, Refusal,
     RequestNumber, Role, Time, ToPeer, WINDOW,
 };
+use verbatim_model::request::FollowGroup;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, UtteranceId, WindowHandle};
@@ -23,17 +25,17 @@ use super::cx::Cx;
 use super::keys::{HeldKey, KeyState, Press, RELEASE_AFTER};
 use super::kinds::Kind;
 use super::links::{
-    self, AnyOutcome, Deliver, Delivered, Ending, Generation, Life, Link, MOST_HELD, Names, Out,
-    Owner, Peer, Posed, State, Unsent,
+    self, Delivered, Each, Ending, Generation, Life, Link, MOST_HELD, Names, Out, Owner, Peer,
+    Posed, State, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, Running, WaitPoint, Waits};
-use super::speech::{Speech, SpeechItem};
+use super::speech::{Marked, Speech};
 use super::thing::{Reader, Thing};
-use super::tickets::{Call, Notice, Timed, Timers, Wake, WakeCause, after};
+use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after};
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
-use crate::features::{self, Job, RecordKey, probe};
+use crate::features::{self, Job, probe};
 
 mod check;
 mod runner;
@@ -119,6 +121,8 @@ pub enum Decision {
     Untaken(RequestNumber),
     /// A newer event of this watch replaced a waiting one.
     Replaced(RequestNumber),
+    /// This watch of a record's ended, or could not be opened.
+    WatchEnded(RequestNumber, NoAnswer),
     /// This caret watch was ended, by this.
     Aborted(RequestNumber, AbortedBy),
     /// The user had left what this request or blocking work was about.
@@ -361,7 +365,7 @@ impl Shared {
         self.take(input);
         self.take_notices();
         while let Some((timer, timed)) = self.core.timers.fire(now) {
-            self.fired(timed, WakeCause::Fired(timer));
+            self.fired(timer, timed);
             self.take_notices();
         }
     }
@@ -393,7 +397,7 @@ impl Shared {
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(number, done) => self.worked(number, done),
             Input::Time => {}
-            Input::Probe(job) => self.arrive(Kind::Other, job.into(), None),
+            Input::Probe(job) => self.queue(job.into()),
         }
     }
 
@@ -406,7 +410,7 @@ impl Shared {
             HeldKey::new(press.key, self.core.timers.drops())
         });
         if let Some(job) = job {
-            self.arrive(Kind::Command, job.into(), held);
+            self.arrive(Kind::Command, job.into(), held, None);
         }
     }
 
@@ -456,7 +460,7 @@ impl Shared {
         let answer = answer.parse(from, out.program, &mut up.brought);
         self.count(from, Fate::Stepped);
         match answer.part {
-            Part::Item { item, .. } => self.item(number, item),
+            Part::Item { item, .. } => self.item(from, number, item),
             Part::Final(outcome) => {
                 self.settle(number, EndedBy::Peer(from), ending(outcome));
             }
@@ -498,7 +502,7 @@ impl Shared {
         self.kill(listener);
     }
 
-    fn item(&mut self, number: RequestNumber, item: Item) {
+    fn item(&mut self, from: PeerGeneration, number: RequestNumber, item: Item) {
         match item {
             // What it is asked waits for its `Ready`.
             Item::Started { .. } => {
@@ -512,8 +516,13 @@ impl Shared {
                 }
             }
             Item::Ready => self.ready(PeerGeneration(number)),
-            Item::Mark { utterance, mark } => self.spoken(utterance, SpeechItem::Mark(mark)),
-            Item::Ended { utterance } => self.spoken(utterance, SpeechItem::Ended),
+            Item::Mark { utterance, mark } => {
+                while let Some(job) = self.core.utterances.reached(utterance, mark) {
+                    self.result(Awaited::Utterance(utterance), job);
+                }
+            }
+            // The jobs of the marks it reached stay in the line.
+            Item::Ended { utterance } => self.core.utterances.forget(utterance),
             // No feature takes it yet, nor an exit.
             Item::Process { process, .. } => {
                 self.programs.insert(process.pid, process);
@@ -536,27 +545,30 @@ impl Shared {
                     self.core.keys.reset();
                 }
                 let kind = Kind::told(number, &item);
-                match features::told(item) {
-                    Some(job) => self.arrive(kind, job, None),
+                let up = self.core.links.up(from);
+                let owner = up.and_then(|up| Some(&up.out.get(&number)?.owner));
+                let (job, of) = match (owner, item) {
+                    (Some(Owner::Watch(each)), Item::Event(tell)) => {
+                        (Some(each(*tell)), Some(Awaited::Request(number)))
+                    }
+                    (_, item) => (features::told(item), None),
+                };
+                match job {
+                    Some(job) => self.arrive(kind, job, None, of),
                     None => self.log(Decision::Untaken(number)),
                 }
             }
         }
     }
 
-    fn spoken(&mut self, utterance: UtteranceId, item: SpeechItem) {
-        if let Some(key) = self.core.utterances.route(utterance, item) {
-            let cause = WakeCause::Spoken { utterance, item };
-            self.wake(key, cause);
-        }
+    /// Queues `job`, a result of `of`.
+    fn result(&mut self, of: Awaited, job: Job) {
+        self.arrive(Kind::Other, job, None, Some(of));
     }
 
-    fn wake(&mut self, key: RecordKey, cause: WakeCause) {
-        self.core.queue.wake(Wake { key, cause });
-    }
-
-    /// Queues `job`, with its press's key, and drops those it replaces.
-    fn arrive(&mut self, kind: Kind, job: Job, key: Option<HeldKey>) {
+    /// Queues `job`, with its press's key and what it is a result of, and drops
+    /// those it replaces.
+    fn arrive(&mut self, kind: Kind, job: Job, key: Option<HeldKey>, of: Option<Awaited>) {
         let replaced = self.core.queue.replace(&kind);
         match kind {
             Kind::Event(watch, _) => {
@@ -567,14 +579,14 @@ impl Shared {
             // It replaces none.
             Kind::Command | Kind::Focus | Kind::Other => {}
         }
-        self.core.queue.join(kind, job, key);
+        self.core.queue.join(kind, job, key, of);
     }
 
     // Timers and dropped tickets.
 
-    fn fired(&mut self, timed: Timed, cause: WakeCause) {
+    fn fired(&mut self, by: TimerNumber, timed: Timed) {
         match timed {
-            Timed::Record(key) => self.wake(key, cause),
+            Timed::Job(job) => self.result(Awaited::Timer(by), job),
             Timed::Request(number) => {
                 self.withdraw(number, CancelReason::Withdrawn, NoAnswer::NotResponding);
             }
@@ -600,15 +612,29 @@ impl Shared {
             match notice {
                 Notice::Due(timer) => self.core.timers.cancel(timer),
                 Notice::Key(key) => self.let_go(key),
-                // Its record has let it go, so there is no one to answer.
-                Notice::Call(number) => {
-                    if let Some((out, sent_to)) = self.core.links.take(number) {
-                        self.cancel(&out, number, sent_to, CancelReason::Withdrawn);
-                    }
-                }
+                Notice::Ticket(of) => self.unwanted(of),
                 Notice::Misread(number) => self.log(Decision::Defect(Defect::Misread(number))),
             }
         }
+    }
+
+    /// The ticket of `of` was dropped: what is to come is cancelled, and what
+    /// has come leaves the line.
+    fn unwanted(&mut self, of: Awaited) {
+        match of {
+            Awaited::Request(number) => {
+                if let Some((out, sent_to)) = self.core.links.take(number) {
+                    self.cancel(&out, number, sent_to, CancelReason::Withdrawn);
+                }
+            }
+            Awaited::Timer(timer) => self.core.timers.cancel(timer),
+            Awaited::Utterance(utterance) => self.core.utterances.forget(utterance),
+        }
+        self.core.queue.forget(of);
+    }
+
+    fn ticket(&self, of: Awaited) -> Ticket {
+        Ticket::new(of, self.core.timers.drops())
     }
 
     // Requests.
@@ -663,7 +689,7 @@ impl Shared {
     }
 
     /// Hands a request's owner its one ending: the front entry and the driver
-    /// at once, a record by its wake.
+    /// at once, a record by a job. A watch's is logged alone.
     fn deliver(
         &mut self,
         out: Out,
@@ -678,11 +704,20 @@ impl Shared {
                     front.run.waits = Waits::Nothing;
                 }
             }
-            Owner::Record(key, deliver) => {
+            Owner::Call(deliver) => {
                 let Delivered { outcome, malformed } = deliver(ending);
                 self.refused(from, malformed);
-                let request = number;
-                self.wake(key, WakeCause::Answered { request, outcome });
+                self.result(Awaited::Request(number), outcome);
+            }
+            Owner::Watch(_) => {
+                let why = match ending {
+                    Ok(_results) => {
+                        self.refused(from, Some(Malformed::Kind));
+                        NoAnswer::Malformed
+                    }
+                    Err(why) => why,
+                };
+                self.log(Decision::WatchEnded(number, why));
             }
             Owner::Serve(generation) => {
                 self.log(Decision::ServeEnded(generation));
@@ -726,19 +761,17 @@ impl Shared {
         self.core.links.serving(peer).ok_or(NoAnswer::ReaderEnded)
     }
 
-    /// Asks `reader` what the front entry or a record of its turn posed, whose
-    /// outcome `owner` takes.
+    /// Asks `reader` what the running job posed, whose results `owner` takes.
+    /// It is awaited until `due`, or for as long as it lasts.
     fn ask<T>(
         &mut self,
         reader: Reader,
         posed: Posed<T>,
-        due: Time,
-        owner: impl FnOnce(Deliver<T>) -> Owner,
+        due: Option<Time>,
+        owner: fn(T) -> Owner,
     ) {
         let run = self.run_of(reader);
-        let asked = run.and_then(|to| Ok((to, links::batch(posed.steps, &posed.names, to)?)));
-        let follows = matches!(&asked, Ok((_, batch)) if batch.watch().is_some());
-        let at = (!follows).then_some(due);
+        let asked = run.and_then(|to| Ok((to, links::batch(posed.asked, &posed.names, to)?)));
         let named = posed.names.iter().flatten().next();
         let link = run.ok().and_then(|run| self.core.links.get(run));
         let role = link.and_then(|link| link.peer.role());
@@ -754,11 +787,11 @@ impl Shared {
         };
         match asked {
             Ok((generation, batch)) => {
-                let due = |at| self.core.timers.at(at, Timed::Request(posed.number));
-                out.due = at.map(due);
+                let timer = |at| self.core.timers.at(at, Timed::Request(posed.number));
+                out.due = due.map(timer);
                 let unsent = Unsent {
                     number: posed.number,
-                    bound: at.map_or(Bound::Open, Bound::At),
+                    bound: due.map_or(Bound::Open, Bound::At),
                     ask: Asked::Batch(batch),
                     out,
                 };
@@ -976,22 +1009,37 @@ impl Shared {
             (Peer::Outpost(program), NoAnswer::NotThere) => Became::Gone(program),
             _ => Became::Ended(peer),
         };
-        self.arrive(Kind::Other, peers::Job(became).into(), None);
+        self.queue(peers::Job(became).into());
     }
 
     // What jobs do at once.
 
-    /// Speaks for the running job, for a record if `key` is given.
-    pub(super) fn say(&mut self, key: Option<RecordKey>, speech: Speech) -> UtteranceId {
-        let utterance = self.core.utterances.mint(key);
+    /// Speaks for the running job.
+    pub(super) fn say(&mut self, speech: Speech) -> UtteranceId {
+        let utterance = self.core.utterances.mint();
         let front = self.core.queue.front();
         let fence = front.map_or(KeySeq::NONE_YET, |front| front.fence);
         self.effects.push(Effect::Say(utterance, fence, speech));
         utterance
     }
 
+    /// The same, and awaits the speech's marks.
+    pub(super) fn say_marked(&mut self, speech: Marked) -> Ticket {
+        let (speech, marks) = speech.apart();
+        let utterance = self.say(speech);
+        self.core.utterances.expect(utterance, marks);
+        self.ticket(Awaited::Utterance(utterance))
+    }
+
     pub(super) fn queue(&mut self, job: Job) {
-        self.arrive(Kind::Other, job, None);
+        self.arrive(Kind::Other, job, None, None);
+    }
+
+    /// Queues `job` once `delay` has passed.
+    pub(super) fn due_in(&mut self, delay: Duration, job: Job) -> Ticket {
+        let at = after(self.core.now, delay);
+        let timer = self.core.timers.add(at, Timed::Job(job));
+        self.ticket(Awaited::Timer(timer))
     }
 
     /// Sends the running job's key.
@@ -1012,23 +1060,29 @@ impl Shared {
         Some(state)
     }
 
-    /// Asks about `about` for the record `key`.
-    pub(super) fn call<B: Asks>(
+    /// Asks `asked` about `about`, whose outcome becomes the job `then` gives.
+    pub(super) fn call<A: 'static>(
         &mut self,
         about: Thing,
-        asked: B,
-        key: RecordKey,
-    ) -> Call<B::Answer> {
+        asked: Prepared<A>,
+        then: impl FnOnce(Result<A, NoAnswer>) -> Job + Send + 'static,
+    ) -> Ticket {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let deliver = |outcome: Result<B::Answer, NoAnswer>| -> AnyOutcome { Box::new(outcome) };
-        let (asked, window) = (asked.prepare(), about.window);
-        let posed = Posed::new(asked, window, number, drops.clone(), deliver);
+        let posed = Posed::new(asked, about.window, number, drops, then);
         let due = after(self.core.now, HANDLING_DEADLINE);
-        self.ask(about.reader, posed, due, |deliver| {
-            Owner::Record(key, deliver)
-        });
-        Call::new(number, drops)
+        self.ask(about.reader, posed, Some(due), Owner::Call);
+        self.ticket(Awaited::Request(number))
+    }
+
+    /// Watches `node` for the events of `group`, each of which becomes the job
+    /// `each` gives.
+    pub(super) fn watch(&mut self, node: &IdRef<Node>, group: FollowGroup, each: Each) -> Ticket {
+        let number = self.core.mint();
+        let about = Thing::from(node);
+        let posed = Posed::watch(Batch::watching(node, group), about.window, number, each);
+        self.ask(about.reader, posed, None, Owner::Watch);
+        self.ticket(Awaited::Request(number))
     }
 
     /// Tells the listener what to tell Core of, if that changed: opens its

@@ -10,7 +10,7 @@ Part of [the porting guide](readme.md). How a ported behaviour composes what is 
 - A last reported value (tree level, table, language, formatting) is a `LastReported<T>` in the consumer's record, written at composition where NVDA writes it, never at delivery.
 - The priority of a `Say` is chosen by the job from a parsed enum (a notification's processing, a live region's politeness), never from a raw value.
 - Focus speech is tagged with its subject, its had-focus mark and its ancestors. When a commit or a foreground change overtakes it, Core sends the speech process a `Cull` of those utterances; the speech process keeps no focus fact.
-- A mark in an utterance reports back as an item of the speech process's `Listen` request, as does the utterance's one ending; each queues the wake of the record that said it, whose variant holds the utterance's id, and acts in turn, as say-all's line reached does; a wake naming no utterance of the current variant changes nothing ([the state plan](state.md)).
+- A mark in an utterance is given the job it becomes, with `cx.say_marked`, and the job acts in turn, as say-all's line reached does. The record keeps the utterance's ticket until the job of its last mark, and whatever cuts the speech drops it ([the state plan](state.md)).
 - A key's speech cut is a queued job, as NVDA queues it (`inputCore.py` 594 to 603), and say-all stops inside that job.
 
 ## Phrases

@@ -8,10 +8,8 @@ use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::{IdRef, Item, Node};
 
 use crate::machinery::cx::Cx;
-use crate::machinery::links::Peer;
 use crate::machinery::peers;
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::tickets::Wake;
 
 /// A job to queue.
 #[derive(Debug)]
@@ -21,15 +19,6 @@ pub enum Job {
     Peers(peers::Job),
     /// A probe's.
     Probe(probe::Job),
-}
-
-/// A record that holds a request or a time, or awaits an utterance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RecordKey {
-    /// Whether a peer is served.
-    Peer(Peer),
-    /// The probe's record.
-    Probe,
 }
 
 /// The features' records.
@@ -78,18 +67,10 @@ pub(crate) fn disturbances() -> [Job; 1] {
     [probe::disturbance().into()]
 }
 
-/// The job of a follow's item; `None` for one no feature takes.
+/// The job of an item of the desktop's watch; `None` for one no feature takes.
 pub(crate) fn told(item: Item) -> Option<Job> {
     match item {
         Item::Event(tell) => Some(Job::Probe(probe::told(*tell))),
         _ => None,
-    }
-}
-
-/// The job that takes a record's wake.
-pub(crate) fn wake(wake: Wake, cx: Cx) -> Running {
-    match wake.key() {
-        RecordKey::Peer(peer) => peers::wake(peer, wake, cx),
-        RecordKey::Probe => probe::wake(wake, cx),
     }
 }

@@ -150,7 +150,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 - Trap: an end that depends on references dropping in another process arrives at an unknown time, or never.
 
 ```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> }, Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<UtteranceId, Units> } }
+enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<u64, Ticket> }, Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<u64, Ticket> } }
 ```
 
 ### Reference count with a lock and an event wait
@@ -178,12 +178,12 @@ enum Output { Silent, Speaking { current: Current, preempted: BTreeMap<Priority,
 ### Registration or monitor bound to the focus
 
 - NVDA: starts a registration or monitor on gain focus and stops it on lose focus, often with a side list of registered objects. `appModules/mirc.py:15`; `NVDAObjects/UIA/__init__.py:1623`; `UIAHandler/__init__.py:697`; `displayModel.py:199` and 296; `winConsoleHandler.py:83`.
-- Verbatim: a `Follow` standing request whose `Call` sits in the committed focus's record, asked by the commit's transition, which replaces the old value and so drops the old `Call`, whose `Cancel` goes in the same step ([the design](../design/rewrite/design.md#what-each-ask-means), Dickson, 2026-12-04); the registration's state lives only in the outpost's `Request::Following`. A module never holds a follow.
+- Verbatim: a watch whose ticket sits in the committed focus's record, put there by the commit's transition, which replaces the old value and so drops the old ticket, whose `Cancel` goes in the same step ([the design](../design/rewrite/design.md#what-each-ask-means), Dickson, 2026-12-04); the registration's state lives only in the outpost's `Request::Following`. A module never holds a follow.
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-let follow = cx.call(target, step::Follow::of(target), RecordKey::Focus);
-cx.change(move |core| core.versions.commit(focus, follow));   // the old committed value, and its follow's Call, dropped here
+cx.watch(target, FollowGroup::Base, Job::Told)
+    .keep(move |core, follow| core.versions.commit(focus, follow));   // the old committed value, and its follow's ticket, dropped here
 ```
 
 ### Liveness polled at every focus
@@ -215,7 +215,7 @@ enum Target { Waitable(ProcessHandle), Unwaitable { created: Instant } }
 - Trap: a copy of the object's values taken once and read later is stale; a handle held outside every record leaks the element.
 
 ```rust
-enum Menus { None, Noted { prev_focus: RuntimeId }, FakeFocusDue { due: Due } }
+enum Menus { None, Noted { prev_focus: RuntimeId }, FakeFocusDue { due: Ticket } }
 ```
 
 ### Changes applied at restart
@@ -233,11 +233,11 @@ enum Reload { None, HaveRules(Rules), HaveCode(Code) }
 ### Expectation set by an action and consumed by the next event
 
 - NVDA: sets a flag or saved value before an action and reads it in the next event's handler. `browseMode.py:761`, 2060 and 2182; `NVDAObjects/IAccessible/winword.py:53`; `NVDAObjects/behaviors.py:352`, 774 and 786 (`_savedColumnNumber`).
-- Verbatim: one `Expecting` variant in the owner's record, set by the transition that acts, consumed by the matching event's job, and ended by any other commit or a `Due`. Where a second step must follow in another record, the first returns an obligation token. Never a separate intent record (Claude, 2026-12-03: the expectation is a state of its owner).
+- Verbatim: one `Expecting` variant in the owner's record, set by the transition that acts, consumed by the matching event's job, and ended by any other commit or a due. Where a second step must follow in another record, the first returns an obligation token. Never a separate intent record (Claude, 2026-12-03: the expectation is a state of its owner).
 - Trap: a flag set in one process and consumed in another has no single owner; without an ending it survives to an unrelated event.
 
 ```rust
-enum Expecting { Nothing, TableMove { from: Cell, due: Due } }
+enum Expecting { Nothing, TableMove { from: Cell, due: Ticket } }
 ```
 
 ### Multi-press command

@@ -155,8 +155,8 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or nothing inside a caret watch, which a waiting focus ends by itself ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | `scriptHandler.isScriptWaiting()` | nothing inside a caret watch, which a waiting command ends by itself |
 | `api.processPendingEvents()` | `cx.run_pending()` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
-| `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech process is already an entry or a wake |
-| `core.callLater(..)`, `wx.CallLater(..)` | a `Due` inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |
+| `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech process is already a job in the line |
+| `core.callLater(..)`, `wx.CallLater(..)` | `cx.due_in(delay, job)`, its ticket inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |
 | `ui.message(..)`, `speech.speakMessage(..)` | `cx.say(msg!(..))` |
 | `speech.cancelSpeech()` on a key | the key's speech cut, a queued job in `features/keys/` |
 | `speech.speakObject(..)`, `speakObjectProperties(..)` | the announcement feature's functions, in `features/announcement/` |

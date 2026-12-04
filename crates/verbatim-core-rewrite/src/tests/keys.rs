@@ -10,8 +10,7 @@ use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::tell::Payload;
 
 use super::{APP, OTHER, Rig, activated, ask, at, says};
-use crate::features::RecordKey;
-use crate::probe::Job;
+use crate::probe::{self, Job};
 use crate::{Core, Cx, Defect, Input, KeyState, Peer, Press};
 
 fn stroke(vk: u16) -> Stroke {
@@ -53,8 +52,8 @@ fn caret() -> Job {
         let state = cx.read(Core::key_state);
         let state = state.expect("it is held");
         let _ = cx.send_key();
-        let call = cx.call(&at(OTHER, 1), super::plan().0, RecordKey::Probe);
-        cx.change(|core| core.features.probe.keep_call(Some(call)));
+        cx.call(&at(OTHER, 1), super::plan().0, probe::answered)
+            .keep(|core, call| core.features.probe.keep_call(Some(call)));
         cx.say(format!("{state:?}"));
         Ok(())
     })

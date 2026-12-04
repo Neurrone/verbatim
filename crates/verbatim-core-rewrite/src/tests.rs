@@ -10,6 +10,7 @@ mod kinds;
 mod peers;
 mod queue;
 mod requests;
+mod results;
 mod things;
 
 use std::collections::{BTreeMap, BTreeSet};

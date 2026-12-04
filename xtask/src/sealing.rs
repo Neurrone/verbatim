@@ -35,12 +35,11 @@ const ROOTS: &[&str] = &["Core", "Features"];
 /// features' closed lists, each feature's own job, and the values
 /// that pass between Core, its shell and its features.
 const OPEN: &[(&str, &[&str])] = &[
-    ("features.rs", &["Job", "RecordKey"]),
+    ("features.rs", &["Job"]),
     ("probe.rs", &["Woke"]),
     ("driver.rs", &["Input", "Effect", "Decision", "Defect"]),
     ("links.rs", &["Peer"]),
     ("peers.rs", &["Job"]),
-    ("speech.rs", &["SpeechItem"]),
     ("work.rs", &["ShellWork", "WorkDone"]),
 ];
 

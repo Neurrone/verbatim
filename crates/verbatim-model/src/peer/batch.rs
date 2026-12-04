@@ -912,6 +912,17 @@ impl Batch {
         Self::lone(Follow { of })
     }
 
+    /// The batch that watches `node` for the events of `group`.
+    #[must_use]
+    pub fn watching(node: &IdRef<Node>, group: FollowGroup) -> Self {
+        let of = Followed::Object {
+            node: node.clone(),
+            group,
+            extra: None,
+        };
+        Self::lone(Follow { of })
+    }
+
     fn lone(step: impl Into<Op>) -> Self {
         Self {
             steps: vec![BatchStep {

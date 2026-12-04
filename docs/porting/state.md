@@ -7,11 +7,11 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 ## The rules
 
 - A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the driver writes, and only its own records: tickets, timers, peer links and generations and their ends, and the queue's arrival bookkeeping, the key line among it ([the design](../design/rewrite/design.md#cores-state), Dickson, 2026-12-04).
-- An answer to a request a record owns, a due a record holds, and an item of an utterance a record awaits each queue one wake naming the record and carrying what woke it: the request with its outcome, the timer, or the utterance with its item. At its turn the record's `wake` job matches the record on its current variant and takes the outcome from the wake when the variant still holds that request or timer, `call.take(wake)` or `due.take_fired(wake)`; a variant left meanwhile dropped its ticket or due, so the wake finds nothing (Claude, 2026-12-04). A tell, a key, a foreground or lock change, a speech mark and an utterance's ending are entries, applied in turn.
+- An answer to a record's request, a watched event, a due and a speech mark are late results: each becomes the job it was given, at the back of the line, and its ticket is in the record (Claude, 2026-12-05). Leaving the variant that holds the ticket removes the job too, so a job that runs is still wanted. A tell, a key and a foreground or lock change are entries, applied in turn.
 - Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extensions phase, an extension instance's call lane, which only carries its calls. Each is the only writer of its own state, out of turn, through its handler; jobs read it, and tell it something only with `core.tell(monitor, input)`. A port never adds a monitor: a new one is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, as one enum, and each variant holds the fields valid in it. A record with no lifecycle is one struct. Leaving a variant drops everything in it, so no owner has a second map, a second record or a pair of entries to keep in step (Claude, 2026-12-03).
-- A request in flight lives in the variant that awaits it, as a `Call` holding its ticket. Leaving the variant drops the ticket, and the drop cancels the request at its peer and resolves its `Out` half, so nothing pairs a variant with its call. Who may own a request is stated once, in the design's ["Who owns a request"](../design/rewrite/design.md#who-owns-a-request). The request's lifecycle (the ask, the ticket and its endings) is Core's one shared mechanism, in `machinery/`; a feature never writes its own.
-- A `Due` lives inside the variant that waits for it. In Core it is made by `due_in(delay, key)` from the step's `now()`, `key` being the record's `RecordKey`, and dropping it cancels its timer. The driver alone judges that it fired, and its wake takes it with `due.take_fired(wake)`; the wake is never dropped or ended before its turn.
+- A request in flight lives in the variant that awaits it, as its `Ticket`. Leaving the variant drops the ticket, and the drop cancels the request at its peer and resolves its `Out` half, so nothing pairs a variant with its call. Who may own a request is stated once, in the design's ["Who owns a request"](../design/rewrite/design.md#who-owns-a-request). The request's lifecycle (the ask, the ticket and its endings) is Core's one shared mechanism, in `machinery/`; a feature never writes its own.
+- A due's `Ticket` lives inside the variant that waits for it. In Core it is made by `cx.due_in(delay, job)` from the step's `now()`, and dropping it cancels its timer. The driver alone judges that it fired.
 - One fact, one version. A fact that is both committed and in flight keeps its in-flight version in the queue, read by predicate, as NVDA's `isPendingEvents` reads its queue; a record never keeps a second, observed copy beside the committed one.
 - A fact about the focused control is a field of that control's `FocusKind` variant, replaced whole at the next commit. The test for a new field there: it is true of the focused control only; otherwise it belongs to another record.
 - One owner and one representation per fact. Before adding a field, find the record that owns the fact; read it there or pass it in. A field that would copy a fact another record owns is not written. The state ledger (`xtask/src/ledger.rs`, its baseline in `xtask/ownership-baseline/state-ledger.txt`) lists every field of every root with its category, and a new root's fields admit no `known-copy`; classify each new field there when you add it.
@@ -25,17 +25,17 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 Library types every record uses, shaped once. Use them rather than writing their fields again.
 
 ```rust
-struct Due { timer: TimerNumber }                           // a one-shot timer, only inside the variant that waits for it; dropping it cancels the timer
+struct Ticket { of: Awaited, .. }                           // a request, a watch, a time or an utterance's marks, inside the variant that waits for it; dropping it cancels it, its waiting jobs included
+struct Due { timer: TimerNumber }                           // the driver's own one-shot timer, and another process's; dropping it cancels the timer
 enum Window<T> { Closed, Open { since: Instant, value: T } } // a time window
-enum Debounce<T> { Idle, Pending { latest: T, due: Due } }  // the newest value and when it fires
+enum Debounce<T> { Idle, Pending { latest: T, due: Ticket } }  // the newest value and when it fires
 enum LastReported<T> { Never, Was(T) }                      // "never reported" is a variant, not a default
 enum Tally { None, Last { script: ScriptId, at: Instant, count: NonZeroU8 } } // repeated presses
-struct Call<A> { ticket: Ticket<A> }                        // a request in flight, inside the variant that awaits it; its outcome arrives in a wake, taken by take(wake)
 ```
 
 A node's states keep only independent facts: one optional check state and one optional expansion state (Dickson, 2026-10-28), the expansion `Expanded`, `Collapsed` or `ExpandedAndCollapsed`, the third written only by the MSAA reader and spoken "expanded collapsed" as NVDA does (Dickson, 2026-11-09).
 
-A record's wake takes its answer from the variant that holds the `Call` and moves the record on in the same transition.
+The job of a record's answer moves the record on from the variant that holds the ticket.
 
 ## Core: the focus
 
@@ -74,7 +74,7 @@ struct TreeFacts { announced: LastReported<TreeStates> }
 
 The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it. Its token stays held at the listener after the entry that read it has ended, for the duplicate test.
 
-Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each focus utterance's subject, its had-focus mark and its ancestors. The job adds an entry at its `Say`; the utterance's ending, an item of the speech process's `Listen` request that every utterance gets once, spoken or dropped, queues the record's wake, which removes it in turn. Its one effect is named `Cull`.
+Focus speech: each focus utterance's subject, its had-focus mark and its ancestors, which the job adds at its `Say`. Its one effect is named `Cull`. How a `Cull` names speech, and what removes an entry, is decided with the focus feature's design, since plain speech has no ticket.
 
 ## Core: feature records
 
@@ -93,20 +93,20 @@ Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each foc
   enum SayAll {
       Never,
       Idle(LastRun),
-      Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<UtteranceId, Units> },
-      Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<UtteranceId, Units> },
+      Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<u64, Ticket> },
+      Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<u64, Ticket> },
   }
-  struct Units(Vec<(Mark, HeldRange)>)   // the utterance's units not yet reached, each range under its speech mark: one utterance may carry several units
+  struct Reached { at: HeldRange, ends: Option<u64> }   // a mark's job: its own unit's range and, for the last mark of an utterance, that utterance's number in `spoken`
   struct Held(Vec<(HeldRange, String)>)   // the units speaking without pauses holds back, each with its text not yet sent; at most 10, NVDA's MAX_BUFFERED_LINES
   struct LastRun { mode: Mode, from: StartedFrom }
   enum StartedFrom { Script, Other }
   enum Follows { MovesCaret, ReviewOnly }
   enum Trigger { NotEntered, Entered(ProfileId) }
   ```
-  A speech mark or an utterance's ending queues say-all's wake, carrying its utterance and the item; one that names no utterance of the current variant changes nothing, so a mark from a stopped run cannot move a new run's caret. A mark takes the units up to it from its utterance's entry and moves the caret, or the review position, to the last of them. The read is the `SayAllRead` job's (stage `say_all.read`), whose request its running entry owns: a key's cut, a queued job, stops say-all, and a read answered after the run left `Running` changes nothing.
-- Menus: `None | Noted { prev_focus } | FakeFocusDue { due: Due }`.
+  Each mark's job has its own unit's range, and moves the caret, or the review position, to it, so an utterance that failed misplaces no later one. A ticket covers a whole utterance, so only the job of its last mark lets go of it, with those of any earlier utterance, which failed: dropped at an earlier mark, it would cancel the rest. Leaving the variant drops the tickets, so a mark from a stopped run cannot move a new run's caret. The read is the `SayAllRead` job's (stage `say_all.read`), whose request its running entry owns: a key's cut, a queued job, stops say-all, and a read answered after the run left `Running` changes nothing.
+- Menus: `None | Noted { prev_focus } | FakeFocusDue { due: Ticket }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
-- The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a `Due` in the terminal's reading state.
+- The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
 - Profiles: `Manual: None | Named` and a trigger's `Active | Suspended`; the active stack is derived, never stored. Per-profile speech values are the speech process's.
 - Settings: the file parses into `enum Loaded { File(Config), Missing, Unreadable(ParseError) }`; a key absent from the file is the schema's stated default, chosen by the schema, never by the reader of the value.
 - The press tally: a `Tally`, written at the command job's start.
@@ -124,14 +124,14 @@ Focus speech: one map, `BTreeMap<UtteranceId, FocusTag>`, the tag being each foc
   enum DisabledBy { User, Breaker }
   ```
 - The screen curtain: `Off | AwaitingWarning { span, dialog } | On { span } | Failed { told }`, with `enum Span { Session, UntilRestart }` and `enum Told { NotYet, Told }`; its double press is a `Tally`.
-- Recognition: `Idle | Recognizing { call: Call<RecogResult> } | Showing { result, refresh: Due }`.
+- Recognition: `Idle | Recognizing { call: Ticket } | Showing { result, refresh: Ticket }`.
 - Remote: the link and the leader's choices are one value, `Link` ("Core: records outside `Application`"), the leader's choices inside `Role::Leader`.
 - Maths: `Inactive | Interacting { source, document }`.
-- Braille: `Main { blink: Blink, scroll: AutoScroll } | Message { until: Due, key }`, with `enum Blink { Off, On { next: Due } }` and `enum AutoScroll { Off, Running { next: Due } }`; braille input `Empty | Composing { dots: Cells, window: Window<()> }`.
+- Braille: `Main { blink: Blink, scroll: AutoScroll } | Message { until: Ticket, key }`, with `enum Blink { Off, On { next: Ticket } }` and `enum AutoScroll { Off, Running { next: Ticket } }`; braille input `Empty | Composing { dots: Cells, window: Window<()> }`.
 - Plain last reported values (cell memory as `LastReported<Cell { table, row, column }>`, the last tree level, table memory, pass-through, Excel's formatting): each a `LastReported<T>`.
 - Time windows (the toast, the live region, Visual Studio's tool tip): each a `Window<T>`, written in turn at the job's run.
-- One-shot timers (the desktop name, the lock key report, the move to the parent document, the spelling sound, the elements list, the cursor shape): each a `Due` inside the variant that waits.
-- Table navigation's expectation: `enum Expecting { Nothing, TableMove { from: Cell, due: Due } }`.
+- One-shot timers (the desktop name, the lock key report, the move to the parent document, the spelling sound, the elements list, the cursor shape): each a due's `Ticket` inside the variant that waits.
+- Table navigation's expectation: `enum Expecting { Nothing, TableMove { from: Cell, due: Ticket } }`.
 
 ## Core: `Application`, one per process
 
@@ -148,21 +148,21 @@ struct Application {
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
-enum Serving { Served, WaitingOut { until: Due } }   // the listener's, an outpost's and a host's one serving lifecycle, moved in turn; in `Peers`, since an Application is dropped while its outpost may still be ending
+enum Serving { Served, WaitingOut { _until: Ticket } }   // the listener's, an outpost's and a host's one serving lifecycle, moved in turn; in `Peers`, since an Application is dropped while its outpost may still be ending
 // the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Ready, a Serve's Final before Ready, and the peer's end
 enum Link { Starting { waiting: Vec<Out>, due: Option<Due> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each ReaderEnded and queues PeerEnded, or for a program that has gone, answers each NotThere and queues Gone
 ```
 
-- Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Due, sound: Sound } }` with `enum Sound { Owed, Played }`.
+- Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`.
 - A window's backend verdict: `enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }`; a window not probed has no entry. The verdict rides on the tell its probe was made for and is written by that tell's job, in turn; the listener's `probes` record only which probes it has begun.
 - The terminal monitor, a record of `Core`'s beside the applications' and a request owner, written only by its handler (the design's "Core's state"). It owns every terminal's model until that terminal ends, and the focused terminal's reading state (Dickson, 2026-12-04):
   ```rust
   enum Reading {
-      Baselining { read: Call<Baseline>, follow: Call<FollowEnd> },
-      Idle { follow: Call<FollowEnd> },
-      Reading { read: Call<Output>, since: Instant, told: Told },
-      Holding { group_last: Instant, told: Told, typing: Due },
-      Released { read: Call<Output>, owed: Owed },
+      Baselining { read: Ticket, follow: Ticket },
+      Idle { follow: Ticket },
+      Reading { read: Ticket, since: Instant, told: Told },
+      Holding { group_last: Instant, told: Told, typing: Ticket },
+      Released { read: Ticket, owed: Owed },
   }
   enum Told { Nothing, Since(Position) }
   ```
@@ -171,13 +171,13 @@ enum Link { Starting { waiting: Vec<Out>, due: Option<Due> }, Up(Generation) }  
 - The browse document, one entry per document, its lifecycle nested so its variants do not multiply:
   ```rust
   enum Document {
-      Loading { read: Call<Tree>, progress: Progress, kind: LoadKind },
+      Loading { read: Ticket, progress: Progress, kind: LoadKind },
       Presented { state: DocState, changes: Standing, reload: Reload },
       Failed { error: LoadError },
   }
-  enum Progress { Quiet { due: Due }, Announced }   // "Loading document" after 1 s
+  enum Progress { Quiet { due: Ticket }, Announced }   // "Loading document" after 1 s
   enum LoadKind { Initial(Expectation), Reload }
-  enum Reload { No, Asked(Call<Tree>) }
+  enum Reload { No, Asked(Ticket) }
   struct DocState { mode: Mode, memory: Memory, selection: SelectionMode, expecting: Expecting, table: TableMemory, scroll: Window<()> }
   enum Mode { Browse, Focus(Why) }
   enum Why { Auto, Sticky }
@@ -194,12 +194,12 @@ struct Foreground { window: WindowHandle, owner: Owner, kind: InFront }
 enum Owner { Process(Pid), Unknown(QueryError) }
 enum InFront { App { integrity: Integrity }, Console { host: Pid }, Ghost { stands_for: WindowHandle }, Plain(PlainFacts) }
 enum Integrity { Level(u32), Unreadable(QueryError) }
-enum InputDesktop { User, Other { return_check: Due } }
+enum InputDesktop { User, Other { return_check: Ticket } }
 enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 
 enum Stroke { Held { release: Due }, Passed, Dropped, Deferred { state: Pressed } }   // release: 150 ms from the press, fired by the driver whatever the front; Passed: let go by its job behind an earlier held stroke; Dropped: never sent, kept until its job lets go; a sent stroke leaves the line
 
-enum Link { Off, Connecting { attempts: NonZeroU32, retry: Due }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
+enum Link { Off, Connecting { attempts: NonZeroU32, retry: Ticket }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 enum Role { Leader { control: Control, muted: Muted }, Follower }
 enum Control { Local, Remote }
 ```
@@ -214,9 +214,7 @@ One front by construction:
 
 ```rust
 struct Queue { waiting: VecDeque<Waiting>, round: EntryId, front: Front, paused: Vec<Paused>, menu: MenuSlot, last_queued: LastQueuedFocus }
-enum Waiting { Arrived(Job), Wake(Wake) }   // Wake: the machinery's own entry, which no job replaces
-struct Wake { key: RecordKey, cause: WakeCause }
-enum WakeCause { Answered { request: RequestNumber, outcome: Outcome }, Fired(TimerNumber), Spoken { utterance: UtteranceId, item: SpeechItem } }
+struct Waiting { job: Job, of: Option<Awaited>, .. }   // of: the late result it came from, whose ticket's drop removes it
 struct Paused { job: JobId }   // a job that asked to run what's pending, its future held by the driver
 enum Front { Empty, Running { job: JobId, waits: Waits } }
 enum LastQueuedFocus { None, Told { token: IdRef<Token>, place: Place, role: Role, since: Fence } }   // NVDA's lastQueuedFocusObject, written at arrival

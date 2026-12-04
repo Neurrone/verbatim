@@ -2,7 +2,6 @@
 //! it, and Core's own view of which are served
 //! (`docs/design/rewrite/design.md`, "Core").
 
-use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::mpsc::Sender;
@@ -10,17 +9,17 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use verbatim_model::Pid;
-use verbatim_model::peer::batch::{Batch, BatchStep, Filters, MAX_NODES, Malformed, Results};
+use verbatim_model::peer::batch::{Batch, Filters, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, NoAnswer, Object, PeerGeneration,
-    Program, RequestNumber, Role, Time,
+    Program, RequestNumber, Role, Tell, Time,
 };
 use verbatim_model::request::NodeWindow;
 
-use super::tickets::{Due, Notice, Wake, after};
+use super::tickets::{Due, Notice, Ticket, after};
 use crate::core::NotSend;
-use crate::features::RecordKey;
+use crate::features::Job;
 
 /// A process Core asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,8 +51,8 @@ pub(crate) type Ending = Result<Results, NoAnswer>;
 
 /// What a request's ending gave.
 pub(crate) struct Delivered<T> {
-    /// The outcome, for a record's wake; nothing for a job, which has taken
-    /// its own.
+    /// The job that takes the outcome; nothing for the front entry, which has
+    /// taken its own.
     pub(super) outcome: T,
     /// Why its result did not parse.
     pub(super) malformed: Option<Malformed>,
@@ -62,8 +61,8 @@ pub(crate) struct Delivered<T> {
 /// Parses a request's result and hands its outcome on.
 pub(crate) type Deliver<T> = Box<dyn FnOnce(Ending) -> Delivered<T> + Send>;
 
-/// A record's outcome, which its [`Call`](super::tickets::Call) reads.
-pub(crate) type AnyOutcome = Box<dyn Any + Send>;
+/// Makes the job of each event of a watch.
+pub(crate) type Each = Box<dyn Fn(Tell) -> Job + Send>;
 
 /// The objects a request's steps name; `None` for a reference that is not
 /// Core's own, which only a defect could give a job.
@@ -73,18 +72,18 @@ pub(super) type Names = Vec<Option<Arc<Object>>>;
 /// read, the one it replaces, and everything else.
 pub(super) const MOST_HELD: u32 = 3 * MAX_NODES;
 
-/// A request made and not yet sent.
+/// A request made and not yet sent, and what takes its results.
 pub(crate) struct Posed<T> {
     pub(super) number: RequestNumber,
-    pub(super) steps: Vec<BatchStep>,
+    pub(super) asked: Result<Batch, Malformed>,
     pub(super) names: Names,
     /// The window it is judged by: that of the first object it names with
     /// one, or of the thing it is about.
     pub(super) window: Option<NodeWindow>,
-    pub(super) deliver: Deliver<T>,
+    pub(super) deliver: T,
 }
 
-impl<T> Posed<T> {
+impl<T> Posed<Deliver<T>> {
     /// The request `number` that asks `asked` about a thing in `window`, whose
     /// outcome `deliver` hands on.
     pub(super) fn new<A: 'static>(
@@ -95,43 +94,75 @@ impl<T> Posed<T> {
         deliver: impl FnOnce(Result<A, NoAnswer>) -> T + Send + 'static,
     ) -> Self {
         let Prepared { mut steps, parse } = asked;
-        let mut names = Names::new();
-        steps.names_ids(&mut |named| names.push(named.release()));
+        let deliver: Deliver<T> = Box::new(move |ending| {
+            let mut malformed = None;
+            let misread = Box::new(move || {
+                // With the driver gone there is no one to notice.
+                let _ = notices.send(Notice::Misread(number));
+            });
+            let outcome = ending.and_then(|results| {
+                parse(results, misread).unwrap_or_else(|why| {
+                    malformed = Some(why);
+                    Err(NoAnswer::Malformed)
+                })
+            });
+            Delivered {
+                outcome: deliver(outcome),
+                malformed,
+            }
+        });
+        let names = released(&mut steps);
+        Self::of(number, Batch::new(steps), names, window, deliver)
+    }
+}
+
+impl Posed<Each> {
+    /// The watch `number` that `watch` opens on a thing in `window`.
+    pub(super) fn watch(
+        mut watch: Batch,
+        window: Option<NodeWindow>,
+        number: RequestNumber,
+        each: Each,
+    ) -> Self {
+        let names = released(&mut watch);
+        Self::of(number, Ok(watch), names, window, each)
+    }
+}
+
+impl<T> Posed<T> {
+    fn of(
+        number: RequestNumber,
+        asked: Result<Batch, Malformed>,
+        names: Names,
+        window: Option<NodeWindow>,
+        deliver: T,
+    ) -> Self {
         let judged_by = names.iter().flatten().find_map(|object| object.window());
         Self {
             number,
-            steps,
+            asked,
             names,
             window: judged_by.or(window),
-            deliver: Box::new(move |ending| {
-                let mut malformed = None;
-                let misread = Box::new(move || {
-                    // With the driver gone there is no one to notice.
-                    let _ = notices.send(Notice::Misread(number));
-                });
-                let outcome = ending.and_then(|results| {
-                    parse(results, misread).unwrap_or_else(|why| {
-                        malformed = Some(why);
-                        Err(NoAnswer::Malformed)
-                    })
-                });
-                Delivered {
-                    outcome: deliver(outcome),
-                    malformed,
-                }
-            }),
+            deliver,
         }
     }
 }
 
-/// The batch of `steps`, which name objects of `generation` alone.
+/// The objects `asked` names, which then travel in it.
+fn released(asked: &mut impl NamesIds) -> Names {
+    let mut names = Names::new();
+    asked.names_ids(&mut |named| names.push(named.release()));
+    names
+}
+
+/// What is `asked`, if it names objects of `generation` alone.
 ///
 /// # Errors
 ///
 /// "Not there" for an object of another generation, and refused for a batch
 /// that breaks a rule of the protocol.
 pub(super) fn batch(
-    steps: Vec<BatchStep>,
+    asked: Result<Batch, Malformed>,
     names: &Names,
     generation: PeerGeneration,
 ) -> Result<Batch, NoAnswer> {
@@ -143,15 +174,17 @@ pub(super) fn batch(
     }) {
         return Err(NoAnswer::NotThere);
     }
-    Batch::new(steps).map_err(|_malformed| NoAnswer::Malformed)
+    asked.map_err(|_malformed| NoAnswer::Malformed)
 }
 
 /// Who awaits a request.
 pub(crate) enum Owner {
     /// The front entry.
     Front(Deliver<()>),
-    /// A record.
-    Record(RecordKey, Deliver<AnyOutcome>),
+    /// The record with its ticket.
+    Call(Deliver<Job>),
+    /// The same, of a watch.
+    Watch(Each),
     /// The driver, of a process it has the supervisor run.
     Serve(PeerGeneration),
     /// The driver, of the speech process.
@@ -194,7 +227,7 @@ impl Out {
         })
     }
 
-    /// Its window, unless it has no due time, as a follow has none: its
+    /// Its window, unless it has no due time, as a watch has none: its
     /// worker absorbs the wait.
     pub(super) fn judged_by(&self) -> Option<NodeWindow> {
         self.window.filter(|_| self.due.is_some())
@@ -205,7 +238,8 @@ impl fmt::Debug for Out {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self.owner {
             Owner::Front(_) => "Out(front)",
-            Owner::Record(..) => "Out(record)",
+            Owner::Call(_) => "Out(call)",
+            Owner::Watch(_) => "Out(watch)",
             Owner::Serve(_) => "Out(serve)",
             Owner::Listen(_) => "Out(listen)",
             Owner::Ping(_) => "Out(ping)",
@@ -383,6 +417,12 @@ impl Links {
             .collect()
     }
 
+    /// Whether the request `number` is out or waits to be sent.
+    pub(crate) fn awaits(&self, number: RequestNumber) -> bool {
+        let mut requests = self.requests().into_iter();
+        requests.any(|(each, _)| each == number)
+    }
+
     /// Takes the request `number` out of its table, with the generation it
     /// was sent to, `None` for one never sent.
     pub(super) fn take(&mut self, number: RequestNumber) -> Option<(Out, Option<PeerGeneration>)> {
@@ -435,7 +475,7 @@ enum ServingState {
     /// The supervisor was asked to run it.
     Served,
     /// It ended; it is run again once this comes.
-    WaitingOut { until: Due },
+    WaitingOut { _until: Ticket },
 }
 
 /// How long the second failure's replacement waits, each further one twice
@@ -504,17 +544,9 @@ impl Peers {
     }
 
     /// The peer is run again once `until` comes.
-    pub(super) fn wait_out(&mut self, peer: Peer, until: Due) {
+    pub(super) fn wait_out(&mut self, peer: Peer, until: Ticket) {
         if let Some(serving) = self.serving.get_mut(&peer) {
-            serving.state = ServingState::WaitingOut { until };
+            serving.state = ServingState::WaitingOut { _until: until };
         }
-    }
-
-    /// Whether `wake` says the peer's wait is over.
-    pub(super) fn waited_out(&self, peer: Peer, wake: Wake) -> bool {
-        matches!(
-            self.serving.get(&peer).map(|serving| &serving.state),
-            Some(ServingState::WaitingOut { until }) if until.take_fired(wake).is_some()
-        )
     }
 }

@@ -1,27 +1,30 @@
-//! What Core says, and the routes of the utterances a record awaits.
+//! What Core says, and the jobs of the marks that speech is to reach.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
-use verbatim_model::{UtteranceId, UtteranceSegment};
+use verbatim_model::{SegmentContent, SpeechMark, UtteranceId, UtteranceSegment};
 
 use crate::core::NotSend;
-use crate::features::RecordKey;
+use crate::features::Job;
 
 /// What an utterance says.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Speech(Vec<UtteranceSegment>);
 
 impl Speech {
+    /// Speech that begins with a mark, at which `job` is queued.
+    pub fn at_mark(job: impl Into<Job>) -> Marked {
+        let nothing = Marked {
+            segments: Vec::new(),
+            jobs: VecDeque::new(),
+        };
+        nothing.then_mark(job)
+    }
+
     /// Its segments.
     #[must_use]
     pub fn segments(&self) -> &[UtteranceSegment] {
         &self.0
-    }
-}
-
-impl From<Vec<UtteranceSegment>> for Speech {
-    fn from(segments: Vec<UtteranceSegment>) -> Self {
-        Self(segments)
     }
 }
 
@@ -37,40 +40,80 @@ impl From<String> for Speech {
     }
 }
 
-/// What the speech process reports of an utterance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpeechItem {
-    /// It reached the mark of this number.
-    Mark(u32),
-    /// It was spoken to its end, or dropped.
-    Ended,
+/// The jobs of an utterance's marks, by the marks' numbers in it.
+pub(super) type Marks = VecDeque<(u32, Job)>;
+
+/// Speech with marks, each with the job that is queued when it is reached.
+/// [`Cx::say_marked`](crate::Cx::say_marked) alone says it.
+#[derive(Debug)]
+#[must_use]
+pub struct Marked {
+    segments: Vec<UtteranceSegment>,
+    jobs: Marks,
 }
 
-/// Which record awaits each utterance's marks and ending.
+impl Marked {
+    /// The same, and then `speech`.
+    pub fn then(mut self, speech: impl Into<Speech>) -> Self {
+        self.segments.extend(speech.into().0);
+        self
+    }
+
+    /// The same, and then a mark, at which `job` is queued.
+    pub fn then_mark(mut self, job: impl Into<Job>) -> Self {
+        let last = self.jobs.back();
+        let mark = last.map_or(0, |(last, _)| last.saturating_add(1));
+        let content = SegmentContent::Mark(SpeechMark(mark.into()));
+        self.segments.push(UtteranceSegment::new(content));
+        self.jobs.push_back((mark, job.into()));
+        self
+    }
+
+    /// What is said, and its marks' jobs.
+    pub(super) fn apart(self) -> (Speech, Marks) {
+        (Speech(self.segments), self.jobs)
+    }
+}
+
+/// The utterances with marks, each until it ends or its ticket is dropped.
 #[derive(Debug, Default)]
 pub(crate) struct Utterances {
     last: u64,
-    awaited: BTreeMap<u64, RecordKey>,
+    /// The jobs of the marks that each has yet to reach.
+    awaited: BTreeMap<u64, Marks>,
     _not_send: NotSend,
 }
 
 impl Utterances {
-    /// A new utterance, awaited by `key` when given.
-    pub(crate) fn mint(&mut self, key: Option<RecordKey>) -> UtteranceId {
+    /// A new utterance.
+    pub(super) fn mint(&mut self) -> UtteranceId {
         self.last = self.last.saturating_add(1);
-        if let Some(key) = key {
-            self.awaited.insert(self.last, key);
-        }
         UtteranceId(self.last)
     }
 
-    /// The record `item` of `utterance` wakes, its route ended with the
-    /// utterance.
-    pub(crate) fn route(&mut self, utterance: UtteranceId, item: SpeechItem) -> Option<RecordKey> {
-        match item {
-            SpeechItem::Mark(_) => self.awaited.get(&utterance.0).copied(),
-            SpeechItem::Ended => self.awaited.remove(&utterance.0),
-        }
+    /// Awaits the marks of `utterance`.
+    pub(super) fn expect(&mut self, utterance: UtteranceId, marks: Marks) {
+        self.awaited.insert(utterance.0, marks);
+    }
+
+    /// Takes the next job that is due once speech has reached `mark`. A voice
+    /// can skip a mark with no text before the next one, so every mark up to
+    /// it is reached, as in NVDA's `_handleIndex` (`speech/manager.py`).
+    pub(super) fn reached(&mut self, utterance: UtteranceId, mark: u32) -> Option<Job> {
+        let marks = self.awaited.get_mut(&utterance.0)?;
+        let due = marks.pop_front_if(|(each, _)| *each <= mark);
+        due.map(|(_, job)| job)
+    }
+
+    /// Forgets `utterance`, which ended, or whose ticket was dropped.
+    pub(super) fn forget(&mut self, utterance: UtteranceId) {
+        self.awaited.remove(&utterance.0);
+    }
+
+    /// Whether `utterance` has marks that speech may still reach.
+    pub(crate) fn awaits(&self, utterance: UtteranceId) -> bool {
+        let marks = self.awaited.get(&utterance.0);
+        marks.is_some_and(|marks| !marks.is_empty())
     }
 
     /// How many utterances are awaited.
