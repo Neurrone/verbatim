@@ -254,10 +254,6 @@ The first draft's semantic-coverage check, one live test per world-server operat
 
 - Each process keeps its own ring and checkpoint (line 863). A message is both the sender's output and the receiver's recorded input, rings of different lengths under a flood share no common window, and a reader that hangs or is killed loses its ring in the case the trace exists for [review, missing class 7]. Mitigation: a dump takes the common window, from the latest of the processes' oldest checkpoints, and replays receivers from recorded inputs only; a reader's end flushes its ring to the supervisor, which keeps it for the dump.
 
-### The user's content in the corpus
-
-- The trace records applications' answers, world capture records text, window messages and the clipboard, a dump becomes a permanent replay test at once (line 865), and the real-use loop would run on Dickson's machine (line 813). Nothing scrubs passwords or documents before a file joins the repository [review, missing class 8]. Likely medium, severity high. Mitigation: a world or dump joins the corpus only through a scrub step that replaces text not produced by the scenario with generated text of the same shape, and a check refuses a committed recording from a password field or with clipboard text not typed by the scenario.
-
 ### What the simulator cannot see, and what the gate measures
 
 - The shells' threads, their listed locks and atomics, real pipe timing and the always-on trace's cost run outside the simulator. FoundationDB runs performance tests "in addition to simulation" ([FoundationDB, Simulation and Testing](https://apple.github.io/foundationdb/testing.html)); Dropbox's post lists races between real system calls as what its serialised simulation misses. The design keeps end-to-end scenarios as a full layer; the gate's report should name these as outside it.
@@ -294,7 +290,7 @@ The first draft's semantic-coverage check, one live test per world-server operat
 - `Fresh<T>` adds a wrapper type and, in the simulator only, the version log the design already has.
 - Acks at half a window add at most one message per half-window of items.
 - The independent recorder path adds a raw writer beside the readers' reads, measured with world capture's cost (line 489).
-- The scrub step and the trace's common window add tooling, not product state.
+- The trace's common window adds tooling, not product state.
 - The stage enum is generated from the existing stage lists.
 
 ## Recommended changes, ranked
@@ -305,15 +301,14 @@ The first draft's semantic-coverage check, one live test per world-server operat
 4. The ticket's `replace(new) -> Cancel` wrapper, consuming `let_go`, and `&mut self` on `Cx`.
 5. Obligation tokens for two-step changes across records.
 6. The interleaving mode: record answers and arrivals on both sides of each front wait, with the reference model judging Verbatim-only behaviour.
-7. A scrub step before any recording joins the corpus.
-8. A bare `Ack` at half a window when Core has nothing else to send, with its liveness invariant.
-9. The driver refusing a re-ask under a stage whose cause already ended it in the same poll; stages as a generated enum in the front view.
-10. One filter function, generated from the WIT types, for scope and the lock screen.
-11. `#[derive(NamesIds)]` only, private raw-id constructors, and a type per id kind.
-12. `Fresh<T>` as a narrowing, with the version check in the simulator only.
-13. A skipped act after a `Cancel` between steps, and `not_after` on jobs.
-14. The mid-run dump round trip in the simulator, and the trace's common window.
-15. Ratchets and reports: held-view size and time, element size, cache-request properties, outcome-rule match counts, overtaken utterances, invalidated worlds; a check that no `sim` feature reaches the product binaries.
+7. A bare `Ack` at half a window when Core has nothing else to send, with its liveness invariant.
+8. The driver refusing a re-ask under a stage whose cause already ended it in the same poll; stages as a generated enum in the front view.
+9. One filter function, generated from the WIT types, for scope and the lock screen.
+10. `#[derive(NamesIds)]` only, private raw-id constructors, and a type per id kind.
+11. `Fresh<T>` as a narrowing, with the version check in the simulator only.
+12. A skipped act after a `Cancel` between steps, and `not_after` on jobs.
+13. The mid-run dump round trip in the simulator, and the trace's common window.
+14. Ratchets and reports: held-view size and time, element size, cache-request properties, outcome-rule match counts, overtaken utterances, invalidated worlds; a check that no `sim` feature reaches the product binaries.
 
 ## Decisions for Dickson
 

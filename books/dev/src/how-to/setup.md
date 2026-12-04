@@ -215,7 +215,7 @@ finding:
   handle raises the count in the same commit, with a `# reason` line
   above the entry.
 - Recorded worlds (`xtask/src/worlds.rs`): every world in the repository
-  loads in the current format and holds nothing private
+  loads in the current format
   ([verbatim-world](../reference/crates/verbatim-world.md)).
 - Long-lived state against its ledger (`xtask/src/ledger.rs`), which
   holds the rules of one owner per fact and of a lifecycle as one state

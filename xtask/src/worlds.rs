@@ -1,11 +1,12 @@
 //! The check of every recorded world in the repository: it loads in the
-//! current format and holds nothing private (`verbatim_world::private`,
-//! Claude, 2026-12-04).
+//! current format (Claude, 2026-12-04).
 
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::process::Command;
+
+use verbatim_world::World;
 
 /// Checks each world that is committed or waits to be.
 ///
@@ -49,16 +50,10 @@ fn is_world(file: &Path) -> std::io::Result<bool> {
     Ok(start == START)
 }
 
-/// Why a world may not stay.
-fn found(path: &str, text: &str) -> Vec<String> {
-    match verbatim_world::private(text, &[]) {
-        Ok(found) => {
-            let found = found.iter();
-            let found = found.map(|(line, what)| format!("{path}:{line}: {what}"));
-            found.collect()
-        }
-        Err(error) => vec![format!("{path}: {error}")],
-    }
+/// Why a world does not load.
+fn found(path: &str, text: &str) -> Option<String> {
+    let error = World::load(text).err()?;
+    Some(format!("{path}: {error}"))
 }
 
 #[cfg(test)]
@@ -70,12 +65,10 @@ mod tests {
     const WORLD: &str = include_str!("../../crates/verbatim-world/tests/worlds/notepad.jsonl");
 
     #[test]
-    fn a_private_or_unreadable_world_is_found_and_another_file_is_not() {
-        assert_eq!(found("a", WORLD), Vec::<String>::new());
-        let private = WORLD.replace(r"C:\\notepad.exe", r"C:\\Users\\someone\\notepad.exe");
-        assert_eq!(found("a", &private).len(), 1);
+    fn an_unreadable_world_is_found_and_another_file_is_not() {
+        assert_eq!(found("a", WORLD), None);
         let old = WORLD.replace(r#""format":1"#, r#""format":0"#);
-        assert_eq!(found("a", &old).len(), 1);
+        assert!(found("a", &old).is_some());
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let notepad = root.join("../crates/verbatim-world/tests/worlds/notepad.jsonl");
         assert!(is_world(&notepad).expect("a file"));

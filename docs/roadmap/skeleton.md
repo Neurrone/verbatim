@@ -81,8 +81,7 @@ Decisions waiting for Dickson:
 - [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's root, world capture when wanted (design.md, "World capture", "The trace").
 - [ ] The trace's ring bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19); a dump never blocks a root.
 - [ ] A dump replays across all processes in the simulator, and becomes a permanent replay test at once.
-- [ ] Recordings checked for personal paths before they are committed; the personal paths already in the October terminal recordings on origin are left (Dickson, 2026-11-22).
-- [ ] World capture: the snapshot policy, JSON Lines with a versioned header, raw calls and raw variants written with the parse applied only at replay, a scrub step before any recording joins the corpus.
+- [ ] World capture: the snapshot policy, JSON Lines with a versioned header, raw calls and raw variants written with the parse applied only at replay.
 - [ ] The test corpus kept current by a one-way converter per format change and a CI load check; ad-hoc dumps carry no compatibility.
 - [ ] The cost of world capture per event at the worst case (a terminal flood, a busy web page), measured before it stays on in live runs.
 - [ ] The world server, written once in Rust with a C interface, with its conformance test.

@@ -397,7 +397,6 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Frame {
         | Request::WaitForLastShownLine { .. }
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
-        | Request::TabCount
         | Request::LocalClock { .. }) => state_request(id, request),
         Request::ListFiles { path } => list_reply(id, files::list(&path)),
         Request::ListFolders { path } => list_reply(id, files::list_folders(&path)),
@@ -698,10 +697,6 @@ fn state_request(id: u64, request: Request) -> Frame {
         Request::FocusNamed { name, timeout_ms } => {
             let name = evidence::focus_named(&name, Duration::from_millis(timeout_ms));
             evidence_reply(id, name.map(|name| ReplyPayload::FocusNamed { name }))
-        }
-        Request::TabCount => {
-            let count = evidence::tab_count();
-            evidence_reply(id, count.map(|count| ReplyPayload::TabCount { count }))
         }
         other => Frame::Error {
             to: id,

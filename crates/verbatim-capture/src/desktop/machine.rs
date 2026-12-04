@@ -4,28 +4,24 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 
 use verbatim_world::format::{FORMAT, Header};
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, LPARAM, RECT, WIN32_ERROR};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, LPARAM, RECT};
 use windows::Win32::Globalization::{
     GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SSHORTDATE, LOCALE_SSHORTTIME,
 };
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
-use windows::Win32::NetworkManagement::NetManagement::{
-    NetApiBufferFree, NetUserGetInfo, USER_INFO_10,
-};
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 use windows::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, REG_ROUTINE_FLAGS, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
-use windows::Win32::System::WindowsProgramming::GetUserNameW;
 use windows::Win32::UI::Accessibility::{SKF_STICKYKEYSON, STICKYKEYS};
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutNameW;
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETSTICKYKEYS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
-use windows::core::{BOOL, Error, HSTRING, PCWSTR, PWSTR, Result, w};
+use windows::core::{BOOL, Error, HSTRING, PCWSTR, Result, w};
 
 use crate::clock::Clock;
 
@@ -67,35 +63,6 @@ pub fn header(recorder: String, clock: &Clock) -> Result<Header> {
         custom_annotations: BTreeMap::new(),
         defaults: BTreeMap::new(),
     })
-}
-
-/// This account's name, and the full name of whoever it is, where it has one.
-///
-/// # Errors
-///
-/// When Windows does not say.
-pub fn people() -> Result<Vec<String>> {
-    let mut name = [0; 257];
-    let mut length = 257;
-    // SAFETY: a buffer of the length given.
-    unsafe { GetUserNameW(Some(PWSTR(name.as_mut_ptr())), &raw mut length) }?;
-    let mut info = std::ptr::null_mut();
-    // SAFETY: a name that outlives the call, and a local out-parameter.
-    let status =
-        unsafe { NetUserGetInfo(PCWSTR::null(), PCWSTR(name.as_ptr()), 10, &raw mut info) };
-    WIN32_ERROR(status).ok()?;
-    // SAFETY: level 10 answers this structure.
-    let full = unsafe { info.cast::<USER_INFO_10>().read_unaligned() }.usri10_full_name;
-    let full = if full.is_null() {
-        String::new()
-    } else {
-        // SAFETY: a string of the structure's, which ends in a null.
-        String::from_utf16_lossy(unsafe { full.as_wide() })
-    };
-    // SAFETY: what the call allocated, freed once.
-    unsafe { NetApiBufferFree(Some(info.cast())) };
-    let people = [string(&name), full];
-    Ok(people.into_iter().filter(|name| !name.is_empty()).collect())
 }
 
 /// A buffer up to its first null.

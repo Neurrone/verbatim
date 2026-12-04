@@ -783,7 +783,6 @@ One recorder, built into Verbatim's readers, with one format and two levels: the
 - Scenario recording is a world capture made in each of NVDA's two live runs of the scenario by the recorder running beside NVDA as a recording-only process: the readers' capture code with no Core, no speech and no keyboard hook, the successor to `verbatim-event-record` (Dickson, 2026-12-03). A live Verbatim run captures its own world through its readers ("Scenarios and recordings"). The scenario's steps (key presses, typed text, UI Automation's invoke, launching and closing) are driven as the end-to-end harness drives them.
 - It reuses `verbatim-event-record`'s MSAA and UI Automation hooks and JSON Lines writer, moved into the readers; that tool's command line becomes this recorder's (Dickson, 2026-11-28), and the recording-only process is built from the same code.
 - It writes raw calls and raw variants, with Verbatim's parse applied only at replay, so a platform-layer misreading (such as a missing property read as false, 9e517cad) is caught in replay rather than baked into the world.
-- A scrub step runs before any recording joins the corpus, refusing a password field's text and clipboard text the scenario did not type.
 - Its cost per event inside a real application is measured at the worst case, a terminal flood and a busy web page, before it stays on in live runs.
 - Snapshot policy, at each event:
   - The sender and its raw-view ancestors to the root, each with its backend's whole property list.
@@ -1113,7 +1112,7 @@ Speak the focus's new name when it changes. NVDA's `event_nameChange` speaks the
 
 [premortem.md](premortem.md) ranked the bug classes this design's own mechanisms invite. A guard is adopted when it covers a case that realistic use meets, at modest cost (Dickson, 2026-11-28); each adopted guard is written in the section of its mechanism above:
 
-- world capture's raw calls and the scrub step ("World capture");
+- world capture's raw calls ("World capture");
 - the cited recording for every generated-world rule ("Line coverage and generated inputs");
 - the position accounting table ("Parsing at the boundary");
 - the ticket's drop answering its request and `IdRef`'s consumption ("Who owns a request", "Release by held views");

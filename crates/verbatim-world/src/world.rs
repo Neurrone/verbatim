@@ -313,7 +313,7 @@ impl World {
     }
 }
 
-pub(crate) fn parse(index: usize, line: &str) -> Result<Line, LoadError> {
+fn parse(index: usize, line: &str) -> Result<Line, LoadError> {
     serde_json::from_str(line).map_err(|error| LoadError::Line(index + 1, error.to_string()))
 }
 

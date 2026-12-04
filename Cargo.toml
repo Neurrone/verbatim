@@ -166,7 +166,6 @@ features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
-    "Win32_NetworkManagement_NetManagement",
     "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_Security_Authorization",

@@ -26,7 +26,7 @@ step it takes, in its own order and with its own setup, so you see where
 its expectations and NVDA part, and whether each place they part is a
 difference the ledger records.
 
-To record NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off, close every tab in Notepad and run `cargo xtask scenario nvda <name>...`. It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the scenario design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md)).
+To record NVDA's runs of a scenario file instead, quit NVDA and Verbatim, turn the lock keys off and run `cargo xtask scenario nvda <name>...`. It needs the pinned build installed and no add-on, and it starts and exits NVDA itself ([the scenario design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md)).
 
 ## Installing the add-on
 

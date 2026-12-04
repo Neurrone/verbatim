@@ -50,7 +50,7 @@ use crate::facts::{Answer, Front, Windows};
 
 mod machine;
 
-pub use machine::{header, people};
+pub use machine::header;
 
 /// How long a message waits for its answer, in milliseconds.
 const TIMEOUT: u32 = 2000;

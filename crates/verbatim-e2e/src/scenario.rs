@@ -1734,24 +1734,6 @@ impl Scenario {
         self.bring_window_forward(&harness_marker(name))
     }
 
-    /// Whether Notepad has tabs beside the harness document `name`, which it
-    /// reopens from its last session. The document is brought forward to
-    /// count them, and the desktop back.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if a request fails or Notepad shows no tab.
-    pub(crate) fn notepad_has_other_tabs(&mut self, name: &str) -> io::Result<bool> {
-        self.bring_document_forward(name)?;
-        let windows = self.top_level_windows()?;
-        let windows = windows
-            .iter()
-            .filter(|window| window.class == NOTEPAD_CLASS);
-        let others = has_other_tabs(windows.count(), self.agent.tab_count()?)?;
-        self.return_to_desktop()?;
-        Ok(others)
-    }
-
     /// Brings the desktop back to the foreground as a scenario's start puts
     /// it there ([`AgentClient::minimize_all`]), for a teardown whose body
     /// left the keyboard focus in the shell rather than in a window the
@@ -3747,15 +3729,6 @@ fn open_document(
     Ok(launched)
 }
 
-/// Whether Notepad's `windows`, the one in front with `tabs`, hold more than
-/// the harness's own tab.
-fn has_other_tabs(windows: usize, tabs: u32) -> io::Result<bool> {
-    if tabs == 0 {
-        return Err(io::Error::other("Notepad's tabs could not be counted"));
-    }
-    Ok(windows > 1 || tabs > 1)
-}
-
 /// The dialogs among `windows` that `window` has open, the innermost first,
 /// as Windows lists them.
 fn dialogs_of<'a>(
@@ -5340,14 +5313,6 @@ mod minimize_tests {
             hidden: false,
             root_owner: 1,
         }
-    }
-
-    #[test]
-    fn notepads_own_tab_alone_is_the_harnesss() {
-        assert!(!has_other_tabs(1, 1).expect("counted"));
-        assert!(has_other_tabs(1, 2).expect("counted"));
-        assert!(has_other_tabs(2, 1).expect("counted"));
-        assert!(has_other_tabs(1, 0).is_err());
     }
 
     #[test]

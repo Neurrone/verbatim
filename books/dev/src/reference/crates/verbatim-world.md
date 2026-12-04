@@ -10,8 +10,6 @@ A capture reads every property of every element each time, so the header may hol
 
 An element is named by its runtime id. One with no runtime id has a name of its own, and one that raises events under its window's runtime id is named by its class too. `of` says which element a window's handle gives.
 
-`private` says why a world may not join the corpus: a path into somebody's profile folder, a password field's text, somebody's name where the caller gives names, clipboard text that no step typed and no recorded text showed, or text of the desktop or the taskbar that neither Windows nor the scenario put there. `shell_texts` lists every text of those two, with whether it is allowed. `others` says whose text a world holds besides the scenario's programs and the shell's. `private` refuses such a world and never edits it, since what the readers say over it would no longer be what was recorded.
-
 What a recorder must get right, since the server's answers rest on it:
 
 - A read of any kind that an event caused begins at the event's arrival (`t0`). Of the reads begun by now, the server serves the one that ended last, and `element_read_ends` and `object_read_ends` say when a reader's own read of it ends, which takes no longer than the recorder's calls did (`began`), so a reader that reacts to an event reads what the recorder read for it, and never the state before it (Claude, 2026-12-04).

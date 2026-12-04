@@ -15,7 +15,7 @@ use std::time::Duration;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::instance;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::{Fixture, Scenario as File, Step};
+use verbatim_scenario::scenario::{Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both};
 use verbatim_world::format::{Line as WorldLine, Reader, ReaderEvent, StepEnd, WorldTime};
 
@@ -257,22 +257,17 @@ struct Preflight {
     /// The lock keys that are on. A world has every one off until a key line
     /// says otherwise.
     locks: Vec<&'static str>,
-    /// Notepad has tabs of the person's, whose text the world would hold.
-    tabs: bool,
 }
 
 impl Preflight {
-    fn read(found: &Found, scenario: &mut Scenario) -> io::Result<Self> {
+    fn read(scenario: &mut Scenario) -> io::Result<Self> {
         let mut locks = Vec::new();
         for (key, name) in LOCKS {
             if scenario.key_toggled(key)? {
                 locks.push(name);
             }
         }
-        let mut fixtures = found.scenario.fixtures.iter();
-        let notepad = fixtures.any(|fixture| matches!(fixture, Fixture::Notepad(_)));
         Ok(Self {
-            tabs: notepad && scenario.notepad_has_other_tabs(&found.scenario.name)?,
             nvda: nvda_capture::is_running()?,
             verbatim: instance::is_running()?,
             locks,
@@ -291,9 +286,6 @@ impl Preflight {
                 .iter()
                 .map(|key| format!("{key} is on. Turn it off.")),
         );
-        if self.tabs {
-            wrong.push("Notepad has other tabs. Open Notepad and close them.".to_owned());
-        }
         if wrong.is_empty() {
             return Ok(());
         }
@@ -305,7 +297,7 @@ impl Preflight {
 }
 
 fn recorded(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::Result<()> {
-    Preflight::read(found, scenario)?.check()?;
+    Preflight::read(scenario)?.check()?;
     let commit = std::env::var(COMMIT_ENV).map_err(|error| {
         io::Error::other(format!(
             "{COMMIT_ENV}: {error}. cargo xtask scenario nvda sets it, so record with that."
@@ -313,7 +305,7 @@ fn recorded(found: &'static Found, scenario: &mut Scenario, dir: &Path) -> io::R
     })?;
     let mut command = recorder();
     command
-        .args(["record", "--commit", &commit, "--output"])
+        .args(["--commit", &commit, "--output"])
         .arg(dir.join(WORLD));
     let (recorder, clock) = Recorder::start(&mut command)?;
     recorder.input.tell(&reader(clock, ReaderEvent::Started))?;
@@ -352,22 +344,13 @@ fn recorder() -> Command {
     Command::new(target.join(r"debug\verbatim-recorder.exe"))
 }
 
-/// Takes both runs' worlds and speech into the scenario's folder, once the
-/// recorder finds nothing private in the worlds.
+/// Takes both runs' worlds and speech into the scenario's folder.
 ///
 /// # Errors
 ///
-/// Returns an error if a run left none, a world may not be committed, or a
-/// file cannot be written.
+/// Returns an error if a run left none or a file cannot be written.
 pub fn keep(found: &Found) -> io::Result<()> {
     let runs = [1, 2].map(|run| artifacts_of(&found.scenario.name, run));
-    let worlds = runs.iter().map(|run| run.join(WORLD));
-    let checked = recorder().arg("check").args(worlds).status()?;
-    if !checked.success() {
-        return Err(io::Error::other(
-            "the worlds may not be committed, as the recorder says above",
-        ));
-    }
     keep_runs(&found.scenario, &runs, &found.folder())
 }
 
@@ -549,7 +532,6 @@ mod tests {
             nvda: true,
             verbatim: true,
             locks: vec!["Num Lock"],
-            tabs: true,
         };
         assert_eq!(
             all.check().expect_err("refused").to_string(),
@@ -557,7 +539,6 @@ mod tests {
              NVDA is running. Exit it.\n\
              Verbatim is running. Exit it.\n\
              Num Lock is on. Turn it off.\n\
-             Notepad has other tabs. Open Notepad and close them.\n\
              Then run the command again."
         );
     }

@@ -2,11 +2,9 @@
 //! run beside another screen reader (`docs/design/rewrite/design.md`, "World
 //! capture").
 
-use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -14,7 +12,7 @@ use std::time::Duration;
 use clap::Parser;
 use verbatim_capture::capture::{Arrival, Capture};
 use verbatim_capture::clock::Clock;
-use verbatim_capture::desktop::{Machine, header, people};
+use verbatim_capture::desktop::{Machine, header};
 use verbatim_capture::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
 use verbatim_capture::markers::{Markers, Told};
 use verbatim_capture::msaa::Live;
@@ -37,29 +35,21 @@ const SAMPLED_EVERY: Duration = Duration::from_millis(5);
 const DEADLINE: Duration = Duration::from_secs(60);
 
 #[derive(Parser)]
-#[command(about = "Records what Windows and the applications answer and raise")]
-enum Cli {
-    /// Records a world. The driver's lines come on standard input, whose end
-    /// ends the recording. It prints `{"ready":{"origin":...,"frequency":...}}`,
-    /// the clock its times are on, once it records.
-    Record {
-        /// The world's file.
-        #[arg(long)]
-        output: PathBuf,
-        /// The recorder's commit, for the world's header.
-        #[arg(long)]
-        commit: String,
-        /// Record for this long with no driver, sampling throughout.
-        #[arg(long)]
-        seconds: Option<u64>,
-    },
-    /// Says why these recordings may not join the corpus, and which other
-    /// applications' text they hold. It changes nothing.
-    Check {
-        /// The worlds.
-        #[arg(required = true)]
-        worlds: Vec<PathBuf>,
-    },
+/// Records what Windows and the applications answer and raise.
+///
+/// The driver's lines come on standard input, whose end ends the recording. It
+/// prints `{"ready":{"origin":...,"frequency":...}}`, the clock its times are
+/// on, once it records.
+struct Cli {
+    /// The world's file.
+    #[arg(long)]
+    output: PathBuf,
+    /// The recorder's commit, for the world's header.
+    #[arg(long)]
+    commit: String,
+    /// Record for this long with no driver, sampling throughout.
+    #[arg(long)]
+    seconds: Option<u64>,
 }
 
 /// What the capture thread waits for.
@@ -72,61 +62,14 @@ enum Message {
     End,
 }
 
-fn main() -> ExitCode {
-    let result = match Cli::parse() {
-        Cli::Record {
-            output,
-            commit,
-            seconds,
-        } => {
-            // UI Automation's detach code can hang or crash a client.
-            match record(&output, commit, seconds) {
-                Ok(()) => end_without_detach(0),
-                Err(error) => {
-                    verbatim_process::report_error!("{error}");
-                    end_without_detach(1)
-                }
-            }
-        }
-        Cli::Check { worlds } => worlds.iter().try_for_each(|world| check(world)),
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            verbatim_process::report_error!("{error}");
-            ExitCode::FAILURE
-        }
+fn main() {
+    let cli = Cli::parse();
+    let recorded = record(&cli.output, cli.commit, cli.seconds);
+    if let Err(error) = &recorded {
+        verbatim_process::report_error!("{error}");
     }
-}
-
-/// Refuses a recording that may not join the corpus, once it has said whose
-/// text it holds and every text of the desktop and the taskbar.
-fn check(path: &Path) -> Result<(), String> {
-    let name = path.display();
-    let refused = |error: &dyn std::fmt::Display| format!("{name}: {error}");
-    let world = std::fs::read_to_string(path).map_err(|error| refused(&error))?;
-    let others = verbatim_world::others(&world).map_err(|error| refused(&error))?;
-    for other in others {
-        println!("{name}: holds text of {other}");
-    }
-    let shell = verbatim_world::shell_texts(&world).map_err(|error| refused(&error))?;
-    let shell: BTreeSet<_> = shell
-        .iter()
-        .map(|text| (text.fixture, &text.text))
-        .collect();
-    for (fixture, text) in shell {
-        let whose = if fixture { "" } else { ", a person's own" };
-        println!("{name}: the desktop or the taskbar shows {text:?}{whose}");
-    }
-    let people = people().map_err(|error| refused(&error))?;
-    let found = verbatim_world::private(&world, &people).map_err(|error| refused(&error))?;
-    if found.is_empty() {
-        return Ok(());
-    }
-    let found = found
-        .iter()
-        .map(|(line, what)| format!("{name}:{line}: {what}"));
-    Err(found.collect::<Vec<_>>().join("\n"))
+    // UI Automation's detach code can hang or crash a client.
+    end_without_detach(u32::from(recorded.is_err()));
 }
 
 fn record(output: &Path, commit: String, seconds: Option<u64>) -> Result<(), String> {
