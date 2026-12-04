@@ -1,0 +1,171 @@
+//! The check made each half second while something is waited for, and what
+//! Core judges by it alone, as NVDA's watchdog does (`watchdog.py` 206 to
+//! 232): which windows are hung, whether the user has left what the running
+//! job waits for, and which calls are in the way of a newer one
+//! (`docs/design/rewrite/design.md`, "The front window").
+
+use verbatim_model::peer::{CancelReason, IdRef, NoAnswer, RequestNumber, Time};
+use verbatim_model::request::NodeWindow;
+use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
+
+use super::{CHECK, Decision, Effect, Shared};
+use crate::machinery::links::{About, Generation};
+use crate::machinery::queue::Waits;
+use crate::machinery::tickets::{Due, Timed, after};
+
+/// Which windows are in use, as Windows says when the shell answers a check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InUse {
+    root_owner: WindowHandle,
+    thread: u32,
+}
+
+impl InUse {
+    /// What is in use with `root_owner` the root owner of the window in front,
+    /// a ghost taken as the hung window it stands for, and `thread` the thread
+    /// with the keyboard focus, or that window's own when no window has it.
+    #[must_use]
+    pub const fn new(root_owner: WindowHandle, thread: u32) -> Self {
+        Self { root_owner, thread }
+    }
+
+    /// Whether `window` is in use.
+    pub(in crate::machinery) fn holds(&self, window: &NodeWindow) -> bool {
+        window.root_owner == self.root_owner || window.thread == self.thread
+    }
+}
+
+/// The next check.
+#[derive(Debug)]
+pub(super) enum Next {
+    /// Nothing waits that it would judge.
+    None,
+    /// It is made once this timer is due.
+    Due { _timer: Due },
+    /// It was asked and not answered.
+    Asked,
+}
+
+impl Generation {
+    /// Stops the withdrawn requests in the way of one that has waited long
+    /// enough at `now`, and gives the awaited ones in its way. One is in the
+    /// way of a newer one about another window of its program, when its own
+    /// is not in use.
+    fn free(&mut self, in_use: &InUse, now: Time) -> Vec<RequestNumber> {
+        let awaited = self.out.iter().filter(|(_, out)| out.judged_by().is_some());
+        let awaited = awaited.filter_map(|(number, out)| Some((*number, out.sent, out.about()?)));
+        let awaited: Vec<_> = awaited.collect();
+        let in_the_way = |number: RequestNumber, about: &About| {
+            let blocks = |(newer, sent, by): &(RequestNumber, Time, About)| {
+                *newer > number
+                    && after(*sent, CHECK) <= now
+                    && by.program == about.program
+                    && by.window.top_level != about.window.top_level
+            };
+            !in_use.holds(&about.window) && awaited.iter().any(blocks)
+        };
+        let stopped = self
+            .withdrawn
+            .extract_if(.., |(number, about)| in_the_way(*number, about));
+        let stops = stopped.map(|(number, _)| (number, CancelReason::ForegroundStop));
+        self.cancels.extend(stops);
+        let left = awaited.iter();
+        let left = left.filter(|(number, _, about)| in_the_way(*number, about));
+        left.map(|(number, ..)| *number).collect()
+    }
+}
+
+impl Shared {
+    /// Whether the running job waits for blocking work.
+    fn works(&self) -> bool {
+        let front = self.core.queue.front();
+        front.is_some_and(|front| matches!(front.run.waits, Waits::Work(..)))
+    }
+
+    /// Has the next check made while it would judge anything.
+    pub(super) fn plan_check(&mut self) {
+        let judges = self.works() || !self.core.links.judged().is_empty();
+        match self.check {
+            Next::None if judges => {
+                let at = after(self.core.now, CHECK);
+                let timer = self.core.timers.at(at, Timed::Check);
+                self.check = Next::Due { _timer: timer };
+            }
+            Next::Due { .. } if !judges => self.check = Next::None,
+            _ => {}
+        }
+    }
+
+    /// The check is due.
+    pub(super) fn ask_check(&mut self) {
+        self.check = Next::Asked;
+        let judged = self.core.links.judged().into_iter();
+        let windows = judged.map(|(number, window)| (number, window.handle));
+        self.effects.push(Effect::Check(windows.collect()));
+    }
+
+    /// The shell answers the check: the windows of the requests `hung` are
+    /// hung, and `in_use` says which are in use, `None` with none in front.
+    pub(super) fn checked(&mut self, hung: Vec<RequestNumber>, in_use: Option<InUse>) {
+        self.check = Next::None;
+        for number in hung {
+            self.withdraw(number, CancelReason::Withdrawn, NoAnswer::NotResponding);
+        }
+        let focus = self.core.features.focus().and_then(IdRef::object);
+        let focus = focus.and_then(|focus| Some((focus.of(), focus.window()?)));
+        self.give_up(in_use, focus.map(|(_, window)| window));
+        let Some(in_use) = in_use else {
+            return;
+        };
+        // Stopping a call loses the objects its worker has, the focus's too.
+        let spared = focus.filter(|(_, window)| in_use.holds(window));
+        let spared = spared.map(|(reader, _)| reader);
+        let now = self.core.now;
+        let mut stopped = Vec::new();
+        for (reader, up) in self.core.links.all_up() {
+            if Some(reader) != spared {
+                stopped.extend(up.free(&in_use, now));
+            }
+        }
+        for number in stopped {
+            self.log(Decision::Left(number));
+            self.withdraw(number, CancelReason::ForegroundStop, NoAnswer::Left);
+        }
+    }
+
+    /// Ends the running job's wait if it has lasted long enough and the user
+    /// has left both its window and the focus's. With no focus, blocking work
+    /// is ended by time alone, or it could silence Verbatim as it starts.
+    fn give_up(&mut self, in_use: Option<InUse>, focus: Option<NodeWindow>) {
+        let Some(run) = self.core.queue.front().map(|front| &front.run) else {
+            return;
+        };
+        let now = self.core.now;
+        let lasted = |time| run.began.is_some_and(|began| after(began, time) <= now);
+        let left = |window: &NodeWindow| in_use.is_some_and(|in_use| !in_use.holds(window));
+        match run.waits {
+            Waits::Nothing => {}
+            Waits::Answer(number) | Waits::CaretWatch(number) => {
+                let judged = self.core.links.judged().into_iter();
+                let mut own = judged.filter(|(each, _)| *each == number);
+                let left = own.next().is_some_and(|(_, window)| left(&window))
+                    && focus.is_none_or(|focus| left(&focus));
+                if left && lasted(CHECK) {
+                    self.log(Decision::Left(number));
+                    self.withdraw(number, CancelReason::Withdrawn, NoAnswer::Left);
+                }
+            }
+            Waits::Work(number, _) => {
+                let over = match focus {
+                    Some(focus) => left(&focus) && lasted(CHECK),
+                    None => lasted(HANDLING_DEADLINE),
+                };
+                if over {
+                    self.log(Decision::Left(number));
+                    self.effects.push(Effect::AbandonWork(number));
+                    self.work_ended(Err(NoAnswer::Left));
+                }
+            }
+        }
+    }
+}

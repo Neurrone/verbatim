@@ -7,61 +7,21 @@ use std::convert::Infallible;
 use verbatim_model::UtteranceId;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::step::Found;
-use verbatim_model::peer::{
-    AbortedBy, Answers, IdRef, Node, PropertySet, StepMiss, Tell, Token, Told, Unanswered,
-};
+use verbatim_model::peer::{Answers, IdRef, NoAnswer, Node, PropertySet, Tell, Token, Told};
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId, SetMismatch};
 
 use crate::core::NotSend;
 use crate::machinery::cx::Cx;
-use crate::machinery::queue::{
-    Arrival, Ended, Entry, Foreground, Policy, QueueView, Running, Stay, Tag,
-};
+use crate::machinery::queue::{Entry, Running};
 use crate::machinery::speech::SpeechItem;
 use crate::machinery::tickets::{Call, Due, Wake};
-
-/// Where a probe waits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stage {
-    /// Nothing aborts its read.
-    Read,
-    /// A queued command or focus does, as a caret key's.
-    Caret,
-    /// The foreground's leaving does.
-    Hanging,
-}
-
-impl From<Stage> for crate::features::Stage {
-    fn from(stage: Stage) -> Self {
-        Self::Probe(stage)
-    }
-}
-
-impl Stage {
-    /// What aborts its read.
-    #[must_use]
-    pub const fn aborted_by(self) -> &'static [AbortedBy] {
-        match self {
-            Self::Read => &[],
-            Self::Caret => &[AbortedBy::Command, AbortedBy::Focus],
-            Self::Hanging => &[AbortedBy::ForegroundLeft],
-        }
-    }
-}
 
 /// What a probe does when it runs.
 type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
 
-/// How a probe arrives.
-type Arrive = Box<dyn Fn(&QueueView<'_>) -> Arrival + Send>;
-
 /// A probe.
 pub struct Job {
     name: &'static str,
-    tag: Option<Tag>,
-    policy: Policy,
-    arrive: Arrive,
-    leaves: Option<&'static str>,
     script: Script,
 }
 
@@ -79,64 +39,20 @@ impl From<Job> for crate::features::Job {
 
 impl Job {
     /// The probe `name`, which runs `script`.
-    pub fn new<F: Future<Output = Ended> + Send + 'static>(
+    pub fn new<F: Future<Output = Result<(), NoAnswer>> + 'static>(
         name: &'static str,
         script: impl FnOnce(Cx) -> F + Send + 'static,
     ) -> Self {
         Self {
             name,
-            tag: None,
-            policy: Policy::KeepAll,
-            arrive: Box::new(|queue| Arrival::Join(queue.back())),
-            leaves: None,
             script: Box::new(move |cx| Box::pin(script(cx))),
         }
-    }
-
-    /// Has this tag.
-    #[must_use]
-    pub const fn tagged(mut self, tag: Tag) -> Self {
-        self.tag = Some(tag);
-        self
-    }
-
-    /// Replaces the queued jobs with its tag.
-    #[must_use]
-    pub const fn superseding(mut self) -> Self {
-        self.policy = Policy::SupersedeQueued;
-        self
-    }
-
-    /// Arrives as `arrive` says.
-    #[must_use]
-    pub fn arriving(mut self, arrive: impl Fn(&QueueView<'_>) -> Arrival + Send + 'static) -> Self {
-        self.arrive = Box::new(arrive);
-        self
-    }
-
-    /// Ends, waiting, when the foreground changes, for this reason.
-    #[must_use]
-    pub const fn leaving(mut self, reason: &'static str) -> Self {
-        self.leaves = Some(reason);
-        self
     }
 }
 
 impl Entry for Job {
-    fn tag(&self) -> Option<Tag> {
-        self.tag
-    }
-
-    fn policy(&self) -> Policy {
-        self.policy
-    }
-
-    fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
-        (self.arrive)(queue)
-    }
-
-    fn foreground_changed(&self, _foreground: &Foreground) -> Stay {
-        self.leaves.map_or(Stay::Stay, Stay::End)
+    fn name(&self) -> &'static str {
+        self.name
     }
 
     fn run(self, cx: Cx) -> Running {
@@ -146,32 +62,26 @@ impl Entry for Job {
 
 /// The probe of an event: its record keeps the event's kind and element.
 pub(crate) fn told(tell: Tell) -> Job {
-    let focus = tell.kind == EventKind::UiaFocus;
-    let job = Job::new("tell", move |mut cx: Cx| async move {
-        cx.apply(move |core| {
-            let element = match tell.object {
-                Told::Element { token, runtime_id } => Some((token, runtime_id)),
-                _ => None,
-            };
-            core.features.probe.tell(tell.kind, element);
-        })
-        .await;
-        Ended::Done
-    });
-    if focus { job.tagged(Tag::Focus) } else { job }
+    Job::new("tell", move |mut cx: Cx| async move {
+        let element = match tell.object {
+            Told::Element { token, runtime_id } => Some((token, runtime_id)),
+            _ => None,
+        };
+        cx.change(move |core| core.features.probe.tell(tell.kind, element));
+        Ok(())
+    })
 }
 
 /// The probe that changes each fact of the record a job may read.
 #[cfg(feature = "sim")]
 pub(crate) fn disturbance() -> Job {
     Job::new("disturbance", |mut cx: Cx| async move {
-        cx.apply(|core| {
+        cx.change(|core| {
             core.features.probe.tell(EventKind::Foreground, None);
             core.features.probe.elements.clear();
             core.features.probe.keep_node(None);
-        })
-        .await;
-        Ended::Done
+        });
+        Ok(())
     })
 }
 
@@ -217,9 +127,9 @@ pub enum Woke {
     /// Its request answered.
     Answered,
     /// Its request ended with no answer.
-    Unanswered(Unanswered),
+    Unanswered(NoAnswer),
     /// Its follow ended.
-    FollowEnded(Unanswered),
+    FollowEnded(NoAnswer),
     /// Its time came.
     Fired,
     /// An utterance reported.
@@ -237,12 +147,12 @@ pub struct Probe {
     woke: Vec<Woke>,
     /// The elements of the last two events, in order.
     elements: Vec<Element>,
-    /// A node it keeps.
+    /// A node it keeps, which stands for the announced focus.
     node: Option<IdRef<Node>>,
     /// A request it awaits.
     call: Option<Call<Answers>>,
     /// A node it reads.
-    read: Option<Call<Result<Found<Nothing>, StepMiss>>>,
+    read: Option<Call<Found<Nothing>>>,
     /// A follow it keeps.
     follow: Option<Call<Infallible>>,
     /// A follow of the node it keeps.
@@ -294,7 +204,7 @@ impl Probe {
     }
 
     /// Reads this node in place of the last.
-    pub fn keep_read(&mut self, read: Call<Result<Found<Nothing>, StepMiss>>) {
+    pub fn keep_read(&mut self, read: Call<Found<Nothing>>) {
         self.read = Some(read);
     }
 
@@ -358,8 +268,8 @@ impl Probe {
         }
         if let Some(read) = self.read.take_if(|read| read.woke(&wake)) {
             return match read.take(wake) {
-                Some(Ok(answer)) => {
-                    *node = answer.ok().map(|found| found.node);
+                Some(Ok(found)) => {
+                    *node = Some(found.node);
                     Woke::Answered
                 }
                 Some(Err(why)) => Woke::Unanswered(why),
@@ -378,15 +288,16 @@ impl Probe {
 }
 
 /// The record's wake.
-pub(crate) async fn wake(wake: Wake, mut cx: Cx) -> Ended {
-    cx.apply(move |core| {
-        let mut node = None;
-        let taken = core.features.probe.take(wake, &mut node);
-        if node.is_some() {
-            core.features.probe.keep_node(node);
-        }
-        core.features.probe.woke.push(taken);
+pub(crate) fn wake(wake: Wake, mut cx: Cx) -> Running {
+    Box::pin(async move {
+        cx.change(move |core| {
+            let mut node = None;
+            let taken = core.features.probe.take(wake, &mut node);
+            if node.is_some() {
+                core.features.probe.keep_node(node);
+            }
+            core.features.probe.woke.push(taken);
+        });
+        Ok(())
     })
-    .await;
-    Ended::Done
 }

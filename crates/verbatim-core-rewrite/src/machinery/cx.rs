@@ -1,29 +1,29 @@
-//! What a job holds: its way to Core's records and its waits, each a
-//! request the driver answers between two polls.
+//! What a job holds: its way to Core's records, and its waits. Only a wait
+//! lets anything else happen; every other call acts at once.
 
+use std::cell::RefCell;
+use std::fmt;
+use std::panic::Location;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
-use verbatim_model::peer::{OneShot, RequestNumber, Unanswered};
+use verbatim_model::UtteranceId;
+use verbatim_model::peer::{AfterKey, Answers, Asks, NoAnswer, OneShot};
 
-use super::links::{Peer, Posed};
-use super::tickets::Notice;
-use super::turn::Turn;
-use super::work::{Blocking, ShellWork, WorkDone};
+use super::driver::Shared;
+use super::links::Peer;
+use super::queue::Waits;
+use super::speech::Speech;
+use super::tickets::{Call, Due, Timed, after};
+use super::work::{Blocking, WorkDone};
 use crate::core::Core;
-use crate::features::Stage;
-
-/// A read or a change of Core's records.
-pub(crate) type Access = Box<dyn FnOnce(&mut Turn<'_>) + Send>;
+use crate::features::{Job, RecordKey};
 
 /// Hands blocking work's ending to the job.
-pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, Unanswered>) + Send>;
-
-/// Makes a request, given its number with that of the follow it opens, and
-/// where a misread of its answers is noticed.
-pub(crate) type Pose =
-    Box<dyn FnOnce((RequestNumber, RequestNumber), Sender<Notice>) -> Posed<()> + Send>;
+pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, NoAnswer>)>;
 
 /// What a job may read from Core's records.
 #[cfg(not(feature = "sim"))]
@@ -35,27 +35,24 @@ impl<T: Send + 'static> Readable for T {}
 /// with that of what the same read finds later, since references cannot be
 /// compared.
 #[cfg(feature = "sim")]
-pub trait Readable: std::fmt::Debug + Send + 'static {}
+pub trait Readable: fmt::Debug + Send + 'static {}
 #[cfg(feature = "sim")]
-impl<T: std::fmt::Debug + Send + 'static> Readable for T {}
+impl<T: fmt::Debug + Send + 'static> Readable for T {}
 
-/// What a job asks of the driver.
-pub(crate) enum Wanted {
-    Access(Access),
-    #[cfg(feature = "sim")]
-    Read(Box<dyn FnOnce(&Core) -> super::reads::Read + Send>),
-    Ask(Stage, Peer, Pose),
-    Pending(Stage, Sender<()>),
-    Work(Stage, ShellWork, Worked),
-}
-
-/// A job's context.
-#[derive(Debug)]
+/// A job's context, and the driver's own. They are on one thread and take
+/// turns, and no code that has a context runs while the state is borrowed:
+/// what is run then is `Send` or captures nothing, and a context is neither.
 pub struct Cx {
-    driver: Sender<Wanted>,
+    pub(super) shared: Rc<RefCell<Shared>>,
 }
 
-/// The driver's answer to what a job wants.
+impl fmt::Debug for Cx {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Cx")
+    }
+}
+
+/// The driver's answer to a wait.
 struct Reply<T>(Receiver<T>);
 
 impl<T> Future for Reply<T> {
@@ -68,110 +65,181 @@ impl<T> Future for Reply<T> {
     }
 }
 
+/// Fails to compile unless the function `F` captures nothing.
+const fn captures_nothing<F>() {
+    assert!(size_of::<F>() == 0, "give the fact's name to `read_for`");
+}
+
 impl Cx {
-    pub(super) const fn new(driver: Sender<Wanted>) -> Self {
-        Self { driver }
+    /// Runs `run` on the driver's state. A job that `acts` first has what it
+    /// let go of ended.
+    pub(super) fn with<T>(&self, acts: bool, run: impl FnOnce(&mut Shared) -> T) -> T {
+        let mut shared = self.shared.borrow_mut();
+        #[cfg(feature = "sim")]
+        shared.count_call();
+        if acts {
+            shared.take_notices();
+            #[cfg(feature = "sim")]
+            shared.log_carried();
+        }
+        run(&mut shared)
     }
 
-    async fn want<T>(&mut self, wanted: impl FnOnce(Sender<T>) -> Wanted) -> T {
+    /// Waits for what `begin` has the driver send.
+    async fn wait<T>(&mut self, acts: bool, begin: impl FnOnce(&mut Shared, Sender<T>)) -> T {
         let (answer, answered) = channel();
-        // The driver outlives every job it runs.
-        let _ = self.driver.send(wanted(answer));
+        self.with(acts, |shared| begin(shared, answer));
         Reply(answered).await
     }
 
-    /// Reads Core's records.
-    #[cfg(not(feature = "sim"))]
-    pub async fn read<T: Readable>(&mut self, read: impl Fn(&Core) -> T + Send + 'static) -> T {
-        self.apply(move |turn| read(turn)).await
-    }
-
-    /// Reads Core's records, keeping the read for the world-change check.
-    #[cfg(feature = "sim")]
+    /// Reads a fact of Core's records. `read` captures nothing. A job that
+    /// reads the fact again after a wait gives the same function by name,
+    /// since the simulator takes each closure written for another fact.
     #[track_caller]
-    pub fn read<T: Readable>(
-        &mut self,
-        read: impl Fn(&Core) -> T + Send + 'static,
-    ) -> impl Future<Output = T> {
-        let at = std::panic::Location::caller();
-        self.want(move |answer| {
-            Wanted::Read(Box::new(move |core| {
-                let _ = answer.send(read(core));
-                super::reads::Read::new(at, read, core)
-            }))
+    pub fn read<T: Readable, F: Fn(&Core) -> T + Copy + 'static>(&self, read: F) -> T {
+        const { captures_nothing::<F>() }
+        self.read_for(move |core, &()| read(core), ())
+    }
+
+    /// Reads the fact of Core's records that `of` names, as [`Cx::read`]
+    /// does.
+    #[track_caller]
+    #[cfg_attr(
+        not(feature = "sim"),
+        expect(clippy::needless_pass_by_value, reason = "the simulator keeps it")
+    )]
+    pub fn read_for<A, T, F>(&self, read: F, of: A) -> T
+    where
+        A: fmt::Debug + Send + 'static,
+        T: Readable,
+        F: Fn(&Core, &A) -> T + Copy + 'static,
+    {
+        const { captures_nothing::<F>() }
+        #[cfg(feature = "sim")]
+        let at = Location::caller();
+        self.with(false, |shared| {
+            let found = read(&shared.core, &of);
+            #[cfg(feature = "sim")]
+            shared.keep_read(super::reads::Read::new(at, read, of));
+            found
         })
     }
 
-    /// Changes Core's records, and speaks, queues and asks for them.
-    pub async fn apply<T: Send + 'static>(
-        &mut self,
-        change: impl FnOnce(&mut Turn<'_>) -> T + Send + 'static,
-    ) -> T {
-        self.want(|answer| {
-            Wanted::Access(Box::new(move |turn| {
-                let _ = answer.send(change(turn));
-            }))
-        })
-        .await
+    /// Changes Core's records.
+    pub fn change(&mut self, change: impl FnOnce(&mut Core) + Send + 'static) {
+        self.with(true, |shared| change(&mut shared.core));
     }
 
-    /// Asks `peer`, waiting at `stage` for the answer or the request's other
-    /// ending.
+    /// Speaks.
+    pub fn say(&mut self, speech: impl Into<Speech>) {
+        let speech = speech.into();
+        self.with(true, |shared| shared.say(None, speech));
+    }
+
+    /// Speaks, waking the record `key` at the utterance's marks and ending.
+    pub fn say_for(&mut self, key: RecordKey, speech: impl Into<Speech>) -> UtteranceId {
+        let speech = speech.into();
+        self.with(true, |shared| shared.say(Some(key), speech))
+    }
+
+    /// Queues `job`.
+    pub fn queue(&mut self, job: impl Into<Job>) {
+        let job = job.into();
+        self.with(true, |shared| shared.queue(job));
+    }
+
+    /// Sends the program the job's key, if the hook still holds it, with every
+    /// key ahead of it and those behind it up to the next held one. A key its
+    /// job does not send goes as the job ends.
     ///
     /// # Errors
     ///
-    /// How it ended with no result.
-    pub async fn ask<B: OneShot + Send + 'static>(
+    /// Only when the key will never reach the program. One already sent, late
+    /// or by this job, and one never held are no failure.
+    pub fn send_key(&mut self) -> Result<(), NoAnswer> {
+        self.with(true, Shared::send_key)
+    }
+
+    /// Sends the job's key as [`Cx::send_key`] does, and asks `peer` what it
+    /// did. An error says why there is no answer: nothing is asked of a key
+    /// that was already sent or never held, since the question's starting point
+    /// was then read too late.
+    #[track_caller]
+    pub fn send_key_then_ask(
         &mut self,
-        stage: impl Into<Stage>,
+        peer: Peer,
+        question: AfterKey,
+    ) -> impl Future<Output = Result<Answers, NoAnswer>> {
+        let at = Location::caller();
+        self.wait(true, move |shared, answer| {
+            shared.send_key_then_ask(at, peer, question, answer);
+        })
+    }
+
+    /// Has the supervisor run `peer`, unless Core wants it run already.
+    pub fn serve(&mut self, peer: Peer) {
+        self.with(true, |shared| shared.run_peer(peer));
+    }
+
+    /// Asks `peer` for the record `key`, which is woken with the outcome
+    /// while it holds the call.
+    pub fn call<B: Asks + Send + 'static>(
+        &mut self,
         peer: Peer,
         batch: B,
-    ) -> Result<B::Answer, Unanswered> {
-        let stage = stage.into();
-        self.want(|answer| {
-            Wanted::Ask(
-                stage,
-                peer,
-                Box::new(move |numbers, notices| {
-                    Posed::new(batch, numbers, notices, move |outcome| {
-                        let _ = answer.send(outcome);
-                    })
-                }),
-            )
+        key: RecordKey,
+    ) -> Call<B::Answer> {
+        self.with(true, |shared| shared.call(peer, batch, key))
+    }
+
+    /// A time `delay` from now, at which the record `key` is woken.
+    pub fn due_in(&mut self, delay: Duration, key: RecordKey) -> Due {
+        self.with(true, |shared| {
+            let core = &mut shared.core;
+            core.timers.at(after(core.now, delay), Timed::Record(key))
         })
-        .await
+    }
+
+    /// Asks `peer`, and waits for the answer: an error says why there is none.
+    #[track_caller]
+    pub fn ask<B: OneShot + Send + 'static>(
+        &mut self,
+        peer: Peer,
+        batch: B,
+    ) -> impl Future<Output = Result<B::Answer, NoAnswer>> {
+        let at = Location::caller();
+        self.wait(true, move |shared, answer| {
+            shared.ask_front(at, peer, batch.prepare(), answer, Waits::Answer);
+        })
     }
 
     /// Runs what waits in the queue, as NVDA's event pump does, before
     /// going on.
-    pub async fn run_pending(&mut self, stage: impl Into<Stage>) {
-        let stage = stage.into();
-        self.want(|answer| Wanted::Pending(stage, answer)).await;
+    #[track_caller]
+    pub fn run_pending(&mut self) -> impl Future<Output = ()> {
+        let at = Location::caller();
+        self.wait(false, move |shared, answer| shared.pause_front(at, answer))
     }
 
-    /// Waits for blocking work of Core's own side.
-    ///
-    /// # Errors
-    ///
-    /// When it had not started in time, or the foreground left it.
-    pub async fn blocking<W: Blocking>(
+    /// Waits for blocking work of Core's own side: an error says that it
+    /// failed, that it had not started in time, or that the user left what it
+    /// was about.
+    #[track_caller]
+    pub fn blocking<W: Blocking>(
         &mut self,
-        stage: impl Into<Stage>,
         work: W,
-    ) -> Result<W::Done, Unanswered> {
-        let stage = stage.into();
+    ) -> impl Future<Output = Result<W::Done, NoAnswer>> {
+        let at = Location::caller();
         let work = work.work();
-        self.want(|answer| {
-            Wanted::Work(
-                stage,
-                work,
-                Box::new(move |outcome| {
-                    let malformed = Unanswered::Refused(verbatim_model::peer::Refusal::Malformed);
-                    let outcome = outcome.and_then(|done| W::done(done).ok_or(malformed));
-                    let _ = answer.send(outcome);
-                }),
-            )
+        self.wait(true, move |shared, answer| {
+            let deliver: Worked = Box::new(move |outcome| {
+                let outcome = outcome.and_then(|done| match done {
+                    WorkDone::Failed => Err(NoAnswer::Failed),
+                    done => W::done(done).ok_or(NoAnswer::Malformed),
+                });
+                let _ = answer.send(outcome);
+            });
+            shared.begin_work(at, work, deliver);
         })
-        .await
     }
 }

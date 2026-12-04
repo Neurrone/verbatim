@@ -9,43 +9,76 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    self, BatchStep, Condition, Done, Following, Malformed, Missing, Point, PointOf, Results,
-    StepOutcome, StepPlace, StepRefusal, Subject,
+    self, BatchStep, Condition, Holds, Malformed, Point, PointOf, Results, StepOutcome, StepPlace,
+    StepRefusal, Subject,
 };
-use super::message::{EndReason, Refusal, RequestNumber};
-use super::step::{Follow, Step, UpdateFollow};
+use super::message::AbortedBy;
+use super::step::{CaretWatch, Follow, If, Step, WaitForCaret};
 use crate::request::NodeWindow;
 
-/// Why a whole request has no result.
+/// Why a question, a step of one, or anything else a job waits for or sends
+/// has no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unanswered {
-    /// The peer refused it, or its answer did not parse.
-    Refused(Refusal),
-    /// What it names is gone.
+pub enum NoAnswer {
+    /// What it names is gone, or names the answer of a step that was not run.
     NotThere,
     /// The application did not respond.
     NotResponding,
-    /// It ended with no answer.
-    Ended(EndReason),
-}
-
-/// Why one step has no answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StepMiss {
-    /// It was refused.
-    Refused(StepRefusal),
-    /// What it names is not there.
-    NotThere(Missing),
-    /// A call failed.
+    /// A call or the work failed.
     Failed,
-    /// It was not run.
-    Skipped,
-    /// The handle is another plan's, a defect of the job's.
-    OtherPlan,
+    /// The user left what it was about, and it held up something newer.
+    Left,
+    /// What was asked cannot do it.
+    Unsupported,
+    /// Its subject has no text.
+    NoText,
+    /// The text has no such unit.
+    NoSuchUnit,
+    /// A point lies outside the text.
+    OutsideText,
+    /// The question or its answer broke the protocol, or a job read it through
+    /// another plan's handle.
+    Malformed,
+    /// Its reader ended.
+    ReaderEnded,
+    /// What a record watched is gone, or could not be watched.
+    WatchEnded,
+    /// A command that waits ended its caret watch.
+    CommandWaiting,
+    /// A focus that waits ended its caret watch.
+    FocusWaiting,
+    /// The job's key was sent before it could ask what the key does.
+    KeySent,
+    /// The job's key will never be sent.
+    KeyNeverSent,
 }
 
-/// Parses one step's answer into its own type.
-type ParseStep = fn(Done) -> Result<Box<dyn Any + Send>, Malformed>;
+impl From<AbortedBy> for NoAnswer {
+    fn from(by: AbortedBy) -> Self {
+        match by {
+            AbortedBy::Command => Self::CommandWaiting,
+            AbortedBy::Focus => Self::FocusWaiting,
+        }
+    }
+}
+
+impl From<StepRefusal> for NoAnswer {
+    fn from(refusal: StepRefusal) -> Self {
+        match refusal {
+            StepRefusal::NoText => Self::NoText,
+            StepRefusal::NoSuchUnit => Self::NoSuchUnit,
+            StepRefusal::Unsupported => Self::Unsupported,
+            StepRefusal::OutsideText => Self::OutsideText,
+        }
+    }
+}
+
+/// A step's answer, of its own type, or why it has none.
+type Parsed = Result<Box<dyn Any + Send>, NoAnswer>;
+
+/// Parses one step's outcome, given why the step its condition tests has no
+/// answer, if it has none.
+type ParseStep = fn(StepOutcome, Option<NoAnswer>) -> Result<Parsed, Malformed>;
 
 /// What tells one plan from another.
 type PlanMark = Arc<()>;
@@ -55,7 +88,8 @@ type PlanMark = Arc<()>;
 pub struct Plan {
     mark: PlanMark,
     steps: Vec<BatchStep>,
-    parse: Vec<ParseStep>,
+    /// Each step's parse, with the step its condition tests.
+    parse: Vec<(ParseStep, Option<StepPlace>)>,
     window: Option<NodeWindow>,
 }
 
@@ -73,9 +107,9 @@ impl<S> fmt::Debug for Handle<S> {
     }
 }
 
-fn parse_boxed<S: Step>(done: Done) -> Result<Box<dyn Any + Send>, Malformed> {
-    let answer: Box<dyn Any + Send> = Box::new(S::parse(done)?);
-    Ok(answer)
+fn parse_boxed<S: Step>(step: StepOutcome, tested: Option<NoAnswer>) -> Result<Parsed, Malformed> {
+    let answer = outcome::<S>(step, tested)?;
+    Ok(answer.map(|answer| -> Box<dyn Any + Send> { Box::new(answer) }))
 }
 
 impl Plan {
@@ -117,23 +151,67 @@ impl Plan {
         self.add_when(step, None)
     }
 
-    /// Adds `step`, run only when `condition` holds.
-    pub fn add_if<S: Step>(&mut self, step: S, condition: Condition) -> Handle<S> {
-        self.add_when(step, Some(condition))
+    /// Adds `step`, run only when `condition` holds: it answers `None` when
+    /// that does not. A step that names its answer needs the same condition.
+    pub fn add_if<S: Step>(&mut self, step: S, condition: Condition) -> Handle<If<S>> {
+        self.add_when(If(step), Some(condition))
     }
 
     fn add_when<S: Step>(&mut self, step: S, when: Option<Condition>) -> Handle<S> {
         let place = self.steps.len();
+        let tested = when.as_ref().and_then(|when| match when.test {
+            Holds::Step { on, .. } => Some(on),
+            // One that compares points is refused with its own step.
+            Holds::NotAfter { .. } => None,
+        });
         self.steps.push(BatchStep {
             op: step.op(),
             when,
         });
-        self.parse.push(parse_boxed::<S>);
+        self.parse.push((parse_boxed::<S>, tested));
         Handle {
             mark: Arc::clone(&self.mark),
             place,
             step: PhantomData,
         }
+    }
+}
+
+/// A question about what the job's key does: a watch for the key's effect on
+/// the caret, and the reads that follow it. Only the call that sends the key
+/// takes one.
+#[derive(Debug)]
+pub struct AfterKey(Plan);
+
+impl AfterKey {
+    /// The question that begins with `watch`.
+    #[must_use]
+    pub fn new(watch: WaitForCaret) -> (Self, Handle<CaretWatch>) {
+        let mut plan = Plan::new();
+        let watch = plan.add(CaretWatch(watch));
+        (Self(plan), watch)
+    }
+
+    /// Adds `step` behind the watch, as [`Plan::add`] does.
+    pub fn add<S: Step>(&mut self, step: S) -> Handle<S> {
+        self.0.add(step)
+    }
+
+    /// Adds `step` behind the watch, as [`Plan::add_if`] does.
+    pub fn add_if<S: Step>(&mut self, step: S, condition: Condition) -> Handle<If<S>> {
+        self.0.add_if(step, condition)
+    }
+
+    /// How a later step names the step of `handle`.
+    #[must_use]
+    pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
+        self.0.place(handle)
+    }
+
+    /// The request.
+    #[must_use]
+    pub fn prepare(self) -> Prepared<Answers> {
+        self.0.prepare()
     }
 }
 
@@ -144,7 +222,7 @@ pub type Misread = Box<dyn Fn() + Send>;
 /// A plan's answers.
 pub struct Answers {
     mark: PlanMark,
-    steps: Vec<Option<Result<Box<dyn Any + Send>, StepMiss>>>,
+    steps: Vec<Option<Parsed>>,
     misread: Misread,
 }
 
@@ -160,7 +238,7 @@ impl Answers {
     /// # Errors
     ///
     /// Why it has none.
-    pub fn get<S: Step>(&mut self, handle: Handle<S>) -> Result<S::Answer, StepMiss> {
+    pub fn get<S: Step>(&mut self, handle: Handle<S>) -> Result<S::Answer, NoAnswer> {
         let Handle { mark, place, .. } = handle;
         let own = Arc::ptr_eq(&self.mark, &mark);
         // A plan's handle names one step of it, of its own type, and is
@@ -172,13 +250,14 @@ impl Answers {
         };
         answer.map(|answer| *answer).ok_or_else(|| {
             (self.misread)();
-            StepMiss::OtherPlan
+            NoAnswer::Malformed
         })
     }
 }
 
 /// Parses a request's result into its answer.
-pub type Parse<A> = Box<dyn FnOnce(Results, Misread) -> Result<A, Malformed> + Send>;
+pub type Parse<A> =
+    Box<dyn FnOnce(Results, Misread) -> Result<Result<A, NoAnswer>, Malformed> + Send>;
 
 /// What a request asks, ready to be sent.
 pub struct Prepared<A> {
@@ -196,50 +275,41 @@ impl<A> fmt::Debug for Prepared<A> {
     }
 }
 
-/// Where a request's answer comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EndsAt {
-    /// Its batch's one `Final`.
-    Batch,
-    /// The ending of the follow it opens.
-    Follow,
-}
-
 /// What a request can ask: a [`Plan`], one lone step, or a [`Follow`].
 pub trait Asks: Sized {
     /// Its answer.
     type Answer: Send + 'static;
-    /// Where its answer comes from.
-    const ENDS_AT: EndsAt;
 
-    /// The request, with `opens` the number of the follow it opens, if it
-    /// opens one.
-    fn prepare(self, opens: RequestNumber) -> Prepared<Self::Answer>;
+    /// The request.
+    fn prepare(self) -> Prepared<Self::Answer>;
 }
 
-/// What a job may wait for: a request that ends with its batch. A follow
-/// does not, since the wait would last as long as it.
+/// What a job may wait for: a request that is answered. A follow is not, and
+/// the wait would last as long as it.
 pub trait OneShot: Asks {}
 
-/// A step's outcome as its answer or its miss.
-fn outcome<T>(
+/// A step's outcome as its answer or why it has none, which is that of the
+/// step its condition tests, `tested`, when that is why it was not run.
+fn outcome<S: Step>(
     outcome: StepOutcome,
-    parse: impl FnOnce(Done) -> Result<T, Malformed>,
-) -> Result<Result<T, StepMiss>, Malformed> {
-    Ok(Err(match outcome {
-        StepOutcome::Done(done) => return parse(done).map(Ok),
-        StepOutcome::Refused(refusal) => StepMiss::Refused(refusal),
-        StepOutcome::NotThere(missing) => StepMiss::NotThere(missing),
-        StepOutcome::Failed => StepMiss::Failed,
-        StepOutcome::Skipped => StepMiss::Skipped,
-    }))
+    tested: Option<NoAnswer>,
+) -> Result<Result<S::Answer, NoAnswer>, Malformed> {
+    Ok(match outcome {
+        StepOutcome::Done(done) => Ok(S::parse(done)?),
+        StepOutcome::Refused(refusal) => Err(refusal.into()),
+        StepOutcome::NotThere(_missing) => Err(NoAnswer::NotThere),
+        StepOutcome::Failed => Err(NoAnswer::Failed),
+        StepOutcome::Skipped => match tested {
+            Some(why) => Err(why),
+            None => S::skipped().ok_or(NoAnswer::NotThere),
+        },
+    })
 }
 
 impl Asks for Plan {
     type Answer = Answers;
-    const ENDS_AT: EndsAt = EndsAt::Batch;
 
-    fn prepare(self, _opens: RequestNumber) -> Prepared<Answers> {
+    fn prepare(self) -> Prepared<Answers> {
         let Self {
             mark,
             steps,
@@ -253,14 +323,17 @@ impl Asks for Plan {
                 if results.steps.len() != parse.len() {
                     return Err(Malformed::StepCount);
                 }
-                let steps = results.steps.into_iter().zip(parse);
-                Ok(Answers {
+                let mut steps: Vec<Option<Parsed>> = Vec::with_capacity(parse.len());
+                for (step, (parse, tested)) in results.steps.into_iter().zip(parse) {
+                    let tested = tested.and_then(|on| steps.get(usize::from(on.0))?.as_ref());
+                    let tested = tested.and_then(|tested| tested.as_ref().err().copied());
+                    steps.push(Some(parse(step, tested)?));
+                }
+                Ok(Ok(Answers {
                     mark,
-                    steps: steps
-                        .map(|(step, parse)| outcome(step, parse).map(Some))
-                        .collect::<Result<_, _>>()?,
+                    steps,
                     misread,
-                })
+                }))
             }),
         }
     }
@@ -277,61 +350,37 @@ fn lone(results: Results) -> Result<StepOutcome, Malformed> {
 }
 
 impl<S: Step> Asks for S {
-    type Answer = Result<S::Answer, StepMiss>;
-    const ENDS_AT: EndsAt = EndsAt::Batch;
+    type Answer = S::Answer;
 
-    fn prepare(self, _opens: RequestNumber) -> Prepared<Self::Answer> {
+    fn prepare(self) -> Prepared<Self::Answer> {
         Prepared {
             steps: vec![BatchStep {
                 op: self.op(),
                 when: None,
             }],
             window: None,
-            parse: Box::new(|results, _misread| outcome(lone(results)?, S::parse)),
+            parse: Box::new(|results, _misread| outcome::<S>(lone(results)?, None)),
         }
     }
 }
 
 impl<S: Step> OneShot for S {}
 
-/// The one step of a follow's batch.
-fn follow(number: RequestNumber, of: batch::Followed) -> Vec<BatchStep> {
-    vec![BatchStep {
-        op: batch::Follow { number, of }.into(),
-        when: None,
-    }]
-}
-
 impl Asks for Follow {
     /// A follow has no result: it only ends.
     type Answer = Infallible;
-    const ENDS_AT: EndsAt = EndsAt::Follow;
 
-    fn prepare(self, opens: RequestNumber) -> Prepared<Infallible> {
+    fn prepare(self) -> Prepared<Infallible> {
         Prepared {
-            steps: follow(opens, self.into_followed()),
+            steps: vec![BatchStep {
+                op: batch::Follow {
+                    of: self.into_followed(),
+                }
+                .into(),
+                when: None,
+            }],
             window: None,
             parse: Box::new(|_results, _misread| Err(Malformed::Kind)),
         }
     }
 }
-
-impl Asks for UpdateFollow {
-    type Answer = Result<(), StepMiss>;
-    const ENDS_AT: EndsAt = EndsAt::Batch;
-
-    fn prepare(self, opens: RequestNumber) -> Prepared<Self::Answer> {
-        Prepared {
-            steps: follow(opens, self.0),
-            window: None,
-            parse: Box::new(|results, _misread| {
-                outcome(lone(results)?, |done| match done {
-                    Done::Follow(Following::Updated) => Ok(()),
-                    _ => Err(Malformed::Kind),
-                })
-            }),
-        }
-    }
-}
-
-impl OneShot for UpdateFollow {}

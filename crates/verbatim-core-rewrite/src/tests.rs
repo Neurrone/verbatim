@@ -2,29 +2,36 @@
 //! shell and for every peer, each with its [`Side`] of the protocol, so a
 //! request or a cancel that breaks it fails whichever test sent it.
 
+mod cx;
+mod front;
+mod gives_up;
 mod keys;
+mod kinds;
 mod peers;
 mod queue;
 mod requests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Activate, Done, Filters, Results, StepOutcome, Subject, Vitals};
+use verbatim_model::peer::batch::{
+    Activate, CaretAt, CaretWait, Done, EffectTest, Filters, MIN_POLL_US, Results, StepOutcome,
+    Subject, Vitals,
+};
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
-    Answer, Asked, Id, Item, NamesIds as _, Node, Outcome, PeerGeneration, Plan, RequestNumber,
-    Time, ToPeer, fixtures, step,
+    AfterKey, Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, NoAnswer, Node,
+    Outcome, PeerGeneration, Plan, RequestNumber, Time, ToPeer, fixtures, step,
 };
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::{Pid, SegmentContent, WindowHandle};
+use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
 
 use crate::machinery::driver::SILENT_FOR;
-use crate::machinery::turn::after;
-use crate::probe::{Job, Stage};
-use crate::{Cx, Decision, Defect, Driver, Effect, Ended, Input, Peer, Speech, Turn};
+use crate::machinery::tickets::after;
+use crate::probe::Job;
+use crate::{Core, Cx, Decision, Defect, Driver, Effect, InUse, Input, Peer, Press, Speech};
 
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(Pid(40));
@@ -51,9 +58,22 @@ struct Rig {
     /// What the last batch sent names, and the window it is judged by.
     named: Vec<Id>,
     judged: Option<WindowHandle>,
-    /// The last hang check asked, and the last blocking work.
-    checked: Vec<RequestNumber>,
+    /// How long Core awaits the last request sent.
+    bound: Option<Bound>,
+    /// The requests each check asked about.
+    checked: Vec<Vec<RequestNumber>>,
+    /// The check the shell has yet to answer.
+    asked_of: Option<Vec<(RequestNumber, WindowHandle)>>,
+    /// The windows that are hung.
+    hung: Vec<WindowHandle>,
+    /// The last blocking work.
     work: Option<RequestNumber>,
+    /// Whether the shell answers no check by itself.
+    stalled: bool,
+    /// The last utterance's fence.
+    fence: KeySeq,
+    /// What is in use.
+    front: Option<InUse>,
 }
 
 impl Rig {
@@ -71,8 +91,14 @@ impl Rig {
             pings: Vec::new(),
             named: Vec::new(),
             judged: None,
+            bound: None,
             checked: Vec::new(),
+            asked_of: None,
+            hung: Vec::new(),
             work: None,
+            stalled: false,
+            fence: KeySeq::NONE_YET,
+            front: None,
         };
         rig.step(Input::Time);
         assert_eq!(rig.took(), ["ask Speech Listen"]);
@@ -88,6 +114,19 @@ impl Rig {
         }
         while let Some((peer, ping)) = self.pings.pop() {
             self.send(peer, fixtures::ended(ping, vitals(false, 0)));
+        }
+        if !self.stalled {
+            self.answer_check();
+        }
+    }
+
+    /// The shell answers the check asked of it.
+    fn answer_check(&mut self) {
+        if let Some(windows) = self.asked_of.take() {
+            let hung = windows.into_iter();
+            let hung = hung.filter(|(_, window)| self.hung.contains(window));
+            let hung = hung.map(|(number, _)| number).collect();
+            self.step(Input::Checked(hung, self.front));
         }
     }
 
@@ -131,6 +170,7 @@ impl Rig {
                             batch.names_ids(&mut |named| self.named.push(named.id()));
                         }
                         self.judged = judged;
+                        self.bound = Some(ask.due);
                         if kind(&ask.ask) == "Ping" && !self.silent.contains(&to) {
                             self.pings.push((to, ask.number));
                             return None;
@@ -147,7 +187,10 @@ impl Rig {
                 }
             }
             Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
-            Effect::Say(_, _, speech) => format!("say {}", text(&speech)),
+            Effect::Say(_, fence, speech) => {
+                self.fence = fence;
+                format!("say {}", text(&speech))
+            }
             Effect::SendKeys(keys) => {
                 let keys = keys.iter().map(|key| match key {
                     SentTransition::Held(held) => {
@@ -159,9 +202,12 @@ impl Rig {
                 });
                 format!("keys {}", keys.collect::<Vec<_>>().join(", "))
             }
-            Effect::CheckHung(windows) => {
-                self.checked = windows.iter().map(|(number, _)| *number).collect();
-                format!("check {}", windows.len())
+            Effect::Check(windows) => {
+                let checked = windows.iter().map(|(number, _)| *number);
+                self.checked.push(checked.collect());
+                let unanswered = self.asked_of.replace(windows);
+                assert_eq!(unanswered, None, "the last check is answered");
+                return None;
             }
             Effect::Work(number, work, _) => {
                 self.work = Some(number);
@@ -198,7 +244,7 @@ impl Rig {
     }
 
     /// Queues a probe that runs `script`.
-    fn probe<F: Future<Output = Ended> + Send + 'static>(
+    fn probe<F: Future<Output = Result<(), NoAnswer>> + 'static>(
         &mut self,
         script: impl FnOnce(Cx) -> F + Send + 'static,
     ) {
@@ -206,14 +252,25 @@ impl Rig {
     }
 
     /// Runs a probe that only changes Core's records.
-    fn apply<T: Send + 'static>(
+    fn change<T: Send + 'static>(
         &mut self,
-        change: impl FnOnce(&mut Turn<'_>) -> T + Send + 'static,
+        change: impl FnOnce(&mut Core) -> T + Send + 'static,
     ) -> T {
-        let (made, result): (Sender<T>, Receiver<T>) = channel();
+        let (made, result) = channel();
+        self.does(move |cx| {
+            cx.change(move |core| {
+                let _ = made.send(change(core));
+            });
+        });
+        result.try_recv().expect("the change was made")
+    }
+
+    /// Runs a probe that never waits.
+    fn does<T: Send + 'static>(&mut self, script: impl FnOnce(&mut Cx) -> T + Send + 'static) -> T {
+        let (made, result) = channel();
         self.probe(move |mut cx| async move {
-            let _ = made.send(cx.apply(change).await);
-            Ended::Done
+            let _ = made.send(script(&mut cx));
+            Ok(())
         });
         result.try_recv().expect("the queue is free")
     }
@@ -225,10 +282,12 @@ impl Rig {
         self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
     }
 
-    /// The listener tells that window `handle` is in front.
-    fn foreground(&mut self, follow: RequestNumber, handle: u64) {
-        let tell = fixtures::foreground(handle, &[]);
-        self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+    /// The user goes to the first of `windows`, which the others own, nearest
+    /// first.
+    fn goes_to(&mut self, windows: &[u64]) {
+        let root_owner = fixtures::window(windows[windows.len() - 1]).handle;
+        let thread = fixtures::window(windows[0]).thread;
+        self.front = Some(InUse::new(root_owner, thread));
     }
 
     /// The last request sent to `peer`.
@@ -264,7 +323,7 @@ impl Rig {
 
     /// Has the supervisor run `peer`, ready at once.
     fn up(&mut self, peer: Peer) {
-        self.apply(move |core| core.serve(peer));
+        self.does(move |cx| cx.serve(peer));
         self.ready(peer);
         self.took();
     }
@@ -275,10 +334,9 @@ impl Rig {
         self.item(Peer::Supervisor, serve, Item::Ready);
     }
 
-    /// The listener with its desktop follow open, whose number this is.
-    fn listening(&mut self) -> RequestNumber {
-        self.up(Peer::Listener);
-        self.apply(|core| {
+    /// Has the probe's record watch the desktop.
+    fn watch_desktop(&mut self) {
+        self.does(|cx| {
             let filters = Filters {
                 kinds: vec![EventKind::UiaFocus],
                 ignored: Vec::new(),
@@ -286,12 +344,17 @@ impl Rig {
             };
             let follow = step::Follow::desktop(filters);
             let key = crate::features::RecordKey::Probe;
-            let call = core.call(Peer::Listener, follow, key, crate::Ends::Never);
-            core.features.probe.keep_follow(Some(call));
+            let call = cx.call(Peer::Listener, follow, key);
+            cx.change(|core| core.features.probe.keep_follow(Some(call)));
         });
+    }
+
+    /// The listener with its desktop follow open, whose number this is.
+    fn listening(&mut self) -> RequestNumber {
+        self.up(Peer::Listener);
+        self.watch_desktop();
         assert_eq!(self.took(), ["ask Listener Follow"]);
-        let side = &self.peers[&self.generation(Peer::Listener)];
-        *side.open.iter().max().expect("a follow is open")
+        self.last(Peer::Listener)
     }
 
     /// The ids `peer` keeps, as of a message sent to it now.
@@ -313,7 +376,7 @@ impl Rig {
 
     /// What woke the probe's record, since this was last asked.
     fn woke(&mut self) -> Vec<crate::probe::Woke> {
-        self.apply(|core| core.features.probe.take_woke())
+        self.change(|core| core.features.probe.take_woke())
     }
 
     /// Whether no job runs or waits.
@@ -372,21 +435,99 @@ fn vitals(stalled: bool, abandoned: u32) -> Outcome {
 }
 
 /// Asks `peer` about window `handle`, and says how that ended.
-async fn ask(mut cx: Cx, stage: Stage, peer: Peer, handle: u64) -> Ended {
+async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Result<(), NoAnswer> {
     let (plan, activate) = plan(handle);
-    let said = match cx.ask(stage, peer, plan).await {
+    let said = match cx.ask(peer, plan).await {
         Ok(mut got) => format!("{:?}", got.get(activate)),
         Err(why) => format!("{why:?}"),
     };
-    cx.apply(move |core| core.say(said)).await;
-    Ended::Done
+    cx.say(said);
+    Ok(())
+}
+
+/// Has the application read where its caret is.
+async fn baseline(cx: &mut Cx) -> IdRef<Baseline> {
+    let caret = step::Caret {
+        subject: Subject::Focus,
+        adopt: None,
+        char_offset: false,
+    };
+    let found = cx.ask(APP, caret).await;
+    found.expect("read").held
+}
+
+/// Its answer.
+fn caret_read() -> Outcome {
+    let caret = CaretAt {
+        caret: fixtures::sent(1, 1),
+        selection: None,
+        held: fixtures::sent(2, 1),
+        offsets: None,
+        reported: true,
+        char_offset: None,
+    };
+    Outcome::Result(Results {
+        steps: vec![StepOutcome::Done(Done::Caret(caret))],
+    })
+}
+
+/// The watch of the application's caret as it moves from `from`.
+fn caret_watch(from: IdRef<Baseline>) -> step::WaitForCaret {
+    let wait = CaretWait {
+        from,
+        line: String::new(),
+        offset: 0,
+        word: None,
+        effect: EffectTest {
+            unit: true,
+            line: true,
+        },
+        passed_at: Time(0),
+        poll_us: MIN_POLL_US,
+        bound_us: 0,
+        events: false,
+    };
+    let subject = Subject::Focus;
+    step::WaitForCaret { subject, wait }
+}
+
+/// Sends its key, watches the application's caret move from `from`, and says
+/// how that ended.
+async fn watch(cx: &mut Cx, from: IdRef<Baseline>) {
+    let (question, watched) = AfterKey::new(caret_watch(from));
+    let said = match cx.send_key_then_ask(APP, question).await {
+        Ok(mut got) => format!("{:?}", got.get(watched)),
+        Err(why) => format!("{why:?}"),
+    };
+    cx.say(said);
+}
+
+/// Reads where the caret is, and then watches it.
+async fn watches(mut cx: Cx) -> Result<(), NoAnswer> {
+    let from = baseline(&mut cx).await;
+    watch(&mut cx, from).await;
+    Ok(())
+}
+
+/// A caret key that the hook holds for `script`.
+fn caret_key<F: Future<Output = Result<(), NoAnswer>> + 'static>(
+    rig: &mut Rig,
+    script: impl FnOnce(Cx) -> F + Send + 'static,
+) {
+    keys::press(rig, 1, Job::new("probe", script));
+}
+
+/// A press that no key is held for.
+fn unheld(rig: &mut Rig, job: Job) {
+    let press = Press::new(KeySeq::new(9), None, rig.now);
+    rig.step(Input::Pressed(press, Some(job)));
 }
 
 /// A probe that only says `text`.
 fn says(text: &'static str) -> Job {
     Job::new(text, move |mut cx: Cx| async move {
-        cx.apply(move |core| core.say(text)).await;
-        Ended::Done
+        cx.say(text);
+        Ok(())
     })
 }
 

@@ -4,12 +4,12 @@
 
 pub mod probe;
 
-use verbatim_model::peer::{AbortedBy, Item};
+use verbatim_model::peer::{IdRef, Item, Node};
 
 use crate::machinery::cx::Cx;
 use crate::machinery::links::Peer;
 use crate::machinery::peers;
-use crate::machinery::queue::{Arrival, Entry, Foreground, Policy, QueueView, Running, Stay, Tag};
+use crate::machinery::queue::{Entry, Running};
 use crate::machinery::tickets::Wake;
 
 /// A job to queue.
@@ -20,13 +20,6 @@ pub enum Job {
     Peers(peers::Job),
     /// A probe's.
     Probe(probe::Job),
-}
-
-/// Where a job waits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stage {
-    /// A probe's.
-    Probe(probe::Stage),
 }
 
 /// A record that holds a request or a time, or awaits an utterance.
@@ -45,24 +38,19 @@ pub struct Features {
     pub probe: probe::Probe,
 }
 
+impl Features {
+    /// The announced focus.
+    pub(crate) const fn focus(&self) -> Option<&IdRef<Node>> {
+        self.probe.node()
+    }
+}
+
 /// Implements [`Entry`] for [`Job`] by each variant's own.
 macro_rules! entries {
     ($($feature:ident),+ $(,)?) => {
         impl Entry for Job {
-            fn tag(&self) -> Option<Tag> {
-                match self { $( Self::$feature(job) => job.tag(), )+ }
-            }
-
-            fn policy(&self) -> Policy {
-                match self { $( Self::$feature(job) => job.policy(), )+ }
-            }
-
-            fn arrive(&self, queue: &QueueView<'_>) -> Arrival {
-                match self { $( Self::$feature(job) => job.arrive(queue), )+ }
-            }
-
-            fn foreground_changed(&self, foreground: &Foreground) -> Stay {
-                match self { $( Self::$feature(job) => job.foreground_changed(foreground), )+ }
+            fn name(&self) -> &'static str {
+                match self { $( Self::$feature(job) => job.name(), )+ }
             }
 
             fn run(self, cx: Cx) -> Running {
@@ -73,16 +61,6 @@ macro_rules! entries {
 }
 
 entries!(Peers, Probe);
-
-impl Stage {
-    /// What aborts the read waited for at this stage.
-    #[must_use]
-    pub const fn aborted_by(self) -> &'static [AbortedBy] {
-        match self {
-            Self::Probe(stage) => stage.aborted_by(),
-        }
-    }
-}
 
 /// The jobs that change each fact of each feature's record, by which the
 /// simulator finds a value carried across a pump.
@@ -103,7 +81,7 @@ pub(crate) fn told(item: Item) -> Option<Job> {
 /// The job that takes a record's wake.
 pub(crate) fn wake(wake: Wake, cx: Cx) -> Running {
     match wake.key() {
-        RecordKey::Peer(peer) => Box::pin(peers::wake(peer, wake, cx)),
-        RecordKey::Probe => Box::pin(probe::wake(wake, cx)),
+        RecordKey::Peer(peer) => peers::wake(peer, wake, cx),
+        RecordKey::Probe => probe::wake(wake, cx),
     }
 }

@@ -18,8 +18,10 @@ state, `Request`:
   the watched text's caret or content brings a look forward.
 - A batch at its `Barrier` is held until no watch waits and no worker has
   anything left to do but release. A `Ping` is answered at once.
-- A follow keeps its node until it is withdrawn, its window is destroyed, or
-  its registration fails.
+- A follow has its record from when it arrives, before the reading worker looks
+  for its elements. It lasts until it is withdrawn, its window is destroyed, its
+  node is not found, or its registration fails. A worker's result for a follow
+  that has no record is released.
 
 A batch Core withdrew while it ran is released and not answered. A withdrawal
 because the foreground left its window abandons the worker, even for a batch

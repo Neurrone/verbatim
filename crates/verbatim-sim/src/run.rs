@@ -8,8 +8,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_core_rewrite::probe::{self, Happened as Told, Stage};
-use verbatim_core_rewrite::{Driver, Ends, Input, Peer, Tag};
+use verbatim_core_rewrite::probe::{self, Happened as Told};
+use verbatim_core_rewrite::{Driver, Input, Peer};
 use verbatim_model::peer::batch::{Missing, Results, StepOutcome};
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
@@ -74,8 +74,10 @@ pub enum Fault {
     Late,
     /// A worker was abandoned to its call.
     Abandoned,
-    /// The foreground left the window of a call Core had withdrawn.
+    /// A call Core had withdrawn was stopped, in the way of a newer one.
     Stopped,
+    /// The user had left what a job waited for.
+    Left,
     /// A read's object was gone.
     Gone,
     /// Core's timer and something else fell due together.
@@ -135,7 +137,7 @@ pub(crate) enum Later {
 
 /// What can happen next.
 #[derive(Clone, Copy)]
-enum Next {
+pub(crate) enum Next {
     Act,
     Wake,
     Later(usize),
@@ -216,12 +218,18 @@ pub(crate) struct Sim {
     pub(crate) awaited: Vec<UtteranceId>,
     /// The events Core took, with who told it.
     pub(crate) told: Vec<(PeerGeneration, Told)>,
-    /// The record's requests that nothing aborts.
-    pub(crate) never: BTreeSet<RequestNumber>,
+    /// The window each request is about.
+    pub(crate) about: BTreeMap<RequestNumber, u64>,
+    /// The window in front, as it is, and as the last check read it.
+    pub(crate) front: Option<u64>,
+    pub(crate) read: Option<u64>,
+    /// What Core has as it takes a check's answer: the window that was in
+    /// front, and the focus's.
+    pub(crate) judged: Option<(Option<u64>, Option<u64>)>,
     /// The blocking work begun last.
     pub(crate) worked: Option<RequestNumber>,
     pub(crate) found: (Reports, Receiver<Report>),
-    broken: Option<Broken>,
+    pub(crate) broken: Option<Broken>,
     pub(crate) reached: BTreeSet<Fault>,
     pub(crate) log: Vec<String>,
 }
@@ -294,7 +302,7 @@ fn said(panic: &(dyn Any + Send)) -> &str {
 }
 
 impl Sim {
-    fn new(profile: Profile, chooser: Chooser) -> Self {
+    pub(crate) fn new(profile: Profile, chooser: Chooser) -> Self {
         let core = Driver::new(Time(0)).disturbing();
         let own = |peer| core.serving(peer).expect("it runs as long as Core");
         let (supervisor, speech) = (own(Peer::Supervisor), own(Peer::Speech));
@@ -323,7 +331,10 @@ impl Sim {
             spoken: BTreeMap::new(),
             awaited: Vec::new(),
             told: Vec::new(),
-            never: BTreeSet::new(),
+            about: BTreeMap::new(),
+            front: None,
+            read: None,
+            judged: None,
             worked: None,
             found: (Reports(found), reports),
             broken: None,
@@ -336,11 +347,16 @@ impl Sim {
         sim
     }
 
-    fn run(&mut self) {
+    /// Starts Core, the listener and two applications.
+    pub(crate) fn begin(&mut self) {
         self.feed(Input::Time);
         self.queue(jobs::listener());
         self.launch();
         self.launch();
+    }
+
+    fn run(&mut self) {
+        self.begin();
         while self.broken.is_none() && !self.settled() {
             self.next();
         }
@@ -353,7 +369,7 @@ impl Sim {
     // The schedule.
 
     /// Everything that can happen, with the time it can from.
-    fn possible(&self) -> Vec<(Time, Next)> {
+    pub(crate) fn possible(&self) -> Vec<(Time, Next)> {
         let mut possible = Vec::new();
         if self.settle_by.is_none() {
             possible.push((self.act_at, Next::Act));
@@ -363,10 +379,10 @@ impl Sim {
         possible.extend(later.map(|(place, (at, later))| {
             // A call into a stalled application returns once it goes on.
             let busy = match later {
-                Later::Call(of, _, Takes::Application(_)) => self.busy_until(*of, *at),
-                _ => None,
+                Later::Call(_, _, Takes::Application(number)) => self.answers_at(*number, *at),
+                _ => *at,
             };
-            (busy.unwrap_or(*at), Next::Later(place))
+            (busy, Next::Later(place))
         }));
         for (generation, peer) in &self.peers {
             possible.extend(peer.to.front().map(|(at, _)| (*at, Next::To(*generation))));
@@ -376,13 +392,35 @@ impl Sim {
         possible
     }
 
-    fn busy_until(&self, reader: PeerGeneration, at: Time) -> Option<Time> {
-        let app = self.app(self.peers.get(&reader)?.window)?;
-        app.busy_until(at.max(self.now))
+    /// The application and the window that `number` is about.
+    fn of(&self, number: RequestNumber) -> Option<(&App, u64)> {
+        let window = *self.about.get(&number)?;
+        Some((self.app(window)?, window))
+    }
+
+    /// When the call of `number`, which would return at `at`, does: its window
+    /// may be stalled, or UI Automation busy with a call before it.
+    fn answers_at(&self, number: RequestNumber, at: Time) -> Time {
+        let own = |number, at: Time| {
+            let busy = self.of(number);
+            let busy = busy.and_then(|(app, window)| app.busy_until(window, at.max(self.now)));
+            busy.unwrap_or(at)
+        };
+        let Some((app, _)) = self.of(number).filter(|(app, _)| app.uia) else {
+            return own(number, at);
+        };
+        let before = self.later.iter().filter_map(|(at, later)| match later {
+            Later::Call(_, _, Takes::Application(before)) if *before < number => {
+                let (of, _) = self.of(*before)?;
+                (of.pid == app.pid).then(|| own(*before, *at))
+            }
+            _ => None,
+        });
+        before.fold(own(number, at), Time::max)
     }
 
     /// Does the next thing, one of those due together.
-    fn next(&mut self) {
+    pub(crate) fn next(&mut self) {
         let possible = self.possible();
         let Some(at) = possible.iter().map(|(at, _)| *at).min() else {
             self.broke(Rule::Wakes, "nothing will ever happen again");
@@ -542,7 +580,7 @@ impl Sim {
                         Role::Listener => (Stream::Listener, 0),
                         Role::Outpost(pid) => {
                             let app = self.apps.iter().find(|app| app.pid == pid);
-                            (Stream::Outposts, app.map_or(0, |app| app.window))
+                            (Stream::Outposts, app.map_or(0, |app| app.windows[0]))
                         }
                     };
                     self.start(PeerGeneration(served), stream, window);
@@ -551,7 +589,11 @@ impl Sim {
                     self.judge_end(PeerGeneration(served));
                     self.end(PeerGeneration(served));
                 }
-                Does::Stopped => drop(self.reached.insert(Fault::Stopped)),
+                Does::Stopped(withdrawn) => {
+                    if withdrawn {
+                        self.reached.insert(Fault::Stopped);
+                    }
+                }
                 Does::Broke(Broken { rule, how }) => self.broke(rule, how),
             }
         }
@@ -591,10 +633,11 @@ impl Sim {
     /// A peer's call returns.
     fn returned(&mut self, of: PeerGeneration, call: u64, takes: Takes) {
         let Takes::Application(number) = takes else {
-            self.hear(of, Heard::Did(call, false));
+            self.hear(of, Heard::Did(call, 0, false));
             return;
         };
-        let window = self.peers.get(&of).map_or(0, |peer| peer.window);
+        let reads = self.peers.get(&of).map_or(0, |peer| peer.window);
+        let window = self.about.get(&number).copied().unwrap_or(reads);
         let destroyed = self.profile.faults && self.chooser.draw(Stream::Outposts, 16) == 15;
         let gone = destroyed || self.app(window).is_none();
         if gone {
@@ -608,7 +651,7 @@ impl Sim {
         if moves == 2 {
             self.happens(window, Happened::Focus);
         }
-        self.hear(of, Heard::Did(call, gone));
+        self.hear(of, Heard::Did(call, window, gone));
         if moves == 3 {
             self.happens(window, Happened::Focus);
         }
@@ -632,14 +675,14 @@ impl Sim {
         let Some(app) = self.any_app(Stream::Ends) else {
             return;
         };
-        let (pid, window) = (self.apps[app].pid, self.apps[app].window);
+        let (pid, windows) = (self.apps[app].pid, self.apps[app].windows);
         let peer = match self.chooser.draw(Stream::Ends, 6) {
             0 => Peer::Outpost(pid),
             1 => Peer::Listener,
             2 => {
                 self.reached.insert(Fault::Exited);
                 self.missed.push(pid);
-                self.happens(window, Happened::Exited(pid));
+                self.happens(windows[0], Happened::Exited(pid));
                 self.apps.remove(app);
                 let at = after(self.now, self.chooser.pick(Stream::Ends, &LAUNCHES));
                 self.later.push((at, Later::Launch));
@@ -655,7 +698,8 @@ impl Sim {
             }
             _ => {
                 let lasts = self.chooser.pick(Stream::Ends, &STALLS);
-                self.apps[app].stalls = self.now.0..self.now.0 + lasts;
+                let window = windows[self.chooser.draw(Stream::Ends, 2) as usize];
+                self.apps[app].stalls = (window, self.now.0..self.now.0 + lasts);
                 return;
             }
         };
@@ -695,7 +739,7 @@ impl Sim {
     // The applications.
 
     pub(crate) fn app(&self, window: u64) -> Option<&App> {
-        self.apps.iter().find(|app| app.window == window)
+        self.apps.iter().find(|app| app.windows.contains(&window))
     }
 
     /// The place of one of those running.
@@ -714,40 +758,44 @@ impl Sim {
         } else {
             Pid(30 + 10 * self.launched)
         };
+        let window = u64::from(self.launched) * 2;
         self.apps.push(App {
             pid,
-            window: u64::from(self.launched),
-            stalls: 0..0,
+            windows: [window - 1, window],
+            stalls: (0, 0..0),
+            uia: self.launched.is_multiple_of(2),
         });
         self.queue(jobs::outpost(pid));
     }
 
     /// The application of `window` does something, unless it is stalled.
-    fn happens(&mut self, window: u64, happened: Happened) {
+    pub(crate) fn happens(&mut self, window: u64, happened: Happened) {
         let exits = matches!(happened, Happened::Exited(_));
-        let app = self.app(window);
-        if !exits && app.is_none_or(|app| app.busy_until(self.now).is_some()) {
+        let Some(app) = self.app(window) else { return };
+        if !exits && app.busy_until(window, self.now).is_some() {
             return;
         }
+        let pid = app.pid;
+        let reads = |peer: &Running| app.windows.contains(&peer.window);
         let readers = self
             .peers
             .iter()
-            .filter(|(_, peer)| peer.stream == Stream::Listener || peer.window == window);
+            .filter(|(_, peer)| peer.stream == Stream::Listener || reads(peer));
         let readers: Vec<PeerGeneration> = readers.map(|(reader, _)| *reader).collect();
         for reader in readers {
-            self.hear(reader, Heard::Happened(happened));
+            self.hear(reader, Heard::Happened(pid, window, happened));
         }
     }
 
     /// Whether Windows says that `window` is hung.
     pub(crate) fn hung(&self, window: WindowHandle) -> bool {
         let app = self.app(window.0);
-        app.is_some_and(|app| app.hung_since(self.now).is_some())
+        app.is_some_and(|app| app.hung_since(window.0, self.now).is_some())
     }
 
     // The user.
 
-    fn queue(&mut self, job: probe::Job) {
+    pub(crate) fn queue(&mut self, job: probe::Job) {
         self.feed(Input::Probe(job));
     }
 
@@ -765,35 +813,37 @@ impl Sim {
         let Some(app) = self.any_app(Stream::Script) else {
             return;
         };
-        let (pid, window) = (self.apps[app].pid, self.apps[app].window);
+        let (pid, windows) = (self.apps[app].pid, self.apps[app].windows);
         let mut draw = |below| self.chooser.draw(Stream::Script, below);
-        let stage = [Stage::Read, Stage::Caret, Stage::Hanging][draw(3) as usize];
+        // The recorded choices of `fixed()` draw one here.
+        let _ = draw(2);
+        let window = windows[draw(2) as usize];
         let read = Read {
             peer: Peer::Outpost(pid),
             window,
-            stage,
             then: [Then::Keep, Then::LetGo, Then::Activate][draw(3) as usize],
         };
-        let tag = [Tag::MouseMove, Tag::Command][draw(2) as usize];
-        let ends = [Ends::Never, Ends::ForegroundLeft][draw(2) as usize];
+        let other = draw(2) == 1;
         let awaits = [Awaits::Answer, Awaits::Node, Awaits::Nothing][draw(3) as usize];
         let found = self.found.0.clone();
         let job = match kind {
             1..=3 => jobs::reads(read, found),
-            4 | 5 => jobs::calls(read.peer, window, ends, awaits, found),
-            6 => jobs::pumps(read, tag == Tag::Command, found),
-            7 => jobs::supersedes(tag, 3),
+            4 | 5 => jobs::calls(read.peer, window, awaits),
+            6 => jobs::pumps(read, other, found),
+            7 => jobs::burst(3),
             8 => jobs::waits(Duration::from_millis(150)),
-            9 => jobs::copies(stage, found),
+            9 => jobs::copies(found),
             10 => jobs::says_for_record(found),
-            11 if tag == Tag::Command => jobs::compares(found),
-            11 => jobs::updates(stage),
+            11 if other => jobs::compares(found),
+            11 => jobs::updates(),
             12 | 13 => {
                 self.press(read);
                 return;
             }
             14 => {
-                self.happens(window, Happened::Foreground(window));
+                // Now and then no window is in front, as on the lock screen.
+                self.front = (draw(8) < 7).then_some(window);
+                self.happens(window, Happened::Foreground);
                 return;
             }
             _ => {
@@ -811,7 +861,7 @@ impl Sim {
 
     /// Presses a key the hook holds, with its command. A letter may follow
     /// it.
-    fn press(&mut self, read: Read) {
+    pub(crate) fn press(&mut self, read: Read) {
         let (key, press) = self.keyboard.press(self.now);
         self.pressed(key);
         let found = self.found.0.clone();
@@ -837,7 +887,7 @@ impl Sim {
         self.chooser.settle();
         self.end_in = u32::MAX;
         for app in &mut self.apps {
-            app.stalls = 0..0;
+            app.stalls = (0, 0..0);
         }
         self.settle_by = Some(after(self.now, SETTLES));
     }

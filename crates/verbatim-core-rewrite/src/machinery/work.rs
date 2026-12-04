@@ -6,7 +6,7 @@ use verbatim_model::WindowHandle;
 
 /// Work a job waits for with [`Cx::blocking`](crate::Cx::blocking).
 pub trait Blocking: Send + 'static {
-    /// What it answers, its own failure among it.
+    /// What it answers.
     type Done: Send + 'static;
 
     /// The work as the shell takes it.
@@ -33,19 +33,17 @@ pub enum ShellWork {
     Hung(Vec<WindowHandle>),
 }
 
-/// The work failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WorkFailed;
-
 /// What the shell answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkDone {
+    /// The work failed.
+    Failed,
     /// The clipboard's text, `None` when it holds none.
-    Read(Result<Option<String>, WorkFailed>),
+    Read(Option<String>),
     /// The text was put on the clipboard.
-    Written(Result<(), WorkFailed>),
+    Written(()),
     /// The target was opened.
-    Opened(Result<(), WorkFailed>),
+    Opened(()),
     /// The foreground window, `None` when there is none.
     Foreground(Option<WindowHandle>),
     /// Whether the toggle key is on.
@@ -116,11 +114,11 @@ macro_rules! works {
 
 works! {
     /// Reads the clipboard's text.
-    Clipboard read => ReadClipboard, Read, Result<Option<String>, WorkFailed>;
+    Clipboard read => ReadClipboard, Read, Option<String>;
     /// Puts text on the clipboard.
-    Clipboard write(String) => WriteClipboard, Written, Result<(), WorkFailed>;
+    Clipboard write(String) => WriteClipboard, Written, ();
     /// Opens a file, folder or address.
-    Shell open(String) => Open, Opened, Result<(), WorkFailed>;
+    Shell open(String) => Open, Opened, ();
     /// Finds the foreground window.
     Shell foreground_window => ForegroundWindow, Foreground, Option<WindowHandle>;
     /// Reads whether a toggle key is on.

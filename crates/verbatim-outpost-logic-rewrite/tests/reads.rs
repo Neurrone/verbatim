@@ -8,9 +8,9 @@ use served::{Served, focus, read_text};
 use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Ancestors, Barrier, Caret, CaretWait, Chunks, Done, IsOneOf, Known, Move, Op, Point, PointOf,
-    Read, Related, Relation, Select, StepOutcome, StepPlace, Subject, Visible, WaitForCaret,
-    Waited, WalkEnd, WindowOf,
+    Ancestors, Barrier, BatchStep, Caret, CaretWait, Check, Chunks, Condition as When, Done, Holds,
+    IsOneOf, Known, Move, Op, Point, PointOf, Read, Related, Relation, Select, StepOutcome,
+    StepPlace, Subject, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{Bound, CancelReason, Item, Outcome, Part, Time, ToPeer, Told};
@@ -166,7 +166,7 @@ fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) {
         panic!("{done:?}");
     };
     let (node, from) = (node.node.clone(), start.held.clone());
-    served.ask(2, vec![step(served::follow(&node, 20))]);
+    served.follow(20, &node);
     served.now = at;
     let wait = || {
         let wait = CaretWait {
@@ -285,7 +285,7 @@ fn a_barrier_waits_for_a_caret_watch() {
 }
 
 #[test]
-fn an_act_past_its_due_time_is_skipped() {
+fn an_act_past_its_due_time_fails() {
     let mut served = Served::new(3_100_000);
     let select = || {
         step(Op::Select(Box::new(Select {
@@ -296,7 +296,8 @@ fn an_act_past_its_due_time_is_skipped() {
         })))
     };
     for (number, late) in [(1, true), (2, false)] {
-        let mut batch = served.bench.batch(number, vec![select()]);
+        let steps = vec![select(), step(focus())];
+        let mut batch = served.bench.batch(number, steps);
         if let ToPeer::Ask(ask) = &mut batch {
             ask.due = Bound::At(Time(3_100_000 - u64::from(late)));
         }
@@ -307,13 +308,94 @@ fn an_act_past_its_due_time_is_skipped() {
             panic!("{sent:?}");
         };
         // The recording has no selection of its text's end.
-        let outcome = if late {
-            StepOutcome::Skipped
-        } else {
-            StepOutcome::Failed
-        };
-        assert_eq!(text(&results.steps), text(&[outcome]));
+        let then = if late { "Failed" } else { "Done" };
+        assert_eq!(kinds(&results.steps), ["Failed", then]);
     }
+}
+
+/// What each step came to, with no answer's content.
+fn kinds(steps: &[StepOutcome]) -> Vec<&'static str> {
+    let kind = |step: &StepOutcome| match step {
+        StepOutcome::Done(_) => "Done",
+        StepOutcome::Refused(_) => "Refused",
+        StepOutcome::NotThere(_) => "NotThere",
+        StepOutcome::Failed => "Failed",
+        StepOutcome::Skipped => "Skipped",
+    };
+    steps.iter().map(kind).collect()
+}
+
+/// So Core takes a step not run for a false condition, and nothing else.
+#[test]
+fn a_step_is_skipped_for_its_condition_alone() {
+    let when = |op, test, negated| BatchStep {
+        op,
+        when: Some(When { test, negated }),
+    };
+    let found = |on| Holds::Step {
+        on: StepPlace(on),
+        check: Check::Found,
+    };
+    let order = |point, than| Holds::NotAfter { point, than };
+    let caret_of = |step| Point::Of(StepPlace(step), PointOf::Caret);
+    let read = |subject| {
+        let set = Vec::new();
+        Op::Read(Box::new(Read { subject, set }))
+    };
+    let none = Subject::Item {
+        of: StepPlace(0),
+        index: 9,
+    };
+    let mut served = Served::new(0);
+    let done = served.ask(1, vec![step(caret(Subject::Focus))]);
+    let [Done::Caret(start)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    // Past the text Core was told follows it.
+    let outside = Point::Held {
+        anchor: start.caret.clone(),
+        offset: 99,
+    };
+    let steps = vec![
+        (step(focus()), "Done"),
+        (step(read(none)), "NotThere"),
+        (when(focus(), found(1), false), "Skipped"),
+        (when(focus(), found(1), true), "Done"),
+        // Each names the answer of a step that was not run.
+        (step(read(Subject::Result(StepPlace(2)))), "NotThere"),
+        (
+            when(read(Subject::Result(StepPlace(2))), found(0), false),
+            "NotThere",
+        ),
+        (step(caret(Subject::Focus)), "Done"),
+        (when(caret(Subject::Focus), found(1), false), "Skipped"),
+        (
+            when(focus(), order(caret_of(7), Point::End), false),
+            "NotThere",
+        ),
+        // A comparison that fails, which a negated condition is no answer to.
+        (
+            when(focus(), order(outside.clone(), Point::End), false),
+            "Refused",
+        ),
+        (when(focus(), order(outside, Point::End), true), "Refused"),
+        (
+            when(focus(), order(Point::Start, Point::End), false),
+            "Done",
+        ),
+        (
+            when(focus(), order(Point::End, Point::Start), false),
+            "Skipped",
+        ),
+    ];
+    let (steps, expected): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
+    served.send(2, steps);
+    served.work();
+    let sent = served.bench.sent().pop().expect("an answer");
+    let Part::Final(Outcome::Result(results)) = sent.part else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(kinds(&results.steps), expected);
 }
 
 /// An item of the tree view, 5 for Fruit, as its focus event names it.
@@ -488,7 +570,7 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
         panic!("{done:?}");
     };
     let screen = &screen[0].node;
-    served.ask(2, vec![step(served::follow(screen, 20))]);
+    served.follow(20, screen);
     let visible = || {
         step(Op::Visible(Box::new(Visible {
             subject: screen.into(),

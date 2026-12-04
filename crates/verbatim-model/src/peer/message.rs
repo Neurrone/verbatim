@@ -81,6 +81,23 @@ pub enum Role {
     Outpost(Pid),
 }
 
+impl Role {
+    /// The program it reads; `None` for the listener, which reads them all.
+    #[must_use]
+    pub const fn program(self) -> Option<Program> {
+        match self {
+            Self::Listener => None,
+            Self::Outpost(pid) => Some(Program(pid)),
+        }
+    }
+}
+
+/// The program whose objects a reader reads, each in its turn. It is not its
+/// window's process, which differs for a console, so only a reader's role and
+/// an event give one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Program(pub(super) Pid);
+
 /// Requests Core no longer awaits, a batch's naming every standing request
 /// opened inside it.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -94,7 +111,8 @@ pub struct Cancel {
 /// Why Core no longer awaits a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CancelReason {
-    /// The foreground left its window: the reader abandons the worker.
+    /// It is in the way of a newer request, and the user has left its window:
+    /// the reader abandons the worker.
     ForegroundStop,
     /// Any other reason, which abandons none.
     Withdrawn,
@@ -191,16 +209,14 @@ pub enum EndReason {
     Aborted(AbortedBy),
 }
 
-/// What aborts the front entry's read: a condition over Core's state, judged
-/// when a stage asks and after every step while it waits.
+/// What ends the running job's caret watch: a waiting job, judged as it asks
+/// and while it waits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum AbortedBy {
     /// A queued command.
     Command,
     /// A queued focus.
     Focus,
-    /// The foreground having left the window the request names.
-    ForegroundLeft,
 }
 
 /// A process. Windows gives an ended one's id to a later one, which its
@@ -257,10 +273,24 @@ pub enum Item {
 
 impl Answer {
     /// This answer, its references turned into Core's own, of objects of the
-    /// reader `of` that sent it. Adds each one's record to `brought`.
+    /// reader `of` that sent it, and of the program that the request is about.
+    /// An event under the desktop's follow, which is about none, says its own.
+    /// Adds each one's record to `brought`.
     #[must_use]
-    pub fn parse(mut self, of: PeerGeneration, brought: &mut Vec<Weak<Object>>) -> Self {
-        self.names_ids(&mut |reference| brought.push(reference.hold(of)));
+    pub fn parse(
+        mut self,
+        of: PeerGeneration,
+        about: Option<Program>,
+        brought: &mut Vec<Weak<Object>>,
+    ) -> Self {
+        let program = match &self.part {
+            Part::Item {
+                item: Item::Event(tell),
+                ..
+            } => about.or(Some(tell.program())),
+            _ => about,
+        };
+        self.names_ids(&mut |reference| brought.push(reference.hold(of, program)));
         self
     }
 }

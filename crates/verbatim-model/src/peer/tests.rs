@@ -3,13 +3,14 @@
 mod steps;
 
 use super::batch::{
-    self, Ancestry, BatchStep, Check, Condition, Done, Following, Holds, Malformed, Point, PointOf,
+    self, Ancestry, BatchStep, Check, Condition, Done, Holds, Malformed, Point, PointOf,
     StepOutcome, StepPlace, StepRefusal, Subject, Vitals, WalkEnd,
 };
 use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
-use super::plan::{Asks, OneShot, Plan, StepMiss};
+use super::plan::{Asks, NoAnswer, OneShot, Plan};
 use super::set::{PropertySet, property_set, props};
 use super::*;
+use crate::Pid;
 use crate::batch::Relation;
 use crate::event_kind::EventKind;
 use crate::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
@@ -38,7 +39,10 @@ fn encoded(message: &impl serde::Serialize) -> String {
 }
 
 /// A request's answer, as its parse gives it.
-fn answer_to<A: OneShot>(asked: A, answer: Answer) -> Result<A::Answer, Malformed> {
+fn answer_to<A: OneShot>(
+    asked: A,
+    answer: Answer,
+) -> Result<Result<A::Answer, NoAnswer>, Malformed> {
     answer_telling(asked, answer, Box::new(|| panic!("a misread")))
 }
 
@@ -47,8 +51,8 @@ fn answer_telling<A: OneShot>(
     asked: A,
     answer: Answer,
     misread: Misread,
-) -> Result<A::Answer, Malformed> {
-    let prepared = asked.prepare(request(99));
+) -> Result<Result<A::Answer, NoAnswer>, Malformed> {
+    let prepared = asked.prepare();
     let Part::Final(Outcome::Result(results)) = answer.part else {
         panic!("a result");
     };
@@ -63,7 +67,7 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     };
     let number = request(3);
     let node = sent::<Node>(7, 1);
-    let steps = step::Read::<Named>::of(&node).prepare(request(4)).steps;
+    let steps = step::Read::<Named>::of(&node).prepare().steps;
     let messages = [
         ToPeer::Ask(Ask {
             number,
@@ -108,7 +112,7 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let reader = PeerGeneration(request(2));
     let mut brought = Vec::new();
     let event = Item::Event(Box::new(tell(EventKind::UiaFocus, 5)));
-    let told = item(request(3), 1, event).parse(reader, &mut brought);
+    let told = item(request(3), 1, event).parse(reader, None, &mut brought);
     let Part::Item {
         item: Item::Event(event),
         ..
@@ -132,7 +136,7 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     assert_eq!(object.strong_count(), 1);
     let read = step::Read::<Named>::of(&copy);
     drop(copy);
-    let mut steps = read.prepare(request(4)).steps;
+    let mut steps = read.prepare().steps;
     let mut names = Vec::new();
     steps.names_ids(&mut |named| names.extend(named.release()));
     assert_eq!(names.len(), 1);
@@ -142,12 +146,41 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     assert!(encoded(&steps).contains(r#"{"id":{"keeper":"Root","number":5},"window":null}"#));
 }
 
+/// An event of the listener's says whose its elements are, however the window
+/// it names is served. What a request is about says it for all it brings.
+#[test]
+fn an_object_is_of_the_program_it_was_read_from() {
+    let outpost = Role::Outpost(Pid(50)).program();
+    for (about, process, program) in [
+        (None, 40, Role::Outpost(Pid(40)).program()),
+        (None, 60, Role::Outpost(Pid(60)).program()),
+        (outpost, 60, outpost),
+    ] {
+        let told = Tell {
+            process: Pid(process),
+            ..tell(EventKind::UiaFocus, 5)
+        };
+        let told = item(request(3), 1, Item::Event(Box::new(told)));
+        let read = result(request(3), read());
+        let mut brought = Vec::new();
+        let reader = PeerGeneration(request(2));
+        let kept = [told, read].map(|answer| answer.parse(reader, about, &mut brought));
+        let of: Vec<_> = brought
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect();
+        let of: Vec<_> = of.iter().map(|object| object.program()).collect();
+        assert_eq!(of, [program, about], "{kept:?}");
+    }
+    assert_eq!(Role::Listener.program(), None);
+}
+
 /// An old focus has gone, and a selected item now has its runtime id.
 #[test]
 fn each_kept_element_answers_for_itself_alone() {
     let held = |number, run| {
         let mut element = sent::<Token>(number, 1);
-        element.names_ids(&mut |each| drop(each.hold(PeerGeneration(request(run)))));
+        element.names_ids(&mut |each| drop(each.hold(PeerGeneration(request(run)), None)));
         element
     };
     let (gone, selected) = (Answered::Answered(false), Answered::Answered(true));
@@ -169,10 +202,7 @@ fn a_lone_step_answers_its_own_type_or_its_miss() {
     assert_eq!(found.name().map(String::as_str), Some("Save"));
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
     let refused = answer_to(ask(), result(number, refused));
-    assert_eq!(
-        refused.unwrap().unwrap_err(),
-        StepMiss::Refused(StepRefusal::Unsupported)
-    );
+    assert_eq!(refused.unwrap().unwrap_err(), NoAnswer::Unsupported);
 }
 
 #[test]
@@ -188,9 +218,73 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     let results = Outcome::Result(batch::Results {
         steps: vec![read(), StepOutcome::Failed],
     });
-    let mut got = answer_to(plan, ended(number, results)).unwrap();
-    assert_eq!(got.get(parent).unwrap_err(), StepMiss::Failed);
+    let mut got = answer_to(plan, ended(number, results)).unwrap().unwrap();
+    assert_eq!(got.get(parent).unwrap_err(), NoAnswer::Failed);
     assert_eq!(got.get(first).unwrap().node.id(), sent::<Node>(7, 1).id());
+}
+
+/// A read whose answer a later condition tests, and one that tests it, then
+/// one that tests that. What the second and third answer, by each outcome:
+/// `None` is a false condition, and nothing else.
+#[test]
+fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
+    let skipped = || StepOutcome::Skipped;
+    let failed = || StepOutcome::Failed;
+    let gone = || StepOutcome::NotThere(batch::Missing::Object);
+    let none = Ok(false);
+    for (outcomes, second, third) in [
+        ([read(), read(), read()], Ok(true), Ok(true)),
+        ([read(), skipped(), skipped()], none, none),
+        ([read(), read(), skipped()], Ok(true), none),
+        ([read(), failed(), read()], Err(NoAnswer::Failed), Ok(true)),
+        (
+            [read(), failed(), skipped()],
+            Err(NoAnswer::Failed),
+            Err(NoAnswer::Failed),
+        ),
+        (
+            [gone(), skipped(), skipped()],
+            Err(NoAnswer::NotThere),
+            Err(NoAnswer::NotThere),
+        ),
+        (
+            [failed(), skipped(), skipped()],
+            Err(NoAnswer::Failed),
+            Err(NoAnswer::Failed),
+        ),
+    ] {
+        let label = format!("{outcomes:?}");
+        let mut plan = Plan::new();
+        let ask = || step::Read::<Named>::of(Subject::Focus);
+        let found = |on| Condition {
+            test: Holds::Step {
+                on,
+                check: Check::Found,
+            },
+            negated: false,
+        };
+        let first = plan.add(ask());
+        let holds = found(plan.place(&first));
+        let then = plan.add_if(ask(), holds);
+        let holds = found(plan.place(&then));
+        let last = plan.add_if(ask(), holds);
+        let steps = outcomes.into_iter().collect();
+        let results = Outcome::Result(batch::Results { steps });
+        let got = answer_to(plan, ended(request(3), results));
+        let mut got = got.unwrap().unwrap();
+        let mut got = |step| got.get(step).map(|read: Option<Named>| read.is_some());
+        assert_eq!((got(then), got(last)), (second, third), "{label}");
+    }
+}
+
+/// Only a reader that breaks the rules skips one.
+#[test]
+fn a_step_with_no_condition_is_never_taken_for_a_false_one() {
+    let mut plan = Plan::new();
+    let read = plan.add(step::Read::<Named>::of(Subject::Focus));
+    let answer = result(request(3), StepOutcome::Skipped);
+    let mut got = answer_to(plan, answer).unwrap().unwrap();
+    assert_eq!(got.get(read).unwrap_err(), NoAnswer::NotThere);
 }
 
 #[test]
@@ -209,8 +303,8 @@ fn a_handle_of_another_plan_names_and_reads_nothing() {
     let answer = result(number, done);
     let (misread, misreads) = std::sync::mpsc::channel();
     let misread = Box::new(move || misread.send(()).unwrap());
-    let mut got = answer_telling(mine, answer, misread).unwrap();
-    assert_eq!(got.get(other).unwrap_err(), StepMiss::OtherPlan);
+    let mut got = answer_telling(mine, answer, misread).unwrap().unwrap();
+    assert_eq!(got.get(other).unwrap_err(), NoAnswer::Malformed);
     assert_eq!(misreads.try_iter().count(), 1);
     assert_eq!(got.get(own).unwrap(), vitals);
 }
@@ -221,7 +315,7 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
     let ask = || step::Read::<Named>::of(Subject::Focus);
     let malformed = |answer| answer_to(ask(), answer).unwrap_err();
     // Of another kind of step.
-    let other = StepOutcome::Done(Done::Follow(Following::Opened));
+    let other = StepOutcome::Done(Done::Follow(()));
     assert_eq!(malformed(result(number, other)), Malformed::Kind);
     // With other properties than the set's.
     let without = node_read(7, 1, PropertyValues::default());
@@ -233,18 +327,42 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
 }
 
 #[test]
-fn a_follow_names_the_request_it_opens_and_its_update_answers_at_once() {
-    let node_7 = sent::<Node>(7, 1);
-    let follow = || step::Follow::of(&node_7, FollowGroup::Base, None);
-    let opening = follow().prepare(request(4)).steps;
-    let batch::Op::Follow(opened) = &opening[0].op else {
-        panic!("a follow");
-    };
-    assert_eq!(opened.number, request(4));
-    let number = request(5);
-    let updated = StepOutcome::Done(Done::Follow(Following::Updated));
-    let answer = answer_to(follow().update(), result(number, updated));
+fn a_change_of_filters_is_answered_and_opens_no_follow() {
+    let change = || step::ChangeFilters::new(filters());
+    let changed = StepOutcome::Done(Done::Follow(()));
+    let answer = answer_to(change(), result(request(5), changed));
     assert_eq!(answer.unwrap(), Ok(()));
+    let batch = batch::Batch::new(change().prepare().steps).unwrap();
+    assert!(batch.watch().is_none());
+}
+
+#[test]
+fn a_follow_is_alone_in_its_batch() {
+    let follows: [fn() -> batch::Followed; 3] = [
+        || batch::Followed::Object {
+            node: sent(7, 1),
+            group: FollowGroup::Base,
+            extra: None,
+        },
+        || batch::Followed::Desktop(filters()),
+        || batch::Followed::Filters(filters()),
+    ];
+    for of in follows {
+        let follow = || batch::Op::from(batch::Follow { of: of() });
+        let ping = || batch::Op::from(step::Ping {});
+        assert!(batch::Batch::new(ops(vec![follow()])).is_ok());
+        for both in [vec![follow(), ping()], vec![ping(), follow()]] {
+            assert_eq!(refused(ops(both)), Malformed::StepCount);
+        }
+    }
+}
+
+fn filters() -> batch::Filters {
+    batch::Filters {
+        kinds: Vec::new(),
+        ignored: Vec::new(),
+        known: Vec::new(),
+    }
 }
 
 fn refused(steps: Vec<BatchStep>) -> Malformed {

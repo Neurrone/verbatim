@@ -45,9 +45,8 @@ pub fn focus() -> Op {
     }))
 }
 
-pub fn follow(node: &IdRef, number: u64) -> Op {
+pub fn follow(node: &IdRef) -> Op {
     Op::Follow(Box::new(Follow {
-        number: request(number),
         of: Followed::Object {
             node: node.clone(),
             group: FollowGroup::Base,
@@ -118,6 +117,12 @@ impl Served {
             Some(Done::Read(read)) => read.node,
             done => panic!("{done:?}"),
         }
+    }
+
+    /// Opens the follow `number` of `node`.
+    pub fn follow(&mut self, number: u64, node: &IdRef) {
+        self.send(number, vec![step(follow(node))]);
+        self.work();
     }
 
     /// An event of a follow, on the element focused in the world.

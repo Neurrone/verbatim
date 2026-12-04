@@ -5,8 +5,8 @@
 use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Barrier, BatchStep, Done, Filters, Follow, Followed, Following, Op, Ping, Read, StepOutcome,
-    StepRefusal, Subject, Vitals,
+    Barrier, BatchStep, Done, Filters, Follow, Followed, Missing, Op, Ping, Read, StepOutcome,
+    Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{ended, request, result, text};
 use verbatim_model::peer::{
@@ -15,11 +15,11 @@ use verbatim_model::peer::{
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
-use verbatim_model::tell::{Payload, Read as Answered, TellWindow};
+use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
 use verbatim_reader_rules_rewrite::event::{
-    About, Heard, Msaa, Object, Running, acceptance, named_window,
+    About, Front, Heard, Msaa, Object, Running, acceptance, named_window,
 };
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
 use verbatim_reader_rules_rewrite::values::uia;
@@ -70,6 +70,15 @@ fn running(created: u64) -> Running {
     }
 }
 
+/// A top-level window in front, with no owner.
+const fn front_of(window: WindowHandle) -> Front {
+    Front {
+        window,
+        root_owner: window,
+        active: window,
+    }
+}
+
 impl Served {
     fn new() -> Self {
         let mut served = Self {
@@ -78,7 +87,7 @@ impl Served {
             now: 0,
             process: (PROCESS, Some(running(1))),
         };
-        served.input(Input::Due);
+        served.input(Input::Due(front_of(NOTEPAD)));
         served.bench.did();
         served
     }
@@ -86,7 +95,7 @@ impl Served {
     /// One that follows the desktop as request 10.
     fn following(ignored: &[Pid]) -> Self {
         let mut served = Self::new();
-        served.send(1, vec![follow(10, KINDS, ignored)]);
+        served.send(10, vec![follow(KINDS, ignored)]);
         served.work();
         served.bench.did();
         served
@@ -168,8 +177,7 @@ impl Served {
                 child: 0,
             },
             window: facts,
-            owners: Vec::new(),
-            front: Some(front),
+            front: front_of(front),
         };
         let heard = Heard {
             about: self.about(kind),
@@ -203,15 +211,23 @@ fn event(answer: Answer) -> Option<Tell> {
     }
 }
 
-fn follow(number: u64, kinds: &[EventKind], ignored: &[Pid]) -> BatchStep {
-    step(Op::Follow(Box::new(Follow {
-        number: request(number),
-        of: Followed::Desktop(Filters {
-            kinds: kinds.to_vec(),
-            ignored: ignored.to_vec(),
-            known: Vec::new(),
-        }),
-    })))
+fn filters(kinds: &[EventKind], ignored: &[Pid]) -> Filters {
+    Filters {
+        kinds: kinds.to_vec(),
+        ignored: ignored.to_vec(),
+        known: Vec::new(),
+    }
+}
+
+fn follow(kinds: &[EventKind], ignored: &[Pid]) -> BatchStep {
+    let of = Followed::Desktop(filters(kinds, ignored));
+    step(Op::Follow(Box::new(Follow { of })))
+}
+
+/// Changes the kinds of event followed.
+fn change(kinds: &[EventKind]) -> BatchStep {
+    let of = Followed::Filters(filters(kinds, &[]));
+    step(Op::Follow(Box::new(Follow { of })))
 }
 
 /// The element an event names.
@@ -233,6 +249,11 @@ fn answered(number: u64, done: Done) -> Did {
     Did::Sent(result(request(number), StepOutcome::Done(done)))
 }
 
+/// What a change of filters answers with nothing followed.
+const fn missing() -> StepOutcome {
+    StepOutcome::NotThere(Missing::Object)
+}
+
 const VITALS: Vitals = Vitals {
     stalled: false,
     abandoned: 0,
@@ -241,22 +262,18 @@ const VITALS: Vitals = Vitals {
 #[test]
 fn the_desktops_follow_is_updated_in_place() {
     let mut served = Served::new();
-    served.send(1, vec![follow(10, &[EventKind::UiaFocus], &[])]);
+    served.send(10, vec![follow(&[EventKind::UiaFocus], &[])]);
     assert_eq!(
         served.bench.did(),
-        [
-            answered(1, Done::Follow(Following::Opened)),
-            Did::Gave(REGISTERING, Given::Register(10)),
-        ]
+        [Did::Gave(REGISTERING, Given::Register(10))]
     );
-    // An update before the registration is made waits for it.
-    served.send(2, vec![follow(11, &[EventKind::Alert], &[])]);
+    // A change before the registration is made waits for it.
+    served.send(2, vec![change(&[EventKind::Alert])]);
     assert_eq!(served.bench.did(), []);
     served.work();
-    let updated = || Done::Follow(Following::Updated);
-    assert_eq!(served.bench.did(), [answered(2, updated())]);
-    served.send(3, vec![follow(12, &[EventKind::SystemCaret], &[])]);
-    assert_eq!(served.bench.did(), [answered(3, updated())]);
+    assert_eq!(served.bench.did(), [answered(2, Done::Follow(()))]);
+    served.send(3, vec![change(&[EventKind::SystemCaret])]);
+    assert_eq!(served.bench.did(), [answered(3, Done::Follow(()))]);
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     assert_eq!(served.bench.did(), []);
     served.msaa(EventKind::SystemCaret, NOTEPAD, NOTEPAD);
@@ -275,9 +292,9 @@ fn the_desktops_follow_is_updated_in_place() {
 #[test]
 fn a_follow_that_cannot_be_registered_ends() {
     let mut served = Served::new();
-    served.send(1, vec![follow(10, KINDS, &[])]);
+    served.send(10, vec![follow(KINDS, &[])]);
     let (worker, _) = served.bench.run(0).expect("a registration");
-    served.send(2, vec![follow(11, KINDS, &[])]);
+    served.send(2, vec![change(KINDS)]);
     served.bench.did();
     let failed = Err(verbatim_reader_rules_rewrite::platform::CallError::Failed);
     let outcome = Worked::Registered(request(10), failed);
@@ -287,10 +304,31 @@ fn a_follow_that_cannot_be_registered_ends() {
         served.bench.did(),
         [
             Did::Sent(ended(request(10), over)),
-            Did::Sent(result(request(2), StepOutcome::Failed)),
+            Did::Sent(result(request(2), missing())),
             Did::Gave(REGISTERING, Given::Unregister(10)),
         ]
     );
+    served.work();
+    served.bench.did();
+    // One that comes later registers nothing.
+    served.send(3, vec![change(KINDS)]);
+    assert_eq!(
+        served.bench.did(),
+        [Did::Sent(result(request(3), missing()))]
+    );
+}
+
+#[test]
+fn a_second_follow_of_the_desktop_is_refused_and_the_first_goes_on() {
+    let mut served = Served::following(&[]);
+    served.send(11, vec![follow(&[EventKind::Show], &[])]);
+    let refused = Outcome::Refused(Refusal::Unsupported);
+    assert_eq!(served.bench.did(), [Did::Sent(ended(request(11), refused))]);
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    let sent = served.bench.sent();
+    assert!(sent.iter().all(|answer| answer.number == request(10)));
+    let told: Vec<_> = sent.into_iter().filter_map(event).collect();
+    assert_eq!(told.len(), 1);
 }
 
 #[test]
@@ -403,14 +441,14 @@ fn elements_are_released_once_core_names_them_no_more() {
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.told().pop().expect("a tell"));
-    // Its messages were the batch's answer, the process and the event.
+    // Its messages were the process and the event.
+    let ack = served.bench.hold(1, &[]);
+    served.input(Input::Core(ack));
+    assert_eq!(served.bench.did(), []);
+    let ack = served.bench.hold(2, &[token.id()]);
+    served.input(Input::Core(ack));
+    assert_eq!(served.bench.did(), []);
     let ack = served.bench.hold(2, &[]);
-    served.input(Input::Core(ack));
-    assert_eq!(served.bench.did(), []);
-    let ack = served.bench.hold(3, &[token.id()]);
-    served.input(Input::Core(ack));
-    assert_eq!(served.bench.did(), []);
-    let ack = served.bench.hold(3, &[]);
     served.input(Input::Core(ack));
     assert_eq!(
         served.bench.did(),
@@ -513,7 +551,7 @@ fn msaa_events_wait_for_their_foreground() {
 #[test]
 fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
     let mut served = Served::new();
-    served.send(1, vec![follow(10, KINDS, &[])]);
+    served.send(10, vec![follow(KINDS, &[])]);
     served.bench.did();
     let both = |served: &mut Served, number| {
         served.send(number, vec![step(Barrier {}.into())]);
@@ -564,11 +602,89 @@ fn a_foreground_that_never_comes_is_told_after_its_wait() {
     let mut served = Served::following(&[]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.now = FOREGROUND_HOLD_US - 1;
-    served.input(Input::Due);
+    served.input(Input::Due(front_of(NOTEPAD)));
     assert_eq!(served.kinds(), []);
     served.now = FOREGROUND_HOLD_US;
-    served.input(Input::Due);
+    served.input(Input::Due(front_of(NOTEPAD)));
     assert_eq!(served.kinds(), [(EventKind::Foreground, 40)]);
+}
+
+/// How each event told stands to the window in front, and its root owner to
+/// it, by the window in front as it was told.
+fn judged(served: &mut Served) -> Vec<(WindowHandle, Relation, Relation)> {
+    let told = served.told().into_iter().map(|tell| match tell.window {
+        TellWindow::Found(facts) => {
+            let relations = (facts.window_to_foreground, facts.root_owner_to_foreground);
+            (facts.foreground, relations.0, relations.1)
+        }
+        window => panic!("{window:?}"),
+    });
+    told.collect()
+}
+
+#[test]
+fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
+    let in_terminal = (TERMINAL, Relation::Equal, Relation::Equal);
+    for by_event in [true, false] {
+        let mut served = Served::following(&[]);
+        served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
+        served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
+        assert_eq!(judged(&mut served), []);
+        if by_event {
+            served.msaa(EventKind::Alert, TERMINAL, TERMINAL);
+            assert_eq!(judged(&mut served), [in_terminal; 3]);
+        } else {
+            served.now = FOREGROUND_HOLD_US;
+            served.input(Input::Due(front_of(TERMINAL)));
+            assert_eq!(judged(&mut served), [in_terminal; 2]);
+        }
+    }
+}
+
+/// Nothing but an event or the timer says what is in front.
+#[test]
+fn no_other_input_ends_a_hold_by_time() {
+    let mut served = Served::following(&[]);
+    served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
+    served.now = FOREGROUND_HOLD_US;
+    served.send(2, vec![step(Ping {}.into())]);
+    assert_eq!(served.kinds(), []);
+}
+
+/// The document's root is the window in front, and a pop-up's owner is not
+/// under the pop-up.
+#[test]
+fn a_window_is_under_the_one_in_front_that_is_its_root() {
+    let bench = Bench::new(WORLD).expect("the world loads");
+    let TellWindow::Found(mut facts) = acceptance(&mut bench.platform(0), WindowHandle(31)) else {
+        panic!("the window is there");
+    };
+    let relations = |facts: &AcceptanceFacts| {
+        let to_front = (facts.window_to_foreground, facts.root_owner_to_foreground);
+        (to_front.0, to_front.1, facts.window_to_active)
+    };
+    let (equal, under, outside) = (Relation::Equal, Relation::Under, Relation::Outside);
+    assert_eq!(relations(&facts), (under, equal, under));
+    facts.root_owner.handle = TERMINAL;
+    front_of(NOTEPAD).judge(&mut facts);
+    assert_eq!(relations(&facts), (under, outside, under));
+    front_of(TERMINAL).judge(&mut facts);
+    assert_eq!(relations(&facts), (outside, equal, outside));
+}
+
+/// The first one's check runs as the second arrives.
+#[test]
+fn a_repeated_focus_sees_the_element_of_the_one_before() {
+    let mut served = Served::following(&[]);
+    served.uia(EventKind::UiaFocus);
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let told = served.told();
+    let [first, second] = told.as_slice() else {
+        panic!("{told:?}");
+    };
+    let kept = &second.checked.as_ref().expect("its calls").kept;
+    assert_eq!(kept.of(&token(first)), Some(Answered::Answered(true)));
 }
 
 #[test]
@@ -649,18 +765,15 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
 #[test]
 fn a_replaced_listener_tells_which_processes_have_exited() {
     let mut served = Served::new();
-    let Op::Follow(mut desktop) = follow(10, KINDS, &[]).op else {
-        panic!("a follow");
-    };
-    if let Followed::Desktop(filters) = &mut desktop.of {
-        filters.known = vec![KEY];
-    }
-    served.send(1, vec![step(Op::Follow(desktop))]);
+    let of = Followed::Desktop(Filters {
+        known: vec![KEY],
+        ..filters(KINDS, &[])
+    });
+    served.send(10, vec![step(Op::Follow(Box::new(Follow { of })))]);
     assert_eq!(
         served.bench.did(),
         [
             Did::Awaits(KEY),
-            answered(1, Done::Follow(Following::Opened)),
             Did::Gave(REGISTERING, Given::Register(10)),
         ]
     );
@@ -805,7 +918,6 @@ fn it_follows_no_object_and_drops_a_cancelled_barrier() {
     served.work();
     let token = token(&served.told().pop().expect("a tell"));
     let object = step(Op::Follow(Box::new(Follow {
-        number: request(20),
         of: Followed::Object {
             node: verbatim_model::peer::fixtures::sent(0, 1),
             group: FollowGroup::Base,
@@ -813,8 +925,8 @@ fn it_follows_no_object_and_drops_a_cancelled_barrier() {
         },
     })));
     served.send(2, vec![object]);
-    let refused = StepOutcome::Refused(StepRefusal::Unsupported);
-    assert_eq!(served.bench.did(), [Did::Sent(result(request(2), refused))]);
+    let refused = Outcome::Refused(Refusal::Unsupported);
+    assert_eq!(served.bench.did(), [Did::Sent(ended(request(2), refused))]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.send(3, vec![read(&token), step(Barrier {}.into())]);
     served.work();

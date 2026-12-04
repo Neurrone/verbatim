@@ -1,9 +1,12 @@
+/// What becomes of slow calls, in runs whose every step is given.
+mod slow;
+
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use verbatim_core_rewrite::probe::{Job, Stage};
-use verbatim_core_rewrite::{Core, Cx, Ended, KeyState, Peer};
+use verbatim_core_rewrite::probe::Job;
+use verbatim_core_rewrite::{Core, Cx, KeyState, Peer};
 use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step;
 use verbatim_model::{KeySeq, Pid};
@@ -87,6 +90,7 @@ fn faults_keep_the_rules_and_every_kind_is_reached() {
         Fault::Late,
         Fault::Abandoned,
         Fault::Stopped,
+        Fault::Left,
         Fault::Gone,
         Fault::Together,
         Fault::Between,
@@ -124,6 +128,7 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
         (Wrong::NeverWakes, Rule::Wakes),
         (Wrong::WakesLate, Rule::DueTimes),
         (Wrong::LosesWork, Rule::Drains),
+        (Wrong::StaleFront, Rule::Left),
     ];
     for (wrong, rule) in found {
         // Only a hung call is still awaited at its due time, and holds its
@@ -142,28 +147,25 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
 /// Acts after a slow read on what had become of `key` before it.
 fn carries_across_ask(_key: KeySeq, _found: Reports) -> Job {
     Job::new("carries", |mut cx: Cx| async move {
-        let state = cx.read(Core::key_state).await;
+        let state = cx.read(Core::key_state);
         let subject = Subject::Focus;
         let (asked, _) = jobs::plan(1, step::Activate { subject });
         let peer = Peer::Outpost(APPS[0]);
-        let _ = cx.ask(Stage::Read, peer, asked).await;
+        let _ = cx.ask(peer, asked).await;
         if state == Some(KeyState::Held) {
-            cx.apply(|core| {
-                core.pass();
-            })
-            .await;
+            let _ = cx.send_key();
         }
-        Ended::Done
+        Ok(())
     })
 }
 
 /// Acts after running what is pending on what was told before it.
 fn carries_across_pending(_key: KeySeq, _found: Reports) -> Job {
     Job::new("carries", |mut cx: Cx| async move {
-        let told = cx.read(|core| core.features.probe.told().len()).await;
-        cx.run_pending(Stage::Read).await;
-        cx.apply(move |core| core.say(format!("{told} told"))).await;
-        Ended::Done
+        let told = cx.read(|core| core.features.probe.told().len());
+        cx.run_pending().await;
+        cx.say(format!("{told} told"));
+        Ok(())
     })
 }
 
@@ -174,16 +176,15 @@ fn asks_another_peer(_key: KeySeq, found: Reports) -> Job {
         let read = |peer| Read {
             peer,
             window: 1,
-            stage: Stage::Read,
             then: Then::Activate,
         };
         if let Some(node) = jobs::node(&mut cx, read(one), &found).await {
-            let knows = jobs::activate(&mut cx, read(other), node).await;
+            let knows = jobs::activate(&mut cx, read(other), node, &found).await;
             if !knows {
                 found.broke(Rule::Named, "another peer's node");
             }
         }
-        Ended::Done
+        Ok(())
     })
 }
 
@@ -192,8 +193,8 @@ fn counts_runs(_key: KeySeq, _found: Reports) -> Job {
     static RUNS: AtomicU32 = AtomicU32::new(0);
     Job::new("counts", |mut cx: Cx| async move {
         let run = RUNS.fetch_add(1, Ordering::Relaxed);
-        cx.apply(move |core| core.say(format!("{run}"))).await;
-        Ended::Done
+        cx.say(format!("{run}"));
+        Ok(())
     })
 }
 
@@ -206,7 +207,7 @@ fn panics(_key: KeySeq, _found: Reports) -> Job {
 fn never_ends(_key: KeySeq, _found: Reports) -> Job {
     Job::new("loops", |mut cx: Cx| async move {
         loop {
-            cx.apply(|_core| ()).await;
+            cx.change(|_core| ());
         }
     })
 }

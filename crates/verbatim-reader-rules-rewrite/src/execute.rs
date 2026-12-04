@@ -8,9 +8,8 @@ use std::sync::Arc;
 
 use verbatim_model::matcher::Matcher;
 use verbatim_model::peer::batch::{
-    Ancestry, BatchStep, Condition, Descendant, Descended, Done, Followed, Following, Holds,
-    Missing, NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, View, Walk,
-    WalkEnd,
+    Ancestry, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
+    NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, View, Walk, WalkEnd,
 };
 use verbatim_model::peer::{Bound, Id, IdRef};
 use verbatim_model::property::{PropertyId, PropertyValues};
@@ -26,8 +25,8 @@ use crate::values::{self, Object, cache_for};
 /// it does a wait, whose checks are jobs of their own.
 #[must_use]
 pub fn of_worker(op: &Op) -> bool {
-    let desktop = matches!(op, Op::Follow(step) if matches!(step.of, Followed::Desktop(_)));
-    !desktop && !matches!(op, Op::Ping(_) | Op::Barrier(_) | Op::WaitForCaret(_))
+    let filters = matches!(op, Op::Follow(step) if matches!(step.of, Followed::Filters(_)));
+    !filters && !matches!(op, Op::Ping(_) | Op::Barrier(_) | Op::WaitForCaret(_))
 }
 
 /// Whether this step begins a job of its own, so that a `Cancel` read
@@ -52,6 +51,7 @@ pub(crate) enum Unanswered {
     Refused(StepRefusal),
     NotThere(Missing),
     Failed,
+    /// Its condition does not hold, or tests a step that has no answer.
     Skipped,
 }
 
@@ -95,11 +95,8 @@ impl<P: Platform> Segment<'_, P> {
     /// The steps it runs.
     pub fn steps(&self) -> impl Iterator<Item = &BatchStep> {
         let steps = self.run.batch.steps().iter().skip(self.run.place());
-        let mut followed = false;
-        steps.enumerate().map_while(move |(place, step)| {
-            let begins = followed || (place > 0 && acts(&step.op));
-            // The root makes a follow's registration at once.
-            followed = matches!(step.op, Op::Follow(_));
+        steps.enumerate().map_while(|(place, step)| {
+            let begins = place > 0 && acts(&step.op);
             (of_worker(&step.op) && !begins).then_some(step)
         })
     }
@@ -110,7 +107,7 @@ impl<P: Platform> Segment<'_, P> {
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(self.steps().count()) {
             if acts(&step.op) && matches!(self.run.due, Bound::At(due) if platform.now() > due) {
-                self.run.skip_rest();
+                self.run.fail_rest();
                 return;
             }
             let mut found = Found::default();
@@ -142,12 +139,7 @@ impl<P: Platform> Segment<'_, P> {
                     return Err(UNSUPPORTED);
                 };
                 let node = self.one(platform, subject)?;
-                match self.order(platform, &node, (point, than)) {
-                    Ok(order) => order != Order::After,
-                    Err(Unanswered::Skipped) => return Ok(false),
-                    Err(missing @ Unanswered::NotThere(Missing::Id)) => return Err(missing),
-                    Err(_) => false,
-                }
+                self.order(platform, &node, (point, than))? != Order::After
             }
         };
         Ok(holds != when.negated)
@@ -246,14 +238,11 @@ impl<P: Platform> Segment<'_, P> {
                         elements.push(Transit::of(element));
                     }
                 }
-                // Core holds the node as long as the follow lasts.
-                self.run.opened.push(Opened {
-                    number: step.number,
-                    node: node.id(),
+                self.run.opened = Some(Opened {
                     elements,
                     group: *group,
                 });
-                Done::Follow(Following::Opened)
+                Done::Follow(())
             }
             op => return self.text_step(platform, op, found),
         })
@@ -324,7 +313,6 @@ impl<P: Platform> Segment<'_, P> {
     fn earlier(&self, of: StepPlace) -> Answered<&Found> {
         match self.run.outcome(of) {
             Some(StepOutcome::Done(_)) => {}
-            Some(StepOutcome::Skipped) => return Err(Unanswered::Skipped),
             _ => return Err(Unanswered::NotThere(Missing::Object)),
         }
         let found = self.run.found.get(usize::from(of.0));

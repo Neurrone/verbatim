@@ -85,7 +85,7 @@ impl<P: Platform> Worker<P> {
         self.arena.len()
     }
 
-    /// Runs a job, whose batch is lent `names`. A hung call never returns from
+    /// Runs a job, which is lent `names`. A hung call never returns from
     /// it. Every element lent for it is let go here, as the last reference to
     /// one may be, and that calls its application.
     #[expect(clippy::needless_pass_by_value, reason = "they are let go here")]
@@ -111,7 +111,7 @@ impl<P: Platform> Worker<P> {
                 }
                 Outcome::Ran(run)
             }
-            Job::Check(check) => Outcome::Checked(Box::new(check.run(&mut self.platform))),
+            Job::Check(check) => Outcome::Checked(Box::new(check.run(&mut self.platform, &names))),
             Job::Register(number, on) => {
                 let made = match on {
                     Registering::Desktop => self.platform.register(number, Source::Desktop),

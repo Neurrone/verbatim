@@ -32,15 +32,14 @@ const MACHINERY: &str = "/src/machinery/";
 const ROOTS: &[&str] = &["Core", "Features"];
 
 /// The enums that carry data and are open, by file name and name: the
-/// features' closed lists, each feature's own job and stage, and the values
+/// features' closed lists, each feature's own job, and the values
 /// that pass between Core, its shell and its features.
 const OPEN: &[(&str, &[&str])] = &[
-    ("features.rs", &["Job", "Stage", "RecordKey"]),
+    ("features.rs", &["Job", "RecordKey"]),
     ("probe.rs", &["Woke"]),
     ("driver.rs", &["Input", "Effect", "Decision", "Defect"]),
     ("links.rs", &["Peer"]),
     ("peers.rs", &["Job"]),
-    ("queue.rs", &["Arrival", "EndedWaiting", "Stay"]),
     ("speech.rs", &["SpeechItem"]),
     ("work.rs", &["ShellWork", "WorkDone"]),
 ];

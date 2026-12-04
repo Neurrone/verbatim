@@ -10,18 +10,20 @@ use std::collections::BTreeMap;
 use verbatim_model::Pid;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Done, Filters, Follow, Followed, Following, Op, StepOutcome, StepRefusal,
+    Done, Filters, Follow, Followed, Missing, Op, StepOutcome, StepRefusal,
 };
 use verbatim_model::peer::{
     Ask, Asked, CancelReason, Checked, EndReason, Item, Outcome as Ending, ProcessKey, Refusal,
     RequestNumber, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{Probe, probe_stands};
+use verbatim_model::request::{MsaaIds, Probe, probe_stands};
 use verbatim_model::tell::TellWindow;
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
-use verbatim_reader_rules_rewrite::event::{About, CheckedEvent, EventCheck, Heard, Msaa, Object};
+use verbatim_reader_rules_rewrite::event::{
+    About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object,
+};
 use verbatim_reader_rules_rewrite::execute::of_worker;
 use verbatim_reader_rules_rewrite::platform::Transit;
 use verbatim_reader_rules_rewrite::reader::{Dump, Effect, Reader};
@@ -48,8 +50,8 @@ pub enum Input<E> {
     Exited(ProcessKey),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
-    /// What was due is.
-    Due,
+    /// What was due is, with what is in front.
+    Due(Front),
 }
 
 /// The desktop's follow.
@@ -80,6 +82,9 @@ struct ListenedApp {
     workers: Option<Workers>,
 }
 
+/// An MSAA event that waits for its foreground.
+type HeldEvent = (About, MsaaIds, TellWindow);
+
 /// The listener's root.
 #[derive(Debug)]
 pub struct Listener<E> {
@@ -90,7 +95,7 @@ pub struct Listener<E> {
     waiting: BTreeMap<RequestNumber, (Slot, Run<E>)>,
     desktop: Option<Desktop>,
     apps: BTreeMap<Pid, ListenedApp>,
-    pending: Pending<(About, Msaa)>,
+    pending: Pending<HeldEvent>,
 }
 
 impl<E: Clone> Default for Listener<E> {
@@ -126,7 +131,7 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
     let taken = match kind {
         EventKind::NameChange => ids.object != CURSOR,
         // A window's is taken of the one in front alone (ADR 0003).
-        EventKind::Show if of_window => msaa.front == Some(ids.window),
+        EventKind::Show if of_window => msaa.front.window == ids.window,
         EventKind::Show => ids.object == CLIENT || ids.object > 0,
         _ => true,
     };
@@ -162,10 +167,11 @@ impl<E: Clone> Listener<E> {
             Input::Heard(heard) => self.heard(heard, now),
             Input::Exited(process) => self.exited(process),
             Input::Stalled(stalled) => self.reader.stalled = stalled,
-            Input::Due => {}
+            Input::Due(front) => {
+                let due = self.pending.due(now);
+                self.tell_held(due, front);
+            }
         }
-        let due = self.pending.due(now);
-        self.tell_held(due);
         for (slot, run) in std::mem::take(&mut self.waiting).into_values() {
             self.advance(slot, run);
         }
@@ -194,10 +200,17 @@ impl<E: Clone> Listener<E> {
             }) => {
                 self.reader.held(&held);
                 match ask {
-                    // Nothing is kept for a batch no worker has run.
-                    Asked::Batch(batch) => {
-                        self.advance(self.registering, Run::new(number, due, batch));
-                    }
+                    Asked::Batch(batch) => match batch.watch() {
+                        Some(Followed::Desktop(filters)) if self.desktop.is_none() => {
+                            self.follow(number, filters.clone());
+                        }
+                        Some(_) => {
+                            self.reader
+                                .end(number, Ending::Refused(Refusal::Unsupported));
+                        }
+                        // Nothing is kept for a batch no worker has run.
+                        None => self.advance(self.registering, Run::new(number, due, batch)),
+                    },
                     Asked::Serve(_) | Asked::Listen => {
                         self.reader
                             .end(number, Ending::Refused(Refusal::Unsupported));
@@ -223,7 +236,7 @@ impl<E: Clone> Listener<E> {
     /// application that has what it names.
     fn advance(&mut self, slot: Slot, mut run: Run<E>) {
         while let Some(op) = run.next() {
-            if of_worker(op) && !matches!(op, Op::Follow(_)) {
+            if of_worker(op) {
                 if let Some(slot) = self.reader.ids.slot(run.ids()) {
                     return self.reader.crew.give(slot, Job::Steps(run));
                 }
@@ -237,7 +250,7 @@ impl<E: Clone> Listener<E> {
                 return self.reader.crew.discard(slot, run);
             }
             let outcome = match (run.unrun(), op) {
-                (None, Op::Follow(step)) => self.follow(step),
+                (None, Op::Follow(step)) => self.change(step),
                 (None, Op::Ping(_)) => Some(StepOutcome::Done(Done::Ping(self.reader.vitals()))),
                 (None, Op::Barrier(_)) => {
                     let works = self.pending.until().is_some() || self.reader.crew.unfinished();
@@ -254,34 +267,34 @@ impl<E: Clone> Listener<E> {
         self.reader.answer(slot, run);
     }
 
-    /// Opens the desktop's follow, or takes its newer filters; `None` while
-    /// its registration is being made.
-    fn follow(&mut self, step: &Follow) -> Option<StepOutcome> {
-        let Followed::Desktop(filters) = &step.of else {
+    /// Opens the desktop's follow.
+    fn follow(&mut self, number: RequestNumber, filters: Filters) {
+        for process in &filters.known {
+            self.know(*process);
+        }
+        let job = Job::Register(number, Registering::Desktop);
+        self.reader.crew.give(self.registering, job);
+        self.desktop = Some(Desktop {
+            number,
+            filters,
+            registered: false,
+        });
+    }
+
+    /// Takes the newer filters of the desktop's follow; `None` while its
+    /// registration is being made.
+    fn change(&mut self, step: &Follow) -> Option<StepOutcome> {
+        let Followed::Filters(filters) = &step.of else {
             return Some(StepOutcome::Refused(StepRefusal::Unsupported));
         };
-        let filters = filters.clone();
-        let following = match &mut self.desktop {
+        Some(match &mut self.desktop {
             Some(desktop) if !desktop.registered => return None,
             Some(desktop) => {
-                desktop.filters = filters;
-                Following::Updated
+                desktop.filters = filters.clone();
+                StepOutcome::Done(Done::Follow(()))
             }
-            None => {
-                for process in &filters.known {
-                    self.know(*process);
-                }
-                let job = Job::Register(step.number, Registering::Desktop);
-                self.reader.crew.give(self.registering, job);
-                self.desktop = Some(Desktop {
-                    number: step.number,
-                    filters,
-                    registered: false,
-                });
-                Following::Opened
-            }
-        };
-        Some(StepOutcome::Done(Done::Follow(following)))
+            None => StepOutcome::NotThere(Missing::Object),
+        })
     }
 
     /// Ends the desktop's follow, if it has this number; whether it did.
@@ -290,12 +303,6 @@ impl<E: Clone> Listener<E> {
         if follow.is_some() {
             let job = Job::Unregister(number);
             self.reader.crew.give(self.registering, job);
-            // The updates that wait for its registration.
-            for (_, run) in self.waiting.values_mut() {
-                if matches!(run.next(), Some(Op::Follow(_))) {
-                    run.answer(StepOutcome::Failed);
-                }
-            }
         }
         follow.is_some()
     }
@@ -380,8 +387,9 @@ impl<E: Clone> Listener<E> {
             (Object::Msaa(msaa), None) if awaited => {
                 let event = (about.kind, msaa.ids.window);
                 let front = msaa.front;
-                let told = self.pending.place(event, front, now, (about, *msaa));
-                self.tell_held(told);
+                let held = (about, msaa.ids, msaa.window);
+                let told = self.pending.place(event, front.window, now, held);
+                self.tell_held(told, front);
             }
             (object, hang) => {
                 if let Some(hang) = hang.filter(|_| awaited) {
@@ -406,7 +414,6 @@ impl<E: Clone> Listener<E> {
             probes: Vec::new(),
         });
         let check = EventCheck {
-            kept: self.reader.ids.kept(&runtime_id),
             probes: workers.probes.clone(),
             about,
             element,
@@ -479,13 +486,13 @@ impl<E: Clone> Listener<E> {
     }
 
     /// Tells Core the MSAA events whose foreground has come, or whose wait
-    /// is over.
-    fn tell_held(&mut self, held: Vec<(About, Msaa)>) {
-        for (about, msaa) in held {
-            self.tell(Tell {
-                owners: msaa.owners,
-                ..about.tell(Told::Msaa(msaa.ids), msaa.window)
-            });
+    /// is over, judged by what is in front now.
+    fn tell_held(&mut self, held: Vec<HeldEvent>, front: Front) {
+        for (about, ids, mut window) in held {
+            if let TellWindow::Found(facts) = &mut window {
+                front.judge(facts);
+            }
+            self.tell(about.tell(Told::Msaa(ids), window));
         }
     }
 

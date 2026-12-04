@@ -13,8 +13,8 @@ the invariants of
 applications do, and whether there are faults. It returns the run's `Choices`,
 the first rule it broke, the faults it reached and what Core did at each step.
 A panic is a broken rule like any other, so it has choices and shrinks, and so
-is a step that never ends while jobs keep asking Core for something. A job that
-loops without asking anything hangs the test.
+is a step in which jobs never stop calling their context. A job that loops
+without a call hangs the test.
 
 `Sim` in `run.rs` is the scheduler. It owns the clock, one first-in, first-out
 queue for each direction of each pipe, the applications, and every process's
@@ -34,20 +34,25 @@ the fake peers implement it, and the readers' roots will.
 A run holds only what Windows allows, because the parts that make it are built
 as Windows and the peers are, and nothing is filtered out afterwards:
 
-- An `App` in `world.rs` runs, stalls or has exited, and the rest follows from
-  that. While it stalls, its windows raise no events and calls into it do not
-  return; after 5 seconds its window is hung. Once it has exited, nothing it
-  showed is there, and Windows may give its process id to a later application
-  once Core has heard of the exit.
+- An `App` in `world.rs` has two windows, each on a thread of its own, and runs,
+  has one of them stall or has exited. The rest follows from that. A stalled
+  window raises no events and calls into it do not return; after 5 seconds it is
+  hung. One read through UI Automation answers one call at a time, whatever its
+  window. Once it has exited, nothing it showed is there, and Windows may give
+  its process id to a later application once Core has heard of the exit.
 - One `Fake`, in `fake.rs`, plays every peer, since what it is asked says what
   it does. It gives its work to workers, each doing one job at a time: one runs
   batches, one registers follows, and one speaks. `Ping` is the root's own.
-  A foreground stop abandons the worker only if it is stuck in that batch.
+  A foreground stop abandons the worker only if it is stuck in that batch, and an
+  outpost then loses what that worker found. The listener has a reading worker for
+  each program.
   Each run of one counts its ids from 1, as a real reader does, and gives each
   element a runtime id no other run has, so an answer about another reader's
   object shows.
 - `verbatim-model`'s `fixtures::Side` keeps the protocol's state at each end of
   a pipe: the requests open, the ids kept, and the window.
+- The user goes from window to window, or to none, and the shell answers each
+  check with the one in front then.
 - The `Keyboard` keeps the keys Core has yet to send, as the hook does, and now
   and then drops them all.
 
@@ -81,9 +86,11 @@ reach it.
 ## Limits
 
 - No fake plays an extension host: the protocol has no such role yet.
+- A run checks that Core gives up no wait too early. Core's unit tests check that it
+  gives one up in time, and which calls it stops.
+- No job here asks for a caret watch, so a run ends none. Core's unit tests do.
 - The peers answer whatever they are asked, with no world behind them. They
   refuse nothing and send no `Process`.
-- Elements found by an abandoned worker are not lost.
 - `Rule::Processes` can fail a run where Core does as it should, rarely and
   with faults on alone (seeds 9398 and 25720). While a job is stuck, an
   application exits and a new one takes its process id, so the outpost Core runs
@@ -92,6 +99,5 @@ reach it.
   queue tells this from a working process ended for nothing.
 - The design's other invariants, on registrations, `Release` jobs, worker
   generations and recordings, need the readers' own roots and recorded worlds.
-- The world-change check compares the values of reads, so it misses a carried
-  value when a later read of the same type finds the same, and it reports a job
-  that used a value before its wait alone.
+- The world-change check compares the values of reads, so it reports a job that
+  used a value before its wait alone.

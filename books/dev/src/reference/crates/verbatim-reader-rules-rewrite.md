@@ -37,10 +37,12 @@ each idle worker its next job.
 `Run` is one batch on its way: the steps' outcomes so far, and the objects
 kept for it. As it finishes, those its answer does not name are released. A worker's `Segment` runs the steps that read an application, and
 hands the run back at a step the root answers, which are `WaitForCaret`,
-`Ping`, `Barrier` and the desktop's `Follow`. It also hands it back before a step that
-acts on the application and after a follow, so that a `Cancel` is seen before
-the act, and the root has the follow before its first event. An act past its
-request's `due` is skipped with the steps after it.
+`Ping`, `Barrier` and a change of the desktop's filters. It also hands it back
+before a step that acts on the application, so that a `Cancel` is seen before
+the act. A follow is a batch's only step, and leaves what it found to register
+on in `Run::opened`. An act past its
+request's `due` fails with the steps after it. A step is `Skipped` only for its
+condition, so one that names the answer of a step not run is "not there".
 
 `Segment::look` is one look for a caret key's effect.
 
@@ -49,7 +51,11 @@ Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects 
 
 `EventCheck` is the calls NVDA's handler makes as an event is delivered, in
 its order. `Crew::check` replaces a waiting check that the new event merges
-with, so a flood costs no calls.
+with, so a flood costs no calls. The elements of earlier events it compares with
+are looked up as a worker takes it (`Crew::dispatch`).
+
+`Front` is what is in front as a callback reads it. `Front::judge` says by it
+whether a window is in front or under the window that is, with no call.
 
 ## The platform
 

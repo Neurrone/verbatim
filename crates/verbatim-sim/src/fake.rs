@@ -8,8 +8,7 @@ use std::num::NonZeroU64;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Batch, BatchStep, Done, Followed, Following, Missing, NodeRead, Op, Results, StepOutcome,
-    Subject, Vitals,
+    Batch, BatchStep, Done, Followed, Missing, NodeRead, Op, Results, StepOutcome, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
@@ -51,8 +50,9 @@ pub(crate) enum Takes {
 /// A peer's workers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Place {
-    /// The worker in charge, which runs batches.
-    Reading,
+    /// The worker in charge, which runs batches: the listener has one for
+    /// each program it has heard of.
+    Reading(Pid),
     /// The worker that registers follows.
     Registering,
     /// The speech process's voice.
@@ -76,7 +76,7 @@ pub(crate) enum Happened {
     /// What has the focus changed.
     Changed,
     /// This window came to the front.
-    Foreground(u64),
+    Foreground,
     /// This application exited.
     Exited(Pid),
 }
@@ -90,10 +90,11 @@ pub(crate) enum Heard {
     Say(UtteranceId, KeySeq),
     /// The newest key pressed.
     Pressed(KeySeq),
-    /// The job of this call is done; whether its object was gone.
-    Did(u64, bool),
-    /// An application did something.
-    Happened(Happened),
+    /// The job of this call, about this window, is done; whether its object
+    /// was gone.
+    Did(u64, u64, bool),
+    /// This application did something in this window.
+    Happened(Pid, u64, Happened),
     /// A process it runs ended.
     Ended(RequestNumber),
 }
@@ -109,8 +110,8 @@ pub(crate) enum Does {
     Ready(RequestNumber, Role),
     /// Ends a process.
     End(RequestNumber),
-    /// Abandons the worker of a batch Core withdrew before.
-    Stopped,
+    /// Abandons the worker of a batch, which Core had withdrawn before or not.
+    Stopped(bool),
     /// Finds a rule broken.
     Broke(Broken),
 }
@@ -126,7 +127,7 @@ fn names(op: &Op) -> Option<Id> {
         Op::Activate(activate) => about(&activate.subject),
         Op::Follow(follow) => match &follow.of {
             Followed::Object { node, .. } => Some(node.id()),
-            Followed::Desktop(_) => None,
+            Followed::Desktop(_) | Followed::Filters(_) => None,
         },
         _ => None,
     }
@@ -164,9 +165,14 @@ pub(crate) struct Fake {
     /// Its run, by which its elements' runtime ids differ from any other's.
     run: u64,
     minted: u64,
-    /// The runtime id of each element it has told an event of.
-    elements: BTreeMap<Id, RuntimeId>,
-    /// Its application's window.
+    /// The runtime id of each element it has told an event of, and whose it is.
+    elements: BTreeMap<Id, (RuntimeId, Pid)>,
+    /// The objects an abandoned worker had, which are lost.
+    lost: BTreeSet<Id>,
+    /// Whether it reads one application, whose worker keeps what it reads. The
+    /// listener's root keeps its elements.
+    outpost: bool,
+    /// The window of what it last read or heard of.
     window: u64,
     wrong: Option<Wrong>,
     does: Vec<Does>,
@@ -201,8 +207,14 @@ impl Process for Fake {
                 self.newest = key;
                 self.drop_old();
             }
-            Heard::Did(call, gone) => self.did(call, gone),
-            Heard::Happened(happened) => self.tell(happened),
+            Heard::Did(call, window, gone) => {
+                self.window = window;
+                self.did(call, gone);
+            }
+            Heard::Happened(pid, window, happened) => {
+                self.window = window;
+                self.tell(pid, happened);
+            }
             Heard::Ended(served) => {
                 if self.runs.remove(&served) {
                     let exited = Outcome::Ended(EndReason::ProcessExited);
@@ -239,6 +251,7 @@ impl Fake {
     pub(crate) fn new(generation: PeerGeneration, window: u64, wrong: Option<Wrong>) -> Self {
         Self {
             run: generation.0.0.get(),
+            outpost: window != 0,
             window,
             wrong,
             ..Self::default()
@@ -277,7 +290,9 @@ impl Fake {
         {
             let takes = match &job {
                 Job::Batch(number, _) if !self.side.open.contains(number) => continue,
-                Job::Batch(number, _) if place == Place::Reading => Takes::Application(*number),
+                Job::Batch(number, _) if matches!(place, Place::Reading(_)) => {
+                    Takes::Application(*number)
+                }
                 Job::Speak(..) => Takes::Voice,
                 _ => Takes::Windows,
             };
@@ -316,17 +331,25 @@ impl Fake {
         self.go_on(place);
     }
 
-    /// Core stops a request whose window left the front: a worker stuck in
-    /// its call is abandoned to it. Returns whether one was.
+    /// Core stops a request in another's way: a worker stuck in its call is
+    /// abandoned to it, with the objects it has. Returns whether one was.
     fn stop(&mut self, number: RequestNumber) -> bool {
-        let worker = self.workers.entry(Place::Reading).or_default();
-        let stuck = worker
-            .running
-            .take_if(|(_, job)| matches!(job, Job::Batch(running, _) if *running == number));
-        let abandons = stuck.is_some();
-        self.abandoned.extend(stuck.map(|(call, _)| call));
-        self.go_on(Place::Reading);
-        abandons
+        let is = |job: &Job| matches!(job, Job::Batch(running, _) if *running == number);
+        let mut reading = self.workers.iter_mut();
+        let stuck = reading.find_map(|(place, worker)| {
+            let reads = matches!(place, Place::Reading(_));
+            let stuck = worker.running.take_if(|(_, job)| reads && is(job))?;
+            Some((*place, stuck.0))
+        });
+        let Some((place, call)) = stuck else {
+            return false;
+        };
+        self.abandoned.insert(call);
+        if self.outpost {
+            self.lost.extend(self.side.kept.keys());
+        }
+        self.go_on(place);
+        true
     }
 
     /// Drops the utterances older than the newest key.
@@ -417,11 +440,8 @@ impl Fake {
             },
             ToPeer::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {
-                    if reason == CancelReason::ForegroundStop {
-                        let stuck = self.stop(number);
-                        if stuck && !open.contains(&number) {
-                            self.does.push(Does::Stopped);
-                        }
+                    if reason == CancelReason::ForegroundStop && self.stop(number) {
+                        self.does.push(Does::Stopped(!open.contains(&number)));
                     }
                     if self.runs.remove(&number) {
                         self.does.push(Does::End(number));
@@ -439,7 +459,10 @@ impl Fake {
         } else if follows(&batch) {
             self.begin(Place::Registering, Job::Batch(number, batch));
         } else {
-            self.begin(Place::Reading, Job::Batch(number, batch));
+            let mut named = batch.steps().iter().filter_map(|step| names(&step.op));
+            let of = named.find_map(|id| self.elements.get(&id));
+            let place = Place::Reading(of.map_or(Pid(0), |(_, pid)| *pid));
+            self.begin(place, Job::Batch(number, batch));
         }
     }
 
@@ -459,6 +482,10 @@ impl Fake {
             }
             return;
         }
+        if let Some(of) = batch.watch() {
+            self.watch(number, of, gone);
+            return;
+        }
         if self.is(Wrong::SaysAborted) {
             let aborted = Outcome::Ended(EndReason::Aborted(AbortedBy::Command));
             self.send(fixtures::ended(number, aborted));
@@ -475,35 +502,46 @@ impl Fake {
         self.send(fixtures::ended(number, Outcome::Result(Results { steps })));
     }
 
+    /// Opens the follow `number`, or ends it with its object gone.
+    fn watch(&mut self, number: RequestNumber, of: &Followed, gone: bool) {
+        if let Followed::Object { node, .. } = of {
+            let id = node.id();
+            if gone || !self.side.kept.contains_key(&id) || self.lost.contains(&id) {
+                self.send(fixtures::ended(number, Outcome::NotThere));
+            } else {
+                self.nodes.insert(number);
+            }
+        } else {
+            self.desktop = Some(number);
+        }
+    }
+
     /// What the step `op` answers.
     fn did_step(&mut self, op: &Op, gone: bool) -> StepOutcome {
         let named = names(op);
         if named.is_some_and(|id| !self.side.kept.contains_key(&id)) {
             return StepOutcome::NotThere(Missing::Id);
         }
+        if named.is_some_and(|id| self.lost.contains(&id)) {
+            return StepOutcome::NotThere(Missing::Object);
+        }
         StepOutcome::Done(match op {
             Op::Ping(_) => Done::Ping(Vitals {
                 stalled: false,
                 abandoned: u32::try_from(self.abandoned.len()).unwrap_or(u32::MAX),
             }),
-            Op::Follow(follow) if matches!(follow.of, Followed::Desktop(_)) => {
+            Op::Follow(_) => {
                 let open = self.desktop.filter(|open| self.side.open.contains(open));
-                Done::Follow(if open.is_some() {
-                    Following::Updated
-                } else {
-                    self.desktop = Some(follow.number);
-                    Following::Opened
-                })
+                if open.is_none() {
+                    return StepOutcome::NotThere(Missing::Object);
+                }
+                Done::Follow(())
             }
             _ if gone => return StepOutcome::NotThere(Missing::Object),
-            _ if self.is(Wrong::Malformed) => Done::Follow(Following::Opened),
-            Op::Follow(follow) => {
-                self.nodes.insert(follow.number);
-                Done::Follow(Following::Opened)
-            }
+            _ if self.is(Wrong::Malformed) => Done::Follow(()),
             Op::Read(read) => {
                 let runtime_id = named.and_then(|id| self.elements.get(&id));
-                let value = runtime_id.cloned().map(PropertyValue::RuntimeId);
+                let value = runtime_id.map(|(id, _)| PropertyValue::RuntimeId(id.clone()));
                 let values = read.set.iter().map(|id| PropertyAnswer {
                     id: *id,
                     value: value.clone().filter(|_| *id == PropertyId::RuntimeId),
@@ -519,7 +557,7 @@ impl Fake {
     }
 
     /// Tells Core what happened under each follow that hears of it.
-    fn tell(&mut self, happened: Happened) {
+    fn tell(&mut self, of: Pid, happened: Happened) {
         let desktop = self.desktop.into_iter();
         match happened {
             Happened::Exited(pid) => {
@@ -533,30 +571,38 @@ impl Fake {
             }
             Happened::Focus => {
                 for follow in desktop {
-                    self.event(fixtures::tell(EventKind::UiaFocus, 0), follow);
+                    self.event(of, fixtures::tell(EventKind::UiaFocus, 0), follow);
                 }
             }
-            Happened::Foreground(window) => {
+            Happened::Foreground => {
                 for follow in desktop {
-                    self.event(fixtures::foreground(window, &[]), follow);
+                    self.event(of, fixtures::foreground(self.window), follow);
                 }
             }
             Happened::Changed => {
                 self.nodes.retain(|follow| self.side.open.contains(follow));
                 for follow in self.nodes.clone() {
-                    self.event(fixtures::tell(EventKind::NameChange, 0), follow);
+                    self.event(of, fixtures::tell(EventKind::NameChange, 0), follow);
                 }
             }
         }
     }
 
-    fn event(&mut self, tell: Tell, of: RequestNumber) {
+    fn event(&mut self, process: Pid, tell: Tell, of: RequestNumber) {
         let token = self.mint();
         let parts = [self.run, self.minted];
         let parts = parts.map(|part| i32::try_from(part).expect("a run is short"));
         let runtime_id = RuntimeId(parts.to_vec());
-        self.elements.insert(token.id(), runtime_id.clone());
+        let whose = (runtime_id.clone(), process);
+        self.elements.insert(token.id(), whose);
         let object = Told::Element { token, runtime_id };
-        self.item(of, Item::Event(Box::new(Tell { object, ..tell })));
+        self.item(
+            of,
+            Item::Event(Box::new(Tell {
+                process,
+                object,
+                ..tell
+            })),
+        );
     }
 }

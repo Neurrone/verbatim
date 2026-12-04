@@ -24,16 +24,16 @@ const MOVE: StepPlace = StepPlace(4);
 const BARRIER: StepPlace = StepPlace(5);
 
 /// The anchor the steps name.
-const fn anchor() -> IdRef<Anchor> {
+fn anchor() -> IdRef<Anchor> {
     sent(7, 1)
 }
 
 /// The selection they name.
-const fn baseline() -> IdRef<Baseline> {
+fn baseline() -> IdRef<Baseline> {
     sent(8, 1)
 }
 
-const fn read_text(subject: Subject, at: Point, count: u16, whole: bool) -> ReadText {
+fn read_text(subject: Subject, at: Point, count: u16, whole: bool) -> ReadText {
     ReadText {
         subject,
         at,

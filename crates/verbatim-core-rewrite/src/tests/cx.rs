@@ -1,0 +1,247 @@
+//! What a job's context does, and when.
+
+use std::sync::mpsc::{Sender, channel};
+
+use verbatim_model::peer::Time;
+
+use super::{APP, Rig, activated, ask, plan, says};
+use crate::{Core, Cx, Defect};
+
+/// Uses its context as it is dropped, and tells that it did.
+struct Last(Cx, Sender<Time>);
+
+impl Drop for Last {
+    fn drop(&mut self) {
+        self.0.change(|_core| ());
+        self.0.say("dropped");
+        let _ = self.1.send(self.0.read(Core::now));
+    }
+}
+
+/// How a job that holds a context in a [`Last`] goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Goes {
+    Ends,
+    Strays,
+    Asks,
+    Pauses,
+}
+
+/// The driver is dropped while the last two wait.
+#[test]
+fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
+    for goes in [Goes::Ends, Goes::Strays, Goes::Asks, Goes::Pauses] {
+        let mut rig = Rig::new();
+        rig.up(APP);
+        let (dropped, told) = channel();
+        if goes == Goes::Strays {
+            rig.defects.push(Defect::StrayWait);
+        }
+        rig.probe(move |mut cx| {
+            cx.say("first");
+            cx.queue(says("next"));
+            let mut last = Last(cx, dropped);
+            async move {
+                match goes {
+                    Goes::Ends => {}
+                    Goes::Strays => std::future::pending().await,
+                    Goes::Asks => drop(last.0.ask(APP, plan(1).0).await),
+                    Goes::Pauses => {
+                        last.0
+                            .queue(crate::probe::Job::new("asks", |cx| ask(cx, APP, 1)));
+                        last.0.run_pending().await;
+                    }
+                }
+                Ok(())
+            }
+        });
+        let did: &[&str] = match goes {
+            Goes::Ends | Goes::Strays => &["say first", "say dropped", "say next"],
+            Goes::Asks => &["say first", "ask 40 Activate"],
+            Goes::Pauses => &["say first", "say next", "ask 40 Activate"],
+        };
+        assert_eq!(rig.took(), did, "{goes:?}");
+        assert_eq!(rig.defects, []);
+        drop(rig);
+        assert_eq!(told.try_iter().count(), 1, "{goes:?}");
+    }
+}
+
+/// Its entry ends after it, so what it says then is still its press's.
+#[test]
+fn what_a_job_says_as_it_is_let_go_of_is_fenced_as_its_own() {
+    let mut rig = Rig::new();
+    let (dropped, _told) = channel();
+    let job = crate::probe::Job::new("last", |cx| async move {
+        let _last = Last(cx, dropped);
+        // The driver lets go of it, where one that ends has done so itself.
+        std::future::pending().await
+    });
+    rig.defects = vec![Defect::StrayWait];
+    super::unheld(&mut rig, job);
+    assert_eq!(rig.took(), ["say dropped"]);
+    assert_eq!(rig.fence, verbatim_model::KeySeq::new(9));
+}
+
+#[test]
+fn a_ticket_dropped_in_a_change_ends_its_request_once() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.does(|cx| {
+        let call = cx.call(APP, plan(1).0, crate::features::RecordKey::Probe);
+        cx.change(move |_core| drop(call));
+        cx.say("after");
+    });
+    let did = ["ask 40 Activate", "say after", "cancel 40 Withdrawn"];
+    assert_eq!(rig.took(), did);
+    rig.answer(APP, activated());
+    rig.pass(verbatim_model::HANDLING_DEADLINE);
+    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(rig.woke(), []);
+}
+
+/// The simulator's checks.
+#[cfg(feature = "sim")]
+mod sim {
+    use std::time::Duration;
+
+    use verbatim_model::event_kind::EventKind;
+    use verbatim_model::peer::fixtures;
+
+    use super::*;
+    use crate::features::RecordKey;
+    use crate::{Clipboard, Decision, Effect, Input};
+
+    fn told(core: &Core) -> usize {
+        core.features.probe.told().len()
+    }
+
+    /// Finds the same as [`told`], and is another fact.
+    fn elements(core: &Core) -> usize {
+        core.features.probe.elements().len()
+    }
+
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "as `read_for` gives it")]
+    fn told_and(core: &Core, more: &usize) -> usize {
+        told(core) + more
+    }
+
+    /// How many calls [`act`] has.
+    const ACTS: usize = 10;
+
+    /// Makes one of the calls that act, or after them runs what is pending.
+    async fn act(cx: &mut Cx, which: usize) {
+        match which {
+            0 => cx.change(|_core| ()),
+            1 => cx.say("it"),
+            2 => drop(cx.say_for(RecordKey::Probe, "it")),
+            3 => cx.queue(says("it")),
+            4 => drop(cx.send_key()),
+            5 => cx.serve(APP),
+            6 => drop(cx.call(APP, plan(1).0, RecordKey::Probe)),
+            7 => drop(cx.due_in(Duration::ZERO, RecordKey::Probe)),
+            8 => drop(cx.ask(APP, plan(1).0).await),
+            9 => drop(cx.blocking(Clipboard::read()).await),
+            _ => cx.run_pending().await,
+        }
+    }
+
+    /// How many old values a job is found to carry that reads with `before`,
+    /// runs what is pending, reads with `after` and then acts. What is pending
+    /// tells an event if it `changes` anything.
+    fn carried(before: fn(&Cx), changes: bool, after: fn(&Cx), which: usize) -> usize {
+        let mut rig = Rig::new();
+        let follow = rig.listening();
+        rig.up(APP);
+        rig.probe(|cx| ask(cx, APP, 1));
+        rig.probe(move |mut cx| async move {
+            before(&cx);
+            cx.run_pending().await;
+            after(&cx);
+            act(&mut cx, which).await;
+            Ok(())
+        });
+        if changes {
+            rig.tell(follow, EventKind::NameChange, 1);
+        }
+        let answer = fixtures::ended(rig.last(APP), activated());
+        let answer = Input::Answer(rig.generation(APP), answer);
+        let effects = rig.driver.step(answer, rig.now).into_iter();
+        let carried = effects.filter(|effect| {
+            matches!(
+                effect,
+                Effect::Log(Decision::Defect(Defect::Carried(_, Some(_))))
+            )
+        });
+        carried.count()
+    }
+
+    #[test]
+    fn each_call_that_acts_finds_an_old_value() {
+        for which in 0..ACTS {
+            let read: fn(&Cx) = |cx| {
+                let _ = cx.read(told);
+            };
+            let other: fn(&Cx) = |cx| {
+                let _ = cx.read(elements);
+            };
+            assert_eq!(carried(read, true, other, which), 1, "{which}");
+        }
+    }
+
+    #[test]
+    fn running_what_is_pending_acts_on_no_value() {
+        let read: fn(&Cx) = |cx| {
+            let _ = cx.read(told);
+        };
+        assert_eq!(carried(read, true, |_cx| (), ACTS), 0);
+    }
+
+    #[test]
+    fn a_value_is_old_until_its_own_fact_is_read_again() {
+        let nothing: fn(&Cx) = |_cx| ();
+        let read: fn(&Cx) = |cx| {
+            let _ = cx.read(told);
+        };
+        let one: fn(&Cx) = |cx| {
+            let _ = cx.read_for(told_and, 1);
+        };
+        let two: fn(&Cx) = |cx| {
+            let _ = cx.read_for(told_and, 2);
+        };
+        for (case, (before, changes, after, found)) in [
+            (read, false, nothing, 0),
+            (read, true, nothing, 1),
+            (read, true, read, 0),
+            (one, false, nothing, 0),
+            (one, true, nothing, 1),
+            (one, true, one, 0),
+            (one, true, two, 1),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(carried(before, changes, after, 1), found, "case {case}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "a step never ends")]
+    fn a_job_that_only_reads_fails_its_test() {
+        Rig::new().probe(|cx| async move {
+            loop {
+                let _ = cx.read(Core::now);
+            }
+        });
+    }
+
+    #[test]
+    #[should_panic(expected = "a step never ends")]
+    fn a_job_that_only_changes_records_fails_its_test() {
+        Rig::new().probe(|mut cx| async move {
+            loop {
+                cx.change(|_core| ());
+            }
+        });
+    }
+}

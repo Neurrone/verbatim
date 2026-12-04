@@ -28,7 +28,7 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 
 ### Stale derived values across a wait
 
-- How it arises: an entry runs `let committed = cx.read(|c| c.versions.is_committed(node))`, awaits a read, and then speaks on `committed`. A `bool`, a `Pid` or a `String` is `Send`, so the compiler passes it (line 309). The worked example "speak the focus's new name" reads such a `bool` before any wait; the next feature that adds a wait after it inherits the hazard silently.
+- How it arises: an entry runs `let committed = cx.read_for(|core, node| core.versions.is_committed(node), node)`, awaits a read, and then speaks on `committed`. A `bool`, a `Pid` or a `String` is `Send`, so the compiler passes it (line 309). The worked example "speak the focus's new name" reads such a `bool` before any wait; the next feature that adds a wait after it inherits the hazard silently.
 - Evidence here: none direct, since today's Core is not async beyond the focus slice [review S4]. The nearest is 5ce4f65f, where the navigator's snapshot of the focus said a slider's value twice; that was a copy in a record, which the design closes, so it shows the cost of the class, not its frequency.
 - Published experience: Tokio's `select!` documentation says that "when an asynchronous method is cancelled, that always happens at an `.await`" ([Tokio, `select!`](https://docs.rs/tokio/latest/tokio/macro.select.html)), so each await is a point where what was true before it may not be.
 - Likely and bad: medium (no history yet), medium (wrong or doubled speech, intermittent).
@@ -44,10 +44,10 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 
 ### Nested access to Core through the thread-local
 
-- How it arises: `cx.apply` gets `&mut Core` from a scoped thread-local that holds a `Cell` (line 876). A helper called inside an `apply` closure that itself calls `cx.read` compiles and fails at run time as a borrow panic. Core panicking ends all speech.
+- How it arises: a job and the driver share Core's state through a `RefCell`. A helper called inside a `cx.change` closure that itself calls `cx.read` would fail at run time as a borrow panic. Core panicking ends all speech.
 - Evidence here: today's driver uses `shared.borrow_mut()` (`inbox.rs` 601), the same run-time borrow.
 - Likely and bad: medium, high.
-- Mitigation, a signature: `Cx::read` and `Cx::apply` take `&mut self`, and the closure receives `&Core` or `&mut Core` as its argument and never sees `cx`, so a nested call is a borrow-checker error. No cost.
+- Mitigation, a signature: the function given to `cx.read` captures nothing, the closure given to `cx.change` is `Send`, and a `Cx` is neither, so a nested call does not compile. No cost.
 
 ### Checkpoints by replay
 
@@ -106,7 +106,7 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 
 ### Lost elements blur the strict invariant
 
-- The invariant "no `NotThere` for an id Core's records name" carries an exception for elements lost with an abandoned worker (line 461), so a premature release can be explained as a loss. Mitigation: the reader logs every `NotThere` it answers for a `Lost` element, and the invariant checks the log, which adds no kind of reply. A distinct `Lost` reply is the other option and is Dickson's.
+- The invariant "no `NotThere` for an id Core's records name" carries an exception for elements lost with an abandoned worker (line 461), so a premature release can be explained as a loss.
 
 ## Generic messages and standing requests
 
@@ -176,10 +176,9 @@ Every likelihood and severity below is an estimate, Claude's judgement, not a me
 - Likely and bad: low for the built-ins, medium for third-party modules registering `on-event` widely; the command says nothing.
 - Mitigation: a command cancelled by the order rule is logged under its module and counted in the timeline; an invariant that commands complete would fail by design [review S3]. Whether to bound such cancellations is Dickson's.
 
-### Abort causes declared wrongly, and re-asks on a held cause
+### A caret watch asked again while a waiting job ends it
 
-- A stage that omits `Command` holds the queue to its due; one that declares `Focus` ends at once while focuses pend. The stage enum's `aborted_by` checks the name, not the meaning. Mitigation: the simulator runs each declared and undeclared cause against every stage, judged by the comparison, and the stage list records why each is declared.
-- A cause that already holds ends the wait in the same step (line 383). An entry that asks again under the same stage, as the M5 loop's shape allows (line 995), spins inside one poll and freezes Core [review, missing class 1]. Mitigation: the driver refuses a second ask under one stage in one poll after a cause ended the first, as a panic in tests and an `Ended` in the product, and a stage may be re-entered only after an input.
+- A waiting command or focus ends a caret watch in the step it is asked in, so a job that asks again in a loop never waits and freezes Core [review, missing class 1]. Mitigation: the guardian restarts a stuck Core.
 
 ### Cancellation exported to extension authors, and imports that outlive their call
 
@@ -264,7 +263,7 @@ The first draft's semantic-coverage check, one live test per world-server operat
 
 ## Interactions between mechanisms
 
-- Records owning requests, abort causes and async rule 4: a record's answer can make an abort cause true, change a fact the front read and push an entry in one step. Each is checked alone; the interleaving mode checks them together.
+- Records owning requests and async rule 4: a record's answer can change a fact the front read and push an entry in one step. Each is checked alone; the interleaving mode checks them together.
 - A record's rule keyed to another feature's stage: a record-owned answer judges from the front view's kind and stage (line 368), and stages are strings (line 302), so renaming or adding a stage in the review press silently changes the terminal record's judgement [review, missing class 3]. Mitigation: the front view exposes stages as an enum generated from the stage lists, and a record matches it exhaustively, so a new stage fails to compile in each record that judges stages.
 - A foreground stop for a record's stuck request (line 364) abandons the worker, losing the focus line's elements on it, so a background terminal read can make the next focus repeat the window's title. The simulator should combine abandonment during a record request with a focus change in one profile, and the reused-runtime-id fault with the join by runtime id.
 - Held views and extensions: an instance's `held` comes from the host's report, Core's view from its records, and an abandoned lane loses its handles; the derive and record bounds cover Core's side, the extensions design's quiet-world invariant the host's.
@@ -311,4 +310,3 @@ The first draft's semantic-coverage check, one live test per world-server operat
 - The speech-text stage's asker: a stage host owned by the speech root alone, with a context the speech root owns (recommended), or through Core.
 - The property projection: accepting `props!` per feature as a change to the surface of his "cost of a feature" decision.
 - Commands of a module whose holding hooks keep cancelling them: accept and log (recommended for now), or bound the cancellations, which adds state to the instance record.
-- Lost elements: the reader's log checked by the invariant (recommended, no new reply), or a distinct `Lost` reply.

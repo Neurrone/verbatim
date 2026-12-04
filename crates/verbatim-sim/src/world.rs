@@ -18,24 +18,28 @@ const HELD_FOR: u64 = 150_000;
 #[derive(Debug)]
 pub(crate) struct App {
     pub(crate) pid: Pid,
-    /// Its one window, whose handle no other application has.
-    pub(crate) window: u64,
-    /// When it handles no message.
-    pub(crate) stalls: Range<u64>,
+    /// Its windows, each on a thread of its own, whose handles no other
+    /// application has.
+    pub(crate) windows: [u64; 2],
+    /// When one of its windows handles no message.
+    pub(crate) stalls: (u64, Range<u64>),
+    /// Whether it is read through UI Automation, which answers one request of
+    /// it at a time, whatever its window.
+    pub(crate) uia: bool,
 }
 
 impl App {
-    /// When it handles messages again; `None` if it does at `now`.
-    pub(crate) fn busy_until(&self, now: Time) -> Option<Time> {
-        self.stalls
-            .contains(&now.0)
-            .then_some(Time(self.stalls.end))
+    /// When `window` handles messages again; `None` if it does at `now`.
+    pub(crate) fn busy_until(&self, window: u64, now: Time) -> Option<Time> {
+        let (stalled, when) = &self.stalls;
+        (*stalled == window && when.contains(&now.0)).then_some(Time(when.end))
     }
 
-    /// Since when Windows says at `now` that its window is hung.
-    pub(crate) fn hung_since(&self, now: Time) -> Option<Time> {
-        let hung = self.stalls.start + HUNG_AFTER..self.stalls.end;
-        hung.contains(&now.0).then_some(Time(hung.start))
+    /// Since when Windows says at `now` that `window` is hung.
+    pub(crate) fn hung_since(&self, window: u64, now: Time) -> Option<Time> {
+        let (stalled, when) = &self.stalls;
+        let hung = when.start + HUNG_AFTER..when.end;
+        (*stalled == window && hung.contains(&now.0)).then_some(Time(hung.start))
     }
 }
 

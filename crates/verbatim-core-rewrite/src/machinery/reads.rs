@@ -2,7 +2,8 @@
 //! whether it has changed since (`docs/design/rewrite/design.md`, "Core's
 //! queue and its async rules", rule 4).
 
-use std::any::type_name;
+use std::any::TypeId;
+use std::fmt::Debug;
 use std::panic::Location;
 
 use super::cx::Readable;
@@ -15,26 +16,28 @@ pub(super) struct Reads(Vec<Read>);
 /// One read of Core's records.
 pub(crate) struct Read {
     at: &'static Location<'static>,
+    /// The fact: the function that reads it, and what that was given.
+    key: (TypeId, String),
     /// Makes it again, and gives what it finds as text.
-    find: Box<dyn Fn(&Core) -> String + Send>,
-    /// What it last found.
+    find: Box<dyn Fn(&Core) -> String>,
+    /// What it found as the job last stopped.
     found: String,
     /// Whether it changed across a wait.
     changed: bool,
 }
 
 impl Read {
-    /// The read `read`, made at `at`.
-    pub(super) fn new<T: Readable>(
+    /// The read `read` of `of`, made at `at`.
+    pub(super) fn new<A: Debug + 'static, T: Readable, F: Fn(&Core, &A) -> T + 'static>(
         at: &'static Location<'static>,
-        read: impl Fn(&Core) -> T + Send + 'static,
-        core: &Core,
+        read: F,
+        of: A,
     ) -> Self {
-        let read = move |core: &Core| format!("{} {:?}", type_name::<T>(), read(core));
         Self {
             at,
-            found: read(core),
-            find: Box::new(read),
+            key: (TypeId::of::<F>(), format!("{of:?}")),
+            find: Box::new(move |core| format!("{:?}", read(core, &of))),
+            found: String::new(),
             changed: false,
         }
     }
@@ -49,11 +52,9 @@ impl Read {
 }
 
 impl Reads {
-    /// Adds a read. A changed one that now finds the same is taken as made
-    /// again by it.
-    pub(super) fn made(&mut self, read: Read, core: &Core) {
-        self.0
-            .retain(|old| !(old.changed && (old.find)(core) == read.found));
+    /// Adds a read, in place of the last one of its fact.
+    pub(super) fn made(&mut self, read: Read) {
+        self.0.retain(|old| old.key != read.key);
         self.0.push(read);
     }
 

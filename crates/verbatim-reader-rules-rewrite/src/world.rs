@@ -471,13 +471,6 @@ impl Platform for WorldPlatform {
         handle(found.ok()?)
     }
 
-    fn is_child(&mut self, parent: WindowHandle, window: WindowHandle) -> bool {
-        let (parent, window) = (Hwnd(parent.0), Hwnd(window.0));
-        let child = self.read(|server, now| server.is_child(now, parent, window));
-        // A window that has gone is no one's child.
-        child.unwrap_or(false)
-    }
-
     fn desktop(&mut self) -> Option<WindowHandle> {
         handle(self.read(Server::desktop_window).ok())
     }

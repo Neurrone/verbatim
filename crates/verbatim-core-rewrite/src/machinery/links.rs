@@ -13,13 +13,12 @@ use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Batch, BatchStep, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    Asked, Asks, Bound, CancelReason, Counted, EndsAt, Handled, Id, NamesIds, Object,
-    PeerGeneration, Refusal, RequestNumber, Role, Time, Unanswered,
+    Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, NoAnswer, Object, PeerGeneration,
+    Program, RequestNumber, Role, Time,
 };
 use verbatim_model::request::NodeWindow;
 
-use super::tickets::{Due, Ends, Notice, Wake};
-use super::turn::after;
+use super::tickets::{Due, Notice, Wake, after};
 use crate::core::NotSend;
 use crate::features::RecordKey;
 
@@ -49,7 +48,7 @@ impl Peer {
 }
 
 /// How a request ended, with its result not yet parsed.
-pub(crate) type Ending = Result<Results, Unanswered>;
+pub(crate) type Ending = Result<Results, NoAnswer>;
 
 /// What a request's ending gave.
 pub(crate) struct Delivered<T> {
@@ -76,10 +75,7 @@ pub(super) const MOST_HELD: u32 = 3 * MAX_NODES;
 
 /// A request made and not yet sent.
 pub(crate) struct Posed<T> {
-    /// The number its ticket awaits: the follow it opens, or else its own.
     pub(super) number: RequestNumber,
-    /// The number it is sent under.
-    pub(super) sent_as: RequestNumber,
     pub(super) steps: Vec<BatchStep>,
     pub(super) names: Names,
     /// The window it is judged by: that of the first object it names with
@@ -89,28 +85,24 @@ pub(crate) struct Posed<T> {
 }
 
 impl<T> Posed<T> {
-    /// The request of `asked`, under the first number and opening a follow
-    /// under the second, whose outcome `deliver` hands on.
-    pub(super) fn new<B: Asks>(
-        asked: B,
-        (number, opens): (RequestNumber, RequestNumber),
+    /// The request `number` that asks `asked`, whose outcome `deliver` hands
+    /// on.
+    pub(super) fn new<A: 'static>(
+        asked: Prepared<A>,
+        number: RequestNumber,
         notices: Sender<Notice>,
-        deliver: impl FnOnce(Result<B::Answer, Unanswered>) -> T + Send + 'static,
+        deliver: impl FnOnce(Result<A, NoAnswer>) -> T + Send + 'static,
     ) -> Self {
         let Prepared {
             mut steps,
             window,
             parse,
-        } = asked.prepare(opens);
+        } = asked;
         let mut names = Names::new();
         steps.names_ids(&mut |named| names.push(named.release()));
         let judged_by = names.iter().flatten().find_map(|object| object.window());
         Self {
-            number: match B::ENDS_AT {
-                EndsAt::Batch => number,
-                EndsAt::Follow => opens,
-            },
-            sent_as: number,
+            number,
             steps,
             names,
             window: judged_by.or(window),
@@ -121,9 +113,9 @@ impl<T> Posed<T> {
                     let _ = notices.send(Notice::Misread(number));
                 });
                 let outcome = ending.and_then(|results| {
-                    parse(results, misread).map_err(|why| {
+                    parse(results, misread).unwrap_or_else(|why| {
                         malformed = Some(why);
-                        Unanswered::Refused(Refusal::Malformed)
+                        Err(NoAnswer::Malformed)
                     })
                 });
                 Delivered {
@@ -145,16 +137,16 @@ pub(super) fn batch(
     steps: Vec<BatchStep>,
     names: &Names,
     generation: PeerGeneration,
-) -> Result<Batch, Unanswered> {
+) -> Result<Batch, NoAnswer> {
     let mut names = names.iter();
     if !names.all(|object| {
         object
             .as_ref()
             .is_some_and(|object| object.of() == generation)
     }) {
-        return Err(Unanswered::NotThere);
+        return Err(NoAnswer::NotThere);
     }
-    Batch::new(steps).map_err(|_malformed| Unanswered::Refused(Refusal::Malformed))
+    Batch::new(steps).map_err(|_malformed| NoAnswer::Malformed)
 }
 
 /// Who awaits a request.
@@ -162,7 +154,7 @@ pub(crate) enum Owner {
     /// The front entry.
     Front(Deliver<()>),
     /// A record.
-    Record(RecordKey, Ends, Deliver<AnyOutcome>),
+    Record(RecordKey, Deliver<AnyOutcome>),
     /// The driver, of a process it has the supervisor run.
     Serve(PeerGeneration),
     /// The driver, of the speech process.
@@ -171,25 +163,41 @@ pub(crate) enum Owner {
     Ping(PeerGeneration),
 }
 
-/// A follow's opening, whose batch is answered beside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Opening {
-    /// The request opens no follow.
-    None,
-    /// The batch that opens it is unanswered.
-    Asked(RequestNumber),
-    /// It was answered.
-    Opened,
-}
-
 /// A request out to a peer.
 pub(crate) struct Out {
     pub(super) owner: Owner,
     /// The objects it names, which its reader keeps while it is out.
     pub(super) _names: Names,
+    /// The program it is about.
+    pub(super) program: Option<Program>,
     pub(super) window: Option<NodeWindow>,
-    pub(super) opening: Opening,
+    /// When it was sent, which one waiting for its peer has yet to be.
+    pub(super) sent: Time,
+    /// When Core stops waiting for it; `None` for one that lasts.
     pub(super) due: Option<Due>,
+}
+
+/// What a request's call is about, by which one is in another's way.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct About {
+    pub(super) program: Program,
+    pub(super) window: NodeWindow,
+}
+
+impl Out {
+    /// What its call is about.
+    pub(super) fn about(&self) -> Option<About> {
+        Some(About {
+            program: self.program?,
+            window: self.window?,
+        })
+    }
+
+    /// Its window, unless it has no due time, as a follow has none: its
+    /// worker absorbs the wait.
+    pub(super) fn judged_by(&self) -> Option<NodeWindow> {
+        self.window.filter(|_| self.due.is_some())
+    }
 }
 
 impl fmt::Debug for Out {
@@ -216,9 +224,7 @@ pub(super) enum Life {
 /// A request waiting for its peer to be ready.
 #[derive(Debug)]
 pub(super) struct Unsent {
-    /// The number its ticket awaits.
     pub(super) number: RequestNumber,
-    pub(super) sent_as: RequestNumber,
     pub(super) bound: Bound,
     pub(super) ask: Asked,
     pub(super) out: Out,
@@ -232,10 +238,8 @@ pub(crate) struct Generation {
     /// The `handled` of the last message sent to it.
     pub(super) told: Handled,
     pub(super) life: Life,
-    /// The requests withdrawn whose calls may not have returned, with their
-    /// windows, which were in front. Leaving one stops its request's call
-    /// too, so that its other windows are read.
-    pub(super) withdrawn: Vec<(RequestNumber, NodeWindow)>,
+    /// The requests withdrawn whose calls may not have returned.
+    pub(super) withdrawn: Vec<(RequestNumber, About)>,
     /// The requests it is to be told, at the end of the step, that Core no
     /// longer awaits.
     pub(super) cancels: Vec<(RequestNumber, CancelReason)>,
@@ -251,6 +255,13 @@ impl Generation {
     pub(super) fn held(&self) -> BTreeSet<Id> {
         let live = self.brought.iter().filter_map(Weak::upgrade);
         live.map(|object| object.id()).collect()
+    }
+
+    /// It answered the request `number` about `about`. A program's calls are
+    /// made one at a time, in order, so those before it have returned.
+    pub(super) fn returned(&mut self, number: RequestNumber, about: &About) {
+        self.withdrawn
+            .retain(|(older, of)| *older > number || of.program != about.program);
     }
 }
 
@@ -310,13 +321,20 @@ impl Links {
     }
 
     /// Every generation that is up.
-    pub(super) fn all_up(&mut self) -> impl Iterator<Item = &mut Generation> {
-        self.links
-            .values_mut()
-            .filter_map(|link| match &mut link.state {
-                State::Up(up) => Some(up),
-                State::Starting { .. } => None,
-            })
+    pub(super) fn all_up(&mut self) -> impl Iterator<Item = (PeerGeneration, &mut Generation)> {
+        let links = self.links.iter_mut();
+        links.filter_map(|(generation, link)| match &mut link.state {
+            State::Up(up) => Some((*generation, up)),
+            State::Starting { .. } => None,
+        })
+    }
+
+    /// The requests a check judges, with their windows.
+    pub(super) fn judged(&self) -> Vec<(RequestNumber, NodeWindow)> {
+        let requests = self.requests().into_iter();
+        requests
+            .filter_map(|(number, out)| Some((number, out.judged_by()?)))
+            .collect()
     }
 
     /// How many of each generation's objects Core holds.
@@ -358,16 +376,6 @@ impl Links {
             .collect()
     }
 
-    /// The request `number`, once sent.
-    pub(super) fn out(&mut self, number: RequestNumber) -> Option<&mut Out> {
-        self.links
-            .values_mut()
-            .find_map(|link| match &mut link.state {
-                State::Up(up) => up.out.get_mut(&number),
-                State::Starting { .. } => None,
-            })
-    }
-
     /// Takes the request `number` out of its table, with the generation it
     /// was sent to, `None` for one never sent.
     pub(super) fn take(&mut self, number: RequestNumber) -> Option<(Out, Option<PeerGeneration>)> {
@@ -387,17 +395,6 @@ impl Links {
             }
         }
         None
-    }
-
-    /// The number of each, and of each batch that is to open a follow.
-    pub(super) fn awaited(&self) -> Vec<RequestNumber> {
-        let batch = |out: &Out| match out.opening {
-            Opening::Asked(batch) => Some(batch),
-            Opening::None | Opening::Opened => None,
-        };
-        let numbers = |(number, out): (_, &Out)| [Some(number), batch(out)];
-        let requests = self.requests().into_iter();
-        requests.flat_map(numbers).flatten().collect()
     }
 
     /// Every request out or waiting to be sent.

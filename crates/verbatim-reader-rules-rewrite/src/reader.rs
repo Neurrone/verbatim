@@ -21,8 +21,7 @@ pub enum Effect<E> {
     Send(Answer),
     /// Start a worker.
     Start(WorkerId),
-    /// Give an idle worker a job, with the elements its batch names that the
-    /// root lends.
+    /// Give an idle worker a job, with the elements the root lends it.
     Job(WorkerId, Job<E>, Names<E>),
     /// End a worker, which releases this and then all it keeps.
     End(WorkerId, Outcome<E>),
@@ -138,7 +137,11 @@ impl<E: Clone> Reader<E> {
             self.crew.give(slot, release);
         }
         let ids = &self.ids;
-        self.crew.dispatch(|run| ids.lent(run.ids()));
+        self.crew.dispatch(|job| match job {
+            Job::Steps(run) | Job::Look(run, _) => ids.lent(run.ids()),
+            Job::Check(check) => ids.kept(&check.runtime_id),
+            _ => Names::new(),
+        });
         std::mem::take(&mut self.crew.effects)
     }
 }

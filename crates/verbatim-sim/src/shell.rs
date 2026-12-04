@@ -5,13 +5,9 @@ use std::collections::{BTreeSet, VecDeque};
 
 use verbatim_core_rewrite::probe::Woke;
 use verbatim_core_rewrite::{
-    Decision, Defect, Effect, Input, KeyState, Peer, ShellWork, SpeechItem, WorkDone,
+    Decision, Defect, Effect, InUse, Input, KeyState, Peer, ShellWork, SpeechItem, WorkDone,
 };
-use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{
-    AbortedBy, Asked, Bound, CancelReason, Item, Part, PeerGeneration, RequestNumber, Time, ToPeer,
-};
-use verbatim_model::tell::TellWindow;
+use verbatim_model::peer::{Asked, Bound, PeerGeneration, RequestNumber, Time, ToPeer, fixtures};
 use verbatim_model::{KeySeq, UtteranceId, WindowHandle};
 
 use crate::Process;
@@ -38,19 +34,11 @@ impl Sim {
                 self.broke(Rule::Wakes, format!("woken with the next timer at {due:?}"));
             }
             self.log.push(format!("{:?} {input:?}", self.now));
-            let aborts = self.aborts(&input);
+            self.judged = matches!(input, Input::Checked(..)).then(|| (self.read, self.focus()));
             let before = self.core.dump().awaited();
             let effects = self.core.step(input, self.now);
             self.log.push(format!("{effects:?}"));
             self.take_reports();
-            if let Some((number, cause)) = aborts
-                && self.core.dump().requests().contains(&number)
-            {
-                self.broke(
-                    Rule::Aborts,
-                    format!("{number:?} waits on past a {cause:?}"),
-                );
-            }
             // A job asks and waits, so what it let go it let go before. One asked
             // in an earlier step may have waited for its peer to start.
             let awaited = self.core.dump().awaited();
@@ -68,40 +56,6 @@ impl Sim {
             }
         }
         self.check();
-    }
-
-    /// The read of the running job's that `input` must end, and why.
-    fn aborts(&self, input: &Input) -> Option<(RequestNumber, AbortedBy)> {
-        let dump = self.core.dump();
-        let number = dump.awaited()?;
-        let cause = match input {
-            // Another job than the simulator's may be no command.
-            Input::Pressed(..) if self.profile.press.is_none() => AbortedBy::Command,
-            Input::Answer(from, answer) => {
-                let Part::Item {
-                    item: Item::Event(tell),
-                    ..
-                } = &answer.part
-                else {
-                    return None;
-                };
-                let open = &self.peers.get(from)?.side.open;
-                let read = self.dues.get(&number).map(|(_, window)| *window);
-                match (&tell.kind, &tell.window) {
-                    _ if !open.contains(&answer.number) => return None,
-                    (EventKind::UiaFocus, _) => AbortedBy::Focus,
-                    (EventKind::Foreground, TellWindow::Found(facts))
-                        if read.is_some_and(|read| read != facts.window.handle) =>
-                    {
-                        AbortedBy::ForegroundLeft
-                    }
-                    _ => return None,
-                }
-            }
-            _ => return None,
-        };
-        let declared = dump.front()?.aborted_by().contains(&cause);
-        declared.then_some((number, cause))
     }
 
     /// Does `effect`, and returns what Core's shell says of it at once.
@@ -123,16 +77,7 @@ impl Sim {
                     self.broke(Rule::Keys, how);
                 }
             }
-            Effect::CheckHung(windows) => {
-                let hung = windows.into_iter();
-                let hung = hung.filter(|(_, window)| self.hung(*window));
-                let hung: Vec<_> = hung.map(|(number, _)| number).collect();
-                if !hung.is_empty() {
-                    self.reached.insert(Fault::Hung);
-                    let at = after(self.now, self.chooser.pick(Stream::Shell, &PIPES));
-                    self.later.push((at, Later::Core(Input::Hung(hung))));
-                }
-            }
+            Effect::Check(windows) => self.answer_check(windows),
             Effect::Work(number, work, not_after) => self.work(number, &work, not_after),
             Effect::WakeAt(at) => {
                 self.wake_at = match (self.profile.wrong, at) {
@@ -150,7 +95,7 @@ impl Sim {
             ) => {
                 self.broke(Rule::Defects, format!("{decision:?}"));
             }
-            Effect::Log(_) | Effect::AbandonWork(_) => {}
+            Effect::AbandonWork(_) | Effect::Log(_) => {}
         }
         None
     }
@@ -170,17 +115,10 @@ impl Sim {
                 if let (Bound::At(due), Asked::Batch(_), Some(window)) = (ask.due, &ask.ask, window)
                 {
                     self.dues.insert(ask.number, (due, window));
+                    self.about.insert(ask.number, window.0);
                 }
             }
-            ToPeer::Cancel(cancel) => {
-                for (number, reason) in &cancel.cancelled {
-                    if self.never.remove(number) && *reason == CancelReason::ForegroundStop {
-                        let how = format!("{number:?} declares no cause, and was stopped");
-                        self.broke(Rule::Aborts, how);
-                    }
-                }
-            }
-            ToPeer::Ack(_) => {}
+            ToPeer::Cancel(_) | ToPeer::Ack(_) => {}
         }
         if let Some(peer) = self.peers.get_mut(&to)
             && let Err(how) = peer.side.read(&mut message)
@@ -191,6 +129,48 @@ impl Sim {
         None
     }
 
+    /// Answers a check with what Windows says now.
+    fn answer_check(&mut self, windows: Vec<(RequestNumber, WindowHandle)>) {
+        let hung = windows.into_iter();
+        let hung = hung.filter(|(_, window)| self.hung(*window));
+        let hung: Vec<_> = hung.map(|(number, _)| number).collect();
+        if !hung.is_empty() {
+            self.reached.insert(Fault::Hung);
+        }
+        let before = std::mem::replace(&mut self.read, self.front);
+        let stale = self.profile.wrong == Some(Wrong::StaleFront);
+        let front = if stale { before } else { self.front };
+        let in_use = front.map(|front| {
+            let front = fixtures::window(front);
+            InUse::new(front.root_owner, front.thread)
+        });
+        let at = after(self.now, self.chooser.pick(Stream::Shell, &PIPES));
+        let checked = Input::Checked(hung, in_use);
+        self.later.push((at, Later::Core(checked)));
+    }
+
+    /// The window of the focus Core has announced.
+    fn focus(&self) -> Option<u64> {
+        let core = self.core.core();
+        let node = core.features.probe.node()?;
+        Some(node.object()?.window()?.handle.0)
+    }
+
+    /// Core gave up a wait about `window`, 0 for blocking work.
+    fn gave_up(&mut self, window: u64) {
+        self.reached.insert(Fault::Left);
+        let left = match self.judged {
+            Some((Some(front), focus)) => front != window && focus != Some(front),
+            // With no focus, time alone ends blocking work.
+            Some((None, focus)) => window == 0 && focus.is_none(),
+            None => false,
+        };
+        if !left {
+            let how = format!("a wait about {window} was given up, with {:?}", self.judged);
+            self.broke(Rule::Left, how);
+        }
+    }
+
     /// Does blocking work, which another program may hold up.
     fn work(&mut self, number: RequestNumber, work: &ShellWork, not_after: Time) {
         self.worked = Some(number);
@@ -198,7 +178,7 @@ impl Sim {
             return;
         }
         let text = Some(number.0.to_string());
-        let done = (*work == ShellWork::ReadClipboard).then_some(WorkDone::Read(Ok(text)));
+        let done = (*work == ShellWork::ReadClipboard).then_some(WorkDone::Read(text));
         let held = if self.profile.faults {
             self.chooser.draw(Stream::Shell, 8)
         } else {
@@ -254,7 +234,12 @@ impl Sim {
                     }
                 }
                 Report::Awaits(utterance) => self.awaited.push(utterance),
-                Report::Never(number) => drop(self.never.insert(number)),
+                Report::Left(window) => self.gave_up(window),
+                Report::Silent(window) => {
+                    if !self.profile.faults {
+                        self.broke(Rule::Sent, format!("a read about {window} had no answer"));
+                    }
+                }
                 Report::Worked(text) => {
                     let begun = self.worked.map(|number| number.0.to_string());
                     if text != begun {
@@ -297,18 +282,14 @@ impl Sim {
         let requests = dump.requests();
         self.dues.retain(|number, _| requests.contains(number));
         let hung = self.dues.iter().find(|(_, (_, window))| {
-            let since = self.app(window.0).and_then(|app| app.hung_since(self.now));
+            let app = self.app(window.0);
+            let since = app.and_then(|app| app.hung_since(window.0, self.now));
             since.is_some_and(|since| self.now > after(since, HUNG_FOR))
         });
         if let Some(how) = hung.map(|hung| format!("{hung:?} is awaited, its window hung")) {
             self.broke(Rule::DueTimes, how);
         }
-        // A batch stands for the follow it may open.
-        let mut open = self.peers.values().flat_map(|peer| {
-            let opens: Vec<_> = peer.side.opens.values().collect();
-            let open = peer.side.open.iter();
-            open.filter(move |number| !opens.contains(number))
-        });
+        let mut open = self.peers.values().flat_map(|peer| peer.side.open.iter());
         if let Some(number) = open.find(|number| !requests.contains(number)) {
             let how = format!("{number:?} is awaited no more, and its peer is not told");
             self.broke(Rule::SameRequests, how);
@@ -394,7 +375,8 @@ impl Sim {
         if let Some(how) = wrong.map(|(which, times)| format!("{which:?} ended {times} times")) {
             self.broke(Rule::Utterances, how);
         }
-        let probe = &self.core.core().features.probe;
+        let core = self.core.core();
+        let probe = &core.features.probe;
         let woke = probe.woke().iter();
         let ended: Vec<UtteranceId> = woke
             .filter_map(|woke| match woke {
@@ -412,6 +394,7 @@ impl Sim {
             .find(|(by, told)| ran.next_if_eq(&told).is_none() && self.peers.contains_key(by));
         let lost = lost.map(|lost| format!("{lost:?} did not reach its job"));
         let told = lost.or_else(|| ran.next().map(|told| format!("{told:?} came out of turn")));
+        drop(core);
         if let Some(how) = told {
             self.broke(Rule::Told, how);
         }

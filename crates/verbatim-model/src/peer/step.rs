@@ -34,6 +34,52 @@ pub trait Step: Sized {
     ///
     /// [`Malformed`] when `done` is not an answer to it.
     fn parse(done: Done) -> Result<Self::Answer, Malformed>;
+
+    /// Its answer when its condition does not hold; `None` for a step with
+    /// no condition.
+    #[must_use]
+    fn skipped() -> Option<Self::Answer> {
+        None
+    }
+}
+
+/// A step with a condition: it answers `None` when that does not hold.
+#[derive(Debug)]
+pub struct If<S>(pub(super) S);
+
+impl<S: Step> Step for If<S> {
+    type Answer = Option<S::Answer>;
+
+    fn op(self) -> Op {
+        self.0.op()
+    }
+
+    fn parse(done: Done) -> Result<Option<S::Answer>, Malformed> {
+        S::parse(done).map(Some)
+    }
+
+    fn skipped() -> Option<Option<S::Answer>> {
+        Some(None)
+    }
+}
+
+/// The watch that an [`AfterKey`](super::plan::AfterKey) begins with.
+#[derive(Debug)]
+pub struct CaretWatch(pub(super) WaitForCaret);
+
+impl Step for CaretWatch {
+    type Answer = batch::Waited;
+
+    fn op(self) -> Op {
+        self.0.into()
+    }
+
+    fn parse(done: Done) -> Result<batch::Waited, Malformed> {
+        match done {
+            Done::WaitForCaret(waited) => Ok(waited),
+            _ => Err(Malformed::Kind),
+        }
+    }
 }
 
 /// Implements [`Step`] for the steps that travel as they are written.
@@ -69,7 +115,6 @@ plain! {
     Select => super::message::Time,
     Locate => batch::Located,
     MoveBySentence => SentenceMoved,
-    WaitForCaret => batch::Waited,
     Visible => VisibleText,
     Move => Moved,
     FindText => Vec<batch::FoundText>,
@@ -275,8 +320,8 @@ impl<S: PropertySet> Tree<S> {
     }
 }
 
-/// Opens a follow, a request of its own that lasts until what it follows is
-/// gone, its peer ends or its owner lets it go. Only a record asks one.
+/// A follow: a request that lasts until what it follows is gone, its peer
+/// ends or its owner lets it go. Only a record asks one.
 #[derive(Debug)]
 pub struct Follow(Followed);
 
@@ -297,17 +342,35 @@ impl Follow {
         Self(Followed::Desktop(filters))
     }
 
-    /// Changes the follow already open on this, which keeps its number.
-    #[must_use]
-    pub fn update(self) -> UpdateFollow {
-        UpdateFollow(self.0)
-    }
-
     pub(super) fn into_followed(self) -> Followed {
         self.0
     }
 }
 
-/// Changes a follow already open; answered once the change is made.
+/// Changes the filters of the open follow of the desktop.
 #[derive(Debug)]
-pub struct UpdateFollow(pub(super) Followed);
+pub struct ChangeFilters(batch::Filters);
+
+impl ChangeFilters {
+    /// Changes them to `filters`.
+    #[must_use]
+    pub const fn new(filters: batch::Filters) -> Self {
+        Self(filters)
+    }
+}
+
+impl Step for ChangeFilters {
+    type Answer = ();
+
+    fn op(self) -> Op {
+        let of = Followed::Filters(self.0);
+        batch::Follow { of }.into()
+    }
+
+    fn parse(done: Done) -> Result<(), Malformed> {
+        match done {
+            Done::Follow(()) => Ok(()),
+            _ => Err(Malformed::Kind),
+        }
+    }
+}
