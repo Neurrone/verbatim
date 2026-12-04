@@ -1,5 +1,49 @@
 # CLAUDE.md
 
+## How work is done
+
+For every change:
+
+1. **Find the rules.** List Dickson's rulings, ADRs and parity entries that apply. Plan in a few lines in the session's scratchpad: what changes and what it replaces.
+   - Every claim about the code is checked with a grep or a test before it is written down.
+2. **If it copies or records what NVDA does,** run `tools/nvda-headless/trace.py` over a recording of it, and read the NVDA functions it names.
+   - A claim about NVDA cites its pinned source under `nvda/` or a capture already made, or is left out.
+   - A straight port follows the porting guide, `docs/porting/readme.md`.
+3. **If it changes who owns or writes a fact, or the states something can be in, or is complex work beyond NVDA,** write a design with the tables in `REVIEW.md` ("Reviewing a design"). A separate agent reviews it before any code is written. Otherwise, skip this step: a straight port that uses only the records in the state plan changes neither.
+   - The design states the speech in each sequence it changes; a table of the states it adds and what each rule does in each; what the replaced code did and said, mapped to new code or to a ruling; and its size against NVDA's lines for the behaviour, a figure to report, not a gate.
+   - A claim that no fact is held twice, or that a process sees what it decides on, is made only from the tables, never from memory, because such a claim made without them let the caret key sent by an outpost through (Dickson, 2026-12-04).
+   - It gets one review, which checks it against the code, NVDA's pinned source and the rulings and adds no requirements. Its findings are fixed once and the build starts, and a point the designer and reviewer cannot settle in one more exchange goes in the report.
+4. **Choose the tests** from the rewrite's verification strategy (`docs/design/rewrite/design.md`, "Three kinds of test") before writing the code.
+   - Verbatim's behaviour is tested by replaying recordings of real applications, real Windows behaviour by the API matrix, and the whole product by end-to-end scenarios. Unit tests are for logic that needs no recording. No recording or stand-in application is written by hand; a crash or a hang is a step in a scenario.
+   - Speech a change alters is recorded from NVDA before its expectation is written, always twice, with only one screen reader running at a time; where the two runs differ, NVDA's source decides and the test says so. Only this machine runs NVDA, so a batch's NVDA runs come first, one after another, and headless work runs alongside.
+   - `cargo xtask nvda compare` is an exploration tool for drafting expectations against NVDA; it is never run in CI and its output is never committed or checked (`books/dev/src/how-to/nvda.md`, "Comparing a scenario").
+5. **Build it,** running its crate's tests and replaying the recordings it touches.
+   - Fix root causes: never hide a race or failure with a retry, a sleep or a mechanism added for that one failure; a workaround needs evidence that the proper fix is not enough and is documented as one. A workaround that needs a paragraph of justification is wrong code (Dickson, 2026-12-03).
+   - Judge every change on wake-ups, calls into other processes, locks and processor time on the event and speech path as well as latency; an allocation, a copy or a local call is no cost to design around unless a measurement shows it matters.
+   - Measurements are made where a change could pass a performance budget, and at a phase's end.
+6. **Once per batch of related changes,** such as one extension's commands, run `cargo xtask ci`, have a separate agent review the batch as `REVIEW.md` says, fix the findings, and run `cargo xtask ci` again. An item's time is the batch's time over its items.
+7. **Finish the batch.** Run its one to three end-to-end scenarios three times each, push, and read GitHub's finished run, triaging each failure before the next push.
+   - Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions; other changes rely on replay and GitHub's run. Never run a family or the full suite locally, and at most 20 runs of one scenario when judging a fix, because GitHub runs the suite on every push.
+   - A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the phase that removes the cause; local-only is the last resort, with its reason.
+
+When to stop: a mechanism's fixes are counted across review rounds and builds, and at its second the question is whether it should exist, not how to patch it (Dickson, 2026-12-04). A build stops and reports when its mechanism needs a third fix to its design (a fix to tooling or tests does not count), when a review's must-fix contradicts a ruling of Dickson's, or when one of his decisions ("Who decides") comes up. It never stops for a budget, a missing capture or a count of review rounds.
+
+Agents:
+
+- A brief says how steps 1 to 4 apply to its task. It points at documents rather than restating them, names its output and limits, and asks for a short report; a subagent whose brief cannot work stops and reports rather than improvising.
+- Reviewers always run on Opus; a porter may run on Sonnet only for a straight transcription of NVDA's source through the porting guide, and all other work, Verbatim's own code and the terminal included, runs on Opus. An item's third attempt starts a fresh agent with a note of the approaches that failed (Dickson, 2026-12-03).
+- One builder works in the main tree at a time, with incremental builds on; other agents only read, or work in their own worktree with `CARGO_INCREMENTAL=0` and delete its target directory when done. Keep the C: and F: drives above 15 GB free.
+- No git command may let parallel agents destroy each other's work: no `reset --hard`, `checkout --`, `clean` or `stash` in a tree another agent uses (Dickson, 2026-12-03).
+
+The desktop:
+
+- The agent that writes a desktop script runs it; one agent at a time holds the desktop, named in its brief, until it reports.
+- Never touch the terminal running the session: send input only to a window you have verified by its title, never press Alt+F4, and never stop a `WindowsTerminal.exe` process, which hosts every terminal window, so stopping it closed the session's own terminal (2026-11-21). Close a window you opened by its own handle with `WM_CLOSE`.
+- Recurring traps of the desktop, PowerShell and the harness are written once in `books/dev/src/how-to/troubleshooting.md`, and briefs point there.
+- Clean up: stop the processes you started, remove merged worktrees, and release held keys.
+
+Studies, reviews, design drafts and run logs stay in the session's scratchpad; `experiments/` holds only evidence a standing decision cites. A new rule replaces or merges an old one and names its incident in one clause.
+
 ## What this repository is
 
 Verbatim: a screen reader for Windows 11 (x64 and ARM64), written in Rust.
@@ -39,47 +83,6 @@ Claude decides everything except the items below. It records each decision where
 7. This file, `REVIEW.md` and `books/dev/src/reference/testing.md`.
 
 What users hear: matching NVDA needs no decision. A difference from NVDA, including one kept because matching would need new state, is built, listed in the report with NVDA's speech beside Verbatim's, and recorded in the parity ledger as pending until Dickson approves or reverses it. A budget overrun is reported the same way. A decision he took keeps "(Dickson, <date>)", and none is written as his before he gives it. When something waits for him, the session carries on with other work and never blocks on a question.
-
-## How work is done
-
-The default path, for most changes:
-
-1. Plan in a few lines in the session's scratchpad: what changes, what it replaces, which tests cover it. Every claim about the code is checked with a grep or a test before it is written down.
-2. Build each item with its crate's tests and the replay of the recordings it touches.
-3. Once per batch of related items, such as one extension's commands: `cargo xtask ci`, one review of the batch by a separate agent, as `REVIEW.md` says, its findings fixed, and `cargo xtask ci` again. An item's time is the batch's time over its items.
-4. Run the one to three end-to-end scenarios on the batch's changed path, three runs each, push, and read GitHub's finished run, triaging each failure before the next push.
-
-A design comes first only for complex work beyond NVDA whose implementation is not obvious, such as the terminal; a straight port of NVDA's behaviour follows the porting guide, `docs/porting/readme.md`, with no design (Dickson, 2026-12-03). It states the speech in each sequence it changes; a table of the states it adds and what each rule does in each; what the replaced code did and said, mapped to new code or to a ruling; its size against NVDA's lines for the behaviour, a figure to report, not a gate; and the three fact tables `REVIEW.md` names ("Reviewing a design"). A claim that no fact is held twice, or that a process sees what it decides on, is made only from those tables, never from memory, because such a claim made without them let the caret key sent by an outpost through (Dickson, 2026-12-04). It gets one review, which checks it against the code, NVDA's pinned source and the rulings and adds no requirements; its findings are fixed once and the build starts, and a point the designer and reviewer cannot settle in one more exchange goes in the report.
-
-Evidence:
-
-- A claim about NVDA cites its pinned source under `nvda/` or a capture already made, or is left out.
-- Speech a change alters is recorded from NVDA before its expectation is written, always twice, with only one screen reader running at a time; where the two runs differ, NVDA's source decides and the test says so. Only this machine runs NVDA, so a batch's NVDA runs come first, one after another, and headless work runs alongside.
-- `cargo xtask nvda compare` is an exploration tool for drafting expectations against NVDA; it is never run in CI and its output is never committed or checked (`books/dev/src/how-to/nvda.md`, "Comparing a scenario").
-- Tests follow the rewrite's verification strategy (`docs/design/rewrite/design.md`, "Three kinds of test"). Verbatim's behaviour is tested by replaying recordings of real applications, real Windows behaviour by the API matrix, and the whole product by end-to-end scenarios. Unit tests are for logic that needs no recording. No recording or stand-in application is written by hand; a crash or a hang is a step in a scenario.
-- Measurements are made where a change could pass a performance budget, and at a phase's end.
-- The agent that writes a desktop script runs it; one agent at a time holds the desktop, named in its brief, until it reports.
-
-Running work:
-
-- Locally, run one to three scenarios, never a family or the full suite, and at most 20 runs of one scenario when judging a fix, because GitHub runs the suite on every push.
-- A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the phase that removes the cause; local-only is the last resort, with its reason.
-- Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions; other changes rely on replay and GitHub’s run.
-- Models: reviewers always run on Opus; a porter may run on Sonnet only for a straight transcription of NVDA's source through the porting guide, and all other work, Verbatim's own code and the terminal included, runs on Opus. An item's third attempt starts a fresh agent with a note of the approaches that failed (Dickson, 2026-12-03).
-- No git command may let parallel agents destroy each other's work: no `reset --hard`, `checkout --`, `clean` or `stash` in a tree another agent uses (Dickson, 2026-12-03).
-- One builder works in the main tree at a time, with incremental builds on; other agents only read, or work in their own worktree with `CARGO_INCREMENTAL=0` and delete its target directory when done. Keep the C: drive above 15 GB free.
-- A brief points at documents rather than restating them, names its output and limits, and asks for a short report; a subagent whose brief cannot work stops and reports rather than improvising.
-- Recurring traps of the desktop, PowerShell and the harness are written once in `books/dev/src/how-to/troubleshooting.md`, and briefs point there.
-- Never touch the terminal running the session: send input only to a window you have verified by its title, never press Alt+F4, and never stop a `WindowsTerminal.exe` process, which hosts every terminal window, so stopping it closed the session's own terminal (2026-11-21). Close a window you opened by its own handle with `WM_CLOSE`.
-- Clean up: stop the processes you started, remove merged worktrees, and release held keys.
-
-Stopping: a mechanism's fixes are counted across review rounds and builds, and at its second the question is whether it should exist, not how to patch it (Dickson, 2026-12-04). A build stops and reports when its mechanism needs a third fix to its design (a fix to tooling or tests does not count), when a review's must-fix contradicts a ruling of Dickson's, or when one of his decisions above comes up. It never stops for a budget, a missing capture or a count of review rounds.
-
-Fix root causes: never hide a race or failure with a retry, a sleep or a mechanism added for that one failure; a workaround needs evidence that the proper fix is not enough and is documented as one. A workaround that needs a paragraph of justification is wrong code (Dickson, 2026-12-03).
-
-Judge every change on wake-ups, calls into other processes, locks and processor time on the event and speech path as well as latency; an allocation, a copy or a local call is no cost to design around unless a measurement shows it matters.
-
-Studies, reviews, design drafts and run logs stay in the session's scratchpad; `experiments/` holds only evidence a standing decision cites. A new rule replaces or merges an old one and names its incident in one clause.
 
 ## Design principles
 
