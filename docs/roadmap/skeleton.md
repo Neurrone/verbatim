@@ -128,7 +128,7 @@ The prototype is the model's real test. A third change to the design of the queu
 - [ ] The checks and empty roots; the `compile_fail` doctests fail as they must.
 - [x] The model's messages and their parse, with fixtures.
 - [x] Core's driver, queue, `Out` records and held views against scripted fake peers.
-- [ ] The simulator over Core with fake peers.
+- [x] The simulator over Core with fake peers.
 - [ ] The world server and `Platform`, the listener's and outpost's roots and executors under the simulator, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
 - [ ] Headless NVDA on the same world, compared step by step.
 - [ ] World capture of mockapp's UI Automation dialog and the Explorer steps, checked against live NVDA captures.

@@ -125,6 +125,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-event-record",
             "verbatim-inspect",
             "verbatim-replay",
+            "verbatim-sim",
             "verbatim-term-sim",
             "verbatim-test-console",
             "verbatim-trace-waits",
@@ -158,13 +159,14 @@ pub fn is_raw_windows_binding(name: &str) -> bool {
 }
 
 /// The crates whose state is a reducer's or another pure owner's: Core's
-/// reducer, the outpost's reducer, the listener's read scheduler, and the
-/// keyboard decision machine, which is on no reducer's path and so is
-/// listed by hand. With what they reach they are the crates the
+/// reducer, the outpost's reducer, the listener's read scheduler, the
+/// simulator, whose runs replay, and the keyboard decision machine, which is
+/// on no reducer's path and so is listed by hand. With what they reach they are the crates the
 /// determinism rule covers ([`covered`]).
 pub const REDUCERS: &[&str] = &[
     "verbatim-core",
     "verbatim-core-rewrite",
+    "verbatim-sim",
     "verbatim-outpost-logic",
     "verbatim-listener-logic",
     "verbatim-input",

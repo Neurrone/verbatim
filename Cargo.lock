@@ -2248,6 +2248,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-sim"
+version = "0.1.0"
+dependencies = [
+ "verbatim-core-rewrite",
+ "verbatim-model",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-speech"
 version = "0.1.0"
 dependencies = [

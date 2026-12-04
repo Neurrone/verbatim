@@ -89,6 +89,25 @@ running, with the keys behind it up to the next held one.
 
 ## Tests
 
-`src/tests.rs` stands in for the shell and for every peer. It keeps each
-peer's side of the protocol: a batch naming an id the peer has released fails
+`src/tests.rs` stands in for the shell and for every peer, each test naming
+every step. [verbatim-sim](verbatim-sim.md) runs the same driver from a seed.
+Both keep each peer's side of the protocol in `verbatim-model`'s
+`fixtures::Side`, so a batch naming an id the peer has released fails
 whichever test sent it.
+
+## Values carried across a wait
+
+Under the `sim` feature the driver keeps each read a job makes
+(`machinery/reads.rs`), with its place in the code. When the job next acts
+after a wait, each read is made again against Core's records. One that now
+finds something else, and that the job did not make again itself, is the
+defect `Defect::Carried`. `Cx::read` takes a closure that can run twice for
+this reason.
+
+`Driver::disturbing` has each "run what's pending" also run a job that
+changes the records a paused job may have read
+(`features::disturbances`), so a value carried across it is found in every
+run. A feature whose record a job may read adds its own job there.
+
+The check does not see what `Cx::apply` returns, and takes a later read of the
+same type that finds the same value as the first one made again.
