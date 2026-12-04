@@ -78,16 +78,21 @@ fn property(id: i32) -> Call<String> {
 }
 
 thread_local! {
-    /// Whether a root steps on this thread.
-    static STEPS: Cell<bool> = const { Cell::new(false) };
+    /// How many elements have been released on this thread.
+    static RELEASED: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Steps a root, on whose thread no element may be let go: a release can wait
 /// for its application.
+///
+/// # Panics
+///
+/// When the step released one.
 pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
-    STEPS.set(true);
+    let before = RELEASED.get();
     let stepped = step();
-    STEPS.set(false);
+    let released = RELEASED.get() - before;
+    assert_eq!(released, 0, "elements were released on their root's thread");
     stepped
 }
 
@@ -97,8 +102,7 @@ struct Reference;
 
 impl Drop for Reference {
     fn drop(&mut self) {
-        let here = STEPS.get() && !std::thread::panicking();
-        assert!(!here, "an element was released on its root's thread");
+        RELEASED.set(RELEASED.get() + 1);
     }
 }
 
