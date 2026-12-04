@@ -46,7 +46,11 @@ def native(value):
 		return Element(held).pointer()
 	if kind == "elements":
 		return Elements([found(id) for id in held]).pointer()
-	return array.array("i" if kind == "i4s" else "d", held) if kind in ("i4s", "r8s") else held
+	if kind == "r8s":
+		return array.array("d", map(float, held))
+	if kind == "i4s":
+		return array.array("i", held)
+	return float(held) if kind == "r8" else held
 
 
 def name_of(names: dict[int, str], id: int) -> str:

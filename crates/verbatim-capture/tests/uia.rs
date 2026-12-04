@@ -6,7 +6,7 @@
 use verbatim_capture::clock::Clock;
 use verbatim_capture::names;
 use verbatim_capture::uia::{Sink, Uia, asked};
-use verbatim_world::format::Value;
+use verbatim_world::format::{Double, Value};
 
 #[test]
 fn the_desktops_element_is_read_whole_and_every_event_can_be_asked_for() {
@@ -26,7 +26,7 @@ fn the_desktops_element_is_read_whole_and_every_event_can_be_asked_for() {
         Value::Text("#32769".to_owned())
     );
     assert_eq!(root.props["RangeValueValue"].ex, Value::NotSupported);
-    assert_eq!(root.props["RangeValueValue"].plain, Value::R8(0.0));
+    assert_eq!(root.props["RangeValueValue"].plain, Value::R8(Double(0.0)));
     // Each custom id is one this machine gave.
     let given = uia
         .custom_properties

@@ -151,10 +151,10 @@ fn value(value: Recorded) -> Call<Value> {
         Recorded::Empty | Recorded::NotSupported => Value::Absent,
         Recorded::Bool(value) => Value::Bool(value),
         Recorded::I4(value) => Value::I4(value),
-        Recorded::R8(value) => Value::R8(value),
+        Recorded::R8(value) => Value::R8(value.0),
         Recorded::Text(value) => Value::Text(value),
         Recorded::I4s(values) => Value::I4s(values),
-        Recorded::R8s(values) => Value::R8s(values),
+        Recorded::R8s(values) => Value::R8s(values.into_iter().map(|value| value.0).collect()),
         Recorded::Mixed => Value::Mixed,
         Recorded::Element(_) | Recorded::Elements(_) | Recorded::Failed(_) | Recorded::Other(_) => {
             return Err(CallError::Failed);
