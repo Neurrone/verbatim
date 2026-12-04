@@ -12,8 +12,8 @@ use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Batch, BatchStep, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    Asked, Asks, Bound, Counted, EndsAt, Handled, IdPlace, Minted, NamesPlaces, PeerGeneration,
-    Refusal, RequestNumber, Role, Time, Unanswered,
+    Asked, Asks, Bound, CancelReason, Counted, EndsAt, Handled, IdPlace, Minted, NamesPlaces,
+    PeerGeneration, Refusal, RequestNumber, Role, Time, Unanswered,
 };
 use verbatim_model::request::NodeWindow;
 use verbatim_names_ids::NamesIds;
@@ -232,6 +232,9 @@ pub(crate) struct Generation {
     /// windows, which were in front. Leaving one stops its request's call
     /// too, so that its other windows are read.
     pub(super) withdrawn: Vec<(RequestNumber, NodeWindow)>,
+    /// The requests it is to be told, at the end of the step, that Core no
+    /// longer awaits.
+    pub(super) cancels: Vec<(RequestNumber, CancelReason)>,
 }
 
 /// Where a link's process stands.
@@ -239,8 +242,6 @@ pub(crate) struct Generation {
 pub(super) enum State {
     /// It is being started.
     Starting {
-        /// Its process, once it has started.
-        pid: Option<Pid>,
         /// What it is asked once ready.
         waiting: Vec<Unsent>,
     },
@@ -296,12 +297,28 @@ impl Links {
     }
 
     /// Every generation that is up.
-    pub(super) fn all_up(&mut self) -> impl Iterator<Item = (PeerGeneration, &mut Generation)> {
+    pub(super) fn all_up(&mut self) -> impl Iterator<Item = &mut Generation> {
+        self.links
+            .values_mut()
+            .filter_map(|link| match &mut link.state {
+                State::Up(up) => Some(up),
+                State::Starting { .. } => None,
+            })
+    }
+
+    /// Takes what each generation is to be told that Core no longer awaits.
+    pub(super) fn take_cancels(
+        &mut self,
+    ) -> Vec<(PeerGeneration, Vec<(RequestNumber, CancelReason)>)> {
         let links = self.links.iter_mut();
-        links.filter_map(|(generation, link)| match &mut link.state {
-            State::Up(up) => Some((*generation, up)),
-            State::Starting { .. } => None,
-        })
+        links
+            .filter_map(|(generation, link)| match &mut link.state {
+                State::Up(up) if !up.cancels.is_empty() => {
+                    Some((*generation, std::mem::take(&mut up.cancels)))
+                }
+                State::Up(_) | State::Starting { .. } => None,
+            })
+            .collect()
     }
 
     /// The generations whose whole window Core has stepped since it last

@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Done, Following, MOST_ABANDONED, Malformed, Results, StepOutcome,
+    Batch, Done, Following, MOST_ABANDONED, Malformed, Results, StepOutcome,
 };
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
     HeldView, Item, Outcome, Part, PeerGeneration, Refusal, RequestNumber, Time, ToPeer,
-    Unanswered, WINDOW, step,
+    Unanswered, WINDOW,
 };
 use verbatim_model::request::NodeWindow;
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -149,7 +149,6 @@ pub struct Driver {
     notices: Receiver<Notice>,
     /// The next check for hung windows, while a request is out.
     hang: Option<Due>,
-    cancels: BTreeMap<PeerGeneration, Vec<(RequestNumber, CancelReason)>>,
     wake_at: Option<Time>,
     effects: Vec<Effect>,
     /// Whether what jobs have read is changed as each pumps.
@@ -230,7 +229,6 @@ impl Driver {
             wanted: channel(),
             notices,
             hang: None,
-            cancels: BTreeMap::new(),
             wake_at: None,
             effects: Vec::new(),
             #[cfg(feature = "sim")]
@@ -480,15 +478,8 @@ impl Driver {
 
     fn item(&mut self, from: PeerGeneration, number: RequestNumber, mut item: Item) {
         match item {
-            Item::Started { pid: started } => {
-                if let Some(Link {
-                    state: State::Starting { pid, .. },
-                    ..
-                }) = self.served_by(number)
-                {
-                    *pid = Some(started);
-                }
-            }
+            // What it is asked waits for its `Ready`.
+            Item::Started { .. } => {}
             Item::Ready => self.ready(PeerGeneration(number)),
             Item::Mark { utterance, mark } => self.spoken(utterance, SpeechItem::Mark(mark)),
             Item::Ended { utterance } => self.spoken(utterance, SpeechItem::Ended),
@@ -512,11 +503,6 @@ impl Driver {
                 }
             }
         }
-    }
-
-    /// The link of the process the `Serve` `number` asked for.
-    fn served_by(&mut self, number: RequestNumber) -> Option<&mut Link> {
-        self.core.links.get(PeerGeneration(number))
     }
 
     fn spoken(&mut self, utterance: UtteranceId, item: SpeechItem) {
@@ -585,24 +571,14 @@ impl Driver {
             }
             Timed::Silent(generation) => {
                 let at = after(self.core.now, PROBED_FOR);
-                let asked = links::batch(
-                    vec![verbatim_model::peer::batch::BatchStep {
-                        op: step::Barrier {}.into(),
-                        when: None,
-                    }],
-                    links::Table::new(),
+                let barrier = self.post_own(
                     generation,
+                    Asked::Batch(Batch::barrier()),
+                    Owner::Barrier(generation),
+                    Some(at),
                 );
-                if let Ok(batch) = asked {
-                    let barrier = self.post_own(
-                        generation,
-                        Asked::Batch(batch),
-                        Owner::Barrier(generation),
-                        Some(at),
-                    );
-                    if let Some(up) = self.core.links.up(generation) {
-                        up.life = Life::Probed(barrier);
-                    }
+                if let Some(up) = self.core.links.up(generation) {
+                    up.life = Life::Probed(barrier);
                 }
             }
             Timed::Key(key) => self.pass(key),
@@ -660,7 +636,7 @@ impl Driver {
         sent_to: Option<PeerGeneration>,
         reason: CancelReason,
     ) {
-        if let Some(generation) = sent_to {
+        if let Some(up) = sent_to.and_then(|generation| self.core.links.up(generation)) {
             let in_front = |window: &NodeWindow| {
                 let front = self.core.queue.foreground();
                 front.is_some_and(|front| front.holds(window))
@@ -674,16 +650,13 @@ impl Driver {
                 .window
                 .filter(in_front)
                 .and_then(|window| Some((batch?, window)));
-            if let (CancelReason::Withdrawn, Some(left)) = (reason, left)
-                && let Some(up) = self.core.links.up(generation)
-            {
+            if let (CancelReason::Withdrawn, Some(left)) = (reason, left) {
                 up.withdrawn.push(left);
             }
-            let cancels = self.cancels.entry(generation).or_default();
             if let Opening::Asked(batch) = out.opening {
-                cancels.push((batch, reason));
+                up.cancels.push((batch, reason));
             }
-            cancels.push((number, reason));
+            up.cancels.push((number, reason));
         }
     }
 
@@ -881,6 +854,7 @@ impl Driver {
             counted: Counted::default(),
             told: Handled::NoneYet,
             withdrawn: Vec::new(),
+            cancels: Vec::new(),
             life: Life::Heard(self.core.timers.at(at, Timed::Silent(generation))),
         }
     }
@@ -890,7 +864,6 @@ impl Driver {
             return;
         };
         let state = State::Starting {
-            pid: None,
             waiting: Vec::new(),
         };
         self.core.links.open(generation, Link { peer, state });
@@ -942,7 +915,6 @@ impl Driver {
             return;
         };
         self.log(Decision::Ended(peer, generation));
-        self.cancels.remove(&generation);
         let out: Vec<(RequestNumber, Out)> = match state {
             State::Up(up) => up.out.into_iter().collect(),
             State::Starting { waiting, .. } => {
@@ -996,7 +968,7 @@ impl Driver {
 
     /// Ends the step: sends what is owed the peers, and says when to wake.
     fn write(&mut self) {
-        for (generation, cancelled) in std::mem::take(&mut self.cancels) {
+        for (generation, cancelled) in self.core.links.take_cancels() {
             let held = self.tell_held(generation);
             let cancel = ToPeer::Cancel(Cancel { cancelled, held });
             self.effects.push(Effect::Send(generation, cancel, None));

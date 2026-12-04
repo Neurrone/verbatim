@@ -150,9 +150,8 @@ struct Application {
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
 enum Serving<Extra> { Served { by: PeerGeneration, extra: Extra }, WaitingOut { until: Due } }   // the listener's, an application's and a host's one serving lifecycle, moved in turn
-// the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Started, Ready, a Serve's Final before Ready, and the peer's end
-enum Link { Starting { pid: Started, waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each Ended and queues PeerEnded
-enum Started { NotYet, Pid(Pid) }
+// the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Ready, a Serve's Final before Ready, and the peer's end
+enum Link { Starting { waiting: Vec<Out> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each Ended and queues PeerEnded
 ```
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Due, sound: Sound } }` with `enum Sound { Owed, Played }`.

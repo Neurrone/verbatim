@@ -141,7 +141,6 @@ Driver.core: Core -- owner
 Driver.wanted: (Sender<Wanted>, Receiver<Wanted>) -- handle
 Driver.notices: Receiver<Notice> -- handle
 Driver.hang: Option<Due> -- handle
-Driver.cancels: BTreeMap<PeerGeneration, Vec<(RequestNumber, CancelReason)>> -- owner
 Driver.wake_at: Option<Time> -- own-outbound-record
 Driver.effects: Vec<Effect> -- owner
 Driver.disturbs: bool -- configuration
@@ -192,7 +191,7 @@ Generation.counted: Counted -- owner
 Generation.told: Handled -- own-outbound-record
 Generation.life: Life -- owner
 Generation.withdrawn: Vec<(RequestNumber, NodeWindow)> -- request-table
-State::Starting.pid: Option<Pid> -- owner
+Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Up.0: Generation -- owner
 Link.peer: Peer -- owner
@@ -1125,6 +1124,7 @@ Watch.node: Option<Id> -- ordered-snapshot the batch's wait, which never changes
 Watch.word: bool -- owner
 Watch.next: Time -- owner
 Watch.brought: bool -- owner
+
 ## crates/verbatim-outpost-logic/src/charge.rs
 Request.generation: u64 -- owner
 Request.number: u64 -- owner

@@ -241,16 +241,12 @@ impl Driver {
         let Some(front) = self.core.queue.foreground().cloned() else {
             return;
         };
-        for (generation, up) in self.core.links.all_up() {
+        for up in self.core.links.all_up() {
             let left = up
                 .withdrawn
                 .extract_if(.., |(_, window)| !front.holds(window));
-            let stops: Vec<_> = left
-                .map(|(number, _)| (number, CancelReason::ForegroundStop))
-                .collect();
-            if !stops.is_empty() {
-                self.cancels.entry(generation).or_default().extend(stops);
-            }
+            let stops = left.map(|(number, _)| (number, CancelReason::ForegroundStop));
+            up.cancels.extend(stops);
         }
     }
 
