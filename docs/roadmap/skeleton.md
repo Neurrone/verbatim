@@ -61,11 +61,11 @@ Decisions waiting for Dickson:
 
 - [ ] The ledger (`xtask/src/ledger.rs`) over every root, following field types into other workspace crates, with no known copy for new roots.
 - [ ] The shared-state ratchet (`xtask/src/shared_state.rs`) at zero for the logic crates and Core.
-- [ ] Sealing: private fields, data-carrying enums private to their module, one fixture per record module, no struct literal of a ledger type outside its module.
+- [x] Sealing: private fields, data-carrying enums private to their module, one fixture per record module, no struct literal of a ledger type outside its module.
 - [x] The `!Send` rule for Core's fact types, with a `compile_fail` doctest holding a fact across a wait.
 - [x] `#[derive(NamesIds)]` on messages, and references made only by readers.
 - [ ] Tiers: the model crate and the world server platform-neutral, Core and the reader logic crates GPL logic with no Windows crate, the NVDA harness test tooling.
-- [ ] The existing checks kept: no sleeps in tests (`xtask/src/waits.rs`), the documentation check, Clippy pedantic, and the determinism `clippy.toml` extended to the logic crates.
+- [x] The existing checks kept: no sleeps in tests (`xtask/src/waits.rs`), the documentation check, Clippy pedantic, and the determinism `clippy.toml` extended to the logic crates.
 
 ### Containment, the guardian, lints and unsafe
 

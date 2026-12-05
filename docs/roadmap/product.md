@@ -332,7 +332,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 - [ ] Setting `keyboard.keyboardLayout`, `string(default="desktop")`. `nvda/source/config/configSpec.py:201`. port: keyboard setting. Verbatim has it: test-coverage "Laptop layout".
 - [ ] Setting `keyboard.speakTypedCharacters`, `integer(default=1,min=0,max=2)`. `nvda/source/config/configSpec.py:203`. port: keyboard setting. Verbatim has it: test-coverage "Speak typed characters".
 - [ ] Setting `keyboard.speakTypedWords`, `integer(default=0,min=0,max=2)`. `nvda/source/config/configSpec.py:205`. port: keyboard setting. Verbatim has it: test-coverage "Speak typed words".
-- [ ] Setting `keyboard.beepForLowercaseWithCapslock`, `boolean(default=true)`. `nvda/source/config/configSpec.py:206`. port: NVDA's Caps Lock lowercase beep, missing from Verbatim (parity ledger gap). Not in Verbatim yet.
+- [ ] Setting `keyboard.beepForLowercaseWithCapslock`, `boolean(default=true)`. `nvda/source/config/configSpec.py:206`. port: NVDA's Caps Lock lowercase beep. Not in Verbatim yet.
 - [ ] Setting `keyboard.speakCommandKeys`, `boolean(default=false)`. `nvda/source/config/configSpec.py:207`. port: keyboard setting. Not in Verbatim yet.
 - [ ] Setting `keyboard.speechInterruptForCharacters`, `boolean(default=true)`. `nvda/source/config/configSpec.py:208`. port: keyboard setting. Verbatim has it: test-coverage "Speech interrupt settings".
 - [ ] Setting `keyboard.speechInterruptForEnter`, `boolean(default=true)`. `nvda/source/config/configSpec.py:209`. port: keyboard setting. Verbatim has it: test-coverage "Speech interrupt settings".
@@ -508,6 +508,13 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] MSAA live-region change events (design.md, "Functionality in scope").
 - [ ] A window's ghost taking the foreground is silent then and on release, as NVDA's capture of 2026-11-07 shows; the ghost is world data a recording captures.
 - [ ] File Explorer's checks in its recordings: the listener's first nearest-window lookup on a busy File Explorer measured on GitHub's runner (Dickson, 2026-10-21); an item's window title lagging its folder; a late focus on the `DirectUIHWND` pane, captured with NVDA first if heard.
+- [ ] An MSAA focus's `accFocus` asked again until it answers the same object, as NVDA's focus handling does (`nvda/source/IAccessibleHandler/__init__.py:746`).
+- [ ] A run of MSAA focus events that another kind of event ends handled as NVDA's event pump does, the newest first until one is valid (`nvda/source/IAccessibleHandler/__init__.py:1064`).
+- [ ] Foreground events for Program Manager and the taskbar's window dropped by class, so returning to the desktop does not say "Program Manager" (`nvda/source/IAccessibleHandler/internalWinEventHandler.py:166`).
+- [ ] "selected" left unsaid on a selectable item that is its container's only selected item, the count from UI Automation's `ItemCount` (`nvda/source/speech/speech.py:812`, `nvda/source/NVDAObjects/UIA/__init__.py:1718`).
+- [ ] A UI Automation element's read-only state taken from its text pattern's document range when it does not support `ValueIsReadOnly` (`nvda/source/NVDAObjects/UIA/__init__.py:2106`).
+- [ ] Notepad's window said again when its title changes to the file it opened, and the tab that takes a closed tab's place said.
+- [ ] NVDA's watchdog's triggers for a main thread stuck in a call: no focused window, an unacknowledged system menu, and the long wait for the window classes it counts safe (`nvda/source/watchdog.py:206`, `nvda/source/watchdog.py:60`).
 
 ### Text and editing
 
@@ -528,6 +535,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] Alt+Up and Alt+Down speaking the line when the application moves the caret, settled by a capture.
 - [ ] Control+Delete over a selection and Control+V in the Windows Forms text box, each a scenario step, as NVDA speaks them.
 - [ ] A double-click inside a word says the word selected.
+- [ ] The selection keys in a control with no automatic selection detection, speaking the selection as NVDA's script does (`EditableTextWithoutAutoSelectDetection`, `nvda/source/editableText.py:468`).
 - [ ] [The text parity entries](../parity/text.md) brought in line as each feature lands.
 - [ ] [NVDA's speech](../nvda/speech.md) corrected where it says say-all detects a changed document.
 
@@ -600,7 +608,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 ### Outpost retirement
 
 - [ ] At most one outpost serves an application at any time (Dickson, 2026-10-29): the replacement starts only once the old process has exited, the old one killed 1 second after its shutdown message (Dickson, 2026-11-06); a unit test checks it.
-- [ ] An outpost ends only when its application exits, when it fails or stops answering, or when Verbatim exits, never for being idle (Dickson, 2026-11-10); outposts' memory is bounded without idle retirement.
+- [ ] An outpost ends only when its application exits, when it fails or stops answering, or when Verbatim exits, never for being idle (Dickson, 2026-11-10, confirmed 2026-11-16); outposts' memory is bounded without idle retirement.
 - [ ] The supervisor learns an application's exit once.
 - [ ] Retirement only on evidence that the fault is Verbatim's (Dickson, 2026-11-05): an outpost that looks stuck checks itself with a fresh worker making one cheap call; only if that sticks does a one-shot check process make the same call; the check answering while the outpost is stuck means retire, the check stuck too means the application is at fault, and the outpost's threads are capped while it waits. Both observations are taken at the same time, so an application that recovers between them never gets a healthy outpost retired.
 - [ ] Backoff that does not reset for a repeated failure of the same reason, and restarts stopping after a number of same-reason failures until the application comes to the foreground (Dickson, 2026-11-05).
@@ -648,6 +656,6 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 
 ## Progress
 
-Parity: 0 of 384 NVDA items in scope (14 more ruled not applicable).
+Parity: 0 of 392 NVDA items in scope (14 more ruled not applicable).
 
 Out of scope: 0 rows of this phase fall under the rulings of 2026-12-03 (discontinued applications' modules, the add-on store, usage statistics).

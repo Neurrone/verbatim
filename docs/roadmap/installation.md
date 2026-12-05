@@ -118,6 +118,8 @@ NVDA's behaviours follow, by area.
 ### Installer, portable copy, first run and help
 
 - [ ] **Setting `general.showWelcomeDialogAtStartup`**: default boolean(default=true). `nvda/source/config/configSpec.py:30`. Port: first run. Verbatim: not yet.
+- [ ] "Loading NVDA. Please wait..." in Verbatim's words, spoken when starting has taken more than five seconds (`nvda/source/core.py:810`).
+- [ ] The option to leave the system's screen reader flag alone, NVDA's `--no-sr-flag` (`nvda/source/argsParsing.py:180`, `nvda/source/nvda.pyw:285`).
 - [ ] **Dialog `IndeterminateProgressDialog`** `nvda/source/gui/__init__.py:968`. Port: installer progress. Verbatim: not yet.
 - [ ] **Dialog `_CopyAddonsDialog`** `nvda/source/gui/addonStoreGui/controls/messageDialogs.py:638`. Port: copying extensions to an installed copy. Verbatim: not yet.
 - [ ] **Dialog `InstallerDialog`** `nvda/source/gui/installerGui.py:325`. Port: installer. Verbatim: not yet.
@@ -172,6 +174,6 @@ Every item above checked or ruled; a UAC prompt, an elevated console and, once p
 
 ## Progress
 
-NVDA parity: 0 of 77 items in scope (from 94 of NVDA's rows; 9 items ruled not applicable). Absorbed roadmap items: 0 of 24.
+NVDA parity: 0 of 79 items in scope (from 94 of NVDA's rows; 9 items ruled not applicable). Absorbed roadmap items: 0 of 24.
 
 Out of scope: 3 rows (usage statistics sent to NV Access).

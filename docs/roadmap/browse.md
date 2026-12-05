@@ -46,6 +46,9 @@ Decisions waiting for Dickson:
 - [ ] A fixed corpus of pages measured against NVDA for speed and speech, at parity or consciously accepted near it.
 - [ ] The EdgeHTML check: whether any Windows 11 screen still loads `edgehtml.dll`; the EdgeHTML items below are ported if one does and dropped, with the evidence, if none does (Dickson, 2026-12-03).
 - [ ] Start menu search results, a Chromium (WebView2) document inside the search host that NVDA reads through IAccessible2 (`nvda/source/appModules/searchui.py`, `StartChromiumObj`): a scenario types a query and arrows through the results, as NVDA's capture of 2026-10-06 says them ("Notepad, App, Press right to view options 1 of 5" after the first letter, each result with its position as the arrows move).
+- [ ] Events from a windowless embedded Chromium document accepted when the keyboard focus is on its Chrome embedding window, as NVDA's acceptance rule does (`nvda/source/eventHandler.py:567`).
+- [ ] Chromium documents read through IAccessible2 rather than UI Automation when the injection helper can be loaded, as NVDA's window choice does (`nvda/source/UIAHandler/__init__.py:1321`).
+- [ ] The editable state of IAccessible2 and MSHTML objects counted for typed-character echo "only in edit controls" (`nvda/source/speech/speech.py:1438`).
 - [ ] Applications that host web content (WebView2 hosts, Visual Studio Code, WhatsApp, Teams beyond its menus, Thunderbird and other readers), each tested against stock browse mode first, and only what is still needed ported.
 - [ ] The helper loaded narrowly, handed its channel, version-checked and treated as hostile ([security model](../design/security-model.md), X8), tested with a mismatched helper and malformed messages.
 The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navigation to clickable elements and the Find dialog's history are the NVDA items `collapseOrExpandControl`, `toggleNativeAppSelectionMode`, `nextClickable` and `virtualBuffers.findHistory` below.
@@ -390,6 +393,6 @@ Every item above checked or ruled; real browsing works day to day in Firefox, Ch
 
 ## Progress
 
-NVDA parity: 0 of 271 items in scope (from 362 of NVDA's rows; 4 items ruled not applicable). Absorbed roadmap items: 0 of 12. Document corrections: 0 of 6.
+NVDA parity: 0 of 271 items in scope (from 362 of NVDA's rows; 4 items ruled not applicable). Absorbed roadmap items: 0 of 15. Document corrections: 0 of 6.
 
 Out of scope: 9 rows (the application modules for Skype and for EdgeHTML Edge, discontinued applications).

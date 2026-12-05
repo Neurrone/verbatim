@@ -38,6 +38,7 @@ Every row of the port list in this phase (15 rows), one item per behaviour, with
 
 ### Java objects and the application module
 
+- [ ] A Java object's editable state counted for typed-character echo "only in edit controls" (`nvda/source/NVDAObjects/JAB/__init__.py:100`, `nvda/source/speech/speech.py:1438`).
 - [ ] Event `gainFocus` handled by `JAB` in `NVDAObjects`. NVDA: `nvda/source/NVDAObjects/JAB/__init__.py:689`. Disposition: Core; Java Access Bridge backend. Verbatim: not yet.
 - [ ] Class `__init__.JavaVMRoot` (bases: IAccessible; selected by: (self.event_objectID == winUser.OBJID_CLIENT and JABHandler.isJavaWindow(self.windowHandle)) [NVDAObjects/I). NVDA: `nvda/source/NVDAObjects/IAccessible/__init__.py:2354`. Disposition: Core; Java window root. Verbatim: not yet.
 - [ ] Class `__init__.JABTextInfo` (bases: textInfos.offsets.OffsetsTextInfo). NVDA: `nvda/source/NVDAObjects/JAB/__init__.py:128`. Disposition: Core; Java Access Bridge backend. Verbatim: not yet.
@@ -71,6 +72,6 @@ Every row of the port list in this phase (15 rows), one item per behaviour, with
 
 ## Progress
 
-Parity: 0 of 17 NVDA items in scope done. Verbatim's own: 0 of 1 done.
+Parity: 0 of 18 NVDA items in scope done. Verbatim's own: 0 of 1 done.
 
 Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).
