@@ -52,7 +52,8 @@ pub fn focus_text(_core: &Core) -> FocusTextKind {
     FocusTextKind::None
 }
 
-/// The job that `gesture` queues, pressed `repeat` times before. A feature
+/// The job that `gesture` queues. Presses are counted as it runs, so this takes
+/// no count. A feature
 /// with a command adds its line here.
 ///
 /// It is called as the key is pressed. A caret key's job acts on the control
@@ -60,7 +61,7 @@ pub fn focus_text(_core: &Core) -> FocusTextKind {
 /// takes that control from `core` (Dickson, 2026-11-13). A global command finds
 /// its object when it runs.
 #[must_use]
-pub fn command(_core: &Core, _gesture: &GestureId, _repeat: u8) -> Option<Job> {
+pub fn command(_core: &Core, _gesture: &GestureId) -> Option<Job> {
     None
 }
 
