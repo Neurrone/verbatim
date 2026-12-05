@@ -13,20 +13,21 @@ use verbatim_model::peer::{Item, Outcome, RequestNumber, fixtures, step};
 use verbatim_model::property::PropertyValues;
 
 use super::focus::{
-    JOINED, control, entered, finds, first, focuses, gained, hears, held, live_said, reacted, rig,
+    Held, JOINED, control, entered, finds, first, focuses, gained, hears, held, live_said, reacted,
+    rig,
 };
 use super::{APP, Rig, activated, unheld};
 use crate::probe::{self, EntryScript, Job, Nothing};
 use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 
 /// The application tells an item of the focus's watch `watch`.
-fn item(rig: &mut Rig, watch: RequestNumber, kind: EventKind) {
+pub(super) fn item(rig: &mut Rig, watch: RequestNumber, kind: EventKind) {
     let tell = fixtures::tell(kind, 7);
     rig.item(APP, watch, Item::Event(Box::new(tell)));
 }
 
 /// The kinds of the focus's watch's items run, in order.
-fn watched(rig: &mut Rig) -> Vec<EventKind> {
+pub(super) fn watched(rig: &mut Rig) -> Vec<EventKind> {
     let core = rig.driver.core();
     let watched = core.features.probe.watched().iter();
     watched.map(crate::probe::Watched::kind).collect()
@@ -84,6 +85,7 @@ fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) {
     let ancestry = Ancestry {
         ancestors: ancestors.iter().map(|each| control(*each, 1)).collect(),
         end,
+        probes: Vec::new(),
     };
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
@@ -94,7 +96,7 @@ fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: WalkEnd) {
 
 /// The committed focus is control 1, found and watched; the focus on control
 /// 4 inside it waits for its read, and the watch is returned.
-fn inside_the_focus(rig: &mut Rig, follow: RequestNumber) -> RequestNumber {
+pub(super) fn inside_the_focus(rig: &mut Rig, follow: RequestNumber) -> RequestNumber {
     first(rig, follow);
     let watch = rig.last(APP);
     rig.ran.clear();
@@ -168,8 +170,9 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     // The application's reader ends: the value change's probe gives up, the
     // name change runs, and the focus job goes on to its find, which the
     // ended reader cannot answer, so it commits the focus unfound. Core
-    // learns of the end by a job queued behind the pump, which leaves an
-    // unfound focus as it was.
+    // learns of the end by a job queued behind the pump, which detaches the
+    // line, since the old focus, now an ancestor, keeps the ended reader's
+    // node.
     rig.ran.clear();
     rig.step(Input::PipeEnded(rig.generation(APP)));
     // Then the focus's gain list, which has no `rules` entry.
@@ -188,7 +191,11 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     );
     assert!(rig.idle());
     let line = [4, 1, 2, 3];
-    assert_eq!(held(&mut rig), live_said(2, None, &line, &[4, 1], Some(4)));
+    let detached = Held {
+        detached: true,
+        ..live_said(2, None, &line, &[4, 1], Some(4))
+    };
+    assert_eq!(held(&mut rig), detached);
 }
 
 #[test]

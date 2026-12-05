@@ -49,6 +49,23 @@ condition, so one that names the answer of a step not run is "not there".
 Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
 (`Finder::same`).
 
+`Finder::parent` is every parent step, NVDA's `parent` with
+`correctAPIForRelation`: from an element, the API changes only where the
+parent is its own window's root and that window is not the element's; from
+an MSAA object, a window's own object goes up by window and any other by
+`accParent`, its API changed where its window differs. A window's API is
+chosen in NVDA's order (`Finder::api`): a hung window is plain; then its
+class; then a verdict the step carries; then a probe, which the walk returns
+in its `Ancestry` for Core to write. Through MSAA the window's object is its
+client at `(window, OBJID_CLIENT, 0)`. The program's focus
+(`Finder::focus`) is UI Automation's focused element, with no choice of
+API: only a UI Automation focus job asks for it, once Core has judged the
+focus's window by its own verdict. A focus event's redirect to a list's
+focused child makes that child of the list's own object, with no call, as
+NVDA does. A run that reads owners, the
+listener's, stops at the first MSAA window with `WalkEnd::Msaa`, since the
+program's outpost completes the walk.
+
 `EventCheck` is the calls NVDA's handler makes as an event is delivered, in
 its order. `Crew::check` replaces a waiting check that the new event merges
 with, so a flood costs no calls. The elements of earlier events it compares with

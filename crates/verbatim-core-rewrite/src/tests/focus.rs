@@ -81,6 +81,7 @@ pub(super) fn hears(rig: &mut Rig, number: u64, window: u64, ancestors: &[u64], 
     let ancestry = Ancestry {
         ancestors: ancestors.collect(),
         end,
+        probes: Vec::new(),
     };
     let steps = vec![
         StepOutcome::Done(Done::Read(control(number, window))),
@@ -739,6 +740,7 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
             StepOutcome::Done(Done::Ancestors(Ancestry {
                 ancestors: Vec::new(),
                 end: WalkEnd::Top,
+                probes: Vec::new(),
             })),
         ];
         rig.answer(Peer::Listener, Outcome::Result(Results { steps }));

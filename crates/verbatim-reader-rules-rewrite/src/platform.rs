@@ -299,6 +299,9 @@ pub trait Platform: Sized {
     fn foreground_thread(&mut self) -> Option<ThreadWindows>;
     /// Whether a window has a UI Automation provider.
     fn has_provider(&mut self, window: WindowHandle) -> bool;
+    /// Whether Windows calls a window's application hung (`IsHungAppWindow`),
+    /// so that only plain calls may read it.
+    fn hung(&mut self, window: WindowHandle) -> bool;
     /// A message's answer, for one that names no memory.
     fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64>;
 
@@ -310,6 +313,10 @@ pub trait Platform: Sized {
     fn object_ids(&mut self, object: &Self::Object) -> HeldIds;
     /// An object's identity string, `None` for one with none.
     fn object_identity(&mut self, object: &Self::Object) -> Option<Vec<u8>>;
+    /// The window, object and child ids its identity string gives, as
+    /// NVDA's `getIAccIdentity` reads them; `None` for an object whose
+    /// server gives none.
+    fn object_address(&mut self, object: &Self::Object) -> Option<MsaaIds>;
     /// Whether two are one COM object.
     fn same_object(&mut self, one: &Self::Object, other: &Self::Object) -> bool;
     /// A field of an object.
@@ -320,6 +327,10 @@ pub trait Platform: Sized {
     fn object_children(&mut self, object: &Self::Object) -> Call<Vec<Self::Object>>;
     /// An object's focused object, itself when it has the focus.
     fn object_focus(&mut self, object: &Self::Object) -> Call<Option<Self::Object>>;
+    /// The same COM object as its child `child`, with the event ids it was
+    /// made by but that child, as NVDA makes an object of another's
+    /// `IAccessible` and a child id: no call.
+    fn object_child(&mut self, object: &Self::Object, child: i32) -> Self::Object;
 }
 
 /// An element on its way from one of a reader's threads to the worker that

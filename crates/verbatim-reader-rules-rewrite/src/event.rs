@@ -16,7 +16,7 @@ use verbatim_model::tell::{AcceptanceFacts, Payload, Read, Relation, TellWindow,
 use verbatim_model::{Pid, Role, WindowHandle};
 
 use crate::arena::Names;
-use crate::node::{backend_by_class, has_usable_provider, nearest_window, place, top};
+use crate::node::{backend_by_class, nearest_window, place, probe, top};
 use crate::platform::{Access, Ancestor, Condition, Platform, Transit, Value, Walk};
 use crate::values::{self, uia};
 
@@ -339,12 +339,7 @@ impl<E: Clone> EventCheck<E> {
         if let Some(standing) = standing {
             return Some(*standing);
         }
-        Some(Probe {
-            window,
-            thread: platform.window(window)?.thread,
-            provider: has_usable_provider(platform, window),
-            began_us,
-        })
+        probe(platform, window)
     }
 }
 

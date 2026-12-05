@@ -93,6 +93,12 @@ pub fn item(number: RequestNumber, seq: u32, item: Item) -> Answer {
 /// `token`.
 #[must_use]
 pub fn tell(kind: EventKind, token: u64) -> Tell {
+    // A UI Automation focus is native only in a window whose API is UI
+    // Automation, which a class on NVDA's good list decides.
+    let window = match kind {
+        EventKind::UiaFocus => window_of_class(1, "RAIL_WINDOW"),
+        _ => TellWindow::NoWindow,
+    };
     Tell {
         kind,
         process: Pid(40),
@@ -104,7 +110,7 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
         },
         cached: PropertyValues::default(),
         payload: Payload::None,
-        window: TellWindow::NoWindow,
+        window,
         checked: None,
     }
 }
@@ -112,9 +118,19 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
 /// A foreground event of window `handle`.
 #[must_use]
 pub fn foreground(handle: u64) -> Tell {
+    Tell {
+        window: window_of_class(handle, "Window"),
+        ..tell(EventKind::Foreground, handle)
+    }
+}
+
+/// The facts of window `handle` of class `class`, its own root and the
+/// foreground, in process 40.
+#[must_use]
+pub fn window_of_class(handle: u64, class: &str) -> TellWindow {
     let facet = || WindowFacet {
         handle: WindowHandle(handle),
-        class: "Window".to_owned(),
+        class: class.to_owned(),
         process: Some(Pid(40)),
         thread: 41,
     };
@@ -137,10 +153,7 @@ pub fn foreground(handle: u64) -> Tell {
         hidden_frame: false,
         hidden_frame_owned: false,
     };
-    Tell {
-        window: TellWindow::Found(Box::new(facts)),
-        ..tell(EventKind::Foreground, handle.0)
-    }
+    TellWindow::Found(Box::new(facts))
 }
 
 /// A peer's side of its pipe, kept by the protocol's rules, for what stands

@@ -118,10 +118,12 @@ Each item is taken by the kind of request that carries it (`Shared::item`): an
 event only from the desktop's follow or a watch, a process only from the
 desktop's, and any other pair is logged as malformed and dropped, as is an
 event whose payload is not its kind's (`Event::agrees`). Each event becomes an
-`Event` as it is queued (`machinery/event.rs`): a UI Automation focus the
-focus job's, any other an event job's ("Handling an event"). A UI Automation focus
-whose element has no keyboard focus (`focus::unfocused`) is queued as no
-focus, so it ends no caret watch, as NVDA drops it before its queue. A repeat
+`Event` as it is queued (`machinery/event.rs`): a UI Automation or MSAA focus
+the focus job's, any other an event job's ("Handling an event"). A focus that
+NVDA drops before its queue is queued as no focus, so it ends no caret watch
+(`focus::dropped_on_arrival`): a UI Automation focus whose element has no
+keyboard focus or whose window's class says MSAA, and an MSAA focus whose
+window's class says UI Automation. A repeat
 of the last focus accepted is queued as a focus and dropped at its turn:
 NVDA judges a repeat at arrival against the last focus queued, a fact Core
 does not hold, so a return to the last focus accepted while a newer focus
@@ -132,26 +134,41 @@ record alone, and may get an event that only another wanted.
 `Shared.programs` keeps the programs the listener told of, each with its
 `AppName` parsed once from the `Process` item's name, so that the next
 listener tells which have closed and the focus commit names each line
-entry's program ("Settings").
+entry's program ("Settings"). The same items queue an in-turn
+`applications::Job`, which makes or drops the process's record in
+`core.applications` (`machinery/applications.rs`): each window's API
+verdict, from a probe, standing half a second from the probe's start (NVDA's
+`UIAWindowHandleCache`). A job whose tell or answer carries a probe writes
+it, unless a verdict on that window stands; every walk is sent the verdicts
+standing for its process, so that a reader probes only a window with none.
 
 ## The focus
 
 `core.focus` is the one record of the committed focus (`machinery/focus.rs`),
 and only the machinery writes it. Its lifecycle is one value: `Starting`, with
 no focus yet; `Live`, with the commit's number, its line (the focus and its ancestors, nearest first, each with its
-identity, nearest window, its program's name and `features::FocusRead`), whether the program's
+identity, nearest window, its program's name and `features::FocusRead`, and
+each ancestor with `Kept`: the outpost's node of it, or `Unkept` for one the
+listener read), whether the program's
 node of it was found, with that node and its watch, and the late results
-begun for it; and `Detached` once its node's reader ended, keeping the number
-and the line and no reference. Beside it is the last focus accepted, the
-listener's token of the newest focus Core executed. `core.focus()` reads it:
-`node()` and `window()`.
+begun for it; and `Detached` once a reader whose node the line holds ended,
+keeping the number and a `Line<()>`, which can hold no reference. Beside it
+is the last focus accepted: the listener's token of a UI Automation focus, or
+the identity read of an MSAA one. `core.focus()` reads it: `node()` and
+`window()`. A walk is told where to stop by `held()`: each entry by its
+runtime id, else by its node, which the outpost meets by NVDA's equality.
 
 A UI Automation focus becomes the focus job, `focus::Job`, which runs NVDA's
 order: it judges the event against the last focus accepted, writing nothing;
-reads the element with `Cx::read_event`, its walk stopping at the line held,
+judges whether the element is native (`isNativeUIAElement`): its window's
+class, else the verdict standing, else the tell's probe, written first, and a
+focus with no window is not; reads the element with `Cx::read_event`, its walk
+stopping at the line held,
 however that line was committed, as NVDA compares with whatever ancestors it
-holds;
-asks the program for its focus, which is the node only when it is the element
+holds, or at the first MSAA window, `WalkEnd::Msaa`, which the program's
+outpost completes in one request with its focus (`plan::completion`), so
+that the meeting point and the pump are judged on the whole line;
+asks the program for its focus when there was no completion, which is the node only when it is the element
 read; commits, in one transition that replaces the old `Live` (dropping the old
 watch and, for another object, the late results) and writes the last focus
 accepted; cuts speech when the walk met nothing; then runs the `FocusEntered`
@@ -166,6 +183,17 @@ node's reader ends. Each line entry keeps `Reported`, what was last said of
 the control (`features/announcement.rs`); only the announcement's `speak` and
 `remember` write it. Each also keeps the control's behaviours ("Behaviours"),
 chosen as the commit brings it into the line.
+
+An MSAA focus runs NVDA's order (`IAccessibleHandler/__init__.py` 692 to
+787): where its window's class decides nothing and no verdict stands, a lone
+read of the window's `UiaProvider` answers a probe, which is written as a
+walk's are and judges the job, and a UI Automation window ends the job; an
+answer without the probe is malformed and ends the job; then one outpost plan reads the object, redirected to a list's
+focused child (`plan::of_msaa_event`), and its ancestors; the repeat test
+judges the identity read against an MSAA last focus accepted only; and the
+object or an ancestor must be focused (`shouldAllowIAccessibleFocusEvent`),
+read live, by a second walk of states alone when the first met the line held.
+The pump, the commit, the cut and the lists are the UI Automation focus's.
 
 `Cx::focus_now(node)` is the executed focus: it reads the node and its
 ancestors, commits it and runs its lists inside the calling job, with neither

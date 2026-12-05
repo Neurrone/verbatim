@@ -86,7 +86,14 @@ handled by the console module are rejected; a `SysListView32` child
 focus while the parent claims focus is accepted only with state checks;
 and `processFocusNVDAEvent` refuses objects whose `shouldAllowIAccessibleFocusEvent`
 is false (an overlay hook — objects can veto focus claims, used heavily
-where controls lie about focus).
+where controls lie about focus). Before that check, a focus event on a list
+is taken as one on its focused child, since some lists fire focus at child 0
+while a child has it: an event at child 0 whose object's role is a list, or
+on the client object of a window whose class contains `SysListView32`,
+becomes the child the object's `accFocus` names, when that is an integer
+child above 0 other than the event's; NVDA makes that object of the list's
+own `IAccessible` and the child id, with no further call, and keeps the
+event's object when `accFocus` fails.
 
 ## Object wrapping and identity
 

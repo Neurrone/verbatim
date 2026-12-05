@@ -15,7 +15,7 @@ use super::ids::{IdRef, Node};
 use super::set::PropertySet;
 use crate::ActionName;
 use crate::property::PropertyId;
-use crate::request::NodeWindow;
+use crate::request::{NodeWindow, Probe};
 
 pub use super::batch::{
     Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
@@ -320,6 +320,10 @@ walks! {
         until: Vec<batch::Known>,
         /// The most ancestors.
         depth: u32,
+        /// Whether the subject is the first of them, and may itself be met.
+        include_subject: bool,
+        /// Core's standing verdicts on the windows the walk may cross.
+        verdicts: Vec<batch::Verdict>,
     } => Line<S>, |walked| Line::parse(walked);
     /// Its subject's descendants, in tree order.
     Descendants {
@@ -335,6 +339,8 @@ pub struct Line<S, N = IdRef<Node>> {
     pub ancestors: Vec<Found<S, N>>,
     /// Where the walk ended.
     pub end: WalkEnd,
+    /// The provider probes it made, for Core to write as its verdicts.
+    pub probes: Vec<Probe>,
 }
 
 /// What the listener read of an event's element. It has no node, since the
@@ -355,6 +361,7 @@ impl<S> Heard<S> {
             Line {
                 ancestors: ancestors.map(Found::without_node).collect(),
                 end: line.end,
+                probes: line.probes,
             }
         };
         Self {
@@ -370,6 +377,7 @@ impl<S: PropertySet> Line<S> {
         Ok(Self {
             ancestors: ancestors.collect::<Result<_, _>>()?,
             end: walked.end,
+            probes: walked.probes,
         })
     }
 }

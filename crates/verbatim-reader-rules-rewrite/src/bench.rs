@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
+use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{Batch, BatchStep, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
@@ -92,6 +93,9 @@ pub struct Bench {
     pub server: Rc<RefCell<Server>>,
     /// What the test's next message says Core holds.
     pub held: HeldView,
+    /// The windows whose provider probe times out in each platform made
+    /// after it is set ([`WorldPlatform::busy`]).
+    pub busy: BTreeSet<WindowHandle>,
     workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
     jobs: VecDeque<(WorkerId, Job<Element>, Names<Element>)>,
     did: Vec<Did>,
@@ -117,6 +121,7 @@ impl Bench {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
             },
+            busy: BTreeSet::new(),
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
             did: Vec::new(),
@@ -128,6 +133,7 @@ impl Bench {
     pub fn platform(&self, now: u64) -> WorldPlatform {
         let mut platform = WorldPlatform::new(Rc::clone(&self.server));
         platform.now = SimTime(now);
+        platform.busy.clone_from(&self.busy);
         platform
     }
 

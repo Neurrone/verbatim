@@ -194,6 +194,7 @@ pub(super) fn values(
                     | PropertyId::FocusedWithin
                     | PropertyId::MsaaAddress
                     | PropertyId::WindowShown
+                    | PropertyId::UiaProvider
                     | PropertyId::IsContent => None,
                 },
             })

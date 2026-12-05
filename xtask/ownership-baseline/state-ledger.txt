@@ -53,6 +53,7 @@ NotSend.0: PhantomData<*const ()> -- handle
 Core.peers: Peers -- owner
 Core.features: Features -- owner
 Core.focus: Focus -- owner the focus's record
+Core.applications: Applications -- owner the applications' records
 Core.presses: Presses -- owner the press count
 Core.settings: Settings -- owner the settings record: the base, the profiles with their triggers, the user's choice and the hold
 Core.queue: Queue -- owner
@@ -71,6 +72,7 @@ FocusRead.value: props::Value -- cache-of-application-data the control's value, 
 FocusRead.states: props::States -- cache-of-application-data the control's states, as its program said them when the focus entered it or a change told them since
 FocusRead.description: props::Description -- cache-of-application-data the control's description, as its program said it when the focus entered it or a change told it since
 Job::Peers.0: peers::Job -- owner
+Job::Applications.0: applications::Job -- owner
 Job::Focus.0: focus::Job -- owner a queued focus job
 Job::Event.0: handling::Job -- owner a queued event job
 Job::Probe.0: probe::Job -- owner
@@ -126,6 +128,18 @@ Probe.due: Option<Ticket> -- handle
 Probe.speech: BTreeMap<u64, Ticket> -- handle
 Probe._not_send: NotSend -- handle
 
+## crates/verbatim-core-rewrite/src/machinery/applications.rs
+Applications.by_process: BTreeMap<Pid, Application> -- owner each application the listener told of, by its process
+Applications._not_send: NotSend -- handle
+Application.process: ProcessKey -- owner which run of its process it is
+Application.backends: BTreeMap<WindowHandle, Verdict> -- cache-of-application-data each window's API verdict, from its probe
+Verdict.by: Backend -- cache-of-application-data
+Verdict.at: Time -- cache-of-application-data
+Job.0: Told -- owner
+Told::Started.0: Pid -- owner
+Told::Started.1: ProcessKey -- owner
+Told::Exited.0: Pid -- owner
+
 ## crates/verbatim-core-rewrite/src/machinery/commands.rs
 Command.name: CommandName -- configuration
 Command.scope: Scope -- configuration
@@ -177,10 +191,10 @@ Effect::ClosePipe.0: PeerGeneration -- owner
 Effect::Say.0: UtteranceId -- owner
 Effect::Say.1: KeySeq -- owner
 Effect::Say.2: Speech -- owner
+Effect::Profiles.0: Stack -- owner the profile stack told to the speech process at that step
 Effect::Cull.0: Vec<UtteranceId> -- owner
 Effect::SendKeys.0: Vec<SentTransition> -- owner
 Effect::Press.0: Chord -- owner
-Effect::Profiles.0: Stack -- owner the profile stack told to the speech process at that step
 Effect::Check.0: Vec<(RequestNumber, WindowHandle)> -- owner
 Effect::Work.0: RequestNumber -- owner
 Effect::Work.1: ShellWork -- owner
@@ -283,13 +297,14 @@ Focus._not_send: NotSend -- handle
 Now::Live.0: Box<Live> -- owner the committed focus while its node's reader runs
 Now::Detached.0: Box<Detached> -- owner the committed focus after its node's reader ended
 Live.generation: FocusGeneration -- owner the number of the committed focus's commit
-Live.line: Line -- owner the committed focus and its ancestors as read
+Live.line: Line<Kept> -- owner the committed focus and its ancestors as read
 Live.reach: Reach -- owner whether the program's node of the focus was found, and if so the node and its watch
 Live.late: BTreeMap<FocusSlot, Ticket> -- request-table the late results begun for this focus
 Detached.generation: FocusGeneration -- owner the number of the commit whose reader ended
-Detached.line: Line -- owner what Core knew of the focus and its ancestors after its node's reader ended
+Detached.line: Line<()> -- owner what Core knew of the focus and its ancestors after a reader whose node it held ended
 Line.focus: LineEntry -- owner the focus: one line entry
-Line.ancestors: Vec<LineEntry> -- owner its ancestors, nearest first
+Line.ancestors: Vec<(LineEntry, N)> -- owner its ancestors, nearest first
+Kept::Node.0: IdRef<Node> -- owner the program's node of an ancestor
 LineEntry.identity: Option<Identity> -- owner which object the control is
 LineEntry.window: NodeWindow -- owner the control's nearest window
 LineEntry.app: AppName -- ordered-snapshot the name of the program serving the control's window as of the commit, beside `Told.name`, which the program record drops when the process exits
@@ -299,6 +314,7 @@ LineEntry.reported: Reported -- owner what was last said of the control
 Reach::Watched.node: IdRef<Node> -- owner the program's node of the focus
 Reach::Watched.watch: Ticket -- handle the focus's watch, as a ticket
 LastAccepted::Element.token: IdRef<Token> -- owner the listener's reference to the last accepted element
+LastAccepted::Object.identity: Option<Identity> -- owner the identity read of the last accepted MSAA object
 FocusGeneration.0: NonZeroU64 -- owner the value of a commit's number
 FocusNode.node: IdRef<Node> -- handle the program's node of the commit a caret command was bound to
 FocusNode.of: FocusGeneration -- handle the commit a caret command was bound to
@@ -440,10 +456,10 @@ Settings._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/speech.rs
 Speech.0: Vec<UtteranceSegment> -- owner
-Utterances.last: u64 -- owner
 Subject::Control.0: Identity -- ordered-snapshot the control a focus utterance announced, fixed at its Say as NVDA's command keeps its object
 Sent::Plain.0: Marks -- request-table
 Sent::Focus.0: Subject -- owner
+Utterances.last: u64 -- owner
 Utterances.sent: BTreeMap<u64, Sent> -- request-table
 Utterances._not_send: NotSend -- handle
 
@@ -1232,7 +1248,7 @@ Subject::Node.0: IdRef<Node> -- owner the node a step is about
 Subject::Token.0: IdRef<Token> -- owner the event's element a step is about
 Subject::Token.1: Sealed -- handle
 Subject::Msaa.ids: MsaaIds -- owner the MSAA object a step is about
-Subject::Msaa.redirect: bool -- owner whether the focus redirect applies to a step's MSAA object
+Subject::Msaa.redirect: Redirect -- owner whether the focus redirect applies to a step's MSAA object
 Subject::Route.0: Box<Route> -- owner the route to the element a step is about
 Subject::Window.which: WindowOf -- owner the window a step is about
 Subject::Window.backend: Backend -- owner the backend a step's window is read through
@@ -1249,6 +1265,7 @@ Route.end: WalkEnd -- owner where a route's chain goes on above its steps
 WalkEnd::Met.0: u32 -- owner the place in the request's list of the known ancestor a walk met
 WalkEnd::ContinueFrom.0: WindowHandle -- owner the window whose object a chain goes on from after a failed step
 WalkEnd::PlainFrom.0: WindowHandle -- owner the window a chain goes on from by plain windows at its depth
+WalkEnd::Msaa.0: WindowHandle -- owner the MSAA window the listener's walk stopped at, which the program's outpost goes on from
 Point::Held.anchor: IdRef<Anchor> -- owner
 Point::Held.offset: u32 -- owner
 Point::Of.0: StepPlace -- owner
@@ -1294,8 +1311,6 @@ IdRef.reference: Reference -- owner
 IdRef.kind: PhantomData<fn() -> K> -- handle
 
 ## crates/verbatim-model/src/peer/message.rs
-Running::Opened.created: u64 -- cache-of-application-data
-Running::Opened.identity: String -- cache-of-application-data
 Time.0: u64 -- owner
 RequestNumber.0: NonZeroU64 -- owner
 ToPeer::Ask.0: Ask -- owner
@@ -1317,6 +1332,8 @@ HeldView.ids: BTreeSet<Id> -- owner
 Handled::Through.0: Position -- owner
 ProcessKey.pid: Pid -- owner
 ProcessKey.created: Option<u64> -- owner
+Running::Opened.created: u64 -- cache-of-application-data
+Running::Opened.identity: String -- cache-of-application-data
 
 ## crates/verbatim-model/src/peer/position.rs
 Position.0: NonZeroU64 -- owner
@@ -1331,9 +1348,9 @@ MergeKey.kind: EventKind -- owner
 MergeKey.property: Option<PropertyId> -- owner
 MergeKey.of: Merged -- owner
 Merged::Element.0: ElementKey -- owner
-ElementKey.0: RuntimeId -- owner
 Merged::Object.0: MsaaIds -- owner
 Merged::Window.0: WindowHandle -- owner
+ElementKey.0: RuntimeId -- owner
 Checked.probe: Option<Probe> -- owner the provider probe of a told element's nearest window
 Checked.keyboard_focus: Option<Read<bool>> -- owner whether a told element had the keyboard focus at delivery
 Checked.kept: Kept -- owner the elements the listener keeps with a told element's runtime id

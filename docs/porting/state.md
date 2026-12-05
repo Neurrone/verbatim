@@ -47,15 +47,16 @@ struct Focus { now: Now, accepted: LastAccepted }
 enum Now {
     Starting,                    // no "no focus yet" value stands in
     Live(Box<Live>),
-    Detached(Box<Detached>),     // after its node's reader ended: no references
+    Detached(Box<Detached>),     // after a reader whose node the line holds ended: no references
     // planned: Sleeping { restore }, on the secure desktop, taking Live or Detached only
 }
-struct Live { generation: FocusGeneration, line: Line, reach: Reach, late: BTreeMap<FocusSlot, Ticket> }
-struct Detached { generation: FocusGeneration, line: Line }
-struct Line { focus: LineEntry, ancestors: Vec<LineEntry> }   // nearest first
+struct Live { generation: FocusGeneration, line: Line<Kept>, reach: Reach, late: BTreeMap<FocusSlot, Ticket> }
+struct Detached { generation: FocusGeneration, line: Line<()> }
+struct Line<N> { focus: LineEntry, ancestors: Vec<(LineEntry, N)> }   // nearest first; the focus's node is Reach's alone
+enum Kept { Node(IdRef<Node>), Unkept }   // the outpost's node of an ancestor, by which a walk meets an MSAA one; Unkept: the listener read it
 struct LineEntry { identity: Option<Identity>, window: NodeWindow, app: AppName, read: FocusRead, composed: Composed, reported: Reported }
 enum Reach { Watched { node: IdRef<Node>, watch: Ticket }, Unfound }
-enum LastAccepted { None, Element { token: IdRef<Token> } }
+enum LastAccepted { None, Element { token: IdRef<Token> }, Object { identity: Option<Identity> } }   // Object: an MSAA focus, by its identity as read
 struct Composed { plain: Behaviours, edit: Option<EditFacts> /* .. one field per behaviour that keeps facts */ }
 ```
 
@@ -127,7 +128,7 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
 
 ## Core: `Application`, one per process
 
-Created only with its identity, its process id and its creation time, by the listener's `Process` item, so identity is never optional, and dropped at its `ProcessExited` item, which is its lifecycle: one struct, each per-feature fact one map.
+Created only with its identity, its process id and its creation time, by the listener's `Process` item, so identity is never optional, and dropped at its `ProcessExited` item, which is its lifecycle: one struct, each per-feature fact one map. Built as `core.applications` (`machinery/applications.rs`) with `process` and `backends` alone, each made and dropped by an in-turn job the driver queues at those items; the other fields come with their features.
 
 ```rust
 struct Application {
@@ -146,7 +147,7 @@ enum Link { Starting { waiting: Vec<Out>, due: Option<Due> }, Up(Generation) }  
 ```
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`.
-- A window's backend verdict: `enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }`; a window not probed has no entry. The verdict rides on the tell its probe was made for and is written by that tell's job, in turn; the listener's `probes` record only which probes it has begun.
+- A window's backend verdict: `enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }`; a window not probed has no entry. The verdict rides on the tell or the walk's answer its probe was made for and is written by that job, in turn, unless one stands; it stands half a second from its probe's start, and every walk is sent those standing. The listener's `probes` record only which probes it has begun. Built as `Verdict { by, at }` alone: no reader yet tells a failed probe from one that found no provider, and both are MSAA.
 - The terminal monitor, a record of `Core`'s beside the applications' and a request owner, written only by its handler (the design's "Core's state"). It owns every terminal's model until that terminal ends, and the focused terminal's reading state (Dickson, 2026-12-04):
   ```rust
   enum Reading {
@@ -213,7 +214,7 @@ enum Waits { Nothing, Answer(RequestNumber), CaretWatch(RequestNumber), Work(Req
 struct Paused { front: Front, resume: Resume, runs: Runs }   // a job that asked to run what's pending, its future held by the driver
 enum Runs { Round, Of { of: Awaited, before: EntryId } }   // Of: the focus job's pump of its watch
 // planned: a menu slot, `enum MenuSlot { Empty, Held(Job) }`, and the last queued focus,
-// `enum LastQueuedFocus { None, Told { token: IdRef<Token>, place: Place, role: Role, since: Fence } }`, NVDA's lastQueuedFocusObject, written at arrival
+// `enum LastQueuedFocus { None, Told { token: IdRef<Token>, place: Place, role: Role, since: Fence }, Object { identity: Option<Identity> } }`, NVDA's lastQueuedFocusObject, written at arrival
 ```
 
 The pending facts are predicates over `waiting`, read as `Core::focus_waits` and `Core::command_waits`; the caps are planned as constants. "Run what's pending" pushes the running job on `paused` and begins a round; the round's entries run, and the paused job resumes before anything else once none waits ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The planned last queued focus is the driver's arrival bookkeeping, the one record it will write in `Queue` out of turn besides the line itself.

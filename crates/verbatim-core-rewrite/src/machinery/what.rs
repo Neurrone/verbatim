@@ -592,7 +592,8 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
         },
         On::Ancestor(_) => None,
         On::Element(EventObject::Element(element)) => {
-            let heard = cx.read_event::<ControlRead>(element, Vec::new(), 0).await?;
+            let heard = cx.read_event::<ControlRead>(element, Vec::new(), 0, Vec::new());
+            let heard = heard.await?;
             Some((heard.element.read, heard.element.identity))
         }
         // Neither reader keeps such an object, so nothing can read it.
@@ -875,8 +876,8 @@ fn becomes(event: &Event<On>) -> Becomes {
         EventKind::UiaWindowOpened => Becomes::Bare(|made| WindowOpened(made).into()),
         EventKind::UiaNotification => Becomes::Notification,
         // Focuses, which Core's focus job takes.
-        // TODO(port): the MSAA focus, the foreground, menus and the task
-        // switcher, as focuses (ADR 0003, "A focus").
+        // TODO(port): the foreground, menus and the task switcher, as
+        // focuses (ADR 0003, "A focus").
         EventKind::UiaFocus
         | EventKind::MsaaFocus
         | EventKind::Foreground
@@ -936,6 +937,7 @@ const fn changed(property: PropertyId) -> Becomes {
         | PropertyId::FocusedWithin
         | PropertyId::MsaaAddress
         | PropertyId::WindowShown
+        | PropertyId::UiaProvider
         | PropertyId::IsContent => Becomes::Nothing,
     }
 }

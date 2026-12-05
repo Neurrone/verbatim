@@ -13,6 +13,7 @@ mod front;
 mod gives_up;
 mod keys;
 mod kinds;
+mod msaa;
 mod peers;
 mod pump;
 mod queue;
@@ -86,6 +87,8 @@ struct Rig {
     bound: Option<Bound>,
     /// Where the last walk up the tree asked for stops.
     until: Option<String>,
+    /// The verdicts the last walk sent was given.
+    verdicts: Option<String>,
     /// The requests each check asked about.
     checked: Vec<Vec<RequestNumber>>,
     /// The check the shell has yet to answer.
@@ -122,6 +125,7 @@ impl Rig {
             judged: None,
             bound: None,
             until: None,
+            verdicts: None,
             checked: Vec::new(),
             asked_of: None,
             hung: Vec::new(),
@@ -213,6 +217,7 @@ impl Rig {
                             for step in batch.steps() {
                                 if let Op::Ancestors(walk) = &step.op {
                                     self.until = Some(format!("{:?}", walk.until));
+                                    self.verdicts = Some(format!("{:?}", walk.verdicts));
                                 }
                             }
                             self.named.clear();

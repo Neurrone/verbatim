@@ -20,7 +20,7 @@ use crate::machinery::commands::{self, Command};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::{events as handling, peers};
+use crate::machinery::{applications, events as handling, peers};
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
@@ -88,6 +88,8 @@ pub enum FocusSlot {
 pub enum Job {
     /// What becomes of a peer.
     Peers(peers::Job),
+    /// What the listener told of a process.
+    Applications(applications::Job),
     /// What a UI Automation focus becomes.
     Focus(focus::Job),
     /// What any other event a reader tells becomes.
@@ -112,7 +114,11 @@ impl Job {
                 Some(pressed) => Some(pressed.command()),
                 None => None,
             },
-            Self::Peers(_) | Self::Focus(_) | Self::Event(_) | Self::Commands(_) => None,
+            Self::Peers(_)
+            | Self::Applications(_)
+            | Self::Focus(_)
+            | Self::Event(_)
+            | Self::Commands(_) => None,
         }
     }
 }
@@ -192,6 +198,7 @@ macro_rules! entries {
 
 entries!(
     Peers,
+    Applications,
     Focus,
     Event,
     #[cfg(any(test, feature = "sim"))]

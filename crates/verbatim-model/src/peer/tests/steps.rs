@@ -157,6 +157,8 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
             subject: subject(),
             until: Vec::new(),
             depth: 1,
+            include_subject: false,
+            verdicts: Vec::new(),
             set: Vec::new(),
         }
         .into(),
@@ -368,6 +370,8 @@ fn a_step_past_a_bound_is_refused() {
             subject: focus(),
             until: Vec::new(),
             depth,
+            include_subject: false,
+            verdicts: Vec::new(),
             set: Vec::new(),
         })
     };

@@ -90,6 +90,7 @@ fn commit(rig: &mut Rig, follow: RequestNumber, number: u64, pids: &[u32]) -> Ve
         StepOutcome::Done(Done::Ancestors(Ancestry {
             ancestors: ancestors.collect(),
             end: WalkEnd::Top,
+            probes: Vec::new(),
         })),
     ];
     let mut did = rig.took();
@@ -297,6 +298,7 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
         StepOutcome::Done(Done::Ancestors(Ancestry {
             ancestors: Vec::new(),
             end: WalkEnd::Top,
+            probes: Vec::new(),
         })),
     ];
     rig.answer(Peer::Listener, Outcome::Result(Results { steps }));

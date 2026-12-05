@@ -68,6 +68,7 @@ pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, Re
         StepOutcome::Done(Done::Ancestors(Ancestry {
             ancestors,
             end: WalkEnd::Top,
+            probes: Vec::new(),
         })),
     ];
     rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
@@ -189,6 +190,7 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
         StepOutcome::Done(Done::Ancestors(Ancestry {
             ancestors: Vec::new(),
             end: WalkEnd::Top,
+            probes: Vec::new(),
         })),
     ];
     rig.answer(Peer::Listener, Outcome::Result(Results { steps }));

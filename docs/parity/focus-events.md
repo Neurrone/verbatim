@@ -58,6 +58,12 @@ Verbatim commits the ghost as NVDA does ([ADR 0003](../../books/dev/src/referenc
 - A move to the plain window's parent or siblings meets the edge, "No containing object", "No next" or "No previous", where NVDA reaches the desktop and the neighbouring top-level windows, which Core does not read. **Approved** (Dickson, 2026-11-19).
 - The task switcher's end over a ghost plays the sound, where NVDA is silent, and the application's answering again then says its window, where NVDA says nothing (Capture 3, case 4). **Pending**: built with no recorded decision.
 
+### The foreground window in the focus's line
+
+NVDA takes a foreground event on a window with no focus pending inside it as a focus on that window's object (`IAccessibleHandler/internalWinEventHandler.py` 36, `IAccessibleHandler/__init__.py` 816 to 894), so the focus inside that follows meets it in its line, and `focusEntered` runs only for the objects below it (`eventHandler.py` 402 to 419). Bringing Notepad to the front, NVDA says "{run}.txt - Notepad", then "Text editor document alpha beta" (`switching_windows`, step 3).
+
+Verbatim has no foreground record yet, so the focus's walk meets nothing above the text box: its line enters Notepad's window object and Notepad's client, both titled "{run}.txt - Notepad" (`switching_windows_commits_each_focus_and_enters_what_it_did_not_meet`). Focus speech is not yet ported, so nothing is said for either; once it is, the title would be said for each entry NVDA does not enter. **Pending** (Claude, 2026-12-06): matching needs the foreground record, new state, not a straight port.
+
 ### A focus whose element is gone before its read
 
 NVDA waits for every call of a focus's read, and loses the name of File Explorer's placeholder element when a main-loop pass comes between the event and its handling.

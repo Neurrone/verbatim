@@ -704,9 +704,15 @@ fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
         let run = token(world, "switching_windows").expect("a token");
         let notepad = format!("verbatim-e2e-switching_windows-{run}.txt - Notepad");
         let folder = format!("verbatim-e2e-switching_windows-explorer-folder-{run}");
+        // Each MSAA window gives its client and its window object, as
+        // NVDA's ancestors do: File Explorer's frame, its folder's window,
+        // and the crossing at its view's `DUIViewWndClassName` window.
         let explorer = [
             entered(&format!("{folder} - File Explorer")),
+            entered(&format!("{folder} - File Explorer")),
             entered(&folder),
+            entered(&folder),
+            Focused::Entered(None),
             Focused::Entered(None),
             entered("Explorer Pane"),
             entered("Folder Layout Pane"),
@@ -715,15 +721,29 @@ fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
             gained("Inner", true),
         ];
         let text_box = format!("verbatim-e2e-switching_windows-text-box-{run}");
+        // The listener's walk ends at the `NotepadTextBox` window, and
+        // Notepad's outpost goes on through its client and window object,
+        // then Notepad's. NVDA meets its foreground line above the text
+        // box's window object, which Core holds no entry for yet.
         let in_notepad = [
             entered(&notepad),
+            entered(&notepad),
+            Focused::Entered(None),
             Focused::Entered(None),
             gained("Text editor", true),
         ];
+        // The Windows Forms box's MSAA focus, its proxy's dropped: the
+        // form's client and window object, the edit's window object, and
+        // the edit's client, found.
         let setup = [
             in_notepad.to_vec(),
             explorer.to_vec(),
-            vec![entered(&text_box), gained("Text", false)],
+            vec![
+                entered(&text_box),
+                entered(&text_box),
+                entered("Text"),
+                gained("Text", true),
+            ],
         ];
         let steps = [
             explorer.to_vec(),
@@ -746,6 +766,8 @@ fn notepad_caret_commits_notepads_text_once() {
         let notepad = format!("verbatim-e2e-notepad_caret-{run}.txt - Notepad");
         let committed = [
             entered(&notepad),
+            entered(&notepad),
+            Focused::Entered(None),
             Focused::Entered(None),
             gained("Text editor", true),
         ];
@@ -788,13 +810,13 @@ const GAIN_FOCUS: [&str; 3] = ["hooks", "default::gain_focus", "super::probe::ga
 /// `focusEntered` for before its `gainFocus`, each numbered from one in its
 /// job.
 const FOCUS_JOBS: [(Option<u32>, u32); 7] = [
-    (None, 2),
-    (None, 7),
-    (None, 1),
-    (Some(1), 7),
+    (None, 4),
+    (None, 10),
+    (None, 3),
+    (Some(1), 10),
     (Some(2), 0),
     (Some(2), 0),
-    (Some(3), 2),
+    (Some(3), 4),
 ];
 
 #[test]
@@ -858,6 +880,43 @@ fn the_focus_has_an_edit_fields_text_only_in_notepads_document() {
     }
     for world in [CARET, CARET_AGAIN] {
         assert_eq!(texts_at_each_end(world), [Field; 4]);
+    }
+}
+
+/// The listener's walk from Notepad's document ends at the MSAA window of
+/// its `NotepadTextBox` (ADR 0003, "A UI Automation focus read"), which its
+/// outpost goes on from.
+#[test]
+fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
+    let mut replay = replay(SWITCHING);
+    every_step_replays(&mut replay, 3);
+    let ended = |line: &&String| {
+        line.contains("Core takes") && line.contains("end: Msaa(WindowHandle(129107052))")
+    };
+    assert_eq!(replay.trace.iter().filter(ended).count(), 2);
+}
+
+/// The Windows Forms box the setup focuses is taken from its MSAA focus, as
+/// NVDA takes it (`IAccessibleHandler/__init__.py` 692 to 787): its client
+/// object is found, in the box's window, with an edit field's text; the
+/// focus its UI Automation proxy raised is dropped, so it is the setup's
+/// last focus (`switching_windows_commits_each_focus_and_enters_what_it_did_not_meet`).
+#[test]
+fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
+    for (world, box_window) in [(SWITCHING, 96_732_510), (SWITCHING_AGAIN, 102_433_210)] {
+        let mut replay = replay(world);
+        while let Some(due) = replay.release()
+            && !matches!(due.what, What::Step(_))
+        {}
+        assert_eq!(missed(&replay), []);
+        assert!(told(&replay, EventKind::MsaaFocus));
+        let core = replay.records();
+        let focus = core.focus();
+        let window = focus.window().map(|window| window.handle);
+        assert_eq!(window, Some(verbatim_model::WindowHandle(box_window)));
+        assert!(focus.node().is_some());
+        let text = verbatim_core_rewrite::features::focus_text(&core);
+        assert_eq!(text, FocusTextKind::Field);
     }
 }
 

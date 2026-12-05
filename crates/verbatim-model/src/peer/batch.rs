@@ -21,7 +21,7 @@ pub use crate::batch::{
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
 use crate::property::{PropertyId, PropertyValues, RuntimeId};
-use crate::request::{FollowGroup, MsaaIds, NodeWindow, RouteStep};
+use crate::request::{FollowGroup, MsaaIds, NodeWindow, Probe, RouteStep};
 use crate::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES, Pid,
     SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,
@@ -40,12 +40,12 @@ pub enum Subject {
     /// An element the reader kept for a tell. Only the read of an event's
     /// element writes one ([`of_event`](super::plan::of_event)).
     Token(IdRef<Token>, #[serde(skip, default = "Sealed::new")] Sealed),
-    /// An MSAA object, with or without NVDA's focus redirect.
+    /// An MSAA object, with or without NVDA's redirect of a focus event.
     Msaa {
         /// Its ids.
         ids: MsaaIds,
-        /// Whether the focus redirect applies.
-        redirect: bool,
+        /// Which redirect applies.
+        redirect: Redirect,
     },
     /// An element the listener read, found by its path in the program. Core
     /// makes none yet.
@@ -71,6 +71,31 @@ pub enum Subject {
         /// The node's place in its list.
         index: u32,
     },
+}
+
+/// Whether a [`Subject::Msaa`] is read with NVDA's redirect of a focus event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Redirect {
+    /// None: the object the ids name.
+    No,
+    /// A focus event's: a list at child 0, or a client of a window whose
+    /// class contains `SysListView32`, is taken as its focused child, when
+    /// that is an integer child above 0 other than the event's
+    /// (`docs/nvda/msaa.md`, "Pump-time processing"). The object read is
+    /// held by the event's window and object with that child.
+    ListChild,
+}
+
+/// Core's standing verdict on the API a window is read through, sent with
+/// a walk so that it makes no probe of that window, as NVDA keeps its
+/// verdicts for half a second (`docs/parity/backends.md`, "The UIA provider
+/// probe").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Verdict {
+    /// The window.
+    pub window: WindowHandle,
+    /// Its API.
+    pub backend: Backend,
 }
 
 /// The proof that a [`Subject::Focus`] or [`Subject::Token`] was written by
@@ -132,7 +157,7 @@ impl From<&IdRef<Node>> for Subject {
 }
 
 /// An ancestor Core already knows, at which a walk up the tree stops.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Known {
     /// An element, by its runtime id.
     Runtime(RuntimeId),
@@ -173,6 +198,10 @@ pub enum WalkEnd {
     PlainFrom(WindowHandle),
     /// At its depth, with no window to go on from.
     DepthLimit,
+    /// At a window read through MSAA, at which the listener's walk of a UI
+    /// Automation focus stops: the program's outpost goes on from this
+    /// window's client object (ADR 0003, "A UI Automation focus read").
+    Msaa(WindowHandle),
 }
 
 /// Which point of an earlier step's answer a [`Point::Of`] names.
@@ -365,6 +394,10 @@ steps! {
         until: Vec<Known>,
         /// The most ancestors, at most [`MAX_DEPTH`].
         depth: u32,
+        /// Whether the subject is the first of them, and may itself be met.
+        include_subject: bool,
+        /// Core's standing verdicts on the windows the walk may cross.
+        verdicts: Vec<Verdict>,
         /// The properties of each.
         set: Vec<PropertyId>,
     } => Ancestry,
@@ -624,6 +657,9 @@ pub struct Ancestry {
     pub ancestors: Vec<NodeRead>,
     /// Where the walk ended.
     pub end: WalkEnd,
+    /// The provider probes it made of windows no class or verdict decided,
+    /// for Core to write as its verdicts.
+    pub probes: Vec<Probe>,
 }
 
 /// A node a walk down the tree answered.
@@ -1189,12 +1225,14 @@ names_no_ids!(
     Order,
     PointOf,
     RangeText,
+    Redirect,
     Relation,
     StepPlace,
     StepRefusal,
     Vitals,
     View,
     Waited,
+    Verdict,
     Walk,
     WalkEnd,
     WindowOf,

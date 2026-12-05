@@ -257,14 +257,23 @@ tell, Core asks", which the protocol below carries.
   its `Placement` in the reader's order and a `spare` node and anchor
   held while it is out. An operation names its object by a `Subject`: a
   node, a listener's `Kept` element with its `keep` mark, an `Msaa`
-  object with or without NVDA's redirect, a `Route`, a `Window` by
-  `WindowOf` with its backend and `visible`, the application's `Focus`,
+  object with its `Redirect` (`No`, or the event's `ListChild` to a list's
+  focused child), a `Route`, a `Window` by
+  `WindowOf` with its backend and `visible`, the application's `Focus`
+  (UI Automation's focused element),
   or an earlier step's `Result` or `Item` by `Place`; a text operation
   starts at a `Point`, one Core names or `Point::Of` an earlier caret or
   chunk start. Each step answers a `StepOutcome`: `Done` with its kind's
   result (`Done`: today's `NodeRead`, `FocusRead` and `SentenceMoved`
   among them, and `Tested`, `Ancestry`, `Descended`, `CaretAt`, `Chunks`,
-  `RangeText`, `SelectionCompared`, `Selected`, `Located`, `Waited`),
+  `RangeText`, `SelectionCompared`, `Selected`, `Located`, `Waited`).
+  An `Ancestors` walk may include its subject first, and carries Core's
+  standing `Verdict`s, each a window's API; its `Ancestry` ends at a
+  `WalkEnd`, `Msaa(window)` among them where the listener stops for the
+  program's outpost to complete it, and returns the `Probe`s it made of
+  windows no verdict or class decided. `plan::completion` is that
+  completion with the program's focus, and `plan::of_msaa_event` the read of
+  an MSAA focus's object and its ancestors),
   `Refused` (`StepRefusal`), `NotThere` (`Missing`), `Failed` or
   `Skipped`. `parse` turns a batch as it arrives into a `Parsed` one for
   a `ReaderKind`, or refuses it whole with a `Malformed` reason: more than
@@ -284,9 +293,11 @@ tell, Core asks", which the protocol below carries.
   any of a list, a state, `All`, `Any`, `Not`), and its one evaluator,
   `Matcher::evaluate`, which reads through a callback lazily in the
   matcher's order, each property once, stopping at the first value that
-  decides. The property table holds the four a batch's reads add:
+  decides. The property table holds the five a batch's reads add:
   `FocusedWithin`, `MsaaAddress` (`PropertyValue::MsaaAddress`, a
-  `HeldIds`), `WindowShown` and `IsContent`.
+  `HeldIds`), `WindowShown`, `IsContent` and `UiaProvider`
+  (`PropertyValue::Probe`), the probe of the object's window for a usable
+  UI Automation provider, with its start, read alone.
 - `request`: the shared request list's envelope. `Ask` is a request as
   Core sends it, numbered (`RequestNumber`) and naming its window,
   asking a `Question`, which is a `Batch`, answered `Reply::Steps`, one

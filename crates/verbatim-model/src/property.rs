@@ -16,7 +16,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::request::HeldIds;
+use crate::request::{HeldIds, Probe};
 use crate::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
 
 /// One property of the table, as a request names it and an answer carries
@@ -116,6 +116,13 @@ pub enum PropertyId {
     /// Whether UI Automation counts the object both a control and a
     /// content element.
     IsContent,
+    /// The provider probe of the object's window, timed from its start:
+    /// whether the window has a UI Automation provider NVDA uses
+    /// (`docs/parity/backends.md`, "The UIA provider probe"); absent for a
+    /// UI Automation object. Read for the focus job alone, which writes
+    /// Core's verdict from it as it writes a walk's probes (Claude,
+    /// 2026-12-06).
+    UiaProvider,
 }
 
 impl PropertyId {
@@ -155,6 +162,7 @@ impl PropertyId {
             Self::MsaaAddress => &MSAA_ADDRESS,
             Self::WindowShown => &WINDOW_SHOWN,
             Self::IsContent => &IS_CONTENT,
+            Self::UiaProvider => &UIA_PROVIDER,
         }
     }
 
@@ -200,6 +208,8 @@ pub enum ValueKind {
     TextSummary,
     /// A [`HeldIds`].
     MsaaAddress,
+    /// A [`Probe`].
+    Probe,
 }
 
 /// How much a property costs to read, which the bulk-read gate judges: a
@@ -330,6 +340,8 @@ pub enum MsaaRead {
     Address,
     /// Whether the object's window is visible, by `IsWindowVisible`.
     WindowShown,
+    /// The provider probe of the object's window, with its start.
+    UiaProvider,
 }
 
 /// How `IAccessible2` reads a property. Empty until `IAccessible2` is read
@@ -965,6 +977,17 @@ const IS_CONTENT: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+const UIA_PROVIDER: PropertyEntry = PropertyEntry {
+    id: PropertyId::UiaProvider,
+    name: "uia provider",
+    kind: ValueKind::Probe,
+    uia: None,
+    msaa: Some(MsaaRead::UiaProvider),
+    ia2: None,
+    cost: Cost::Alone,
+    detail: None,
+};
+
 /// The whole table, in [`PropertyId`] order.
 pub const PROPERTIES: &[PropertyEntry] = &[
     NAME,
@@ -999,6 +1022,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     MSAA_ADDRESS,
     WINDOW_SHOWN,
     IS_CONTENT,
+    UIA_PROVIDER,
 ];
 
 /// A UI Automation runtime id.
@@ -1053,6 +1077,8 @@ pub enum PropertyValue {
     /// The MSAA ids an object was reached at, and the child id it is held
     /// by.
     MsaaAddress(HeldIds),
+    /// A window's provider probe.
+    Probe(Probe),
 }
 
 /// What an object's text says of it, as NVDA's object speech reads it
@@ -1086,6 +1112,7 @@ impl PropertyValue {
             Self::TableCounts(_) => ValueKind::TableCounts,
             Self::TextSummary(_) => ValueKind::TextSummary,
             Self::MsaaAddress(_) => ValueKind::MsaaAddress,
+            Self::Probe(_) => ValueKind::Probe,
         }
     }
 }
@@ -1227,7 +1254,7 @@ pub fn answers_in_order(
 
 /// The properties as types, one marker per entry of the table.
 pub mod props {
-    use super::{Number, Property, PropertyId, PropertyValue};
+    use super::{Number, Probe, Property, PropertyId, PropertyValue};
     use crate::{CellPosition, Pid, StateSet, WindowHandle};
 
     macro_rules! marker {
@@ -1416,6 +1443,12 @@ pub mod props {
         bool,
         Flag
     );
+    marker!(
+        /// [`PropertyId::UiaProvider`].
+        UiaProvider,
+        Probe,
+        Probe
+    );
 }
 
 /// Declares a set of properties fixed at compile time: a struct with one
@@ -1542,7 +1575,7 @@ mod tests {
                 1
             );
         }
-        assert_eq!(PROPERTIES.len(), 32);
+        assert_eq!(PROPERTIES.len(), 33);
     }
 
     #[test]

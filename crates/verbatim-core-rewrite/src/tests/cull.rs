@@ -212,7 +212,11 @@ fn unidentified(number: u64) -> NodeRead {
 fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: WalkEnd) {
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(Done::Ancestors(Ancestry { ancestors, end })),
+        StepOutcome::Done(Done::Ancestors(Ancestry {
+            ancestors,
+            end,
+            probes: Vec::new(),
+        })),
     ];
     rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
 }

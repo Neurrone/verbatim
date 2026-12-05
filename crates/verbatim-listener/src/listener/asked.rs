@@ -561,7 +561,8 @@ impl Read {
                         | PropertyId::ChildCount
                         | PropertyId::FocusedWithin
                         | PropertyId::MsaaAddress
-                        | PropertyId::WindowShown => None,
+                        | PropertyId::WindowShown
+                        | PropertyId::UiaProvider => None,
                         PropertyId::IsContent => Some(PropertyValue::Flag(self.content)),
                     },
                 })

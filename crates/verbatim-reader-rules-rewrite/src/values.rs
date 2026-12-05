@@ -499,6 +499,11 @@ impl<P: Platform> Msaa<'_, P> {
                 let facts = self.platform.window(self.window);
                 facts.map(|facts| PropertyValue::Flag(facts.visible))
             }
+            // A window gone has no probe, and fails the read.
+            MsaaRead::UiaProvider => {
+                let probe = crate::node::probe(self.platform, self.window);
+                Some(PropertyValue::Probe(probe.ok_or(CallError::Gone)?))
+            }
             MsaaRead::TreeViewChildCount => self.tree_children()?.map(PropertyValue::Count),
             MsaaRead::FocusedWithin => Some(PropertyValue::Flag(self.focused_within()?)),
             MsaaRead::Address => {

@@ -9,14 +9,15 @@ use std::sync::Arc;
 use verbatim_model::matcher::Matcher;
 use verbatim_model::peer::batch::{
     Ancestry, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
-    NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, View, Walk, WalkEnd,
+    NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk,
+    WalkEnd,
 };
 use verbatim_model::peer::{Bound, Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
 
 use crate::arena::{Arena, Held, Names, Node};
 use crate::event::read_program;
-use crate::node::Finder;
+use crate::node::{Crossing, Finder};
 use crate::platform::{self, CallError, Platform, Transit};
 use crate::run::{Found, Opened, Owners, Run};
 use crate::text::Miss;
@@ -131,6 +132,15 @@ impl<P: Platform> Segment<'_, P> {
         }
     }
 
+    /// What a walk of this run is lent, with Core's standing `verdicts`.
+    fn crossing<'v>(&self, verdicts: &'v [Verdict]) -> Crossing<'v> {
+        Crossing {
+            verdicts,
+            stops_at_msaa: self.run.stops_at_msaa(),
+            probes: Vec::new(),
+        }
+    }
+
     fn finder<'b>(&'b self, platform: &'b mut P) -> Finder<'b, P> {
         Finder {
             platform,
@@ -189,20 +199,14 @@ impl<P: Platform> Segment<'_, P> {
             Op::Related(step) => {
                 let node = self.one(platform, &step.subject)?;
                 let cache = cache_for(&step.set);
-                let nodes = self
-                    .finder(platform)
-                    .related(&node, step.relation, &cache)?;
+                // A parent it reads takes no verdict, and keeps no probe.
+                let mut crossing = self.crossing(&[]);
+                let nodes =
+                    self.finder(platform)
+                        .related(&node, step.relation, &mut crossing, &cache)?;
                 Done::Related(self.read_all(platform, nodes, &step.set, found)?)
             }
-            Op::Ancestors(step) => {
-                let node = self.one(platform, &step.subject)?;
-                let cache = cache_for(&step.set);
-                let walk = (step.until.as_slice(), step.depth);
-                let (nodes, end) = self.finder(platform).ancestors(&node, walk, &cache)?;
-                let ancestors = self.read_all(platform, nodes, &step.set, found)?;
-                found.holds |= matches!(end, WalkEnd::Met(_));
-                Done::Ancestors(Ancestry { ancestors, end })
-            }
+            Op::Ancestors(step) => self.ancestors(platform, step, found)?,
             Op::Descendants(step) => {
                 let starts = self.subjects(platform, &step.subject)?;
                 let mut down = Down {
@@ -354,6 +358,30 @@ impl<P: Platform> Segment<'_, P> {
             node.object = Object::Uia(platform.refresh(element, &cache_for(set))?);
         }
         self.read_cached(platform, node, set, found)
+    }
+
+    /// A walk up from its subject, with the probes it made.
+    fn ancestors(
+        &mut self,
+        platform: &mut P,
+        step: &verbatim_model::peer::batch::Ancestors,
+        found: &mut Found,
+    ) -> Answered<Done> {
+        let node = self.one(platform, &step.subject)?;
+        let cache = cache_for(&step.set);
+        let walk = (step.until.as_slice(), step.depth, step.include_subject);
+        let mut crossing = self.crossing(&step.verdicts);
+        let (nodes, end) = self
+            .finder(platform)
+            .ancestors(&node, walk, &mut crossing, &cache)?;
+        let probes = crossing.probes;
+        let ancestors = self.read_all(platform, nodes, &step.set, found)?;
+        found.holds |= matches!(end, WalkEnd::Met(_));
+        Ok(Done::Ancestors(Ancestry {
+            ancestors,
+            end,
+            probes,
+        }))
     }
 
     fn read_all(

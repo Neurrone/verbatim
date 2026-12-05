@@ -23,6 +23,7 @@ use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 
+use super::applications;
 use super::commands::{self, Chord, Emulated, Refused, Resolved};
 use super::cx::Cx;
 use super::event::Event;
@@ -725,9 +726,13 @@ impl Shared {
                 let key = ProcessKey::of(pid, &running);
                 let name = AppName::of(&running);
                 self.programs.insert(pid, Told { key, name });
+                let made = applications::Job(applications::Told::Started(pid, key));
+                self.queue(made.into());
             }
             (Some(Carrier::Desktop), Item::ProcessExited { pid }) => {
                 self.programs.remove(&pid);
+                let dropped = applications::Job(applications::Told::Exited(pid));
+                self.queue(dropped.into());
                 let gone = Role::Outpost(pid).program();
                 for (_, up) in self.core.links.all_up() {
                     up.withdrawn
@@ -760,7 +765,7 @@ impl Shared {
             // The keys held were not for the desktop in front.
             self.core.keys.reset();
         }
-        let dropped = super::focus::unfocused(tell.checked.as_ref());
+        let dropped = focus::dropped_on_arrival(&tell);
         let kind = Kind::of_event(number, &tell, dropped);
         let (job, of) = match carrier {
             Carrier::Watch => {
@@ -1354,6 +1359,7 @@ impl Shared {
         filters.kinds.insert(EventKind::DesktopSwitch);
         // The focus job is Core's own.
         filters.kinds.insert(EventKind::UiaFocus);
+        filters.kinds.insert(EventKind::MsaaFocus);
         let Some(listener) = self.core.links.serving(Peer::Listener) else {
             return;
         };

@@ -103,6 +103,13 @@ impl<E> Run<E> {
         }
     }
 
+    /// Whether its walks stop at a window read through MSAA: the listener's
+    /// do, the run that reads owners, since an outpost completes the walk
+    /// (ADR 0003, "A UI Automation focus read").
+    pub(crate) const fn stops_at_msaa(&self) -> bool {
+        matches!(self.owners, Owners::Read(_))
+    }
+
     /// What it follows, if it opens a follow.
     #[must_use]
     pub fn watch(&self) -> Option<&Followed> {

@@ -8,14 +8,16 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    Batch, BatchStep, CaretWait, Condition, Holds, Known, Malformed, Point, PointOf, Results,
-    Sealed, StepOutcome, StepPlace, Subject,
+    Batch, BatchStep, CaretWait, Condition, Holds, Known, Malformed, Point, PointOf, Redirect,
+    Results, Sealed, StepOutcome, StepPlace, Subject, Verdict, WindowOf,
 };
 use super::failure::{NotRead, StepFailed, Unanswered};
 use super::ids::{IdRef, Token};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
-use super::step::{Ancestors, CaretWatch, Found, Heard, If, Read, Step, WaitForCaret};
+use super::step::{Ancestors, CaretWatch, Found, Heard, If, Line, Read, Step, WaitForCaret};
+use crate::request::MsaaIds;
+use crate::{Backend, WindowHandle};
 
 /// A step's answer, of its own type, or why it has none.
 type Parsed = Result<Box<dyn Any + Send>, StepFailed>;
@@ -351,12 +353,14 @@ impl Asks for Plan {
 
 /// The read of an event's element, which the reader that told the event keeps
 /// as `token`, and of its ancestors up to one of `until`, at most `depth` of
-/// them. It fails as the element's read does: the walk's failure is its own.
+/// them, its probes decided where `verdicts` stand. It fails as the element's
+/// read does: the walk's failure is its own.
 #[must_use]
 pub fn of_event<S: PropertySet>(
     token: &IdRef<Token>,
     until: Vec<Known>,
     depth: u32,
+    verdicts: Vec<Verdict>,
 ) -> Prepared<Heard<S>, NotRead> {
     let subject = || Subject::Token(token.clone(), Sealed::new());
     let mut plan = Plan::new();
@@ -365,6 +369,8 @@ pub fn of_event<S: PropertySet>(
         subject: subject(),
         until,
         depth,
+        include_subject: false,
+        verdicts,
         set: PhantomData,
     });
     let Prepared { steps, parse } = plan.prepare();
@@ -375,6 +381,105 @@ pub fn of_event<S: PropertySet>(
             Ok(got
                 .map_err(NotRead::from)
                 .and_then(|mut got| Ok(Heard::of(got.get(element)?, got.get(line)))))
+        }),
+    }
+}
+
+/// What the outpost read to complete a walk that the listener ended at an
+/// MSAA window ([`completion`]): the program's focused object, and the chain
+/// on from that window's client object. Each has its own failure.
+#[derive(Debug)]
+pub struct Completed<S> {
+    /// The program's focused object, with its node.
+    pub focus: Result<Found<S>, StepFailed>,
+    /// The window's client object, then its ancestors, nearest first.
+    pub line: Result<Line<S>, StepFailed>,
+}
+
+/// The completion of a UI Automation focus's walk that the listener ended at
+/// the MSAA window `window` (ADR 0003, "A UI Automation focus read"): the
+/// read of the program's focused object, with its node, then the walk from
+/// the window's client object, which may itself be met, up to one of
+/// `until`, at most `depth` of them.
+#[must_use]
+pub fn completion<S: PropertySet>(
+    window: WindowHandle,
+    until: Vec<Known>,
+    depth: u32,
+    verdicts: Vec<Verdict>,
+) -> Prepared<Completed<S>> {
+    let mut plan = Plan::new();
+    let focus = plan.add(Read::<S>::of(Subject::Focus(Sealed::new())).with_node());
+    let line = plan.add(Ancestors::<S> {
+        subject: Subject::Window {
+            which: WindowOf::Handle(window),
+            backend: Backend::Msaa,
+            visible: false,
+        },
+        until,
+        depth,
+        include_subject: true,
+        verdicts,
+        set: PhantomData,
+    });
+    let Prepared { steps, parse } = plan.prepare();
+    Prepared {
+        steps,
+        parse: Box::new(move |results, misread| {
+            let got = parse(results, misread)?;
+            Ok(got.map(|mut got| Completed {
+                focus: got.get(focus),
+                line: got.get(line),
+            }))
+        }),
+    }
+}
+
+/// What an outpost read of an MSAA focus event's object ([`of_msaa_event`]).
+#[derive(Debug)]
+pub struct Reached<S> {
+    /// The object, after NVDA's redirect to a list's focused child.
+    pub object: Found<S>,
+    /// Its ancestors, or why they could not be read.
+    pub line: Result<Line<S>, StepFailed>,
+}
+
+/// The read of the object an MSAA focus event names by `ids`, redirected to
+/// a list's focused child as NVDA's focus handler redirects it, with its
+/// node, and of its ancestors up to one of `until`, at most `depth` of them.
+/// It fails as the object's read does: the walk's failure is its own.
+#[must_use]
+pub fn of_msaa_event<S: PropertySet>(
+    ids: MsaaIds,
+    until: Vec<Known>,
+    depth: u32,
+    verdicts: Vec<Verdict>,
+) -> Prepared<Reached<S>, NotRead> {
+    let mut plan = Plan::new();
+    let subject = Subject::Msaa {
+        ids,
+        redirect: Redirect::ListChild,
+    };
+    let object = plan.add(Read::<S>::of(subject).with_node());
+    let line = plan.add(Ancestors::<S> {
+        subject: plan.result(&object),
+        until,
+        depth,
+        include_subject: false,
+        verdicts,
+        set: PhantomData,
+    });
+    let Prepared { steps, parse } = plan.prepare();
+    Prepared {
+        steps,
+        parse: Box::new(move |results, misread| {
+            let got = parse(results, misread)?;
+            Ok(got.map_err(NotRead::from).and_then(|mut got| {
+                Ok(Reached {
+                    object: got.get(object)?,
+                    line: got.get(line),
+                })
+            }))
         }),
     }
 }

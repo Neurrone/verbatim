@@ -8,6 +8,7 @@ use verbatim_model::ReaderSettings;
 use verbatim_model::peer::{RequestNumber, Time};
 
 use crate::features::Features;
+use crate::machinery::applications::Applications;
 use crate::machinery::commands::Presses;
 use crate::machinery::focus::Focus;
 use crate::machinery::keys::KeyLine;
@@ -29,6 +30,8 @@ pub struct Core {
     pub features: Features,
     /// The focus's record, the machinery's own.
     pub(crate) focus: Focus,
+    /// The applications' records, the machinery's own.
+    pub(crate) applications: Applications,
     /// The press count, the machinery's own.
     pub(crate) presses: Presses,
     /// The settings and profiles, read through the stack.
@@ -50,6 +53,7 @@ impl Core {
             peers: Peers::default(),
             features: Features::default(),
             focus: Focus::default(),
+            applications: Applications::default(),
             presses: Presses::default(),
             settings: Settings::new(file),
             queue: Queue::default(),

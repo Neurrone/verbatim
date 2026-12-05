@@ -510,6 +510,7 @@ fn set(rig: &mut Rig, filters: Filters) {
 fn sent(mut filters: Filters) -> Filters {
     filters.kinds.insert(EventKind::DesktopSwitch);
     filters.kinds.insert(EventKind::UiaFocus);
+    filters.kinds.insert(EventKind::MsaaFocus);
     filters
 }
 
@@ -533,7 +534,11 @@ fn desktop_switches_and_focuses_are_told_though_no_feature_wants_them() {
     let mut rig = Rig::new();
     set(&mut rig, Filters::default());
     let filters = Filters {
-        kinds: BTreeSet::from([EventKind::DesktopSwitch, EventKind::UiaFocus]),
+        kinds: BTreeSet::from([
+            EventKind::DesktopSwitch,
+            EventKind::UiaFocus,
+            EventKind::MsaaFocus,
+        ]),
         ignored: BTreeSet::new(),
     };
     let watch = Followed::Desktop {

@@ -88,6 +88,63 @@ fn each_message_core_sends_travels_and_returns_the_same() {
     }
 }
 
+/// The completion of a walk the listener ended at an MSAA window, and the
+/// read of an MSAA focus with its list redirect, travel with their verdicts
+/// and return the same; a walk's end at an MSAA window and its probes are
+/// parsed into its line.
+#[test]
+fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
+    let verdicts = || {
+        vec![batch::Verdict {
+            window: WindowHandle(9),
+            backend: crate::Backend::Msaa,
+        }]
+    };
+    let known = || vec![batch::Known::Node(sent(8, 1))];
+    let completion = plan::completion::<Named>(WindowHandle(5), known(), 6, verdicts());
+    let object = plan::of_msaa_event::<Named>(msaa(0), known(), 6, verdicts());
+    let parts = [
+        (completion.steps, "\"include_subject\":true"),
+        (object.steps, "\"redirect\":\"ListChild\""),
+    ];
+    for (steps, part) in parts {
+        let batch = batch::Batch::new(steps).unwrap();
+        let text = encoded(&batch);
+        assert!(text.contains(part), "{text}");
+        let sent = "\"verdicts\":[{\"window\":9,\"backend\":\"Msaa\"}]";
+        assert!(text.contains(sent), "{text}");
+        let back: batch::Batch = serde_json::from_str(&text).unwrap();
+        assert_eq!(encoded(&back), text);
+    }
+
+    let probe = crate::request::Probe {
+        window: WindowHandle(9),
+        thread: 2,
+        provider: false,
+        began_us: 4,
+    };
+    let walked = Ancestry {
+        ancestors: vec![node_read(7, 1, name("Notepad"))],
+        end: WalkEnd::Msaa(WindowHandle(5)),
+        probes: vec![probe],
+    };
+    let answer = result(request(3), StepOutcome::Done(Done::Ancestors(walked)));
+    let text = encoded(&answer);
+    let back: Answer = serde_json::from_str(&text).unwrap();
+    assert_eq!(encoded(&back), text);
+    let ask = step::Ancestors::<Named> {
+        subject: Subject::Focus(Sealed::fixture()),
+        until: Vec::new(),
+        depth: 8,
+        include_subject: true,
+        verdicts: verdicts(),
+        set: std::marker::PhantomData,
+    };
+    let line = answer_to(ask, back).unwrap().unwrap();
+    assert_eq!(line.end, WalkEnd::Msaa(WindowHandle(5)));
+    assert_eq!(line.probes, [probe]);
+}
+
 #[test]
 fn each_outcome_and_a_tell_travel_and_return_the_same() {
     let number = request(3);
@@ -383,6 +440,8 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
         subject: Subject::Focus(Sealed::fixture()),
         until: Vec::new(),
         depth: 65,
+        include_subject: false,
+        verdicts: Vec::new(),
         set: Vec::new(),
     };
     assert_eq!(refused(ops(vec![depth.into()])), Malformed::Bounds);
@@ -444,12 +503,15 @@ fn a_walks_ancestors_are_parsed_with_their_set() {
         subject: Subject::Focus(Sealed::fixture()),
         until: Vec::new(),
         depth: 8,
+        include_subject: false,
+        verdicts: Vec::new(),
         set: std::marker::PhantomData,
     };
     let number = request(3);
     let done = Done::Ancestors(Ancestry {
         ancestors: vec![node_read(7, 1, name("Desktop"))],
         end: WalkEnd::Top,
+        probes: Vec::new(),
     });
     let answer = result(number, StepOutcome::Done(done));
     let line = answer_to(ask, answer).unwrap().unwrap();

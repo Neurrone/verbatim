@@ -147,6 +147,11 @@ pub struct WorldPlatform {
     /// The registrations made, by their follow: an element's group, or
     /// `None` for the desktop's.
     pub registered: BTreeMap<RequestNumber, Vec<Option<(ElementId, FollowGroup)>>>,
+    /// The windows whose provider probe times out, which a probe answers as
+    /// having none, as NVDA's cancelled `UiaHasServerSideProvider` does
+    /// (`docs/parity/backends.md`). A recording holds no probe's time, so a
+    /// test names the busy windows.
+    pub busy: BTreeSet<WindowHandle>,
 }
 
 fn refused(refusal: &Refusal) -> CallError {
@@ -256,6 +261,7 @@ impl WorldPlatform {
             server,
             now: SimTime(0),
             registered: BTreeMap::new(),
+            busy: BTreeSet::new(),
         }
     }
 
@@ -541,9 +547,18 @@ impl Platform for WorldPlatform {
     }
 
     fn has_provider(&mut self, window: WindowHandle) -> bool {
+        if self.busy.contains(&window) {
+            return false;
+        }
         let facts = self.read(|server, now| server.window(now, Hwnd(window.0)));
         // A window that has gone has none.
         facts.is_ok_and(|facts| facts.uia_server_side)
+    }
+
+    fn hung(&mut self, window: WindowHandle) -> bool {
+        let facts = self.read(|server, now| server.window(now, Hwnd(window.0)));
+        // A window that has gone is not hung.
+        facts.is_ok_and(|facts| facts.hung)
     }
 
     fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
@@ -573,6 +588,11 @@ impl Platform for WorldPlatform {
 
     fn object_identity(&mut self, _: &Object) -> Option<Vec<u8>> {
         None
+    }
+
+    /// A world records each object by the ids its identity gives.
+    fn object_address(&mut self, object: &Object) -> Option<MsaaIds> {
+        Some(ids(object.id))
     }
 
     /// A world records no COM object, and an application may make one for
@@ -611,6 +631,14 @@ impl Platform for WorldPlatform {
         let id = object.id;
         let focus = self.read(|server, now| server.object_focus(now, id))?;
         Ok(focus.map(reached))
+    }
+
+    /// A world records a child by its parent's ids with its child id.
+    fn object_child(&mut self, object: &Object, child: i32) -> Object {
+        Object {
+            id: ObjectId { child, ..object.id },
+            event: object.event,
+        }
     }
 }
 
