@@ -652,7 +652,7 @@ fn asks_of(rig: &mut Rig, which: usize) {
     rig.probe(move |mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let element = &elements[which].0;
-        let subject = element.into();
+        let subject = Subject::Token(element.clone());
         let _ = cx.ask(element, step::Activate { subject }).await;
         Ok(())
     });
@@ -663,7 +663,7 @@ fn calls_of(rig: &mut Rig) {
     rig.does(|cx| {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let element = &elements[0].0;
-        let subject = element.into();
+        let subject = Subject::Token(element.clone());
         let mut plan = Plan::new();
         plan.add(step::Activate { subject });
         cx.call(element, plan, probe::answered)

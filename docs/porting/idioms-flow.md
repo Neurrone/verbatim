@@ -10,19 +10,7 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 - Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer arrives it sends the key and asks the watch in one call, `cx.send_key_then_ask`, with an `AfterKey` that begins with `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. A waiting command or focus ends the watch, as NVDA's `isScriptWaiting` and pending-focus checks do, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a caret watch is then never asked (`NoAnswer::KeySent`), so the job says nothing. For any value but the caret, the job sends the key with `cx.send_key()?`; how it waits for the value is undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
-```rust
-/// editableText.py 164 to 192, _caretMovementScriptHelper and _caretScriptPostMovedHelper
-let start = cx.ask(node, step::Caret { .. }).await?;   // no caret, or no answer: the job ends, which lets the key go
-let (mut question, _) = AfterKey::new(step::WaitForCaret { .. });   // from the starting point; its own answer is not needed, since NVDA speaks even when the caret did not move
-let caret = question.add(step::Caret { .. });                             // the reads that follow it
-let line = question.add(step::ReadText { .. });                           // at that caret
-let mut got = cx.send_key_then_ask(node, question).await?;                // the stroke goes before the watch's Ask
-got.get(caret)?;                                                          // no caret: nothing changes and nothing is said
-cx.change(|core| core.features.navigator.caret_moved());                  // review.handleCaretMove, before the line's answer is looked at
-speak_text_info(&mut cx, got.get(line)?, TextUnit::Line, Reason::Caret).await   // "blank" for an empty line, which cx.say(text) would not say
-```
-
-The navigator and `speak_text_info` are not built yet.
+The code is the caret example in `crates/verbatim-core-rewrite/src/lib.rs`, which is compiled.
 
 ### Send a key, then read at once
 

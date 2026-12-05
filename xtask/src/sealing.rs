@@ -14,6 +14,8 @@
 //! - Core mints no id and makes no reference.
 //! - A feature reads no runtime id and no reference's id: it compares objects
 //!   with `Identity::is`, since an MSAA object has no runtime id.
+//! - A feature names no event's element in a question: only the reader that
+//!   told the event keeps it, and `Cx::read_event` asks that reader.
 //!
 //! The model's messages are exempt: each is parsed into a record at the
 //! boundary.
@@ -75,12 +77,18 @@ fn visibility(line: &str) -> (&str, &str) {
 }
 
 /// The finding of a feature's line that reads what an object's identity is
-/// made of.
+/// made of, or names an event's element in a question.
 fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
     let features = path.contains("/src/features/") || path.ends_with("/src/features.rs");
     let ids = words(text).any(|word| ["RuntimeId", "runtime_id"].contains(&word));
-    (features && (ids || text.contains(".id()")))
-        .then(|| format!("{path}:{line}: compare objects with `Identity::is`"))
+    let instead = if ids || text.contains(".id()") {
+        "compare objects with `Identity::is`"
+    } else if text.contains("Subject::Token") {
+        "read an event's element with `cx.read_event`"
+    } else {
+        return None;
+    };
+    features.then(|| format!("{path}:{line}: {instead}"))
 }
 
 /// The findings in `sources`, a crate's files by path, each starting with
@@ -275,6 +283,12 @@ mod tests {
                 "fn of(one: &IdRef<Node>, other: &IdRef<Node>) {\n    one.id() == other.id();\n}\nenum Stage",
                 6,
                 "compare objects with `Identity::is`",
+            ),
+            (
+                "enum Stage",
+                "fn of(token: IdRef<Token>) -> Subject {\n    Subject::Token(token)\n}\nenum Stage",
+                6,
+                "read an event's element with `cx.read_event`",
             ),
         ] {
             let found = found(&FOCUS.replacen(from, to, 1));

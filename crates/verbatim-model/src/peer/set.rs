@@ -19,6 +19,15 @@ pub trait PropertySet: Sized + Send + 'static {
     fn parse(values: PropertyValues) -> Result<Self, SetMismatch>;
 }
 
+/// The set that reads nothing.
+impl PropertySet for () {
+    const PROPERTIES: &'static [PropertyId] = &[];
+
+    fn parse(values: PropertyValues) -> Result<Self, SetMismatch> {
+        answers_in_order(Self::PROPERTIES, values).map(|_none| ())
+    }
+}
+
 /// Declares a set of properties as a sealed struct: its fields are read
 /// through one accessor each, and it is built by `new` from a struct of
 /// named fields, the type named after it.

@@ -8,12 +8,14 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    BatchStep, Condition, Holds, Malformed, Point, PointOf, Results, StepOutcome, StepPlace,
+    BatchStep, Condition, Holds, Known, Malformed, Point, PointOf, Results, StepOutcome, StepPlace,
     StepRefusal, Subject,
 };
+use super::ids::{IdRef, Token};
 use super::message::AbortedBy;
+use super::set::PropertySet;
 use super::step::sealed::Sealed;
-use super::step::{CaretWatch, If, Step, WaitForCaret};
+use super::step::{Ancestors, CaretWatch, Heard, If, Read, Step, WaitForCaret};
 
 /// Why a question, a step of one, or anything else a job waits for or sends
 /// has no answer.
@@ -335,6 +337,34 @@ impl Asks for Plan {
                 }))
             }),
         }
+    }
+}
+
+/// The read of an event's element, which the reader that told the event keeps
+/// as `token`, and of
+/// its ancestors up to one of `until`, at most `depth` of them.
+#[must_use]
+pub fn of_event<S: PropertySet>(
+    token: &IdRef<Token>,
+    until: Vec<Known>,
+    depth: u32,
+) -> Prepared<Heard<S>> {
+    let subject = || Subject::Token(token.clone());
+    let mut plan = Plan::new();
+    let element = plan.add(Read::<S>::of(subject()).with_node());
+    let line = plan.add(Ancestors::<S> {
+        subject: subject(),
+        until,
+        depth,
+        set: PhantomData,
+    });
+    let Prepared { steps, parse } = plan.prepare();
+    Prepared {
+        steps,
+        parse: Box::new(move |results, misread| {
+            let got = parse(results, misread)?;
+            Ok(got.and_then(|mut got| Ok(Heard::of(got.get(element)?, got.get(line)))))
+        }),
     }
 }
 

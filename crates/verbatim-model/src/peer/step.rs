@@ -11,6 +11,7 @@ use super::batch::{
 };
 use super::identity::Identity;
 use super::ids::{IdRef, Node};
+use super::plan::NoAnswer;
 use super::set::PropertySet;
 use crate::ActionName;
 use crate::property::PropertyId;
@@ -230,9 +231,9 @@ fn with_identity<S: PropertySet>() -> Vec<PropertyId> {
 
 /// A node a step found, with the set it read.
 #[derive(Debug)]
-pub struct Found<S> {
-    /// The node.
-    pub node: IdRef<Node>,
+pub struct Found<S, N = IdRef<Node>> {
+    /// The node, `()` in what the listener read of an event's element.
+    pub node: N,
     /// Its nearest window.
     pub window: NodeWindow,
     /// Which object it is, `None` when nothing tells it from another.
@@ -249,6 +250,18 @@ impl<S: PropertySet> Found<S> {
             identity: Identity::take(&mut read.values)?,
             read: S::parse(read.values).map_err(|_mismatch| Malformed::Properties)?,
         })
+    }
+}
+
+impl<S> Found<S> {
+    /// What was read, without the node.
+    fn without_node(self) -> Found<S, ()> {
+        Found {
+            node: (),
+            window: self.window,
+            identity: self.identity,
+            read: self.read,
+        }
     }
 }
 
@@ -317,11 +330,38 @@ walks! {
 
 /// An [`Ancestors`]' answer.
 #[derive(Debug)]
-pub struct Line<S> {
+pub struct Line<S, N = IdRef<Node>> {
     /// The ancestors, nearest first.
-    pub ancestors: Vec<Found<S>>,
+    pub ancestors: Vec<Found<S, N>>,
     /// Where the walk ended.
     pub end: WalkEnd,
+}
+
+/// What the listener read of an event's element. It has no node, since the
+/// listener can't watch one.
+#[derive(Debug)]
+pub struct Heard<S> {
+    /// The element.
+    pub element: Found<S, ()>,
+    /// Its ancestors, or why they could not be read.
+    pub line: Result<Line<S, ()>, NoAnswer>,
+}
+
+impl<S> Heard<S> {
+    /// What was read, without the nodes.
+    pub(super) fn of(element: Found<S>, line: Result<Line<S>, NoAnswer>) -> Self {
+        let without_nodes = |line: Line<S>| {
+            let ancestors = line.ancestors.into_iter();
+            Line {
+                ancestors: ancestors.map(Found::without_node).collect(),
+                end: line.end,
+            }
+        };
+        Self {
+            element: element.without_node(),
+            line: line.map(without_nodes),
+        }
+    }
 }
 
 impl<S: PropertySet> Line<S> {

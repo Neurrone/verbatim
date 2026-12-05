@@ -84,8 +84,8 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
     for (about, peer, window) in [
         (Thing::from(node), APP, Some(2)),
         (Thing::from(&held), APP, Some(2)),
-        (element(Some(3)), Peer::Listener, Some(3)),
-        (element(None), Peer::Listener, Some(7)),
+        (element(Some(3)), APP, Some(3)),
+        (element(None), OTHER, Some(7)),
         (Thing::from(&event(listener, msaa)), OTHER, Some(7)),
         (Thing::from(&event(listener, followed)), OTHER, Some(7)),
         (Thing::from(&nowhere), OTHER, None),

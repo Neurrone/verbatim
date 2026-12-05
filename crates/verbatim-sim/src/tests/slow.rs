@@ -104,7 +104,10 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
     }
     sim.queue(Job::new("slow reads", |mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
-        let reads = |at: usize| step::Read::<Nothing>::of(&elements[at].0);
+        let reads = |at: usize| {
+            let subject = Subject::Token(elements[at].0.clone());
+            step::Read::<Nothing>::of(subject)
+        };
         let older = reads(0).with_node();
         cx.call(&elements[0].0, older, probe::found)
             .keep(|core, older| core.features.probe.keep_read(older));

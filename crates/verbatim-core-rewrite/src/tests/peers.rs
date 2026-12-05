@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Filters, Followed, MOST_ABANDONED, Malformed, Missing, Results, StepOutcome,
+    Filters, Followed, MOST_ABANDONED, Malformed, Missing, Results, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
     Bound, EndReason, Id, Item, Keeper, NoAnswer, Outcome, ProcessKey, Refusal, RequestNumber,
@@ -276,7 +276,7 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
             let token = cx.read(|core| core.features.probe.elements().to_vec());
             let token = token[0].0.clone();
             let activate = verbatim_model::peer::step::Activate {
-                subject: (&token).into(),
+                subject: Subject::Token(token),
             };
             let got = cx.ask(Desktop, activate).await;
             cx.say(format!("{got:?}"));

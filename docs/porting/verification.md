@@ -24,7 +24,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 ## Replaying a recording
 
-`cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's two recordings, with no desktop, and compares what Verbatim says in each step with what NVDA said. Replay only the recordings your change touches; GitHub replays them all.
+`cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's two recordings, with no desktop, and compares what Verbatim says in each step with what NVDA said. Replay only the recordings your change touches.
 
 - Each recording prints `passed`, or `FAILED` for each step that fails, with NVDA's speech, Verbatim's, and the path of a trace of every event, input and effect. Start at the first failed step.
 - `missing from the recording` is a read or an action of Verbatim's that the recording has no answer for. If NVDA's code does not make it there, correct yours. Otherwise stop and report it: never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.

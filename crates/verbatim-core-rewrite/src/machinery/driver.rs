@@ -754,6 +754,7 @@ impl Shared {
                 return link.map(|_link| run).ok_or(NoAnswer::NotThere);
             }
             Reader::Program(pid) => Peer::Outpost(pid),
+            #[cfg(test)]
             Reader::Listener => Peer::Listener,
         };
         self.run_peer(peer);

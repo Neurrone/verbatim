@@ -3,10 +3,11 @@
 //! they write. It replaces `verbatim-core`.
 //!
 //! A job is an async function. It waits only through [`Cx::ask`],
-//! [`Cx::send_key_then_ask`], [`Cx::run_pending`] and [`Cx::blocking`], and
-//! anything may happen meanwhile, so it reads Core's records after a wait, not
-//! before. Its other calls act at once, in the order they are written. A job
-//! that cannot go on gives up with `?`: it says nothing, and its key goes.
+//! [`Cx::read_event`], [`Cx::find_focus`], [`Cx::send_key_then_ask`],
+//! [`Cx::run_pending`] and [`Cx::blocking`], and anything may happen meanwhile,
+//! so it reads Core's records after a wait, not before. Its other calls act at
+//! once, in the order they are written. A job that cannot go on gives up with
+//! `?`: it says nothing, and its key goes.
 //!
 //! ```
 //! use verbatim_core_rewrite::{Core, Cx};
@@ -264,31 +265,31 @@
 //! records are borrowed:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Desktop, probe};
-//! use verbatim_model::peer::Plan;
+//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_model::{peer::Plan, request::NodeWindow};
 //!
-//! fn job(cx: &mut Cx, other: Cx) {
-//!     cx.call(Desktop, Plan::new(), move |outcome| {
+//! fn job(cx: &mut Cx, window: &NodeWindow, other: Cx) {
+//!     cx.call(window, Plan::new(), move |outcome| {
 //!         drop(other);
 //!         probe::answered(outcome)
 //!     })
 //!     .keep(|core, ticket| core.features.probe.keep_call(Some(ticket)));
 //! }
-//! let _ = job as fn(&mut Cx, Cx);
+//! let _ = job as fn(&mut Cx, &NodeWindow, Cx);
 //! ```
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Desktop, probe};
-//! use verbatim_model::peer::Plan;
+//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_model::{peer::Plan, request::NodeWindow};
 //!
-//! fn job(cx: &mut Cx, other: u64) {
-//!     cx.call(Desktop, Plan::new(), move |outcome| {
+//! fn job(cx: &mut Cx, window: &NodeWindow, other: u64) {
+//!     cx.call(window, Plan::new(), move |outcome| {
 //!         drop(other);
 //!         probe::answered(outcome)
 //!     })
 //!     .keep(|core, ticket| core.features.probe.keep_call(Some(ticket)));
 //! }
-//! let _ = job as fn(&mut Cx, u64);
+//! let _ = job as fn(&mut Cx, &NodeWindow, u64);
 //! ```
 //!
 //! A job asks about a thing, never a reader:
@@ -302,18 +303,51 @@
 //! }
 //! ```
 //!
+//! The listener reads the element of a UI Automation focus, and the program's
+//! reader then gives its node, which can be watched:
+//!
+//! ```
+//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_model::peer::{IdRef, NoAnswer, Token, batch::MAX_DEPTH};
+//! use verbatim_model::request::FollowGroup;
+//!
+//! async fn focused(mut cx: Cx, token: IdRef<Token>) -> Result<(), NoAnswer> {
+//!     let heard = cx.read_event::<probe::Nothing>(&token, Vec::new(), MAX_DEPTH).await?;
+//!     let node = cx.find_focus(&heard).await?;
+//!     cx.watch(&node, FollowGroup::Base, probe::told)
+//!         .keep(move |core, watch| core.features.probe.commit(Some(node), watch));
+//!     Ok(())
+//! }
+//! ```
+//!
+//! What the listener read has no node:
+//!
+//! ```compile_fail
+//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_model::peer::{IdRef, NoAnswer, Token, batch::MAX_DEPTH};
+//! use verbatim_model::request::FollowGroup;
+//!
+//! async fn focused(mut cx: Cx, token: IdRef<Token>) -> Result<(), NoAnswer> {
+//!     let heard = cx.read_event::<probe::Nothing>(&token, Vec::new(), MAX_DEPTH).await?;
+//!     let node = cx.find_focus(&heard).await?;
+//!     cx.watch(&heard.element.node, FollowGroup::Base, probe::told)
+//!         .keep(move |core, watch| core.features.probe.commit(Some(node), watch));
+//!     Ok(())
+//! }
+//! ```
+//!
 //! Each step of a question has its own answer, so a job gives up only for one
 //! it cannot go on without:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Desktop};
+//! use verbatim_core_rewrite::Cx;
 //! use verbatim_model::peer::step::{Caret, ReadText};
-//! use verbatim_model::peer::{NoAnswer, Plan};
+//! use verbatim_model::peer::{IdRef, NoAnswer, Plan};
 //!
-//! async fn job(mut cx: Cx, line: ReadText, caret: Caret) -> Result<(), NoAnswer> {
+//! async fn job(mut cx: Cx, node: IdRef, line: ReadText, caret: Caret) -> Result<(), NoAnswer> {
 //!     let mut question = Plan::new();
 //!     let (line, caret) = (question.add(line), question.add(caret));
-//!     let mut got = cx.ask(Desktop, question).await?;
+//!     let mut got = cx.ask(&node, question).await?;
 //!     let line = got.get(line)?;
 //!     let caret = got.get(caret).ok();
 //!     drop((line, caret));
@@ -322,33 +356,94 @@
 //! ```
 //!
 //! What the job's key does is asked by the call that sends it. The caret is
-//! read even when the watch saw no effect:
+//! read even when the watch saw no effect. This follows the caret in Notepad,
+//! as `_caretMovementScriptHelper` does (`editableText.py` 181). `node` is the
+//! one the focus's record watches, or its events don't count:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Desktop};
-//! use verbatim_model::peer::step::{Caret, WaitForCaret};
-//! use verbatim_model::peer::{AfterKey, NoAnswer};
+//! use verbatim_core_rewrite::{Cx, Span};
+//! use verbatim_model::peer::batch::{CaretWait, EffectTest, Point, PointOf};
+//! use verbatim_model::peer::step::{Caret, ReadText, WaitForCaret};
+//! use verbatim_model::peer::{AfterKey, IdRef, NoAnswer, Node, Plan};
+//! use verbatim_model::{Message, TextDetails, TextUnit};
 //!
-//! async fn job(mut cx: Cx, watch: WaitForCaret, caret: Caret) -> Result<(), NoAnswer> {
-//!     let (mut question, _watch) = AfterKey::new(watch);
-//!     let caret = question.add(caret);
-//!     let mut got = cx.send_key_then_ask(Desktop, question).await?;
-//!     got.get(caret)?;
+//! fn caret(node: &IdRef<Node>) -> Caret {
+//!     Caret { subject: node.into(), adopt: None, char_offset: false }
+//! }
+//!
+//! fn read(node: &IdRef<Node>, at: Point, unit: TextUnit) -> ReadText {
+//!     ReadText {
+//!         subject: node.into(),
+//!         at,
+//!         unit,
+//!         movement: None,
+//!         count: 1,
+//!         details: TextDetails::NONE,
+//!         whole: false,
+//!         trim: false,
+//!         char_offset: false,
+//!     }
+//! }
+//!
+//! /// `speech.py` 1755 to 1762, and `isBlank`. A line break alone is "carriage
+//! /// return".
+//! fn spoken(text: &str, unit: TextUnit) -> Span {
+//!     let one = if text.trim().is_empty() { text } else { text.trim() };
+//!     if matches!(unit, TextUnit::Character | TextUnit::Word) && one.chars().count() == 1 {
+//!         Span::character(one)
+//!     } else if text.chars().all(|each| " \n\r\0\u{a0}".contains(each)) {
+//!         Span::message(Message::Blank)
+//!     } else {
+//!         Span::text(text)
+//!     }
+//! }
+//!
+//! async fn arrow(mut cx: Cx, node: IdRef<Node>, unit: TextUnit) -> Result<(), NoAnswer> {
+//!     let mut start = Plan::new();
+//!     let from = start.add(caret(&node));
+//!     let at = start.point(&from, PointOf::Caret);
+//!     let line = start.add(read(&node, at, TextUnit::Line));
+//!     let mut got = cx.ask(&node, start).await?;
+//!     let (from, mut lines) = (got.get(from)?, got.get(line)?);
+//!     let line = lines.chunks.pop().ok_or(NoAnswer::NoSuchUnit)?;
+//!     let wait = CaretWait {
+//!         from: from.held,
+//!         line: line.text,
+//!         offset: line.offset,
+//!         word: None,
+//!         effect: EffectTest { unit: false, line: false }, // a deleting key: below
+//!         poll_us: 10_000,
+//!         bound_us: 100_000, // NVDA's; 300 ms in Windows Terminal
+//!         events: true,      // false in a terminal
+//!     };
+//!     let (mut question, _) = AfterKey::new(WaitForCaret { subject: (&node).into(), wait });
+//!     let now = question.add(caret(&node));
+//!     let at = Point::Of(question.place(&now), PointOf::Caret);
+//!     let text = question.add(read(&node, at, unit));
+//!     let mut got = cx.send_key_then_ask(&node, question).await?;
+//!     got.get(now)?;
+//!     // NVDA forgets the typed word and moves the review cursor here, before it
+//!     // looks at the text (`editableText.py` 174). Neither is built yet.
+//!     let text = got.get(text)?.chunks.pop().ok_or(NoAnswer::NoSuchUnit)?.text;
+//!     cx.say([spoken(&text, unit)]);
 //!     Ok(())
 //! }
 //! ```
 //!
-//! So no other call takes the question:
+//! Delete and Control+Delete give `word` and set `unit` and `line`; Backspace
+//! sets `line` (`docs/parity/text.md`, "What counts as a caret key's evidence").
+//!
+//! No other call takes the question:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Desktop};
+//! use verbatim_core_rewrite::Cx;
 //! use verbatim_model::peer::step::{Caret, WaitForCaret};
-//! use verbatim_model::peer::{AfterKey, NoAnswer};
+//! use verbatim_model::peer::{AfterKey, IdRef, NoAnswer};
 //!
-//! async fn job(mut cx: Cx, watch: WaitForCaret, caret: Caret) -> Result<(), NoAnswer> {
+//! async fn job(mut cx: Cx, node: IdRef, watch: WaitForCaret, caret: Caret) -> Result<(), NoAnswer> {
 //!     let (mut question, _watch) = AfterKey::new(watch);
 //!     let caret = question.add(caret);
-//!     let mut got = cx.ask(Desktop, question).await?;
+//!     let mut got = cx.ask(&node, question).await?;
 //!     got.get(caret)?;
 //!     Ok(())
 //! }
@@ -357,22 +452,22 @@
 //! Nor does the one that does not wait:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Desktop, probe};
-//! use verbatim_model::peer::AfterKey;
+//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_model::{peer::AfterKey, request::NodeWindow};
 //!
-//! fn job(cx: &mut Cx, question: AfterKey) {
-//!     let _ = cx.call(Desktop, question, probe::answered);
+//! fn job(cx: &mut Cx, window: &NodeWindow, question: AfterKey) {
+//!     let _ = cx.call(window, question, probe::answered);
 //! }
 //! ```
 //!
 //! It takes a plan, so it is the question the compiler refuses above:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Desktop, probe};
-//! use verbatim_model::peer::Plan;
+//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_model::{peer::Plan, request::NodeWindow};
 //!
-//! fn job(cx: &mut Cx, question: Plan) {
-//!     let _ = cx.call(Desktop, question, probe::answered);
+//! fn job(cx: &mut Cx, window: &NodeWindow, question: Plan) {
+//!     let _ = cx.call(window, question, probe::answered);
 //! }
 //! ```
 //!
@@ -466,6 +561,8 @@ pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
 pub use machinery::queue::{Entry, WaitPoint};
 pub use machinery::speech::{Marked, Span, Speech};
-pub use machinery::thing::{Desktop, Thing};
+#[cfg(test)]
+pub use machinery::thing::Desktop;
+pub use machinery::thing::Thing;
 pub use machinery::tickets::Ticket;
 pub use machinery::work::{Blocking, Clipboard, Shell, ShellWork, WorkDone};

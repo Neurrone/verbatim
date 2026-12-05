@@ -95,6 +95,10 @@ impl Identity {
     /// ids: NVDA then compares by calls (`processGenericWinEvent`), as
     /// [`step::IsOneOf`](super::step::IsOneOf) does.
     ///
+    /// A classic control's UI Automation event names an element, while its node
+    /// is an MSAA object, so this answers no. NVDA ignores that event
+    /// (`isNativeUIAElement`).
+    ///
     /// This is not the test for a repeated focus event, which is:
     ///
     /// - For an MSAA object, [`Identity::repeats`].

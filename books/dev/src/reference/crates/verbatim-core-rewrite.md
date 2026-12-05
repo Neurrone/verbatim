@@ -132,9 +132,11 @@ stalled, or with too many abandoned workers is ended. `Peers`, which only jobs
 change, says which peers Core wants: one that ends is run again at once after
 its first failure, then after a wait that doubles from 1 second to 30.
 
-A job asks about a `Thing` (`machinery/thing.rs`): a reference, an event, a
-window or the `Desktop`. `Shared::run_of` finds the reader's run, and starts a
-program's reader that Core does not want yet. Asking about a program whose reader is
+A job asks about a `Thing` (`machinery/thing.rs`): a node, an event or a
+window. `Shared::run_of` finds the reader's run, and starts a
+program's reader that Core does not want yet. Only `Cx::read_event` asks the
+listener, for an event's element, and its answer has no node. `Cx::find_focus`
+gives the program's own. Asking about a program whose reader is
 already wanted neither starts a second process nor cuts the wait short. The
 listener is run as Core starts.
 

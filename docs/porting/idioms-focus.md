@@ -66,7 +66,7 @@ let is_focus = identity.is(focus)
 ### Re-reading the system focus
 
 - NVDA: an app module asks the system for the focused object and executes a focus on it. `appModules/excel.py:90` and 100.
-- Verbatim: Core's focus job reads the system focus through the listener and judges it. For an extension, the `retake-focus` effect, an extension API addition (Dickson's at the extensions phase).
+- Verbatim: Core's focus job reads the system focus by asking the reader of the window in front for `Subject::Focus`, and judges it. For an extension, the `retake-focus` effect, an extension API addition (Dickson's at the extensions phase).
 - Trap: an extension that reads the system focus and acts on it is a second focus judge.
 
 ```rust
@@ -76,7 +76,8 @@ cx.queue(FocusJob::retake());
 ### Focus acceptance override and duplicate test
 
 - NVDA: a class or app module forces, refuses or conditionally allows a focus event, sometimes reading the current focus or the system; duplicates are judged by a method of the previous focus's class. `IAccessibleHandler/__init__.py:767` to 782; `NVDAObjects/IAccessible/__init__.py:874`; `NVDAObjects/IAccessible/msOffice.py:20`; `NVDAObjects/IAccessible/winword.py:561`; `UIAHandler/__init__.py:911`; `NVDAObjects/UIA/__init__.py:1632`; `appModules/calc.py:26`; `appModules/outlook.py:209`; `appModules/explorer.py:51`; `appModules/searchui.py:32` to 43; `appModules/instantbird.py:15`; `appModules/utorrent.py:21` to 26.
-- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's desktop follow's filters, which Core's driver sends and the listener applies. A rule that needs a live read is a `Test` step in the focus walk's own batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
+- NVDA drops a UI Automation focus in this order (`UIAHandler/__init__.py` 873): its window isn't read through UI Automation (`class::by_class`, or else `Checked::probe`); it repeats the last one; its window isn't accepted; `Checked::keyboard_focus` is `Some(Read::Answered(false))`. A read that failed drops nothing (`NVDAObjects/UIA/__init__.py` 1632).
+- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's desktop follow's filters, which Core's driver sends and the listener applies. A rule that needs a live read is a property that `cx.read_event` reads, or for an MSAA focus a `Test` step in its batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
 - Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape CLAUDE.md forbids.
 
 ```rust
@@ -84,7 +85,7 @@ cx.queue(FocusJob::retake());
 let mut p = Plan::new();
 let line = p.add(step::Ancestors { .. });
 let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
-let mut got = cx.ask(node, p).await?;
+let mut got = cx.ask(&tell, p).await?;   // an MSAA focus's event, which has no node yet
 let (line, check) = (got.get(line)?, got.get(check));
 ```
 

@@ -10,7 +10,12 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use verbatim_model::peer::{AfterKey, Answers, Asks, IdRef, NoAnswer, Node, Tell};
+use verbatim_model::peer::batch::{Known, Subject};
+use verbatim_model::peer::plan::{Prepared, of_event};
+use verbatim_model::peer::step::{Heard, Read};
+use verbatim_model::peer::{
+    AfterKey, Answers, Asks, IdRef, NoAnswer, Node, PropertySet, Tell, Token,
+};
 use verbatim_model::request::FollowGroup;
 
 use super::driver::Shared;
@@ -276,11 +281,66 @@ impl Cx {
         about: impl Into<Thing>,
         asked: B,
     ) -> impl Future<Output = Result<B::Answer, NoAnswer>> {
-        let at = Location::caller();
-        let about = about.into();
+        self.pose(Location::caller(), about.into(), asked.prepare())
+    }
+
+    /// Asks `asked` about `about` at the line of code `at`.
+    fn pose<A: Send + 'static>(
+        &mut self,
+        at: &'static Location<'static>,
+        about: Thing,
+        asked: Prepared<A>,
+    ) -> impl Future<Output = Result<A, NoAnswer>> {
         self.wait(true, move |shared, answer| {
-            shared.ask_front(at, about, asked.prepare(), answer, Waits::Answer);
+            shared.ask_front(at, about, asked, answer, Waits::Answer);
         })
+    }
+
+    /// Reads an event's element, which the reader that told the event keeps as
+    /// `token`, and its
+    /// ancestors up to one of `until`, at most `depth` of them. Anything more is
+    /// asked of the program's own node of it, which [`Cx::find_focus`] gives.
+    #[track_caller]
+    pub fn read_event<S: PropertySet>(
+        &mut self,
+        token: &IdRef<Token>,
+        until: Vec<Known>,
+        depth: u32,
+    ) -> impl Future<Output = Result<Heard<S>, NoAnswer>> {
+        let asked = of_event(token, until, depth);
+        self.pose(Location::caller(), Thing::element(token), asked)
+    }
+
+    /// The program's node of a focus event's element, if its program reports that
+    /// element as focused.
+    ///
+    /// # Errors
+    ///
+    /// A job that has not yet said the focus ends for `Left` and `NotResponding`.
+    /// For any other failure it says it without a node.
+    // TODO(port): find the element by its path first, and its nearest ancestor
+    // found when it is not there, where review and navigation then start (ADR
+    // 0001, "The outpost's own element"). Until then a focus has no node when its
+    // program reports another element as focused, as Start's search results do, or
+    // when the focus has moved on. It is said, but a text's line is not. Nor does
+    // the reader check that the focused element is its own program's before it
+    // reads more of it (ADR 0005, "Checking where a call landed"); the runtime id
+    // of another's differs, so nothing is taken from it.
+    #[track_caller]
+    pub fn find_focus<H>(
+        &mut self,
+        heard: &Heard<H>,
+    ) -> impl Future<Output = Result<IdRef<Node>, NoAnswer>> {
+        let element = &heard.element;
+        let read = Read::<()>::of(Subject::Focus).with_node();
+        let focus = self.ask(&element.window, read);
+        async move {
+            let focus = focus.await?;
+            match (&element.identity, &focus.identity) {
+                (Some(event), Some(focused)) if event.is(focused) => Ok(focus.node),
+                _ => Err(NoAnswer::NotThere),
+            }
+        }
     }
 
     /// Runs what waits in the queue, as NVDA's event pump does, before

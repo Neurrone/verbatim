@@ -164,7 +164,8 @@ pub(crate) fn compares(found: Reports) -> Job {
         let asked: Vec<_> = elements
             .into_iter()
             .map(|element| {
-                let read = plan.add(step::Read::<Nothing>::of(&element.0).with_node());
+                let subject = Subject::Token(element.0.clone());
+                let read = plan.add(step::Read::<Nothing>::of(subject).with_node());
                 (read, element.1)
             })
             .collect();

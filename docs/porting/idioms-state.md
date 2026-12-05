@@ -143,7 +143,7 @@ cx.watch(target, FollowGroup::Base, Job::Told)
 ### Liveness polled at every focus
 
 - NVDA: checks tree interceptors' and objects' liveness by COM calls at each focus. `api.py:155`; `virtualBuffers/gecko_ia2.py:316`.
-- Verbatim: the owner's record ends by tells (destroy, defunct, the peer's end, the process's exit); a check that must poll rides as a `Test` step in the focus walk's batch.
+- Verbatim: the owner's record ends by tells (destroy, defunct, the peer's end, the process's exit); a check that must poll is a `Test` step in the question asked of the program's node, which `cx.find_focus` gives, since `cx.read_event` carries no `Test`.
 - Trap: a liveness poll from Core is a call per focus on the event path.
 - Example: ["Focus acceptance override and duplicate test"](idioms-focus.md#focus-acceptance-override-and-duplicate-test). The check's answer is `NoAnswer::NotThere` once the object has gone.
 

@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use verbatim_core_rewrite::{Clipboard, Cx, Speech, probe};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Filters, Subject, WindowOf};
+use verbatim_model::peer::batch::{Filters, MAX_DEPTH, Subject, WindowOf};
 use verbatim_model::peer::{NoAnswer, Tell, property_set, props, step};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, NodeWindow};
@@ -633,6 +633,35 @@ fn a_changed_property_is_told_with_its_value() {
     let told = [33_839_265, 33_863_241, 33_891_152, 33_944_890];
     let told = told.map(|at| (at, EventKind::UiaPropertyChanged, payload.clone()));
     assert_eq!(Vec::from_iter(watched.try_iter()), told);
+}
+
+/// As Down Arrow is held in File Explorer, "gamma" has the focus while the last
+/// event is of "alpha".
+#[test]
+fn a_focuss_node_is_found_if_the_program_has_its_focus_there() {
+    const NOT_THERE: Result<(), NoAnswer> = Err(NoAnswer::NotThere);
+    for (world, at, name, found) in [
+        (CARET, 17_000_000, "Text editor", Ok(())),
+        (SWITCHING, 62_500_000, "Inner", Ok(())),
+        (SWITCHING, 79_500_000, "alpha", NOT_THERE),
+    ] {
+        let mut replay = replay(world);
+        let (tell, told) = channel();
+        let job = probe::Job::new("finds", move |mut cx: Cx| async move {
+            let elements = cx.read(|core| core.features.probe.elements().to_vec());
+            let (token, _) = elements.last().expect("an event was told");
+            let heard = cx.read_event::<Named>(token, Vec::new(), MAX_DEPTH);
+            let heard = heard.await?;
+            let node = cx.find_focus(&heard).await;
+            let name = heard.element.read.name().cloned();
+            let told = (name, node.map(|_node| ()));
+            tell.send(told).expect("the test waits for it");
+            Ok(())
+        });
+        replay.probe(SimTime(at), job);
+        until(&mut replay, at + 1_000_000);
+        assert_eq!(told.try_recv(), Ok((Some(name.to_owned()), found)));
+    }
 }
 
 /// The focus goes from Notepad to a folder's window 3 ms after the question.

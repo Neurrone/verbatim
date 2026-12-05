@@ -242,7 +242,7 @@ fn token(tell: &Tell) -> IdRef<Token> {
 
 fn read(token: &IdRef<Token>) -> BatchStep {
     step(Op::Read(Box::new(Read {
-        subject: token.into(),
+        subject: Subject::Token(token.clone()),
         set: Vec::new(),
     })))
 }

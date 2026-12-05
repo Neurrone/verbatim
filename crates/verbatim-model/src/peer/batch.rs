@@ -46,7 +46,8 @@ pub enum Subject {
         /// Whether the focus redirect applies.
         redirect: bool,
     },
-    /// The outpost's own copy of an element the listener read.
+    /// An element the listener read, found by its path in the program. Core
+    /// makes none yet.
     Route(Box<Route>),
     /// A window's own object.
     Window {
@@ -57,7 +58,8 @@ pub enum Subject {
         /// Whether a hidden one is not there.
         visible: bool,
     },
-    /// The application's focus.
+    /// The program's focused object, which may not be the one an event names
+    /// (`Cx::find_focus`).
     Focus,
     /// What an earlier step answered: one node, or every node of a list.
     Result(StepPlace),
@@ -73,12 +75,6 @@ pub enum Subject {
 impl From<&IdRef<Node>> for Subject {
     fn from(node: &IdRef<Node>) -> Self {
         Self::Node(node.clone())
-    }
-}
-
-impl From<&IdRef<Token>> for Subject {
-    fn from(token: &IdRef<Token>) -> Self {
-        Self::Token(token.clone())
     }
 }
 

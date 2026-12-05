@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Done, MAX_NODES, Malformed, Relation, Results, StepOutcome, Subject,
+    Ancestry, Done, MAX_DEPTH, MAX_NODES, Malformed, NodeRead, Relation, Results, StepOutcome,
+    Subject, WalkEnd,
 };
 use verbatim_model::peer::{
     AbortedBy, EndReason, Id, IdRef, Item, Keeper, NoAnswer, Outcome, Plan, Refusal, RequestNumber,
     ToPeer, WINDOW, fixtures, step,
 };
-use verbatim_model::property::PropertyValues;
+use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 
@@ -608,13 +609,85 @@ fn one_question_names_the_elements_of_two_events() {
         let mut plan = Plan::new();
         for element in &elements {
             plan.add(step::Activate {
-                subject: (&element.0).into(),
+                subject: Subject::Token(element.0.clone()),
             });
         }
         let _ = cx.ask(&elements[0].0, plan).await;
         Ok(())
     });
     assert_eq!(rig.named, ids(&[1, 2]));
+}
+
+/// A node's read, with the runtime id `runtime_id`, if it has one.
+fn identified(node: u64, runtime_id: Option<i32>) -> NodeRead {
+    let mut read = fixtures::node_read(node, 1, PropertyValues::default());
+    for answer in &mut read.values.0 {
+        if answer.id == PropertyId::RuntimeId {
+            let id = runtime_id.map(|id| RuntimeId(vec![42, id]));
+            answer.value = id.map(PropertyValue::RuntimeId);
+        }
+    }
+    read
+}
+
+/// Has the listener told of a focus, whose job reads its element and then
+/// finds its node. The listener answers with the read of `element`, and `line`.
+fn hears(element: Option<i32>, line: StepOutcome) -> Rig {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.up(APP);
+    rig.tell(follow, EventKind::UiaFocus, 1);
+    rig.probe(|mut cx: Cx| async move {
+        let elements = cx.read(|core| core.features.probe.elements().to_vec());
+        let heard = cx.read_event::<Nothing>(&elements[0].0, Vec::new(), MAX_DEPTH);
+        let heard = heard.await?;
+        let line = heard.line.as_ref().map(|line| line.ancestors.len());
+        cx.say(format!("{line:?}"));
+        let found = cx.find_focus(&heard).await;
+        cx.say(format!("{:?}", found.map(|node| node.id())));
+        Ok(())
+    });
+    assert_eq!(rig.took(), ["ask Listener Read Ancestors"]);
+    assert_eq!(rig.named, ids(&[1, 1]));
+    let read = StepOutcome::Done(Done::Read(identified(2, element)));
+    let steps = vec![read, line];
+    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+    rig
+}
+
+#[test]
+fn an_events_element_is_read_and_the_listener_keeps_nothing_more() {
+    let ancestry = Ancestry {
+        ancestors: vec![identified(3, None), identified(4, None)],
+        end: WalkEnd::Top,
+    };
+    for (line, said) in [
+        (StepOutcome::Done(Done::Ancestors(ancestry)), "say Ok(2)"),
+        (StepOutcome::Failed, "say Err(Failed)"),
+    ] {
+        let mut rig = hears(Some(1), line);
+        assert_eq!(rig.took(), [said, "ask 40 Read"]);
+        assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
+    }
+}
+
+#[test]
+fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
+    let node = format!("say Ok({:?})", ids(&[5])[0]);
+    let missing = "say Err(NotThere)";
+    for (element, focused, said) in [
+        (Some(1), Some(1), node.as_str()),
+        (Some(1), Some(2), missing),
+        (Some(1), None, missing),
+        (None, Some(1), missing),
+        (None, None, missing),
+    ] {
+        let mut rig = hears(element, StepOutcome::Failed);
+        rig.took();
+        let steps = vec![StepOutcome::Done(Done::Read(identified(5, focused)))];
+        rig.answer(APP, Outcome::Result(Results { steps }));
+        assert_eq!(rig.took(), [said], "{element:?} {focused:?}");
+    }
 }
 
 /// A question about the new focus also names the old focus's ancestors.
@@ -675,7 +748,7 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
         let mut plan = Plan::new();
         plan.add(act(&node));
         plan.add(step::Activate {
-            subject: (&elements[0].0).into(),
+            subject: Subject::Token(elements[0].0.clone()),
         });
         let _ = cx.ask(Desktop, plan).await;
         Ok(())

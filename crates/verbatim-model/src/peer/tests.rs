@@ -131,8 +131,7 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let copy = token.clone();
     drop(event);
     assert_eq!(object.strong_count(), 1);
-    let read = step::Read::<Named>::of(&copy);
-    drop(copy);
+    let read = step::Read::<Named>::of(Subject::Token(copy));
     let mut steps = read.prepare().steps;
     let mut names = Vec::new();
     steps.names_ids(&mut |named| names.extend(named.release()));
