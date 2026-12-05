@@ -3,7 +3,7 @@
 How to drive and watch a running Verbatim through the control plane with `verbatim-inspect`, and how to read the latency line it and Verbatim's log report.
 
 `verbatim-inspect` is a developer CLI over the control plane
-(`books/dev/src/explanation/architecture.md` section 10). It is not a child of Core and is not in
+(decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"). It is not a child of Core and is not in
 any job object; it attaches through the named pipe (or, for a VM or CI
 agent, a TCP tunnel) like any other control-plane client. Every subcommand
 prints plain text, one fact per line, with no tables or spinners, so it

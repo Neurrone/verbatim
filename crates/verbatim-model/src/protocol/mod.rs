@@ -109,7 +109,7 @@ pub enum CoreToOutpost {
         acknowledged: u64,
     },
     /// The harness's idle barrier, round `round`
-    /// (`docs/design/communication.md`, section 6.7): answered
+    /// (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier): answered
     /// [`OutpostToCore::IdleAnswer`] once the outpost's worker has handled
     /// everything that reached its intake before the query, with the caret
     /// those entries noted, and no caret key's watch or owed terminal read
@@ -197,7 +197,7 @@ pub enum CoreToListener {
         sent_at_us: u64,
     },
     /// The harness's idle barrier, round `round`
-    /// (`docs/design/communication.md`, section 6.7): answered
+    /// (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier): answered
     /// [`ListenerToCore::IdleAnswer`] once the listener's `WinEvent` thread
     /// and its reading threads have nothing in progress, behind every
     /// message it sent before.
@@ -341,7 +341,7 @@ pub enum ListenerToCore {
     },
     /// A window came to the system's foreground: the only report of one,
     /// from which Core takes the keyboard hook's view of the foreground
-    /// (architecture section 5), attention and its foreground record. Sent
+    /// (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"), attention and its foreground record. Sent
     /// only by the listener, for every foreground `WinEvent` whose window
     /// `GetForegroundWindow` names, Program Manager's, the taskbar's and an
     /// ignored process's included, whatever process raised it and whether
@@ -622,7 +622,7 @@ impl From<Urgent> for OutpostToCore {
 }
 
 /// One completed tree walk from a target application's top-level window
-/// (architecture section 1). The walk is bounded by a depth cap of 64 and a
+/// (`books/dev/src/explanation/architecture.md`, "The processes and what each owns"). The walk is bounded by a depth cap of 64 and a
 /// node-count cap of 4096; `truncated` notes when it is incomplete: it
 /// stopped early against either cap rather than reaching every node, or an
 /// element gone during the walk left the part of the tree under it unread.

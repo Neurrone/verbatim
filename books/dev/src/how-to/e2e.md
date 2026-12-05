@@ -1066,6 +1066,29 @@ compared.
 <folder>` runs scenarios against an agent already started on another
 machine or VM, launching the Verbatim in that machine's folder: it builds
 the test binary but no agent, starts none, and sets `VERBATIM_E2E_ENDPOINT`,
-`VERBATIM_E2E_REMOTE` and `VERBATIM_E2E_VERBATIM_EXE` for each run. What
-that machine needs, what to copy there, and the network it may be
-reached on are in `books/dev/src/explanation/architecture.md`, section 14.
+`VERBATIM_E2E_REMOTE` and `VERBATIM_E2E_VERBATIM_EXE` for each run.
+
+That machine needs Windows 11 with a signed-in interactive session that
+does not lock or sleep, the Visual C++ runtime, ffmpeg on its `PATH` for
+recording, its network adapter on the Private profile, and an inbound
+firewall rule allowing TCP 44001 on that profile only (for example
+`New-NetFirewallRule -DisplayName "Verbatim Agent" -Direction Inbound
+-Protocol TCP -LocalPort 44001 -Action Allow -Profile Private`, run once
+as an administrator). Copy into one folder there the folder a local
+`cargo xtask e2e` run stages, `target/e2e-stage` (Verbatim's binaries,
+mockapp, eSpeak NG's data, the sounds and Windows Terminal), and
+`verbatim-agent.exe`; start the agent in the signed-in session with
+`--bind-address` set to that machine's address. The agent has no
+authentication, injects real input and launches programs, so whoever
+reaches it controls that machine: give it an address other than loopback
+only on an isolated network, such as a VM's private virtual switch, an
+accepted risk (Dickson, 2026-11-20; the architecture's D3). A run
+installs nothing there and restores nothing; the scenario's settings,
+logs, dumps and recordings travel through the agent.
+
+Recordings take their audio from Verbatim's own rendering (D16), so no
+virtual audio device is provisioned and a run can be heard live over RDP
+or locally while it is recorded. The desktop stops rendering in a
+disconnected session, so screen capture needs the session attached, or a
+headless run. Loopback capture from a virtual audio device is not used,
+because it made recording and listening mutually exclusive.

@@ -514,7 +514,7 @@ fn a_uia_window_that_is_not_content_is_no_context_for_a_win32_control() {
 /// through MSAA, is a pane that stands for a top-level window with a
 /// system menu. The host window is hidden here, so its client area is
 /// invisible and, as NVDA counts an invisible object unavailable, not
-/// spoken (`docs/parity/focus-context.md`, "Focus-ancestry context"): the
+/// spoken (NVDA's `_get_isPresentableFocusAncestor`, `NVDAObjects/__init__.py` 1164 to 1180): the
 /// grouping is spoken, then the button.
 fn a_uia_window_in_a_win32_window_has_the_windows_client_as_context() {
     common::init_com();
@@ -579,8 +579,7 @@ fn classes(ancestors: &[FocusAncestor]) -> Vec<(Role, Option<String>)> {
 
 /// A UI Automation ancestor carries its class name from the walk's cache,
 /// so Core speaks a slider of class `SensitiveSlider` above the focus as a
-/// focus is, its value included (`docs/parity/focus-context.md`, "A slider
-/// that focuses its thumb"): mockapp's "Volume" slider of that class, the
+/// focus is, its value included (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719): mockapp's "Volume" slider of that class, the
 /// focus on the "Position" button inside it.
 fn a_uia_ancestors_class_makes_a_sensitive_slider_speak_its_value() {
     let (mut app, hwnd, mut core) =
@@ -633,7 +632,7 @@ fn a_uia_ancestors_class_makes_a_sensitive_slider_speak_its_value() {
 
 /// Core speaks a `SensitiveSlider`'s value change while its thumb is the
 /// focus, told by the outpost following it with the value it carries
-/// (`docs/parity/focus-context.md`, "A slider that focuses its thumb"):
+/// (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719):
 /// mockapp's slider changes its value with its thumb focused, and Core
 /// says the value.
 fn a_sensitive_slider_s_value_change_reaches_core_while_its_thumb_is_the_focus() {

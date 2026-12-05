@@ -294,7 +294,7 @@ fn more_than_a_screen_arriving_while_a_history_read_is_out_is_placed_from_the_an
     // read while the history read is out: the history is counted from the
     // start the command named, and placed from the anchor Core put at that
     // start's row, which the read moved with its row
-    // (`docs/design/readers-tell-core-asks-build3.md`, Table 5), so the
+    // (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"), so the
     // command reads "two" after the output read before it; the next
     // command reads it again.
     let mut session = reviewing_two();
@@ -325,7 +325,7 @@ fn a_history_answer_after_a_flood_is_placed_from_the_anchor() {
     // handed to speech ahead of the command's words as any output read
     // while a history read is out, and the history is counted from the
     // start the command named and placed from the anchor at its row
-    // (`docs/design/readers-tell-core-asks-build3.md`, Table 5): the review
+    // (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"): the review
     // position's line is gone, so it keeps its place and reads the row there
     // now, "line 32" ("Limits"), and the next command reads it again. The
     // whole document's read, answered after the history, had "line 32"
@@ -446,8 +446,8 @@ fn the_review_reads_where_the_caret_is() {
 #[test]
 fn after_a_read_with_no_text_the_review_reads_where_the_last_reads_caret_was() {
     // The memory keeps the last read with text, and its caret with it
-    // (pending Dickson, `docs/parity/terminals.md`, "The review cursor while
-    // output is written").
+    // (Dickson, 2026-11-27; `docs/parity/terminals.md`, "Review after a
+    // cleared screen").
     let mut session = showing(20, 4, 100, "one\r\nready> abc");
     session.write("\x1b[H\x1b[2J", 100);
     let _ = session.heard();
@@ -2093,8 +2093,7 @@ fn a_read_taken_at_once_before_the_program_draws_the_key_leaves_the_echo_to_the_
 }
 
 /// A terminal whose window hangs while output is written
-/// (`docs/design/readers-tell-core-asks-build3.md`, "Exact expected speech",
-/// sequence 14, and Table 2, columns E and K): the change told during the
+/// (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"): the change told during the
 /// hang has its read refused unsent, and the not-responding sound plays,
 /// the terminal holding attention; a change told while the reading is
 /// stalled asks nothing and sounds nothing; once the window answers Core's

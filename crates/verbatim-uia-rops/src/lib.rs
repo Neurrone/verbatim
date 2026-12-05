@@ -1,4 +1,4 @@
-//! UIA remote operations (architecture section 4): programs that run inside
+//! UIA remote operations (decision D1): programs that run inside
 //! a UIA provider's process, so work that would take many cross-process
 //! round trips takes one.
 //!

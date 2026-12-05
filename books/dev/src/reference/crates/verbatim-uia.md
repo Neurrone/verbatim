@@ -1,6 +1,6 @@
 # verbatim-uia
 
-The UIA client stack (`books/dev/src/explanation/architecture.md`, section 4, "UIA"): clients
+The UIA client stack (decision D1): clients
 and their timeouts, typed cache reads (shapes), event registrations, the
 arbitration probe, and the window checks the outposts and the focus
 listener make. Its remote operations are in `verbatim-uia-rops`

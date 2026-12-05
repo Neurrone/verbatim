@@ -454,7 +454,7 @@ focus, so the outpost tells the object from the focus by identity
 before reading anything, and reads only the property its event names
 (`msaa_state_change_costs_exactly`, `msaa_focus_changes_cost_exactly`).
 An event from a window not related to the foreground window is dropped
-before any call (`docs/parity/focus-events.md`, "Event acceptance"). A
+before any call (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599). A
 selection is read only inside a focused list or tab control, and a
 selection of the focus or an ancestor as a change of its state
 (`a_selection_beside_the_focus_says_nothing`, in
@@ -500,19 +500,18 @@ and for its deadline.
 
 - The listener's window-opened callback runs on UIA's callback thread
   once per window opened anywhere, and wakes nothing else unless the
-  window is a toast (`docs/parity/alerts.md`, "Toasts"); a window that is
+  window is a toast (NVDA's `Toast_win10`, `NVDAObjects/UIA/__init__.py` 2815 to 2834); a window that is
   no candidate costs no call, its control type and automation id coming
   from the event's cache.
 - A foreground window's progress bar that is not the focus
-  (`docs/parity/changes-and-selection.md`, "Progress bars that are not
-  the focus") costs no call per change, its place held in the event's
+  (NVDA's `ProgressBar`, `NVDAObjects/behaviors.py` 41 to 86) costs no call per change, its place held in the event's
   cache, and one element lookup and one registration per foreground
   change.
 
 ### Speech only the reducer makes
 
 Every utterance and earcon comes from the reducer
-(`books/dev/src/explanation/architecture.md`, section 2). An utterance
+(`books/dev/src/explanation/architecture.md`, "Standing rules without a number"). An utterance
 with index marks cut off or failed costs one post to the reducer and
 one recorded step; the time, the clipboard's result, sounds and a menu's
 end each take one thread hop and one step.
@@ -567,8 +566,7 @@ effects are not batched.
 ### The task switcher and grid items
 
 Core refuses the task switcher's frame by the element's cached class and
-the focus's application (`docs/parity/windows-and-processes.md`, "The
-Alt+Tab switcher's pane"), with no cross-process call; the application's
+the focus's application (NVDA's `appModules/explorer.py` 290 to 311), with no cross-process call; the application's
 name is read once per process and kept with its process held open. A
 grid item's row and column (`docs/parity/focus-announcement.md`, "Table
 cell coordinates") are held in the requests of elements read alone
@@ -579,7 +577,7 @@ program (`a_cells_table_costs_exactly`).
 ### Core's meeting of chains
 
 Core joins each focus's chain to the previous focus line where they meet
-(`docs/parity/focus-context.md`, "Focus-ancestry context"), comparing
+(NVDA's `api.setFocusObject`, `api.py` 80 to 194), comparing
 each new entry with the previous line's until one matches, at most the
 product of the two lines' lengths. A focus step allocates in proportion
 to the focus's depth and no faster
@@ -877,7 +875,7 @@ of its scope, as NVDA does, and makes no counted call
 (`uia_event_registrations_cost_exactly`).
 
 - The outpost's focus-following property subscription is registered on
-  the focus alone (`docs/parity/backends.md`, "UIA event registration"),
+  the focus alone (NVDA's `addLocalEventHandlerGroupToElement`, `UIAHandler/__init__.py` 697 to 739),
   and moved with each focus: 0.75 ms at the median (1.14 at the 95th
   percentile, 30 runs, release, 2026-10-07). That is the warm cost; an
   element held past UI Automation's periodic sweep is cold, and

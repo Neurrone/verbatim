@@ -1,4 +1,4 @@
-//! Pipeline tests (architecture section 13, layer 3): priority lanes,
+//! Pipeline tests (`docs/design/rewrite/design.md`, "Three kinds of test"): priority lanes,
 //! cancellation, and each utterance's single ending (decision D17), driven
 //! by a step-controlled synth through the real mixer on a silent real-time
 //! device; token rendering and the mark fallback asserted through the

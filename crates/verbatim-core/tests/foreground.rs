@@ -1375,8 +1375,8 @@ fn a_focus_in_the_window_left_after_a_foreground_change_says_the_title() {
 /// A UIA focus after the whole-window focus of its window's MSAA object, a
 /// window read from local state when its UIA element could not be read,
 /// says the window again: the window's UIA element in its chain is another
-/// object, as NVDA never equals objects of two types (`NVDAObject.__eq__`;
-/// `docs/parity/focus-context.md`, "Focus-ancestry context").
+/// object, as NVDA never equals objects of two types (`NVDAObject.__eq__`,
+/// `NVDAObjects/__init__.py` 388 to 406).
 #[test]
 fn a_uia_focus_after_its_windows_msaa_object_says_the_window_again() {
     let mut desk = in_the_edit();

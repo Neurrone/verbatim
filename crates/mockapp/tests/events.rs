@@ -1,4 +1,4 @@
-//! Cross-process event delivery (architecture section 13, layer 2).
+//! Cross-process event delivery (the scripted provider of the real-API matrix and of recordings, `docs/design/rewrite/design.md`, "Three kinds of test").
 //!
 //! After a `set-name`, `flood`, `set-value`, `select`, `notify`, or
 //! `active-text-position` stdin command, asserts that the matching real

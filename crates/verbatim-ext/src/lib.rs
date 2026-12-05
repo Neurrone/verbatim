@@ -1,4 +1,4 @@
-//! Wasm extension host (architecture section 7, decision D6).
+//! Wasm extension host (decision D6; `docs/design/rewrite/extensions-design.md`).
 //!
 //! Runs extensions as Wasm components under wasmtime, in a contained host
 //! process of its own, so no Wasm runtime is in Core. Capabilities are

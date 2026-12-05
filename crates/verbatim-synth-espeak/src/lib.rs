@@ -1,4 +1,4 @@
-//! The eSpeak NG synth driver (architecture section 6, decision D18).
+//! The eSpeak NG synth driver (decisions D12, D17 and D18).
 //!
 //! eSpeak NG is built from the vendored source and linked statically (see
 //! `build.rs`); it is GPL version 3 or later, and runs only inside the

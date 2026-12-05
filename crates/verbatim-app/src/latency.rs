@@ -1,4 +1,4 @@
-//! The latency ledger (architecture section 9): one timeline per `TraceId` —
+//! The latency ledger (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger): one timeline per `TraceId` —
 //! event observed, speech queued, audio started — assembled from the outpost
 //! event stream and the speech pipeline's observer callbacks, served to
 //! `verbatim-inspect latency`, and mirrored to control-plane speech

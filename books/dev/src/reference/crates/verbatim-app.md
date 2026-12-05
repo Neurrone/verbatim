@@ -1,7 +1,7 @@
 # verbatim-app
 
 The composition root: `verbatim.exe`. Only the reducer speaks
-(`books/dev/src/explanation/architecture.md`, section 2): every utterance and earcon is an
+(`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): every utterance and earcon is an
 `Effect` of `reduce`, and the shell's threads turn what they learn into
 `Input`s, posted to the reducer thread's port, never calling the speech
 manager to speak; the keyboard hook's cancel, pause and resume are its one
@@ -376,7 +376,7 @@ knowing for review:
   instance), load locales, replace any running instance, set Windows'
   screen reader flag, then `run`.
 - `screen_reader_flag::ScreenReaderFlag` — Windows' screen reader flag,
-  as `docs/parity/system.md`, "Windows' screen reader flag", describes.
+  set and cleared as NVDA does (`nvda.pyw` 286 and 309).
 - `single_instance::acquire_replacing` — replacing a running instance, as
   `docs/parity/system.md`, "Replacing a running instance", describes:
   it finds the old instance's hidden window by title and posts it

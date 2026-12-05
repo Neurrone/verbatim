@@ -2,7 +2,7 @@
 //!
 //! Every outpost thread that talks to UIA — the process's registering
 //! thread and the outpost's worker — owns its own [`Uia`]. Construction joins the
-//! multithreaded apartment (architecture section 4) and creates a fresh
+//! multithreaded apartment (decision D1) and creates a fresh
 //! `IUIAutomation`; the in-process client library gives each thread an
 //! independent object, so nothing is shared across threads and there is no COM
 //! marshaling hazard.

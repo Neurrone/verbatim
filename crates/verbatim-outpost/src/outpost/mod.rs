@@ -1,4 +1,4 @@
-//! The per-application outpost (architecture section 1, "Outposts";
+//! The per-application outpost (`books/dev/src/explanation/architecture.md`, "The processes and what each owns";
 //! decision D9). One outpost watches one application for its whole life:
 //! the application is set once, when the outpost starts, or, for a spare
 //! started before it had one, when the supervisor assigns it
@@ -716,7 +716,7 @@ enum Finisher {
 
 /// The priority of a thread that only finishes the outpost's writes to
 /// Core, or reads Core's pipe and hands each command on, for microseconds
-/// per wake (`docs/design/communication.md`, section 6.1).
+/// per wake (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 const IO_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 impl Outpost {
@@ -1375,7 +1375,7 @@ fn capture_text(context: &Context, event: &Cached<TextEvent>, kind: UiaKind) -> 
 /// Windows Terminal's text area, as NVDA's list has it), also holds the
 /// text changes (`Text_TextChanged`). The active text position changes are
 /// not registered: NVDA acts on them only in browse mode, which M7 builds
-/// (`docs/parity/backends.md`, "The active text position").
+/// (NVDA's `UIAHandler/__init__.py` 635).
 /// A focus's completion gives the base group, except to the node `Follow`
 /// names, which keeps the group Core named. A third
 /// group, given only the parent of a focus that is a `SensitiveSlider`'s
@@ -1480,7 +1480,7 @@ fn fault(context: &Context, detail: String) {
 /// outposts"): it sends [`OutpostToCore::SpareReady`] and watches
 /// the application Core's [`CoreToOutpost::Assign`] gives it from
 /// then on. It runs on the transport's child side
-/// (`docs/design/communication.md`, sections 4.6 and 6.4): the calling
+/// (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"): the calling
 /// thread becomes the outpost's I/O thread, which reads commands from
 /// `pipe_in` and finishes the writes to `pipe_out` that pend, while every
 /// thread that sends Core a message writes it itself. It runs until Core

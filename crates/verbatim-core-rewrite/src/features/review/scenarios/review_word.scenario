@@ -1,6 +1,5 @@
 # The review keys of a word, which move the review position and not the
 # caret.
-parity docs/parity/review.md#review-cursor-linewordcharacter-over-object-text
 local-only its snapshot awaits its first NVDA runs and live run
 fixture text-box text="alpha beta gamma"
 

@@ -1,7 +1,7 @@
 # verbatim-supervisor
 
 Core's side of starting, watching and ending its children
-(architecture section 1, decisions D9 and D13): the outposts
+(`books/dev/src/explanation/architecture.md`, "The processes and what each owns", decisions D9 and D13): the outposts
 ([verbatim-outpost](verbatim-outpost.md)) and the focus listener
 ([verbatim-listener](verbatim-listener.md)), a library `verbatim-app`
 uses. It is reduced to process facts and their effects
@@ -180,11 +180,11 @@ gone), no tell of one holds its process, and the listener, given
 
 ### Spawning
 
-Each child is created suspended with two unnamed pipes
+Each child is created inside a kill-on-close job with a 200 MB memory cap
+(`PROC_THREAD_ATTRIBUTE_JOB_LIST`), with two unnamed pipes
 (`verbatim_process::overlapped::pipe`, 64 KiB each way, verbatim.exe's ends
 overlapped), inheriting only its pipe ends and log handle
-(`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), placed in a kill-on-close job with a
-200 MB memory cap, and resumed (`books/dev/src/explanation/architecture.md`, section 1). Command
+(`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`; `books/dev/src/explanation/architecture.md`, "Containment and ending"). Command
 lines carry `--target-pid`, `--spare <launch>`, or `--listener`, and
 `--classic-uia` when `uia.remote_operations` is off in `settings.toml`. Each
 child's standard error and output go to an append-mode file in this launch's

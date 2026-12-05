@@ -11,7 +11,7 @@ each, arranged after the Diataxis framework: tutorials, how-to guides,
 reference and explanation.
 
 - [The Verbatim Development Guide](../books/dev/src/SUMMARY.md): the
-  architecture and its decisions of record, the walkthroughs, the crate
+  architecture and its decisions of record, the crate
   guides, the tooling guides, the testing standard, test coverage, the
   performance ledger, the faults in UI Automation, the glossary, the
   decision records, the explanations of finished designs and the Windows
@@ -33,7 +33,6 @@ GitHub address, since the site carries nothing from `docs/`
 ## Reading paths
 
 **New to the project.** Read the repository `CLAUDE.md`, then
-[Walkthroughs](../books/dev/src/explanation/walkthroughs.md), then
 [Architecture](../books/dev/src/explanation/architecture.md), keeping
 [the glossary](../books/dev/src/reference/glossary.md) at hand for the
 project's invented vocabulary. If Windows APIs are unfamiliar,
@@ -141,3 +140,6 @@ captures and troubleshooting.
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
     alignment and fuzzing.
+  - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for the
+    product phase's terminal reader rebuilt on NVDA's loop, with Dickson's
+    rulings on which terminal features it keeps.

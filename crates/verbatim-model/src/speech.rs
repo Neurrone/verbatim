@@ -41,7 +41,7 @@ pub enum UtteranceEnding {
     Failed(String),
 }
 
-/// Priority lane for an utterance (architecture section 6).
+/// Priority lane for an utterance (`books/dev/src/reference/crates/verbatim-speech.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpeechPriority {
     /// Cancel current and queued speech, then speak.

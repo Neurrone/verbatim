@@ -1,4 +1,4 @@
-//! Flight-recorder integration for the reducer (architecture section 9).
+//! Flight-recorder integration for the reducer (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder").
 //!
 //! The recorder holds recent reducer inputs, each paired with how many
 //! effects reducing it produced, and the reducer state from just before the

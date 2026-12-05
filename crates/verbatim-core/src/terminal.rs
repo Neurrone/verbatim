@@ -35,7 +35,7 @@
 //!   NVDA, and output read before the cut is never spoken after it. "Report
 //!   new output" off (Verbatim+5) speaks no output at all.
 //! - On-demand reading (`books/dev/src/explanation/design/terminal-model.md`, "When to read";
-//!   `docs/design/readers-tell-core-asks-build3.md`): once as many lines
+//!   `books/dev/src/reference/crates/verbatim-core.md`, "Terminals"): once as many lines
 //!   wait as a group speaks, Core holds the terminal's reads
 //!   ([`reading`]), noting only that it changed. When the group's last
 //!   line is handed to speech, Core asks for what is new, so the answer is
@@ -118,8 +118,7 @@ pub(crate) enum Pacing {
     Speaking { left: usize },
     /// The group's last line has been heard, and the look at the backlog
     /// waits for the release read's speech
-    /// (`docs/design/readers-tell-core-asks-build3.md`, "Answers and
-    /// speech").
+    /// (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals").
     Deciding,
 }
 
@@ -1104,7 +1103,7 @@ fn decide_and_pump(state: &mut SrState, now: Now) -> Vec<Effect> {
 
 /// What cut speech off, which says whether reads begun before it are held
 /// back. Only a key's cut holds back the output of a read begun before it
-/// (`docs/parity/terminals.md`, "Output", Dickson 2026-10-10); a cut by
+/// (Dickson, 2026-10-10); a cut by
 /// anything else leaves an earlier read to be spoken, as NVDA speaks a
 /// monitor read queued after its cancel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

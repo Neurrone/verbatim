@@ -26,7 +26,7 @@
 //! launches that staged copy. In remote mode the same settings are written
 //! through the agent beside the `verbatim.exe` [`VERBATIM_EXE_ENV`] names
 //! on the agent's machine, where the developer copied the stage
-//! (`books/dev/src/explanation/architecture.md`, section 14).
+//! (`books/dev/src/how-to/e2e.md`, "Running against another machine").
 //!
 //! The harness waits for evidence, never for time: Verbatim sets an event
 //! the agent created when it is ready for input, windows are waited for on

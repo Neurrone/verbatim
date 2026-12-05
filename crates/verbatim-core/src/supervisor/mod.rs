@@ -1,4 +1,4 @@
-//! Core's supervisor's pure decisions (architecture section 1, decisions D9
+//! Core's supervisor's pure decisions (`books/dev/src/explanation/architecture.md`, "The processes and what each owns", decisions D9
 //! and D13): the outpost generation record Core's reducer owns
 //! (`record`), and when a listener or spare is stuck, how long a failed
 //! outpost's replacement waits, and which spare outposts are kept and

@@ -1,4 +1,4 @@
-//! Reducer state (architecture section 2).
+//! Reducer state (`books/dev/src/reference/crates/verbatim-core.md`).
 //!
 //! [`SrState`] is the state threaded through [`crate::reduce`]: the focus,
 //! the attention record, the navigator, and the one object-navigation query
@@ -183,7 +183,7 @@ impl Navigator {
 
 /// A unit of text the outpost sent, shared so the state's clone, which the
 /// flight recorder takes at each checkpoint, copies a pointer and not the
-/// text (`books/dev/src/explanation/architecture.md`, section 2).
+/// text (`books/dev/src/reference/crates/verbatim-core.md`).
 pub(crate) type SharedChunk = Arc<TextChunk>;
 
 /// How the review cursor reviews the navigator object's text.
@@ -554,7 +554,7 @@ pub struct SrState {
     /// tokens ([`crate::wants`]).
     pub(crate) wants: crate::wants::Wants,
     /// The last toast spoken, which a repeat within a second is compared
-    /// with (`docs/parity/alerts.md`, "Toasts"). A toast dropped as a repeat
+    /// with (NVDA's `Toast_win10`, `NVDAObjects/UIA/__init__.py` 2815 to 2834). A toast dropped as a repeat
     /// leaves it, so a third is measured from the spoken one; only a toast
     /// is remembered, since only a toast is compared.
     pub(crate) last_toast: Option<LastToast>,
@@ -650,7 +650,7 @@ impl SrState {
     /// none while [`holds_caret_keys`](Self::holds_caret_keys) does not
     /// hold, a terminal's for a terminal, whose Enter is typed text and not
     /// held, and a field's otherwise, whose Enter is held as NVDA's new-line
-    /// script holds it (`docs/parity/text.md`, "Enter in a text field").
+    /// script holds it (NVDA's `script_caret_newLine`, `editableText.py` 208 to 238).
     #[must_use]
     pub fn focus_text_kind(&self) -> verbatim_model::FocusTextKind {
         let Some(focus) = crate::editing::text_focus(self) else {
@@ -719,8 +719,7 @@ impl SrState {
     }
 
     /// What the keyboard hook reads of the foreground window, decided from
-    /// the window the focus listener last reported in front (architecture
-    /// section 5), the ghost window when one stands in for a hung window,
+    /// the window the focus listener last reported in front (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"), the ghost window when one stands in for a hung window,
     /// or `None` before it has reported one. Keys may be held
     /// back for the window only when its process's integrity is known and
     /// no higher than Verbatim's, since Windows drops a key Verbatim sends
@@ -1161,8 +1160,7 @@ impl SrState {
 
     /// Whether the committed focus's outpost ended: its data stays, so a
     /// replacement outpost's report of the same focus can be taken
-    /// silently (`docs/parity/focus-events.md`, "Recovery after an outpost
-    /// is replaced"), but its ids name nothing any more.
+    /// silently (decisions D9 and D13), but its ids name nothing any more.
     pub(crate) fn focus_ended(&self) -> bool {
         matches!(
             self.versions.committed,

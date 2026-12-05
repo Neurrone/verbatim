@@ -1,4 +1,4 @@
-//! The scripted MSAA provider (architecture section 13, layer 2).
+//! The scripted MSAA provider (the scripted provider of the real-API matrix and of recordings, `docs/design/rewrite/design.md`, "Three kinds of test").
 //!
 //! Every node gets its own `IAccessible` COM object on demand, addressed
 //! two ways: the window's default client object (`OBJID_CLIENT`) is always

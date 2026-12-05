@@ -1,4 +1,4 @@
-//! The functional core (architecture section 2).
+//! The functional core (`books/dev/src/reference/crates/verbatim-core.md`).
 //!
 //! Interaction logic lives here as a deterministic reducer that advances a
 //! state in place by one input and returns a list of effects; the

@@ -1,5 +1,5 @@
 //! The control-plane server: a named-pipe listener that speaks the v0
-//! protocol (architecture section 10, `protocol.rs`).
+//! protocol (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number", `protocol.rs`).
 //!
 //! [`ControlServer::start`] runs an accept loop on its own thread, spawning
 //! a reader thread and a writer thread per connection. The reader thread
@@ -985,9 +985,8 @@ impl Drop for ShutdownEvent {
 /// connections.
 ///
 /// Dropping it stops accepting new connections and disconnects every live
-/// client (architecture section 10's "no control plane at all in
-/// `--secure` instances" and ordinary process shutdown both go through
-/// this path).
+/// client (no control plane at all in `--secure` instances, decision D8,
+/// and ordinary process shutdown both go through this path).
 pub struct ControlServer {
     shutdown: Arc<ShutdownEvent>,
     registry: Registry,

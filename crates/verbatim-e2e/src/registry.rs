@@ -48,8 +48,8 @@
 //!   CI's `e2e` job runs it, skips them. Each still asserts what it shows,
 //!   so a broken feature fails rather than recording a misleading video.
 //! - [`Group::Measure`]: the measure set, workloads that make Verbatim's
-//!   latency ledger log the figures `docs/design/communication.md`
-//!   section 11 compares at every migration step. They are measurement,
+//!   latency ledger log the figures a change's measurement compares
+//!   (`books/dev/src/how-to/measuring.md`). They are measurement,
 //!   not tests, and are left out like the demonstrations: their tests are
 //!   ignored and named `measure_`, so the
 //!   suite's runs deselect them with `--skip measure_`. Their speech is
@@ -612,7 +612,7 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 
 /// The speech every scenario starts with: Verbatim's start sound, heard in
 /// full. Verbatim speaks no start message, as NVDA speaks none
-/// (`docs/parity/system.md`, "Starting"); the announcement of the desktop, which
+/// (NVDA's `core.py` 739); the announcement of the desktop, which
 /// has the focus once every window is minimized (`Scenario::launch`),
 /// follows, asserted after it.
 #[must_use]

@@ -1,6 +1,6 @@
 # verbatim-audio
 
-Audio output (architecture section 6, decisions D5, D16 and D17): the
+Audio output (decisions D5, D16 and D17): the
 mixer that everything audible goes through, speech and sounds alike, the
 `AudioDevice` seam it writes to, `DeviceNotices`, `Sound`,
 `SilentDevice`, and `WavRecorder`, which records what the mixer plays.

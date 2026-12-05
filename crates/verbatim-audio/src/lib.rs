@@ -1,4 +1,4 @@
-//! Audio output (architecture section 6, decisions D5 and D17).
+//! Audio output (decisions D5 and D17).
 //!
 //! Everything Verbatim makes audible goes through one [`Mixer`]: each
 //! stream of audio is a source, built with the mixer before it starts
@@ -120,8 +120,7 @@ impl std::error::Error for AudioError {}
 
 /// Where a device's own clock had got to: how many frames it had played
 /// since it last started, and how long before the reading was returned
-/// that was so (`docs/design/communication.md`, section 10.1, "Device
-/// clock").
+/// that was so (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockReading {
     /// Frames played by the device's clock since it last started.

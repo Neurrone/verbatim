@@ -152,8 +152,8 @@ fn a_description_change_on_the_focus_is_spoken() {
 /// A modal dialog's owner disabled as the dialog opens says nothing: a
 /// state change on the foreground window the focus is in, an ancestor at
 /// its own address, the window's client area, is not spoken, as NVDA,
-/// checked live, never speaks it (`docs/parity/focus-announcement.md`, "A
-/// top-level window's state change"). The window is the foreground as
+/// checked live, never speaks it (NVDA's `doPreGainFocus`, `eventHandler.py`
+/// 400 to 413). The window is the foreground as
 /// the focus enters it, and is disabled while the focus is still on its
 /// Remove button; the description change on the button after it is
 /// spoken.

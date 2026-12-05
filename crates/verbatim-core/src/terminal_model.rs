@@ -26,7 +26,7 @@
 //!   that key's number, so no cut by a key the read was given fences it
 //!   off, and is spoken under its trace ([`Effect::ForKey`]) when its
 //!   window holds the read.
-//! - The start (`docs/design/readers-tell-core-asks-build3.md`, Table 7):
+//! - The start (`books/dev/src/reference/crates/verbatim-core.md`, "Core's terminal model"):
 //!   every read names the start anchor of the last read the memory took
 //!   whose screen showed text, which Core holds; a read whose start is no
 //!   longer that one when it answers is given to the rules as reading from
@@ -112,7 +112,7 @@ pub(crate) struct HistoryRead {
 /// The last full read the model took: when it ended, whether it took the
 /// screen's colours, and how many full reads had been sent when it was
 /// taken, so that colours are owed only while none has been sent since
-/// (`docs/design/readers-tell-core-asks-build3.md`, "Colours").
+/// (`books/dev/src/reference/crates/verbatim-core.md`, "Core's terminal model").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LastRead {
     pub(crate) ended_ms: u64,
@@ -306,7 +306,7 @@ impl TerminalModel {
     /// Whether the colours are owed: the last read taken ended at or after
     /// the newest key's time, within its window, without the colours, and
     /// no full read has been sent since it was taken
-    /// (`docs/design/readers-tell-core-asks-build3.md`, "Colours").
+    /// (`books/dev/src/reference/crates/verbatim-core.md`, "Core's terminal model").
     pub(crate) fn colours_owed(&self) -> bool {
         let (Some(last), Some(window)) = (self.last_read, self.key_window()) else {
             return false;

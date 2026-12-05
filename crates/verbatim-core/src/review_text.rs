@@ -2,8 +2,7 @@
 //! M4; `docs/parity/review.md`), with NVDA's
 //! messages and repeated presses (`docs/nvda/review-modes.md`).
 //!
-//! Every review command reads live (Dickson, 2026-10-08;
-//! `docs/parity/review.md`, "Dead objects"): a command that answers from the review
+//! Every review command reads live (Dickson, 2026-10-08): a command that answers from the review
 //! cursor's line reads it first, and a move goes straight to the read that
 //! moves. A press is an entry of the event queue (`crate::keys::entry`).
 //! A dead object reviews as an object with
@@ -167,8 +166,7 @@ enum LineThen {
     Land(Landing),
 }
 
-/// Which word a review word command reads (`docs/parity/review.md`,
-/// "Review words by the provider's word").
+/// Which word a review word command reads (NVDA's `globalCommands.py` 2137 to 2227).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WordStep {
     /// The word at the point.
@@ -419,8 +417,7 @@ async fn fresh_then_follow(
 /// read of the object for flat review, as the queue's request on the
 /// navigator's `window`, under the due time `due_us`; a read of the
 /// focused terminal's text is answered from Core's memory after one fresh
-/// read a command (`docs/design/readers-tell-core-asks-build3.md`,
-/// "Review commands as chained requests"), `fresh` when it was taken; and
+/// read a command (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"), `fresh` when it was taken; and
 /// a read of flat text from the text the press read ([`flat_answer`]).
 async fn run_next(
     cx: &mut Cx<Entries>,
@@ -637,8 +634,7 @@ fn word_step(command: ReviewCommand) -> Option<WordStep> {
 }
 
 /// A review word command at `at`, by the text's own word: one batch a
-/// press (`docs/parity/review.md`, "Review words by the provider's
-/// word").
+/// press (NVDA's `globalCommands.py` 2137 to 2227).
 fn word(press: ReviewPress, node: NodeId, at: TextPoint, step: WordStep) -> Next {
     Next::Text(node, TextRead::word(node, at, step, press))
 }
@@ -1618,8 +1614,7 @@ pub(crate) fn location(trace_id: TraceId, answer: Result<&Located, Missed>) -> V
     let phrase = match answer {
         // Text measured by character offsets says how far through the text
         // the place is, then where it is on the screen
-        // (`docs/parity/review.md`, "Review cursor line/word/character over
-        // object text").
+        // (NVDA's `_reportLocationText`, `globalCommands.py` 1566 to 1572).
         Ok(Located {
             offset: Some(offset),
             screen,
@@ -1643,8 +1638,7 @@ pub(crate) fn location(trace_id: TraceId, answer: Result<&Located, Missed>) -> V
     )]
 }
 
-/// What a review word command says of its answer (`docs/parity/review.md`,
-/// "Review words by the provider's word"): the current word, spelled on
+/// What a review word command says of its answer (NVDA's `globalCommands.py` 2137 to 2227): the current word, spelled on
 /// the second press and with character descriptions on the third; a move
 /// says the word it reached and puts the review cursor at its start, on
 /// the line read there, or, at the text's edge, says "Top" or "Bottom"

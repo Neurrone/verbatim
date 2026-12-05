@@ -1046,8 +1046,7 @@ pub(crate) fn start_row(model: &TerminalModel) -> isize {
 /// The history read `asked` for, its padded `text` holding `rows_above`
 /// rows above its start, placed among the memory's rows as they are when it
 /// comes, its start on row `start`, where the anchor Core put at that
-/// start's row is now (`docs/design/readers-tell-core-asks-build3.md`,
-/// Table 5). A whole document's rows end where the memory's do, at the
+/// start's row is now (`books/dev/src/reference/crates/verbatim-core.md`, "Core's terminal model"). A whole document's rows end where the memory's do, at the
 /// document's end.
 pub(crate) fn placed_history(
     model: &TerminalModel,

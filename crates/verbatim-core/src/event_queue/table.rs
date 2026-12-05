@@ -41,7 +41,7 @@ pub(crate) enum Owner {
     /// Core's facts, which await the ending by the token they gave the
     /// request ([`super::Logic::facts_answered`]): a terminal's reads for
     /// its output, its `Follow` and its baseline
-    /// (`docs/design/readers-tell-core-asks-build3.md`).
+    /// (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals").
     Facts(u64),
 }
 

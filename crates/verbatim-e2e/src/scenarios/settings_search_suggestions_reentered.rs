@@ -62,8 +62,7 @@ pub(crate) fn body(scenario: &mut Scenario, _state: &mut ScenarioState) {
     // The suggestions-opened sound for each of the search box's two
     // changes of its relation, the first before the notification, which
     // the first suggestion cuts off
-    // (`docs/parity/changes-and-selection.md`, "Suggestions appearing and
-    // going away").
+    // (NVDA's `InputFieldWithSuggestions`, `NVDAObjects/behaviors.py` 205 to 236).
     scenario.speech().expect_sequence(&[
         cut_off("s"),
         cut_off("o"),

@@ -56,7 +56,7 @@ fn no_window() -> WindowHandle {
 /// Facts about the window an event concerns, read by its outpost with local
 /// calls when the event is observed. The reducer classifies every event
 /// against its attention record with these (decision D14;
-/// `docs/parity/focus-events.md`, "Event acceptance").
+/// `docs/nvda/events.md`, "Acceptance filtering").
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts of one read, each a yes or no on the wire"
@@ -112,8 +112,7 @@ pub struct WindowFacts {
     /// Whether Alt was held when the event's window facts were read: a fact
     /// of the keyboard, not of the window, read at the same time and for
     /// the same rules, since one of them changes what a focus says while
-    /// Alt is held (`docs/parity/windows-and-processes.md`, "The Alt+Tab
-    /// switcher's pane"). Only a focus change carries it; `false` on every
+    /// Alt is held (`docs/nvda/app-modules-mechanism.md`). Only a focus change carries it; `false` on every
     /// other event and on a focus-now answer, and left out of the message
     /// when `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -130,7 +129,7 @@ pub struct WindowFacts {
 /// What the keyboard hook needs to know of the foreground window, decided
 /// by Core from the foreground report the focus listener sent
 /// ([`crate::request::ForegroundReport`]) and
-/// read by the hook from a lock-free snapshot (architecture section 5). The
+/// read by the hook from a lock-free snapshot (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"). The
 /// hook applies it only while `window` is still the foreground window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HookForeground {
@@ -205,8 +204,7 @@ pub enum PropertyChange {
     Description(Option<String>),
     /// An editable field's `ControllerFor` relation changed: `true` when
     /// it now names elements, a list of suggestions having appeared, and
-    /// `false` when it names none, the list gone (`docs/parity/changes-and-selection.md`,
-    /// "Suggestions appearing and going away").
+    /// `false` when it names none, the list gone (`docs/nvda/events.md`, "Selection in a list the focus controls").
     Suggestions(bool),
 }
 
@@ -342,8 +340,7 @@ pub enum NormalizedEvent {
 }
 
 /// A toast's identity: its UIA runtime id, which Core compares with the
-/// last toast's to drop a repeat, as NVDA compares the runtime id itself
-/// (`docs/parity/alerts.md`, "Toasts").
+/// last toast's to drop a repeat, as NVDA compares the runtime id itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToastId(pub crate::property::RuntimeId);
 
@@ -568,7 +565,7 @@ pub enum Input {
 
 /// A progress bar's percentage, 0 to 100, kept in hundredths of a percent
 /// and always in range: made only by parsing a bar's value at the boundary
-/// (`docs/parity/changes-and-selection.md`, "Progress bars"), so what
+/// (`docs/nvda/object-model.md`, "How a progress bar reports its value"), so what
 /// receives one has nothing left to check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u16", into = "u16")]
@@ -836,7 +833,7 @@ pub enum ReviewCommand {
 pub enum Earcon {
     /// A deadline expired inside a cross-process accessibility call: the
     /// application is not responding and the reducer proceeded with stale
-    /// data (architecture section 1, recovery ladder rung one).
+    /// data (`books/dev/src/explanation/architecture.md`, "Recovery", recovery ladder rung one).
     AppNotResponding,
     /// Verbatim has started.
     Start,

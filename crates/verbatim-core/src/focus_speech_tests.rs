@@ -268,7 +268,7 @@ fn focus_related_states_are_never_announced_but_unselected_is() {
 
 /// An MSAA object's invisible state is not spoken for a focus, as NVDA
 /// drops it for every reason but a query
-/// (`docs/parity/focus-context.md`, "Focus-ancestry context").
+/// (NVDA's `_get_isPresentableFocusAncestor`, `NVDAObjects/__init__.py` 1164 to 1180).
 #[test]
 fn the_invisible_state_is_not_announced_on_focus() {
     let button = node(
@@ -589,7 +589,7 @@ fn a_description_change_on_the_focus_is_spoken() {
 /// A field's suggestions appearing play the suggestions-opened indication
 /// only while the field is the focus; their going away, or a change of
 /// another node, plays the suggestions-closed one
-/// (`docs/parity/changes-and-selection.md`, "Suggestions appearing and going away").
+/// (NVDA's `InputFieldWithSuggestions`, `NVDAObjects/behaviors.py` 205 to 236).
 #[test]
 fn suggestions_opening_on_the_focus_and_closing_play_their_indications() {
     use verbatim_model::Earcon;
@@ -1099,8 +1099,7 @@ fn tree_item(id: u64, name: &str, level: u32) -> NodeSnapshot {
 #[test]
 fn a_tree_view_taking_the_focus_on_its_item_is_spoken_as_the_items_ancestor() {
     // A Win32 tree view taking the focus is reported by its focused item,
-    // with the tree as its ancestor (`docs/parity/windows-and-processes.md`, "A control's own
-    // focus with a focused child"): NVDA says the tree's name and role,
+    // with the tree as its ancestor (NVDA's `processFocusWinEvent`, `IAccessibleHandler/__init__.py` 738 to 757): NVDA says the tree's name and role,
     // without its shortcut, and then the item.
     let mut desk = Desk::new();
     let mut tree = node(
@@ -1669,8 +1668,7 @@ fn a_focused_numeric_bar_is_silent_as_a_value_change_and_spoken_otherwise() {
 
 /// A state change of the focus's top-level window, the foreground object,
 /// is not spoken as the focus's ancestor, as NVDA's event on the window
-/// resolves to its foreground object (`docs/parity/focus-announcement.md`,
-/// "A top-level window's state change").
+/// resolves to its foreground object (NVDA's `doPreGainFocus`, `eventHandler.py` 400 to 413).
 #[test]
 fn a_state_change_of_the_foreground_window_is_silent() {
     let mut desk = Desk::new();

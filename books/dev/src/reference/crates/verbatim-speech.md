@@ -1,6 +1,6 @@
 # verbatim-speech
 
-The speech pipeline (architecture section 6): priority lanes, synth
+The speech pipeline (`books/dev/src/reference/crates/verbatim-speech.md`): priority lanes, synth
 threads, token rendering, and the settings host the GUI talks to.
 
 Public API:
@@ -80,7 +80,7 @@ Public API:
   this crate; it is not `Clone` and holds a `PhantomData<Cell<()>>`, so
   it is `Send` but not `Sync` and only the thread that owns it, the
   reducer's in Verbatim, speaks ("Only the reducer speaks",
-  `books/dev/src/explanation/architecture.md`, section 2). The config carries the registry,
+  `books/dev/src/explanation/architecture.md`, "Standing rules without a number"). The config carries the registry,
   the initial synth, the speech section of the settings as a
   `SpeechSettingsStore`, which moves to the synth thread, the
   `MixerBuilder` speech plays through, not yet started (the manager adds

@@ -315,8 +315,7 @@ pub(crate) fn notepad_body(scenario: &mut Scenario, _state: &mut ScenarioState) 
     // `cargo xtask nvda compare notepad_selection_then_control`, the
     // scenario this step had before build 6 merged it here): Control's
     // cut silences the selection key's words, even when its caret tell
-    // reaches Core after the cut (`docs/parity/text.md`, "Speech cut off by
-    // a modifier").
+    // reaches Core after the cut (NVDA's `inputCore.py` 583 to 604 and `editableText.py` 480 to 492).
     press(scenario, "downarrow", &[LINE]);
     scenario
         .send_keys_paced(&["shift+rightarrow", "control"], 30)

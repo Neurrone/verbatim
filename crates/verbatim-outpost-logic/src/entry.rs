@@ -103,7 +103,7 @@ pub enum Item {
         /// The position of the last message Core has handled.
         acknowledged: u64,
     },
-    /// The idle barrier (`docs/design/communication.md`, section 6.7):
+    /// The idle barrier (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier):
     /// it ends its batch, and is reached once everything that arrived
     /// before it has been handled. Core's round is answered then once no
     /// deferred work is pending, a test's settle at once.

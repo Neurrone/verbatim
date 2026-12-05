@@ -77,7 +77,7 @@ pub(crate) enum PlainKind {
     /// The desktop window, found in front when no window is: NVDA's
     /// `Desktop`, a plain window named "Desktop" (`NVDAObjects/window/
     /// __init__.py` 409 to 413), which Core names itself as it names every
-    /// desktop window (`docs/parity/review.md`, "Dead objects").
+    /// desktop window.
     Desktop,
 }
 

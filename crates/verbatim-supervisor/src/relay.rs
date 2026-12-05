@@ -1,6 +1,5 @@
 //! The relay: the completion port the owner thread waits on, and the pipes
-//! it serves through it (`docs/design/communication.md`, sections 4.7 and
-//! 6.2).
+//! it serves through it (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 //!
 //! The owner thread is the relay. It waits only on the port, for:
 //!

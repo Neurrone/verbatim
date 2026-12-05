@@ -10,7 +10,7 @@
 //! the request driver (`common::core_driver`): the terminal is focused and
 //! followed, each text change mockapp raises is told to Core, and Core
 //! reads the terminal when it chooses
-//! (`docs/design/readers-tell-core-asks-build3.md`), so a test asserts
+//! (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"), so a test asserts
 //! what Core says.
 //!
 //! What is checked: Core says the new output a read shows, line by line,

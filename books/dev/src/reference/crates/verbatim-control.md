@@ -1,6 +1,6 @@
 # verbatim-control
 
-The control plane (architecture section 10, decision D8): the control protocol
+The control plane (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the control protocol
 (`PROTOCOL_VERSION`) and the named-pipe server. Each version's change is
 given on `PROTOCOL_VERSION`; the server answers every client in its own
 version's vocabulary.

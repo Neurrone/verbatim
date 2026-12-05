@@ -223,8 +223,7 @@ pub(crate) fn to_the_remove_confirmation(scenario: &mut Scenario) {
     // its question, as NVDA reads a dialog's own text on entering it, and
     // then its focused button. The settings dialog, disabled as the
     // confirmation opens while the focus is still on Remove, says nothing,
-    // as NVDA says nothing (`docs/parity/focus-announcement.md`, "A top-level window's state
-    // change").
+    // as NVDA says nothing (NVDA's `doPreGainFocus`, `eventHandler.py` 400 to 413).
     for control in [
         "Report as: combo box speech collapsed Alt+r",
         "Words: edit Alt+w",

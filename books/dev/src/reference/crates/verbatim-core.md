@@ -1,6 +1,6 @@
 # verbatim-core
 
-The deterministic reducer (architecture section 2), the flight recorder,
+The deterministic reducer, the flight recorder,
 and its on-disk dump format. What each behavior says, and why, is in the
 parity ledger (`docs/parity/`) and the NVDA prose (`docs/nvda/`); this
 guide maps those behaviors onto the crate's types and modules. Its API is
@@ -49,8 +49,7 @@ in its rustdoc (`cargo doc -p verbatim-core --no-deps --open`).
   - `is_sensitive_slider(node)`: whether a node is a UI Automation slider
     of class `SensitiveSlider`, which gives the focus to its thumb; the
     reducer speaks it entered as a focus and its value changes while it is
-    the focus's parent (`docs/parity/focus-context.md`, "A slider that
-    focuses its thumb").
+    the focus's parent (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719).
   - `same_object(old, new)` with `EnteredKey`, which gives an entry's
     `ObjectKey`: whether an entry of a previous focus line and one of a
     new line are the same object by `ObjectKey::is_same_object`, one node
@@ -249,8 +248,9 @@ did not go to dropped.
 
 Where an arriving entry waits behind the front is decided in one place,
 `event_queue/limiter.rs`, by the part the logic gives it (`Logic::place`;
-ADR 0003, "Flood limiters and the merge"; `docs/parity/backends.md`, "MSAA
-winevent flood control" and "MSAA menu events in one flush"). Only
+ADR 0003, "Flood limiters and the merge"; NVDA's
+`IAccessibleHandler/orderedWinEventLimiter.py`; `docs/parity/backends.md`,
+"MSAA menu events in one flush"). Only
 waiting entries are merged, joined or counted, never the front.
 
 - An entry of any other kind that the logic says merges replaces the
@@ -291,8 +291,7 @@ without the older.
 
 Core's backend cache (`focus/backend.rs`) is the one keeper of whether a
 window is read through UI Automation or MSAA (ADR 0004;
-`docs/parity/backends.md`, "Dual-stack MSAA+UIA with per-window
-arbitration"). A window is keyed by its handle and the thread that owns
+NVDA's `isUIAWindow`, `UIAHandler/__init__.py` 1368 to 1381). A window is keyed by its handle and the thread that owns
 it, so a reused handle is a new window. Its verdict is its class's when
 the class, normalized, is on NVDA's good or bad list or the Explorer
 shell rule names it, judged from each tell's classes and never kept;
@@ -479,7 +478,7 @@ never started, and a request for it is answered "not there".
 ## The flight recorder
 
 The `flight_recorder` module is the always-on, bounded recording of recent
-reducer history (architecture section 9). It runs on the reducer thread,
+reducer history (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder"). It runs on the reducer thread,
 so it never blocks, never touches disk, and never grows past its bounds;
 nothing is persisted until a crash handler or a user gesture takes a dump.
 
@@ -620,8 +619,8 @@ code is in `reduce.rs` unless named.
   utterance with no `FocusValidity`, which never expires; the focus's own
   utterance carries one and is dropped once the focus moves outside it
   (`FocusValidity::holds`).
-- Focus-ancestry context (`docs/parity/focus-context.md`, "Focus-ancestry
-  context" and "Top-level windows in the ancestry"). A `FocusChanged`
+- Focus-ancestry context (NVDA's `api.setFocusObject`, `api.py` 80 to 194;
+  `docs/parity/focus-context.md`, "Top-level windows in the ancestry"). A `FocusChanged`
   carries the ancestor chain, outermost first, complete to just below the
   desktop, layout entries included, but for the MSAA reader's window
   objects, so it can be empty; each UI Automation ancestor carries
@@ -713,13 +712,13 @@ code is in `reduce.rs` unless named.
   hung window, and published by the shell after each input: keys may be held
   only when the window's process integrity is known and no higher than
   Verbatim's, and a console host's keys are translated with the layout of
-  the thread its event named (architecture section 5). Its desktop part
+  the thread its event named (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"). Its desktop part
   counts the switches away from the user's input desktop Core has handled
   (below, "The secure desktop and the lock state").
 - Rules for particular applications' windows (`applications.rs`; decision
   D6 keeps them in Core until application modules run in the extension
   host). The shell's staging windows are taken as focus silently
-  (`docs/parity/windows-and-processes.md`, "The shell's staging windows");
+  (NVDA's `appModules/explorer.py` 443 to 449);
   a UIA focus on the task switcher's frame is refused whole, and its item
   reached with Alt held is taken with no containers
   (`applications::drops_ancestry`; "The Alt+Tab switcher's pane").
@@ -744,8 +743,7 @@ code is in `reduce.rs` unless named.
   the same switch with no stall does (`tests/foreground.rs` compares both
   the speech and the whole state). A report from the window the focus was
   left for is not judged left, so the two lines are compared as they are.
-- Event acceptance (`books/dev/src/explanation/architecture.md`, section 2, "Attention and
-  acceptance (D14)"; `docs/parity/focus-events.md`, "Event acceptance").
+- Event acceptance (decision D14; ADR 0003, "Acceptance judged in Core"; NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599).
   The state keeps an attention record, the application and window of the
   newest foreground change the listener reported. A focus with window
   facts, a whole-window focus among them, is judged against the record's
@@ -846,8 +844,7 @@ code is in `reduce.rs` unless named.
   its request); for the listener's selection the committed focus. Its
   state and description speech is given only when it was on the line and
   is still the committed focus or a kept ancestor at its turn
-  (`docs/parity/changes-and-selection.md`, "State changes and the focus
-  line"). A description change is spoken even when it repeats the name.
+  (NVDA's `event_stateChange`, `NVDAObjects/__init__.py` 1341 to 1356). A description change is spoken even when it repeats the name.
   A suggestions change off the focus plays the closed sound only for a
   suggestions field, by the text pattern and automation id its tell
   carries. An expansion carrying `child_count`
@@ -862,7 +859,7 @@ code is in `reduce.rs` unless named.
   focus controls is spoken as a focus, interrupting, and moves the navigator, only while
   its controller is the live focus.
 - Progress bars (`progress.rs`; ADR 0003, "Progress bars";
-  `docs/parity/changes-and-selection.md`, "Progress bars"): a bar's change
+  NVDA's `ProgressBar`, `NVDAObjects/behaviors.py` 41 to 86): a bar's change
   is a tell judged at its turn, heard when its tell's own relation to the
   foreground window is equal or under, or with background progress bars
   reported. An MSAA value change, past acceptance and read through MSAA
@@ -976,8 +973,7 @@ code is in `reduce.rs` unless named.
   older waiting entry of the same kind, ids and thread, searching back no
   further than a focus-kind item, and joins the back; a show also removes
   a waiting hide of its object, and a hide a waiting show.
-- Outpost replacement (`docs/parity/focus-events.md`, "Recovery after an
-  outpost is replaced"). Node ids carry the outpost generation. The end
+- Outpost replacement (decisions D9 and D13). Node ids carry the outpost generation. The end
   of a generation arrives as `ReaderEnded` (above, "The outpost
   generation record"), and a request out to it ends as "ended".
 
@@ -1012,8 +1008,7 @@ and states, then its text, read from the known caret or by the reads
 
 ### Verbatim+Tab
 
-(`report_focus.rs`; NVDA's behaviour is in `docs/parity/review.md`,
-"Report focus".) Each press is an event-queue entry that, at its turn,
+(`report_focus.rs`; NVDA's behaviour is in NVDA's `script_reportCurrentFocus`, `globalCommands.py` 2956 to 2979.) Each press is an event-queue entry that, at its turn,
 reads the committed focus node's properties live in one request
 (`ANNOUNCED_SET`) and speaks the answer only: never taken as Core's
 focus, so Core's focus ancestry, its navigator and the outposts'
@@ -1032,8 +1027,7 @@ focus. Over an ended focus or the sleeping focus it says nothing
 A press's answer ends it, or a follow-up read replaces its read (a line
 read for the line, then a move, or an object's announcement and then its
 text). A navigation that finds no neighbour or a dead object says the
-direction's edge and the navigator stays (`docs/parity/review.md`, "Dead
-objects"); `Unanswered` says nothing for the press. A dead object reviews
+direction's edge and the navigator stays (NVDA's navigator scripts, `globalCommands.py` 1738 to 1791); `Unanswered` says nothing for the press. A dead object reviews
 as empty flat text, one rule at the boundary (`review_text::answered` and
 `review_text::run_next`); Report Current Object says nothing.
 
@@ -1064,7 +1058,7 @@ marker.
 
 ## What the shell learns
 
-Only the reducer speaks (`books/dev/src/explanation/architecture.md`, section 2), so what the
+Only the reducer speaks (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"), so what the
 shell's threads learn comes in as inputs (`shell.rs`): `Input::Started`,
 `ErrorLogged` play their sounds (the not-responding sound is the event
 queue's, played for the first window of an application to join the
@@ -1073,7 +1067,7 @@ in `event_queue/driver.rs`);
 `Exiting` cancels speech, then plays the exit sound, unless a new
 instance replaces this one, and sets `SrState::exiting`, after which
 `reduce` does nothing for any input, so nothing is said after the exit
-sound, as in NVDA (`docs/parity/system.md`, "Exiting"), and which
+sound, as in NVDA (NVDA's `core.py` 1140, the end of `main`), and which
 `SrState::exiting()` answers, so the shell plays that exit sound to be
 waited on; `LockKeyToggled`
 (`Phrase::LockKeyState`), `ClockRead` (time, then the date on a quick
@@ -1083,6 +1077,27 @@ second press), `ClipboardCopied` (`Phrase::CopiedToClipboard` or
 plays its event. Each speaks under its input's trace; the time's speech
 carries the gesture's key number, and the others none (below, "Key
 numbers").
+
+The speech pipeline reports an utterance that carried marks and was cut
+off or failed to the reducer as an `Input`; one that finished says so
+through its last mark, so nothing the reducer waits on is lost by a cut,
+and a finished utterance costs no extra wake-up (Dickson, 2026-10-24).
+The report says which: a cut utterance stops what waited on it, and a
+failed one counts as heard, so say-all and terminal output carry on past
+it, as NVDA's speech manager does when a later index arrives (Dickson,
+2026-10-24). A sound file the user plays from the settings window to
+hear it is not speech the reducer decides, and plays directly.
+
+A timer whose due time the state keeps is a view, not an effect
+(Dickson, 2026-11-03): after each step the shell reads the focused
+terminal's quiet-period timer and the next lock key's read from
+`SrState` and waits for the earlier, entering its `Input` once it is
+past, so a timer whose owner the state dropped is gone with it. Only the
+focused terminal's timer counts, and a step that fires a timer moves its
+due time past the time it fired at, or the view would fire on every
+wake. Core keeps every other due time on its own clock (requests' due
+times, the half-second hang round, held keys' 150 ms releases), and the
+shell keeps one timer for the earliest.
 
 The scripts of the gestures that are not review commands
 (`PressAction::Script`) ask the shell: `Script::ReportTime` emits
@@ -1628,7 +1643,7 @@ Interrupting speech for typing is the hook's
 ### The review cursor over text
 
 (`docs/nvda/review-modes.md`; `docs/parity/review.md`, "Review cursor
-line/word/character over object text" and "Review cursor columns".) While
+columns".) While
 the cursor follows the caret (`ReviewText::Caret`), a review command reads
 the line at the caret as the outpost finds it (`TextPoint::Caret`), never
 from Core's copy, because a caret event can reach Core after a review
@@ -1637,8 +1652,7 @@ the same. Once moved, a command that answers from the cursor's line first reads
 the line where it is now (one round trip, `review_text::begin`); a move goes
 straight to the read that moves, so no press reads twice to move. A word
 command reads the text's own word with no line read first, one batch a
-press (`review_text.rs`, `TextRead::word`; `docs/parity/review.md`, "Review words by
-the provider's word"), and a word move that crosses a line takes the
+press (`review_text.rs`, `TextRead::word`; NVDA's `globalCommands.py` 2137 to 2227), and a word move that crosses a line takes the
 line it lands on from the same batch. Moving
 to another line keeps a cell column in a terminal and a remembered
 character column elsewhere, kept across a short line for every text. A
@@ -1802,8 +1816,8 @@ console's caret event is its caret.
   interrupt. Only the first two hold back the output of reads begun
   before them, by moving `cut_at_ms` to the input's time; a step's own
   cut moves nothing, so a read begun before it is spoken, as NVDA speaks
-  a monitor read queued after its cancel (`docs/parity/terminals.md`,
-  "Output", Dickson 2026-10-10). A key's cut drops what speech was
+  a monitor read queued after its cancel (Dickson,
+  2026-10-10). A key's cut drops what speech was
   handed, so the speech side's later report of it matches nothing; the
   report moves the fence only when it reaches Core before the key's own
   cut. `Input::UtteranceFailed`

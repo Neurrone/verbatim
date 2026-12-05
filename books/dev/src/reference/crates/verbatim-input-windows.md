@@ -1,6 +1,6 @@
 # verbatim-input-windows
 
-The low-level keyboard hook thread (architecture section 5): the thin,
+The low-level keyboard hook thread (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the thin,
 never-blocking imperative shell around [verbatim-input](verbatim-input.md)'s
 pure `DecisionMachine`. It is a separate crate so that the machine, the key
 names, and the gesture tables carry no Windows dependency.
@@ -9,7 +9,7 @@ Public API: `InputHook::start(config, map, speech, reports, foreground)`,
 which installs `WH_KEYBOARD_LL` on a dedicated thread; drop
 uninstalls. The hook thread takes nothing from another thread but the
 `WM_QUIT` that stops it: every input it numbers is a key. It hooks
-nothing else and sends nowhere but its two callbacks (architecture section 5): what it
+nothing else and sends nowhere but its two callbacks (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): what it
 needs to know of the window in front, `foreground`, is Core's.
 
 The code split follows who calls it (`books/dev/src/explanation/design/ownership.md`): the `hook` module holds everything
@@ -161,8 +161,7 @@ focus is then the composition: with the focus in a terminal, or a
 composition possible, its permit is `Defer`, so it passes, or waits behind a held key, as typed
 text, the carriage return its translation gives.
 
-A gesture's mask (the menu guard, `docs/parity/input.md`, "A modifier
-released after a command") is reported after the gesture as two
+A gesture's mask (the menu guard, NVDA's `KeyboardInputGesture.executeScript`, `keyboardHandler.py` 754 to 772) is reported after the gesture as two
 `KeyReport::Deferred`, `VK_MASK` with no scan code, pressed then
 released, each with its place, and the app sends them on like any
 deferred transition. `may_mask` is decided from the view alone, with no
@@ -281,7 +280,7 @@ does):
   it answers true for every layout, the US one included. The committed text is not echoed; NVDA hears it from inside
   the application (its `ime` and `tsf` hooks), which Verbatim's injection
   helper (decision D2, the browse phase) can do, and announcing compositions is
-  the configurability phase's (`docs/parity/input.md`, "IME/composition reporting").
+  the configurability phase's (`docs/roadmap/configurability.md`, "Input composition").
 - Keyboard text services. Outside Chinese, Japanese, and Korean, Windows'
   text-service keyboards (Vietnamese Telex and VNI, the Indic Phonetic
   keyboards) also compose characters from several keys, but under the

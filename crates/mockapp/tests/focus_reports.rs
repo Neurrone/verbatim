@@ -393,8 +393,7 @@ fn a_focus_reports_the_states_read_when_it_is_handled() {
 /// together, newest first, and announces the item with the tree as its new
 /// ancestor; a run of the tree's event alone, as when it is read before
 /// the item's arrives, asks the tree's `accFocus` and answers the item it
-/// names (`docs/parity/windows-and-processes.md`, "A control's own focus
-/// with a focused child"), read by the child's ids the redirect reached,
+/// names (NVDA's `processFocusWinEvent`, `IAccessibleHandler/__init__.py` 738 to 757), read by the child's ids the redirect reached,
 /// which the identity check in Core's duplicate test compares the item's
 /// own event with.
 fn a_controls_own_focus_reports_its_focused_child() {
@@ -1048,8 +1047,7 @@ fn a_focus_whose_element_lost_the_keyboard_focus_before_it_was_read_is_dropped()
 /// A UIA focus on the task switcher's item, a `ListViewItem` list item,
 /// carries its raw-view parent's automation id among its cached
 /// properties, read by the check thread with one call, which Core's rule
-/// for the switcher's items matches (`docs/parity/windows-and-processes.md`,
-/// "The Alt+Tab switcher's pane"); a focus of another class carries none.
+/// for the switcher's items matches (NVDA's `appModules/explorer.py` 290 to 311); a focus of another class carries none.
 fn a_focus_carries_its_parents_automation_id() {
     let title = common::unique_title("mockapp-parent-automation-id");
     let mut app = common::spawn_visible("switcher.json", "uia", &title);
@@ -2037,7 +2035,7 @@ fn a_caret_event_after_the_focus_returns_to_a_document_is_heard() {
 
 /// A windowless UIA focus is tested by NVDA's acceptance test against its
 /// nearest window, which Core judges from the tell's facts before it asks
-/// anything (`docs/parity/focus-events.md`, "Event acceptance"): with
+/// anything (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599): with
 /// another application's window in front, mockapp's button's focus is
 /// dropped and nothing is said. A dropped focus never becomes the readers'
 /// last focus, so when the same element's focus comes again once its
@@ -2225,8 +2223,7 @@ fn a_focus_now_takes_the_focus_window_before_its_probe() {
 /// The MSAA focus-now read follows `accFocus` down until it stops naming
 /// another object, and turns a child id it names into the child's own
 /// object with `accChild`, as NVDA's focus object is found
-/// (`docs/parity/focus-events.md`, "The focus after a menu or the switcher
-/// closes"): mockapp
+/// (NVDA's `IAccessibleHandler/__init__.py` 1082 to 1084): mockapp
 /// answers each node's `accFocus` with only its own child on the way to
 /// the focus, by child id (`acc-focus-stepwise`), so the read reaches
 /// "Deep button", five levels below the client, through four objects
@@ -3464,8 +3461,7 @@ fn an_msaa_client_area_reached_by_a_walk_carries_its_window_and_its_content_none
 /// the "Save" button in a child window of mockapp's "Save As" dialog, whose
 /// client area names its address (`child-client-identity`) while the
 /// dialog's does not, has both dialogs carry their windows, so two windows
-/// of one role and name are told apart (`docs/parity/focus-context.md`,
-/// "Focus-ancestry context").
+/// of one role and name are told apart (NVDA's `NVDAObject.__eq__`, `NVDAObjects/__init__.py` 388 to 406).
 fn an_msaa_ancestor_reached_with_no_identity_string_is_its_windows_client() {
     let title = common::unique_title("mockapp-msaa-window-client");
     let mut app = common::spawn_visible("save_as.json", "msaa", &title);

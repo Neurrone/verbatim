@@ -10,8 +10,7 @@ remembered fact of its application is kept in, is
 [verbatim-outpost-logic](verbatim-outpost-logic.md); the rules it shares
 with the listener are [verbatim-reader-rules](verbatim-reader-rules.md),
 and the window queries [verbatim-win32](verbatim-win32.md). The reasons for
-this shape are in `books/dev/src/explanation/architecture.md`, section 1 ("Outposts", "The focus
-listener (D13)"), in [How focus works](../../explanation/design/focus.md)
+this shape are in `books/dev/src/explanation/architecture.md`, "The processes and what each owns", in [How focus works](../../explanation/design/focus.md)
 and in [ADR 0001: Focus](../adr/0001-focus.md).
 
 An outpost's application is set once: by `--target-pid` on its command
@@ -270,8 +269,7 @@ the same tables and code, which the arbitrator's own lists are built from.
   abandoned worker sends nothing and keeps nothing; the fault point
   `RawProbeTimesOut` makes a probe time out for a test.
 - Both class lists are `verbatim_model::class`'s, written from
-  `docs/parity/backends.md` ("The class lists the per-window verdict
-  reads").
+  NVDA's `UIAHandler/__init__.py` 96 to 143 and `NVDAObjects/window/__init__.py` 338 to 362.
 
 ## Running an outpost
 
@@ -422,7 +420,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   changes coming. The base group holds name, value, and state changes and
   `Text_TextSelectionChanged`; the extended group, which Core names for
   Word's document and Windows Terminal's text area alone
-  (`docs/parity/backends.md`, "Which focus takes text-change events"),
+  (NVDA's `UIAHandler/__init__.py` 145 to 156 and 714 to 718),
   adds `Text_TextChanged`; the active text position changed event is not
   registered until browse mode (the browse phase) acts on it.
   Each settled move is logged at debug level as "the focus registration
@@ -433,10 +431,8 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   (`books/dev/src/explanation/design/wake-ups.md`, item 15). The extra
   object, the parent of a focus that is a `SensitiveSlider`'s thumb, is
   given the value group (`Group::Value`), since Core speaks its value
-  changes while its thumb is the focus (`docs/parity/focus-context.md`,
-  "A slider that focuses its thumb"). Registrations are never on the
-  elements' descendants (`docs/parity/backends.md`, "UIA event
-  registration"). The registering thread makes every registration
+  changes while its thumb is the focus (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719). Registrations are never on the
+  elements' descendants (NVDA's `addLocalEventHandlerGroupToElement`, `UIAHandler/__init__.py` 697 to 739). The registering thread makes every registration
   (`verbatim_uia::Registration`); `RemoveAllEventHandlers` only at
   shutdown. What the registration hears is told to Core
   (`OutpostToCore::Tell`), its element parked in the store
@@ -1289,7 +1285,7 @@ progress. The round is in band, so it covers pipes and backlogs.
 ## Shutting down
 
 Every child ends by a clean shutdown, the kill being only the fallback
-(`books/dev/src/explanation/architecture.md`, section 1, gives the reason): at Verbatim's exit
+(`books/dev/src/explanation/architecture.md`, "Containment and ending", gives the reason): at Verbatim's exit
 (`Supervisor::shutdown`, run while the exit sound plays, after the keyboard
 hook is removed; no child starts afterwards), when a child is replaced, and
 when its application exits.
@@ -1331,8 +1327,7 @@ The outpost's side (`Outpost::shutdown`), in order:
 
 The outpost logs each step's time (`the outpost shut down`). The listener
 removes its hooks and handlers, writes what waits, and leaves COM. Both
-then end with `TerminateProcess` and exit code 0 (`books/dev/src/explanation/architecture.md`,
-section 1). The limit outlasts any UIA call (`UIA_TRANSACTION_TIMEOUT`, ten
+then end with `TerminateProcess` and exit code 0 (`books/dev/src/explanation/architecture.md`, "Containment and ending"). The limit outlasts any UIA call (`UIA_TRANSACTION_TIMEOUT`, ten
 seconds, `UIA_CONNECTION_TIMEOUT`, two, for classic calls and `Execute` alike)
 and a search of several; only an MSAA call into a hung application can
 outlast it. A clean shutdown takes milliseconds: over one end-to-end run, 4

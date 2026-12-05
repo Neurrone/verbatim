@@ -1,4 +1,4 @@
-//! GUI (architecture section 11, decision D4).
+//! GUI (decision D4).
 //!
 //! The Verbatim menu and settings UI, built on wxWidgets through a small C++
 //! layer (`cpp/gui.cpp`) that this crate's build script compiles and links

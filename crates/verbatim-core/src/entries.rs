@@ -146,7 +146,7 @@ pub(crate) enum Entry {
     /// A notification, toast, UI Automation selection, MSAA alert or show.
     Announcement(Box<crate::announcements::Announcement>),
     /// A full read's speech, spoken at its turn
-    /// (`docs/design/readers-tell-core-asks-build3.md`, Table 3).
+    /// (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals").
     TerminalSpeech(Box<crate::terminal::reading::SpeechEntry>),
 }
 
@@ -278,7 +278,7 @@ impl Entry {
     /// Automation change store their acceptance, judged now with
     /// background progress bars reported as `background` says at the
     /// tell's arrival, as NVDA judges an event as it is queued
-    /// (`docs/parity/focus-events.md`, "Event acceptance").
+    /// (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599).
     pub(crate) fn of_tell(from: Instance, tell: Event, background: bool) -> Option<Self> {
         // A top-level window's show, outside NVDA's show classes, is the
         // read at a postponed dialog's show (`crate::focus::shown`).
@@ -663,8 +663,7 @@ impl Logic for Entries {
             // A held key's stroke joins the stroke line as its report
             // arrives, in the hook's order; a key reaching the focused
             // terminal is taken by its model as it reaches the program
-            // (`docs/design/readers-tell-core-asks-build3.md`, "Keys and
-            // ordering").
+            // (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals").
             crate::keys::terminal::arrived(facts, press, now);
         }
         // A caret tell's selection speech is its key's words, so it is
@@ -1162,8 +1161,7 @@ pub(crate) fn route(
             return Routed::Said(vec![Said::Queue(QueueEffect::StaleFrame(*from))]);
         }
         // A terminal's change is handled at once in the inbox
-        // (`docs/design/readers-tell-core-asks-build3.md`, "Core's inbox:
-        // the change tell"): its read is sent as the queue settles.
+        // (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"): its read is sent as the queue settles.
         QueueInput::Tell { tell, .. } if tell.kind == EventKind::TerminalChanged => {
             if let EventObject::Terminal { node, .. } = tell.object {
                 crate::terminal::reading::told(state, node, tell.at_us, now);

@@ -15,7 +15,7 @@
 //! already passed), raised by the application before the switch (File
 //! Explorer's folder window, 140 to 400 ms early, with no later event when
 //! it opens in front), or refused by Windows' foreground lock
-//! (`docs/parity/focus-events.md`, "Event acceptance"). Such a window is
+//! (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599). Such a window is
 //! the one pending foreground ([`Pending`]): every MSAA tell placed after
 //! it is held behind it until `GetForegroundWindow` names its window or
 //! [`FOREGROUND_HOLD_US`] pass, and the window is reported once an event,

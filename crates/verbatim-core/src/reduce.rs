@@ -1,4 +1,4 @@
-//! The reducer (architecture section 2): pure state-and-effect transitions
+//! The reducer (`books/dev/src/reference/crates/verbatim-core.md`): pure state-and-effect transitions
 //! from normalized accessibility events and fetch completions.
 //!
 //! Nothing in this module performs I/O, reads a clock, or consults
@@ -36,8 +36,7 @@ use crate::state::{
 use crate::{editing, say_all, shell, terminal, terminal_model, text};
 
 /// The activity id of the shell's window-snap results notification, the one
-/// UIA notification spoken from any application (`docs/parity/focus-events.md`, "Event
-/// acceptance"); the supervisor starts an outpost for no other notification.
+/// UIA notification spoken from any application (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599); the supervisor starts an outpost for no other notification.
 pub const SNAP_RESULTS_ACTIVITY: &str = "Windows.Shell.SnapComponent.SnapHotKeyResults";
 
 /// Advances `state` by one input, `arrival`, changing it in place, and
@@ -51,7 +50,7 @@ pub const SNAP_RESULTS_ACTIVITY: &str = "Windows.Shell.SnapComponent.SnapHotKeyR
 /// Deterministic: no I/O, no clocks, and no randomness, so the same state
 /// and input always produce the same new state and effects. The state is
 /// changed in place rather than copied, so a step costs nothing for the
-/// parts of the state it does not touch (architecture section 2).
+/// parts of the state it does not touch (`books/dev/src/reference/crates/verbatim-core.md`).
 #[must_use]
 pub fn reduce(state: &mut SrState, runtime: &mut crate::Runtime, arrival: &Arrival) -> Vec<Effect> {
     // Once Verbatim is exiting nothing more is said or asked.
@@ -721,7 +720,7 @@ fn focus_speech(
         // Entering a menu bar, menu, or menu item cuts speech and says
         // nothing, in its place among the entered containers, outermost
         // first: speech for a container entered outside the menu is cut
-        // too (`docs/parity/changes-and-selection.md`, "Entered menus").
+        // too (NVDA's `event_focusEntered`, `NVDAObjects/__init__.py` 1358 to 1363).
         let sensitive_slider = is_sensitive_slider(container);
         if is_menu(container) && !sensitive_slider {
             effects.push(Effect::StopSpeech);
@@ -808,8 +807,7 @@ fn has_text(text: Option<&str>) -> bool {
 /// Whether a reported focus, from another outpost generation, reads the
 /// same as the dead focus's kept copy: role, name, value, and states, and
 /// the ancestors' names and roles. Node ids are not compared, since a
-/// replacement outpost issues new ones (`docs/parity/focus-events.md`,
-/// "Recovery after an outpost is replaced"); a report of the ended
+/// replacement outpost issues new ones (decisions D9 and D13); a report of the ended
 /// generation itself, waiting when it ended, is no replacement's.
 fn reads_the_same(focus: &Focus, node: &NodeSnapshot, ancestors: &[LineEntry]) -> bool {
     focus.context.snapshot.id.outpost() != node.id.outpost() && same_reading(focus, node, ancestors)
@@ -924,8 +922,7 @@ fn states_event(
 /// before they read it ([`change_target`]). The foreground object is never
 /// a speaking ancestor: NVDA's event on the foreground window resolves to
 /// its foreground object, not to the ancestor instance
-/// (`docs/parity/focus-announcement.md`, "A top-level window's state
-/// change"), which an outpost reads for when the window is the focus of a
+/// (NVDA's `doPreGainFocus`, `eventHandler.py` 400 to 413), which an outpost reads for when the window is the focus of a
 /// report Core refused.
 fn change_on(state: &SrState, kind: ChangeKind, node_id: NodeId) -> Option<ChangeTarget> {
     let focus = state.versions.live()?;
@@ -951,7 +948,7 @@ fn change_on(state: &SrState, kind: ChangeKind, node_id: NodeId) -> Option<Chang
 /// a slider that focuses its thumb ([`is_sensitive_slider`]), and the value
 /// differs from the one it was last read with in the focus line, as NVDA's
 /// slider speaks its value while its thumb is the focus
-/// (`docs/parity/focus-context.md`, "A slider that focuses its thumb").
+/// (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719).
 fn slider_value_changed(
     state: &mut SrState,
     trace_id: TraceId,
@@ -1118,7 +1115,7 @@ pub(crate) fn navigator_utterance(
 /// Moves what was last spoken of the focus to `object`, a reading of the
 /// focus's own node just spoken, as NVDA's property cache of its one
 /// focus object takes whatever is spoken of it
-/// (`docs/parity/changes-and-selection.md`, "Name change on the focus").
+/// (NVDA's `event_nameChange`, `NVDAObjects/__init__.py` 1409 to 1413).
 /// A live read, its request sent at `sent_us`, is also the focus's value
 /// as of then, against which a value change raised before it is stale
 /// ([`stale_value`]).
@@ -1500,12 +1497,12 @@ fn reduce_ancestor_states_changed(
 /// alone, queued, when it differs from the one last spoken of it
 /// ([`SpokenRecord`]) and has text, even when it is the focus's name over
 /// again, a change's speech having no name to compare it with
-/// (`docs/parity/changes-and-selection.md`, "A description change").
+/// (NVDA's `event_descriptionChange`, `NVDAObjects/__init__.py` 1415 to 1419).
 /// Ignored for any other node.
 /// An editable field's suggestions appeared (`open`) or went away: the
 /// focus's opening plays the suggestions-opened indication, and any other
 /// change the suggestions-closed one, the focus test applying only to an
-/// opening (`docs/parity/changes-and-selection.md`, "Suggestions appearing and going away").
+/// opening (NVDA's `InputFieldWithSuggestions`, `NVDAObjects/behaviors.py` 205 to 236).
 fn reduce_suggestions(state: &SrState, node_id: NodeId, open: bool) -> Vec<Effect> {
     if open
         && state
@@ -1559,7 +1556,7 @@ fn reduce_description_changed(
 /// What a navigation in direction `kind` says when there is no neighbor
 /// that way, or the object it started from is not there: the direction's
 /// edge message, NVDA's wording, "No next", "No previous", "No containing
-/// object", "No objects inside" (`docs/parity/review.md`, "Dead objects");
+/// object", "No objects inside" (NVDA's navigator scripts, `globalCommands.py` 1738 to 1791);
 /// the navigator stays put.
 pub(crate) fn navigation_edge(trace_id: TraceId, kind: QueryKind) -> Vec<Effect> {
     let message = edge_message_of(kind);
@@ -1622,7 +1619,7 @@ struct JoinedAncestry<'a> {
 /// previous focus ancestry, `previous`'s ancestors and focus, at their
 /// lowest common ancestor ([`lowest_common_ancestor`]), as NVDA builds its
 /// focus ancestry when the focus moves
-/// (`docs/parity/focus-context.md`, "Focus-ancestry context"). The new
+/// (NVDA's `api.setFocusObject`, `api.py` 80 to 194). The new
 /// chain is walked from the focus outward and stops at the first entry that
 /// is the same object as one in the previous line: by node id, or by window
 /// handle when both are windows, so that one window two outposts read is
@@ -1792,8 +1789,7 @@ fn committed_top(state: &SrState) -> Option<WindowHandle> {
 /// Whitespace-only names and descriptions count as absent. Everything else
 /// speaks on entry whether named or not: dialogs, toolbars, and an unnamed
 /// tree, which announces as a bare "tree view", the same as NVDA. The
-/// behavior is recorded in `docs/parity/focus-context.md`, "Focus-ancestry
-/// context".
+/// behavior follows NVDA's `_get_isPresentableFocusAncestor`, `NVDAObjects/__init__.py` 1164 to 1180.
 fn is_presentable_container(node: &NodeSnapshot) -> bool {
     if node.states.contains(State::Invisible) || node.details.uia_layout {
         return false;
@@ -2113,8 +2109,7 @@ fn spoken_states(role: Role, states: StateSet, reason: StateReason) -> StateSet 
         spoken.remove(State::Linked);
     }
     spoken.remove(State::Offscreen);
-    // Invisible is said only for a query (`docs/parity/focus-context.md`,
-    // "Focus-ancestry context").
+    // Invisible is said only for a query (NVDA's `_get_isPresentableFocusAncestor`, `NVDAObjects/__init__.py` 1164 to 1180).
     spoken.remove(State::Invisible);
     // Selection is the expected state of a focused item.
     if reason != StateReason::Change

@@ -381,7 +381,7 @@ impl MixerBuilder {
 
     /// Runs `start` on the delivery thread before it delivers anything:
     /// for the application to raise its priority, since it only moves
-    /// messages (`docs/design/communication.md`, section 6.1).
+    /// messages (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
     pub fn on_delivery_thread(&mut self, start: Box<dyn FnOnce() + Send>) {
         self.on_delivery_thread = Some(start);
     }

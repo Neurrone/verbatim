@@ -318,8 +318,7 @@ fn a_selection_outside_the_combo_box_is_no_value_change() {
 /// of its item is no change of it outside a `Windows.UI.Core` window:
 /// nothing is said. The outpost reads the facts Core asks for it: the
 /// `Value` pattern, its window's class, and no Windows Forms list
-/// (`docs/parity/changes-and-selection.md`, "A combo box with the `Value`
-/// pattern whose items give its value").
+/// (NVDA's `ListItem.event_stateChange`, `NVDAObjects/UIA/__init__.py` 2786 to 2804).
 fn a_combo_box_with_the_value_pattern_has_no_value_change_from_a_selection() {
     let (mut app, hwnd, outpost) = start("mockapp-combo-box-value-pattern");
     let (node, _, _, value) = focus(&mut app, &outpost, hwnd, "size");

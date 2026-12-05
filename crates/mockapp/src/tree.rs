@@ -1,4 +1,4 @@
-//! The owned, mutable scripted tree (architecture section 13, layer 2).
+//! The owned, mutable scripted tree (the scripted provider of the real-API matrix and of recordings, `docs/design/rewrite/design.md`, "Three kinds of test").
 //!
 //! Parsed once from the fixture at startup into a flat arena (nodes are
 //! never reallocated, so indices are stable for the process's lifetime),

@@ -1,6 +1,6 @@
 //! The acceptance test: whether an event's window counts, judged in Core
 //! as a pure rule over the facts its tell carries, in the order of
-//! `docs/parity/focus-events.md`, "Event acceptance" (ADR 0003, "Acceptance
+//! NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599 (ADR 0003, "Acceptance
 //! judged in Core"). The first rule that decides ends the test.
 //!
 //! Not applied: the table application support fills, empty until

@@ -54,15 +54,14 @@ pub fn change_target(
 }
 
 /// The UI Automation class of a slider that gives the keyboard focus to
-/// its thumb (`docs/parity/focus-context.md`, "A slider that focuses its
-/// thumb").
+/// its thumb (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719).
 const SENSITIVE_SLIDER_CLASS: &str = "SensitiveSlider";
 
 /// Whether `node` is a UI Automation slider that gives the focus to its
 /// thumb: entered, it is spoken as a focus is, its value included, and its
 /// value change is spoken while it is the focus's parent, so an outpost
 /// follows its value changes while it is
-/// (`docs/parity/focus-context.md`, "A slider that focuses its thumb").
+/// (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719).
 #[must_use]
 pub fn is_sensitive_slider(node: &verbatim_model::NodeSnapshot) -> bool {
     node.backend == Backend::Uia
@@ -92,7 +91,7 @@ impl EnteredKey for verbatim_model::NodeSnapshot {
 /// Whether `old`, an entry of a previous focus line, and `new`, an entry of
 /// a new one, are the same object by the one identity rule
 /// ([`verbatim_model::ObjectKey::is_same_object`];
-/// `docs/parity/focus-context.md`, "Focus-ancestry context"): the same
+/// NVDA's `NVDAObject.__eq__`, `NVDAObjects/__init__.py` 388 to 406): the same
 /// node; or both are windows, and the same window's object, read through
 /// one backend or one a stand-in above the process boundary, so that one
 /// window two outposts read is one entry. Two windows with the same role
@@ -104,7 +103,7 @@ pub fn same_object(old: &impl EnteredKey, new: &impl EnteredKey) -> bool {
 
 /// The lowest common ancestor of a new focus ancestry and the previous one,
 /// where Core joins them, as NVDA joins its focus ancestry when the focus
-/// moves (`docs/parity/focus-context.md`, "Focus-ancestry context"): each
+/// moves (NVDA's `api.setFocusObject`, `api.py` 80 to 194): each
 /// ancestry is a focus's ancestors, outermost first, the desktop left out,
 /// and then the focus, given as the two. The new ancestry is walked from
 /// its focus outward, and at each entry the previous one from its focus

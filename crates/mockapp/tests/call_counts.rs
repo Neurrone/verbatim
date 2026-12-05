@@ -4260,8 +4260,7 @@ fn uia_text_focus_reporting(
 /// focus too, so that the focus says its line (`docs/parity/terminals.md`),
 /// and its first full read is build 3's baseline read, which Core sends
 /// with `Follow` as the focus commits
-/// (`docs/design/readers-tell-core-asks-build3.md`, "The focused
-/// terminal's life"): the focus, its caret and its baseline cost 11 calls
+/// (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"): the focus, its caret and its baseline cost 11 calls
 /// remotely and 57 classically. The line's formatting, which the focus
 /// says, is read in the caret's program remotely, at no call of its own.
 #[expect(

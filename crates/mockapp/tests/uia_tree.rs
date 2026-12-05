@@ -1,4 +1,4 @@
-//! Cross-process UIA tree construction (architecture section 13, layer 2).
+//! Cross-process UIA tree construction (the scripted provider of the real-API matrix and of recordings, `docs/design/rewrite/design.md`, "Three kinds of test").
 //!
 //! Spawns `mockapp --backend uia` over `tests/fixtures/tree.json`, then
 //! walks the tree through `verbatim-uia`'s real client (`Uia::window_element`
@@ -6,7 +6,8 @@
 //! with every detail), and asserts the
 //! whole tree read back, every node's role, name, value, whole state set,
 //! and details, and every node's children in order, equals the fixture's. This is
-//! the "provider-level fake" promised by architecture section 13: COM
+//! the scripted provider of the real-API matrix and of recordings
+//! (`docs/design/rewrite/design.md`, "Three kinds of test"): COM
 //! marshaling, cache requests, and role/state mapping are all exercised for
 //! real, with no actual application. The tree dump, a walk down the tree
 //! by the request list's executors (`verbatim_uia_rops::batch`), keeps an

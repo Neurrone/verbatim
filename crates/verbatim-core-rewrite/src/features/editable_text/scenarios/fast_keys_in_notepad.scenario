@@ -3,7 +3,6 @@
 parity docs/parity/text.md#holding-caret-keys
 parity docs/parity/text.md#a-caret-key-that-moves-nothing
 parity docs/parity/text.md#what-counts-as-a-caret-keys-evidence
-parity docs/parity/input.md#a-command-pressed-while-a-caret-key-is-held
 local-only its snapshot awaits its first NVDA runs and live run
 fixture notepad text=five-lines.txt
 

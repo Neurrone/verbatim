@@ -1,5 +1,4 @@
-//! The focus-listener runtime (architecture section 1, "The focus listener
-//! (D13)"; decisions D13 and D14; ADR 0003, "Readers tell, Core asks";
+//! The focus-listener runtime (`books/dev/src/explanation/architecture.md`, "The processes and what each owns"; decisions D13 and D14; ADR 0003, "Readers tell, Core asks";
 //! `books/dev/src/reference/crates/verbatim-listener.md`).
 //!
 //! One permanent listener process holds the subscriptions that are global
@@ -110,14 +109,13 @@ use verbatim_win32::window::{WindowReadabilityReader, window_class_name};
 
 /// The priority of the listener's main thread, its I/O thread, which reads
 /// Core's pipe, handles each command, and finishes the writes to Core that
-/// pended, for microseconds per wake (`docs/design/communication.md`,
-/// section 6.1).
+/// pended, for microseconds per wake (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 const IO_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 /// The listener's messages to Core: written by the thread that produces
 /// each one, through the transport's [`Sender`], and held in [`Waiting`]
 /// only while a write is in flight, which the I/O thread then finishes
-/// (`docs/design/communication.md`, sections 4.3 and 6.3).
+/// (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 struct Outgoing {
     sender: Sender<Waiting>,
     /// The processes Verbatim ignores, held open for the listener's life
@@ -139,7 +137,7 @@ struct Outgoing {
 /// Whether the listener has said `Ready`: an idle barrier's answer made
 /// before then is held until `Ready` has been sent, so a barrier that
 /// starts while the listener starts, as after a crash, passes only once
-/// its UIA events are heard (`docs/design/communication.md`, section 6.7).
+/// its UIA events are heard (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier).
 enum Readiness {
     /// Not yet ready, with the rounds whose answers wait, in the order
     /// they were made.
@@ -699,8 +697,7 @@ impl Listener {
         self::ask((&self.readers, &self.kept), ask);
     }
 
-    /// The idle barrier's query for `round` (`docs/design/communication.md`,
-    /// section 6.7): handed to the `WinEvent` thread behind every event
+    /// The idle barrier's query for `round` (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier): handed to the `WinEvent` thread behind every event
     /// delivered to it, then to the reading threads behind every job queued
     /// for them, then to the check threads behind every event handed to
     /// them, and answered behind every tell placed before. A `WinEvent`
@@ -1387,7 +1384,7 @@ fn foreground_step(outgoing: &Outgoing, step: Step) {
 }
 
 /// Runs the focus listener on the transport's child side
-/// (`docs/design/communication.md`, sections 4.6 and 6.3): the calling
+/// (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"): the calling
 /// thread becomes its I/O thread, which reads Core's commands from
 /// `pipe_in` and finishes the writes to `pipe_out` that pend, while every
 /// thread that produces a message writes it itself. Returns once Core asks

@@ -15,8 +15,7 @@
 //! 1,050 runs, and releasing everything first does not (`books/dev/src/reference/uia-bugs.md`,
 //! "A process that used UIA can hang or crash as it exits"). Verbatim's own processes are not affected, because outposts and
 //! the listener end themselves with `TerminateProcess` once they have shut
-//! down, and never run that code (`books/dev/src/explanation/architecture.md`, section 1,
-//! "Process and thread model"); these test binaries are the only processes
+//! down, and never run that code (`books/dev/src/explanation/architecture.md`, "Containment and ending"); these test binaries are the only processes
 //! that use UIA as a client and exit normally.
 //!
 //! So, once the results are printed and flushed, the runner ends its own

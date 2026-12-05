@@ -1,5 +1,5 @@
-//! The Alt+Tab switcher (`docs/parity/windows-and-processes.md`, "The
-//! Alt+Tab switcher's items"): two of the harness's Windows Forms text
+//! The Alt+Tab switcher (NVDA's `MultitaskingViewFrameListItem`,
+//! `appModules/explorer.py` 40 to 45 and 303 to 311): two of the harness's Windows Forms text
 //! boxes are opened, the first and then the second, so the first is the
 //! window used before the one in front. With Alt held, Tab opens the
 //! switcher on the first window's item, which Verbatim says alone, by its

@@ -535,7 +535,7 @@ impl<P: Clone> NodeText<'_, P> {
 
     /// Holds `pos` as an anchor of its own with no text, recorded as
     /// touched, for a later request to name: a terminal read's start
-    /// anchor (`docs/design/readers-tell-core-asks-build3.md`). No call.
+    /// anchor (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"). No call.
     pub fn hold_point(&mut self, pos: P) -> TextAnchor {
         self.mint(pos, "")
     }
@@ -1313,8 +1313,7 @@ fn read_range<S: TextSource>(
 
 /// Where a point is: in text measured by offsets how far through it the
 /// point is, with or without its place on the screen
-/// (`docs/parity/review.md`, "Review cursor line/word/character over
-/// object text"); elsewhere its place on the screen, none when the source
+/// (NVDA's `_reportLocationText`, `globalCommands.py` 1566 to 1572); elsewhere its place on the screen, none when the source
 /// cannot tell.
 fn location<S: TextSource>(
     source: &mut S,

@@ -1,6 +1,6 @@
 # verbatim-process
 
-Contained child processes (architecture section 1): what Core launches
+Contained child processes (`books/dev/src/explanation/architecture.md`, "The processes and what each owns"): what Core launches
 outposts, the focus listener, and synthesizer hosts (decision D18) with,
 so every kind of child is launched and contained the same way. It also
 reads the calling process's
@@ -324,7 +324,7 @@ Public API:
   installs its log's subscriber (`RUST_LOG`, `info` by default),
   `report_error!` writes to standard error without panicking, and
   `end_without_detach(code)` ends the process with `TerminateProcess`, so
-  no DLL's detach code runs (`books/dev/src/explanation/architecture.md`, section 1),
+  no DLL's detach code runs (`books/dev/src/explanation/architecture.md`, "Containment and ending"),
   after `write_coverage_profile`, which in a build instrumented for
   coverage writes the profile the runtime would write at exit and does
   nothing in any other build (`books/dev/src/how-to/coverage.md`).

@@ -1,4 +1,4 @@
-//! MSAA/IA2 client stack (architecture section 4).
+//! MSAA/IA2 client stack (decision D1).
 //!
 //! `WinEvent`s arrive via out-of-context hooks, the focus listener's
 //! desktop-wide and the console host's outpost's scoped to its process;

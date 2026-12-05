@@ -1,5 +1,5 @@
 //! Scripted-input tests for what the reducer says of what the shell's
-//! threads learn (architecture section 2, "Only the reducer speaks"): the
+//! threads learn (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the
 //! start, exit and error sounds, an application not responding, a lock
 //! key's new state, the time and date, the clipboard's result, a shell
 //! item gone, the theme page's previews, the fake focus after a menu

@@ -1160,8 +1160,7 @@ fn a_candidate_refused_by_acceptance_is_not_asked() {
 
 /// A value change of the focus from a background window, waiting behind
 /// the focus's completion, is judged with "report background progress
-/// bars" as it stood at its arrival (`docs/parity/focus-events.md`, "Event
-/// acceptance"): refused when off then and turned on before its turn,
+/// bars" as it stood at its arrival (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599): refused when off then and turned on before its turn,
 /// spoken when on then and turned off since. Derived from NVDA's pinned
 /// source, which judges acceptance as an event is queued: capture C5
 /// cannot be made, its window being about a millisecond (Dickson's ruling
@@ -1298,8 +1297,8 @@ fn the_item_a_redirect_reached_says_nothing_when_its_outpost_finds_it_the_same()
 /// spoken: the child's own focus event was read and spoken, then the list
 /// raises focus on its own object with no key between, read unless it is
 /// that child by its ids and its reading (`docs/parity/focus-events.md`,
-/// "Duplicate focus suppression"; `docs/parity/windows-and-processes.md`,
-/// "A control's own focus with a focused child").
+/// "Duplicate focus suppression"; NVDA's `processFocusWinEvent`,
+/// `IAccessibleHandler/__init__.py` 738 to 757).
 #[test]
 fn a_redirect_to_the_committed_focus_that_reads_differently_is_spoken() {
     let child = MsaaIds {
@@ -1731,8 +1730,7 @@ fn a_failed_focus_read_clears_cores_caret_baseline() {
 
 /// A focus on one of the shell's staging windows is taken like any other,
 /// so the focus and the navigator move to it, but nothing is said for it
-/// (`docs/parity/windows-and-processes.md`, "The shell's staging
-/// windows").
+/// (NVDA's `appModules/explorer.py` 443 to 449).
 #[test]
 fn a_focus_on_a_shell_staging_window_is_taken_and_says_nothing() {
     for class in [
@@ -2011,7 +2009,7 @@ fn switcher_item_said(down: bool) -> Vec<String> {
 /// The task switcher's item reached with Alt down says only itself, its
 /// containers dropped, by Core's own Alt state at its tell's arrival; with
 /// Alt up its window is spoken as any focus's is
-/// (`docs/parity/windows-and-processes.md`, "The Alt+Tab switcher's pane").
+/// (NVDA's `appModules/explorer.py` 290 to 311).
 #[test]
 fn the_switchers_item_with_alt_down_at_its_arrival_says_only_itself() {
     assert_eq!(

@@ -129,8 +129,7 @@ pub enum Call {
 }
 
 /// The UI Automation class of the task switcher's item, whose parent's
-/// automation id the check reads (`docs/parity/windows-and-processes.md`,
-/// "The Alt+Tab switcher's pane").
+/// automation id the check reads (NVDA's `appModules/explorer.py` 290 to 311).
 pub const SWITCHER_ITEM_CLASS: &str = "ListViewItem";
 
 /// What the walk to the nearest window found.

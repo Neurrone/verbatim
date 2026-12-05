@@ -1,4 +1,4 @@
-//! Speech pipeline (architecture section 6).
+//! Speech pipeline (decisions D12, D17 and D18).
 //!
 //! Stages in order: utterance, presentation (the active theme flattens it
 //! to a [`SpeechSequence`] of words and sounds), silence trimming, synth

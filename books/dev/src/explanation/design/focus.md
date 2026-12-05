@@ -108,7 +108,7 @@ Verbatim+Tab is an entry of the event queue like any key. At its turn it reads t
 
 ## Differences from NVDA
 
-The parity ledger records each difference with its reason: `docs/parity/focus-events.md` (event acceptance, duplicates, slow and hung applications), `docs/parity/focus-context.md` (the focus ancestry, the window title, identity above the process boundary) and `docs/parity/review.md` ("Report focus"). The ones a user can notice:
+The parity ledger records each difference with its reason: `docs/parity/focus-events.md` (duplicates, pending focuses, slow and hung applications, cut speech) and `docs/parity/focus-context.md` (a dialog's text, top-level windows in the ancestry, the window title on switching). The ones a user can notice:
 
 - Keys, commands and typed characters behind a frozen window wait until Windows reports it hung, the due time passes, or the foreground leaves the window. Held caret keys still reach the application 150 ms after their press.
 - A window above the process boundary is described from Windows' state, so a host NVDA reads through UI Automation is said by its title alone where NVDA says "<title> window".

@@ -1,6 +1,5 @@
 //! Each child's writer: a [`Sender`] on its command pipe, so nothing that
-//! makes a decision ever waits on a pipe (`docs/design/communication.md`,
-//! section 4.3). The thread
+//! makes a decision ever waits on a pipe (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"). The thread
 //! that queues a command writes it itself when the pipe is free and
 //! nothing waits; while a write is in flight, commands wait in a bounded
 //! queue, written in order by the relay once that write's completion
@@ -17,14 +16,14 @@
 //!   and keeps its place behind everything queued before it: a spare's
 //!   `Assign`, and every command to the listener, an application's exit
 //!   and Core's requests and cancels among them;
-//! - the idle barrier's query (`docs/design/communication.md`, section 6.7)
+//! - the idle barrier's query (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier)
 //!   always gets through, past the bound, behind everything queued before
 //!   it;
 //! - anything else, a query above all, fails at once, so its asker gets an
 //!   outcome straight away instead of waiting behind a stuck outpost.
 //!
 //! The list of the nodes Core holds in an outpost is not a command of its
-//! own (`docs/design/communication.md`, step 11): the reducer leaves the
+//! own (`books/dev/src/reference/crates/verbatim-app.md`): the reducer leaves the
 //! latest list in the writer's slot ([`WriterHandle::leave_held`]), a newer
 //! one replacing a list not yet sent, and whichever write to the outpost
 //! comes next, a request from the reducer, a ping from the relay, or any

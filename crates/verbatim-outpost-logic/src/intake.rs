@@ -61,7 +61,7 @@ pub struct Pushed {
 impl Intake {
     /// Adds an entry. An entry with a key replaces the one waiting with the
     /// same key, unless an idle query waits between them
-    /// (`docs/design/communication.md`, section 6.7): the older entry then
+    /// (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier): the older entry then
     /// keeps its place ahead of the query. Returns the parked objects of
     /// the entries a newer one replaced.
     pub fn push(&mut self, entry: Entry) -> Pushed {

@@ -376,8 +376,7 @@ fn answered(
     // its answer made, so its words are the newest such key's and carry
     // its number: a modifier's later cut silences them, while the cut of
     // a key that joined while the read was out, whose selection the read
-    // saw, does not (`docs/parity/text.md`, "Speech cut off by a
-    // modifier").
+    // saw, does not (NVDA's `inputCore.py` 583 to 604 and `editableText.py` 480 to 492).
     let fence = tell.fence.max(cx.facts().arrivals.key_fence());
     // Each part is its own utterance, as NVDA speaks each selection
     // message on its own.

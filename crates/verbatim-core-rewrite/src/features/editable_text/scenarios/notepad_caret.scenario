@@ -1,5 +1,4 @@
 # A caret key of each unit in Notepad, and one that changes the line.
-parity docs/parity/text.md#caret-keys-and-what-each-speaks
 local-only its snapshot awaits its first NVDA runs and live run
 fixture notepad text=two-lines.txt
 

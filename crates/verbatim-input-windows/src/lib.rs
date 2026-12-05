@@ -25,7 +25,7 @@
 //!   reducer's and the speech queue's, whose post never waits and takes no
 //!   lock; a backlog waits in memory in front of the reducer, as the
 //!   communication design keeps every backlog
-//!   (`docs/design/communication.md`, section 4.8).
+//!   (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 //! - It touches no lock, and makes no call that dispatches sent messages,
 //!   which would deliver the next key while this one is half handled.
 //!   `cargo xtask ci` checks the hook thread's modules for both
@@ -104,7 +104,7 @@ pub(crate) fn passed_on_sequence(extra_info: usize) -> Option<u32> {
 }
 
 /// Core's view of the foreground window, as the keyboard hook needs it
-/// (architecture section 5): the focus listener learns which window is in
+/// (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the focus listener learns which window is in
 /// front, Core decides from it whether keys may be held back for it,
 /// whether the focus has text whose caret keys are held
 /// (`books/dev/src/explanation/design/key-holding.md`), and which thread's keyboard layout
@@ -347,7 +347,7 @@ impl Drop for InputHook {
 
 /// The hook thread's priority: it decides each key and hands it on, for
 /// microseconds per key, and Windows removes a low-level hook that keeps a
-/// key waiting too long (`docs/design/communication.md`, section 6.1).
+/// key waiting too long (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 /// The body of the hook thread: install the hook, publish readiness, pump

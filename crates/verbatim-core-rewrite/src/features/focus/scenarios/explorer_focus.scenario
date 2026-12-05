@@ -1,7 +1,6 @@
 # The focus moving through a File Explorer folder's items, and into a folder
 # and back.
 parity docs/parity/focus-announcement.md#focus-announcement-content-and-property-order
-parity docs/parity/focus-context.md#focus-ancestry-context
 local-only its snapshot awaits its first NVDA runs and live run
 fixture explorer-folder files=items
 

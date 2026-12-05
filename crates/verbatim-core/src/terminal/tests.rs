@@ -1940,8 +1940,7 @@ fn owed_after_the_release(state: &mut SrState) {
 }
 
 /// The look at the backlog after a release waits for an owed whole read
-/// sent after it (`docs/design/readers-tell-core-asks-build3.md`, "Answers
-/// and speech"), even when the group's last line was heard before the
+/// sent after it (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"), even when the group's last line was heard before the
 /// release read answered (Claude, 2026-11-27).
 #[test]
 fn an_owed_read_after_the_release_is_waited_for_when_the_last_line_was_heard_first() {
@@ -2291,8 +2290,7 @@ fn cancelled_at(marks: Vec<SpeechMark>, at_us: u64) -> verbatim_model::Arrival {
 }
 
 /// A key's cut holds back the output of a read begun before it; its
-/// answers to keys are spoken (`docs/parity/terminals.md`, "Output",
-/// Dickson 2026-10-10).
+/// answers to keys are spoken (Dickson, 2026-10-10).
 #[test]
 fn a_keys_cut_drops_the_output_of_a_read_begun_before_it() {
     let mut state = terminal();

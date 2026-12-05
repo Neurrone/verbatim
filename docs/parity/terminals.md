@@ -73,6 +73,14 @@ Verbatim:
 - Opening the alternate screen, Verbatim speaks all thirty rows in both terminals, within the flood limit (`*_full_screen`). **Pending**: built with no recorded decision.
 - Closing the alternate screen over a long history, Verbatim tells the screen coming back from a flood by the shell's screen it set aside when the program opened, so it says no skip (`*_pager_history`; rule 8). A program already open when Verbatim first reads the terminal has no such screen set aside, so its close over a long history says the first 30 lines, "skipped more than N lines" and the last 30, a limit of the design. **Approved** (Dickson, 2026-10-24 and 2026-10-25).
 
+### Review after a cleared screen
+
+NVDA reviews the console's live text (`NVDAObjects/UIA/winConsoleUIA.py`, `ConsoleUIATextInfo` and `_WinTerminalUIATextInfo`), so a review command whose read lands between a program's clear and its reprint reviews the blank screen and says "blank" (`speech/speech.py` 1935 to 1939).
+
+Verbatim reads the last read with text at its caret, since a read with no text changes nothing in Core's memory of the terminal (rule 10): with "one" then "ready> abc" on screen, cleared, review current line says "ready> abc".
+
+**Approved** (Dickson, 2026-11-27).
+
 ### Windows and tabs
 
 NVDA, captured live, says the terminal without its line after closing a tab with Control+Shift+W returns to the tab before it, and in Windows Terminal leaves the caret's line out when switching back to a window; in Windows Terminal it says no line for a window or tab with nothing written yet, not recognising the terminal's focus.

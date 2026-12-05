@@ -93,8 +93,7 @@ pub enum PropertyId {
     /// no cache holds a parent's property, so the listener's check thread
     /// reads it with one call, as NVDA's File Explorer module reads the
     /// item's parent when it chooses the item's class
-    /// (`docs/parity/windows-and-processes.md`, "The Alt+Tab switcher's
-    /// pane").
+    /// (`docs/nvda/app-modules-mechanism.md`).
     ParentAutomationId,
     /// How many children an expanded tree view item holds, which Core says
     /// as the focus newly expands, as NVDA's `SysTreeView32` item counts

@@ -1,5 +1,4 @@
-//! The focused terminal's life and its reading (`docs/design/readers-tell-core-asks-build3.md`,
-//! Tables 1 and 2), driven through the reading's own transitions on
+//! The focused terminal's life and its reading (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"), driven through the reading's own transitions on
 //! Core's state: the requests each wants, by kind, and the state it
 //! leaves. The flood policy's columns are tested with it
 //! (`super::super::tests`), and whole sessions through the event queue

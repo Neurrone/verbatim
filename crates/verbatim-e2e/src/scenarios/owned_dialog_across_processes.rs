@@ -1,5 +1,4 @@
-//! A dialog owned across processes (`docs/parity/focus-context.md`,
-//! "Focus-ancestry context"): a `mockapp` UIA window in one process owns a
+//! A dialog owned across processes (NVDA's `api.setFocusObject`, `api.py` 80 to 194): a `mockapp` UIA window in one process owns a
 //! UIA dialog that a
 //! second `mockapp` process opens over it (`--owner-title`), as a dialog
 //! another process opens is owned by the window it opens over. The

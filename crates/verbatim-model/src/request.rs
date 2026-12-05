@@ -88,7 +88,7 @@ impl Question {
     /// Whether Core asks it from outside the event queue
     /// ([`Placement::Outside`]): a batch placed there, such as a
     /// terminal's read for its output
-    /// (`docs/design/readers-tell-core-asks-build3.md`), which a reader's
+    /// (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"), which a reader's
     /// worker makes after every request of the queue's waiting with it.
     #[must_use]
     pub fn outside_the_queue(&self) -> bool {
@@ -128,8 +128,7 @@ pub struct Probe {
 
 /// How long a probe's answer stands from the probe's start, in
 /// microseconds: NVDA's half-second cache period
-/// (`docs/parity/backends.md`, "Dual-stack MSAA+UIA with per-window
-/// arbitration"). Core's backend
+/// (`docs/nvda/uia.md`, "The per-window UIA decision"). Core's backend
 /// cache keeps a verdict this long, and a listener's check thread makes
 /// no second probe of a window within it.
 pub const PROBE_LIFE_US: u64 = 500_000;
@@ -160,7 +159,7 @@ pub enum FollowGroup {
     /// focus but those below, text fields included.
     Base,
     /// The extended group, adding text changes, for Word's document alone
-    /// (`docs/parity/backends.md`, "Which focus takes text-change events").
+    /// (`docs/nvda/uia.md`, "Event registration: global plus focus-local").
     Extended,
     /// A terminal: the extended group, but a console host's terminal
     /// without its text and caret events, which its console's own events
@@ -214,8 +213,7 @@ pub struct NodeWindow {
     pub thread: u32,
     /// Whether the window is the desktop window (`GetDesktopWindow`), so
     /// the node is the desktop's own, which Core names itself as NVDA
-    /// names its desktop object (`docs/parity/review.md`, "Dead
-    /// objects"). Every other node lies inside a top-level window. Left
+    /// names its desktop object. Every other node lies inside a top-level window. Left
     /// out of the message when `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub desktop: bool,

@@ -1,5 +1,5 @@
 //! Mapping from MSAA roles and state bits into the normalized model
-//! (architecture section 3). Both functions are pure and unit-tested; the
+//! (`books/dev/src/reference/crates/verbatim-model.md`). Both functions are pure and unit-tested; the
 //! acquisition code in [`crate::acquire`] feeds them values read from
 //! `IAccessible`.
 

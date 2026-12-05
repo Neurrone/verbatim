@@ -26,7 +26,7 @@ i18n-embed-fl = "0.10"
 # debug-embed: without it, debug builds do not embed at all — rust-embed
 # reads the files from the source tree's absolute path at runtime, which
 # works on the machine that compiled the binary and nowhere else. A debug
-# build copied to another machine (architecture section 14) has no such
+# build copied to another machine (`books/dev/src/how-to/e2e.md`, "Running against another machine") has no such
 # path, and verbatim-i18n's "embedded English must load" assertion panicked
 # there for exactly this reason.
 rust-embed = { version = "8", features = ["debug-embed"] }
@@ -40,7 +40,8 @@ rubato = { version = "5", default-features = false }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # UTF-8 validation of the terminal text in an outpost frame's raw section
-# (docs/design/communication.md, section 4.2).
+# (books/dev/src/reference/crates/verbatim-process.md, "Why the transport is
+# built this way").
 simdutf8 = "0.1"
 # Text segmentation for M4 (books/dev/src/reference/crates/verbatim-text.md): ICU4X's segmenters
 # with their compiled data (Unicode's

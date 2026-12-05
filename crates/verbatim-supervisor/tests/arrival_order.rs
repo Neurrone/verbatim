@@ -1,6 +1,6 @@
 //! The reducer's order of arrival with the relay reading the outposts'
-//! pipes (`docs/design/communication.md`, sections 4.5, 4.8 and 6.2;
-//! migration step 7). The test stands in for verbatim.exe's reducer: it
+//! pipes (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
+//! The test stands in for verbatim.exe's reducer: it
 //! takes its inputs from a port queue, as the reducer does, into which the
 //! supervisor's sink posts and the test posts its own keys, and passes the
 //! supervisor's messages through the supervisor's `Frames`, as the reducer

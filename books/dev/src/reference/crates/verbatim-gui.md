@@ -1,6 +1,6 @@
 # verbatim-gui
 
-The GUI (decision D4, architecture section 11): the hidden main frame, the
+The GUI (decision D4): the hidden main frame, the
 tray icon and Verbatim menu, the NVDA-style settings dialog, and the
 systrayList replica. The widgets are wxWidgets, built by a small C++ layer
 (`cpp/gui.cpp`) that the crate's build script compiles against static

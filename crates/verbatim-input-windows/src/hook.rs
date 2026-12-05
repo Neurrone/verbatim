@@ -180,8 +180,7 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
 /// be held, since Windows would drop a key sent again to it
 /// ([`ForegroundView`]). Enter is held only in a text field other than a
 /// terminal, as NVDA binds its new-line script only where a new line is
-/// announced, never in a terminal (`docs/parity/text.md`, "Enter in a
-/// text field"), and not while an input method or a keyboard text service
+/// announced, never in a terminal (NVDA's `script_caret_newLine`, `editableText.py` 208 to 238), and not while an input method or a keyboard text service
 /// composes typing in the window in front (`composes`), where NVDA's
 /// focus is the composition, which has no new-line script
 /// (`NVDAHelper/__init__.py` 419 to 427): there it may only be deferred.

@@ -1,7 +1,6 @@
 //! A Settings combo box opened with Alt+Down Arrow: its expansion is
 //! announced before its first item, and Escape returns to it, as NVDA
-//! reads it (`docs/parity/changes-and-selection.md`, "A combo box opened
-//! into its list"; the capture is
+//! reads it (the capture is
 //! `target/e2e-evidence/fixes-round-eight-2026-10-21/nvda-expanded-combo-box-capture.txt`).
 //!
 //! Read-only: Escape closes the list without choosing an item, so it

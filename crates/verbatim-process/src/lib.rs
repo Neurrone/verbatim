@@ -1,5 +1,5 @@
 //! Contained child processes: what Core launches outposts, the focus
-//! listener, and synthesizer hosts with (architecture section 1).
+//! listener, and synthesizer hosts with (`books/dev/src/explanation/architecture.md`, "The processes and what each owns").
 //!
 //! A child is created inside a kill-on-close job object
 //! (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so it is contained from its first

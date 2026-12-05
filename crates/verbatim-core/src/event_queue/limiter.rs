@@ -1,8 +1,8 @@
 //! Where an arriving entry waits: the merge, MSAA runs, NVDA's limiter on
 //! the waiting MSAA entries and the menu slot
 //! (`books/dev/src/reference/crates/verbatim-core.md`, "The waiting entries";
-//! `docs/parity/backends.md`, "MSAA winevent flood control", "MSAA
-//! menu events in one flush").
+//! NVDA's `IAccessibleHandler/orderedWinEventLimiter.py`;
+//! `docs/parity/backends.md`, "MSAA menu events in one flush").
 //!
 //! NVDA applies its limiter once per pump, to the events gathered since
 //! the last; Core has no pump and applies it each time an MSAA entry joins,

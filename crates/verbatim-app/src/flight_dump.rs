@@ -1,4 +1,4 @@
-//! Flight-recorder dumps to disk (architecture section 9, milestone M2):
+//! Flight-recorder dumps to disk (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder", milestone M2):
 //! writes the reducer's flight recorder to a `dumps` folder next to the
 //! executable, on demand from the control plane or automatically just
 //! before the process dies of a panic.

@@ -32,7 +32,7 @@ What the import list guarantees is a ceiling, not a behaviour: a component can i
 
 ## 3. System, boundaries and entry points
 
-Verbatim's processes are Core (`verbatim.exe`), the focus listener, one outpost per application, one host per built-in synthesizer engine and per built-in that imports the network, and, from the extensions phase, one host per installed extension of any kind (architecture section 1; section 6.6 below). Core talks to its children over unnamed pipes passed by handle.
+Verbatim's processes are Core (`verbatim.exe`), the focus listener, one outpost per application, one host per built-in synthesizer engine and per built-in that imports the network, and, from the extensions phase, one host per installed extension of any kind (`books/dev/src/explanation/architecture.md`, "The processes and what each owns"; section 6.6 below). Core talks to its children over unnamed pipes passed by handle.
 
 The trust boundaries:
 
@@ -149,7 +149,7 @@ STRIDE: denial of service. Class U covers applications making Verbatim fail; thi
 - **U4. Strings are capped where they are read, and a cut is known.** Each property is capped at the outpost, grapheme clusters are capped in length during segmentation, and a cut is spoken as NVDA treats one, once checked in the pinned source.
 - **U5. Core's work grows at most as n log n in any one application input, or the input is capped first,** because Core is shared by every application. Terminal alignment (`crates/verbatim-text/src/terminal_rows/align.rs`) is quadratic in both rows and row width, and its character slots saturate past 65,535 distinct characters; cap the row count and width compared exactly, and compare beyond them by hash.
 - **U6. Core verifies every claim an outpost makes that it can check (structural).** Node ids are stamped with the outpost of the pipe they arrive on, frames are capped before allocation, the raw section's ranges are checked, and a malformed frame retires the outpost without a panic in Core. A spare's self-reported process id is replaced by the one the supervisor holds from the spawn.
-- **U7. Every queue an application can fill has a stated bound and overload policy,** including the background flood cap (architecture section 2), the outposts' outbound queues and Core's completion port.
+- **U7. Every queue an application can fill has a stated bound and overload policy,** including the background flood cap (`docs/roadmap/product.md`, a background class of the event queue), the outposts' outbound queues and Core's completion port.
 - **U8. Outposts are bounded in number and spawn rate,** past which events wait for an outpost to retire.
 - **U9. An application is named by a handle, not a number.** An outpost binds to the process the event came from through a handle opened when the event is observed, or a process id paired with its creation time, never a bare id read later, which can name a new process.
 

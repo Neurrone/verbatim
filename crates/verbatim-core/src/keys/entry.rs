@@ -87,8 +87,7 @@ impl Arrivals {
     /// again at its read's answer: the newest key to join the queue, whose
     /// words its selection speech stands for, never a later cut. NVDA speaks a selection key's selection inside the key's
     /// script, which runs before the cut a modifier pressed after it
-    /// queues, so the cut silences it (`docs/parity/text.md`, "Speech cut
-    /// off by a modifier").
+    /// queues, so the cut silences it (NVDA's `inputCore.py` 583 to 604 and `editableText.py` 480 to 492).
     pub(crate) fn key_fence(self) -> Fence {
         Fence(self.newest)
     }

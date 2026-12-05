@@ -22,8 +22,7 @@
 //! is given only when its element was on the focus line as its tell
 //! joined the queue ([`AtArrival`]), as NVDA judges a state change by its
 //! focus when the event was delivered and its focus line when it is
-//! handled (`docs/parity/changes-and-selection.md`, "State changes and the
-//! focus line").
+//! handled (NVDA's `event_stateChange`, `NVDAObjects/__init__.py` 1341 to 1356).
 //!
 //! What is spoken comes from today's announcement code
 //! ([`crate::reduce::property_changed`]), which compares each property with
@@ -82,8 +81,7 @@ pub(crate) struct UiaChange {
 
 /// Whether the element of a UI Automation change or selection was on the
 /// focus line when its tell joined the queue, NVDA's focus when the event
-/// was delivered (`docs/parity/changes-and-selection.md`, "State changes
-/// and the focus line"). For an outpost's change the line is the committed
+/// was delivered (NVDA's `event_stateChange`, `NVDAObjects/__init__.py` 1341 to 1356). For an outpost's change the line is the committed
 /// focus, a kept ancestor of it, or the UI Automation focus whose
 /// completion is out; for the listener's selection it is the committed
 /// focus alone. Its state and description speech is given only for an
@@ -613,8 +611,7 @@ pub(crate) fn uia(cx: &mut Cx<Entries>, change: &UiaChange) {
 /// change, told as a suggestions change, are the two Core asks for: one
 /// read of the node's description, read when the change is handled (the
 /// full description, else the help text), and one of whether its
-/// suggestions are open, read live (`docs/parity/changes-and-selection.md`,
-/// "Suggestions appearing and going away"). Both are asked only on the
+/// suggestions are open, read live (NVDA's `InputFieldWithSuggestions`, `NVDAObjects/behaviors.py` 205 to 236). Both are asked only on the
 /// committed focus: a description change is spoken for no other node, nor
 /// for one off the line at its arrival, and a suggestions change on any
 /// other plays the suggestions-closed indication unread when its element
@@ -691,7 +688,7 @@ pub(crate) fn msaa_of_tell(tell: Event, ids: MsaaIds, background: bool) -> Optio
 /// property change. Acceptance is judged on its tell's facts: the
 /// listener's, or those of the followed node's window an outpost gathered,
 /// as NVDA's property-change handler applies it to every event
-/// (`docs/parity/focus-events.md`, "Event acceptance"). A value change,
+/// (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599). A value change,
 /// the outpost's tell of a value or range value change, is judged as a
 /// value change, which background progress bars reported accepts from any
 /// window, as NVDA maps both properties to its value change event; every
@@ -725,8 +722,7 @@ pub(crate) fn uia_of_tell(
 /// two facts its outpost's tell carries from the event's cache: editable
 /// text, which an element with a text pattern is taken to be, or a search
 /// field known by its automation id `SearchTextBox` or `TextBox`
-/// (`docs/parity/changes-and-selection.md`, "Suggestions appearing and
-/// going away").
+/// (NVDA's `InputFieldWithSuggestions`, `NVDAObjects/behaviors.py` 205 to 236).
 fn suggestions_field(tell: &Event) -> bool {
     let cached = |id| {
         tell.cached

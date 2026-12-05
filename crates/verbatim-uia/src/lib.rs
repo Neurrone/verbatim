@@ -1,4 +1,4 @@
-//! UIA client stack (architecture section 4).
+//! UIA client stack (decision D1).
 //!
 //! Event registrations attach cache requests so events arrive with name,
 //! role, states, and patterns prefetched in one round trip; callbacks arrive

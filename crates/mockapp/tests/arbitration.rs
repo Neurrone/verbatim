@@ -1,4 +1,4 @@
-//! Cross-process arbitration (architecture section 4, decision D1): asserts
+//! Cross-process arbitration (decision D1): asserts
 //! that a `uia`-backend mockapp window has a server-side UIA provider and a
 //! `msaa`-backend one does not, each found by a single raw probe, the one
 //! `WM_GETOBJECT` the outposts and the focus listener make, the real

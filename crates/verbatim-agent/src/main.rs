@@ -31,8 +31,7 @@ struct Cli {
     /// Address to bind, loopback by default. Another address exposes an
     /// agent with no authentication, which injects real input and launches
     /// programs, to that network, so it is given only on a network no one
-    /// else shares (`books/dev/src/explanation/architecture.md`, section
-    /// 14).
+    /// else shares (`books/dev/src/how-to/e2e.md`, "Running against another machine").
     #[arg(long, default_value = "127.0.0.1")]
     bind_address: String,
     /// Overrides the control-plane pipe name this agent tunnels

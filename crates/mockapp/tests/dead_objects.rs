@@ -1,5 +1,5 @@
 //! The review cursor on objects that no longer exist, through a real
-//! outpost (`docs/parity/review.md`, "Dead objects"): an element the
+//! outpost (NVDA's navigator scripts, `globalCommands.py` 1738 to 1791): an element the
 //! navigator keeps answers gone once mockapp has disconnected it, for
 //! navigation, a live read and a text read, the parent of a dead element is
 //! the parent of its window, and a node Core holds as the navigator keeps

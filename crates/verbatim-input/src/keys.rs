@@ -1,5 +1,4 @@
-//! Key names, following NVDA's vocabulary (`docs/parity/readme.md`, "Spoken
-//! vocabulary and key layouts"), each mapped to its virtual-key code as
+//! Key names, following NVDA's vocabulary (`docs/parity/input.md`, "Spoken vocabulary and key layouts"), each mapped to its virtual-key code as
 //! Microsoft's Virtual-Key Codes reference documents it.
 //!
 //! One table serves both directions: gesture identifiers name keys the NVDA

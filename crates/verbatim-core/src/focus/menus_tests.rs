@@ -225,8 +225,7 @@ fn a_check_with_no_window_in_front_names_the_records_and_a_gone_one_asks_nothing
 /// while the application's focus has moved to "OK", and a value change of
 /// the edit sets its text-changed flag within the 50 ms: the check compares
 /// the committed node, which is unchanged, so it reads and the new focus is
-/// spoken (`docs/parity/focus-events.md`, "The focus after a menu or the
-/// switcher closes"). Derived from NVDA's pinned source, as that document
+/// spoken (NVDA's `IAccessibleHandler/__init__.py` 1082 to 1084). Derived from NVDA's pinned source, as that document
 /// gives it, under Dickson's ruling of 2026-11-20 for captures that cannot
 /// be made: no known application closes a menu so.
 #[test]

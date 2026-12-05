@@ -1,8 +1,7 @@
 //! Flat review: an object with no text interface reviewed through the text
 //! path over its flat text, NVDA's basic text, read live at each press,
 //! every request of the press answered by Core from that text
-//! (`docs/parity/review.md`, "Review cursor line/word/character over
-//! object text"). Each press goes through the event queue
+//! (NVDA's `script_review_currentLine`, `globalCommands.py` 1975 to 1990). Each press goes through the event queue
 //! ([`crate::desk_tests`]); its one read, the object's properties, is
 //! answered as the object still is.
 
@@ -121,8 +120,7 @@ fn flat_review_keeps_the_column_across_lines() {
 }
 
 /// Flat review's current line leaves the position where it was
-/// (`docs/parity/review.md`, "Dead objects"; `globalCommands.py` 1975 to
-/// 1990).
+/// (NVDA's `globalCommands.py` 1975 to 1990).
 #[test]
 fn flat_reviews_current_line_leaves_the_position_where_it_was() {
     let (mut desk, body) = reviewing("hello\nworld");

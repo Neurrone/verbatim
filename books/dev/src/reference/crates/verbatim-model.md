@@ -1,6 +1,6 @@
 # verbatim-model
 
-The normalized accessibility vocabulary (architecture section 3), the one
+The normalized accessibility vocabulary, the one
 language every other crate speaks. No I/O; serde derives exist so the same
 types travel over the Core-outpost pipe, the control plane, and the flight
 recorder unchanged. What Core does with each type is in
@@ -46,17 +46,16 @@ carry.
   on a focus change also the application's name as NVDA names an
   application module (`explorer`) and whether Alt was held (`alt_held`).
   The reducer classifies events with these
-  (`books/dev/src/explanation/architecture.md`, section 2, "Attention and acceptance (D14)").
+  (decision D14; ADR 0003, "Acceptance judged in Core").
 - `HookForeground`: what Core decides for the keyboard hook from the
   listener's foreground report (`QueueInput::Foreground`, below), with
   its desktop part (`desktop_switches`, the switches away from the user's input desktop Core has handled): whether
   keys may be held back for that window, what text its focus has
   (`FocusTextKind`: none, a field's, whose Enter is held too, or a
   terminal's), and which thread's keyboard layout translates its keys
-  (architecture section 5).
+  (`books/dev/src/explanation/architecture.md`, "Standing rules without a number").
 - `class`: NVDA's window class lists and its class name normalization,
-  written from `docs/parity/backends.md` ("The class lists the
-  per-window verdict reads") for Core and both readers. `normalize(class)`
+  written from NVDA's `UIAHandler/__init__.py` 96 to 143 and `NVDAObjects/window/__init__.py` 338 to 362 for Core and both readers. `normalize(class)`
   replaces a name found in the class map (`CLASS_MAP`) by its target;
   otherwise a Windows Forms name (`WindowsForms`, any digits, a dot, the
   inner name up to the last `.app.`) or an `ATL:` name is reduced to its
@@ -170,7 +169,7 @@ carry.
   backend of the object, and whether it is a stand-in, a window above the
   process boundary described from Windows' state
   (`NodeDetails::above_boundary`). `is_same_object` is the one identity
-  rule (`docs/parity/focus-context.md`, "Focus-ancestry context"): the
+  rule (NVDA's `NVDAObject.__eq__`, `NVDAObjects/__init__.py` 388 to 406): the
   same node, or both windows with one handle and either one backend, as
   NVDA never equals objects of two types (`NVDAObject.__eq__`), or one a
   stand-in, which is whatever object its own application's API gives

@@ -38,7 +38,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Backend** — one client stack over an accessibility API: UIA
   (`verbatim-uia`), MSAA/IA2 (`verbatim-ia2`), later JAB.
-  [Architecture](../explanation/architecture.md) section 4.
+  [Architecture](../explanation/architecture.md), decision D1.
 - **Batch** — a request of the request list: a few steps (the model's guide gives the limit), each
   an operation on a subject with an optional condition, answered with
   one outcome per step. Core builds one with `cx.batch`; each reader
@@ -112,7 +112,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   holding the desktop-global focus registrations, whose callbacks never make a
   cross-process call (D13); it also judges
   and reads each UIA focus from the event's own element, on a reading
-  thread per application. [Architecture](../explanation/architecture.md) section 1.
+  thread per application. [Architecture](../explanation/architecture.md), "The processes and what each owns".
 - **Stop waiting** — Core no longer waits for a request's answer: it records in its own table that it no longer waits for the request and takes the next entry; whether the reader is told to cancel, and what a late answer does, depends on the reason.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Held object** — something a reader keeps behind an id Core names, such as a node or a position in a text, released when Core releases it.
@@ -201,7 +201,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   rung 1, Core stops waiting for a request; rung 2, abandon the stuck worker and
   start a replacement; rung 3, end a failed outpost, crashed, stuck or
   piling up abandoned workers, and give its application the next one.
-  [Architecture](../explanation/architecture.md) section 1.
+  [Architecture](../explanation/architecture.md), "The processes and what each owns".
 - **Reference** — a step's naming of an earlier step of its batch by its
   place, as its subject (that step's node or list, or one item of the
   list) or as a text point (that step's caret, a selection's end or a
@@ -217,8 +217,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   thread's shell, never in a pure reducer's state.
   [the ownership model](../explanation/design/ownership.md).
 - **Reducer** — the pure functional core: `reduce(state, input)`
-  returns the next state and effects, no I/O, no clocks (architecture
-  section 2). [verbatim-core](crates/verbatim-core.md).
+  returns the next state and effects, no I/O, no clocks. [verbatim-core](crates/verbatim-core.md).
 - **Run** — MSAA focus and foreground tells merged into one entry of
   Core's event queue and tried newest first.
   [verbatim-core](crates/verbatim-core.md), "One definition of a
@@ -229,7 +228,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
 - **Scan mode** — Verbatim's planned document-reading mode family
   (the browse-mode analog), landing with the browse phase.
-  [Architecture](../explanation/architecture.md) section 8.
+  [Architecture](../explanation/architecture.md), "Where each area's detail lives".
 - **Scenario** — one named, registered E2E test: setup, body,
   teardown, artifacts, and a `#[test]` wrapper sharing its name.
   [verbatim-e2e](crates/verbatim-e2e.md).

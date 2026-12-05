@@ -87,7 +87,7 @@ pub enum Relation {
 
 /// The facts about the window a tell is judged by, which the acceptance
 /// test reads, gathered by the listener with calls that cannot hang as it
-/// places the tell (`docs/parity/focus-events.md`, "Event acceptance").
+/// places the tell (`docs/nvda/events.md`, "Acceptance filtering").
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent facts of one read, each a yes or no on the wire"

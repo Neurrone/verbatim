@@ -188,7 +188,6 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/dev/src/reference/crates/verbatim-synth-espeak.md` and `verbatim-synth-onecore.md`: rewritten as the synthesizer extensions in the extensions phase.
 - [ ] `books/dev/src/reference/crates/readme.md`: each removed crate's entry removed with it.
 - [ ] `books/dev/src/explanation/architecture.md`: each section rewritten as the skeleton and product phases replace the mechanism it describes; its decisions of record stand until a decision record replaces them.
-- [ ] `books/dev/src/explanation/walkthroughs.md`: rewritten over the new Core and readers.
 - [ ] `books/dev/src/explanation/design/focus.md` and `focus-validity.md`: rewritten when the product phase ports focus and announcements onto the committed focus.
 - [ ] `books/dev/src/explanation/design/key-holding.md`: rewritten over the key line as the driver's record and the caret key's two requests when the product phase ports the keys; its mechanism, one sender of every key with the 150 ms release, stays (Dickson, 2026-12-04).
 - [ ] `books/dev/src/explanation/design/listener-without-connections.md`: rewritten over the listener's new root.
@@ -205,8 +204,6 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/extensions/src/` (every page) and `books/user/src/reference/extension-install-dialog.md`: rewritten from the rewrite's extensions design when the extensions phase replaces `crates/verbatim-ext`.
 - [ ] `docs/parity/` (every area file): each difference's account of Verbatim checked when its area is ported, and removed once Verbatim matches NVDA.
 - [ ] `docs/flaky-tests.md`: each entry deleted when its scenario is rewritten or removed.
-- [ ] `docs/design/communication.md`: deleted with today's transport and threads, the crate guides and comments that cite it going with them.
-- [ ] `docs/design/readers-tell-core-asks-build3.md`: deleted with today's terminal code, whose comments cite its tables.
 
 ### Kept after a check
 

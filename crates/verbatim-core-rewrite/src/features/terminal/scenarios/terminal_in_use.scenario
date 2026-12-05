@@ -3,7 +3,6 @@
 # reviewed. Each line has three characters, since NVDA says no shorter one. The
 # key held in Notepad gives the command time to write there, and is one NVDA does
 # not send on, since it ignores keys that come as it sends one.
-parity docs/parity/terminals.md#the-review-cursor-while-output-is-written
 parity docs/parity/terminals.md#windows-and-tabs
 local-only its snapshot awaits its first NVDA runs and live run
 fixture notepad text="alpha beta"

@@ -1,5 +1,5 @@
 //! Mapping from UIA control types and properties into the normalized model
-//! (architecture section 3). The role table and the state mapping are pure
+//! (`books/dev/src/reference/crates/verbatim-model.md`). The role table and the state mapping are pure
 //! and unit-tested; the shapes (`crate::Shape`) read an element's cached
 //! properties and map them through these, so a read never makes a
 //! cross-process call and is safe on a UIA event-callback thread.

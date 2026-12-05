@@ -916,7 +916,7 @@ impl Ancestor {
     /// ([`Node::parts`]) with its own UI Automation class name, which the
     /// role's cache already holds, so no property is read for it: Core
     /// presents a slider that focuses its thumb by its class
-    /// (`docs/parity/focus-context.md`, "A slider that focuses its thumb").
+    /// (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719).
     #[must_use]
     pub fn parts(&self, runtime_id: Vec<i32>) -> CachedUiaParts {
         let mut parts = self.node.parts(runtime_id);

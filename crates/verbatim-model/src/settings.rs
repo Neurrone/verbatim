@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// Which keys act as the Verbatim modifier, as NVDA's setting of its
 /// modifier keys does. The
 /// default adds Caps Lock to NVDA's two Insert keys, a deliberate
-/// difference (`docs/parity/input.md`, "NVDA-modifier semantics").
+/// difference (`docs/parity/input.md`, "Spoken vocabulary and key layouts").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 #[expect(
@@ -142,7 +142,7 @@ pub struct ReaderSettings {
     pub terminal_last_lines: TerminalLines,
     /// Indicate a progress bar in a background window as well as one in the
     /// foreground (NVDA's `reportBackgroundProgressBars`, default off;
-    /// `docs/parity/changes-and-selection.md`, "Progress bars"). Core alone
+    /// `docs/nvda/object-model.md`, "How a progress bar reports its value"). Core alone
     /// reads it: no reader is told it.
     pub report_background_progress_bars: bool,
 }

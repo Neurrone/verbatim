@@ -1,10 +1,10 @@
 //! `verbatim-inspect` — developer tooling over the control plane
-//! (architecture section 9).
+//! (decision D8).
 //!
 //! Live event stream, gesture and key injection, speech capture, and
 //! latency timelines against a running Verbatim instance. Deliberately not
 //! a child of Core and not in any job object; it attaches through the named
-//! pipe like any control-plane client (architecture section 10).
+//! pipe like any control-plane client (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number").
 //!
 //! Output is plain text, one fact per line: no tables, no spinners, no
 //! ASCII art, so it reads well piped, redirected, or through a screen

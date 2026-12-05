@@ -1,4 +1,4 @@
-//! Normalized accessibility model (architecture section 3).
+//! Normalized accessibility model (`books/dev/src/reference/crates/verbatim-model.md`).
 //!
 //! Verbatim's own vocabulary — roles, states, properties, node identity,
 //! events, reducer inputs and effects, structured utterances, and gesture
@@ -124,7 +124,7 @@ use serde::{Deserialize, Serialize};
 /// observed and is carried through the outpost, the reducer, the speech
 /// queue, the synth, and audio submission, so the full timeline of any
 /// utterance — event observed, speech queued, audio started — is a single
-/// query (architecture section 9).
+/// query (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TraceId(u64);
 
@@ -176,7 +176,7 @@ impl fmt::Display for TraceId {
 /// The frame transits real focus during the prePopup show/raise/foreground
 /// dance around the Verbatim menu and the settings dialog; without this
 /// marker it can be announced as a nameless "Verbatim" window with role
-/// unknown, a race described in `docs/roadmap-done.md`'s M3 section.
+/// unknown.
 /// `verbatim-gui` sets this property (`SetPropW`) on the frame at creation
 /// and clears it (`RemovePropW`) at shutdown; every outpost checks it
 /// (`GetPropW`), and that the window belongs to Core's process, before

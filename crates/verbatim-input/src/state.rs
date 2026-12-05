@@ -76,8 +76,7 @@ pub struct RaisedGesture {
     /// and show tray list (tray, then taskbar). An auto-repeat (holding the
     /// gesture's key down, which re-fires the gesture on every OS
     /// auto-repeat tick with no intervening key-up) counts as a further
-    /// press, as NVDA counts it (`docs/parity/input.md`, "Script repeat
-    /// counting"). Any key other than a modifier that completes no bound
+    /// press, as NVDA counts it (`docs/nvda/input.md`, "Script resolution"). Any key other than a modifier that completes no bound
     /// gesture ends the streak, as in NVDA.
     pub repeat: u8,
 }
@@ -98,7 +97,7 @@ impl RaisedGesture {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmittedGesture {
     /// A freshly minted trace ID correlating this keypress with everything it
-    /// causes downstream (architecture section 9).
+    /// causes downstream (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder").
     pub trace_id: TraceId,
     /// The gesture that fired.
     pub gesture: GestureId,
@@ -230,7 +229,7 @@ pub enum Act {
         /// together are down in it, so that the modifier does not act alone
         /// when released: Alt opening the menu bar, the Windows key Start,
         /// or Control+Shift switching the keyboard layout
-        /// (`docs/parity/input.md`, "A modifier released after a command").
+        /// (`docs/nvda/input.md`, "What a key press does to speech").
         /// Only the user's gestures get one, while [`KeyInput::may_mask`]
         /// is set, and only modifiers whose press reached the application
         /// count, since a swallowed press has its release swallowed.
@@ -967,8 +966,7 @@ impl DecisionMachine {
 
     /// The repeat count this emission carries, advancing the multi-press
     /// streak: an auto-repeat of a held key counts as a press, measured
-    /// from the previous one, as NVDA counts it (`docs/parity/input.md`,
-    /// "Script repeat counting").
+    /// from the previous one, as NVDA counts it (`docs/nvda/input.md`, "Script resolution").
     fn count_press(&mut self, gesture: &GestureId, now: u64) -> u8 {
         self.repeat_count = match &self.last_gesture {
             Some((last, at))
@@ -1794,7 +1792,7 @@ mod tests {
     /// Holding the gesture's own key down auto-repeats its key-down with
     /// no intervening key-up: each auto-repeat within the multi-press
     /// timeout of the one before counts as a further press, as NVDA counts
-    /// it (`docs/parity/input.md`, "Script repeat counting"). Derived from
+    /// it (`docs/nvda/input.md`, "Script resolution"). Derived from
     /// NVDA's pinned source, since injected key downs do not auto-repeat
     /// and no capture could be made (Dickson's ruling of 2026-11-20 for
     /// captures that cannot be made).
@@ -2073,7 +2071,7 @@ mod tests {
     /// pressed, and Right's auto-repeat completing the gesture: that
     /// auto-repeat is a fresh press, counted 0 rather than carrying the
     /// streak's 1, and each auto-repeat after it counts as a further press,
-    /// as NVDA counts it (`docs/parity/input.md`, "Script repeat counting").
+    /// as NVDA counts it (`docs/nvda/input.md`, "Script resolution").
     #[test]
     fn a_held_keys_auto_repeat_completing_a_gesture_counts_as_a_fresh_press() {
         let mut m = holding_machine();

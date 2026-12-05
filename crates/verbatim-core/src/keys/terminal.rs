@@ -1,5 +1,5 @@
 //! A key reaching the focused terminal, taken by its model
-//! (`docs/design/readers-tell-core-asks-build3.md`, "Keys and ordering"):
+//! (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"):
 //! a key the hook passed at once is taken when it reaches Core's inbox; a
 //! held caret key, and a key pressed behind one, join Core's stroke line
 //! with the terminal key each is, and are taken as the line sends them, in

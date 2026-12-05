@@ -7,8 +7,7 @@
 //!
 //! NVDA's File Explorer app module leaves unsaid a focus on the menu's
 //! host, `LauncherTipWnd`, one of the shell's staging windows
-//! (`docs/parity/windows-and-processes.md`, "The shell's staging
-//! windows"). On the Windows 11 build this was written on, the host took
+//! (NVDA's `appModules/explorer.py` 443 to 449). On the Windows 11 build this was written on, the host took
 //! neither the focus nor the foreground in any run, so this scenario
 //! checks the menu's speech, not that rule, which Core's unit test pins.
 

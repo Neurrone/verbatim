@@ -1,5 +1,5 @@
 //! How an outpost's answers that carry large texts or colour runs cross
-//! the pipe (`docs/design/communication.md`, section 4.2): a batch's
+//! the pipe (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"): a batch's
 //! answer whose steps answered a trimmed range's text (`ReadRange`), the
 //! visible text (`Visible`), a search's matches (`FindText`) or a screen's
 //! colours (`ReadColours`), whichever text they read. Each such answer is

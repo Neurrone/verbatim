@@ -1,4 +1,4 @@
-//! Control plane (architecture section 10).
+//! Control plane (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number").
 //!
 //! One protocol fronting Core for dev tooling and, later, remote support:
 //! event and speech streams, gesture and key injection, status, latency

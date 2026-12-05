@@ -645,9 +645,7 @@ pub fn phrase_text(phrase: &verbatim_model::Phrase) -> String {
 
 /// How far through a text of `length` units `offset` is, as a whole
 /// percentage: computed in floating point and rounded half to even, as
-/// NVDA words the place, and an empty text taken as one unit long
-/// (`docs/parity/review.md`, "Review cursor line/word/character over
-/// object text").
+/// NVDA words the place, and an empty text taken as one unit long.
 fn offset_percent(offset: u32, length: u32) -> String {
     let percent = f64::from(offset) / f64::from(length.max(1)) * 100.0;
     format!("{percent:.0}")

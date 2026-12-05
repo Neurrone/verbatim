@@ -416,8 +416,7 @@ impl Worker<'_> {
 
     /// The terminal `Follow` names when it is the text area of the console
     /// window `hwnd`, whose console events are its own
-    /// (`docs/design/readers-tell-core-asks-build3.md`, "The outpost: change
-    /// tells"). A console window is known by its terminal's nearest
+    /// (`books/dev/src/reference/crates/verbatim-outpost.md`, "Terminals"). A console window is known by its terminal's nearest
     /// window, recorded when its node was minted; the console host serves
     /// one console window, so a terminal whose nearest window is not
     /// recorded takes its process's console events.
@@ -438,8 +437,7 @@ impl Worker<'_> {
 
     /// Tells Core of a change signal of the terminal `node_id` `Follow`
     /// names, in window `window`, observed at `observed_at_us`
-    /// (`docs/design/readers-tell-core-asks-build3.md`, "The outpost: change
-    /// tells"): one `Event` tell of kind "terminal changed". The outpost
+    /// (`books/dev/src/reference/crates/verbatim-outpost.md`, "Terminals"): one `Event` tell of kind "terminal changed". The outpost
     /// reads nothing for it and judges nothing of it; Core reads the
     /// terminal when it chooses. The intake's limiter merged the signals of
     /// the same window or element and kind still waiting.
@@ -536,8 +534,7 @@ impl Worker<'_> {
 
     /// The terminal `Follow` names when `event`, a text change or caret
     /// event, is of its element: its change signals
-    /// (`docs/design/readers-tell-core-asks-build3.md`, "The outpost: change
-    /// tells").
+    /// (`books/dev/src/reference/crates/verbatim-outpost.md`, "Terminals").
     fn of_terminal(&self, event: &UiaEvent) -> Option<NodeId> {
         if !matches!(event.kind, UiaKind::TextSelection | UiaKind::TextChanged) {
             return None;

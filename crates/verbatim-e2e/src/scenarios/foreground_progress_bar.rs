@@ -1,7 +1,6 @@
 //! A foreground window's UIA progress bar that is not the focus indicates
 //! its changes, and another control's range value change says nothing
-//! (`docs/parity/changes-and-selection.md`, "Progress bars that are not the
-//! focus"). mockapp raises the changes; the wait before the first is for the
+//! (NVDA's `ProgressBar`, `NVDAObjects/behaviors.py` 41 to 86). mockapp raises the changes; the wait before the first is for the
 //! window's second property registration, the focus's being the first, so
 //! the subscription is known to be in place.
 

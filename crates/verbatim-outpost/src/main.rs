@@ -1,5 +1,5 @@
 //! `verbatim-outpost.exe` — the per-application outpost process
-//! (architecture section 1, decision D9).
+//! (`books/dev/src/explanation/architecture.md`, "The processes and what each owns", decision D9).
 //!
 //! One outpost per target application: it owns that app's accessibility
 //! subscriptions (UIA event registrations, out-of-context `WinEvent` hooks),

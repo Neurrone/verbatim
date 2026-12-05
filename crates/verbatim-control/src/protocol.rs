@@ -90,7 +90,7 @@ pub enum Request {
         locations: bool,
     },
     /// Asks Verbatim to write its flight recorder's current contents to
-    /// disk (architecture section 9): the same snapshot a panic writes
+    /// disk (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder"): the same snapshot a panic writes
     /// automatically, taken on demand.
     DumpRecorder,
     /// Asks Verbatim to exit cleanly.
@@ -328,7 +328,7 @@ pub enum OutpostState {
     Restarting,
 }
 
-/// One end-to-end latency timeline (architecture section 9): every
+/// One end-to-end latency timeline (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger): every
 /// timestamp is milliseconds since the Unix epoch.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LatencyRecord {
@@ -356,8 +356,7 @@ pub struct LatencyStage {
     pub duration_us: u64,
 }
 
-/// The stages of a latency timeline, in pipeline order (architecture
-/// section 9). Time spent waiting behind earlier speech is not a stage: it
+/// The stages of a latency timeline, in pipeline order (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger). Time spent waiting behind earlier speech is not a stage: it
 /// is the queue doing its job, not latency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]

@@ -102,7 +102,7 @@ pub(crate) fn snapshot(node: &FocusNode, backend: Backend) -> Option<NodeSnapsho
 /// node with no runtime id was read through MSAA, as the plain windows
 /// completing a walk cut at its depth limit are, and is another object
 /// than a UI Automation element of the same window
-/// (`docs/parity/focus-context.md`, "Focus-ancestry context").
+/// (NVDA's `NVDAObject.__eq__`, `NVDAObjects/__init__.py` 388 to 406).
 fn node_backend(node: &FocusNode, backend: Backend) -> Backend {
     match backend {
         Backend::Uia if node.runtime_id.is_none() => Backend::Msaa,
@@ -510,8 +510,7 @@ pub(crate) struct Executed {
 impl Executed {
     /// Emits what it said, each utterance stamped with `fence`, and sends
     /// the requests the commit wanted, a terminal's baseline after its
-    /// `Follow`s (`docs/design/readers-tell-core-asks-build3.md`, "The
-    /// focused terminal's life"). Every caller passes its entry's fence
+    /// `Follow`s (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"). Every caller passes its entry's fence
     /// ([`crate::entries::front_fence`]) but the read at a press while a
     /// dialog is postponed, which passes the postponing entry's
     /// (`super::shown`).

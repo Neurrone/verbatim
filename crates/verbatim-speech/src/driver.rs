@@ -228,7 +228,7 @@ impl std::error::Error for SynthError {}
 
 /// How long the parts of a synthesizer's start took, for a driver that can
 /// tell them apart, as a synthesizer host's driver can
-/// (`docs/design/communication.md`, section 10.1): the request made and
+/// (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger): the request made and
 /// written, its trip to the host, the host's synthesizer to its first
 /// chunk, and that chunk's trip back. Each in microseconds; together they
 /// are the span from synthesis started to the synthesizer's first audio.
@@ -284,8 +284,7 @@ pub trait SynthSink {
 /// ([`SynthSink::on_cancel`]).
 pub type CancelWake = Box<dyn Fn() + Send + Sync>;
 
-/// An utterance's cancellation (`docs/design/communication.md`, section
-/// 7.3): a flag, and the waker the driver speaking it registered through
+/// An utterance's cancellation (`books/dev/src/reference/crates/verbatim-synth-host.md`): a flag, and the waker the driver speaking it registered through
 /// [`SynthSink::on_cancel`], called once, from whichever thread cancels,
 /// as the flag is set, so a driver waiting for its synthesizer or its host
 /// learns of the cancel at once instead of by waking at intervals to look.
@@ -352,7 +351,7 @@ impl CancelToken {
 }
 
 /// A speech synthesizer, whatever its origin: built-in, Wasm component, or
-/// a synthesizer host process (architecture section 6).
+/// a synthesizer host process (decisions D12, D17 and D18).
 ///
 /// Synchronous by contract. Verbatim calls `speak` on a dedicated synth
 /// thread and never on an event, reducer, or GUI thread; drivers block

@@ -1,11 +1,11 @@
 //! A Windows toast raised from PowerShell by the toast notification APIs is
 //! spoken, as NVDA reads it from the window-opened event of its
-//! `ToastView` window (`docs/parity/alerts.md`, "Toasts"). Do Not Disturb
+//! `ToastView` window (NVDA's `Toast_win10`, `NVDAObjects/UIA/__init__.py` 2815 to 2834). Do Not Disturb
 //! would swallow it, so the body turns Do Not Disturb off for the run and
 //! teardown restores what setup found (roadmap, M4.2, "Toasts").
 //!
-//! The expected speech is the parity entry's (`docs/parity/alerts.md`,
-//! "Toasts"), with this scenario's own title and body, to be confirmed
+//! The expected speech is NVDA's for a toast, with this scenario's own
+//! title and body, to be confirmed
 //! against NVDA in compare mode.
 
 use std::io;

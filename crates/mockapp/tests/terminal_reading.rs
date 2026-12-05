@@ -1,5 +1,5 @@
 //! A focused terminal's reading through a real outpost's worker
-//! (`docs/design/readers-tell-core-asks-build3.md`), against mockapp's UIA
+//! (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"), against mockapp's UIA
 //! text provider presenting a Windows Terminal control (UIA class
 //! `TermControl`) or a console host's text area, its text given as a
 //! terminal gives it, every row padded to the width and ended by a carriage
@@ -291,8 +291,7 @@ fn a_text_change_is_told_and_core_reads_it_from_its_start() {
 
 /// A focus repeated on the followed Windows Terminal: its completion keeps
 /// the group Core's `Follow` named, with text changes, since Core alone
-/// decides the group (`docs/parity/backends.md`, "Which focus takes
-/// text-change events"), so the output written after it is still told.
+/// decides the group (NVDA's `UIAHandler/__init__.py` 145 to 156 and 714 to 718), so the output written after it is still told.
 fn a_completion_on_the_followed_terminal_keeps_its_text_changes() {
     let mut terminal = start("mockapp-terminal-completion-keeps");
     terminal.app.send("set-focus term");

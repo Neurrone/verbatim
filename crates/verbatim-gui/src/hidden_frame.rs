@@ -1,5 +1,5 @@
 //! Marks Core's hidden 1x1 main frame so every outpost can recognize and
-//! suppress announcing it (architecture section 1, decision D9).
+//! suppress announcing it (`books/dev/src/explanation/architecture.md`, "The processes and what each owns", decision D9).
 //!
 //! The frame transits real focus during the prePopup show/raise/foreground
 //! dance around the Verbatim menu and the settings dialog (see

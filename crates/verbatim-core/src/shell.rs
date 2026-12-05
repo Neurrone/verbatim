@@ -1,5 +1,5 @@
 //! What the shell's threads learn, and what the reducer says of it
-//! (architecture section 2, "Only the reducer speaks"): the lifecycle
+//! (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the lifecycle
 //! sounds, the error sound, a lock key's new state, the time and date, the
 //! clipboard's result, a shell item that has gone, and the theme page's
 //! previews. The shell
@@ -125,14 +125,13 @@ pub(crate) fn toggle_key_pressed(
 }
 
 /// Verbatim has started: the start sound, as NVDA plays it. No start
-/// message is spoken, as NVDA speaks none (`docs/parity/system.md`,
-/// "Starting"): the first speech is the foreground's announcement.
+/// message is spoken, as NVDA speaks none (NVDA's `core.py` 739): the first speech is the foreground's announcement.
 fn started() -> Vec<Effect> {
     vec![Effect::PlayEarcon(Earcon::Start)]
 }
 
 /// Verbatim is exiting: speech is cancelled, then the exit sound plays, as
-/// NVDA exits (Dickson, 2026-11-03; `docs/parity/system.md`, "Exiting"),
+/// NVDA exits (Dickson, 2026-11-03; NVDA's `core.py` 1140, the end of `main`),
 /// unless a new instance is replacing this one, which stops at once with
 /// no sound (Dickson, 2026-10-10; "Replacing a running instance").
 fn exiting(replaced: bool) -> Vec<Effect> {

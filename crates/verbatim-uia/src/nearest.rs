@@ -1,5 +1,5 @@
 //! Nearest-window-handle resolution for a UIA element that is not itself a
-//! window (architecture section 4).
+//! window (decision D1).
 //!
 //! Most elements that raise UIA events are not windows in their own right — a
 //! menu item or a list item is a descendant of one — so

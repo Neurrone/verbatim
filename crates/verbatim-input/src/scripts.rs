@@ -1,6 +1,5 @@
 //! The script vocabulary and binding tables: M3's object navigation and
-//! review (`docs/roadmap-done.md`'s M3 binding lists,
-//! transcribed exactly), and M4's review, say-all, select-then-copy, and
+//! review (NVDA's bindings for them, transcribed exactly), and M4's review, say-all, select-then-copy, and
 //! typing commands (`docs/parity/review.md`, with NVDA's desktop and
 //! laptop keys), plus the caret keys the hook
 //! observes on their way to the application ([`caret_bindings`],
@@ -176,8 +175,7 @@ impl ScriptAction {
 /// below read as plain data.
 type RawBinding = (&'static str, ScriptAction);
 
-/// The bindings of every layout: M3's in `docs/roadmap-done.md` order
-/// (object navigation, then review-cursor text reading, then time and tray
+/// The bindings of every layout: M3's (object navigation, then review-cursor text reading, then time and tray
 /// list), then M4's, then report focus. NVDA binds each of these for all layouts (`kb:` rather
 /// than `kb(desktop):`), so a laptop-layout user with a numpad keeps them.
 /// Last, moving between the commands entered in a terminal, Verbatim's
@@ -452,8 +450,7 @@ const EDITS: &[(&str, CaretMotion)] = &[
     ("alt+downarrow", CaretMotion::NextSentence),
 ];
 
-/// Enter and the numpad's Enter, NVDA's new-line script's keys
-/// (`docs/parity/text.md`, "Enter in a text field"): held only in a text
+/// Enter and the numpad's Enter, NVDA's new-line script's keys: held only in a text
 /// field other than a terminal, and with no Shift form, so never a
 /// selection key ([`selection_bindings`] takes only [`MOVES`]).
 const NEW_LINES: &[(&str, CaretMotion)] = &[

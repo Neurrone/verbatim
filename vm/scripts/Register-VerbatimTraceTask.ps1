@@ -2,10 +2,11 @@
 .SYNOPSIS
 Registers the scheduled tasks behind cargo xtask trace, which start and
 stop a Windows Performance Recorder trace of the CPU's scheduling, for the
-communication design's measurements.
+measurement of a change (books/dev/src/how-to/measuring.md).
 
 .DESCRIPTION
-docs/design/communication.md attributes each slow hand-off to its cause
+A change's measurement (books/dev/src/how-to/measuring.md) attributes each
+slow hand-off to its cause
 from an ETW trace of context switches and ready threads, and checks that
 Verbatim's raised thread priorities never keep its own GUI thread waiting.
 WPR records such a trace, but it needs administrator rights, and an

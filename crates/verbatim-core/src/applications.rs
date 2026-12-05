@@ -8,8 +8,7 @@ use verbatim_model::{Backend, NodeSnapshot, Role, WindowFacts};
 /// The classes of the shell's windows that take the focus or the foreground
 /// only while a switch is staged: the Alt+Tab switcher's and Task View's
 /// staging window, the Windows+X menu's host, and the desktop shell's
-/// application manager window (`docs/parity/windows-and-processes.md`,
-/// "The shell's staging windows").
+/// application manager window (NVDA's `appModules/explorer.py` 443 to 449).
 const SHELL_STAGING_CLASSES: [&str; 3] = [
     "ForegroundStaging",
     "LauncherTipWnd",
@@ -19,8 +18,7 @@ const SHELL_STAGING_CLASSES: [&str; 3] = [
 /// Whether `window` is one of the shell's staging windows. A focus or a
 /// foreground change there is taken like any other, so the focus, the
 /// navigator and the foreground move to it, and speech is cut when the
-/// foreground window changed, but nothing is said for it (`docs/parity/windows-and-processes.md`, "The shell's
-/// staging windows"). On Alt+Tab, File Explorer's staging window takes the
+/// foreground window changed, but nothing is said for it (NVDA's `appModules/explorer.py` 443 to 449). On Alt+Tab, File Explorer's staging window takes the
 /// focus with no name, and was said as "pane" before the window switched
 /// to.
 pub(crate) fn is_shell_staging_window(window: Option<&WindowFacts>) -> bool {
@@ -52,8 +50,7 @@ const TASK_SWITCHING_FRAME: &str = "MultitaskingViewFrame";
 /// `window`, is an item of the task switcher reached with Alt held, whose
 /// containers are dropped: the focus is taken as having none, so none of
 /// them is spoken and none is kept for the next focus to compare with
-/// (`docs/parity/windows-and-processes.md`, "The Alt+Tab switcher's
-/// pane"). It is when `node` was read through UI Automation as a list
+/// (NVDA's `appModules/explorer.py` 290 to 311). It is when `node` was read through UI Automation as a list
 /// item, `window` names File Explorer as its application, Alt was held
 /// when the focus's window facts were read, and either `node`'s raw-view
 /// parent has the automation id `SwitchItemListControl` (Windows 10 from

@@ -326,7 +326,7 @@ An early connection to the new window from another process (decision 2's `watchn
 
 #### NVDA
 
-By its source, NVDA loses these focuses: it drops a `WinEvent` focus in a native UIA window and a UIA focus whose element has no window (`docs/parity/focus-events.md`, "A focus UIA does not deliver"). Not captured.
+By its source, NVDA loses these focuses: it drops a `WinEvent` focus in a native UIA window and a UIA focus whose element has no window (NVDA's `IAccessibleHandler/__init__.py` 577 and `UIAHandler/__init__.py` 887 and 1535 to 1537). Not captured.
 
 #### Reproduction test
 
@@ -501,7 +501,7 @@ A process that never connected to a provider, whose list stays empty, and one th
 
 #### Workarounds that worked
 
-- Verbatim's choice: its processes end themselves with `TerminateProcess` once they have shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, section 1), and the mockapp test runner after printing its results (`crates/mockapp/tests/common/harness.rs`).
+- Verbatim's choice: its processes end themselves with `TerminateProcess` once they have shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending"), and the mockapp test runner after printing its results (`crates/mockapp/tests/common/harness.rs`).
 - Making connections one at a time: in uia-facts' `serial` case, each thread holding one lock of the process's while it connected and read, none of 1,050 children faulted, against 8 in 230 with connections made at once. Verbatim does not use it, since it would put one lock across every thread that connects.
 
 #### Workarounds that didn't work

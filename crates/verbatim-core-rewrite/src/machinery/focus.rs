@@ -954,7 +954,7 @@ async fn gain(mut cx: Cx, event: Event) -> Result<(), GaveUp> {
     let mut pumped = false;
     loop {
         // Acceptance and the repeat test, judged together, writing nothing.
-        // TODO(port): acceptance, docs/parity/focus-events.md "Event acceptance".
+        // TODO(port): acceptance, NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599.
         // TODO(port): NVDA judges the repeat as the focus arrives, against
         // the last focus queued, `eventHandler.lastQueuedFocusObject`
         // (`UIAHandler/__init__.py` 902 to 917, `eventHandler.py` 177 to

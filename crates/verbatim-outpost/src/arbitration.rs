@@ -1,4 +1,4 @@
-//! Per-window backend arbitration (architecture section 4).
+//! Per-window backend arbitration (decision D1).
 //!
 //! Mirrors NVDA's ladder, cheapest rung first, on the window's class name
 //! normalized as NVDA normalizes it (`verbatim_model::class::normalize`): a

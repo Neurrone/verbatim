@@ -1,8 +1,7 @@
 # Say-all of a text with a sentence over three lines and then lines with no
 # sentence's end: heard to its end, then stopped by a key, a caret key, itself
 # and another window, where it finds no text.
-parity docs/parity/speech-audio.md#say-all
-parity docs/parity/speech-audio.md#say-all-speaking-without-pauses
+parity docs/parity/review.md#say-all-from-the-caret-where-there-is-no-text
 local-only its snapshot awaits its first NVDA runs and live run
 fixture explorer-folder files=items
 fixture notepad text=lines.txt

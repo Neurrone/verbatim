@@ -1,4 +1,4 @@
-//! The speech manager: the running pipeline (architecture section 6).
+//! The speech manager: the running pipeline (decisions D12, D17 and D18).
 //!
 //! Two dedicated threads carry every utterance. The *queue thread* owns the
 //! priority lanes and decides ordering and cancellation; the *synth thread*
@@ -7,7 +7,7 @@
 //! them touches application code, so the founding responsiveness rule
 //! holds: nothing here blocks on another app.
 //!
-//! Priority lanes follow architecture section 6. An `Interrupt` utterance
+//! Priority lanes follow `books/dev/src/reference/crates/verbatim-speech.md`. An `Interrupt` utterance
 //! cancels the current utterance and empties both lanes before it speaks; a
 //! `Next` utterance jumps ahead of the queue but behind the current one;
 //! `Queued` appends.
@@ -142,7 +142,7 @@ pub struct SpeechManagerConfig {
 /// The right to speak: [`SpeechManager::new`] makes the only one, and every
 /// function that speaks or plays an event takes it, so only the thread
 /// holding it, the reducer's, speaks ("Only the reducer speaks",
-/// `books/dev/src/explanation/architecture.md`, section 2). It can be sent to another thread
+/// `books/dev/src/explanation/architecture.md`, "Standing rules without a number"). It can be sent to another thread
 /// but not shared or cloned. It holds that thread's lane to the mixer's
 /// events' source, which its earcons play through.
 pub struct SpeakToken {

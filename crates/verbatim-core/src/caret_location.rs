@@ -2,8 +2,7 @@
 //! (`books/dev/src/reference/crates/verbatim-core.md`, "Text"): at its turn it asks the committed
 //! focus's outpost where
 //! the caret is, and holds the queue until the answer, as NVDA's script
-//! runs on its queue (`docs/parity/review.md`, "Review cursor
-//! line/word/character over object text"). Any outcome but a result says
+//! runs on its queue (NVDA's `_reportLocationText`, `globalCommands.py` 1566 to 1572). Any outcome but a result says
 //! nothing; a hung window has played the not-responding sound in the
 //! queue.
 

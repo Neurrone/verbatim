@@ -952,8 +952,7 @@ fn a_uia_selection_typed_over_says_what_its_range_now_holds() {
     app.send("caret-event doc");
     // Raised as Notepad raises it, and not heard: a text field other than
     // Word's document is followed with the base group, which takes no
-    // text changes (`docs/parity/backends.md`, "Which focus takes
-    // text-change events").
+    // text changes (NVDA's `UIAHandler/__init__.py` 145 to 156 and 714 to 718).
     app.send("text-changed doc");
     let mut said = core.told(1).spoken();
     core.outpost
@@ -970,7 +969,7 @@ fn a_uia_selection_typed_over_says_what_its_range_now_holds() {
 /// Word's document, of UI Automation class `_WwG`, followed with the
 /// extended group Core names for it: its text change is heard, as NVDA
 /// registers text changes there alone among text fields
-/// (`docs/parity/backends.md`, "Which focus takes text-change events").
+/// (NVDA's `UIAHandler/__init__.py` 145 to 156 and 714 to 718).
 fn a_word_document_is_followed_with_its_text_changes() {
     let (mut app, hwnd, mut core) = start("word_document.json", "mockapp-caret-watch-word");
     app.send("set-focus doc");

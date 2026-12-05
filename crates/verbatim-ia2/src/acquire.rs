@@ -803,8 +803,7 @@ fn onward_from_window(
 /// NVDA handles both together and tries the newest first, so it announces
 /// the child, with the control as its new ancestor. The outpost can read
 /// the control before the child's event reaches it, so it asks the control
-/// directly and reaches NVDA's result by another route (`docs/parity/windows-and-processes.md`,
-/// "A control's own focus with a focused child").
+/// directly and reaches NVDA's result by another route (NVDA's `processFocusWinEvent`, `IAccessibleHandler/__init__.py` 738 to 757).
 ///
 /// The child-object (`VT_DISPATCH`) form of `accFocus` deliberately does not
 /// redirect: NVDA's guard is `isinstance(realChildID, int) and realChildID > 0
@@ -910,7 +909,7 @@ pub enum Walked {
 /// Walks the chain of ancestors of `node` within `limits`: the chain,
 /// outermost first, and how the walk ended; a walk that meets a known
 /// ancestor ends with it as the chain's outermost entry. Every hop is its
-/// own cross-process round trip (architecture section 4's IA2 cost model:
+/// own cross-process round trip (IA2's cost model:
 /// no cache requests on this backend), via `IAccessible::accParent`,
 /// except the first hop for a node addressed as a "simple child" (a bare
 /// child id, not its own `IDispatch`), whose immediate parent is the
@@ -1853,7 +1852,7 @@ impl FocusedObject {
 /// `max_depth` (the root is depth 0) and `max_nodes` (the total node count
 /// across the whole walk, including the root). Unlike UIA there are no
 /// cache requests on this backend, so every step is its own cross-process
-/// COM round trip (architecture section 4's IA2 cost model); blocking,
+/// COM round trip (IA2's cost model); blocking,
 /// worker only, guarded by the caller's deadline. Returns the walked tree
 /// and whether it is incomplete: either cap was hit before the walk reached
 /// every node, or an object's children could not be read because the
@@ -2560,8 +2559,7 @@ fn position_of(
 }
 
 /// The node for an object just read for `key`, matched against the kept
-/// nodes in NVDA's comparison order for MSAA objects (`docs/parity/focus-events.md`,
-/// "Held objects"): a kept node that is the same COM object with the same
+/// nodes in NVDA's comparison order for MSAA objects (NVDA's `IAccessible._isEqual`, `NVDAObjects/IAccessible/__init__.py` 906 to 959): a kept node that is the same COM object with the same
 /// child id in the same window is that node; otherwise, if the object was
 /// acquired at `key` (`at_address`), a kept node acquired at the same address
 /// is that node when a fresh read of its kept object has the same role as

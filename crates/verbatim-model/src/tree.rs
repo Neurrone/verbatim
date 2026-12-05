@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// The accessibility API a node or event was sourced from.
 ///
-/// Arbitration picks the backend per window handle (architecture section 4);
+/// Arbitration picks the backend per window handle (decision D1);
 /// nodes are tagged so one tree fragment can mix sources, stitched at window
 /// boundaries. Nothing above the outpost may branch on this — it exists for
 /// diagnostics and for outpost-internal identity mapping.
@@ -319,8 +319,7 @@ pub enum State {
     /// was the focus; a window that exists, read from Windows' own state,
     /// never carries it. Spoken only for a query (Insert+Tab, report
     /// navigator object); an invisible ancestor is not presented as an
-    /// entered container (`docs/parity/focus-context.md`, "Focus-ancestry
-    /// context"). UI Automation's `IsOffscreen` is [`State::Offscreen`],
+    /// entered container (`docs/nvda/events.md`, "What a focus event actually does (doPreGainFocus)"). UI Automation's `IsOffscreen` is [`State::Offscreen`],
     /// not this.
     Invisible,
 }
@@ -544,8 +543,7 @@ pub struct NodeDetails {
     /// outpost's own read of the focus, whose rules for an application's
     /// elements Core matches it with (decision D6), and on each UI
     /// Automation ancestor of a focus, by which Core presents a slider that
-    /// focuses its thumb (`docs/parity/focus-context.md`, "A slider that
-    /// focuses its thumb"); `None` on every other snapshot, and left out of
+    /// focuses its thumb; `None` on every other snapshot, and left out of
     /// the message, so that they carry no string.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class_name: Option<String>,
@@ -574,8 +572,7 @@ pub struct NodeDetails {
     /// window's own, or an MSAA window or client object. `None` on every
     /// other node; never the nearest window of a node inside one. Core
     /// takes two nodes with the same window as one container, whichever
-    /// outposts read them (`docs/parity/focus-context.md`,
-    /// "Focus-ancestry context"). Left out of the message when `None`.
+    /// outposts read them (`docs/nvda/events.md`, "What a focus event actually does (doPreGainFocus)"). Left out of the message when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<crate::WindowHandle>,
     /// Whether the node is a window above the process boundary described
@@ -590,8 +587,8 @@ pub struct NodeDetails {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub above_boundary: bool,
     /// Whether the node is the desktop window, which Core names itself, as
-    /// NVDA's `Desktop` object is named by NVDA and not by its window text
-    /// (`docs/parity/review.md`, "Dead objects"). Set only where a dead
+    /// NVDA's `Desktop` object is named by NVDA and not by its window text.
+    /// Set only where a dead
     /// element's Parent reaches the desktop; left out of the message when
     /// `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -688,8 +685,7 @@ impl WindowIdentity {
 }
 
 /// What identifies an object across reports, as Core and the speech
-/// manager compare objects (`docs/parity/focus-context.md`,
-/// "Focus-ancestry context"): its node, and the window it is when it is
+/// manager compare objects (`docs/nvda/events.md`, "What a focus event actually does (doPreGainFocus)"): its node, and the window it is when it is
 /// one ([`WindowIdentity`]). Two reports name the same object exactly when
 /// they have the same node, or are the same window's object
 /// ([`WindowIdentity::is_same_window`]), whichever outposts read them

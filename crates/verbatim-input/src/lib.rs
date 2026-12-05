@@ -1,4 +1,4 @@
-//! Input (architecture section 5): the operating-system-free half.
+//! Input (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the operating-system-free half.
 //!
 //! The swallow-or-pass decision for every keystroke runs in microseconds
 //! against the gesture map the decision machine owns; the hook that

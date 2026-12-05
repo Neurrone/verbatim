@@ -1,5 +1,5 @@
 //! Progress bars as Core's asks (ADR 0003, "Progress bars";
-//! `docs/parity/changes-and-selection.md`, "Progress bars"): a bar's change
+//! NVDA's `ProgressBar`, `NVDAObjects/behaviors.py` 41 to 86): a bar's change
 //! is a tell that joins the event queue and is judged at its turn, by its
 //! tell's own relation to the foreground window and by the setting that
 //! reports background progress bars.
@@ -25,8 +25,7 @@
 //!   out marks it, and the read's ending, whatever it is, reads the bar
 //!   again when it was marked, so its newest value is still heard, as
 //!   NVDA's limiter keeps one waiting event per object and its handler
-//!   reads one at a time (`docs/parity/backends.md`, "MSAA winevent flood
-//!   control"). A flood of one bar's changes so keeps one read out, where
+//!   reads one at a time (NVDA's `IAccessibleHandler/orderedWinEventLimiter.py`). A flood of one bar's changes so keeps one read out, where
 //!   one read per change left thousands out, each step's work growing with
 //!   them (Claude, 2026-11-21).
 //! - A UI Automation bar's change carries its percentage and place from

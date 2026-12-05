@@ -5,8 +5,7 @@ below in dependency order — each one uses only concepts explained
 before it — so reading top to bottom works front to back.
 [Architecture](../../explanation/architecture.md) holds the decisions of record this
 code implements; [the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md) holds the rewrite's
-phases; [Walkthroughs](../../explanation/walkthroughs.md) stitches these crates into
-end-to-end narratives. A guide says what its crate does and how its
+phases. A guide says what its crate does and how its
 intricate parts work, and why; its API is in its rustdoc (`cargo doc -p
 <crate> --no-deps --open`), which a guide does not list.
 

@@ -90,8 +90,7 @@ pub enum EventKind {
     /// A change signal of the terminal `Follow` names: Windows Terminal's
     /// text-changed or caret event of the terminal's element, or one of the
     /// console host's five console events of its console window
-    /// (`docs/design/readers-tell-core-asks-build3.md`, "The outpost: change
-    /// tells").
+    /// (`books/dev/src/reference/crates/verbatim-outpost.md`, "Terminals").
     TerminalChanged,
     /// An event came from a window that does not respond.
     HungWindow,
@@ -551,7 +550,7 @@ const UIA_PROPERTY_CHANGED: EventKindEntry = kind(
     Source::Uia(uia_event::PROPERTY_CHANGED),
     // The Value pattern's presence decides whether a told range value is the
     // control's value: only a control with no Value pattern has its range
-    // value as its value (`docs/parity/focus-announcement.md`, "UIA").
+    // value as its value.
     &[
         PropertyId::HasTextPattern,
         PropertyId::Role,

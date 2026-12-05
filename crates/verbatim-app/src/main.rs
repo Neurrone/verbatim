@@ -1,4 +1,4 @@
-//! `verbatim.exe` — the composition root (architecture section 1).
+//! `verbatim.exe` — the composition root (`books/dev/src/explanation/architecture.md`, "The processes and what each owns").
 //!
 //! Startup order: refuse to run outside an interactive session, namespace
 //! trace IDs, load config, start tracing, replace any running instance, load locales, bring up the speech pipeline, the
@@ -255,7 +255,7 @@ fn run(
     // and control-plane commands, each one packet posted to it. The port is
     // first in, first out across all its posters, so the reducer takes its
     // inputs in the order they reached it, as NVDA queues keys with events
-    // (`docs/design/communication.md`, section 4.5). A post never waits.
+    // (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"). A post never waits.
     let (command_tx, command_rx) = port_queue::<ShellCommand>()?;
 
     // The theme the configuration names, with its sounds, presents speech
@@ -342,8 +342,7 @@ fn run(
     // Core's view of the window in front, for the keyboard hook: whether
     // it may hold keys there, whether the focus has text whose caret keys
     // it holds (`books/dev/src/explanation/design/key-holding.md`), and which thread's layout
-    // translates them, published by the reducer thread (architecture
-    // section 5).
+    // translates them, published by the reducer thread (`books/dev/src/explanation/architecture.md`, "Standing rules without a number").
     let foreground = Arc::new(ForegroundView::new());
 
     // The reducer thread: normalized events and review commands in, speech,
@@ -702,7 +701,7 @@ fn build_speech_manager(
         mixer.tap(Box::new(recorder));
     }
     // The mixer's delivery thread only moves messages, so it runs raised
-    // (`docs/design/communication.md`, section 6.1).
+    // (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
     mixer.on_delivery_thread(Box::new(|| {
         verbatim_process::scheduling::prioritize_role(
             "the audio events delivery",
@@ -963,7 +962,7 @@ struct ReducerThread<'a> {
     queue_due: Option<u64>,
     /// Control-plane `AwaitIdle` waiters that reached their place in line,
     /// and the idle barrier's round through every child that answers them
-    /// (`docs/design/communication.md`, section 6.7).
+    /// (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier).
     barrier: idle::IdleBarrier<Sender<()>>,
     /// The exit sound the reducer played once Verbatim was exiting
     /// ([`SrState::exiting()`]), for the main thread to wait on until it has
@@ -1364,8 +1363,7 @@ impl ReducerThread<'_> {
         }
     }
 
-    /// Moves the idle barrier on (`docs/design/communication.md`, section
-    /// 6.7), between steps, so the reducer is never in the middle of one.
+    /// Moves the idle barrier on (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier), between steps, so the reducer is never in the middle of one.
     /// Once every outpost the round asked has answered or ended, takes in
     /// everything already queued for the reducer, then checks its own
     /// conditions: when they hold, the round has passed, and the speech
@@ -1502,7 +1500,7 @@ impl ReducerThread<'_> {
     /// change, of the held anchors or of the position of the last message
     /// handled alone, is left for the outpost, and the next command written
     /// to it, a request or the relay's ping within three seconds, carries
-    /// it (`docs/design/communication.md`, step 11): the caret's anchor
+    /// it (`books/dev/src/reference/crates/verbatim-app.md`): the caret's anchor
     /// changes with every key, and a write for each would cost a pipe
     /// write and the outpost's reader wake on the typing path.
     fn send_views(&mut self) {
@@ -2027,7 +2025,7 @@ fn window_handle(window: WindowHandle) -> isize {
 
 /// Posts the supervisor's messages to the reducer thread's port, in line
 /// with its keys and commands, so the reducer takes them all in the order
-/// they arrived (`docs/design/communication.md`, section 4.5).
+/// they arrived (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 fn outpost_sink(command_tx: Commands) -> verbatim_supervisor::EventSink {
     verbatim_supervisor::EventSink::posting(command_tx, ShellCommand::Outpost)
 }

@@ -16,7 +16,7 @@
 //! Backspace "Items View list" and the subfolder's entry, selected again,
 //! with its position, as NVDA says it. Enter and Backspace each replace
 //! the items view list with a new element, so it is entered anew
-//! (`docs/parity/focus-context.md`, "Focus-ancestry context"). NVDA's
+//! (NVDA's `api.setFocusObject`, `api.py` 80 to 194). NVDA's
 //! captures at the pin say exactly these in each of 10 runs, with no
 //! placeholder and no pane, and the same opening for a new window made by
 //! Control+N in each of 10 more. NVDA also says the folder's tab,
@@ -104,8 +104,7 @@ pub(crate) fn body(scenario: &mut Scenario, state: &mut ScenarioState) {
 /// View list" in GitHub run 44523277003): File Explorer may raise two focus events on
 /// it a moment apart, and when the second's keyboard focus read fails, as
 /// the placeholder is already gone, the duplicate test lets it through, as
-/// NVDA's does (`docs/parity/focus-events.md`, "A focus whose keyboard
-/// focus read fails"; GitHub runs 44409298708 and 44419853799; Dickson,
+/// NVDA's does (NVDA's `_get_shouldAllowUIAFocusEvent`, `NVDAObjects/UIA/__init__.py` 1632 to 1637; GitHub runs 44409298708 and 44419853799; Dickson,
 /// 2026-11-19).
 fn expect_after_load(scenario: &mut Scenario, context: &[&str], item: &str) {
     let placeholder = "Working on it...";

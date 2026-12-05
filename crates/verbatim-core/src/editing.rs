@@ -113,7 +113,7 @@ pub(crate) fn selects(key: CaretKey) -> bool {
 /// before the caret, which the starting read read
 /// ([`verbatim_model::StartingUnit::BeforeCaret`]): the character, or for
 /// Control+Backspace the whole word, as NVDA's Backspace scripts say it
-/// (`docs/parity/text.md`, "What Backspace and Delete say"), at every
+/// (NVDA's `_backspaceScriptHelper`, `editableText.py` 293 to 321), at every
 /// offset: at the start of a line the provider's unit is the line break
 /// before it, which NVDA names (`editableText.py` 299 to 318), and at the
 /// document's start the provider moves nothing and the unit is empty. In
@@ -271,8 +271,7 @@ pub(crate) fn formatting_back(
 }
 
 /// The speech for Enter's new line, the caret's `line` after the key, as
-/// NVDA's new-line script speaks it (`docs/parity/text.md`, "Enter in a
-/// text field"): the line's text from its start up to the caret, with its
+/// NVDA's new-line script speaks it (NVDA's `script_caret_newLine`, `editableText.py` 208 to 238): the line's text from its start up to the caret, with its
 /// formatting as it changes from `reported`; where that text is blank,
 /// nothing of it, NVDA suppressing blanks, but the formatting at its start,
 /// or where it is empty, at the caret's character, NVDA's opening fields.

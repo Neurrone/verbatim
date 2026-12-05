@@ -598,8 +598,7 @@ impl TextSource for EditText {
     fn measure(&mut self, at: &u32) -> TextResult<Option<(u32, u32)>> {
         // Only the plain edit control is measured by offsets: NVDA reads a
         // rich edit through its text object model, whose location has no
-        // percentage (`docs/parity/review.md`, "Review cursor
-        // line/word/character over object text").
+        // percentage (NVDA's `_reportLocationText`, `globalCommands.py` 1566 to 1572).
         if self.control.version() != 0 {
             return Ok(None);
         }

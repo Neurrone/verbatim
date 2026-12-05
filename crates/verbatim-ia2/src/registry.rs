@@ -2,7 +2,7 @@
 //!
 //! MSAA has no runtime ids: an event names an object by its window handle,
 //! object id, and child id. The outpost maps each object it reports to a
-//! [`NodeId`] (architecture section 4), sharing a mint counter with the UIA
+//! [`NodeId`] (decision D1), sharing a mint counter with the UIA
 //! registry through an injected [`Arc<AtomicU64>`] so the two backends never
 //! collide.
 //!

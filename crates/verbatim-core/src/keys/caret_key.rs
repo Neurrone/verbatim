@@ -370,8 +370,7 @@ async fn confirm(
 /// Asks a caret key's starting batch (the request list's design, section
 /// 6, `StartingRead`): the caret; its line; the key's unit at the caret,
 /// or for a key that deletes back the unit around the character before it,
-/// as NVDA's Backspace scripts read what they delete (`docs/parity/text.md`,
-/// "What Backspace and Delete say"); and for Delete the word at the caret,
+/// as NVDA's Backspace scripts read what they delete (NVDA's `_backspaceScriptHelper`, `editableText.py` 293 to 321); and for Delete the word at the caret,
 /// which its wait compares. Its answer, or `None` for any other outcome,
 /// after which the key only passes. A node with no text has no caret to
 /// report, as NVDA binds its caret scripts to editable text alone
@@ -568,8 +567,7 @@ fn typed_at_end(cx: &mut Cx<Entries>, press: &CaretPress) {
 /// for a terminal, is taken for one: a dialog's manager takes Enter
 /// before the field receives a character, so a word an Enter that moved
 /// nothing keeps is forgotten by the focus change that follows, as NVDA's
-/// is (Dickson, 2026-11-19; `docs/parity/text.md`, "Enter in a text
-/// field").
+/// is (Dickson, 2026-11-19; NVDA's `script_caret_newLine`, `editableText.py` 208 to 238).
 fn new_line_typed(cx: &mut Cx<Entries>, press: &CaretPress) {
     let effects = editing::character_typed(&mut cx.facts_mut(), press.trace_id, "\r");
     for effect in effects {

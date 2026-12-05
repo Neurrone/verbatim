@@ -11,7 +11,7 @@ It depends on the skeleton and product phases: Core's queue and jobs, the reader
 - [The rewrite's design](../design/rewrite/design.md): "What lives in Core and what in extensions", "What Core may ask", "Verifying extensions", "How the port is run" and "The extensions phase: extensions".
 - [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), sections "What lives in Core and what in extensions", "How Core asks the readers", "How the source is organized" and "Verification".
 - The design: [extensions-design.md](../design/rewrite/extensions-design.md), with its open questions on their recommended defaults until Dickson rules (its section "Open questions"). [extension-api-additions.md](../design/rewrite/extension-api-additions.md) holds the interfaces it summarises, and [extensions-first.md](../design/rewrite/extensions-first.md) the line between Core and built-ins.
-- Containment and capabilities: [security-model.md](../design/security-model.md); the synthesizer host: [m6-native-synth-work.md](../design/m6-native-synth-work.md), as material to restate against the speech root.
+- Containment and capabilities: [security-model.md](../design/security-model.md); the synthesizer host: [verbatim-synth-host](../../books/dev/src/reference/crates/verbatim-synth-host.md), to restate against the speech root.
 - CLAUDE.md, "NVDA provenance": built-ins are GPL tier and may port NVDA's modules; the API crate and SDK are original code.
 
 ## Designs needed before building

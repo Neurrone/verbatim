@@ -1,5 +1,5 @@
 //! A UIA and a classic progress bar in background windows
-//! (`docs/parity/changes-and-selection.md`, "Progress bars"): with
+//! (NVDA's `ProgressBar`, `NVDAObjects/behaviors.py` 41 to 86): with
 //! `report_background_progress_bars` on each change is indicated, and off
 //! each says nothing, shown by the tone of a foreground bar that changes
 //! after it. The listener tells both bars' changes, and Core asks it to

@@ -593,7 +593,7 @@ gamma
 /// id, which NVDA keeps in the parent's window
 /// (`NVDAObjects/IAccessible/__init__.py` 1387 to 1397), so it keeps its
 /// place read with no name, and the walk goes on to the button after it
-/// (`docs/parity/alerts.md`, "Other alerts"); the walk is incomplete, since
+/// (NVDA's `event_alert`, `NVDAObjects/IAccessible/__init__.py` 2025 to 2066); the walk is incomplete, since
 /// the gone text's own children are unknown.
 fn an_msaa_walk_reads_the_children_after_a_gone_one() {
     let title = common::unique_title("mockapp-batch-gone-child");

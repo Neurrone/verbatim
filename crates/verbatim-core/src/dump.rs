@@ -1,4 +1,4 @@
-//! Flight-recorder dump format (architecture section 9, milestone M2):
+//! Flight-recorder dump format (`books/dev/src/reference/crates/verbatim-core.md`, "The flight recorder", milestone M2):
 //! versioned JSON-lines files a live session (crash or a user-triggered
 //! control-plane request) writes to disk, and [`crate::replay`] later
 //! replays as a regression test.

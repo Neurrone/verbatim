@@ -1,6 +1,6 @@
 //! Verbatim's start, its replacement by a second start, and its exit, as
-//! Windows sees them (`docs/parity/system.md`, "Windows' screen reader
-//! flag" and "Replacing a running instance"). Once Verbatim has started,
+//! Windows sees them (NVDA's `nvda.pyw` 286 and 309, for the screen reader
+//! flag; `docs/parity/system.md`, "Replacing a running instance"). Once Verbatim has started,
 //! Windows' screen reader flag is set. A second Verbatim started then
 //! replaces the first: the first exits with code 0, having shut its
 //! outposts and listener down cleanly and said nothing more, and the

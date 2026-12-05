@@ -103,15 +103,13 @@ pub(crate) fn not_there(node: Option<&Followed>, reply: Reply) -> Option<bool> {
 }
 
 /// The UI Automation class of Word's document, the one focus outside a
-/// terminal that takes text-change events (`docs/parity/backends.md`,
-/// "Which focus takes text-change events").
+/// terminal that takes text-change events (NVDA's `UIAHandler/__init__.py` 145 to 156 and 714 to 718).
 const WORD_DOCUMENT_CLASS: &str = "_WwG";
 
 /// The event group of the focus node `node`: a terminal's, with whether it
 /// is a console host's; the extended group, which adds text changes, for
 /// Word's document alone; the base group, whose caret event serves every
-/// other text field, otherwise (`docs/parity/backends.md`, "Which focus
-/// takes text-change events").
+/// other text field, otherwise (NVDA's `UIAHandler/__init__.py` 145 to 156 and 714 to 718).
 fn group(node: &NodeSnapshot, console: bool) -> FollowGroup {
     if node.role == Role::Terminal {
         FollowGroup::Terminal { console }

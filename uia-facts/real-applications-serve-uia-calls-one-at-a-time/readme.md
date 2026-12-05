@@ -6,7 +6,7 @@ Real applications serve UIA calls as the model predicts (`books/dev/src/explanat
 
 ## What Verbatim relies on
 
-D9's per-application outposts (`books/dev/src/explanation/architecture.md`, section 1), which hold that a slow call holds its own application only. That claim is checked against the provider program in [a provider process serves one UIA request at a time](../a-provider-process-serves-one-uia-request-at-a-time/readme.md); this folder holds the applications' records and the search beside a cheap call.
+D9's per-application outposts (`books/dev/src/explanation/architecture.md`, "The processes and what each owns"), which hold that a slow call holds its own application only. That claim is checked against the provider program in [a provider process serves one UIA request at a time](../a-provider-process-serves-one-uia-request-at-a-time/readme.md); this folder holds the applications' records and the search beside a cheap call.
 
 ## Method
 

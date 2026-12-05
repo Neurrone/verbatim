@@ -3,8 +3,7 @@
 //! MSAA events reach a Verbatim process as `WinEvent`s. The hooks are
 //! installed with `WINEVENT_OUTOFCONTEXT`, so callbacks are delivered
 //! asynchronously on the thread that installed them — the event thread — via
-//! its message loop, with no code injected into the target (architecture
-//! section 4). That thread never makes a blocking call into the target: the
+//! its message loop, with no code injected into the target (decision D1). That thread never makes a blocking call into the target: the
 //! callback only captures the event address and hands it on.
 //!
 //! Two callers install these, with two scopes (decision D13). A per-application
@@ -147,7 +146,7 @@ pub enum WinEventKind {
     /// drops it, as NVDA does) but is still the window in front: only an
     /// install that asks for this kind receives it, as this kind, so that
     /// the focus listener can tell Core which window is in front for the
-    /// keyboard hook (architecture section 5).
+    /// keyboard hook (`books/dev/src/explanation/architecture.md`, "Standing rules without a number").
     ShellForeground,
     /// `EVENT_CONSOLE_CARET`: the console host's cursor moved, or the moving
     /// end of a selection did. Its `idObject` holds flags
@@ -235,8 +234,7 @@ pub const CONSOLE_SUBSCRIPTIONS: &[WinEventKind] =
 /// `idProcess` zero: every kind it tells Core of, each event a tell
 /// ([`tell_kind`]), the shows of every class NVDA accepts and the system
 /// caret's show among them. The console host's five events are in the set
-/// only for the keyboard hook's view of the foreground (architecture
-/// section 5): the listener keeps them unhooked ([`suspend_kinds`]) except
+/// only for the keyboard hook's view of the foreground (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"): the listener keeps them unhooked ([`suspend_kinds`]) except
 /// while a console window in front has not yet named its thread through
 /// one of them, and tells none of them, since the console host's outpost
 /// keeps them. The desktop window's name change is hooked again scoped to

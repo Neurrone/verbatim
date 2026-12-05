@@ -1,5 +1,5 @@
 //! The focused terminal's life and its reading in Core
-//! (`docs/design/readers-tell-core-asks-build3.md`, Tables 1 to 4): the
+//! (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"): the
 //! focused terminal is one value ([`FocusedTerminal`]), its baseline read,
 //! waiting for its window after a hang, then modelled with its reading
 //! ([`Reading`]).
@@ -156,7 +156,7 @@ pub(crate) fn focused(state: &SrState) -> Option<Terminal> {
 /// Whether a release read is pending: out, or answered with its speech
 /// entry not yet at its turn. The flood policy's look at the backlog
 /// waits for it, and it is only ever read here
-/// (`docs/design/readers-tell-core-asks-build3.md`, "Answers and speech").
+/// (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals").
 pub(crate) fn release_pending(state: &SrState) -> bool {
     matches!(
         state.terminal_focus.focused,

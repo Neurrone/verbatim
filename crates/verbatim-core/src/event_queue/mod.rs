@@ -236,7 +236,7 @@ impl Foreground {
     /// foreground window, or `window` is inside the foreground window, as a
     /// Settings page's content (`SystemSettings`) is inside
     /// `ApplicationFrameHost`'s frame, which the foreground names
-    /// (`docs/parity/focus-events.md`, "Event acceptance").
+    /// (NVDA's `shouldAcceptEvent`, `eventHandler.py` 481 to 599).
     pub(crate) fn attends(&self, window: &RequestWindow) -> bool {
         self.process == Some(window.process) || window.top_level == self.window
     }

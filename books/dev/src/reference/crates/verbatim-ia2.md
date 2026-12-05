@@ -241,8 +241,7 @@ Public API:
   focus on any other object's own child id 0 is redirected to the child
   `accFocus` names by id when that child has the focused state, which is
   how a tree view or tab control raising focus on itself and then on its
-  item announces the item, as NVDA does (`docs/parity/windows-and-processes.md`, "A control's
-  own focus with a focused child"); the
+  item announces the item, as NVDA does (NVDA's `processFocusWinEvent`, `IAccessibleHandler/__init__.py` 738 to 757); the
   `accFocus` VARIANT is parsed in one shared place, `read_acc_focus`, which
   `focused_object` also uses, so the child-id and child-object forms are
   handled once), `menu_start_candidate` (a menu start's object at its
@@ -365,7 +364,7 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
   and `activate` (`accDoDefaultAction`, MSAA's only
   activation primitive, answering the `accDefaultAction` name read first). Every snapshot is minted through `node_for`,
   which matches a new sighting against the kept nodes in NVDA's
-  comparison order (`docs/parity/focus-events.md`, "Held objects"): the same COM
+  comparison order (NVDA's `IAccessible._isEqual`, `NVDAObjects/IAccessible/__init__.py` 906 to 959): the same COM
   object (by its canonical `IUnknown`, confirmed against the kept object)
   with the same child id in the same window and the same role, else, for
   an object acquired at its address, a kept node acquired at the same
@@ -700,8 +699,7 @@ executor's list, each step run alone, by calls:
   `_getLineOffsets` reads it, branch for branch, its end widened past
   the offset and taken to the next line's start, the text's length read
   once per request, so a text changing between the messages gives the
-  line NVDA would read: `docs/parity/text.md`, "A standard edit
-  control's line"). A node has text when it is an edit
+  line NVDA would read: NVDA's `EditTextInfo._getLineOffsets`, `NVDAObjects/window/edit.py` 623 to 644). A node has text when it is an edit
   control's client area (`text::edit_version`); any
   other answers no text. The outpost's `TextResolve` gives a node's ids
   and a copy of its text facts, which it commits after the read.

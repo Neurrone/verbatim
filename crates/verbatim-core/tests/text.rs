@@ -1092,8 +1092,7 @@ fn shift_movement_speaks_what_was_selected_and_unselected() {
 /// of speech reaches Core before the caret tell, whose selection speech is
 /// the selection key's words and carries its number, so the speech queue,
 /// which drops speech numbered below the cut, silences it, as NVDA's
-/// queued cut silences the key's script (`docs/parity/text.md`, "Speech
-/// cut off by a modifier").
+/// queued cut silences the key's script (NVDA's `inputCore.py` 583 to 604 and `editableText.py` 480 to 492).
 #[test]
 fn a_selection_said_after_a_modifiers_cut_carries_the_selection_keys_number() {
     let mut text = editing(
@@ -1171,7 +1170,7 @@ fn a_selection_read_after_a_key_joined_carries_that_keys_number() {
 /// A modifier's cut and then an event the application raised on its own:
 /// its speech carries the cut's number, so the speech queue speaks it, as
 /// NVDA runs an event that arrives after the cut it queued
-/// (`docs/parity/text.md`, "Speech cut off by a modifier").
+/// (NVDA's `inputCore.py` 583 to 604 and `editableText.py` 480 to 492).
 #[test]
 fn an_event_after_a_modifiers_cut_carries_the_cuts_number() {
     let mut text = editing("ab", 2);

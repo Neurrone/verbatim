@@ -185,8 +185,8 @@ pub(crate) fn notepad_body(scenario: &mut Scenario, _state: &mut ScenarioState) 
     );
     // Verbatim+Tab reports the focus as a query, with its states, and the
     // caret's line in place of its value, as its own utterance, where NVDA
-    // says the two in one: the same words, so matched
-    // (`docs/parity/review.md`, "Report focus").
+    // says the two in one: the same words, so matched (NVDA's
+    // `script_reportCurrentFocus`, `globalCommands.py` 2956 to 2979).
     scenario
         .send_gesture("kb:verbatim+tab")
         .expect("sends Verbatim+Tab");
@@ -231,9 +231,9 @@ pub(crate) fn notepad_body(scenario: &mut Scenario, _state: &mut ScenarioState) 
     press(scenario, "backspace", &["carriage return"]);
 
     // A selection over text that changed is said as its old range now
-    // reads, as NVDA says it through UI Automation (`docs/parity/text.md`,
-    // "Selection over changed text through UIA", matched by Dickson's
-    // ruling of 2026-11-16): "x" typed over the selected word is echoed,
+    // reads, as NVDA says it through UI Automation (NVDA's
+    // `speakSelectionChange`, `speech/speech.py` 1340 to 1417, matched by
+    // Dickson's ruling of 2026-11-16): "x" typed over the selected word is echoed,
     // then "x unselected"; the line's rest cut with Control+X says nothing
     // (`target/e2e-evidence/m42-desktop-2-2026-10-22/part3b-notepad-1.txt`
     // and `part3b-notepad-2.txt`).

@@ -9,8 +9,7 @@
 //! needs: each application's running process, the spares, the listener's
 //! record, and the processes it holds.
 //!
-//! It is also the relay (`docs/design/communication.md`, sections 4.7 and
-//! 6.2): it waits only on the relay's completion port ([`super::relay`]),
+//! It is also the relay (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"): it waits only on the relay's completion port ([`super::relay`]),
 //! reads the listener's frames and hands each tell and answer to the app
 //! in the pass that read it; reads every outpost's frames, handling
 //! pongs, `Ready`, `TargetExited` and the pipe's end itself and handing
@@ -56,7 +55,7 @@ use verbatim_process::held::{IgnoredProcesses, NotHeld, Target};
 /// The relay thread's priority: it reads each of the listener's tells and
 /// hands it on, reads each outpost's frame and hands it on, finishes
 /// writes that pended, and handles each child's reports, for microseconds
-/// per wake (`docs/design/communication.md`, section 6.1).
+/// per wake (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way").
 const RELAY_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 /// A fact reported to the owner, or an effect it is asked to carry out.
@@ -238,7 +237,7 @@ impl Generation {
 }
 
 /// Where the idle barrier's round is in the relay
-/// (`docs/design/communication.md`, section 6.7).
+/// (`books/dev/src/reference/crates/verbatim-app.md`, the idle barrier).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum IdleStage {
     /// The listener has been asked and has not answered.
@@ -476,7 +475,7 @@ impl Owner {
         let reading = read.pipe.take(completion, &port, |body| match source {
             Source::Listener => {
                 // When verbatim.exe took the message in, before it is
-                // parsed (`docs/design/communication.md`, section 10.1).
+                // parsed (`books/dev/src/reference/crates/verbatim-app.md`, the latency ledger).
                 let received = Received { at_us: now_us() };
                 self.listener_message(outpost, received, decode_message(body)?);
                 Ok(())
@@ -509,7 +508,7 @@ impl Owner {
     /// once the owner has ended that outpost: a pong and `TargetExited`
     /// are handled here, `Ready` is handled here and handed on, and every
     /// other frame is handed on to the app whole, unparsed, with when it
-    /// was read (`docs/design/communication.md`, section 6.2). Only the
+    /// was read (`books/dev/src/reference/crates/verbatim-process.md`, "Why the transport is built this way"). Only the
     /// frame's kind is read, from its first bytes; a pong, a few dozen
     /// bytes, is parsed for its counts of parked workers. A frame handed
     /// on is copied out of the reader's buffer it was lent from.

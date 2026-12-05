@@ -114,7 +114,7 @@ Each program prints a header (the date, the Windows build with its revision, `UI
 | [the-raw-probe-answers-0x10000-for-a-window-with-a-uia-provider](the-raw-probe-answers-0x10000-for-a-window-with-a-uia-provider/readme.md) | `uia-bugs.md`, the raw probe in the entry above | Kept CI test and program |
 | [inside-a-remote-operation-conhosts-window-has-no-handle-or-title](inside-a-remote-operation-conhosts-window-has-no-handle-or-title/readme.md) | `uia-bugs.md`, the fault of that name | Kept CI test and program |
 | [real-applications-serve-uia-calls-one-at-a-time](real-applications-serve-uia-calls-one-at-a-time/readme.md) | `uia.md`, "Where the provider call runs" and "Predicting outcomes": the measured applications | Program |
-| [a-provider-continues-when-a-client-is-killed-in-the-middle-of-its-call](a-provider-continues-when-a-client-is-killed-in-the-middle-of-its-call/readme.md) | `books/dev/src/explanation/architecture.md`, section 1: the killed client the clean shutdown rests on | Program |
+| [a-provider-continues-when-a-client-is-killed-in-the-middle-of-its-call](a-provider-continues-when-a-client-is-killed-in-the-middle-of-its-call/readme.md) | `books/dev/src/explanation/architecture.md`, "Containment and ending": the killed client the clean shutdown rests on | Program |
 
 ## Cited, not reproduced
 

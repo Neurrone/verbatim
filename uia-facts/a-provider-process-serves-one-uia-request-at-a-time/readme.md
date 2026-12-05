@@ -6,7 +6,7 @@ A provider process's UIA has one I/O thread, which takes one request, makes the 
 
 ## What Verbatim relies on
 
-D9's per-application outposts and its giving up of parallel queries within one application (`books/dev/src/explanation/architecture.md`, section 1). If UIA became parallel, nothing breaks; if a stuck application held calls into another, the isolation would fail.
+D9's per-application outposts and its giving up of parallel queries within one application (`books/dev/src/explanation/architecture.md`, "The processes and what each owns"). If UIA became parallel, nothing breaks; if a stuck application held calls into another, the isolation would fail.
 
 ## Method
 

@@ -1,8 +1,7 @@
 //! `verbatim-agent`: the end-to-end suite's test agent.
 //!
 //! The suite drives the machine Verbatim runs on, this one over loopback
-//! or another one (`books/dev/src/explanation/architecture.md`, section
-//! 14), only through this agent. It runs inside the interactive user
+//! or another one (`books/dev/src/how-to/e2e.md`, "Running against another machine"), only through this agent. It runs inside the interactive user
 //! session and does jobs a host-side E2E test cannot do any other way:
 //!
 //! - Manages processes on the suite's behalf — launching and killing
@@ -21,7 +20,7 @@
 //!   it (`verbatim_input::harness`).
 //! - Tunnels a connection through to Verbatim's own control-plane named
 //!   pipe, which deliberately never listens on the network itself
-//!   (architecture section 10, decision D8): a Verbatim on another
+//!   (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): a Verbatim on another
 //!   machine is driven by a client on that machine, and this agent is that
 //!   client's only way in from the suite.
 //!

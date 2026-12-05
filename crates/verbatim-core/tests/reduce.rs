@@ -840,7 +840,7 @@ fn a_settings_page_is_announced_before_its_focus_whichever_outpost_reports_first
 /// own focus is the frame's client area, read through MSAA. The two are
 /// one object, so the page's focus says the content window and the focus,
 /// as NVDA says "Settings" and then "Settings window"
-/// (`docs/parity/focus-context.md`, "Focus-ancestry context").
+/// (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn a_settings_frame_read_by_two_outposts_through_msaa_is_entered_once() {
     let mut desk = Desk::new();
@@ -1215,7 +1215,7 @@ fn a_child_window_above_the_process_boundary_is_not_spoken() {
 
 /// Two windows are two containers whatever their role and name: a focus in
 /// a second "Remove" dialog, another window in the same top-level window,
-/// enters it (`docs/parity/focus-context.md`, "Focus-ancestry context").
+/// enters it (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn two_windows_with_one_role_and_name_are_two_containers() {
     let mut desk = Desk::new();
@@ -1300,7 +1300,7 @@ fn entering_menus_is_silent_and_only_the_item_is_announced() {
 /// A container entered outside a menu in the same focus change is cut off
 /// as the menu is entered, as NVDA cancels in the menu's place among the
 /// entered containers: Windows 11 Notepad's File menu queues its popup
-/// window and cancels it (`docs/parity/changes-and-selection.md`, "Entered menus").
+/// window and cancels it (NVDA's `event_focusEntered`, `NVDAObjects/__init__.py` 1358 to 1363).
 #[test]
 fn a_container_entered_before_a_menu_is_cut_off_by_it() {
     let mut desk = Desk::new();
@@ -2087,8 +2087,7 @@ fn a_controlled_selection_is_silent_once_the_controller_is_not_the_focus() {
 /// read by the page's outpost as a pane above the page, is one object: the
 /// page's chain meets the frame host's focus at the frame by its handle,
 /// the frame host's object stays the foreground object, only the content
-/// window below it is entered, and speech is not cut (`docs/parity/focus-context.md`,
-/// "Focus-ancestry context").
+/// window below it is entered, and speech is not cut (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn a_new_chain_meets_the_previous_one_at_a_window_reported_by_two_outposts() {
     let mut desk = Desk::new();
@@ -2152,8 +2151,7 @@ fn a_depth_limited_chain_in_a_uia_window_says_again_what_it_did_not_reach() {
 /// and not when they meet: a popup in a top-level window of its own whose
 /// chain goes through the window the focus was in meets the previous line
 /// there and is not cut, while a focus in another top-level window, whose
-/// chain shares nothing, is (`docs/parity/focus-context.md`,
-/// "Focus-ancestry context").
+/// chain shares nothing, is (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn speech_is_cut_only_when_the_chains_differ_below_the_desktop() {
     let mut desk = Desk::new();
@@ -2209,7 +2207,7 @@ fn speech_is_cut_only_when_the_chains_differ_below_the_desktop() {
 /// UI Automation one, out of a chain, which NVDA's line holds: two focuses
 /// in one top-level window whose chains share no entry meet at that
 /// window, so speech is not cut and their containers are entered
-/// (`docs/parity/focus-context.md`, "Focus-ancestry context").
+/// (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn a_top_level_window_left_out_of_both_chains_is_where_they_meet() {
     let mut desk = Desk::new();
@@ -2233,7 +2231,7 @@ fn a_top_level_window_left_out_of_both_chains_is_where_they_meet() {
 /// A reader leaves layout ancestors out of a chain, so a focus can come
 /// with no ancestors at all: focuses in one top-level window meet at that
 /// window, empty chains or not, and speech is not cut as the focus moves
-/// among them (`docs/parity/focus-context.md`, "Focus-ancestry context").
+/// among them (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn focuses_with_empty_chains_in_one_top_level_window_meet_there() {
     let mut desk = Desk::new();
@@ -2264,8 +2262,7 @@ fn focuses_with_empty_chains_in_one_top_level_window_meet_there() {
 /// document, by its window handle, and an unnamed list below it with the
 /// role and name of the list the previous focus was in is a new container,
 /// since the group above it is new, so NVDA's "Search grouping", "list",
-/// "b link" is said (`docs/parity/focus-context.md`, "Focus-ancestry
-/// context").
+/// "b link" is said (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn a_container_matched_by_role_and_name_does_not_end_the_walk_to_the_meeting() {
     let mut desk = Desk::new();
@@ -2319,8 +2316,7 @@ fn a_container_matched_by_role_and_name_does_not_end_the_walk_to_the_meeting() {
 /// A UI Automation group and an MSAA group of one window, alike in role
 /// and name, are two entries, as NVDA's classes never compare equal: the
 /// MSAA group is entered and said, while the window, met by its handle, is
-/// not said again (`docs/parity/focus-context.md`, "Focus-ancestry
-/// context").
+/// not said again (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn a_uia_group_and_an_msaa_group_of_one_window_are_two_entries() {
     let mut desk = Desk::new();
@@ -2375,7 +2371,7 @@ fn a_uia_group_and_an_msaa_group_of_one_window_are_two_entries() {
 /// A duplicate of the focus does not replace the focus line, as NVDA keeps
 /// its line when the focus matches itself: a duplicate ends with no read,
 /// leaving the dialog in the line, so the next focus in the dialog says
-/// only itself (`docs/parity/focus-context.md`, "Focus-ancestry context").
+/// only itself (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn a_duplicate_focus_does_not_replace_the_focus_line() {
     let mut desk = Desk::new();
@@ -2398,7 +2394,7 @@ fn a_duplicate_focus_does_not_replace_the_focus_line() {
 /// An invisible ancestor and a border are not presented as entered
 /// containers, as NVDA counts an invisible object unavailable and a border
 /// layout, while a visible dialog between them is
-/// (`docs/parity/focus-context.md`, "Focus-ancestry context").
+/// (NVDA's `api.setFocusObject`, `api.py` 80 to 194).
 #[test]
 fn an_invisible_or_border_ancestor_is_not_announced() {
     let mut desk = Desk::new();
@@ -2443,7 +2439,7 @@ fn sensitive_slider(id: u64, value: &str) -> NodeSnapshot {
 
 /// An entered `SensitiveSlider` is spoken as a focus is, its value
 /// included, where any other entered container leaves its value out
-/// (`docs/parity/focus-context.md`, "A slider that focuses its thumb").
+/// (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719).
 #[test]
 fn a_sensitive_slider_ancestor_is_spoken_with_its_value() {
     let mut desk = Desk::new();
@@ -2463,8 +2459,7 @@ fn a_sensitive_slider_ancestor_is_spoken_with_its_value() {
 
 /// A `SensitiveSlider`'s change of value is spoken while it is the focus's
 /// parent, its thumb being the focus, and not when it repeats the value it
-/// was last read with (`docs/parity/focus-context.md`, "A slider that
-/// focuses its thumb").
+/// was last read with (NVDA's `SensitiveSlider`, `NVDAObjects/UIA/__init__.py` 2708 to 2719).
 #[test]
 fn a_sensitive_slider_s_value_change_is_spoken_while_its_thumb_is_the_focus() {
     let mut desk = Desk::new();
@@ -2984,8 +2979,7 @@ const INPUT_SITE: &str = "Windows.UI.Input.InputSite.WindowClass";
 /// `Windows.UI.Input.InputSite.WindowClass`, the Windows 11 Alt+Tab
 /// switcher's pane, is refused whole, as NVDA's File Explorer module
 /// refuses it: no speech is cut, nothing is said, and the focus stays
-/// where it was (`docs/parity/windows-and-processes.md`, "The Alt+Tab
-/// switcher's pane"). The switcher's list item in the same window is
+/// where it was (NVDA's `appModules/explorer.py` 290 to 311). The switcher's list item in the same window is
 /// announced.
 #[test]
 fn a_uia_focus_on_the_task_switching_pane_is_refused_whole() {
@@ -3013,8 +3007,7 @@ fn a_uia_focus_on_the_task_switching_pane_is_refused_whole() {
 /// On Windows 10, the task switcher's frame is a window whose own UI
 /// Automation class is `MultitaskingViewFrame`, in File Explorer: its UI
 /// Automation focus is refused whole too, by the same rule of NVDA's File
-/// Explorer module (`docs/parity/windows-and-processes.md`, "The Alt+Tab
-/// switcher's pane").
+/// Explorer module (NVDA's `appModules/explorer.py` 290 to 311).
 #[test]
 fn a_uia_focus_on_the_windows_10_task_switching_frame_is_refused_whole() {
     let mut desk = Desk::new();
@@ -3043,8 +3036,7 @@ fn a_uia_focus_on_the_windows_10_task_switching_frame_is_refused_whole() {
 /// not the class of the window it is in: a pane of another class in File
 /// Explorer's `InputSite` window, and a pane of the `InputSite` class in
 /// another application's `InputSite` window, as a XAML island in Windows
-/// Terminal has, are taken as any focus (`docs/parity/windows-and-processes.md`,
-/// "The Alt+Tab switcher's pane").
+/// Terminal has, are taken as any focus (NVDA's `appModules/explorer.py` 290 to 311).
 #[test]
 fn a_pane_is_refused_only_by_its_own_class_in_file_explorer() {
     let scroll_viewer = node_of_class(3, Role::Pane, Some("Output"), "ScrollViewer");
@@ -3133,7 +3125,7 @@ fn alt(desk: &mut Desk, down: bool) {
 /// NVDA's capture says it ("Nvda Sw B  row 1  column 2  2 of 10",
 /// `target/e2e-evidence/switcher-pane-2026-10-24/NvdaSw/`): NVDA's File
 /// Explorer module drops the item's containers while Alt is held
-/// (`docs/parity/windows-and-processes.md`, "The Alt+Tab switcher's pane").
+/// (NVDA's `appModules/explorer.py` 290 to 311).
 /// None of them is kept either: a later focus with Alt released, as in the
 /// switcher Control+Alt+Tab keeps open, says them both.
 #[test]
@@ -3247,7 +3239,7 @@ fn a_second_task_switching_item_with_alt_held_knows_no_containers_and_is_said_al
 /// Explorer under another list, one in another application under a list of
 /// that id, one read through MSAA, and an element of another role under the
 /// switcher's list say their containers with Alt held
-/// (`docs/parity/windows-and-processes.md`, "The Alt+Tab switcher's pane").
+/// (NVDA's `appModules/explorer.py` 290 to 311).
 #[test]
 fn only_the_task_switchers_items_drop_their_containers() {
     let mut desk = Desk::new();
@@ -3324,8 +3316,7 @@ fn only_the_task_switchers_items_drop_their_containers() {
 
 /// The rule matches the class with its role: an element of the Windows 11
 /// switcher pane's class in File Explorer that is a window, not a pane, is
-/// taken as any focus (`docs/parity/windows-and-processes.md`, "The Alt+Tab
-/// switcher's pane").
+/// taken as any focus (NVDA's `appModules/explorer.py` 290 to 311).
 #[test]
 fn a_window_of_the_task_switching_panes_class_is_taken() {
     let mut desk = Desk::new();
@@ -3348,8 +3339,7 @@ fn a_window_of_the_task_switching_panes_class_is_taken() {
 /// The rule refuses a UI Automation focus event only: the same pane as a
 /// foreground change, which NVDA never refuses so, or read through MSAA,
 /// which NVDA's rule does not match, is taken as any focus or foreground
-/// change (`docs/parity/windows-and-processes.md`, "The Alt+Tab switcher's
-/// pane").
+/// change (NVDA's `appModules/explorer.py` 290 to 311).
 #[test]
 fn the_task_switching_panes_foreground_change_or_msaa_focus_is_taken() {
     let mut desk = Desk::new();

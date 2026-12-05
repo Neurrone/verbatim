@@ -1,4 +1,4 @@
-//! `OneCore` synth driver (architecture section 6).
+//! `OneCore` synth driver (decisions D12, D17 and D18).
 //!
 //! Streams PCM from `WinRT`'s `Windows.Media.SpeechSynthesis` via windows-rs,
 //! behind the shared [`SynthDriver`] contract. This is the first voice
@@ -199,7 +199,7 @@ impl OneCoreSynth {
     /// wait on `interrupt` and ask its sink whether the utterance was
     /// cancelled each time it is set: what a synthesizer host gives it, its
     /// command event, so a `Cancel` read on the host's one thread stops the
-    /// wait (`docs/design/communication.md`, section 7.3).
+    /// wait (`books/dev/src/reference/crates/verbatim-synth-host.md`).
     #[must_use]
     pub fn interrupted_by(mut self, interrupt: Arc<Event>) -> Self {
         self.interrupt = Some(interrupt);
@@ -411,8 +411,7 @@ pub enum Waited {
 
 /// Waits until `completed` is set, which the synthesis's completion does,
 /// or until the utterance is cancelled, whichever comes first, with no
-/// timer and nothing waking to look (`docs/design/communication.md`,
-/// section 7.3). A cancel reaches the wait two ways: through the sink's
+/// timer and nothing waking to look (`books/dev/src/reference/crates/verbatim-synth-host.md`). A cancel reaches the wait two ways: through the sink's
 /// waker ([`SynthSink::on_cancel`]), which sets an event of the wait's own,
 /// as a cancel on another thread does when the driver runs in Core; and,
 /// when `interrupt` is given, through that event, on which the wait asks

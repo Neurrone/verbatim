@@ -792,8 +792,7 @@ pub enum CaretMotion {
     SelectAll,
     /// Enter in a text field other than a terminal: the application
     /// breaks the line, and the new line's text before the caret is spoken,
-    /// as NVDA's new-line script speaks it (`docs/parity/text.md`, "Enter
-    /// in a text field").
+    /// as NVDA's new-line script speaks it.
     NewLine,
     /// Any other key passed to the application that types no text (bash's
     /// Control+A and Control+E, Alt+B and Alt+F, Control+W): what it did is

@@ -1,7 +1,7 @@
 //! The backend cache: whether a window is read through UI Automation or
 //! MSAA (`books/dev/src/reference/crates/verbatim-core.md`, "The backend cache";
-//! `docs/parity/backends.md`, "Dual-stack MSAA+UIA with per-window
-//! arbitration", "The class lists the per-window verdict reads").
+//! NVDA's `isUIAWindow`, `UIAHandler/__init__.py` 1368 to 1381, and its
+//! class lists, 96 to 143).
 //!
 //! A window's verdict comes from its class, normalized, when the class is
 //! on the good or the bad list or the Explorer shell rule names it; such a

@@ -2,8 +2,8 @@
 //! NVDA's caret scripts through the parity documents and Dickson's
 //! recorded decisions, never from the design's or the code's rules.
 //!
-//! - NVDA's caret wait (`docs/parity/text.md`, "Caret keys and what each
-//!   speaks", "A caret key that moves nothing", "Holding caret keys";
+//! - NVDA's caret wait (`editableText.py` 165 to 192; `docs/parity/text.md`,
+//!   "A caret key that moves nothing", "Holding caret keys";
 //!   `docs/nvda/editable-text-and-terminals.md`): the caret is read before
 //!   the key is sent on; after it, the caret is checked at once and then
 //!   every 10 ms (reads here take no time) until 100 ms; the first check

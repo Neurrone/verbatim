@@ -1,7 +1,6 @@
 //! NVDA's window class lists and its normalization of a class name, which
 //! decide whether a window is read through UI Automation or MSAA before any
-//! probe, written once from `docs/parity/backends.md` ("The class lists
-//! the per-window verdict reads") for Core and both readers.
+//! probe, written once from NVDA's lists (`docs/nvda/uia.md`, "The per-window UIA decision") for Core and both readers.
 
 use crate::Backend;
 

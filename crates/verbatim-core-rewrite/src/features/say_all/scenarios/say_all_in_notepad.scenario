@@ -1,5 +1,5 @@
 # Say-all of a document, heard to its end.
-parity docs/parity/speech-audio.md#say-all
+parity docs/parity/speech-audio.md#say-alls-empty-last-line
 local-only its snapshot awaits its first NVDA runs and live run
 fixture notepad text=story.txt
 

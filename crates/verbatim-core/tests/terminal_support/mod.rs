@@ -1,6 +1,6 @@
 //! A terminal Core reads, for the tests and measurements of Core's terminal
 //! model: the simulated terminal (`verbatim-term-sim`) read as the outpost
-//! reads a real one (`docs/design/readers-tell-core-asks-build3.md`), and a
+//! reads a real one (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"), and a
 //! reducer driven through its event queue: the terminal committed as the
 //! focus at startup, every write told to Core as the outpost tells a
 //! change, Core's requests for full reads, history reads and searches

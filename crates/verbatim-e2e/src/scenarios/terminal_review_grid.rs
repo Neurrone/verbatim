@@ -1,7 +1,6 @@
 //! The review cursor down a column of a text table in a terminal
 //! (milestone M4; `docs/parity/review.md`, "Review cursor columns"), while
-//! new output is written (`docs/parity/terminals.md`, "The review cursor
-//! while output is written"), and along a short row, as
+//! new output is written (NVDA's `review.handleCaretMove`, `review.py` 159 to 190), and along a short row, as
 //! `windows_terminal_review_grid` in Windows Terminal and
 //! `conhost_review_grid` in the console host. The shared setup is
 //! described in the `terminal` module.

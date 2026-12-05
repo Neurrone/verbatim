@@ -1,6 +1,6 @@
 # verbatim-input
 
-The operating-system-free half of keyboard input (architecture section 5):
+The operating-system-free half of keyboard input (`books/dev/src/explanation/architecture.md`, "Standing rules without a number"):
 the pure decision state machine, the key-name vocabulary, and the gesture
 tables. The thin never-blocking hook thread that feeds the machine is
 [verbatim-input-windows](verbatim-input-windows.md); this crate has no
@@ -219,8 +219,7 @@ rules):
   a deferred press or a mask waits, whose release then passes at once
   (`books/dev/src/explanation/design/key-holding.md`, "Limitations", "The hook's hold
   decision").
-- The menu guard (`docs/parity/input.md`, "A modifier released after a
-  command"): a bound gesture the user pressed, swallowed while `may_mask`
+- The menu guard (NVDA's `KeyboardInputGesture.executeScript`, `keyboardHandler.py` 754 to 772): a bound gesture the user pressed, swallowed while `may_mask`
   is set and while Alt, a Windows key, or Control and Shift together are
   held with `reached` set, gets a `mask`: two places in line for
   `VK_MASK` (0xFF, a key Windows does not know), pressed then released,
@@ -273,7 +272,7 @@ rules):
   taskbar list). An auto-repeat — holding the gesture's key, which
   re-fires key-downs with no intervening key-up — counts as a further
   press, measured from the one before, as NVDA counts it, for every
-  command (`docs/parity/input.md`, "Script repeat counting"). Any key
+  command (NVDA's `executeScript`, `scriptHandler.py` 264 to 299). Any key
   other than a modifier that completes no bound gesture ends the streak,
   as NVDA forgets its last script when an unbound gesture comes between.
   A test's gestures are pressed as keys, so they are counted as a

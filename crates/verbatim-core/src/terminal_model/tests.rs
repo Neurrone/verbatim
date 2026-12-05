@@ -230,7 +230,7 @@ fn an_element_gone_under_the_same_node_forgets_its_caret_and_model() {
     );
 }
 
-// "Identical reads" (`docs/design/readers-tell-core-asks-build3.md`): Core
+// "Identical reads" (`books/dev/src/reference/crates/verbatim-core.md`, "Core's terminal model"): Core
 // gives the rules no read identical to the last one it gave them, unless the
 // read waited or is the first after the focus arrived.
 
@@ -477,7 +477,7 @@ fn hold_key(watch: &mut Watch, at_ms: u64) {
         .push_back(pending(TerminalKeyKind::Typed("a".to_owned()), at_ms));
 }
 
-// "Colours" (`docs/design/readers-tell-core-asks-build3.md`): a full read
+// "Colours" (`books/dev/src/reference/crates/verbatim-core.md`, "Core's terminal model"): a full read
 // takes the screen's colours within the newest key's window, given to the
 // rules or still held.
 

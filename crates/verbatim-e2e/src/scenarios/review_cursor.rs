@@ -67,8 +67,7 @@ fn positioned(x: i32, y: i32) -> String {
 
 /// What Verbatim says of a place `percent` of the way through text
 /// measured by character offsets (the text box's), on the screen at `x`,
-/// `y`, as NVDA does (`docs/parity/review.md`, "Review cursor
-/// line/word/character over object text").
+/// `y`, as NVDA does (NVDA's `_reportLocationText`, `globalCommands.py` 1566 to 1572).
 fn offset_positioned(percent: u32, x: i32, y: i32) -> String {
     format!("{percent}%, at {x}, {y}")
 }

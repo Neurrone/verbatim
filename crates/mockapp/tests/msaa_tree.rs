@@ -1,4 +1,4 @@
-//! Cross-process MSAA tree construction (architecture section 13, layer 2).
+//! Cross-process MSAA tree construction (the scripted provider of the real-API matrix and of recordings, `docs/design/rewrite/design.md`, "Three kinds of test").
 //!
 //! Spawns `mockapp --backend msaa` over `tests/fixtures/tree.json`, acquires
 //! the root `IAccessible` the same way `verbatim-ia2`'s `AccessibleObjectFromWindow`-based
@@ -307,8 +307,7 @@ fn msaa_activation_answers_the_default_actions_name() {
 /// A live object seen again at its address is the node already issued:
 /// oleacc hands the outpost a new wrapper for every request, so each
 /// sighting after the first is matched by address, comparing a fresh read of the kept
-/// object's role and identity with the new one's (`docs/parity/focus-events.md`, "Held
-/// objects"). A renamed object stays the same node; another object is a
+/// object's role and identity with the new one's (NVDA's `IAccessible._isEqual`, `NVDAObjects/IAccessible/__init__.py` 906 to 959). A renamed object stays the same node; another object is a
 /// different one.
 fn msaa_sightings_of_one_live_object_are_one_node() {
     common::init_com();

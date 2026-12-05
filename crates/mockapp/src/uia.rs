@@ -1,4 +1,4 @@
-//! The scripted UIA provider (architecture section 13, layer 2).
+//! The scripted UIA provider (the scripted provider of the real-API matrix and of recordings, `docs/design/rewrite/design.md`, "Three kinds of test").
 //!
 //! Every node in the tree gets its own COM object on demand: the root
 //! (index 0, corresponding to the host window) is a [`RootProvider`], every

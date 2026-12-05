@@ -1,6 +1,5 @@
 //! Review commands on the focused terminal, as event-queue entries
-//! (`docs/design/readers-tell-core-asks-build3.md`, "Review commands as
-//! chained requests", Tables 5 and 6): a command sends a fresh full read,
+//! (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"): a command sends a fresh full read,
 //! answers from Core's memory of the terminal, and asks the history read
 //! or a command mark's search, at most three a press, as follow-ups under
 //! the command's one due time. The answer from memory makes no request.

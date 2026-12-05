@@ -3,7 +3,7 @@
 //! UIA runtime IDs are arrays of integers, stable for the lifetime of an
 //! element but opaque and backend-specific. The outpost maps each runtime ID
 //! to a stable [`NodeId`] so nothing above the outpost sees backend identity
-//! (architecture section 3). The mint counter is shared with the MSAA
+//! (`books/dev/src/reference/crates/verbatim-model.md`). The mint counter is shared with the MSAA
 //! registry through an injected [`Arc<AtomicU64>`] so the two backends never
 //! hand out the same [`NodeId`] for different nodes within one outpost.
 //!
