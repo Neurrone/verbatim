@@ -283,6 +283,8 @@ fn a_cancelled_follow_tells_no_more() {
         served.bench.did(),
         [Did::Gave(REGISTERING, Given::Unregister(20))]
     );
+    served.heard(20, EventKind::UiaTextChanged);
+    assert!(served.bench.sent().is_empty());
 }
 
 /// How far a follow has come.
@@ -490,6 +492,25 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
     let ack = served.bench.hold(3, &[node]);
     served.input(Input::Core(ack));
     assert_eq!(kinds(served.bench.sent()), [EventKind::UiaTextChanged]);
+}
+
+/// A barrier's answer says that all before it is sent.
+#[test]
+fn an_event_replaces_none_from_before_a_barriers_answer() {
+    let (mut served, node) = following();
+    for _ in 1..64 {
+        served.heard(20, EventKind::UiaPropertyChanged);
+    }
+    served.heard(20, EventKind::UiaTextChanged);
+    served.work();
+    served.send(2, vec![step(Barrier {}.into())]);
+    served.heard(20, EventKind::UiaTextChanged);
+    served.bench.did();
+    let ack = served.bench.hold(64, &[node]);
+    served.input(Input::Core(ack));
+    let sent = served.bench.sent().into_iter();
+    let numbers: Vec<_> = sent.map(|answer| answer.number).collect();
+    assert_eq!(numbers, [20, 2, 20].map(request));
 }
 
 #[test]

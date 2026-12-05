@@ -41,7 +41,7 @@ fn deferred(vk: u16, pressed: bool) -> Input {
 /// Key `key` is pressed now, which the hook holds for `job`.
 pub(super) fn press(rig: &mut Rig, key: u16, job: Job) {
     let press = held(key, rig.now);
-    rig.step(Input::Pressed(press, Some(job)));
+    rig.step(Input::Pressed(press, Some(job.into())));
 }
 
 /// Passes its key after a read, as a caret key does, and then asks for the
@@ -127,6 +127,28 @@ fn a_key_let_go_behind_an_unsent_one_goes_with_it_in_press_order() {
         "say second",
         "keys held 1, held 2",
         "say resumed",
+    ];
+    assert_eq!(rig.took(), did);
+}
+
+/// The first key's job still has its key to send after the second's has ended.
+#[test]
+fn a_job_that_ends_sends_no_key_held_before_its_own() {
+    let mut rig = busy();
+    let pumps = Job::new("pumps", |mut cx: Cx| async move {
+        cx.run_pending().await;
+        let state = cx.read(Core::key_state);
+        cx.say(format!("{state:?}"));
+        Ok(())
+    });
+    press(&mut rig, 1, pumps);
+    press(&mut rig, 2, says("second"));
+    rig.answer(APP, activated());
+    let did = [
+        "say Ok(None)",
+        "say second",
+        "say Some(Held)",
+        "keys held 1, held 2",
     ];
     assert_eq!(rig.took(), did);
 }
@@ -316,7 +338,7 @@ fn a_held_key_taken_late_is_released_150_ms_after_its_press() {
     let mut rig = busy();
     let pressed = held(1, rig.now);
     rig.pass(Duration::from_millis(100));
-    rig.step(Input::Pressed(pressed, Some(caret())));
+    rig.step(Input::Pressed(pressed, Some(caret().into())));
     rig.pass(Duration::from_millis(49));
     assert_eq!(rig.took(), [""; 0]);
     rig.pass(Duration::from_millis(1));

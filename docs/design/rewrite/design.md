@@ -260,14 +260,7 @@ Each process turns a message into a sealed record once, in its intake.
   - A handle carries its plan's mark, so reading it from another plan's answers is not a wrong answer: `got.get` answers `NoAnswer::Malformed`, which the driver logs as a defect and the simulator fails the run on. A later step names an earlier one through the plan, `plan.result(&handle)` or `plan.point(&handle, of)`, where another plan's handle names no step, so the plan is refused unsent and logged as a defect (Claude, 2026-12-04).
   - Reason: one form serves both the steps that name each other's points, which a tuple fixed at compile time cannot write as NVDA's code changes ranges in place, and the ones that do not; and the per-step outcome is the one the readers already answer.
 
-  ```rust
-  /// eventHandler.py 330 to 332, with the focus's own read: one request, two typed answers
-  let mut p = Plan::new();
-  let read = p.add(step::Read::<FocusRead>::of(node));
-  let target = p.add(step::Related { .. });
-  let got = cx.ask(node, p).await?;
-  let (read, target) = (got.get(read), got.get(target));   // each a Result<_, NoAnswer>: a gone redirect target keeps the focus read
-  ```
+  - Example: ["Property computed by reading when asked"](../../porting/idioms-focus.md#property-computed-by-reading-when-asked).
 
 - Position accounting is stated once per message kind, in a table both ends read, with a generated fault test over coalesced, refused and late messages. An item a reader holds back for the window has no position until it is sent.
 
@@ -284,11 +277,11 @@ Each process turns a message into a sealed record once, in its intake.
 **A reference (`IdRef`) is Core's hold on an object in a reader.** The reader keeps the object while Core has any copy of it. A record or a job stores one like any other value, copies it, and drops it.
 
 - As it travels, a reference is the object's id and nearest window. As Core holds it, it points to one shared record of the object: its id, its window, and the run of the reader that keeps it. `Answer::parse` turns one into the other before any feature sees the message. So a damaged message can name only its own reader's objects.
-- An id says who keeps the object, a worker or the reader's root, with that keeper's count. Every read gives a new id, and no id is used again in its reader's life. So references cannot be compared with `==`: each side compares the objects, by runtime id or by NVDA's equality.
+- An id says who keeps the object, a worker or the reader's root, with that keeper's count. Every read gives a new id, and no id is used again in its reader's life. So references cannot be compared with `==`: Core compares the objects, by `Identity` or by NVDA's equality, which it asks with `IsOneOf`.
 - A focus event says, of each earlier element the listener keeps with the same runtime id, whether it still has the keyboard focus. `Checked.kept` is read only through `kept.of(&reference)`, which answers for that element alone.
 - Core never makes a reference (`xtask/src/sealing.rs`).
 
-To ask a question, the driver takes the shared records out of its steps and keeps them with the request, so its objects live while it is out. An object of another run of the reader is answered "not there", and nothing is sent. The question is judged by the window of the first object it names that has one, or else by its plan's own.
+To ask a question, the driver takes the shared records out of its steps and keeps them with the request, so its objects live while it is out. An object of another run, or of another reader, is sent as an id that names nothing, and only the steps about it answer "not there". The question is judged by the window of the thing it is about, or else by that of the first object it names of the reader asked.
 
 **Every message Core sends a reader carries a held view:** the ids of that reader's objects that Core has a reference to, and `handled`, the position of the reader's last message Core had stepped. It is computed as the message is sent, from weak pointers to the shared records.
 
@@ -318,7 +311,7 @@ Each process has one root, and one record per owner. An owner's end drops its re
 - Every input is taken at once and applied in turn. A tell or a key becomes a queue entry in the step it arrives, at the back of the line. A late result becomes the job it was given, at the back of the line, with the newest key's fence (Claude, 2026-12-05).
 - The job of a call, a time or a mark is of the kind `Other`, so no newer job replaces or drops it, and no peer's end ends it. An event of a watch is of its event's kind. An object of an ended generation is answered "not there" when a job asks with it.
 - Dropping its ticket cancels a late result, even with its job in the line: the job is removed before the next one starts. So a job that runs is still wanted, and compares no numbers. A ticket dropped as its job runs does not stop that job, but ends whatever else it stands for, such as the rest of a watch.
-- Each late result is in one place: what it waits for (the `Out` table, the timer table or the utterance's marks), then the line. `core.is_waiting(&ticket)` finds it in either, so no flag beside a lifecycle says "answered".
+- Each late result is in one place: what it waits for (the `Out` table, the timer table or the utterance's marks), then the line. So no flag beside a lifecycle says "answered".
 - The front's own request is not a late result: its answer resumes the front job in the step it arrives, since that job is the one running. A caret watch's end, the driver's ends of a peer generation and a held key's 150 ms release also act at once, on the driver's records.
 - A standing request's items go by its kind (Claude, 2026-12-04): a follow's items are tells, each an entry, whoever owns the follow; a `Serve`'s `Ready` moves the driver's `Link`; `Listen`'s marks queue their jobs ("Items"); and a host call's items go to its owner, the front entry for a holding call and the instance's lane for any other ("The extensions phase: extensions").
 - Two monitors keep out-of-turn handlers, each listed in `machinery/` with its ruling:
@@ -333,16 +326,11 @@ Each process has one root, and one record per owner. An owner's end drops its re
 - Values across a wait: nothing but a monitor's handler and the driver writes while a job waits on `cx.ask` or `cx.blocking`, so a value the job read from any record but those before such a wait still holds after it. A monitor's state, the driver's own records (the key line and the queue's arrival bookkeeping among them), and anything read before "run what's pending", may have changed, and the job reads them again after the wait; the world-change check (async rule 4) catches a value carried across.
 - Each owner's record (for example `Application`, keyed by process) holds every fact Core keeps about that owner: one map, one removal at the owner's end.
 - Within a record the lifecycle is outermost, one enum, with each variant holding the fields valid in it; a request in flight lives in the variant that awaits it, so leaving the variant drops its ticket and the drop cancels the request (Claude, 2026-12-03). The rules and every record's shape are [the state plan](../../porting/state.md)'s.
-- A due is a ticket on Core's clock (Claude, 2026-12-03). `due_in(delay, job)`, on `Cx` and in a monitor's handler, enters `now() + delay` and the job in the driver's timer table, in `machinery/` beside the `Out` records, and its `Ticket` names the timer. The driver's own timers have a private ticket, `Due`. `now()` is the time the step was given (`step(input, now)`: the shell's clock in the product, the simulator's in a run), so Core never reads a clock.
+- A due is a ticket on Core's clock (Claude, 2026-12-03). `due_in(delay, job)`, on `Cx` and in a monitor's handler, enters `now() + delay` and the job, which `job` gives and which captures nothing, in the driver's timer table, in `machinery/` beside the `Out` records, and its `Ticket` names the timer. The driver's own timers have a private ticket, `Due`. `now()` is the time the step was given (`step(input, now)`: the shell's clock in the product, the simulator's in a run), so Core never reads a clock.
   - The driver is the one judge of firing: it fires a timer in the step whose `now` is at or past the timer's time, and the shell rounds its wait up, so a wake-up is never early and none is timed that nothing acts on. A fired timer leaves the table and queues its job, so it fires once, and the job never compares times.
   - Dropping the ticket, as leaving its variant does, cancels its timer through the tickets' drop channel, so `WakeAt` is always the table's earliest entry. If the timer has fired, its job is removed from the line.
   - Reason: a timer is the same mechanism as a request, a ticket whose drop ends it, with one judge of firing.
-
-  ```rust
-  /// browseMode.py 1806: activate the chosen element 100 ms after the list closes
-  cx.due_in(Duration::from_millis(100), Job::Activate)
-      .keep(move |core, due| core.elements_list.activating(item, due));   // Open -> Activating { item, due }
-  ```
+  - Example: ["One-shot delayed call"](../../porting/idioms-flow.md#one-shot-delayed-call).
 - Behaviour that outlives one job (say-all, terminals, progress bars, browse documents) lives in records.
 - Invalid states are unrepresentable across every record: 43 of about 65 inventoried records change shape for it (Claude, 2026-12-03), including one output value in the speech process, a single front of the queue, lifecycle enums for the outpost and supervisor roots, and the four valid-looking values standing for "missing" found at the readers' boundary.
 - Sleep mode is a field of the application's record.
@@ -475,18 +463,7 @@ impl Cx {
   `Blocking` is implemented by a closed list of work types in `machinery/` (`Clipboard::read()`, `Clipboard::write(text)`, `Shell::open(target)`, `Shell::foreground_window()`, `Shell::key_state(key)`, `Shell::hung(windows)`), each with its `Done` type; work that fails answers `NoAnswer::Failed`; a new kind adds its `Io` implementation in the product and in the simulator.
 - Reason: one ticket mechanism ends every wait, and NVDA's `api.processPendingEvents()` and `api.copyToClip()` each stay one line in their place.
 
-```rust
-/// NVDAObjects/IAccessible/__init__.py 2025 to 2040, event_alert
-if cx.read(|core| core.queue.pending_focus()) {
-    cx.run_pending().await;
-}
-/// api.py 399, copyToClip
-let copied = cx.blocking(Clipboard::write(text)).await;
-cx.say(match copied {
-    Ok(()) => msg!("copied", "Copied to clipboard"),
-    Err(_) => msg!("copy-failed", "Unable to copy"),
-});
-```
+Examples: ["Nested pump inside a handler"](../../porting/idioms-flow.md#nested-pump-inside-a-handler) and ["Synchronous action, then speech by its result"](../../porting/idioms-flow.md#synchronous-action-then-speech-by-its-result).
 
 The rules:
 
@@ -495,14 +472,7 @@ The rules:
 3. Fact types are `!Send`, and a read gives a job only what is `Send`, so no job holds a fact, across a wait or otherwise.
    - Every fact type carries a `NotSend` marker, a zero-sized `PhantomData<*const ()>`.
    - Only a real wait is awaited: `ask`, `send_key_then_ask`, `run_pending` and `blocking`. Every other call of `Cx` acts at once, in the order it is written. The job and the driver share Core's state on one thread and take turns. A read's function captures nothing and a change's is `Send`, and a `Cx` is neither, so a nested access does not compile. There is no thread-local and no `scoped-tls` (Dickson, 2026-11-28).
-   - The closures' arguments (Claude, 2026-12-03). `cx.read` passes `&Core`, and `cx.read_for` also the argument that names the fact. `cx.change` passes `&mut Core` and only changes records. Neither can speak or queue. The rest are calls of `Cx`: `say(speech)`, `queue(job)`, the late results `call`, `watch`, `due_in` and `say_marked` ("Who owns a request"), and `send_key()`, which sends the running job's held key before any later effect of the step ("What Core may ask"). The driver stamps each `Say` with the entry's fence and queues each job as it is given. A record's transition neither speaks nor pushes: it returns the `Job` it wants queued, the `#[must_use]` enum of `features.rs`, and the job that called it queues it, so only `Cx` and a monitor's handler emit. Reason: the effects stay with the driver, which owns the fence and the order, and a read cannot emit, by its type.
-
-     ```rust
-     /// globalCommands.py 147 to 166, toggleBooleanValue, as script_toggleReportLinkType calls it
-     cx.change(|core| core.settings.toggle(Setting::ReportLinkType));
-     let on = cx.read(|core| core.settings.get(Setting::ReportLinkType));
-     cx.say(if on { msg!("link-type-on", "Report link type on") } else { msg!("link-type-off", "Report link type off") });
-     ```
+   - The closures' arguments (Claude, 2026-12-03). `cx.read` passes `&Core`, and `cx.read_for` also the argument that names the fact. `cx.change` passes `&mut Core` and only changes records. Neither can speak or queue. The rest are calls of `Cx`: `say(speech)`, `queue(job)`, the late results `call`, `watch`, `due_in` and `say_marked` ("Who owns a request"), and `send_key()`, which sends the running job's held key before any later effect of the step ("What Core may ask"). The driver stamps each `Say` with the entry's fence and queues each job as it is given. A record's transition neither speaks nor pushes: it returns the `Job` it wants queued, the `#[must_use]` enum of `features.rs`, and the job that called it queues it, so only `Cx` and a monitor's handler emit. Reason: the effects stay with the driver, which owns the fence and the order, and a read cannot emit, by its type. Example: ["Toggle a setting and say it"](../../porting/idioms-state.md#toggle-a-setting-and-say-it).
    - Entry types (a parsed tell, a walked route, a focus read) are `Send` and not `Clone`. When one is committed it moves into a fact record and cannot be copied back out.
    - The rule's reach: the closure's borrow already stops a reference to Core crossing a wait, and the `NotSend` marker stops an owned clone of a whole record. A plain value, such as a `bool` or a `Pid` read before a wait and used after it, passes; queue first makes that harmless for every record but a monitor across `cx.ask` and `cx.blocking` ("Core's state"), and rule 4 catches it for a monitor's state and across "run what's pending".
 4. The simulator's world-change check catches values carried across a wait (Claude, 2026-12-03).
@@ -600,11 +570,13 @@ How a record owns a request:
   ```rust
   /// The shell list's walk. Its answer, or its failure, becomes `Job::Walked`.
   cx.call(&taskbar, walk, Job::Walked)
-      .keep(|core, walk| core.shell_list.walking(walk));
+      .keep(|core, walk| core.features.shell_list.walking(walk));
   ```
 
-- `cx.watch(node, group, job)`, `cx.due_in(delay, job)` and `cx.say_marked(speech)` are kept in the same way. What a closure given to them captures can be out of date when its job runs, so the job reads it again.
-- Putting a ticket in place of another cancels the older one, which NVDA's `callLater` does not (`core.py` 1206), so waits that must all happen need a place each. A feature that asks again only when nothing is waiting asks `core.is_waiting(&ticket)`, since replacing the ticket of an answer already in the line would lose it. One that skips an event because an answer is waiting notes in its record that it did, and asks again as the answer's job runs, or the last change goes unsaid.
+- `cx.watch(node, group, job)`, `cx.due_in(delay, job)` and `cx.say_marked(speech)` are kept in the same way. What a closure given to `call` or `watch` captures can be out of date when its job runs, so the job reads it again. The job of `due_in` is a function that captures nothing, such as `|| Job::Activate`.
+- Putting a ticket in place of another cancels the older one, which NVDA's `callLater` does not (`core.py` 1206), so waits that must all happen need a place each.
+- The ticket of a late result about the focused control is in the committed focus, so the next focus cancels it, as NVDA's `_fakeFocus` does nothing if the focus has changed (`IAccessibleHandler/__init__.py` 989). The next focus is another node, or the sleeping focus of the secure desktop. The same node committed again keeps the `fake_focus` ticket, since that check goes by the node (Dickson, 2026-11-20). A terminal's read is the terminal monitor's, so one that is out as the focus moves is still spoken, after the new focus (Dickson, 2026-11-20 and 2026-12-04).
+- A changed value that the event does not carry is read with `cx.ask` in the event's own job, as NVDA's handlers read it in turn (`event_valueChange`, `NVDAObjects/__init__.py` 1403). The queue merges a burst of events. A UI Automation property change carries its value (Dickson, 2026-11-28), and a terminal's text is read by its monitor.
 - A record's request is stopped only when it is in a newer one's way and its window isn't in use ("The front window"). The outpost abandons the worker, and its job is told `Left` (Dickson, 2026-12-04).
 - The answer reaches the record in turn: the driver resolves the ticket, removing its `Out` half, and queues the job, which moves the record on, speaking or asking as NVDA's code does there. A monitor's answer goes to its handler instead, out of turn.
 - Its objects: kept while the request is out, and those of its answer while Core has a reference to them.
@@ -1033,7 +1005,7 @@ A feature lives in its folder ("Source organization"): its rules, its record if 
 ```rust
 pub enum Job { EditableText(editable_text::Job), SayAll(say_all::Job), Terminal(terminal::Job), /* .. */ }      // #[must_use]
 pub enum FocusKind { Edit(editable_text::EditFacts), TreeItem(tree_view::TreeFacts), /* .. */ Other }
-pub struct Features { say_all: say_all::SayAll, elements_list: browse_mode::ElementsList, /* .. */ }   // one field per feature record, so a job writes core.say_all
+pub struct Features { say_all: say_all::SayAll, elements_list: browse_mode::ElementsList, /* .. */ }   // one field per feature record, so a job writes core.features.say_all
 pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS, say_all::COMMANDS, /* .. */];
 entries!(Job { EditableText, SayAll, Terminal, /* .. */ });                 // a macro_rules! of about 20 lines delegating Entry
 ```
@@ -1050,17 +1022,16 @@ entries!(Job { EditableText, SayAll, Terminal, /* .. */ });                 // a
 - The table, `PropertyId` in `crates/verbatim-model/src/property.rs`, is the one declaration of every property, and reads are driven by it, with no hand-written read shapes.
 - Each feature's read type holds only the fields it asked for, generated from the table (Dickson, 2026-11-28). Each field is given or absent, two states of one type, so no field has a valid-looking default and no field can be read that was not asked.
 - Tests build each read type through one generated constructor, never field by field, because a fact added to a hand-built shared struct once touched 29 files, 9 of them tests that only added the new field (commit 8ce48d3e).
-- The form is the model crate's `property_set!` (Claude, 2026-12-03), which already generates such a type from the table's `props` markers: a field per property, `None` where the object has no value, the set's `PROPERTIES` sent by the step and its `parse` the one parse of the answer. The skeleton changes the macro in three ways (Claude, 2026-12-04):
+- The form is the model crate's `property_set!` (Claude, 2026-12-03), which already generates such a type from the table's `props` markers: a field per property, `None` where the object has no value, the set's `PROPERTIES` sent by the step and its `parse` the one parse of the answer. The skeleton changes the macro in two ways (Claude, 2026-12-04):
   - Its fields are private, read through one accessor each, and its one constructor, `new`, takes a generated struct of named fields with no default, `FocusRead::new(FocusReadFields { name, role, states, value })`, so a test cannot build one field by field and two fields of one type cannot be swapped by position.
   - It derives no `Clone`, and `PartialEq` only under `cfg(feature = "sim")`, as rule 4's read results do, since a read type is an entry type ("Core's queue and its async rules", rule 3) and today's derive would make a read holding reader ids a copyable value.
-  - A property whose value is a reader's id, such as `props::MsaaAddress`, answers a reference ("References and held views").
 
   A read type is declared in the feature folder that reads it and used as the type of `step::Read<S>` ("Parsing at the boundary"). Reason: the existing macro already holds the rule, so no second way is added.
 
   ```rust
   property_set! {
       /// What the focus read asks of the new focus.
-      pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
+      pub struct FocusRead, FocusReadFields { name: props::Name, role: props::Role, states: props::States, value: props::Value }
   }
   let read: FocusRead = cx.ask(node, step::Read::of(node)).await?;   // a lone step's own answer
   ```

@@ -14,6 +14,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 - A due's `Ticket` lives inside the variant that waits for it. In Core it is made by `cx.due_in(delay, job)` from the step's `now()`, and dropping it cancels its timer. The driver alone judges that it fired.
 - One fact, one version. A fact that is both committed and in flight keeps its in-flight version in the queue, read by predicate, as NVDA's `isPendingEvents` reads its queue; a record never keeps a second, observed copy beside the committed one.
 - A fact about the focused control is a field of that control's `FocusKind` variant, replaced whole at the next commit. The test for a new field there: it is true of the focused control only; otherwise it belongs to another record.
+- The ticket of a late result about the focused control is in the committed focus too, so the next focus cancels it. The next focus is another node, or the sleeping focus of the secure desktop, whose `restore` keeps no such ticket. The same node committed again keeps `fake_focus` (["Who owns a request"](../design/rewrite/design.md#who-owns-a-request)).
 - One owner and one representation per fact. Before adding a field, find the record that owns the fact; read it there or pass it in. A field that would copy a fact another record owns is not written. The state ledger (`xtask/src/ledger.rs`, its baseline in `xtask/ownership-baseline/state-ledger.txt`) lists every field of every root with its category, and a new root's fields admit no `known-copy`; classify each new field there when you add it.
 - A lifecycle is one enum whose variants carry the data valid in them, never flags, optional fields or stamps beside it. `Option<T>` stays only where `None` is a genuine value that is neither a lifecycle stage nor a miss; a `bool` stays only where it is orthogonal to every enum beside it, and even then a two-variant enum with names reads better.
 - No valid-looking value stands for "missing", "failed" or "not supported". A miss gets a named variant at the boundary where it is parsed.
@@ -48,7 +49,7 @@ enum Committed {
     Detached { copied: CopiedLine, kind: FocusKind },   // after the outpost's generation ended: no ids
     Sleeping { restore: Box<Committed> },               // on the secure desktop; takes Live or Detached only
 }
-struct Focus { node: IdRef, line: Line, ids: FocusIds, kind: FocusKind }
+struct Focus { node: IdRef, line: Line, ids: FocusIds, kind: FocusKind, fake_focus: Option<Ticket> }
 enum FocusKind {
     Edit(EditFacts),
     Document(DocumentFacts),       // classic Word, the office phase
@@ -72,7 +73,9 @@ struct TreeFacts { announced: LastReported<TreeStates> }
 - Each `FocusKind` variant's struct is owned by its feature's folder (`EditFacts` by `editable_text`, `TreeFacts` by the tree view's feature, `DocumentFacts` by the Word module), so a feature adds a field to its own struct, never a variant of `Committed`.
 - A focus not yet committed (today's `postponed`) belongs to the job that holds it, not beside the committed value.
 
-The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it. Its token stays held at the listener after the entry that read it has ended, for the duplicate test.
+The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it.
+
+The last focus accepted is a third fact, in the focus feature's record: both tests for a repeated focus judge it. [The focus idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed) say what it holds and when it is written and emptied. Its token keeps a UI Automation focus's element at the listener until then, after the focus's job has ended. Its shape is decided with the focus feature (Claude, 2026-12-05).
 
 Focus speech: each focus utterance's subject, its had-focus mark and its ancestors, which the job adds at its `Say`. Its one effect is named `Cull`. How a `Cull` names speech, and what removes an entry, is decided with the focus feature's design, since plain speech has no ticket.
 
@@ -104,7 +107,7 @@ Focus speech: each focus utterance's subject, its had-focus mark and its ancesto
   enum Trigger { NotEntered, Entered(ProfileId) }
   ```
   Each mark's job has its own unit's range, and moves the caret, or the review position, to it, so an utterance that failed misplaces no later one. A ticket covers a whole utterance, so only the job of its last mark lets go of it, with those of any earlier utterance, which failed: dropped at an earlier mark, it would cancel the rest. Leaving the variant drops the tickets, so a mark from a stopped run cannot move a new run's caret. The read is the `SayAllRead` job's (stage `say_all.read`), whose request its running entry owns: a key's cut, a queued job, stops say-all, and a read answered after the run left `Running` changes nothing.
-- Menus: `None | Noted { prev_focus } | FakeFocusDue { due: Ticket }`.
+- Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
 - Profiles: `Manual: None | Named` and a trigger's `Active | Suspended`; the active stack is derived, never stored. Per-profile speech values are the speech process's.
@@ -139,12 +142,12 @@ Created only with its identity, its process id and its creation time, by the lis
 
 ```rust
 struct Application {
-    identity: Identity,
+    process: ProcessKey,
     sleep: Sleep,                                // enum Sleep { Awake, Asleep }
     accepted: AcceptedEvents,
     hung: Hung,
     backends: BTreeMap<WindowHandle, Backend>,
-    bars: BTreeMap<RuntimeId, Bar>,
+    bars: BTreeMap<ScreenPoint, Bar>,            // by each bar's centre, as NVDA's progressValueCache
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
@@ -206,7 +209,7 @@ enum Control { Local, Remote }
 
 - The key line, its `Stroke`s and say-all's modifier carry-over, is the driver's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's 150 ms release fires, and when a job passes its key or lets it go (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)). Core's process is the one sender of every key; a stroke goes with every transition deferred behind it up to the next unsent held stroke, in one `SendInput`.
 - Core's own integrity level is read once at start, not per foreground.
-- The mouse: `LastReported<Point>`. The hook view: a publication carrying the version of Core's records it was computed from.
+- The mouse: `LastReported<ScreenPoint>`. The hook view: a publication carrying the version of Core's records it was computed from.
 
 ## Core: the queue
 

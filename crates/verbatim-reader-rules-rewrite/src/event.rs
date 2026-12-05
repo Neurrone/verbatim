@@ -3,6 +3,8 @@
 //! listener's check worker makes (ADR 0003, "Terms"). Core judges what they
 //! find.
 
+use std::collections::BTreeMap;
+
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{Id, MergeKey, Merged, Tell, Time, Told};
 use verbatim_model::property::{
@@ -174,8 +176,8 @@ pub struct EventCheck<E> {
     pub element: Transit<E>,
     /// Its runtime id.
     pub runtime_id: RuntimeId,
-    /// The application's probes of the last half second.
-    pub probes: Vec<Probe>,
+    /// The application's probes of the last half second, by window.
+    pub probes: BTreeMap<WindowHandle, Probe>,
 }
 
 /// What the calls found.
@@ -315,10 +317,8 @@ impl<E: Clone> EventCheck<E> {
             return None;
         }
         let began_us = platform.now().0;
-        let standing = self
-            .probes
-            .iter()
-            .find(|probe| probe.window == window && probe_stands(probe.began_us, began_us));
+        let standing = self.probes.get(&window);
+        let standing = standing.filter(|probe| probe_stands(probe.began_us, began_us));
         if let Some(standing) = standing {
             return Some(*standing);
         }

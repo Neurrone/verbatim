@@ -22,23 +22,13 @@ pub enum Fate {
     Sent,
     /// The reader replaced it, still waiting, by a newer one of its key.
     Coalesced,
-    /// Core took it.
+    /// Core took it, whatever it made of it.
     Stepped,
-    /// Core took it, and no longer awaits its request.
-    Late,
-    /// Core could not parse it.
-    Refused,
 }
 
 impl Fate {
     /// Every fate.
-    pub const ALL: [Self; 5] = [
-        Self::Sent,
-        Self::Coalesced,
-        Self::Stepped,
-        Self::Late,
-        Self::Refused,
-    ];
+    pub const ALL: [Self; 3] = [Self::Sent, Self::Coalesced, Self::Stepped];
 
     /// Whether the message has a position at the end that gave it this
     /// fate. A message counts once it is on the pipe, and every message on
@@ -46,7 +36,7 @@ impl Fate {
     #[must_use]
     pub const fn counts(self) -> bool {
         match self {
-            Self::Sent | Self::Stepped | Self::Late | Self::Refused => true,
+            Self::Sent | Self::Stepped => true,
             Self::Coalesced => false,
         }
     }

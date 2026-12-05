@@ -73,15 +73,16 @@ Happened.kind: EventKind -- owner
 Happened.to: Option<String> -- owner
 Woke::Unanswered.0: NoAnswer -- owner
 Woke::Spoken.0: u64 -- owner
+Focus.node: IdRef<Node> -- owner
+Focus._watch: Option<Ticket> -- handle
 Probe.filters: Filters -- owner
 Probe.told: Vec<Happened> -- owner
 Probe.woke: Vec<Woke> -- owner
 Probe.elements: Vec<Element> -- owner
-Probe.node: Option<IdRef<Node>> -- owner
+Probe.focus: Option<Focus> -- owner
 Probe.call: Option<Ticket> -- handle
 Probe.read: Option<Ticket> -- handle
 Probe.follow: Option<Ticket> -- handle
-Probe.node_follow: Option<Ticket> -- handle
 Probe.due: Option<Ticket> -- handle
 Probe.speech: BTreeMap<u64, Ticket> -- handle
 Probe._not_send: NotSend -- handle
@@ -131,7 +132,7 @@ Defect::Carried.1: Option<WaitPoint> -- owner
 Driver.cx: Cx -- owner
 Driver.jobs: Vec<Running> -- owner
 Shared.core: Core -- owner
-Shared.programs: BTreeMap<Pid, ProcessKey> -- owner
+Shared.programs: BTreeMap<Pid, ProcessKey> -- ordered-snapshot the listener's apps
 Shared.notices: Receiver<Notice> -- handle
 Shared.check: check::Next -- owner
 Shared.wake_at: Option<Time> -- own-outbound-record
@@ -192,7 +193,7 @@ Generation.withdrawn: Vec<(RequestNumber, About)> -- request-table
 Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
-Generation.filters: Option<Filters> -- owner
+Generation.filters: Option<Filters> -- own-outbound-record
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Starting.due: Option<Due> -- handle
 State::Up.0: Generation -- owner
@@ -912,7 +913,7 @@ Desktop.filters: Filters -- owner
 Desktop.registered: bool -- owner
 Workers.check: Slot -- handle
 Workers.reading: Slot -- handle
-Workers.probes: Vec<Probe> -- cache-of-application-data
+Workers.probes: BTreeMap<WindowHandle, Probe> -- cache-of-application-data
 ListenedApp.created: Option<u64> -- cache-of-application-data
 ListenedApp.workers: Option<Workers> -- owner
 Listener.reader: Reader<E> -- owner
@@ -1109,9 +1110,9 @@ Outpost.requests: BTreeMap<RequestNumber, Request<E>> -- request-table
 
 ## crates/verbatim-outpost-logic-rewrite/src/watch.rs
 Watch.step: usize -- ordered-snapshot the batch's place when the wait began, beside the run's own as it goes on
-Watch.passed_at: Time -- ordered-snapshot the batch's wait, which never changes
+Watch.began: Time -- owner
 Watch.poll_us: u64 -- ordered-snapshot the batch's wait, which never changes
-Watch.ends: Time -- ordered-snapshot the batch's wait, which never changes
+Watch.ends: Time -- owner
 Watch.node: Option<Id> -- ordered-snapshot the batch's wait, which never changes
 Watch.word: bool -- owner
 Watch.next: Time -- owner
@@ -1335,7 +1336,7 @@ Running.identity: String -- cache-of-application-data
 EventCheck.about: About -- owner
 EventCheck.element: Transit<E> -- handle
 EventCheck.runtime_id: RuntimeId -- owner
-EventCheck.probes: Vec<Probe> -- ordered-snapshot ListenedApp.probes, as the check was given
+EventCheck.probes: BTreeMap<WindowHandle, Probe> -- ordered-snapshot ListenedApp.probes, as the check was given
 CheckedEvent.about: About -- owner
 CheckedEvent.runtime_id: RuntimeId -- owner
 CheckedEvent.element: Transit<E> -- handle

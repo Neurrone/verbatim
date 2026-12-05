@@ -99,20 +99,48 @@
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! async fn job(mut cx: Cx) {
-//!     cx.due_in(Duration::ZERO, probe::fired())
+//!     cx.due_in(Duration::ZERO, probe::fired)
 //!         .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
 //!     cx.run_pending().await;
 //! }
 //! ```
 //!
-//! It does so before it waits, or the result's job could run first:
+//! A delayed job carries nothing from before the delay:
+//!
+//! ```compile_fail
+//! use std::time::Duration;
+//! use verbatim_core_rewrite::{Cx, probe};
+//!
+//! fn job(cx: &mut Cx, name: String) {
+//!     cx.due_in(Duration::ZERO, move || {
+//!         drop(name);
+//!         probe::fired()
+//!     })
+//!     .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
+//! }
+//! let _ = job as fn(&mut Cx, String);
+//! ```
+//!
+//! ```
+//! use std::time::Duration;
+//! use verbatim_core_rewrite::{Cx, probe};
+//!
+//! fn job(cx: &mut Cx, name: String) {
+//!     drop(name);
+//!     cx.due_in(Duration::ZERO, move || probe::fired())
+//!         .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
+//! }
+//! let _ = job as fn(&mut Cx, String);
+//! ```
+//!
+//! A job keeps its ticket before it waits, or the result's job could run first:
 //!
 //! ```compile_fail
 //! use std::time::Duration;
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! async fn job(mut cx: Cx) {
-//!     let due = cx.due_in(Duration::ZERO, probe::fired());
+//!     let due = cx.due_in(Duration::ZERO, probe::fired);
 //!     cx.run_pending().await;
 //!     due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
 //! }
@@ -125,7 +153,7 @@
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! async fn job(mut cx: Cx) {
-//!     let due = Some(cx.due_in(Duration::ZERO, probe::fired()));
+//!     let due = Some(cx.due_in(Duration::ZERO, probe::fired));
 //!     cx.run_pending().await;
 //!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
 //! }
@@ -136,7 +164,7 @@
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! async fn job(mut cx: Cx) {
-//!     let due = Some(cx.due_in(Duration::ZERO, probe::fired()));
+//!     let due = Some(cx.due_in(Duration::ZERO, probe::fired));
 //!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
 //!     cx.run_pending().await;
 //! }
@@ -149,7 +177,7 @@
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! async fn job(mut cx: Cx) {
-//!     let _due = cx.due_in(Duration::ZERO, probe::fired());
+//!     let _due = cx.due_in(Duration::ZERO, probe::fired);
 //!     cx.run_pending().await;
 //! }
 //! ```
@@ -159,7 +187,7 @@
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! async fn job(mut cx: Cx) {
-//!     drop(cx.due_in(Duration::ZERO, probe::fired()));
+//!     drop(cx.due_in(Duration::ZERO, probe::fired));
 //!     cx.run_pending().await;
 //! }
 //! ```
@@ -171,7 +199,7 @@
 //! use verbatim_core_rewrite::{Cx, Ticket, probe};
 //!
 //! fn job(cx: &mut Cx, out: Sender<Ticket>) {
-//!     cx.due_in(Duration::ZERO, probe::fired())
+//!     cx.due_in(Duration::ZERO, probe::fired)
 //!         .keep(move |_core, ticket| drop(out.send(ticket)));
 //! }
 //! let _ = job as fn(&mut Cx, Sender<Ticket>);
@@ -182,10 +210,54 @@
 //! use verbatim_core_rewrite::{Cx, probe};
 //!
 //! fn job(cx: &mut Cx, out: Sender<String>) {
-//!     cx.due_in(Duration::ZERO, probe::fired())
+//!     cx.due_in(Duration::ZERO, probe::fired)
 //!         .keep(move |_core, ticket| drop(out.send(format!("{ticket:?}"))));
 //! }
 //! let _ = job as fn(&mut Cx, Sender<String>);
+//! ```
+//!
+//! A job says text, or parts that the speech process puts into words:
+//!
+//! ```
+//! use verbatim_core_rewrite::{Cx, Span, Speech};
+//! use verbatim_model::State;
+//!
+//! fn job(cx: &mut Cx, name: String) {
+//!     cx.say([
+//!         Span::label(name),
+//!         Span::lacks(State::Selected),
+//!         Span::position(1, Some(4)),
+//!     ]);
+//! }
+//!
+//! fn speech(parts: Vec<Span>) -> Speech {
+//!     parts.into()
+//! }
+//! ```
+//!
+//! Speech can queue jobs as it is spoken. The job of its last mark lets go of
+//! its ticket:
+//!
+//! ```
+//! use verbatim_core_rewrite::{Cx, Speech, probe};
+//!
+//! fn job(cx: &mut Cx, line: String) {
+//!     let speech = Speech::at_mark(probe::spoken(1)).then(line);
+//!     cx.say_marked(speech)
+//!         .keep(|core, speech| core.features.probe.keep_speech(1, speech));
+//! }
+//! let _ = job as fn(&mut Cx, String);
+//! ```
+//!
+//! Raw segments are no speech, since one could be a mark with no job:
+//!
+//! ```compile_fail
+//! use verbatim_core_rewrite::Speech;
+//! use verbatim_model::UtteranceSegment;
+//!
+//! fn speech(parts: Vec<UtteranceSegment>) -> Speech {
+//!     parts.into()
+//! }
 //! ```
 //!
 //! What makes a result's job takes no context, since it runs while Core's
@@ -230,15 +302,39 @@
 //! }
 //! ```
 //!
-//! What the job's key does is asked by the call that sends it:
+//! Each step of a question has its own answer, so a job gives up only for one
+//! it cannot go on without:
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, Desktop};
-//! use verbatim_model::peer::{AfterKey, step::WaitForCaret};
+//! use verbatim_model::peer::step::{Caret, ReadText};
+//! use verbatim_model::peer::{NoAnswer, Plan};
 //!
-//! async fn job(mut cx: Cx, watch: WaitForCaret) {
-//!     let (question, _watch) = AfterKey::new(watch);
-//!     let _ = cx.send_key_then_ask(Desktop, question).await;
+//! async fn job(mut cx: Cx, line: ReadText, caret: Caret) -> Result<(), NoAnswer> {
+//!     let mut question = Plan::new();
+//!     let (line, caret) = (question.add(line), question.add(caret));
+//!     let mut got = cx.ask(Desktop, question).await?;
+//!     let line = got.get(line)?;
+//!     let caret = got.get(caret).ok();
+//!     drop((line, caret));
+//!     Ok(())
+//! }
+//! ```
+//!
+//! What the job's key does is asked by the call that sends it. The caret is
+//! read even when the watch saw no effect:
+//!
+//! ```
+//! use verbatim_core_rewrite::{Cx, Desktop};
+//! use verbatim_model::peer::step::{Caret, WaitForCaret};
+//! use verbatim_model::peer::{AfterKey, NoAnswer};
+//!
+//! async fn job(mut cx: Cx, watch: WaitForCaret, caret: Caret) -> Result<(), NoAnswer> {
+//!     let (mut question, _watch) = AfterKey::new(watch);
+//!     let caret = question.add(caret);
+//!     let mut got = cx.send_key_then_ask(Desktop, question).await?;
+//!     got.get(caret)?;
+//!     Ok(())
 //! }
 //! ```
 //!
@@ -246,11 +342,15 @@
 //!
 //! ```compile_fail
 //! use verbatim_core_rewrite::{Cx, Desktop};
-//! use verbatim_model::peer::{AfterKey, step::WaitForCaret};
+//! use verbatim_model::peer::step::{Caret, WaitForCaret};
+//! use verbatim_model::peer::{AfterKey, NoAnswer};
 //!
-//! async fn job(mut cx: Cx, watch: WaitForCaret) {
-//!     let (question, _watch) = AfterKey::new(watch);
-//!     let _ = cx.ask(Desktop, question).await;
+//! async fn job(mut cx: Cx, watch: WaitForCaret, caret: Caret) -> Result<(), NoAnswer> {
+//!     let (mut question, _watch) = AfterKey::new(watch);
+//!     let caret = question.add(caret);
+//!     let mut got = cx.ask(Desktop, question).await?;
+//!     got.get(caret)?;
+//!     Ok(())
 //! }
 //! ```
 //!
@@ -365,7 +465,7 @@ pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, InUse, Input
 pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
 pub use machinery::queue::{Entry, WaitPoint};
-pub use machinery::speech::{Marked, Speech};
+pub use machinery::speech::{Marked, Span, Speech};
 pub use machinery::thing::{Desktop, Thing};
 pub use machinery::tickets::Ticket;
 pub use machinery::work::{Blocking, Clipboard, Shell, ShellWork, WorkDone};

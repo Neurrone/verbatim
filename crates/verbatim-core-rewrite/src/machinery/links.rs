@@ -77,8 +77,7 @@ pub(crate) struct Posed<T> {
     pub(super) number: RequestNumber,
     pub(super) asked: Result<Batch, Malformed>,
     pub(super) names: Names,
-    /// The window it is judged by: that of the first object it names with
-    /// one, or of the thing it is about.
+    /// The window of the thing it is about.
     pub(super) window: Option<NodeWindow>,
     pub(super) deliver: T,
 }
@@ -112,7 +111,13 @@ impl<T> Posed<Deliver<T>> {
             }
         });
         let names = released(&mut steps);
-        Self::of(number, Batch::new(steps), names, window, deliver)
+        Self {
+            number,
+            asked: Batch::new(steps),
+            names,
+            window,
+            deliver,
+        }
     }
 }
 
@@ -125,25 +130,12 @@ impl Posed<Each> {
         each: Each,
     ) -> Self {
         let names = released(&mut watch);
-        Self::of(number, Ok(watch), names, window, each)
-    }
-}
-
-impl<T> Posed<T> {
-    fn of(
-        number: RequestNumber,
-        asked: Result<Batch, Malformed>,
-        names: Names,
-        window: Option<NodeWindow>,
-        deliver: T,
-    ) -> Self {
-        let judged_by = names.iter().flatten().find_map(|object| object.window());
         Self {
             number,
-            asked,
+            asked: Ok(watch),
             names,
-            window: judged_by.or(window),
-            deliver,
+            window,
+            deliver: each,
         }
     }
 }
@@ -155,26 +147,27 @@ fn released(asked: &mut impl NamesIds) -> Names {
     names
 }
 
-/// What is `asked`, if it names objects of `generation` alone.
+/// What is `asked` of `generation`, to which the objects of any other run are
+/// ids that name nothing.
 ///
 /// # Errors
 ///
-/// "Not there" for an object of another generation, and refused for a batch
-/// that breaks a rule of the protocol.
+/// Malformed for a batch that breaks a rule of the protocol.
 pub(super) fn batch(
     asked: Result<Batch, Malformed>,
     names: &Names,
     generation: PeerGeneration,
 ) -> Result<Batch, NoAnswer> {
-    let mut names = names.iter();
-    if !names.all(|object| {
-        object
-            .as_ref()
-            .is_some_and(|object| object.of() == generation)
-    }) {
-        return Err(NoAnswer::NotThere);
-    }
-    asked.map_err(|_malformed| NoAnswer::Malformed)
+    let mut batch = asked.map_err(|_malformed| NoAnswer::Malformed)?;
+    // The batch gives its references in the order their objects were taken.
+    let mut objects = names.iter();
+    batch.names_ids(&mut |named| {
+        let object = objects.next().and_then(Option::as_ref);
+        if object.is_none_or(|object| object.of() != generation) {
+            named.disown();
+        }
+    });
+    Ok(batch)
 }
 
 /// Who awaits a request.
@@ -415,12 +408,6 @@ impl Links {
             .iter()
             .filter_map(|(generation, link)| full(link).then_some(*generation))
             .collect()
-    }
-
-    /// Whether the request `number` is out or waits to be sent.
-    pub(crate) fn awaits(&self, number: RequestNumber) -> bool {
-        let mut requests = self.requests().into_iter();
-        requests.any(|(each, _)| each == number)
     }
 
     /// Takes the request `number` out of its table, with the generation it

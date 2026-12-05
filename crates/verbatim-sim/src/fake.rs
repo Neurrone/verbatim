@@ -12,8 +12,8 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
-    AbortedBy, Answer, Asked, CancelReason, EndReason, Fate, Id, IdRef, Item, Node, Outcome, Part,
-    PeerGeneration, Position, RequestNumber, Role, Tell, Time, ToPeer, Told,
+    AbortedBy, Answer, Asked, CancelReason, EndReason, Fate, Id, IdRef, Item, Keeper, Node,
+    Outcome, Part, PeerGeneration, Position, RequestNumber, Role, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
@@ -527,6 +527,9 @@ impl Fake {
     /// What the step `op` answers.
     fn did_step(&mut self, op: &Op, gone: bool) -> StepOutcome {
         let named = names(op);
+        if named.is_some_and(|id| id.keeper() == Keeper::Elsewhere) {
+            return StepOutcome::NotThere(Missing::Object);
+        }
         if named.is_some_and(|id| !self.side.kept.contains_key(&id)) {
             return StepOutcome::NotThere(Missing::Id);
         }

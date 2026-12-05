@@ -6,6 +6,7 @@
 pub mod batch;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
+mod identity;
 pub mod ids;
 pub mod message;
 pub mod plan;
@@ -17,6 +18,7 @@ pub mod tell;
 #[cfg(test)]
 mod tests;
 
+pub use identity::Identity;
 pub use ids::{
     Anchor, Baseline, Id, IdRef, Keeper, NamesIds, Node, Object, PeerGeneration, Reference,
     SeenRef, Token,

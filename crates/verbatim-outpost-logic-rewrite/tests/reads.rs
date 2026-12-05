@@ -9,17 +9,19 @@ use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
     Ancestors, Barrier, BatchStep, Caret, CaretWait, Check, Chunks, Condition as When, Done, Holds,
-    IsOneOf, Known, Move, Op, Point, PointOf, Read, Related, Relation, Select, StepOutcome,
-    StepPlace, StepRefusal, Subject, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
+    IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Related, Relation, Select,
+    StepOutcome, StepPlace, StepRefusal, Subject, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{Bound, CancelReason, Item, Outcome, Part, Time, ToPeer, Told};
-use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues};
+use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSummary};
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
+use verbatim_world::format::{Action, ElementId, Span};
+use verbatim_world::{Deed, SimTime};
 
 const SWITCHING_WINDOWS: &str = include_str!(
     "../../verbatim-core-rewrite/src/features/focus/scenarios/switching_windows/world-1.jsonl"
@@ -103,7 +105,7 @@ fn a_caret_key_is_read_once_its_effect_shows() {
     let [Done::Read(node), Done::Caret(start), Done::ReadText(before)] = done.as_slice() else {
         panic!("{done:?}");
     };
-    assert_eq!((start.char_offset, start.reported), (Some(0), true));
+    assert_eq!(start.char_offset, Some(0));
     assert_eq!(texts(before), ["one two\r"]);
 
     served.now = 1_000_400;
@@ -118,7 +120,6 @@ fn a_caret_key_is_read_once_its_effect_shows() {
             unit: false,
             line: false,
         },
-        passed_at: Time(1_000_400),
         poll_us: 10_000,
         bound_us: 100_000,
         events: true,
@@ -182,7 +183,6 @@ fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) {
                 unit: true,
                 line: false,
             },
-            passed_at: Time(at),
             poll_us: 10_000,
             bound_us: 100_000,
             events: true,
@@ -196,13 +196,85 @@ fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) {
 
 #[test]
 fn a_key_that_collapses_a_selection_has_had_its_effect() {
-    let mut served = Served::new(4_000_000);
+    let mut served = Served::new(3_100_000);
+    // The recorded reader selected text here, and what follows waits for it.
+    let select = Deed::Act(Action::SelectText {
+        element: ElementId("document".to_owned()),
+        span: Span(16, 16),
+    });
+    let done = served
+        .bench
+        .server
+        .borrow_mut()
+        .did(SimTime(3_100_000), select);
+    done.expect("the recording has the act");
+    served.now = 4_000_000;
     watching(&mut served, 5_000_000, None, 2);
     let done = served.bench.result(3);
     // The second watch looks at once, as the first did.
     let effect = || Done::WaitForCaret(Waited::Effect);
     assert_eq!(text(&done), text(&[effect(), effect()]));
     served.bench.no_misses();
+}
+
+#[test]
+fn a_watchs_bound_is_counted_from_its_start() {
+    let mut served = Served::new(0);
+    watching(&mut served, 500_000, Some("one "), 1);
+    served.now = 590_000;
+    served.due();
+    assert_eq!(served.outpost.next_due(), Some(Time(600_000)));
+    served.now = 600_000;
+    served.due();
+    let done = served.bench.result(3);
+    assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Bound)]));
+}
+
+/// The document's text as the world has it, but from 2.5 seconds on with no
+/// selection.
+const NO_SELECTION: &str = r#"{"text":{"t0":2500000,"t1":2500000,"element":"document","model":"uia","content":"one two\rred fox\rend\r","runs":[{"span":[0,20],"attributes":{"Culture":{"i4":2057}}}],"selection":{"complete":true,"items":[]},"caret":{"is":{"at":0,"active":true}},"visible":{"complete":true,"items":[[0,20]]},"boundaries":{"character":"code_points","word":{"starts":[0,4,8,12,16]},"line":{"starts":[0,8,16]},"paragraph":{"starts":[0,8,16]},"document":"whole"},"end":"final_mark","embedded":{"complete":true,"items":[]}}}"#;
+
+#[test]
+fn a_text_with_no_selection_has_no_caret() {
+    let mut served = Served::over(NO_SELECTION, 2_500_000);
+    served.send(1, vec![step(caret(Subject::Focus))]);
+    served.work();
+    let sent = served.bench.sent().pop().expect("an answer");
+    let Part::Final(Outcome::Result(results)) = sent.part else {
+        panic!("{sent:?}");
+    };
+    let [StepOutcome::NotThere(Missing::Object)] = results.steps.as_slice() else {
+        panic!("{results:?}");
+    };
+}
+
+#[test]
+fn a_text_with_no_selection_is_summed_up_by_its_first_line() {
+    let mut served = Served::over(NO_SELECTION, 2_500_000);
+    let read = Op::Read(Box::new(Read {
+        subject: Subject::Focus,
+        set: vec![PropertyId::TextSummary],
+    }));
+    let done = served.ask(1, vec![step(read)]);
+    let [Done::Read(read)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    let line = TextSummary::Line("one two\r".to_owned());
+    assert_eq!(
+        value(&read.values, PropertyId::TextSummary),
+        Some(&PropertyValue::TextSummary(line))
+    );
+}
+
+#[test]
+fn a_watch_that_finds_no_caret_goes_on_looking() {
+    let mut served = Served::over(NO_SELECTION, 2_400_000);
+    watching(&mut served, 2_500_000, None, 1);
+    assert_eq!(served.outpost.next_due(), Some(Time(2_510_000)));
+    served.now = 2_600_000;
+    served.due();
+    let done = served.bench.result(3);
+    assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Bound)]));
 }
 
 #[test]
@@ -219,6 +291,28 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
     let done = served.bench.result(3);
     assert_eq!(text(&done), text(&[Done::WaitForCaret(Waited::Effect)]));
     assert_eq!(served.outpost.next_due(), None);
+}
+
+#[test]
+fn an_event_of_another_followed_node_brings_no_look_forward() {
+    let mut served = Served::new(0);
+    let parent = Op::Related(Box::new(Related {
+        subject: Subject::Result(StepPlace(0)),
+        relation: Relation::Parent,
+        set: Vec::new(),
+    }));
+    let done = served.ask(5, vec![step(focus()), step(parent)]);
+    let [Done::Read(_), Done::Related(parent)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    served.follow(21, &parent[0].node);
+    watching(&mut served, 100_000, Some("one "), 1);
+    served.now = 101_000;
+    served.heard(21, EventKind::UiaTextChanged);
+    assert_eq!(served.outpost.next_due(), Some(Time(110_000)));
+    served.heard(20, EventKind::UiaTextChanged);
+    served.work();
+    assert_eq!(served.outpost.next_due(), Some(Time(111_000)));
 }
 
 #[test]
@@ -256,7 +350,6 @@ fn a_watch_cancelled_between_two_looks_releases_what_its_batch_kept() {
             unit: false,
             line: false,
         },
-        passed_at: Time(0),
         poll_us: 10_000,
         bound_us: 100_000,
         events: true,
@@ -391,6 +484,9 @@ fn a_step_is_skipped_for_its_condition_alone() {
             when(focus(), order(Point::End, Point::Start), false),
             "Skipped",
         ),
+        // Nothing is known of a test that was refused, so "unless" is no
+        // answer to it either.
+        (when(focus(), found(9), true), "Skipped"),
     ];
     let (steps, expected): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
     served.send(2, steps);

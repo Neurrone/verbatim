@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
+use super::identity::Identity;
 use super::ids::{IdRef, Node, Token, names_no_ids};
 use super::message::{Program, Time};
 use crate::event_kind::{EventKind, Merge};
@@ -104,6 +105,19 @@ impl Tell {
     #[must_use]
     pub const fn program(&self) -> Program {
         Program(self.process)
+    }
+
+    /// Which object it is about, `None` when nothing tells it from another,
+    /// and for a followed node, which its follow names.
+    #[must_use]
+    pub fn identity(&self) -> Option<Identity> {
+        match &self.object {
+            Told::Element { runtime_id, .. } | Told::Followed { runtime_id } => {
+                Identity::element(runtime_id.clone())
+            }
+            Told::Msaa(ids) => Some(Identity::object(*ids)),
+            Told::Node(_) => None,
+        }
     }
 
     /// The event's key, `None` for one never merged.

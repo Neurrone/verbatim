@@ -901,7 +901,7 @@ impl Sim {
             Some(job) => job(key, found),
             None => jobs::caret(key, read, found),
         };
-        self.feed(Input::Pressed(press, Some(job)));
+        self.feed(Input::Pressed(press, Some(job.into())));
         if self.profile.faults && self.chooser.draw(Stream::Script, 8) == 7 {
             let at = after(self.now, 10_000);
             self.later.push((at, Later::ResetKeys));

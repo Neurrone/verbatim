@@ -4,14 +4,16 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{EndReason, Item, Outcome, RequestNumber, fixtures};
+use verbatim_model::peer::batch::Subject;
+use verbatim_model::peer::{Item, RequestNumber, fixtures, step};
 use verbatim_model::request::FollowGroup;
-use verbatim_model::{KeySeq, UtteranceId};
+use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State, UtteranceId};
 
 use super::front::focus;
+use super::requests::found;
 use super::{APP, OTHER, Rig, activated, at, plan, says, unheld};
-use crate::probe::{self, Job, Woke};
-use crate::{Core, Cx, Input, Peer, Speech, Ticket, Unkept};
+use crate::probe::{self, Job, Nothing, Woke};
+use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, Ticket, Unkept};
 
 /// What a result comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +47,7 @@ fn unkept(cx: &mut Cx, of: Of, then: fn() -> Job) -> Unkept<'_> {
             let node = node.expect("a focus");
             cx.watch(&node, FollowGroup::Base, move |_tell| then())
         }
-        Of::Time => cx.due_in(DELAY, then()),
+        Of::Time => cx.due_in(DELAY, then),
         Of::Speech => cx.say_marked(Speech::at_mark(then()).then("text")),
     }
 }
@@ -304,6 +306,50 @@ fn marks_run_their_jobs_in_order_with_those_the_voice_skipped() {
 }
 
 #[test]
+fn speech_in_parts_comes_after_its_mark() {
+    let (mut rig, _) = rig();
+    let says = Job::new("says", |mut cx: Cx| async move {
+        let speech = Speech::at_mark(probe::spoken(5));
+        let speech = speech.then([Span::label("Inner"), Span::position(1, Some(4))]);
+        cx.say_marked(speech)
+            .keep(|core, speech| core.features.probe.keep_speech(5, speech));
+        Ok(())
+    });
+    let effects = rig.driver.step(Input::Probe(says), rig.now).into_iter();
+    let mut said = effects.filter_map(|effect| match effect {
+        Effect::Say(_, _, speech) => Some(speech),
+        _ => None,
+    });
+    let said = said.next().expect("it speaks");
+    let parts = said.segments().iter().map(|part| part.content.clone());
+    let expected = [
+        SegmentContent::Mark(SpeechMark(0)),
+        SegmentContent::Label("Inner".to_owned()),
+        SegmentContent::Position {
+            position: 1,
+            set_size: Some(4),
+        },
+    ];
+    assert_eq!(parts.collect::<Vec<_>>(), expected);
+    marks(&mut rig, 1, 0);
+    assert_eq!(rig.woke(), [Woke::Spoken(5)]);
+}
+
+#[test]
+fn speech_with_nothing_in_it_is_not_sent() {
+    let mut rig = Rig::new();
+    rig.does(|cx| {
+        cx.say("");
+        cx.say(String::new());
+        cx.say([]);
+        cx.say(Vec::new());
+        cx.say([Span::label(""), Span::value("")]);
+        cx.say([Span::label(""), Span::state(State::Selected)]);
+    });
+    assert_eq!(rig.took(), ["say "], "the state alone");
+}
+
+#[test]
 fn speech_cut_off_drops_the_marks_it_did_not_reach() {
     let (mut rig, _) = rig();
     says_marks(&mut rig, 10);
@@ -367,44 +413,19 @@ fn two_utterances_each_get_their_own_marks() {
     assert_eq!(rig.woke(), [10, 11, 20, 12, 21, 22].map(Woke::Spoken));
 }
 
-/// Whether anything is to come of the speech place's tickets.
-fn waits(core: &Core) -> bool {
-    let mut tickets = core.features.probe.speech().values();
-    tickets.any(|ticket| core.is_waiting(ticket))
-}
-
-/// Says whether more is to come of what it is the last result of.
-fn tells_waits() -> Job {
-    Job::new("waits", |mut cx: Cx| async move {
-        let waits = cx.read(waits);
-        cx.say(format!("{waits}"));
-        Ok(())
-    })
-}
-
 #[test]
-fn a_ticket_is_waiting_until_the_last_job_of_its_starts() {
-    for of in EACH {
-        let (mut rig, _) = rig();
-        rig.does(move |cx| {
-            unkept(cx, of, tells_waits)
-                .keep(|core, ticket| core.features.probe.keep_speech(0, ticket));
-        });
-        let asked = rig.last(APP);
-        assert!(waits(&rig.driver.core()), "{of:?}, before its result");
-        holds(&mut rig);
-        comes(&mut rig, of, asked, 1);
-        match of {
-            Of::Watch => {
-                let gone = Outcome::Ended(EndReason::FollowEnded);
-                rig.send(rig.generation(APP), fixtures::ended(asked, gone));
-            }
-            Of::Call | Of::Time | Of::Speech => {}
-        }
-        assert!(
-            waits(&rig.driver.core()),
-            "{of:?}, with its job in the line"
-        );
-        assert_eq!(frees(&mut rig), ["say false"], "{of:?}");
-    }
+fn another_node_in_the_records_place_ends_the_watch_of_the_last() {
+    let (mut rig, _) = rig();
+    rig.does(|cx| {
+        let node = cx.read(|core| core.features.probe.node().cloned());
+        let node = node.expect("a focus");
+        cx.watch(&node, FollowGroup::Base, probe::told)
+            .keep(move |core, watch| core.features.probe.commit(Some(node), watch));
+        let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
+        cx.call(&at(APP, 1), read, probe::found)
+            .keep(|core, read| core.features.probe.keep_read(read));
+    });
+    rig.took();
+    rig.answer(APP, found(2));
+    assert_eq!(rig.took(), ["cancel 40 Withdrawn"]);
 }

@@ -12,6 +12,8 @@
 //! - Each record of the roots carries the `NotSend` marker.
 //! - A module has at most one `fixture`.
 //! - Core mints no id and makes no reference.
+//! - A feature reads no runtime id and no reference's id: it compares objects
+//!   with `Identity::is`, since an MSAA object has no runtime id.
 //!
 //! The model's messages are exempt: each is parsed into a record at the
 //! boundary.
@@ -70,6 +72,15 @@ fn visibility(line: &str) -> (&str, &str) {
     };
     let (visibility, rest) = line.split_at(end);
     (visibility, rest.trim_start())
+}
+
+/// The finding of a feature's line that reads what an object's identity is
+/// made of.
+fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
+    let features = path.contains("/src/features/") || path.ends_with("/src/features.rs");
+    let ids = words(text).any(|word| ["RuntimeId", "runtime_id"].contains(&word));
+    (features && (ids || text.contains(".id()")))
+        .then(|| format!("{path}:{line}: compare objects with `Identity::is`"))
 }
 
 /// The findings in `sources`, a crate's files by path, each starting with
@@ -156,6 +167,7 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
                     "{path}:{line}: Core makes no reference: it takes each from the message that brings it"
                 ));
             }
+            found.extend(reads_ids(path, line, text));
         }
     }
     for (path, field) in records {
@@ -245,6 +257,24 @@ mod tests {
                 "fn of(id: Id) {\n    IdRef::<Node>::sent(id, None);\n}\nenum Stage",
                 6,
                 "Core makes",
+            ),
+            (
+                "enum Stage",
+                "type Last = Option<RuntimeId>;\nenum Stage",
+                5,
+                "compare objects with `Identity::is`",
+            ),
+            (
+                "enum Stage",
+                "fn of(told: &Told) {\n    told.runtime_id;\n}\nenum Stage",
+                6,
+                "compare objects with `Identity::is`",
+            ),
+            (
+                "enum Stage",
+                "fn of(one: &IdRef<Node>, other: &IdRef<Node>) {\n    one.id() == other.id();\n}\nenum Stage",
+                6,
+                "compare objects with `Identity::is`",
             ),
         ] {
             let found = found(&FOCUS.replacen(from, to, 1));

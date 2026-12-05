@@ -164,11 +164,13 @@ impl Cx {
         self.with(true, |shared| change(&mut shared.core));
     }
 
-    /// Speaks.
+    /// Speaks, unless there is nothing to say.
     pub fn say(&mut self, speech: impl Into<Speech>) {
         let speech = speech.into();
         self.with(true, |shared| {
-            shared.say(speech);
+            if !speech.is_empty() {
+                shared.say(speech);
+            }
         });
     }
 
@@ -257,9 +259,10 @@ impl Cx {
         Unkept { cx, ticket }
     }
 
-    /// Queues `job` once `delay` has passed.
-    pub fn due_in(&mut self, delay: Duration, job: impl Into<Job>) -> Unkept<'_> {
-        let job = job.into();
+    /// Queues the job that `job` gives once `delay` has passed. `job` captures
+    /// nothing, so the job reads what is true when it runs.
+    pub fn due_in<J: Into<Job>>(&mut self, delay: Duration, job: fn() -> J) -> Unkept<'_> {
+        let job = job().into();
         let ticket = self.with(true, |shared| shared.due_in(delay, job));
         let cx = Lent(self);
         Unkept { cx, ticket }

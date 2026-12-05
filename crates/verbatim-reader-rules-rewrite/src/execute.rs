@@ -86,7 +86,8 @@ impl From<Unanswered> for StepOutcome {
 
 type Answered<T> = Result<T, Unanswered>;
 
-/// Of a reference to an object no longer there, or of the wrong sort.
+/// Of a reference to an object no longer there, of the wrong sort, or of
+/// another reader.
 const GONE: Unanswered = Unanswered::NotThere(Missing::Id);
 
 const UNSUPPORTED: Unanswered = Unanswered::Refused(StepRefusal::Unsupported);

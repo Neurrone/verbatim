@@ -55,11 +55,6 @@ impl Ticket {
             _not_send: NotSend::default(),
         }
     }
-
-    /// What its result comes from.
-    pub(crate) const fn of(&self) -> Awaited {
-        self.of
-    }
 }
 
 impl Drop for Ticket {
@@ -155,11 +150,6 @@ impl Timers {
         let number = TimerNumber(self.last);
         self.waiting.insert(number, (time, timed));
         number
-    }
-
-    /// Whether `timer` has yet to fire.
-    pub(crate) fn awaits(&self, timer: TimerNumber) -> bool {
-        self.waiting.contains_key(&timer)
     }
 
     /// The earliest timer due by `now`, which leaves the table.

@@ -63,7 +63,7 @@ pub enum Input {
     PipeEnded(PeerGeneration),
     /// A key was pressed, which this job handles, if any. The job owns the
     /// key if the hook held it.
-    Pressed(Press, Option<probe::Job>),
+    Pressed(Press, Option<Job>),
     /// The hook deferred a key behind a held one.
     Deferred {
         /// The key.
@@ -377,12 +377,13 @@ impl Shared {
     // Inputs.
 
     fn take(&mut self, input: Input) {
+        // Counted here alone, whatever becomes of it.
+        if let Input::Answer(from, _) | Input::Undecoded(from) = &input {
+            self.count(*from);
+        }
         match input {
             Input::Answer(from, answer) => self.answered(from, answer),
-            Input::Undecoded(from) => {
-                self.count(from, Fate::Refused);
-                self.log(Decision::Malformed(from, None));
-            }
+            Input::Undecoded(from) => self.log(Decision::Malformed(from, None)),
             Input::PipeEnded(from) => self.end_generation(from, NoAnswer::ReaderEnded),
             Input::Pressed(press, job) => self.pressed(press, job),
             Input::Deferred { stroke, pressed } => {
@@ -401,7 +402,7 @@ impl Shared {
         }
     }
 
-    fn pressed(&mut self, press: Press, job: Option<probe::Job>) {
+    fn pressed(&mut self, press: Press, job: Option<Job>) {
         self.core.queue.pressed(press.key);
         let held = press.held.map(|stroke| {
             let at = after(press.at, RELEASE_AFTER);
@@ -410,7 +411,7 @@ impl Shared {
             HeldKey::new(press.key, self.core.timers.drops())
         });
         if let Some(job) = job {
-            self.arrive(Kind::Command, job.into(), held, None);
+            self.arrive(Kind::Command, job, held, None);
         }
     }
 
@@ -427,13 +428,13 @@ impl Shared {
     }
 
     /// Counts a message of `from`'s, which shows that it lives.
-    fn count(&mut self, from: PeerGeneration, fate: Fate) {
+    fn count(&mut self, from: PeerGeneration) {
         let silent = after(self.core.now, SILENT_FOR);
         let probed = after(self.core.now, PROBED_FOR);
         let Some(up) = self.core.links.up(from) else {
             return;
         };
-        up.counted.count(fate);
+        up.counted.count(Fate::Stepped);
         match &mut up.life {
             Life::Heard(due) => *due = self.core.timers.at(silent, Timed::Silent(from)),
             Life::Probed(ping) => {
@@ -453,12 +454,10 @@ impl Shared {
             return;
         };
         let Some(out) = up.out.get(&number) else {
-            self.count(from, Fate::Late);
             self.log(Decision::Late(number));
             return;
         };
         let answer = answer.parse(from, out.program, &mut up.brought);
-        self.count(from, Fate::Stepped);
         match answer.part {
             Part::Item { item, .. } => self.item(from, number, item),
             Part::Final(outcome) => {
@@ -772,16 +771,19 @@ impl Shared {
     ) {
         let run = self.run_of(reader);
         let asked = run.and_then(|to| Ok((to, links::batch(posed.asked, &posed.names, to)?)));
-        let named = posed.names.iter().flatten().next();
-        let link = run.ok().and_then(|run| self.core.links.get(run));
+        let run = run.ok();
+        let named = posed.names.iter().flatten();
+        let mut own = named.filter(|object| Some(object.of()) == run);
+        let window = own.clone().find_map(|object| object.window());
+        let link = run.and_then(|run| self.core.links.get(run));
         let role = link.and_then(|link| link.peer.role());
         let program = role.and_then(Role::program);
-        let program = program.or_else(|| named.and_then(|object| object.program()));
+        let program = program.or_else(|| own.next()?.program());
         let mut out = Out {
             owner: owner(posed.deliver),
             _names: posed.names,
             program,
-            window: posed.window,
+            window: posed.window.or(window),
             sent: self.core.now,
             due: None,
         };

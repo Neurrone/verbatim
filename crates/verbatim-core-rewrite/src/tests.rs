@@ -481,7 +481,6 @@ fn caret_read() -> Outcome {
         selection: None,
         held: fixtures::sent(2, 1),
         offsets: None,
-        reported: true,
         char_offset: None,
     };
     Outcome::Result(Results {
@@ -500,7 +499,6 @@ fn caret_watch(from: IdRef<Baseline>) -> step::WaitForCaret {
             unit: true,
             line: true,
         },
-        passed_at: Time(0),
         poll_us: MIN_POLL_US,
         bound_us: 0,
         events: false,
@@ -539,7 +537,7 @@ fn caret_key<F: Future<Output = Result<(), NoAnswer>> + 'static>(
 /// A press that no key is held for.
 fn unheld(rig: &mut Rig, job: Job) {
     let press = Press::new(KeySeq::new(9), None, rig.now);
-    rig.step(Input::Pressed(press, Some(job)));
+    rig.step(Input::Pressed(press, Some(job.into())));
 }
 
 /// A probe that only says `text`.

@@ -10,8 +10,8 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::{ended, request, result, text};
 use verbatim_model::peer::{
-    Answer, CancelReason, EndReason, IdRef, Item, Outcome, Part, ProcessKey, Refusal, Tell, Time,
-    Token, Told,
+    Answer, CancelReason, EndReason, Id, IdRef, Item, Keeper, Outcome, Part, ProcessKey, Refusal,
+    Tell, Time, Token, Told,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
@@ -418,6 +418,32 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
 }
 
 #[test]
+fn a_probe_of_one_window_decides_no_others() {
+    let mut served = Served::following(&[]);
+    let mut platform = served.bench.platform(0);
+    let pane = platform.window_element(WindowHandle(34), &[uia::NATIVE_WINDOW]);
+    served.uia_of(EventKind::UiaFocus, pane.expect("a pane"));
+    served.work();
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let probed = served.told().into_iter().map(|tell| {
+        let probe = tell.checked.and_then(|checked| checked.probe);
+        probe.map(|probe| probe.window.0)
+    });
+    assert_eq!(probed.collect::<Vec<_>>(), [Some(34), Some(31)]);
+}
+
+#[test]
+fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
+    let mut served = Served::following(&[]);
+    served.uia(EventKind::UiaFocus);
+    served.process.1 = Some(running(2));
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    assert_eq!(served.told().len(), 1);
+}
+
+#[test]
 fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
@@ -699,6 +725,33 @@ fn it_reads_only_what_it_heard() {
     served.send(2, vec![focus]);
     let refused = Outcome::Refused(Refusal::Unsupported);
     assert_eq!(served.bench.did(), [Did::Sent(ended(request(2), refused))]);
+}
+
+/// Core takes both answers alike
+/// (`an_old_generations_id_is_sent_as_one_that_names_nothing`).
+#[test]
+fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
+    let mut served = Served::following(&[]);
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let own = token(&served.told().pop().expect("a tell"));
+    let other = IdRef::sent(Id::mint(Keeper::Elsewhere, 0), None);
+    served.send(2, vec![read(&other)]);
+    let not_there = ended(request(2), Outcome::NotThere);
+    assert_eq!(served.bench.did(), [Did::Sent(not_there)]);
+    served.send(3, vec![read(&other), read(&own)]);
+    served.work();
+    let sent = served.bench.sent().pop().expect("an answer");
+    let Part::Final(Outcome::Result(results)) = sent.part else {
+        panic!("{sent:?}");
+    };
+    assert!(
+        matches!(
+            results.steps.as_slice(),
+            [StepOutcome::NotThere(Missing::Id), StepOutcome::Done(_)]
+        ),
+        "{results:?}"
+    );
 }
 
 fn gone() -> Item {

@@ -545,8 +545,8 @@ fn on_command(cx: &mut Cx, command: &str, _: Trigger) -> Result<(), Error> {
         }
         return Ok(());
     };
-    let title: Title = cx.read_one(&foreground.node)?; // one read, a fresh name
-    let text = title.name.map(|n| n.0).filter(|t| !t.trim().is_empty())
+    let title = cx.read_one::<Title>(&foreground.node).ok(); // one read, a fresh name; a failure falls back too
+    let text = title.and_then(|t| t.name).map(|n| n.0).filter(|t| !t.trim().is_empty())
         .or_else(|| ctx.foreground_application.as_ref().map(|a| a.name.clone()))
         .unwrap_or_else(|| cx.message(msg!("no-title")));
     match command {
@@ -609,15 +609,16 @@ NVDA's `calculator.py`: digit keys pass through and set a flag (185 to 190); Ent
 ```toml
 [[commands]]
 id = "digit"
-gestures = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "numlocknumpad0", "numlocknumpad9"]
+gestures = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    "numlocknumpad0", "numlocknumpad1", "numlocknumpad2", "numlocknumpad3", "numlocknumpad4",
+    "numlocknumpad5", "numlocknumpad6", "numlocknumpad7", "numlocknumpad8", "numlocknumpad9"]
 pass-through = true
 description = "calculator-digit"
 
 [[hooks]]
 hook = "on-event"
-kinds = ["notification"]
+kinds = ["notification"]   # every one, since each clears the flag
 backend = "uia"
-match = { activity-id = "DisplayUpdated" }
 ```
 
 ```rust
@@ -630,8 +631,9 @@ fn on_command(&mut self, _: &mut Cx, _: &str, _: Trigger) { self.no_result_key =
 
 fn on_event(&mut self, cx: &mut Cx, event: &Event) -> Verdict {
     let skip = std::mem::take(&mut self.no_result_key);
+    if event.activity_id() != Some("DisplayUpdated") { return Verdict::Pass; }
     let Some(window) = cx.context().subject.as_ref().map(|s| s.window()) else { return Verdict::Pass };
-    let Ok(children) = results(cx, &window) else { return Verdict::Pass }; // one read (section 1)
+    let Ok(children) = results(cx, &window) else { return Verdict::Drop }; // one read (section 1); NVDA says nothing when it fails
     let entry = children.first().and_then(|c| c.automation_id.as_ref())
         .is_some_and(|id| NO_ENTRY_ANNOUNCEMENTS.contains(&id.0.as_str()));
     if entry && skip { return Verdict::Drop; }

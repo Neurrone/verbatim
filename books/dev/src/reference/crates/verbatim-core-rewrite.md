@@ -73,12 +73,8 @@ itself included for the requests it asks.
 
 A late result is asked for with `Cx::call`, `Cx::watch`, `Cx::due_in` or
 `Cx::say_marked`, each given the job it becomes. Each returns an `Unkept`, whose
-`keep` puts the `Ticket` in a record:
-
-```rust,ignore
-cx.call(&node, step, Job::Read)
-    .keep(|core, ticket| core.focus.reading(ticket));
-```
+`keep` puts the `Ticket` in a record, as the examples in the crate's own
+documentation show.
 
 An `Unkept` borrows the job's `Cx` until it is dropped, so the job can't wait
 before `keep`. Without `keep`, the result is cancelled.
@@ -88,7 +84,7 @@ utterance. Its job waits in `links::Owner`, in `Timers` or in `Utterances` until
 it is due, and then in the line, where `Waiting::of` has the same `Awaited`.
 Dropping the ticket sends it on a channel that the driver reads before each job
 starts. `Shared::unwanted` then cancels it, and `Queue::forget` removes its
-waiting jobs. `Core::is_waiting` looks in all those places.
+waiting jobs.
 
 A watch is a request with no due time, so no check judges it. Its ending is
 logged as `Decision::WatchEnded`, and no job is told.
@@ -105,6 +101,15 @@ record alone, and may get an event that only another wanted.
 `Shared.programs` keeps the programs the listener told of, so that the next one
 tells which have closed.
 
+## Speech
+
+`Cx::say` takes a `Speech`, made from text or from `Span`s, and sends none that
+has only empty text. A `Span` is one
+part, such as a name, a state or a position, which the speech process puts into
+words. A feature that needs another kind adds its constructor to
+`machinery/speech.rs`. Only `Speech::at_mark` and `Marked::then_mark` make a
+mark, each with its job.
+
 ## Held views
 
 Each message to a peer carries the ids of that peer's objects that Core has a
@@ -113,9 +118,9 @@ it brought, and the list is made from those that live as the message is sent. A
 job or a record keeps an `IdRef` like any other value.
 
 As a question is asked, the records of the objects in its steps move into the
-request's `Out`, which keeps them while it is out (`links::batch`). One about an
-object of an ended generation, or of another reader, is answered "not there",
-unsent.
+request's `Out`, which keeps them while it is out. An object of another generation
+than the one asked is sent as an id that names nothing (`links::batch`). A question
+about an object whose reader has ended is answered "not there", unsent.
 
 Core logs `Decision::ManyHeld` once for a generation that has more than
 `links::MOST_HELD` objects held, and `Dump::held` counts them.
@@ -166,6 +171,11 @@ does not. A job learns what became of its key from the call that sends it.
 `Cx::send_key` fails only for a key that will never be sent, dropped by a desktop
 switch or a reset of the hook's line. `Cx::send_key_then_ask` asks what the key
 did, so it also fails for one already sent or never held.
+
+The keyboard hook asks Core two things, in `features.rs`, where a feature adds
+its line. `features::focus_text` says what text the focus has, by which the hook
+holds caret keys. `features::command` gives the job that a gesture queues, as its
+key is pressed. `Input::Pressed` carries that job.
 
 ## Tests
 
