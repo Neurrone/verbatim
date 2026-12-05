@@ -133,9 +133,11 @@ The inventory, because parity work will meet every one:
   plus *auto-select detection* (`EditableTextWithAutoSelectDetection`):
   detecting selection changes by comparison for controls that fire
   no selection events.
-- `InputFieldWithSuggestions` — the suggestion sounds: earcons when
-  a search box's suggestion list appears and disappears, plus
-  suggestion-count reporting.
+- `InputFieldWithSuggestions` — the suggestion sounds: when a search
+  box's suggestion list appears it shows "Suggestions" in braille and,
+  with the auto-suggestion sound setting on, plays an earcon, and it
+  plays another as the list disappears; no count is reported
+  (NVDAObjects/behaviors.py 205 to 235).
 - `CandidateItem` — IME candidate presentation
   ([Keyboard input](input.md)).
 - `RowWithFakeNavigation`, `RowWithoutCellObjects`, `_FakeTableCell`
@@ -152,8 +154,10 @@ The inventory, because parity work will meet every one:
   `Notification` when its role is help balloon, spoken, as a focus is,
   when "report help balloons" is on, which it is by default. A
   notification's alert event is spoken the same way.
-- `FocusableUnfocusableContainer` — the workaround mixin for
-  containers that take focus but shouldn't present it.
+- `FocusableUnfocusableContainer` — makes an unfocusable container
+  (an ARIA application with no tab index, for one) focusable: it
+  reports itself as focusable, and focusing it focuses its first
+  focusable descendant (behaviors.py 971 to 982).
 
 ### How a progress bar reports its value
 

@@ -1,8 +1,10 @@
 # App modules, global plugins, and add-ons: the mechanism
 
 This file documents the *hook points* NVDA gives per-application and
-global extension code — the machinery Verbatim's extension system and
-the app-module porting track measure against. Individual app modules'
+global extension code — the machinery Verbatim's extension system,
+and the extensions phase that ports NVDA's application modules
+([`docs/roadmap/extensions.md`](../roadmap/extensions.md)), measure
+against. Individual app modules'
 behavior is deliberately out of scope (per this folder's rules); the
 apps whose support needed core/C++ assistance have their own files
 ([Office through COM](office-com.md), [Virtual buffers](virtual-buffers.md), [Process injection](process-injection.md)).

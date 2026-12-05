@@ -47,10 +47,14 @@ Two stages, both in `nvdaHelper/remote/injection.cpp`:
    - registers per-thread `WH_GETMESSAGE` and `WH_CALLWNDPROC` windows
      hooks (`inProcess.cpp`) so in-process features can observe
      messages, and API-hooks selected functions (import/inline hooking
-     via the vendored minhook; e.g. `SetWindowsHookExA` is wrapped so
+     via Microsoft Detours, vendored under `include/` and wrapped by
+     `nvdaHelper/common/apiHook.cpp`; e.g. `SetWindowsHookExA` is wrapped so
      NVDA's W hooks stay ahead of other software's A hooks),
-   - registers in-context winevent hooks for the events in-process
-     features need (live regions, typed characters, display model),
+   - registers one in-context winevent hook for every event
+     (`EVENT_MIN` to `EVENT_MAX`) in this process alone
+     (`injection.cpp` 159), whose callback hands each event to the
+     in-process features that want it (live regions, typed
+     characters, display model),
    - registers the COM proxies the process may lack: IAccessible2 and
      ISimpleDOM (`COMProxyRegistration.cpp`, activation-context based,
      no registry writes),
@@ -58,18 +62,21 @@ Two stages, both in `nvdaHelper/remote/injection.cpp`:
      and connects the client bindings back to NVDA's endpoint.
 
 Bitness/architecture: `nvdaHelperRemote` is built per-arch (x86, x64,
-ARM64). NVDA's process is x86; Windows only injects matching-arch hook
-DLLs, so NVDA spawns tiny *remote loader* processes
-(`nvdaHelper/remoteLoader/loader.cpp`; `_RemoteLoader` instances for
-x86/AMD64/ARM64 in `NVDAHelper.initialize`) whose job is to register
-the same in-context hooks from an executable of the right architecture.
+ARM64). NVDA's own process is x64 or ARM64, the architecture of its
+Python build (`coreArchLibPath`, NVDAState.py 239 to 248). Windows only
+injects matching-arch hook DLLs, so NVDA spawns tiny *remote loader*
+processes (`nvdaHelper/remoteLoader/loader.cpp`) for each other
+architecture the system runs: x86 on an x64 system, and x86, ARM64
+and, on Windows 11, x64 on an ARM64 system (`_RemoteLoader` instances
+in `NVDAHelper.initialize`, NVDAHelper/__init__.py 871 to 886). Each
+registers the same in-context hooks from an executable of the right
+architecture.
 
 Lifecycle care: on process exit the DLL unhooks everything from
 `DllMain` `DLL_PROCESS_DETACH`; the in-process manager also watches
 NVDA's liveness (so an NVDA crash doesn't leave hooks calling into a
 dead endpoint), and `injection_terminate` tears down the desktop-wide
-hooks when NVDA exits. Injection is disabled entirely when NVDA runs
-as a Windows Store app (`NVDAHelper.initialize`).
+hooks when NVDA exits.
 
 ## What runs in-process (the inventory)
 
@@ -93,8 +100,9 @@ inside the target process:
 - `sysListView32.cpp` — bulk retrieval of list view item data (the
   `LVM_*` message protocol requires shared-memory gymnastics
   cross-process; in-process it is direct).
-- `apiHooks.cpp`, `inProcess.cpp`, `nvdaController.cpp`,
-  `rpcSrv.cpp` — plumbing for all of the above.
+- `inProcess.cpp`, `injection.cpp`, `nvdaController.cpp`,
+  `rpcSrv.cpp`, with `nvdaHelper/common/apiHook.cpp` — plumbing for
+  all of the above.
 
 ## Design properties worth noting
 

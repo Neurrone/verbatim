@@ -163,11 +163,13 @@ treats a window through UIA or leaves it to MSAA/IA2:
    blocking cross-process call, run through
    `watchdog.cancellableExecute` because it freezes on hung apps.
 6. Even with a native provider: Word documents use UIA only per
-   `shouldUseUIAInMSWord` (config three-way: always / when suitable /
-   only when injection is impossible — older Office builds had
-   unworkable UIA, and the object model is still richer;
-   [Office through COM](office-com.md)), and Excel `EXCEL7` prefers the object model
-   whenever in-process injection succeeded.
+   `shouldUseUIAInMSWord` (lines 298 to 327): always when the user
+   asks for always or NVDA cannot inject; otherwise, under the
+   default "where suitable", only on Windows 11 with Office
+   16.0.15000 or later, older Office builds having unworkable UIA
+   ([Office through COM](office-com.md)). Excel `EXCEL7` prefers the
+   object model whenever in-process injection succeeded, unless
+   `useInMSExcelWhenAvailable` is on (lines 1302 to 1320).
 
 The verdict is cached for 500 ms. `UiaHasServerSideProvider` reports no
 provider when the window does not answer in time (three seconds for

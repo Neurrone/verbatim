@@ -68,18 +68,24 @@ endpoint (`_getCheckURL`, with a mirror override), sending version
 and anonymized capability stats (which synth/braille drivers are in
 use — `getQualifiedDriverClassNameForStats`); persistent state
 (`state`) tracks the pending download so an update survives restarts.
-Downloads are verified by certificate pinning against known
-failure modes (`CERTIFICATE_VERIFY_FAILED` handling) and the
-downloaded launcher's signature; installation is the launcher run
-elevated. Update checking is disabled in secure mode and can be
+There is no certificate pinning: TLS trusts Windows' root
+certificates, and when verification fails with
+`CERTIFICATE_VERIFY_FAILED` NVDA asks Windows to fetch its trusted
+roots and retries once (updateCheck.py 240 to 250, #4803). The
+downloaded launcher is checked against the SHA1 hash the update check
+returned (`launcherHash`, lines 870 to 892), not against a signature;
+installation is the launcher run elevated. Update checking is disabled in secure mode and can be
 disabled by policy.
 
 ## COM registration fixes
 
 `source/COMRegistrationFixes/` is the curiosity with a lesson: a
-tool (Tools menu, elevated) that re-registers system OLE/COM
-components — `oleacc.dll` and friends, via bundled `.reg` fragments
-like `oleaccProxy.reg` — because real systems turn up with broken
+tool (Tools menu, elevated) that repairs system OLE/COM registrations
+in three steps (`fixCOMRegistrations`, COMRegistrationFixes/__init__.py
+111 to 125): it imports the bundled `oleaccProxy.reg` (the MSAA proxy
+registrations) into both the 32-bit and 64-bit registry views, and
+runs regsvr32 on `oleaut32.dll` and `actxprxy.dll` in both bitnesses —
+because real systems turn up with broken
 MSAA/IAccessible proxy registrations (typically after aggressive
 "cleaner" utilities), and the symptom is "screen reader reads
 nothing in some apps." Any MSAA-consuming product eventually meets

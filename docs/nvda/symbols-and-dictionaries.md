@@ -22,16 +22,21 @@ tables ([Braille](braille.md)).
 
 `speechDictHandler` maintains three user-level layered dictionaries,
 each a list of pattern/replacement entries applied in order:
-**default**, **voice** (per synthesizer voice), and **temporary** (this
-session only, never saved). The default and voice dictionaries are
-enabled by the `speech.speechDictionaries` setting, whose default lists
-both (`config/configSpec.py`; `speechDictHandler/types.py`, the
-`enabled` property); the built-in dictionary below is mandatory and
-ignores that setting. Entry types (`speechDictHandler/types.py`
-`EntryType`): `ANYWHERE` (plain substring), `WORD` (whole-word match)
-and `REGEXP` (Python regex with group references), each optionally
-case-sensitive. Files live per user config as `*.dic` under
-`speechDicts/`, with voice dictionaries keyed by synth and voice name
+**temporary** (this session only, never saved), **voice** (per
+synthesizer voice) and **default**. The default and voice dictionaries
+are enabled by the `speech.speechDictionaries` setting, whose default
+lists both (`config/configSpec.py`; `speechDictHandler/types.py`, the
+`enabled` property). The temporary dictionary is mandatory, like the
+built-in one below, so it is always enabled and ignores that setting
+(`speechDictHandler/definitions.py` 40 to 66). Entry types
+(`speechDictHandler/types.py` 32 to 47, `EntryType`) are seven:
+`ANYWHERE` (plain substring), `REGEXP` (Python regex with group
+references), `WORD` (word boundaries on both sides), `PART_OF_WORD`
+(a word character before or after), `START_OF_WORD` (a word boundary
+at the start and a word character at the end), `END_OF_WORD` (a word
+character at the start and a word boundary at the end) and `UNIX`
+(shell-style wildcards), each optionally case-sensitive. Files live
+per user config as `*.dic` under `speechDicts/`, with voice dictionaries keyed by synth and voice name
 (`dictFormatUpgrade.py` migrates old layouts). The GUI editor is
 under NVDA's Speech menu; entries apply immediately.
 
@@ -42,9 +47,13 @@ A fourth layer, the **built-in** dictionary, ships with NVDA as
 is always enabled (`speechDictHandler/types.py`, the `enabled`
 property) and is not user visible (the `userVisible` property), so the
 settings panel's dictionary list leaves it out and it cannot be turned
-off or edited. It is the same for every language and synthesizer, and
-it is registered last, so `speechDictHandler.processText` applies it
-after the temporary, voice and default dictionaries. Its three entries
+off or edited. It is the same for every language and synthesizer.
+`speechDictHandler.processText` applies the enabled dictionaries in
+the order they were registered: temporary, voice, default, built-in,
+then each running add-on's dictionaries, which an add-on's manifest
+declares, each mandatory or listed by the setting (definitions.py 40
+to 92). So the built-in rules run after the user's dictionaries and
+before any add-on's. Its three entries
 are case-sensitive regular expressions, each replaced by a single
 space:
 
@@ -72,7 +81,7 @@ dictionary on 2007-12-15 (2e3005086), became `builtin.dic` on
 (9fc2ccf4e, #20433) with the same output.
 
 Design points worth noting: matching is sequential over *all* entries
-of all three dictionaries on every utterance (users with thousands of
+of every enabled dictionary on every utterance (users with thousands of
 entries pay for it), replacements are plain text (a replacement is
 re-scanned by *symbol* processing but not by later dictionary
 entries), and dictionaries operate on text only — they cannot match

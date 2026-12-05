@@ -134,8 +134,9 @@ Pausing and cancelling interact through the speech state (`speech.py`):
    also substitute alternative scripts (`getAlternativeScript` —
    how quick-nav letters exist only in browse mode; [Browse mode](browse-mode.md)),
 6. the focus NVDAObject itself,
-7. focus *ancestors* (innermost last), only scripts marked
-   `canPropagate`,
+7. focus *ancestors*, nearest first (scriptHandler.py 205 to 206: the
+   ancestor list runs from the desktop down, `api.py` 138 to 146, and
+   is walked in reverse), only scripts marked `canPropagate`,
 8. configuration-profile activation scripts, then global commands
    (`globalCommands.commands` — the big default command set).
 
@@ -183,11 +184,13 @@ the injected side ([Process injection](process-injection.md)):
 
 What is echoed: a typed character is spelled only when it is not a
 control character (code points below the space character), so Tab,
-Enter, Backspace, and the Delete character some applications insert
-for Control+Backspace are never spoken by typed-character echo. Letters,
-marks, and numbers build the current word; Backspace removes its last
-character; any other character, control characters included, ends the
-word, which typed-word echo then speaks. Echo of either kind applies
+Enter and Backspace are never spoken by typed-character echo. The
+Delete character (U+007F) some applications insert for
+Control+Backspace is ignored outright: it is neither spoken nor ends
+the word (speech/speech.py 1458 to 1460). Letters, marks, and numbers
+build the current word; Backspace removes its last character; any
+other character, control characters included, ends the word, which
+typed-word echo then speaks. Echo of either kind applies
 everywhere ("always") or only when the focus is editable ("edit
 controls"), and a protected field echoes each character as a star and
 never echoes words.

@@ -296,8 +296,9 @@ base `NVDAObject`, with the ControllerFor read in the UIA object.)
 When the ControllerFor relation of a focused editable field or search
 field changes, NVDA plays its suggestions-opened sound if the field is
 the focus and now names elements, and its suggestions-closed sound
-otherwise (`EditableTextWithSuggestions.event_controllerForChange`,
-`NVDAObjects/behaviors.py` 231 to 236). Its editable-text condition
+otherwise (`InputFieldWithSuggestions.event_controllerForChange`,
+`NVDAObjects/behaviors.py` 231 to 236, which
+`EditableTextWithSuggestions` inherits). Its editable-text condition
 asks for navigable text or a text selection; the property is in its
 local, focus-following event group. A suggestion list's item status is
 handled only in app modules.

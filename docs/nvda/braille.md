@@ -52,7 +52,7 @@ region rather than the world.
 
 Text-to-cells goes through liblouis (`source/louisHelper.py`,
 bundled `louis` module) with the user's table
-(`source/brailleTables.py` — contracted and uncontracted, many
+(`source/brailleTables/` — contracted and uncontracted, many
 languages); input (typing on a braille keyboard) goes the reverse
 direction (`source/brailleInput.py`), including contracted-braille
 back-translation with correct handling of partial words (cells held

@@ -41,9 +41,12 @@ Practical behaviors worth copying:
 
 ## The viewer
 
-The log viewer (NVDA+F1) is a plain read-only text window over the
-live log with refresh — deliberately simple; filtering happens with
-browse-mode find rather than viewer features. NVDA+F1 also dumps *dev
-info for the navigator object* (a formatted property dump appended to
-the log then shown) — the everyday inspection tool, the role
-`verbatim-inspect` plays for Verbatim.
+The log viewer is a plain read-only text window over the live log
+with refresh — deliberately simple; filtering happens with
+browse-mode find rather than viewer features. NVDA+F1
+(`script_navigatorObject_devInfo`, globalCommands.py 3278 to 3291)
+logs the *developer information of the navigator object* (a formatted
+property dump) and opens the viewer at it; with logging off it only
+opens the viewer, and it is blocked in secure mode. This is the
+everyday inspection tool, the role `verbatim-inspect` plays for
+Verbatim.

@@ -27,7 +27,7 @@ word-boundary markers; you own playback entirely. Voice enumeration is
 per-user installed voice packs. Weaknesses: no third-party engine
 ecosystem (you get Microsoft's voices only), and latency that varies by
 voice class — the "natural" neural voices miss the latency bar badly at
-high rates. This is Verbatim's first driver.
+high rates.
 
 ## SAPI 5
 
@@ -79,7 +79,9 @@ untrusted engines in a separate process. Bitness bites here: a 32-bit
 engine DLL cannot load into a 64-bit process at all, so 32-bit-only
 voices (common among older commercial voices) require a 32-bit host
 process with PCM shipped across — the bridge pattern NVDA implements
-(`sapi5_32`) and Verbatim's planned native synth host generalizes.
+(`sapi5_32`). Verbatim's synthesizer host (`verbatim-synth-host`)
+generalizes the pattern: each hosted synthesizer runs in a process of
+its own, which streams PCM back to verbatim.exe.
 
 ## SAPI 4
 

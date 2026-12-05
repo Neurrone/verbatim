@@ -41,7 +41,7 @@ the injected model and returns text chunks plus rectangles;
 assembles them into a readable *screen-ordered* text: chunks sorted
 into lines by baseline with configurable ordering, whitespace
 synthesized between spatially separated chunks, offsets mapped
-bidirectionally to screen rectangles (`_getStoryFieldsAndRects`,
+bidirectionally to screen rectangles (the `_storyFieldsAndRects` property, `_get__storyFieldsAndRects`,
 `_getStoryOffsetLocations`) — which is what makes review-by-line
 match the visual layout, and mouse/touch text reporting possible in
 GDI apps. `EditableTextDisplayModelTextInfo` layers caret/selection

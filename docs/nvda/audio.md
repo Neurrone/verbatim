@@ -7,9 +7,8 @@ split, and tones.
 
 ## The player
 
-`source/nvwave.py` (`WavePlayer`, the WASAPI implementation —
-`WasapiWavePlayer` — is the only one since 2025) wraps
-`nvdaHelper/local/wasapi.cpp` (`class WasapiPlayer`):
+`source/nvwave.py` (`WavePlayer`, line 178) plays through WASAPI: it
+wraps `nvdaHelper/local/wasapi.cpp` (`class WasapiPlayer`):
 
 - Shared-mode WASAPI render per stream, with a persistent feeder
   design: `feed(data, size, onDone)` submits PCM and returns an id;
@@ -19,11 +18,13 @@ split, and tones.
   callbacks track *audible* position, not synthesis position
   ([Synth drivers](synth-drivers.md)).
 - `stop()` drops everything unplayed immediately (the instant-shutup
-  primitive), `pause(switch)`, `idle()` (mark stream done),
-  per-player volume (`setVolume`) — used by the *sound split*
-  feature (`source/audio/soundSplit.py`: NVDA speech on one stereo
-  channel, everything else on the other, via per-session channel
-  volumes).
+  primitive), `pause(switch)`, `idle()` (mark stream done), and
+  per-player channel volume (`setVolume`), which applies the sounds
+  volume to a player of sounds (`_setVolumeFromConfig`, nvwave.py
+  456 to 466). Sound split does not use it: `source/audio/soundSplit.py`
+  puts NVDA on one stereo channel and everything else on the other by
+  setting each audio session's channel volumes (`_VolumeSetter`,
+  lines 159 to 197).
 - Device selection by endpoint name with default-device tracking:
   when the configured device is "default", device-change
   notifications reopen streams on the new default; device removal

@@ -9,9 +9,11 @@ something written down.
 Rules for this folder:
 
 - **NVDA only.** These files describe NVDA's behavior and implementation,
-  not Verbatim's. Comparisons, divergence decisions, and Verbatim status
-  live in [Architecture](../../books/dev/src/explanation/architecture.md) (decisions of record) and
-  [Parity ledger](../parity/readme.md) (the per-behavior ledger).
+  not Verbatim's. Decisions of record live in
+  [Architecture](../../books/dev/src/explanation/architecture.md),
+  Verbatim's deliberate differences from NVDA in the
+  [Parity ledger](../parity/readme.md), and Verbatim's progress in the
+  [roadmap](../roadmap.md)'s checklists.
 - **Cited.** Every nontrivial claim names the NVDA source file (and
   function or class) it comes from, as a path relative to the `nvda/`
   submodule. If a claim is uncited, treat it as a summary of the cited

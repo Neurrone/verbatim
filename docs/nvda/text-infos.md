@@ -53,12 +53,13 @@ provides primitives — `_getStoryLength`, `_getTextRange(start, end)`,
 boundaries around an offset), point conversions — and the base class
 supplies the whole TextInfo contract as offset arithmetic. Notable
 subtlety handled centrally: *encoding-aware offsets*
-(`OffsetsTextInfo.encoding`, `source/textUtils.py`) — Win32 controls
+(`OffsetsTextInfo.encoding`, `source/textUtils/`) — Win32 controls
 speak UTF-16 code units, and NVDA converts between those and Python
 characters so surrogate pairs and emoji do not corrupt unit movement
-(`UtF16OffsetConverter`). Implementors include edit controls, IA2 text
-([IA2 usage](ia2.md)), virtual buffers ([Virtual buffers](virtual-buffers.md)), the display model
-([The display model](display-model.md)), and the generic fallback
+(`WideStringOffsetConverter`, textUtils/__init__.py 108).
+Implementors include edit controls, IA2 text ([IA2 usage](ia2.md)),
+virtual buffers ([Virtual buffers](virtual-buffers.md)), the display
+model ([The display model](display-model.md)), and the generic fallback
 (`NVDAObjectTextInfo` — name/value as text).
 
 **Range-based**: for backends with native range objects — UIA text
