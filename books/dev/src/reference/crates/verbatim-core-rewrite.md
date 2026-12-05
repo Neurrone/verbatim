@@ -256,8 +256,12 @@ set with each behaviour's facts, one `Option` field per behaviour that keeps
 any (`edit`, an edit field's `EditFacts`), so a behaviour with facts is present
 exactly when its facts are. `behaviours::of(read, rules)` chooses them:
 `choose` ports NVDA's predicates in NVDA's order over a `ClassRead`, the
-control's role, nearest window's class and whether it has a text pattern,
-made where they are chosen and never kept; `Rules::apply` then applies
+control's role, nearest window's class, whether it has a text pattern and,
+for an MSAA object, the ids its identity holds, made where they are chosen and
+never kept. The ids decide whether the object is its window's client object,
+the only object NVDA gives its window's classes, so that an `Edit` or rich
+edit window's client object is an edit field and its scroll bars are not.
+`Rules::apply` then applies
 each layer's `behaviours` rule, lowest first, removing then adding; and `needs`
 brings back what each remaining behaviour needs. The commit reads each control
 as a `ControlRead`, keeps its `FocusRead` part, and chooses the entry's

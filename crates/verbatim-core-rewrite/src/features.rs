@@ -13,7 +13,7 @@ pub mod tree_view;
 
 use verbatim_model::FocusTextKind;
 use verbatim_model::peer::batch::Filters;
-use verbatim_model::peer::{property_set, props};
+use verbatim_model::peer::{Identity, property_set, props};
 
 use crate::core::Core;
 use crate::machinery::commands::{self, Command};
@@ -52,9 +52,10 @@ property_set! {
 }
 
 impl ControlRead {
-    /// What is kept of it, and what its behaviours are chosen from.
+    /// What is kept of it, and what its behaviours are chosen from, with
+    /// the `identity` it was read with.
     #[must_use]
-    pub fn split(&self) -> (FocusRead, behaviours::ClassRead) {
+    pub fn split(&self, identity: Option<&Identity>) -> (FocusRead, behaviours::ClassRead) {
         let kept = FocusRead::new(FocusReadFields {
             name: self.name().cloned(),
             role: self.role().copied(),
@@ -66,6 +67,7 @@ impl ControlRead {
             self.role().copied(),
             self.window_class().cloned(),
             self.text_pattern().copied(),
+            identity.and_then(Identity::msaa_ids),
         );
         (kept, class)
     }

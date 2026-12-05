@@ -135,6 +135,16 @@ impl Identity {
         }
     }
 
+    /// An MSAA object's ids: those its event named, or the address it was
+    /// read at; `None` for an element.
+    #[must_use]
+    pub const fn msaa_ids(&self) -> Option<MsaaIds> {
+        match self.0 {
+            Which::Object { ids, .. } => Some(ids),
+            Which::Element(_) => None,
+        }
+    }
+
     /// The object as a walk up the tree stops at it, `None` for an MSAA
     /// object, which a walk meets by its node.
     #[must_use]

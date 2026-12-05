@@ -8,6 +8,7 @@ use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
 use verbatim_model::peer::{Outcome, fixtures};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
+use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::tell::{TellWindow, WindowFacet};
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 
@@ -148,6 +149,62 @@ fn a_focused_edit_field_holds_the_caret_keys() {
     let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(false)));
     assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
     let (rig, _) = super::focus::rig();
+    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
+}
+
+/// Control 1 as `control` reads it, the MSAA object at `object` and `child`
+/// of window 1.
+fn addressed(mut read: NodeRead, object: i32, child: i32) -> NodeRead {
+    let ids = MsaaIds {
+        window: WindowHandle(1),
+        object,
+        child,
+    };
+    let address = HeldIds {
+        event: Some(ids),
+        held_child: child,
+    };
+    for answer in &mut read.values.0 {
+        match answer.id {
+            PropertyId::RuntimeId => answer.value = None,
+            PropertyId::MsaaAddress => answer.value = Some(PropertyValue::MsaaAddress(address)),
+            _ => {}
+        }
+    }
+    read
+}
+
+/// The focus on a classic window's control, read as the MSAA object at
+/// `object` and `child` of it, as the `switching_windows` recording's
+/// Windows Forms text box is told by a UI Automation focus and read through
+/// MSAA, and found by the application at the same address: the commit is
+/// made.
+fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
+    let class = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
+    let (mut rig, follow) = super::focus::rig();
+    focuses(&mut rig, follow, 1, 1);
+    let read = addressed(control(1, role, class, None), object, child);
+    let steps = vec![
+        StepOutcome::Done(Done::Read(read)),
+        StepOutcome::Done(Done::Ancestors(Ancestry {
+            ancestors: Vec::new(),
+            end: WalkEnd::Top,
+        })),
+    ];
+    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+    let mut found = addressed(control(1, role, class, None), object, child);
+    found.node = fixtures::sent(101, 1);
+    let steps = vec![StepOutcome::Done(Done::Read(found))];
+    rig.answer(APP, Outcome::Result(Results { steps }));
+    rig.took();
+    rig
+}
+
+#[test]
+fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scroll_bar_does_not() {
+    let rig = commits_addressed(Role::EditableText, -4, 0);
+    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::Field);
+    let rig = commits_addressed(Role::Button, -5, 1);
     assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
 }
 

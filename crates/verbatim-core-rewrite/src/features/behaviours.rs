@@ -9,6 +9,7 @@
 
 use verbatim_model::Role;
 use verbatim_model::class;
+use verbatim_model::request::MsaaIds;
 
 use super::announcement::{Presented, Rewrite};
 
@@ -143,22 +144,27 @@ pub struct ClassRead {
     role: Option<Role>,
     window_class: Option<String>,
     text_pattern: Option<bool>,
+    msaa: Option<MsaaIds>,
 }
 
 impl ClassRead {
     /// A control with `role`, whose nearest window is of `window_class`,
-    /// and which has a UI Automation text pattern when `text_pattern` says
-    /// so; only UI Automation answers that.
+    /// which has a UI Automation text pattern when `text_pattern` says so
+    /// (only UI Automation answers that), and which is the MSAA object at
+    /// `msaa`, as its identity holds it: `None` for an element, or an object
+    /// with no address.
     #[must_use]
     pub const fn new(
         role: Option<Role>,
         window_class: Option<String>,
         text_pattern: Option<bool>,
+        msaa: Option<MsaaIds>,
     ) -> Self {
         Self {
             role,
             window_class,
             text_pattern,
+            msaa,
         }
     }
 }
@@ -248,8 +254,40 @@ pub fn choose(read: &ClassRead) -> Behaviours {
     {
         chosen.add(Is::TreeViewItem);
     }
-    // TODO(port): the window's classes, `window/__init__.py` 123 to 151.
+    // The window's, `window/__init__.py` 123 to 151, which MSAA reaches only
+    // for its window's client object (`IAccessible/__init__.py` 761 to 771):
+    // the window's own object, its scroll bars and its caret share its class.
+    // `Edit`, `RichEdit`, `RichEdit20` and `RICHEDIT50W` are read only
+    // through MSAA (`class::BAD`).
+    // TODO(port): a UI Automation window element's (`UIA/__init__.py` 1493
+    // to 1506), as of a `REComboBox20W` window with no text pattern.
+    // TODO(port): "not `IAccessible2`" (765), once Verbatim reads any object
+    // through `IAccessible2` (`verbatim_model::property::Ia2Read`); until
+    // then every MSAA object is a plain `IAccessible`.
+    // TODO(port): the desktop (`#32769`), `Scintilla`, `AkelEdit` and
+    // `EXCEL7`, the caret's `UnidentifiedEdit` and
+    // `DisplayModelEditableText` (138 to 148), and a windowless rich edit's
+    // `Edit` (`IAccessible/__init__.py` 736 to 750).
+    if is_client(read.msaa)
+        && matches!(
+            window_class,
+            Some("Edit" | "RichEdit" | "RichEdit20" | "REComboBox20W" | "RICHEDIT50W")
+        )
+    {
+        // `Edit`, `RichEdit`, `RichEdit20` and `RichEdit50`, each an
+        // `EditableTextWithAutoSelectDetection` (`window/edit.py` 1037 to
+        // 1113).
+        chosen.add(Is::EditableText);
+    }
     chosen
+}
+
+/// Whether the MSAA object at `msaa` is its window's client object, as
+/// NVDA's `event_objectID` is `OBJID_CLIENT` and its `event_childID` 0.
+fn is_client(msaa: Option<MsaaIds>) -> bool {
+    /// `OBJID_CLIENT`.
+    const CLIENT: i32 = -4;
+    msaa.is_some_and(|ids| ids.object == CLIENT && ids.child == 0)
 }
 
 /// Whether text with this role is navigable, NVDA's `_hasNavigableText` for
@@ -375,7 +413,8 @@ pub(crate) fn present_by(
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::Role;
+    use verbatim_model::request::MsaaIds;
+    use verbatim_model::{Role, WindowHandle};
 
     use super::{
         BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, needs_by,
@@ -389,7 +428,23 @@ mod tests {
     }
 
     fn class(role: Role, window_class: &str, text_pattern: Option<bool>) -> ClassRead {
-        ClassRead::new(Some(role), Some(window_class.to_owned()), text_pattern)
+        ClassRead::new(
+            Some(role),
+            Some(window_class.to_owned()),
+            text_pattern,
+            None,
+        )
+    }
+
+    /// A control with `role` in a window of class `window_class`, the MSAA
+    /// object at `object` and `child` of it.
+    fn msaa(role: Role, window_class: &str, object: i32, child: i32) -> ClassRead {
+        let ids = MsaaIds {
+            window: WindowHandle(7),
+            object,
+            child,
+        };
+        ClassRead::new(Some(role), Some(window_class.to_owned()), None, Some(ids))
     }
 
     fn read(role: Role) -> FocusRead {
@@ -502,6 +557,55 @@ mod tests {
         );
         assert_eq!(chosen(Role::TreeItem, "QWidget", None), Behaviours::NONE);
         assert_eq!(chosen(Role::List, "SysTreeView32", None), Behaviours::NONE);
+    }
+
+    /// NVDA's `Window.findOverlayClasses` (`window/__init__.py` 123 to 151),
+    /// which MSAA reaches for a window's client object alone
+    /// (`IAccessible/__init__.py` 761 to 771).
+    #[test]
+    fn the_client_object_of_an_edit_or_rich_edit_window_is_an_edit_field() {
+        const CLIENT: i32 = -4;
+        let edit = set(&[Is::EditableText]);
+        for window in [
+            "Edit",
+            "WindowsForms10.EDIT.app.0.34f5582_r6_ad1",
+            "TEdit",
+            "RICHEDIT",
+            "RichEdit20W",
+            "WindowsForms10.RichEdit20W.app.0.1",
+            "REComboBox20W",
+            "RICHEDIT50W",
+            "RICHEDIT60W",
+        ] {
+            let client = msaa(Role::EditableText, window, CLIENT, 0);
+            assert_eq!(super::choose(&client), edit, "{window}");
+        }
+        let forms = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
+        // The parts of the window that share its class: the window's own
+        // object, its vertical scroll bar and that bar's line up button, as
+        // the `switching_windows` recording has them.
+        let window = msaa(Role::Window, forms, 0, 0);
+        let scroll_bar = msaa(Role::ScrollBar, forms, -5, 0);
+        let line_up = msaa(Role::Button, forms, -5, 1);
+        for part in [window, scroll_bar, line_up] {
+            assert_eq!(super::choose(&part), Behaviours::NONE, "{part:?}");
+        }
+        // A client object's child, a UI Automation element and an object
+        // with no address are not the client object.
+        let child = msaa(Role::EditableText, "Edit", CLIENT, 1);
+        let element = class(Role::EditableText, "Edit", None);
+        let unaddressed = ClassRead::new(
+            Some(Role::EditableText),
+            Some("Edit".to_owned()),
+            None,
+            None,
+        );
+        for other in [child, element, unaddressed] {
+            assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");
+        }
+        // A client object of another class.
+        let combo = msaa(Role::EditableText, "ComboBox", CLIENT, 0);
+        assert_eq!(super::choose(&combo), Behaviours::NONE);
     }
 
     #[test]

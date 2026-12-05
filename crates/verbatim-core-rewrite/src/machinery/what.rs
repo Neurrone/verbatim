@@ -584,15 +584,16 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
         On::Focus(focus) => match focus.node() {
             Some(node) => {
                 let mut plan = node.plan();
-                let read = plan.about(Read::<ControlRead>::of);
-                Some(cx.ask_focus(plan).await?.get(read)?)
+                let read = plan.about(|subject| Read::<ControlRead>::of(subject).with_node());
+                let found = cx.ask_focus(plan).await?.get(read)?;
+                Some((found.read, found.identity))
             }
             None => None,
         },
         On::Ancestor(_) => None,
         On::Element(EventObject::Element(element)) => {
             let heard = cx.read_event::<ControlRead>(element, Vec::new(), 0).await?;
-            Some(heard.element.read)
+            Some((heard.element.read, heard.element.identity))
         }
         // Neither reader keeps such an object, so nothing can read it.
         // TODO(port): MSAA objects, read through their program's reader.
@@ -603,8 +604,8 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
     let rules = Rules::loaded();
     let at = on.line_entry();
     match (fresh, kept_behaviours(cx, at)) {
-        (Some(read), kept) => {
-            let (read, class) = read.split();
+        (Some((read, identity)), kept) => {
+            let (read, class) = read.split(identity.as_ref());
             let chosen = || Judged::chosen(behaviours::of(&class, &rules));
             let behaviours = kept.unwrap_or_else(chosen);
             Ok((Presented::of(&read, behaviours, &rules), behaviours))
@@ -815,10 +816,13 @@ fn class_told(window: &TellWindow, told: &PropertyValues) -> Option<ClassRead> {
         TellWindow::NoWindow => None,
         TellWindow::Failed => return None,
     };
+    // Only UI Automation caches a text pattern, and its element has no MSAA
+    // ids.
     Some(ClassRead::new(
         cached::<props::Role>(told).ok()?,
         window_class,
         cached::<props::HasTextPattern>(told).ok()?,
+        None,
     ))
 }
 

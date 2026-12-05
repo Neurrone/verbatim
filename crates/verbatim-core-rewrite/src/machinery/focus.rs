@@ -574,7 +574,7 @@ impl LineEntry {
             window,
             read,
         } = unnamed;
-        let (read, class) = read.split();
+        let (read, class) = read.split(identity.as_ref());
         let chosen = behaviours::of(&class, &Rules::loaded());
         Self {
             identity,
