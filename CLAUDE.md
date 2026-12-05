@@ -104,6 +104,52 @@ Every design brief and review checks these; the ownership refactor (`books/dev/s
 - State about an owner (an outpost generation, an application's process, a terminal, a reading thread's application) lives in that owner's record, so its ending drops it; every stage of a lifecycle emits its ending, including stages before the peer exists; and a check against an ended owner's ids is tested.
 - Where a fact can be both committed and in flight (applied and waiting, held, pending), the design names the two versions as separate facts, after NVDA's own split where it has one (its focus object and its last queued focus), and every rule says which version it judges.
 
+### The principles in code
+
+Each pair shows a wrong shape that has reached a build here, and the right one. The names are illustrative where the code has no such type.
+
+A field repeats another field of the same record, because the focus record's first build held the focus's identity twice (2026-12-05):
+
+```rust
+struct Live { identity: Identity, line: Vec<LineEntry> }  // wrong: line[0] also holds the identity
+struct Live { line: Line }                                // right: Line { focus: LineEntry, ancestors: Vec<LineEntry> }
+```
+
+A lifecycle written as flags and optional fields:
+
+```rust
+struct Watch { started: bool, ended: bool, ticket: Option<Ticket> }  // wrong: started and ended can both be true, or a ticket can stay after the end
+enum Watch { Starting, Live { ticket: Ticket }, Ended }               // right: each state carries only what is valid in it
+```
+
+A copy of a fact that another process or record owns, judged later:
+
+```rust
+self.last_focus = core.focus().identity().clone();   // wrong: a feature's copy goes stale at the next commit
+if focus.is(&event.identity) { .. }                  // right: judge the owner's value at the job's turn
+```
+
+A value that stands for a miss, because a theme index of 0 saved over the user's theme:
+
+```rust
+let pid = read.process_id().unwrap_or(0);            // wrong: 0 looks like a process
+enum Pid { Known(NonZeroU32), NotReported }          // right: the miss is a variant
+```
+
+A request with two answer paths, or none once it is abandoned:
+
+```rust
+waiters.insert(id, tx); /* answered by the reply, and again by a timeout */   // wrong
+let reply = Reply::new(tx);  // right: one token, whose drop answers "abandoned"
+```
+
+A late result kept by a record that does not own its subject:
+
+```rust
+cx.call(&event, plan).keep(|core, t| core.features.x.pending = Some(t));  // wrong: outlives the focus it was about
+cx.call_focus(&focus, plan).keep_for(&focus, ..);                          // right: the focus's commit drops it
+```
+
 ## NVDA provenance
 
 The crates fall into three kinds, each listed in `xtask/src/tiers.rs`, where a new crate is classed. The platform-neutral crates, which are `verbatim-model`, `verbatim-speech`, `verbatim-config`, `verbatim-i18n`, `verbatim-input`, `verbatim-audio`, `verbatim-text`, and `verbatim-ext-api`, contain only original code, so that tier's licensing does not depend on NVDA's. Implement their behavior from the parity ledger under `docs/parity/` and the prose under `docs/nvda/`, never by translating NVDA source, and cite those docs in comments rather than NVDA file paths, function names, or line numbers. They never depend on a GPL-tier crate or on the Windows bindings; the hook thread and the WASAPI sink live in `verbatim-input-windows` and `verbatim-audio-wasapi` for that reason, and `cargo xtask ci` fails if the rule is broken. NVDA's spoken vocabulary, messages, and key layouts are deliberately matched for user familiarity and are fine to use; NVDA's non-English translations are never imported.
