@@ -58,8 +58,10 @@ buffer backends and the live region code, both in-process.
 
 ARIA live regions are implemented entirely inside the injected helper
 (`nvdaHelper/remote/ia2LiveRegions.cpp`), not in Python: an in-context
-winevent hook for `EVENT_OBJECT_LIVEREGIONCHANGED` runs *inside the
-browser process*, reads the IA2 object attributes (`container-live`
+winevent hook runs *inside the browser process* and acts on five events
+only — name change, description change, show, `IA2_EVENT_TEXT_UPDATED`
+and `IA2_EVENT_TEXT_INSERTED` (lines 109 to 122), from a visible window
+in the foreground. It reads the IA2 object attributes (`container-live`
 polite/assertive, `container-relevant`, `container-atomic`,
 `container-busy`), walks up to find the live region root, extracts the
 changed text with `textFromIAccessible.cpp` (recursively assembling
@@ -69,9 +71,15 @@ finished string directly to NVDA over the helper's RPC channel
 appropriate politeness. Rationale worth noting for parity thinking: by
 the time an out-of-process client could react to the winevent and walk
 the region, the DOM may have changed again; in-process handling reads
-the tree synchronously at event time. Consequence: *without injection,
-NVDA has no IA2 live region support* (its UIA path has separate
-notification/live-region handling).
+the tree synchronously at event time. Consequence: without injection,
+none of these attribute-driven live regions are spoken. What remains
+out of process is MSAA's `EVENT_OBJECT_LIVEREGIONCHANGED`, which maps
+to NVDA's `liveRegionChange` event
+(IAccessibleHandler/internalWinEventHandler.py 58); the base
+`NVDAObject.event_liveRegionChange` speaks the object's name, at the
+next-utterance priority when the region is assertive and at normal
+priority otherwise (NVDAObjects/__init__.py 1238 to 1255). The UIA
+path has its own notification and live-region handling.
 
 ## Where IA2 quirks are absorbed
 

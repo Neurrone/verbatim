@@ -43,10 +43,11 @@ The layers, bottom up:
   function that, when called once, *records* the program; `op.execute()`
   ships and runs it, marshalling results back (`OperationException`
   carries remote error location on failure).
-- `localExecute.py` — a local interpreter for the same instruction set:
-  the fallback when the OS lacks remote operations support, and the
-  test double (the same program can run locally against live UIA,
-  slower but semantically identical).
+- `localExecute.py` — a local interpreter for the same instruction set,
+  used only by NVDA's unit tests (the `localMode` option of
+  `Operation`, operation.py 166 to 171), not as a runtime fallback: the
+  same program can run locally against live UIA, slower but
+  semantically identical.
 - `remoteAlgorithms.py` — shared remote-side algorithms; at this pin
   the only one is `remote_forEachUnitInTextRange`, which walks a text
   range one unit (such as a paragraph) at a time, forwards or in

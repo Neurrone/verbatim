@@ -21,15 +21,19 @@ movement — throttled per core pump — resolves the point and speaks:
   configurable) — the reason moving along a line rereads only when
   crossing unit boundaries. Object changes announce the new object;
   `reportObjectRoleOnMouseEnter` adds the role.
-- `audioCoordinatesOnMouseMove` plays positional beeps
-  (`playAudioCoordinates`): pitch encodes the y coordinate, stereo
-  pan the x, and volume follows *screen brightness under the pointer*
-  (`detectBrightness` samples the pixels) — the distinctive NVDA
-  audio-mouse behavior.
-- `enableMouseTracking` gates all of it; injected/synthetic mouse
-  input is ignored (`ignoreInjection`) so NVDA's own click commands
-  do not narrate themselves; mouse *shape* changes can be announced
-  (`updateMouseShape`, off by default).
+- `audioCoordinatesOnMouseMove` (off by default) plays positional
+  beeps (`playAudioCoordinates`): pitch encodes the y coordinate and
+  stereo pan the x. With `audioCoordinates_detectBrightness`, also off
+  by default (config/configSpec.py 158 to 159), the volume follows
+  *screen brightness under the pointer* (the pixels are sampled);
+  otherwise it is the configured maximum volume.
+- `enableMouseTracking` gates all of it. NVDA's own clicks and moves
+  are ignored while they are sent (`ignoreInjection`), so its click
+  commands do not narrate themselves. Other injected mouse input is
+  tracked like real input unless `ignoreInjectedMouseInput` is on,
+  which it is not by default (mouseHandler.py 112 to 113;
+  configSpec.py 166). Mouse *shape* changes can be announced
+  (`reportMouseShapeChanges`, off by default).
 - Commands, not tracking: route mouse to navigator and click
   commands live in `globalCommands.py`
   (`executeMouseMoveEvent`/`executeMouseEvent` do the moving and
@@ -59,17 +63,19 @@ touch model where touching explores instead of activating.
   mouse, with an immediate core pump requested per hover event but
   deliberately not for *every* hover to avoid pump starvation (the
   `_immediate` note in `TouchInputGesture`).
-- Windows 11 constraint tracked in NVDA: registering as a global
-  touch consumer requires uiAccess there
-  ([Secure mode](secure-mode.md) context; the handler refuses to
-  initialize without it on Windows 11).
+- Touch is supported only when three conditions hold, on any
+  Windows version (`touchSupported`, touchHandler.py 609 to 625): the
+  copy is installed, the system reports a touch device, and NVDA runs
+  with uiAccess ([Secure mode](secure-mode.md) context). Otherwise
+  the handler does not start.
 
 ## What this means for parity planning
 
 Mouse tracking is cheap once point-to-node and point-to-text
 resolution exist (both needed anyway); its NVDA-specific behaviors
-worth copying exactly are the text-unit throttling, brightness-scaled
-audio coordinates, and injection filtering. Touch is a much bigger
+worth copying exactly are the text-unit throttling, the audio
+coordinates (brightness scaling being an opt-in), and ignoring its own
+injected input. Touch is a much bigger
 lift (raw pointer capture, a tracker state machine, a mode system)
 and is hardware-gated for testing — the natural read of NVDA's design
 is that everything except the capture layer reuses machinery a screen

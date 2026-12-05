@@ -1,7 +1,6 @@
 # Windows IPC primitives for screen reader work
 
-Verbatim's processes talk over named pipes and (planned, for audio) shared
-memory; NVDA's injected helper talks to its core over MS-RPC. This file
+Verbatim's processes talk over pipes; NVDA's injected helper talks to its core over MS-RPC. This file
 explains those primitives plus the kernel synchronization objects they rely
 on, for a reader who knows POSIX equivalents.
 
@@ -42,8 +41,10 @@ The objects themselves:
 
 ## Named pipes
 
-`\\.\pipe\name` — the standard Windows local RPC substrate and Verbatim's
-control-plane transport. Byte- or message-oriented duplex channels with
+`\\.\pipe\name` — the standard Windows local RPC substrate, Verbatim's
+control-plane transport, and, without a name, the transport between
+verbatim.exe and its child processes
+(`crates/verbatim-process/src/overlapped.rs`). Byte- or message-oriented duplex channels with
 server/client roles:
 
 - The server calls `CreateNamedPipe` (choosing message vs. byte mode,
@@ -54,17 +55,22 @@ server/client roles:
   access-control story is the pipe's, not invented by the protocol above
   it. Additionally `GetNamedPipeClientProcessId` identifies the peer.
 - I/O is ordinary `ReadFile`/`WriteFile`, so all Windows async I/O styles
-  apply: blocking calls on dedicated threads (simplest, what most Rust
-  code does), OVERLAPPED with events, or completion ports. A blocking read
-  with no writer parks the thread — pair every blocking pipe thread with a
-  shutdown signal, or close the handle to unstick it (closing a handle
-  another thread is blocked on aborts that operation with an error — the
-  standard unblocking idiom, used deliberately by Verbatim's agent relay).
+  apply: blocking calls on dedicated threads, OVERLAPPED with events, or
+  completion ports. A synchronous handle serializes its reads and writes,
+  so a full-duplex pipe needs OVERLAPPED I/O, which is why every one of
+  Verbatim's pipe ends is opened overlapped
+  ([Rust concurrency](rust-concurrency.md)). A read with no writer parks
+  its thread: pair every pipe wait with a shutdown signal, or cancel the
+  pending operation from another thread with `CancelIoEx`, which ends it
+  with `ERROR_OPERATION_ABORTED` (what Verbatim's agent tunnel does).
 - Message mode preserves write boundaries (a read returns exactly one
   written message), removing the length-prefix framing chore byte streams
   need — but interoperates poorly with generic byte-stream abstractions,
-  so protocol code written against generic readers (as Verbatim's JSON
-  lines control plane is) typically uses byte mode and frames itself.
+  so protocol code written against generic readers typically uses byte
+  mode and frames itself, as Verbatim does: the control plane sends
+  newline-delimited JSON (`crates/verbatim-control/src/protocol.rs`),
+  and the processes' pipes a length header before each message
+  (`crates/verbatim-process/src/transport.rs`).
 
 Pipes are also reachable over SMB (`\\server\pipe\...`); a local-only
 service must not rely on obscurity — bind ACLs accordingly (Verbatim's
@@ -77,8 +83,9 @@ explicit relay).
 shared memory section, optionally named; `MapViewOfFile` maps it. Cross-
 process sharing is by name or by duplicated handle. This is the bulk-data
 channel: zero-copy, no syscall per access, and the natural transport for
-audio sample streams (Verbatim's planned synth-host-to-core PCM path) or
-large snapshots. What it does not give you: synchronization (pair it with
+audio sample streams or large snapshots. Verbatim uses none: its
+synthesizer hosts stream PCM over a pipe, and would move to shared
+memory only if a measurement showed the hop matters. What it does not give you: synchronization (pair it with
 events or a lock-free ring protocol) and lifetime tracking (the section
 lives while any handle or view exists). Cross-architecture note for an
 x64/ARM64 project: layout in shared memory is ABI — fix sizes, alignment,

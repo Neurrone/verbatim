@@ -117,7 +117,12 @@ does not settle what a caret movement says.
   text itself (Word's, through UIA) is a prefix spoken after every other
   formatting change and before the text, each time a line, sentence,
   paragraph, or say-all chunk starting there is read, not only when it
-  changes; never for a word or a character. It is spoken as its
+  changes. For a word or a character it is spoken only when the format
+  field marks the prefix as safe to speak at any unit
+  (`line-prefix_speakAlways`), which Word through UIA does because it
+  puts the prefix on the list item's first format field alone
+  (NVDAObjects/UIA/wordDocument.py 799 to 802; speech/speech.py 3100
+  to 3113). It is spoken as its
   character is, so a round bullet is "bullet". There is no setting for
   it. NVDA does not read UIA's bullet style attribute.
 - The order within one change follows the setting groups: font name,

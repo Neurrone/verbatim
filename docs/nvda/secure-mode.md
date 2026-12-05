@@ -24,9 +24,10 @@ profile).
 Transitions are tracked: `source/winAPI/secureDesktop.py` publishes
 `post_secureDesktopStateChange`; the user-session NVDA mutes/hands
 off (braille displays are single-open devices —
-`braille.handleSecureDesktop` releases the display so the secure
-instance can grab it), and resumes when the secure desktop goes
-away.
+`BrailleHandler._onSecureDesktopStateChanged`,
+braille/brailleHandler.py 160 and 205 to 238, switches to no display
+so the secure instance can grab it, when NVDA is registered with Ease
+of Access), and resumes when the secure desktop goes away.
 
 ## Elevated applications on the user desktop
 

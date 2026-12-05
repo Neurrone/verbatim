@@ -31,18 +31,29 @@ integration. `VirtualBuffer` and the UIA browse mode
 
 `passThrough` is the boolean; the rules around it are the feature:
 
-- Gestures: NVDA+space toggles (`script_passThrough`); Escape returns
-  to browse mode (`script_disablePassThrough`); activation keys
-  (Enter variants, Applications, Shift+F10) are bound to pass through
-  always (`__gestures` in `BrowseModeTreeInterceptor`). In browse
-  mode, plain character keys are *trapped* (`script_trapNonCommandGesture`)
-  so typing does not leak into the app.
+- Gestures: NVDA+space toggles pass-through
+  (`globalCommands.script_toggleVirtualBufferPassThrough`,
+  globalCommands.py 2575); Escape returns to browse mode
+  (`script_disablePassThrough`). In `BrowseModeTreeInterceptor`'s
+  `__gestures` (browseMode.py 894 to 911), Enter, numpad Enter and
+  Space activate the browse position (`script_activatePosition`),
+  while modified Enter (Control, Shift, Alt and their combinations),
+  Applications, Shift+Applications and Shift+F10 pass through
+  (`script_passThrough`, line 766: it first focuses the last
+  focusable object under the browse caret, then sends the key on). In
+  browse mode, plain character keys are *trapped*
+  (`script_trapNonCommandGesture`) so typing does not leak into the
+  app.
 - Automatic switching: on focus changes and caret moves,
-  `shouldPassThrough(obj, reason)` decides per object: focusable
+  `shouldPassThrough(obj, reason)` (line 366) decides per object:
   editable fields, combo boxes, applications-role subtrees and the
-  like flip to focus mode when *focused* (config
-  `autoFocusFocusableElements` and friends modulate when quick nav or
-  caret movement causes focus); read-only controls do not flip.
+  like flip to focus mode; most read-only controls do not flip
+  (read-only edits, combo boxes and table cells still do); quick
+  navigation always turns focus mode off. Two settings gate the
+  automation
+  (config/configSpec.py 220 to 221):
+  `virtualBuffers.autoPassThroughOnFocusChange` (default on) and
+  `virtualBuffers.autoPassThroughOnCaretMove` (default off).
   `disableAutoPassThrough` (set by explicit user toggling) suppresses
   the automation until the user re-enables it.
 - Every flip is announced by sound (browseMode.wav / focusMode.wav)
@@ -51,10 +62,14 @@ integration. `VirtualBuffer` and the UIA browse mode
 The subtle contract Verbatim should note: in browse mode the
 *application still has real focus somewhere*; NVDA maintains a
 separation between the browse caret and the system focus/caret,
-syncing them in both directions (caret follows browse position when
-`autoFocusFocusableElements` allows; browse position follows real
-focus events) — most browse-mode bugs in any screen reader are
-failures of this bidirectional sync.
+syncing them in both directions — most browse-mode bugs in any
+screen reader are failures of this bidirectional sync. The browse
+position follows real focus events. The system focus follows the
+browse caret only when a caret move flips to focus mode on a
+focusable object (`_set_selection`, browseMode.py 1940 to 1987), and
+when an activation or pass-through key first focuses the last
+focusable object under the caret (`_focusLastFocusableObject`, line
+744).
 
 ## Quick navigation
 

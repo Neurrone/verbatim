@@ -4,10 +4,13 @@ A synth driver is NVDA's adapter between the speech manager
 ([Speech](speech.md)) and one synthesis engine. The contract is
 `synthDriverHandler.SynthDriver` (`source/synthDriverHandler.py`);
 the in-tree drivers (`source/synthDrivers/`) are the worked examples:
-`espeak` (bundled, C library, the default), `oneCore` (Windows
-voices), `sapi5` and `sapi5_32`, `sapi4_32` (via out-of-process
+`espeak` (bundled, C library), `oneCore` (Windows voices), `sapi5` and `sapi5_32`, `sapi4_32` (via out-of-process
 bridging for 32-bit-only engines; `_synthDrivers32`), `mssp`
-(Microsoft Speech Platform), `silence`.
+(Microsoft Speech Platform), `silence`. The default synthesizer
+setting is "auto" (config/configSpec.py 36), which tries OneCore, then
+eSpeak, then the silent driver, and uses the first that starts
+(`defaultSynthPriorityList`, synthDriverHandler.py 501 and 526 to
+528).
 
 ## The contract
 
@@ -56,8 +59,9 @@ section; it starts with its own defaults, which are then saved.
 
 When a synthesizer fails to start (its engine is missing, or its
 constructor or settings loading raises), NVDA does not leave the user
-without speech. If another synthesizer was active before, as when the
-user switched from one to another, it goes back to that one. Otherwise,
+without speech. If a synthesizer other than the silent one was
+active before, as when the user switched from one to another, it goes
+back to that one (synthDriverHandler.py 548 to 552). Otherwise,
 as at startup, it walks a fixed priority list of default synthesizers
 (OneCore, then eSpeak, then the silent driver), skipping the one that
 just failed, and uses the first that starts. A synthesizer reached this
@@ -128,11 +132,11 @@ API background for both generations:
 
 ## Design facts with system-wide consequences
 
-- Drivers run *in the NVDA process* (except the 32-bit SAPI4 bridge);
-  an engine crash is an NVDA crash. The bridge pattern for 32-bit
-  engines (`sapi4_32`, `_synthDrivers32` — a helper process with the
-  engine, PCM shipped back) is NVDA's only out-of-process synth
-  precedent.
+- Drivers run *in the NVDA process* (except the two bridged 32-bit
+  drivers, `sapi4_32` and `sapi5_32`); an engine crash is an NVDA
+  crash. The bridge pattern for 32-bit engines (`_synthDrivers32` — a
+  helper process with the engine, PCM shipped back) is NVDA's only
+  out-of-process synth precedent.
 - The rate-boost feature for engines without native fast rates is
   implemented by resampling through *sonic*
   (`source/synthDrivers/_sonic.py`, C library) between the engine

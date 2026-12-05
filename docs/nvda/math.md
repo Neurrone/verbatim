@@ -17,12 +17,17 @@ rendered math, and a command enters interactive navigation.
 
 ## The provider seam
 
-`mathPres.MathPresentationProvider` is a three-method contract:
+`mathPres.MathPresentationProvider` (mathPres/__init__.py 33 to 75)
+is a four-method contract, of which a provider implements only the
+kinds of presentation it offers:
 `getSpeechForMathMl(mathMl)` (a speech sequence — real commands, so
 prosody and pauses are possible; [Speech](speech.md)),
 `getBrailleForMathMl(mathMl)` (a braille string in a math code such
 as Nemeth or UEB technical; [Braille](braille.md)), and
-`interactWithMathMl(mathMl)` (enter step-by-step navigation).
+`interactWithMathMl(mathMl)` (enter step-by-step navigation), and
+`interactWithMathMlFromSource(mathMl, sourceObj)`, the same entry
+given the object that holds the math, which by default forwards to
+`interactWithMathMl`.
 Speech, braille, and interaction providers register independently
 (`registerProvider`).
 
