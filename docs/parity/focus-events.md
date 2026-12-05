@@ -29,9 +29,11 @@ Verbatim, in the rewrite's Core: at a half-second check, Core asks Windows which
 - A slow first read of the new window is not dropped, where NVDA cancels it. **Pending**: built with no recorded decision.
 - With no window in front, as on the lock screen, nothing is dropped, where NVDA starts cancelling. **Pending**: built with no recorded decision.
 
+Verbatim, in today's Core (`verbatim-core`): a read is stopped as soon as a foreground report names a window that does not hold the read's window, with no half-second wait, and a read for an event accepted without the foreground, such as a notification or a toast, is exempt and runs on. **Pending**: built with no recorded decision.
+
 ### An application slow to answer
 
-NVDA waits for a frozen core up to its watchdog's 10 seconds unless the user has moved on, with UIA's default transaction timeout of 20 seconds (`watchdog.py` 50), and reads the caret with no limit but its watchdog.
+NVDA waits for a frozen core up to its watchdog's 10 seconds (`watchdog.py` 50) unless the user has moved on, leaves UIA's transaction timeout at UIA's default of 20 seconds, and reads the caret with no limit but its watchdog.
 
 Verbatim waits for a slow application up to each request's due time, with no shorter limit of its own ([How focus works](../../books/dev/src/explanation/design/focus.md), "Slow and hung applications"). What users hear:
 

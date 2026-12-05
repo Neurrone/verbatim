@@ -95,3 +95,11 @@ NVDA's `getActionName` fetches a UI Automation element's Invoke pattern inside a
 Verbatim makes the one fetch, since NVDA's second fetch is incidental, two reads of an uncached pattern, and repeating a failed call would be a retry hiding the failure: it says nothing and invokes nothing.
 
 **Approved** (Dickson, 2026-11-27).
+
+### Report current object pressed again
+
+NVDA, on the second and third press, spells and then copies the object's name followed by its selection, or by its caret's line where nothing is selected, for any object with a text interface, and the name and value only for one without (`globalCommands.py` 1530 to 1557). An object has a text interface by its backend, not its role: a UI Automation element with the Text pattern of any role (`NVDAObjects/UIA/__init__.py` 1802 to 1814), such as a text element that supports it.
+
+Verbatim: chooses by role, so only an edit field, a document or a terminal is read for its selection or line; every other object spells and copies its name and value. On an element of another role with the Text pattern, NVDA spells its name and the line it holds, where Verbatim spells its name and its value.
+
+**Pending**: built with no recorded decision.

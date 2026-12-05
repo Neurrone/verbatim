@@ -10,6 +10,8 @@ NVDA ([Editable text and terminals](../nvda/editable-text-and-terminals.md), "Te
 
 Verbatim differs case by case, in the entries that follow. End-to-end steps declaring a difference against this entry show the flood policy ("The backlog"), output a key's answer leaves out ("Line keys and lists a program draws"), and short output ("Typing").
 
+Its status is each case's, in the entries that follow.
+
 ### Terminal output read row by row
 
 NVDA diffs the whole document by character, on a monitor thread of its own (`NVDAObjects/behaviors.py` 466 to 500).

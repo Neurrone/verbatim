@@ -30,7 +30,7 @@ Verbatim: the event's element is in the focus listener's process and cannot cros
 
 What users hear: an element that path does not reach, such as a Windows Terminal tab's focus element, which is in no tree, is announced from the listener's read, its changes are followed from its window until its own event brings the element, and review and navigation start from the nearest ancestor found, where NVDA's start from the element.
 
-**Approved** (Dickson, the decisions of record for one outpost per application and the focus listener, in [Architecture](../../books/dev/src/explanation/architecture.md)).
+**Pending**: follows from the decisions of record for one outpost per application and the focus listener, in [Architecture](../../books/dev/src/explanation/architecture.md), D9 and D13; no ruling on the speech is recorded.
 
 ### A focus's ancestors read for at most two seconds
 

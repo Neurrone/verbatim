@@ -496,6 +496,15 @@ that cancels or pauses speech posts once to the speech queue's port. A
 bound gesture wakes the reducer once; a lock key wakes it for its press
 and for its deadline.
 
+- Hook to Core takes over 1 ms for 22 to 30 percent of keys, since on
+  two processors the reducer, readied by the same key as the synthesizer
+  thread and the host, waits for a processor. In release, in the
+  console, a key to its sound has a median of 2.5 ms. Raising the
+  reducer would need its own measurement, since raising the threads that
+  compute made typed echoes slower
+  ([verbatim-process](crates/verbatim-process.md), `scheduling`);
+  accepted as it is (Dickson, 2026-10-14).
+
 ### Window and progress events, UIA
 
 - The listener's window-opened callback runs on UIA's callback thread

@@ -1161,7 +1161,9 @@ pub(crate) fn route(
             return Routed::Said(vec![Said::Queue(QueueEffect::StaleFrame(*from))]);
         }
         // A terminal's change is handled at once in the inbox
-        // (`books/dev/src/reference/crates/verbatim-core.md`, "Terminals"): its read is sent as the queue settles.
+        // (`books/dev/src/reference/adr/0003-readers-tell-core-asks.md`,
+        // "Core's inbox and the event queue"): its read is sent as the
+        // queue settles.
         QueueInput::Tell { tell, .. } if tell.kind == EventKind::TerminalChanged => {
             if let EventObject::Terminal { node, .. } = tell.object {
                 crate::terminal::reading::told(state, node, tell.at_us, now);

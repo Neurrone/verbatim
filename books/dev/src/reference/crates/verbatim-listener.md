@@ -12,7 +12,7 @@ its check threads' calls, its kept elements, the reading threads'
 schedule, the tells' drops and the foreground watch, is
 [verbatim-listener-logic](verbatim-listener-logic.md); the class verdict
 is [verbatim-reader-rules](verbatim-reader-rules.md)'s. The reasons for
-this shape are in `books/dev/src/explanation/architecture.md`, "The processes and what each owns". Its API is in its rustdoc (`cargo doc -p
+this shape are in `books/dev/src/explanation/architecture.md`, "Decisions of record", D9 and D13. Its API is in its rustdoc (`cargo doc -p
 verbatim-listener --no-deps --open`).
 
 ## Tells, checks and Core's requests

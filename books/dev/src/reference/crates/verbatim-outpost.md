@@ -10,7 +10,7 @@ remembered fact of its application is kept in, is
 [verbatim-outpost-logic](verbatim-outpost-logic.md); the rules it shares
 with the listener are [verbatim-reader-rules](verbatim-reader-rules.md),
 and the window queries [verbatim-win32](verbatim-win32.md). The reasons for
-this shape are in `books/dev/src/explanation/architecture.md`, "The processes and what each owns", in [How focus works](../../explanation/design/focus.md)
+this shape are in `books/dev/src/explanation/architecture.md`, "Decisions of record", D9 and D13, in [How focus works](../../explanation/design/focus.md)
 and in [ADR 0001: Focus](../adr/0001-focus.md).
 
 An outpost's application is set once: by `--target-pid` on its command
@@ -453,6 +453,14 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   crates' per-thread call counts into each published `EventTiming`; a
   program that publishes nothing logs its calls (`books/dev/src/reference/performance.md`,
   "Cancelled traces").
+- One worker runs one program at a time (adopted 2026-10-01), so an
+  application's calls are made in order and no hop after the outpost's
+  queue needs a version check. Parallel queries within one application
+  are given up: MSAA calls, and UIA calls to most Win32 and WinUI
+  providers, are answered on the application's UI thread one at a time
+  anyway. The known cost is waiting behind a long query in the same
+  application, chiefly the diagnostic tree dump; the remedy, if it
+  matters, is splitting or cancelling long queries, not adding threads.
 - Abandonment is the reducer's, and only for Core's cancel of the request
   a program runs because the foreground moved away: a program has no
   deadline and the outpost judges no user moving on. It marks the
@@ -488,7 +496,11 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   focus event; tree view, list view, and edit messages use
   `SendMessageTimeoutW` with no limit, sent whatever the window's state;
   an `IAccessible` call has no limit. Core bounds each request by its due
-  time.
+  time. `CoCancelCall` for MSAA calls is not built (Dickson, 2026-10-21):
+  it ends a COM call but not a window-message acquisition, NVDA ends the
+  entry on it and speaks nothing, and it costs about 12 microseconds on
+  every COM call of the thread, so abandoning the worker stays the bound
+  ([the experiment](https://github.com/Neurrone/verbatim/blob/main/experiments/cocancelcall-ends-an-msaa-com-call-but-not-a-window-message/readme.md)).
 - The I/O thread, the main thread (`verbatim_process::transport::ChildIo`,
   at `THREAD_PRIORITY_HIGHEST`), waits only on its completion port, hands
   each command to `Outpost::handle_command` (which answers pings itself and
