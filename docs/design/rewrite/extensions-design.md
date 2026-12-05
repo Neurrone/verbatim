@@ -502,9 +502,9 @@ Measured in this repository:
 
 | Figure | Value | Source |
 |---|---|---|
-| Core to an outpost and back, one request | 1.0 to 1.5 ms; 3.0 ms once with the worker busy; debug, logging on | `books/dev/src/reference/performance.md` 155 to 164 |
+| Core to an outpost and back, one request | 1.0 to 1.5 ms; 3.0 ms once with the worker busy; debug, logging on | `books/dev/src/reference/performance.md`, "Cancelled traces" |
 | Core's own turn in that | 0.20 to 0.27 ms | the same |
-| A return to an application walked live, key or action to speech queued | median 0.8 ms, 99th percentile 11.6 ms, debug | `performance.md` 322 to 324 |
+| A return to an application walked live, key or action to speech queued | median 0.8 ms, 99th percentile 11.6 ms, debug | `performance.md`, "A return between top-level windows" |
 | The budget | 10 ms from the operating system's event to the utterance queued (D15) | `books/dev/src/explanation/architecture.md` 141 to 146 |
 
 Not measured: any Wasm call, host turn, guest time, instantiation, host memory, a host process's start in its container, a cold compile, or the size a registration adds to an event's cache request.

@@ -264,7 +264,7 @@ Before the design: recordings of a streamed reply (F5), volatile rows (F7), keys
 
 ## Costs per output burst
 
-- **Calls into the application:** one remote operation per read, over two screens and the count from the held range (today's ordinary read: 0.45 to 1.06 ms of snapshot, 1.6 to 3.3 KB). No whole-document read ever (today's worst case 1.1 million UTF-16 units, 25 to 31 ms of `GetText` with the console host's writer waiting, `performance.md`, "A full-screen program's exit"). Caret keys read the caret's line by ordinary text reads instead of two full terminal reads. With F2, reads during a flood stay near today's 1,911 for the console host's 10,000 lines (`performance.md`, "A terminal's reads, live").
+- **Calls into the application:** one remote operation per read, over two screens and the count from the held range (today's ordinary read: 0.45 to 1.06 ms of snapshot, 1.6 to 3.3 KB). No whole-document read ever (today's worst case 1.1 million UTF-16 units, 25 to 31 ms of `GetText` with the console host's writer waiting, `performance.md`, "A full-screen program's exit"). Caret keys read the caret's line by ordinary text reads instead of two full terminal reads. With F2, reads during a flood stay one per text change, as today.
 - **Wake-ups:** one per read in the outpost and in Core, as today; the quiet-period timer for F5 and F7, as today; a once-a-second clock costs its reads only.
 - **Processor time:** Core's diff over at most two screens, expected below today's 101 to 116 µs median per live read, with no 2 ms outliers from whole-document alignment.
 - **Typing echo:** spoken at the change tell, with no read before it, so no slower than today's 4.1 ms (console host) and 21.4 ms (Windows Terminal) medians.
