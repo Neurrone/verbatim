@@ -2,6 +2,8 @@
 
 Each page here explains how one piece of finished work works today, with no alternatives or history. Its decisions, with the problem, the options weighed and why each was taken or rejected, and the limits accepted, are a numbered record in [the decision records](../../reference/adr/readme.md), and its mechanism's details are in [the crate guides](../../reference/crates/readme.md), which are kept current with the code. The other pages still keep their alternatives and reasons beside the explanation, and each is split the same way when its work next changes.
 
+Each page describes the product as it runs on today's crates. The rewrite ([ADR 0007](../../reference/adr/0007-the-rewrite.md)) rewrites a page when it ports that area, as [the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md), "Replaced and removed", lists, and keeps the decisions the pages and their records hold except where ADR 0007 amends them.
+
 Records of work still being designed or built are kept in the repository and are published here once that work is finished.
 
 - [Ownership](ownership.md) — one owner for every fact: who owns what and how each rule is held, with its decisions in [ADR 0006](../../reference/adr/0006-one-owner-per-fact.md).

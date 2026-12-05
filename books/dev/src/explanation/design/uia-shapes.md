@@ -56,9 +56,11 @@ it, and otherwise by a live cross-process read
 Its cached values come from its base cache request (13 properties and the
 Text pattern) and from prefetches for one purpose. So NVDA never reads an
 absent cached property, but pays a cross-process call for each property it
-did not prefetch. Verbatim's rule is that mapping reads only the cache
-(architecture section 4, "cache requests everywhere"); this design makes
-that rule checkable.
+did not prefetch. Verbatim's rule is that mapping reads only the cache:
+every event registration attaches a cache request, so an event arrives
+with what its handler reads in the same round trip, the main lever
+against blocking on slow applications. This design makes that rule
+checkable.
 
 ## 3. The design
 

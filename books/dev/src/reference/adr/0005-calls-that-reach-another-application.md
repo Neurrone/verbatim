@@ -1,6 +1,6 @@
 # ADR 0005: Calls that reach another application
 
-Status: decided, 2026-10-29, by Dickson; "The listener's start" stands in the form he gave it on 2026-10-30. [The architecture](../../explanation/architecture.md), section 1, and [the listener without connections](../../explanation/design/listener-without-connections.md) explain the rule these decisions keep, and the crate guides of [verbatim-outpost](../crates/verbatim-outpost.md), [verbatim-listener](../crates/verbatim-listener.md) and [verbatim-uia](../crates/verbatim-uia.md) describe the code.
+Status: decided, 2026-10-29, by Dickson; "The listener's start" stands in the form he gave it on 2026-10-30. [The architecture](../../explanation/architecture.md), "The founding rule", and [the listener without connections](../../explanation/design/listener-without-connections.md) explain the rule these decisions keep, and the crate guides of [verbatim-outpost](../crates/verbatim-outpost.md), [verbatim-listener](../crates/verbatim-listener.md) and [verbatim-uia](../crates/verbatim-uia.md) describe the code.
 
 ## The problem
 

@@ -94,7 +94,7 @@ While a job waits for an answer, other inputs arrive, and a value the job read b
 - Queue first, with monitors. Taken (Dickson, 2026-12-04), because NVDA queues every change to its state: its other threads reach it through its queue, and only the queue's own bookkeeping, the judgements its input thread makes at a key's arrival, and the terminal's monitor are written outside it.
   - Only the running job writes Core's records. Out of turn, only the driver writes its own records: tickets, timers, peer links and generations and their ends, and the queue's arrival bookkeeping, which includes the line of keys, the order of input (Dickson, 2026-12-04 for the key line). A key's arrival judgements are stamps on its entry.
   - A late result (an answer to a record's request, a watched event, a time or a speech mark) becomes the job it was given, and a record keeps its ticket, whose drop cancels it even with the job in the line (Claude, 2026-12-05). So each has one path, and a job that runs is still wanted. Queueing a wake that named the record and carried the outcome was rejected: each feature had to work out which of its waits a wake was for.
-  - Two monitors keep out-of-turn handlers and are the only writers of their own state, which jobs only read: the terminal monitor, which owns every terminal's model for the terminal's life (Dickson, 2026-12-04), because NVDA reads a terminal on a thread of its own and a read held behind the queue's front would speak output NVDA's cut silences, and from the extensions phase an extension instance's call lane, which only carries its calls, every judgement on Core's facts made in turn (Dickson, 2026-12-04), because a host's read must not wait behind the entry whose hook asked it (both Dickson, 2026-11-16).
+  - Two monitors keep out-of-turn handlers and are the only writers of their own state, which jobs only read: the terminal monitor, which owns every terminal's model for the terminal's life (Dickson, 2026-12-04), because NVDA reads a terminal on a thread of its own and a read held behind the queue's front would speak output NVDA's cut silences, and from the extensions phase an extension instance's call lane, which only carries its calls, every judgement on Core's facts made in turn (Dickson, 2026-12-04), because a host's read must not wait behind the entry whose hook asked it; the reasons are ADR 0003's (Dickson, 2026-11-16).
 
 So a value a job read before a wait on a reader or on blocking work still holds after it, for every record but a monitor. "Run what's pending" nests as NVDA's pump does: the jobs it runs, run inside the wait, may change any record, and the paused job resumes before anything else (Dickson, 2026-12-04). The simulator's world-change check runs each read a job made before a wait again at its next decision and reports a changed result the job did not read again. The cost is latency for a record's follow-up: an answer or due acts after the entries ahead of it and the front's remaining run, bounded by the front's due, which is what NVDA does for everything it queues; speech timing does not change, since the speech was already a queued job.
 
@@ -113,7 +113,7 @@ Facts about the focused control:
 
 - Records for each feature, stamped with the focus commit's generation and ended by the next commit. Rejected: each record is a second place that must follow the focus's lifecycle, and each check of a stamp is a lookup that can miss.
 - One variant per kind of control on the committed focus. Rejected: a control has several behaviours at once, as NVDA composes a terminal from a terminal's, live text's and editable text's classes, so one variant cannot hold its facts.
-- The facts kept with the control in the committed focus. Taken. The committed focus keeps the focus, its line of ancestors and its ids, and each entry of the line keeps the control's behaviours in a `Composed`, whose fields carry only the facts each behaviour keeps, such as an edit field's. An entry is dropped when its control leaves the line, so those facts end with it by containment.
+- The facts kept with the control in the committed focus. Taken. The committed focus keeps the focus and its line of ancestors, and whether its program's node was found, with its watch; each entry of the line keeps the control's behaviours in a `Composed`, whose fields carry only the facts each behaviour keeps, such as an edit field's. An entry is dropped when its control leaves the line, so those facts end with it by containment.
 
 Invalid states are unrepresentable across every record. About 43 of the roughly 65 records inventoried change shape for it (Claude, 2026-12-03). They include:
 
@@ -248,7 +248,7 @@ NVDA's speech, as expectation or as reference:
   - Each recording stores Verbatim's expected speech, its snapshot, beside live NVDA's speech.
   - CI checks Verbatim against its snapshot exactly.
   - Each difference between the snapshot and NVDA's speech is explained by an entry in [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
-  - `cargo xtask nvda compare` is superseded by recording with live NVDA. When that lands, CLAUDE.md's line on compare mode takes the wording given in the rewrite's design, "Scenarios and recordings" (approved 2026-12-03).
+  - Recording each scenario with live NVDA supersedes `cargo xtask nvda compare`, which stays until that recording is built and is deleted then ([the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md), "Replaced and removed"); CLAUDE.md's line on compare mode then takes the wording given in the rewrite's design, "Scenarios and recordings" (approved 2026-12-03).
 
 A drift job, or NVDA as a scaffold:
 
@@ -271,7 +271,7 @@ Scenarios:
 - Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
 - The detail only NVDA needs is captured behind a setting passed to Verbatim. The setting is always on in development and on the runner.
 - Every scenario runs live on every push. Recordings and scenarios are kept short to keep that affordable.
-- Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions. This is a change to CLAUDE.md, made with the rewrite.
+- Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions.
 - Headless NVDA runs when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps. A recording is checked against live NVDA's logged calls, including those its native in-process code makes.
 - Generated worlds follow four rules: cited evidence, measured timing, failures count only when reproduced live, and headless NVDA judges. Further investment depends on how many real bugs they find.
 - mockapp's tests that drive Core are removed area by area, once that area's recordings pass and the matrix covers its calls.
@@ -287,10 +287,10 @@ How the port is run, from a study of large rewrites:
 - Failures are grouped by where speech first differs, with one agent per group.
 - A script regenerates the known-differences list.
 - A failing generated world is shrunk automatically, and its seed is stored with the commit.
-- The reviewer gets the diff and the item, not the porter's reasoning, which is a change to `REVIEW.md`, and checks the diff against the item's scope. A wrong output is fixed in the brief or guide that produced it as well.
+- The reviewer gets the diff and the item, not the porter's reasoning, and checks the diff against the item's scope. A wrong output is fixed in the brief or guide that produced it as well.
 - Porters run on Sonnet only for a straight transcription of NVDA's source; everything else, and every review, runs on Opus. An item's third attempt starts a fresh agent.
 - A design comes first only for complex work beyond NVDA, such as the terminal; a straight port needs none.
-- A workaround that needs a paragraph of justification is wrong code, and no git command may let parallel agents destroy each other's work. These are changes to CLAUDE.md.
+- A workaround that needs a paragraph of justification is wrong code, and no git command may let parallel agents destroy each other's work.
 - Work is batched around review, which is the bottleneck.
 
 Goals served: correctness against NVDA, least verification, real API calls tested, and development speed.
@@ -312,12 +312,7 @@ These goals rest on measurements not yet made:
 
 ## Limits
 
-- Open as of 2026-12-03:
-  - the prototype's slice and the order of work within each phase;
-  - the extension API's additions, decided at their phases;
-  - when the rewrite is ready for daily use;
-  - the scope questions of vision provider modules and speech observers;
-  - the shape of the terminal model's `owed` field, which is Claude's to decide.
+- What is still open is [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md)'s "Open", and the prototype's slice is [the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md)'s.
 - Until the rewrite's shells exist, the new code has no end-to-end coverage. The simulator, the replays and headless NVDA cover it in that period.
 - A value read from a monitor, or before "run what's pending", and carried across a wait is not rejected by the compiler.
 - A record's follow-up to an answer or a due waits behind the entries ahead of its job and the front's remaining run, bounded by the front's due, as NVDA's queued callbacks wait.

@@ -10,9 +10,7 @@ of times a second, so priorities were reverted and every thread's
 wake-ups were counted and each source fixed where it starts. The rule
 that follows is a standing one (`CLAUDE.md`, "How work is done"): every
 change is judged on wake-ups and processor time as well as latency. The
-current figures per workload are in `books/dev/src/reference/performance.md`; the
-communication design's baseline is `docs/design/communication.md`,
-section 18.
+current figures per workload are in `books/dev/src/reference/performance.md`.
 
 A wake-up is a thread switched in after waiting. Traces are taken and
 read as `books/dev/src/how-to/measuring.md`, "Measuring performance", describes.
@@ -42,17 +40,16 @@ The items keep their numbers, since code and the crate guides cite them.
    outpost's worker and a listener's reading thread are abandoned only
    when Core cancels the request they run for the foreground, a message
    each acts on as it arrives, so a flood of short calls arms and wakes
-   nothing (`books/dev/src/reference/crates/verbatim-outpost.md`, "The
+   nothing (`books/dev/src/reference/crates/verbatim-outpost.md`, "Inside an
    outpost"; `books/dev/src/reference/crates/verbatim-listener.md`).
 4. Core answered each outpost message with its list of held nodes
    (`NodesHeld`), a round trip per message in a terminal flood. Fixed: a
    changed list waits in the outpost's writer and goes in the same write
    as Core's next command to that outpost, or with the next ping, so it
    never costs a write of its own and is at most one ping interval late
-   (`books/dev/src/reference/crates/verbatim-app.md`; `docs/design/communication.md`,
-   step 11).
+   (`books/dev/src/reference/crates/verbatim-app.md`).
 5. Every outpost message woke three threads before the reducer handled
-   it. The transport of the communication design removed the outpost's
+   it. The transport removed the outpost's
    outbound thread and Core's per-outpost readers; what remains is
    item 5 of "What remains" below.
 6. The hosted synthesizer's driver, and OneCore in the host, waited in
@@ -88,8 +85,7 @@ The items keep their numbers, since code and the crate guides cite them.
     the background woke the thread Windows waits on for every key
     (47,061 times in 6 seconds). Fixed: the hook thread hooks no event;
     the focus listener learns the console's thread from its foreground
-    event and Core publishes it (`books/dev/src/reference/crates/verbatim-input-windows.md`;
-    architecture section 5).
+    event and Core publishes it (`books/dev/src/reference/crates/verbatim-input-windows.md`).
 11. Threads that exist only for the test harness (the WAV recorder, the
     control plane's speech writers) wake often and cost a user nothing;
     figures leave them out.
@@ -129,10 +125,9 @@ The items keep their numbers, since code and the crate guides cite them.
     console, listens to UIA text changes alone. Windows Terminal
     throttles its own UIA events and is unchanged.
 
-A caret key in the console host cannot wait for the blink timer, so a
-key's note re-reads the caret every 5 ms until a read finds the evidence,
-or 50 ms after the key's before read: at most 10 worker wake-ups a key,
-none while no note polls (`books/dev/src/explanation/design/key-holding.md`,
+A caret key in the console host cannot wait for the blink timer, so the
+outpost's watch checks the caret every 5 ms up to the key's bound: at most
+20 worker wake-ups a key, none while no watch runs (`books/dev/src/explanation/design/key-holding.md`,
 "The console host's caret poll").
 
 ## The outpost's hook
@@ -154,7 +149,7 @@ Each is measured unless marked inferred.
    workload the new windows' outposts together cost more than the
    listener. Starting an outpost only when a process's window is focused
    or read would remove most of it (inferred). Outposts are not ended for
-   being idle (Dickson, 2026-11-16); how their memory is bounded stays
+   being idle (Dickson, 2026-11-10); how their memory is bounded stays
    with [the product phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/product.md), "Outpost retirement".
 2. Out-of-context `WinEvent` intake in a console flood still wakes the
    event thread for every console update; only filtering inside the
@@ -185,7 +180,8 @@ Each is measured unless marked inferred.
    at the device's rate, would remove most of it if release has the same
    shape.
 10. The hook thread readies the speech queue on about every key;
-    communication step 10, which would have removed it, is not adopted
+    removing the speech manager's queue thread, which would have removed
+    it, is not adopted, since the speech path shows no noticeable delay
     (Dickson, 2026-10-15).
 11. verbatim.exe's GUI thread and broadcasts (item 9).
 

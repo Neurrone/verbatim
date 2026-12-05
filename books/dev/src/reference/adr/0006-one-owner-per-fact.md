@@ -1,6 +1,6 @@
 # ADR 0006: One owner for every fact
 
-Status: decided, 2026-10-30, by Dickson; the builders' departures were accepted on 2026-10-31. [Ownership](../../explanation/design/ownership.md) explains how the rules hold today, and the crate guides it links hold the mechanisms. [ADR 0003](0003-readers-tell-core-asks.md) later moved every judgement of an event into Core, which these rules made possible; where the two differ, ADR 0003 wins.
+Status: decided, 2026-10-30, by Dickson; the builders' departures were accepted on 2026-10-31. [Ownership](../../explanation/design/ownership.md) explains how the rules hold today, and the crate guides it links hold the mechanisms. These rules made [ADR 0003](0003-readers-tell-core-asks.md) possible, which puts every judgement of an event in Core.
 
 ## The problem
 
@@ -24,7 +24,7 @@ Each rule is decided with its reason (Dickson, 2026-10-30).
 - Lifecycles as typestates: a lifecycle is an enum whose transitions consume the old state. Reason: impossible combinations of flags get written.
 - Who may block on whom: Core never blocks on a reader, nor a reader on Core; the hook takes no lock; the audio thread takes no lock held across a blocking call, does no I/O but the device's, and allocates nothing per pass. Reason: each is a priority inversion or a stall of every key or of all speech.
 
-With them (Dickson, 2026-10-30): a repeated focus is read in full and judged in Core; the outpost's reducer runs on a thread of its own, because a UI Automation call cannot be cancelled; the work takes in the settings saver, real-time audio, the synthesizer's display name, the key number on every input and review commands on the keys' route; the configuration's version is built in the extensions phase; and reading an application's focus when no UI Automation focus follows a `WinEvent` focus was discarded, since NVDA has no such read ([ADR 0001](0001-focus.md), "A focus UI Automation does not deliver"). The refactor changed who owns each fact, not what is heard, except three changes Dickson kept: a review command pressed while a caret key is held reads the moved line; a focus returning while another is judged is spoken; and a menu opening is compared with the reader's own last read.
+With them (Dickson, 2026-10-30): a repeated focus is read in full and judged in Core; the outpost's reducer runs on a thread of its own, because a UI Automation call cannot be cancelled; the work takes in the settings saver, real-time audio, the synthesizer's display name, the key number on every input and review commands on the keys' route; the configuration's version is built in the extensions phase; and reading an application's focus when no UI Automation focus follows a `WinEvent` focus was discarded, since NVDA has no such read ([ADR 0001](0001-focus.md), "A focus UI Automation does not deliver"). The refactor changed who owns each fact, not what is heard, except three changes Dickson kept: a review command pressed while a caret key is held reads the moved line; a focus returning while another is judged is spoken; and a menu opening is compared with the last focus read, a comparison Core makes under ADR 0003.
 
 ## Weighed and rejected
 

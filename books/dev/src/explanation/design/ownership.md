@@ -5,7 +5,7 @@ Every fact in Verbatim has one owner: one thread, or one state machine run by on
 ## Who owns what
 
 - Core owns every word, every rule and every fact across applications: the focus, attention, the foreground, the order of events, keys and commands, text and terminals ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md); [verbatim-core](../../reference/crates/verbatim-core.md)).
-- The listener owns the desktop-wide registrations and hooks. It tells Core of each event and reads only when Core asks, judging nothing but NVDA's local drops ([the architecture](../architecture.md), "Where the rules run (D14)"; [verbatim-listener](../../reference/crates/verbatim-listener.md)).
+- The listener owns the desktop-wide registrations and hooks. It tells Core of each event and reads only when Core asks, judging nothing but NVDA's local drops ([the architecture](../architecture.md), D14; [verbatim-listener](../../reference/crates/verbatim-listener.md)).
 - An outpost owns its application's objects: the node registries, text objects, anchors and the caret tells' elements, in its object store, and the calls into its application, which it makes for Core's requests on one worker ([verbatim-outpost](../../reference/crates/verbatim-outpost.md), "Inside an outpost").
 - The supervisor owns each outpost generation's life ([verbatim-supervisor](../../reference/crates/verbatim-supervisor.md)); Core's record of it is Core's ([verbatim-core](../../reference/crates/verbatim-core.md), "The outpost generation record").
 - The keyboard hook's thread owns the key number ([verbatim-input-windows](../../reference/crates/verbatim-input-windows.md)).

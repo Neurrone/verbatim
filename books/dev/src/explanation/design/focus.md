@@ -23,16 +23,7 @@ NVDA does all of this in one process, with one ordered event queue, one focus ob
 
 ## Terms
 
-These are defined in `books/dev/src/reference/glossary.md`:
-
-- **Tell:** a message a reader sends Core when an event arrives, carrying what came with the event and reads of Windows' own state that cannot hang; a UI Automation event's tell also carries its check thread's results.
-- **Check thread:** the listener's thread, one per application whose UI Automation events it hears, that makes NVDA's delivery-time calls before the tell is sent.
-- **Core's inbox:** where everything arrives on Core's thread, in arrival order; what NVDA handles outside its queue is handled there at once.
-- **Event queue:** Core's one ordered queue of events, keys, commands and the entries Core makes itself; only its front entry may have a request out.
-- **Committed focus:** the focus Core has executed, NVDA's focus object: one record of what Core spoke of it, what it keeps of its answer, and its line of ancestors, against which the next focus is joined and spoken.
-- **Readers' last focus:** the newest focus a reader read that Core executed, NVDA's last queued focus; empty at startup and after the foreground leaves for an unrelated top-level window.
-- **Ancestors Core already knows:** the committed focus and its ancestors, sent with a focus request while the readers' last focus is set, except what an ended outpost generation read; a reader's walk up the ancestor chain stops at the first of them it reaches. A walk that met one the committed focus's line no longer holds when its answer arrives is not completed: the application's focus is read afresh.
-- **Due time:** when Core stops waiting for a request: 13 seconds for a focus read's whole chain, 11 for any other, from when Core decides to ask.
+The tell, the check thread, Core's inbox, the event queue, the committed focus, the readers' last focus, the ancestors Core already knows and the due time are defined in [the glossary](../../reference/glossary.md).
 
 ## One UI Automation focus, end to end
 
@@ -77,14 +68,14 @@ A text field has just taken the focus when its application stops answering for 8
 - Every half second while the read is out, the shell asks Windows again whether the window is hung. Once Windows reports it hung, after about 5 seconds, Core stops waiting: it tells the listener to cancel, leaving its thread inside the call, plays the "not responding" sound because the application holds attention, and takes the next entry, so keys behind the read are freed. The window joins Core's recovery set.
 - The half-second check goes on with the window. When Windows no longer reports it hung, Core asks the application's outpost for its current focus and judges the answer as a re-take: the text field is not the committed focus, so Core says "Notes edit Hello world", the focus and its line together. The listener's own read, finishing late, is dropped by its request's number.
 
-Had the window never been reported hung, Core would have waited for the read up to its due time, 13 seconds.
+Had the window never been reported hung, Core would have waited for the read up to its due time (`FOCUS_READ_DEADLINE`).
 
 ## Slow and hung applications
 
 A focus read is complete or nothing: Verbatim waits for a slow application as NVDA does, and says nothing for it until it answers. Only Core stops waiting, and only for these:
 
 - The live hang check. Core's shell asks Windows whether a request's window is hung before it sends the request, mapping a ghost window to its hung window, and answers a request to a hung window without sending it: a read of an application's current focus with the window in front, read live, any other "not responding"; it asks again every half second while the request is out. There is no stored mark, so a hung window does not stop requests to the application's other windows.
-- The due time: 13 seconds for a focus read's chain of requests, 11 for any other, counted from when Core decides to ask, so time spent waiting for an outpost to start counts. A window that is slow but never reported hung holds the queue for the whole due time.
+- The due time (`HANDLING_DEADLINE`, or `FOCUS_READ_DEADLINE` for a focus read's chain of requests), counted from when Core decides to ask, so time spent waiting for an outpost to start counts. A window that is slow but never reported hung holds the queue for the whole due time.
 - A foreground change: a request whose window is outside the new foreground window's tree and owner chain is stopped at once, and a waiting entry whose request would name such a window ends. Toasts, help balloons and tooltips, MSAA alerts accepted as topmost and desktop-window events are exempt, so a toast waiting behind a slow read is spoken after an Alt+Tab, as NVDA speaks it.
 
 On a stop Core tells the reader to cancel, with the reason. A request not yet started is dropped. Only when the foreground moved away does a reader abandon a thread still inside the call and start a fresh one, since a fresh thread would stick in a hung or slow window. Every late answer is dropped by its request's number. A window Core stopped waiting on, or refused, as hung joins the recovery set, and so does a window a reader reports hung: the listener reports a window whose events it drops as hung, a ghost as the window it stands for, and an outpost a window of its application whose event it hears while the window is hung, each once per stall of the window's thread. While its application holds attention, Core asks for that application's focus again when the window answers, as NVDA reads its focus live once its call returns, so events dropped during a hang are not lost for good. The "not responding" sound plays once, when the first window of an application joins the recovery set while the application holds attention.

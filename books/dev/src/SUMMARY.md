@@ -89,12 +89,11 @@
 # Explanation
 
 - [Verbatim Architecture](explanation/architecture.md)
-- [Walkthroughs: six end-to-end narratives](explanation/walkthroughs.md)
 - [Design records](explanation/design/readme.md)
   - [Ownership: one owner for every fact](explanation/design/ownership.md)
   - [How focus works](explanation/design/focus.md)
   - [Focus validity: one definition, decided in Core](explanation/design/focus-validity.md)
-  - [The focus listener without connections: a design](explanation/design/listener-without-connections.md)
+  - [The focus listener without connections](explanation/design/listener-without-connections.md)
   - [UIA shapes: every cached read declared with the request that fills it](explanation/design/uia-shapes.md)
   - [Wake-ups: what wakes Verbatim's threads, and why](explanation/design/wake-ups.md)
   - [How Verbatim reads terminals](explanation/design/terminal-model.md)
