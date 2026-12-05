@@ -186,6 +186,22 @@ mod tests {
         assert_eq!(role_of(ROLE_SYSTEM_OUTLINEITEM), Role::TreeItem);
     }
 
+    /// A check or radio menu item reports `ROLE_SYSTEM_MENUITEM` through
+    /// `accRole`, which alone is read, so it is a menu item for the cull of
+    /// expired focus speech, as NVDA's `isMenuItemOfCurrentFocus` counts it
+    /// (`eventHandler.py` 266 to 278). Its `IAccessible2` role, which NVDA's
+    /// `IAccessibleRole` prefers (`NVDAObjects/IAccessible/__init__.py` 1044
+    /// to 1058), is not read, and an `accRole` answering one is no role
+    /// mapped.
+    #[test]
+    fn check_and_radio_menu_items_are_menu_items_only_by_their_msaa_role() {
+        const IA2_ROLE_CHECK_MENU_ITEM: u32 = 0x403;
+        const IA2_ROLE_RADIO_MENU_ITEM: u32 = 0x41f;
+        assert_eq!(role_of(ROLE_SYSTEM_MENUITEM), Role::MenuItem);
+        assert_eq!(role_of(IA2_ROLE_CHECK_MENU_ITEM), Role::Unknown);
+        assert_eq!(role_of(IA2_ROLE_RADIO_MENU_ITEM), Role::Unknown);
+    }
+
     #[test]
     fn roles_nvda_maps_are_not_unknown() {
         assert_eq!(role_of(ROLE_SYSTEM_SPLITBUTTON), Role::SplitButton);

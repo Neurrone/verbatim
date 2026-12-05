@@ -25,7 +25,7 @@ use super::driver::{Decision, Defect, Shared};
 use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{Fault, GaveUp, KeyEffect, NeverSent, WorkFailed};
-use super::focus::{FocusAfterKey, FocusGeneration, FocusPlan};
+use super::focus::{FocusAfterKey, FocusGeneration, FocusHandle, FocusPlan};
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::Waits;
@@ -219,6 +219,20 @@ impl Cx {
         self.with(true, |shared| {
             if !speech.is_empty() {
                 shared.say(speech);
+            }
+        });
+    }
+
+    /// Speaks the announcement of the committed focus `focus`, unless there
+    /// is nothing to say: speech the next commit culls once `focus` is
+    /// neither the focus nor one of its ancestors, as NVDA's
+    /// `FocusLossCancellableSpeechCommand` (`eventHandler.py` 186 to 309).
+    /// Speech about a commit no longer held is plain.
+    pub fn say_about(&mut self, focus: &FocusHandle, speech: impl Into<Speech>) {
+        let speech = speech.into();
+        self.with(true, |shared| {
+            if !speech.is_empty() {
+                shared.say_about(focus, speech);
             }
         });
     }

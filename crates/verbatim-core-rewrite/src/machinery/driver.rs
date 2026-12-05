@@ -28,7 +28,7 @@ use super::cx::Cx;
 use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{Fault, GaveUp, NeverSent};
-use super::focus;
+use super::focus::{self, FocusHandle};
 use super::keys::{HeldKey, KeyState, Press, RELEASE_AFTER};
 use super::kinds::Kind;
 use super::links::{
@@ -116,6 +116,11 @@ pub enum Effect {
     // TODO(port): a cut also drops the tickets of its utterances' marks
     // (`docs/design/rewrite/design.md`, "Items").
     Cut,
+    /// Drop these focus utterances, each where the speech process still
+    /// holds it, as NVDA's speech manager drops cancelled speech
+    /// (`speech/manager.py` 565 to 580): their subject is no longer current.
+    /// An id it no longer holds is ignored.
+    Cull(Vec<UtteranceId>),
     /// Send the program these keys.
     SendKeys(Vec<SentTransition>),
     /// Send the program this chord: its modifiers not down pressed first
@@ -331,8 +336,11 @@ pub struct Dump {
     /// The requests out, whoever owns them, with each batch that is to open a
     /// follow.
     requests: Vec<RequestNumber>,
-    /// How many utterances records await.
+    /// How many utterances Core keeps a record of.
     utterances: usize,
+    /// How many of them are focus utterances with a subject, none once
+    /// every utterance has ended.
+    subjects: usize,
     /// How many of each reader's objects Core holds.
     held: Vec<(PeerGeneration, usize)>,
 }
@@ -369,10 +377,16 @@ impl Dump {
         &self.requests
     }
 
-    /// How many utterances records await.
+    /// How many utterances Core keeps a record of.
     #[must_use]
     pub const fn utterances(&self) -> usize {
         self.utterances
+    }
+
+    /// How many of them are focus utterances with a subject.
+    #[must_use]
+    pub const fn subjects(&self) -> usize {
+        self.subjects
     }
 
     /// How many of each reader's objects Core holds.
@@ -448,6 +462,7 @@ impl Driver {
             waiting: core.queue.len(),
             requests: requests.map(|(number, _)| number).collect(),
             utterances: core.utterances.awaited(),
+            subjects: core.utterances.subjects(),
             held: core.links.held(),
         }
     }
@@ -704,7 +719,7 @@ impl Shared {
             }
             // The jobs of the marks it reached stay in the line.
             (Some(Carrier::Listen), Item::Ended { utterance }) => {
-                self.core.utterances.forget(utterance);
+                self.core.utterances.ended(utterance);
             }
             (Some(Carrier::Desktop), Item::Process { pid, running }) => {
                 let key = ProcessKey::of(pid, &running);
@@ -839,7 +854,7 @@ impl Shared {
                 }
             }
             Awaited::Timer(timer) => self.core.timers.cancel(timer),
-            Awaited::Utterance(utterance) => self.core.utterances.forget(utterance),
+            Awaited::Utterance(utterance) => self.core.utterances.unwanted(utterance),
         }
         self.core.queue.forget(of);
     }
@@ -1248,9 +1263,25 @@ impl Shared {
         self.ticket(Awaited::Utterance(utterance))
     }
 
+    /// Speaks the announcement of the focus `focus`, keeping which control
+    /// it is about while `focus` names the commit held, so that a later
+    /// commit culls it; otherwise it is plain speech, as NVDA never cancels
+    /// speech about an object that never had the focus.
+    pub(super) fn say_about(&mut self, focus: &FocusHandle, speech: Speech) {
+        let utterance = self.say(speech);
+        if let Some(subject) = self.core.focus.subject(focus) {
+            self.core.utterances.about(utterance, subject);
+        }
+    }
+
     /// Cuts all speech.
     pub(in crate::machinery) fn cut(&mut self) {
         self.effects.push(Effect::Cut);
+    }
+
+    /// Culls the focus utterances `expired`.
+    pub(in crate::machinery) fn cull(&mut self, expired: Vec<UtteranceId>) {
+        self.effects.push(Effect::Cull(expired));
     }
 
     pub(super) fn queue(&mut self, job: Job) {

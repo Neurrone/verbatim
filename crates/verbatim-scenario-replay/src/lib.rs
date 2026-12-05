@@ -234,6 +234,12 @@ impl Replay {
                 }
                 Next::End => {
                     self.server.borrow_mut().finish(at);
+                    // Every focus utterance ended, unless its speech is
+                    // still due: its subject goes at its `Ended`.
+                    let subjects = self.driver.dump().subjects();
+                    if self.speaker.next_due().is_none() && subjects > 0 {
+                        self.stop(format_args!("{subjects} subjects outlived their speech"));
+                    }
                     return None;
                 }
             }
@@ -439,6 +445,7 @@ impl Replay {
             // stack told.
             Effect::AbandonWork(_) | Effect::Profiles(_) => return,
             Effect::Cut => return self.cut(),
+            Effect::Cull(utterances) => return self.cull(&utterances),
             Effect::SendKeys(keys) => return self.send_keys(keys),
             // No recording holds a chord a command pressed.
             Effect::ClosePipe(_) | Effect::Press(_) => self.stop(effect),
@@ -480,6 +487,12 @@ impl Replay {
     fn cut(&mut self) {
         self.cuts.push((self.now, self.step));
         let ended = self.speaker.cut();
+        self.ended(ended);
+    }
+
+    /// Core culls focus speech no longer current.
+    fn cull(&mut self, utterances: &[UtteranceId]) {
+        let ended = self.speaker.cull(self.now, utterances);
         self.ended(ended);
     }
 

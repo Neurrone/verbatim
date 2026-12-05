@@ -67,7 +67,7 @@ The last queued focus, planned, is the queue's arrival bookkeeping ("Core: the q
 
 The last focus accepted is a third fact, `LastAccepted` in Core's focus record, `core.focus`, beside the committed focus (Claude, 2026-12-05): both tests for a repeated focus judge it. [The focus idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed) say what it holds and when it is written and emptied. Its token keeps a UI Automation focus's element at the listener until then, after the focus's job has ended.
 
-Focus speech: each focus utterance's subject, its had-focus mark and its ancestors, which the job adds at its `Say`. Its one effect is named `Cull`. How a `Cull` names speech, and what removes an entry, is decided with the focus feature's design, since plain speech has no ticket.
+Focus speech: the subject of each focus utterance not yet ended, the control it announced, `Sent::Focus(Subject)`, the utterance's one record in `core.utterances` (`machinery/speech.rs`). `Cx::say_about` writes it at the `Say`, only for the commit held; the driver removes it at the utterance's `Ended`; `Core::commit` alone judges it, against the line it has just written, and sends a `Cull` of the expired ones (Claude, 2026-12-06). It keeps no had-focus mark, since a subject exists only for the committed focus, and no ancestors, since the line judged is the committed one.
 
 ## Core: feature records
 

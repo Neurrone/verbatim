@@ -313,13 +313,14 @@ kind = "speech-text-stage"   # module.toml
 ### Late validity check on queued speech
 
 - NVDA: a speech command checks at speaking time whether the focus it was for is still current. `eventHandler.py:186` and 208 (`FocusLossCancellableSpeechCommand._checkIfValid`).
-- Verbatim: Core judges at the transition that changes the facts (the commit, a foreground change) and sends the speech process a `Cull` of the overtaken utterances, judged from the tags in Core's focus-speech map ([the state plan](state.md)); the speech process holds only ids and order. NVDA judges lazily at push time and Core at each change, a difference recorded as pending in the parity ledger.
+- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges only at the commit, in `Core::commit`, against the line it has just written, not in a `GainFocus` entry and not at a foreground change, and the focus job sends the speech process a `Cull` of the expired utterances before any list runs; the speech process holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference recorded as pending in the parity ledger.
 - Trap: the speech process checking the focus itself needs a copy of Core's focus.
 
 ```rust
-/// eventHandler.py 207 to 293: what is overtaken is judged once the machinery has committed the new focus,
-/// in a `GainFocus` entry. `Cull`, `focus_speech` and `Foreground` are not built yet
-let overtaken = cx.read(|core| core.features.focus_speech.overtaken(&core.focus, &core.foreground));   // what the Cull names
+// eventHandler.py 208 to 218 and 388 to 400: judged by the commit, which has both lines in hand.
+let kept = self.focus.menu_item_under(&commit.focus);
+let lent = self.focus.commit(generation, commit, reach);
+(lent, self.expired(kept.as_ref()))   // what the Cull names
 ```
 
 ### Callback at a speech position

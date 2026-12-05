@@ -5,6 +5,7 @@
 mod behaviours;
 mod caret;
 mod commands;
+mod cull;
 mod cx;
 mod events;
 mod focus;
@@ -39,7 +40,7 @@ use verbatim_model::peer::{
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, WindowHandle};
+use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
 
 use crate::machinery::driver::SILENT_FOR;
 use crate::machinery::settings::{ProfileName, Stack};
@@ -237,6 +238,7 @@ impl Rig {
             }
             Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
             Effect::Cut => "cut".to_owned(),
+            Effect::Cull(utterances) => culled(&utterances),
             Effect::Profiles(stack) => profiles(&stack),
             Effect::Say(_, fence, speech) => {
                 self.fence = fence;
@@ -449,6 +451,12 @@ fn profiles(stack: &Stack) -> String {
 /// The longest time shorter than `time`.
 fn just_under(time: Duration) -> Duration {
     time.saturating_sub(Duration::from_micros(1))
+}
+
+/// A cull, as a line.
+fn culled(utterances: &[UtteranceId]) -> String {
+    let ids = utterances.iter().map(|it| it.0.to_string());
+    format!("cull {}", ids.collect::<Vec<_>>().join(" "))
 }
 
 fn text(speech: &Speech) -> String {

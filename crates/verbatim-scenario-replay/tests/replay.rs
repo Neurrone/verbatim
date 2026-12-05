@@ -276,6 +276,23 @@ fn each_press_cancels_speech_as_it_comes() {
     assert_eq!(replay.cancels, Vec::from_iter(cancels));
 }
 
+/// The focus's announcement keeps its subject until its `Ended`, and the
+/// replay stops if one is left once no speech is due at its end.
+#[test]
+fn a_focus_announcement_ends_with_its_subject() {
+    let mut replay = replay(CARET);
+    let job = probe::Job::new("announces", |mut cx: Cx| async move {
+        let focus = cx.read(|core| core.focus().focus_handle());
+        cx.say_about(&focus.expect("Notepad is focused"), "announced");
+        Ok(())
+    });
+    replay.probe(SimTime(33_000_000), job);
+    while replay.release().is_some() {}
+    let said = replay.said.iter().find(|said| said.words == "announced");
+    assert!(!said.expect("it was said").cut, "heard in full");
+    assert_eq!(replay.driver().dump().subjects(), 0);
+}
+
 /// Core hears of the kinds it asks for, from `WinEvent`s too.
 #[test]
 fn what_a_focus_is_told_by_replays() {

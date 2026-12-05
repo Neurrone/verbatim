@@ -28,6 +28,7 @@ use verbatim_model::peer::{
 use verbatim_model::property::{PropertyAnswer, PropertyValues};
 use verbatim_model::request::{FollowGroup, NodeWindow, ProgramOf};
 use verbatim_model::tell::Read;
+use verbatim_model::{Role, UtteranceId};
 
 use super::commands::LineNode;
 use super::commands::{self, SayAllAtPress};
@@ -39,6 +40,7 @@ use super::failure::GaveUp;
 use super::links::Each;
 use super::queue::{Entry, Running};
 use super::settings::AppName;
+use super::speech::Subject as Announced;
 use super::thing::Thing;
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
@@ -230,6 +232,33 @@ impl Focus {
         Some(FocusHandle { of, node })
     }
 
+    /// Which control an announcement of `focus` is about, while `focus`
+    /// names the commit held: NVDA marks only the focus object's speech as
+    /// had-focus (`eventHandler.py` 196 to 206).
+    pub(in crate::machinery) fn subject(&self, focus: &FocusHandle) -> Option<Announced> {
+        if self.held_generation() != Some(focus.of) {
+            return None;
+        }
+        let identity = self.line()?.focus.identity.clone();
+        Some(identity.map_or(Announced::Unidentified, Announced::Control))
+    }
+
+    /// The focus held, when the commit of `new` keeps its speech though it
+    /// leaves the line: an MSAA menu item, with `new` among its ancestors and
+    /// an MSAA popup menu, as NVDA's `isMenuItemOfCurrentFocus`
+    /// (`eventHandler.py` 244 to 293) keeps a submenu's item announced
+    /// before its menu's focus.
+    fn menu_item_under(&self, new: &LineEntry) -> Option<Identity> {
+        let line = self.line()?;
+        let item = line.focus.identity.as_ref()?;
+        let menu = new.identity.as_ref()?;
+        let is_item = line.focus.read.role() == Some(&Role::MenuItem) && item.msaa_ids().is_some();
+        let is_menu = new.read.role() == Some(&Role::Menu) && menu.msaa_ids().is_some();
+        let mut ancestors = line.ancestors.iter();
+        let under = ancestors.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(menu)));
+        (is_item && is_menu && under).then(|| item.clone())
+    }
+
     /// The commit held, live or detached.
     pub(in crate::machinery) const fn held_generation(&self) -> Option<FocusGeneration> {
         match &self.now {
@@ -373,6 +402,14 @@ impl Focus {
     #[must_use]
     pub const fn generation(&self) -> Option<FocusGeneration> {
         self.held_generation()
+    }
+
+    /// The committed focus as an event's control, for a replay's test to
+    /// speak about it as its announcement does.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn focus_handle(&self) -> Option<FocusHandle> {
+        self.handle()
     }
 
     /// Whether the committed focus's reader ended.
@@ -553,6 +590,12 @@ impl Line {
             .chain(&self.ancestors)
             .map(|entry| &entry.app)
     }
+
+    /// Whether `control` is its focus or one of its ancestors.
+    fn holds(&self, control: &Identity) -> bool {
+        let mut entries = iter::once(&self.focus).chain(&self.ancestors);
+        entries.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(control)))
+    }
 }
 
 impl Unnamed {
@@ -687,7 +730,11 @@ impl Shared {
     /// Commits the focus, found as `node` or not, with its watch, naming
     /// each entry's program from the program record, and tells the speech
     /// process the profile stack if that changed.
-    fn commit_focus(&mut self, node: Option<IdRef<Node>>, commit: Commit<Unnamed>) -> Lent {
+    fn commit_focus(
+        &mut self,
+        node: Option<IdRef<Node>>,
+        commit: Commit<Unnamed>,
+    ) -> (Lent, Vec<UtteranceId>) {
         let commit = commit.named(|process| self.app_name(process));
         let generation = self.core.focus.next();
         let reach = match node {
@@ -706,12 +753,12 @@ impl Shared {
             None => Reach::Unfound,
         };
         let before = self.core.stack();
-        let lent = self.core.commit(generation, commit, reach);
+        let committed = self.core.commit(generation, commit, reach);
         let after = self.core.stack();
         if after != before {
             self.tell_profiles(after);
         }
-        lent
+        committed
     }
 
     /// Keeps a late result about the commit `of` in `slot`, or drops it.
@@ -730,18 +777,43 @@ impl Shared {
 
 impl crate::Core {
     /// The commit's transition: the focus's record, then the settings'
-    /// hold, which judges the line before and after.
-    fn commit(&mut self, generation: FocusGeneration, commit: Commit, reach: Reach) -> Lent {
+    /// hold, which judges the line before and after, then the judge of the
+    /// focus speech not yet ended. The utterances it finds expired.
+    fn commit(
+        &mut self,
+        generation: FocusGeneration,
+        commit: Commit,
+        reach: Reach,
+    ) -> (Lent, Vec<UtteranceId>) {
         let before = self
             .focus
             .line()
             .map(|line| line.names().cloned().collect());
+        let kept = self.focus.menu_item_under(&commit.focus);
         let lent = self.focus.commit(generation, commit, reach);
         let say_all = matches!(commands::say_all_reads(self), SayAllAtPress::Running(_));
         if let Some(line) = self.focus.line() {
             self.settings.committed(before, &line.focus.app, say_all);
         }
-        lent
+        (lent, self.expired(kept.as_ref()))
+    }
+
+    /// The focus utterances whose subject the line just committed no longer
+    /// holds, NVDA's `_checkIfValid` (`eventHandler.py` 208 to 218): one is
+    /// current while its control is the focus or one of its ancestors, or is
+    /// the menu item `kept`. A control with no identity never is.
+    // TODO(port): the foreground object's speech is kept too
+    // (`isForegroundObject`), once Core has a foreground record
+    // (`docs/parity/focus-events.md`, "When speech is cut off, and
+    // cancellation of expired focus speech").
+    fn expired(&self, kept: Option<&Identity>) -> Vec<UtteranceId> {
+        let line = self.focus.line();
+        self.utterances.expired(|subject| match subject {
+            Announced::Control(id) => {
+                line.is_some_and(|line| line.holds(id)) || kept.is_some_and(|kept| kept.is(id))
+            }
+            Announced::Unidentified => false,
+        })
     }
 
     /// The focus's record.
@@ -790,7 +862,8 @@ impl crate::Core {
             None => Reach::Unfound,
         };
         let generation = self.focus.next();
-        self.commit(generation, commit, reach);
+        // A fixture's commit culls nothing: no job's speech awaits it.
+        let _expired = self.commit(generation, commit, reach);
     }
 }
 
@@ -1048,23 +1121,21 @@ fn met<N>(line: &Walked<ControlRead, N>, places: &[usize]) -> Result<Option<usiz
 }
 
 /// Commits the focus, cuts speech when the walk met nothing (NVDA's default
-/// `event_foreground`, at a difference level of 1 or less), then runs the
-/// `FocusEntered` list for each ancestor entered, outermost first, and the
-/// `GainFocus` list. A failure, logged by its entry, ends only its list; a
+/// `event_foreground`, at a difference level of 1 or less) or else culls the
+/// focus speech no longer current (`eventHandler.py` 388 to 400), then runs
+/// the `FocusEntered` list for each ancestor entered, outermost first, and
+/// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
 async fn commit_and_run(cx: &mut Cx, node: Option<IdRef<Node>>, commit: Commit<Unnamed>) {
     let cuts = commit.met.is_none();
-    let Lent { gained, entered } = cx.with(true, |shared| shared.commit_focus(node, commit));
+    let (Lent { gained, entered }, expired) =
+        cx.with(true, |shared| shared.commit_focus(node, commit));
+    // A cut has already ended every utterance a cull would name.
     if cuts {
         cx.with(true, Shared::cut);
+    } else if !expired.is_empty() {
+        cx.with(true, |shared| shared.cull(expired));
     }
-    // TODO(port): the culling of speech for a focus no longer current, which
-    // NVDA does at every commit by default (`eventHandler.py` 388 to 400,
-    // `speech/manager.py` 34 to 36 and 565 to 580): focus speech carries no
-    // subject yet, so each focus's announcement queued is spoken in full.
-    // Its effect is the state plan's `Cull` (`docs/porting/state.md`), owed to
-    // `docs/parity/focus-events.md`, "When speech is cut off, and cancellation
-    // of expired focus speech", built with the focus's speech.
     let (focus, gained, behaviours) = gained;
     let entered = entered
         .into_iter()

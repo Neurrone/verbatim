@@ -941,6 +941,22 @@ fn an_utterance_queues_the_jobs_of_its_own_marks() {
     assert_eq!(rig.driver.dump().utterances(), 0);
 }
 
+/// An utterance whose marks' ticket is dropped leaves Core's records at
+/// once, so a mark reached later queues nothing and no `Ended` is awaited.
+#[test]
+fn a_dropped_marks_ticket_removes_its_record() {
+    let mut rig = Rig::new();
+    let listen = rig.last(Peer::Speech);
+    rig.does(|cx| drop(cx.say_marked(Speech::at_mark(probe::spoken(5)).then("text"))));
+    assert_eq!(rig.took(), ["say text"]);
+    assert_eq!(rig.driver.dump().utterances(), 0);
+    let utterance = UtteranceId(1);
+    rig.item(Peer::Speech, listen, Item::Mark { utterance, mark: 0 });
+    rig.item(Peer::Speech, listen, Item::Ended { utterance });
+    assert_eq!(rig.woke(), []);
+    assert_eq!(rig.driver.dump().utterances(), 0);
+}
+
 /// The node a record's read finds is its record's from the job that brings the
 /// answer.
 #[test]

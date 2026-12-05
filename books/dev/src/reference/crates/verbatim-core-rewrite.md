@@ -282,7 +282,21 @@ value), and then the node rules, so a program's rule wins over a behaviour.
 
 `Cx::say` takes a `Speech`, made from text or from `Span`s, and sends none that
 has only empty text. `Effect::Cut` cuts all speech, as the focus job does when
-its walk meets nothing of the line held. A `Span` is one
+its walk meets nothing of the line held.
+
+`Cx::say_about` says the committed focus's announcement, given its
+`FocusHandle`. While the handle names the commit held, the utterance's record
+in `Utterances` keeps its subject, the focus's identity or `Unidentified`,
+until its `Ended`; otherwise the speech is plain. Each commit that does not cut
+judges every subject against the line it has just written, in
+`Core::commit`: a subject is current while it is the focus or one of its
+ancestors, or is an MSAA menu item, the focus just replaced, under the MSAA
+popup menu now focused. The focus job sends `Effect::Cull` of the rest before
+any list runs, and the speech process drops each it still holds and sends its
+one `Ended`. A culled utterance judged again before its `Ended` is named
+again. An utterance's record is either a plain one's marks or a focus
+one's subject, never both; `Dump::subjects` counts the subjects, and a replay
+stops if one is left once no speech is due at its end. A `Span` is one
 part, such as a name, a state or a position, which the speech process puts into
 words. A feature that needs another kind adds its constructor to
 `machinery/speech.rs`. Only `Speech::at_mark` and `Marked::then_mark` make a

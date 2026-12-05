@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use verbatim_model::peer::Identity;
 use verbatim_model::{
     Message, Phrase, Role, SegmentContent, SpeechMark, State, UtteranceId, UtteranceSegment,
 };
@@ -204,12 +205,33 @@ impl Marked {
     }
 }
 
-/// The utterances with marks, each until it ends or its ticket is dropped.
+/// Which control a focus utterance announced, fixed at its `Say`, as NVDA's
+/// `FocusLossCancellableSpeechCommand` keeps its object.
+#[derive(Clone, Debug)]
+pub(crate) enum Subject {
+    /// The committed focus, by its identity.
+    Control(Identity),
+    /// A committed focus with no identity, which no later line can be shown
+    /// to hold.
+    Unidentified,
+}
+
+/// Core's record of an utterance sent, until it ends: the jobs of the marks
+/// a plain utterance has yet to reach, or the subject of the committed
+/// focus's announcement, which has no marks and which a later commit culls
+/// once its subject is no longer current.
+#[derive(Debug)]
+enum Sent {
+    Plain(Marks),
+    Focus(Subject),
+}
+
+/// The utterances sent that have marks or a subject, each until it ends or,
+/// for marks, until their ticket is dropped.
 #[derive(Debug, Default)]
 pub(crate) struct Utterances {
     last: u64,
-    /// The jobs of the marks that each has yet to reach.
-    awaited: BTreeMap<u64, Marks>,
+    sent: BTreeMap<u64, Sent>,
     _not_send: NotSend,
 }
 
@@ -222,25 +244,57 @@ impl Utterances {
 
     /// Awaits the marks of `utterance`.
     pub(super) fn expect(&mut self, utterance: UtteranceId, marks: Marks) {
-        self.awaited.insert(utterance.0, marks);
+        self.sent.insert(utterance.0, Sent::Plain(marks));
+    }
+
+    /// Keeps which control `utterance` announced, until it ends.
+    pub(super) fn about(&mut self, utterance: UtteranceId, subject: Subject) {
+        self.sent.insert(utterance.0, Sent::Focus(subject));
     }
 
     /// Takes the next job that is due once speech has reached `mark`. A voice
     /// can skip a mark with no text before the next one, so every mark up to
     /// it is reached, as in NVDA's `_handleIndex` (`speech/manager.py`).
     pub(super) fn reached(&mut self, utterance: UtteranceId, mark: u32) -> Option<Job> {
-        let marks = self.awaited.get_mut(&utterance.0)?;
+        let Some(Sent::Plain(marks)) = self.sent.get_mut(&utterance.0) else {
+            return None;
+        };
         let due = marks.pop_front_if(|(each, _)| *each <= mark);
         due.map(|(_, job)| job)
     }
 
-    /// Forgets `utterance`, which ended, or whose ticket was dropped.
-    pub(super) fn forget(&mut self, utterance: UtteranceId) {
-        self.awaited.remove(&utterance.0);
+    /// Forgets `utterance`, which ended.
+    pub(super) fn ended(&mut self, utterance: UtteranceId) {
+        self.sent.remove(&utterance.0);
     }
 
-    /// How many utterances are awaited.
+    /// Forgets `utterance`, whose marks' ticket was dropped. Only a plain
+    /// utterance has marks, so a ticket.
+    pub(super) fn unwanted(&mut self, utterance: UtteranceId) {
+        if let Some(Sent::Plain(_)) = self.sent.get(&utterance.0) {
+            self.sent.remove(&utterance.0);
+        }
+    }
+
+    /// The focus utterances not yet ended whose subject `current` does not
+    /// hold, in the order they were said.
+    pub(crate) fn expired(&self, current: impl Fn(&Subject) -> bool) -> Vec<UtteranceId> {
+        let focus = self.sent.iter().filter_map(|(id, sent)| match sent {
+            Sent::Focus(subject) => Some((id, subject)),
+            Sent::Plain(_) => None,
+        });
+        let expired = focus.filter(|(_, subject)| !current(subject));
+        expired.map(|(id, _)| UtteranceId(*id)).collect()
+    }
+
+    /// How many utterances Core keeps a record of.
     pub(crate) fn awaited(&self) -> usize {
-        self.awaited.len()
+        self.sent.len()
+    }
+
+    /// How many of them have a subject.
+    pub(crate) fn subjects(&self) -> usize {
+        let focus = self.sent.values();
+        focus.filter(|sent| matches!(sent, Sent::Focus(_))).count()
     }
 }

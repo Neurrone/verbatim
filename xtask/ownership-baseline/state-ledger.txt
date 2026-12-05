@@ -177,6 +177,7 @@ Effect::ClosePipe.0: PeerGeneration -- owner
 Effect::Say.0: UtteranceId -- owner
 Effect::Say.1: KeySeq -- owner
 Effect::Say.2: Speech -- owner
+Effect::Cull.0: Vec<UtteranceId> -- owner
 Effect::SendKeys.0: Vec<SentTransition> -- owner
 Effect::Press.0: Chord -- owner
 Effect::Profiles.0: Stack -- owner the profile stack told to the speech process at that step
@@ -440,7 +441,10 @@ Settings._not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/machinery/speech.rs
 Speech.0: Vec<UtteranceSegment> -- owner
 Utterances.last: u64 -- owner
-Utterances.awaited: BTreeMap<u64, Marks> -- request-table
+Subject::Control.0: Identity -- ordered-snapshot the control a focus utterance announced, fixed at its Say as NVDA's command keeps its object
+Sent::Plain.0: Marks -- request-table
+Sent::Focus.0: Subject -- owner
+Utterances.sent: BTreeMap<u64, Sent> -- request-table
 Utterances._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/tickets.rs

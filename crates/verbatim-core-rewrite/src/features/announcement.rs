@@ -10,6 +10,7 @@ use verbatim_model::{Role, StateSet};
 use crate::features::FocusRead;
 use crate::features::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 use crate::machinery::cx::Cx;
+use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::On;
 
 /// Why an object is spoken, which picks the properties said and cached
@@ -259,7 +260,21 @@ pub enum Said {
 // each reason allows (`speech/speech.py` 937 to 1022); until then it remembers
 // what it would say and says nothing.
 pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: Said) {
+    let speech = Speech::from(Vec::<Span>::new());
+    utter(cx, on, reason, speech);
     cache(cx, on, presented, reason, said);
+}
+
+/// Says `speech` of `on`: the focus's announcement for `Reason::Focus` as
+/// speech the next commit culls once it is no longer current, NVDA's
+/// `FocusLossCancellableSpeechCommand` (`speech/speech.py` 826 to 830), and
+/// anything else plain. An ancestor the focus entered is said plain, as
+/// NVDA's `FOCUSENTERED` carries no such command.
+fn utter(cx: &mut Cx, on: &On, reason: Reason, speech: Speech) {
+    match (reason, on) {
+        (Reason::Focus, On::Focus(focus)) => cx.say_about(focus, speech),
+        (Reason::Focus | Reason::Change, _) => cx.say(speech),
+    }
 }
 
 /// Remembers `said` of `presented` as said of the control `on`, with nothing

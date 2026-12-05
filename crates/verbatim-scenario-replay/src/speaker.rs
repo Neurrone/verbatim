@@ -106,6 +106,35 @@ impl Speaker {
         ended.collect()
     }
 
+    /// Core culls `utterances`: each it still holds is dropped, its marks
+    /// and end with it, and what was to follow starts that much sooner. The
+    /// ones it held, which end now; an id it no longer holds is ignored.
+    pub(crate) fn cull(&mut self, now: SimTime, utterances: &[UtteranceId]) -> Vec<UtteranceId> {
+        let mut held = Vec::new();
+        // How much sooner what follows starts.
+        let mut sooner = 0;
+        // When the utterance whose items come next starts, as it was due.
+        let mut starts = now;
+        let due = std::mem::take(&mut self.due);
+        for (at, item) in due {
+            let (culled, ends) = match &item {
+                Item::Mark { utterance, .. } => (utterances.contains(utterance), None),
+                Item::Ended { utterance } => (utterances.contains(utterance), Some(*utterance)),
+                _ => (false, None),
+            };
+            if !culled {
+                self.due.push_back((SimTime(at.0 - sooner), item));
+            } else if let Some(utterance) = ends {
+                sooner += at.0 - starts.max(now).0;
+                held.push(utterance);
+            }
+            if ends.is_some() {
+                starts = at;
+            }
+        }
+        held
+    }
+
     /// When the next mark or end is reached.
     pub(crate) fn next_due(&self) -> Option<SimTime> {
         self.due.front().map(|(at, _)| *at)
@@ -221,6 +250,54 @@ mod tests {
             at_mark(130_000, 3, 1),
             at_mark(190_000, 3, 2),
             ended(190_000, 3),
+        ];
+        assert_eq!(heard, expected);
+    }
+
+    /// A cull drops what it names that is still held, the one speaking
+    /// included, and what follows starts sooner; an id already ended is
+    /// ignored.
+    #[test]
+    fn a_cull_drops_what_it_names_that_is_held_and_what_follows_moves_up() {
+        let mut speaker = Speaker::new();
+        say(&mut speaker, 0, 1, OLD);
+        say(&mut speaker, 0, 2, OLD);
+        say(&mut speaker, 0, 3, OLD);
+        say(&mut speaker, 0, 4, OLD);
+        // The first has ended, the second is being spoken.
+        let heard = reached(&mut speaker, 180_000);
+        assert_eq!(heard.last(), Some(&at_mark(180_000, 2, 1)));
+        let named = [1, 2, 3].map(UtteranceId);
+        let culled = speaker.cull(SimTime(200_000), &named);
+        assert_eq!(culled, [UtteranceId(2), UtteranceId(3)]);
+        let heard = reached(&mut speaker, 1_000_000);
+        let expected = [
+            at_mark(260_000, 4, 1),
+            at_mark(320_000, 4, 2),
+            ended(320_000, 4),
+        ];
+        assert_eq!(heard, expected);
+        assert_eq!(speaker.cull(SimTime(1_000_000), &named), []);
+    }
+
+    /// A cull of one waiting keeps the one speaking, and moves up only what
+    /// came after the culled one.
+    #[test]
+    fn a_cull_of_waiting_speech_keeps_what_is_spoken() {
+        let mut speaker = Speaker::new();
+        say(&mut speaker, 0, 1, OLD);
+        say(&mut speaker, 0, 2, OLD);
+        say(&mut speaker, 0, 3, OLD);
+        let culled = speaker.cull(SimTime(10_000), &[UtteranceId(2)]);
+        assert_eq!(culled, [UtteranceId(2)]);
+        let heard = reached(&mut speaker, 1_000_000);
+        let expected = [
+            at_mark(60_000, 1, 1),
+            at_mark(120_000, 1, 2),
+            ended(120_000, 1),
+            at_mark(180_000, 3, 1),
+            at_mark(240_000, 3, 2),
+            ended(240_000, 3),
         ];
         assert_eq!(heard, expected);
     }
