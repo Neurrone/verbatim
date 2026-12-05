@@ -7,12 +7,19 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Last queued focus against the focus executed
 
 - NVDA: keeps the last focus queued apart from the focus executed; some rules judge one, some the other. `eventHandler.py:40` and 183; `UIAHandler/__init__.py:902`.
-- Verbatim: two named facts. The committed focus is in `Versions`, written by the commit in turn; NVDA's last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives, as NVDA writes it. Each rule says which it judges, and keeps NVDA's choice: the duplicate test judges the last queued focus (`IAccessibleHandler/__init__.py:773`), uTorrent's acceptance the executed one (`appModules/utorrent.py:26`).
-- Trap: storing the last queued focus beside the queue is a second representation of it; a reader holding either is guessing.
+- Verbatim: three named facts, and each rule says which it judges.
+  - The committed focus is in `Versions`, written by the commit in turn. uTorrent's acceptance judges it (`appModules/utorrent.py:26`).
+  - The last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives (Dickson, 2026-12-04). The event limit's exemption judges it (`IAccessibleHandler/__init__.py:1025`).
+  - The last focus accepted is what both tests for a repeated focus judge. One value serves MSAA and UI Automation: the focus's identity as read, with its token for a UI Automation focus. The focus's job writes it whole once the focus is accepted, even when it has no identity, with no `run_pending` between the test and the write. A change of the foreground to a window unrelated to the committed focus empties it, so a return to a program is always spoken (Dickson, 2026-11-02). The focus feature builds it (Claude, 2026-12-05).
+- Why the last two are apart: NVDA queues a focus only once it is accepted (`IAccessibleHandler/__init__.py` 772 to 782), so its `lastQueuedFocusObject` is both. Core queues a focus before judging it.
+- Trap: remembering the last focus read, or queued, for the test. A control whose event comes before it has the focus is refused, and its next event is then taken for a repeat, so nothing is said.
+- Trap: a reader holding any of the three is guessing.
 
 ```rust
-/// IAccessibleHandler/__init__.py 773: judged against the last queued focus
-let duplicate = cx.read_for(|core, id| core.queue.last_queued_focus().is(id), self.tell.runtime_id());
+/// `last` is the last focus accepted. IAccessibleHandler/__init__.py 773, an MSAA focus:
+let repeated = identity.repeats(last_identity);
+/// UIAHandler/__init__.py 911, a UI Automation focus: the last one's element still has the focus
+let repeated = checked.kept.of(last_token) == Some(Read::Answered(true));
 ```
 
 ### Focus redirect property before the commit
@@ -50,12 +57,14 @@ cx.queue(CaretEvent { node: self.node });   // dropped when one for this node is
 
 ### Redirect an event to the existing focus object
 
-- NVDA: when the sender equals the focus by `compareElements`, routes the event to the focus object. `UIAHandler/__init__.py:809`.
-- Verbatim: Core compares the tell's node with the committed focus by runtime id; the announcement's data comes from the committed record.
-- Trap: a reader doing the compare holds a copy of the focus.
+- NVDA: when the sender equals the focus by `compareElements`, or the MSAA object is the focus by `liveNVDAObjectTable` or NVDA's equality, routes the event to the focus object. `UIAHandler/__init__.py:809`; `IAccessibleHandler/__init__.py:583` and 687.
+- Verbatim: Core compares the event's identity with the committed focus's, with `is`. For a UI Automation element that is the whole test. For an MSAA object, where `is` says no or the focus has no identity, it asks `IsOneOf`. An MSAA caret event (`OBJID_CARET`) names no control: it is the focus's, with no comparison (`IAccessibleHandler/__init__.py:668`). The announcement's data comes from the committed record.
+- Trap: a reader doing the compare holds a copy of the focus. Two MSAA objects have no runtime id, so comparing runtime ids takes them as one.
 
 ```rust
-let is_focus = cx.read(|core| core.versions.committed_runtime_id()) == self.tell.runtime_id();
+let is_focus = identity.is(focus)
+    || matches!(tell.object, Told::Msaa(_))
+        && cx.ask(&tell, step::IsOneOf { subject, equal: Some(focus_node), at_address: Vec::new() }).await?.is_some();
 ```
 
 ### Re-reading the system focus
@@ -71,7 +80,7 @@ cx.queue(FocusJob::retake());
 ### Focus acceptance override and duplicate test
 
 - NVDA: a class or app module forces, refuses or conditionally allows a focus event, sometimes reading the current focus or the system; duplicates are judged by a method of the previous focus's class. `IAccessibleHandler/__init__.py:767` to 782; `NVDAObjects/IAccessible/__init__.py:874`; `NVDAObjects/IAccessible/msOffice.py:20`; `NVDAObjects/IAccessible/winword.py:561`; `UIAHandler/__init__.py:911`; `NVDAObjects/UIA/__init__.py:1632`; `appModules/calc.py:26`; `appModules/outlook.py:209`; `appModules/explorer.py:51`; `appModules/searchui.py:32` to 43; `appModules/instantbird.py:15`; `appModules/utorrent.py:21` to 26.
-- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's desktop follow's filters, which Core's driver sends and the listener applies. A rule that needs a live read is a `Test` step in the focus walk's own batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from NVDA's last queued focus (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
+- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's desktop follow's filters, which Core's driver sends and the listener applies. A rule that needs a live read is a `Test` step in the focus walk's own batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
 - Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape CLAUDE.md forbids.
 
 ```rust
@@ -79,17 +88,20 @@ cx.queue(FocusJob::retake());
 let mut p = Plan::new();
 let line = p.add(step::Ancestors { .. });
 let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
-let got = cx.ask(node, p).await?;
+let mut got = cx.ask(node, p).await?;
+let (line, check) = (got.get(line)?, got.get(check));
 ```
 
 ### Live system read at judgement time
 
 - NVDA: reads the foreground window, the focused window or a key state live while judging. `IAccessibleHandler/__init__.py:835`; `NVDAObjects/IAccessible/msOffice.py:23`; `eventHandler.py:403`; `NVDAObjects/__init__.py:1263`; `NVDAObjects/window/__init__.py:295`.
-- Verbatim: read the record that owns the fact (`Foreground`, `Keys`) at the job's turn. A live read by the shell only for the facts ADR 0003 lists: the hang check, and the window in front after a menu, popup or switcher ends (Claude, 2026-12-03). A fact is stamped at arrival only where NVDA judges at arrival.
+- Verbatim: read the record that owns the fact (`Keys`) at the job's turn. Core keeps no copy of the window in front: the event carries it, as `AcceptanceFacts.foreground`. A live read by the shell only for the facts ADR 0003 lists: the hang check, and the window in front after a menu, popup or switcher ends (Claude, 2026-12-03). A fact is stamped at arrival only where NVDA judges at arrival.
 - Trap: a live system read from Core is a blocking call on the event path.
 
 ```rust
-let in_front = cx.read(|core| core.foreground.window());
+/// IAccessibleHandler/__init__.py 835: a foreground event on a window that is not in front is dropped
+let TellWindow::Found(facts) = &tell.window else { return Ok(()) };
+let in_front = facts.foreground == facts.window.handle;
 ```
 
 ### Application switch
@@ -219,7 +231,7 @@ fn announce_line(line: &Line) -> Words { /* the worksheet rule reads the parent 
 - Trap: the outpost caching the flag holds a copy of an extension's rule.
 
 ```rust
-cx.ask(node, step::ReadText { .. }).await;   // the rule's field travels in the step
+let read = cx.ask(node, step::ReadText { .. }).await?;   // the rule's field travels in the step
 ```
 
 ### Gestures bound per object class

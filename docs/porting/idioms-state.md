@@ -105,7 +105,7 @@ enum Maths { Inactive, Interacting { source: Source, document: MathDocument } }
 - Trap: each process resolving the identity itself can reach different answers during an update.
 
 ```rust
-struct Application { identity: Identity, sleep: Sleep, /* .. */ }   // created with its identity
+struct Application { process: ProcessKey, sleep: Sleep, /* .. */ }   // created with its process
 ```
 
 ## State encoding
@@ -195,7 +195,8 @@ cx.watch(target, FollowGroup::Base, Job::Told)
 ```rust
 let mut p = Plan::new();
 let (line, live) = (p.add(step::Ancestors { .. }), p.add(step::Test { .. }));
-cx.ask(node, p).await;
+let mut got = cx.ask(node, p).await?;
+let (line, live) = (got.get(line)?, got.get(live));   // `live` is `NoAnswer::NotThere` once the object has gone
 ```
 
 ### Liveness override
@@ -211,11 +212,11 @@ enum Target { Waitable(ProcessHandle), Unwaitable { created: Instant } }
 ### Object reference held across events
 
 - NVDA: keeps an object (the focus at a popup, a status bar, a navigation origin) and reads it later. `gui/__init__.py:154` and 184 (`prevFocus`); `appModules/code.py:84`; `appModules/eclipse.py:143`; `globalCommands.py:2880` (`_annotationNav`).
-- Verbatim: a record holds a `IdRef`, kept by the held view, only when a later read needs the object itself; otherwise it keeps a runtime identity, which the held view does not keep, and a later read of a gone object answers "not there" (Claude, 2026-12-03: whether a later read needs the object decides).
+- Verbatim: a record that reads the object later keeps an `IdRef`, which the held view keeps, and a read of a gone object answers "not there". One that only compares it keeps an `Identity`, which the held view does not keep (Claude, 2026-12-03: whether a later read needs the object decides).
 - Trap: a copy of the object's values taken once and read later is stale; a handle held outside every record leaks the element.
 
 ```rust
-enum Menus { None, Noted { prev_focus: RuntimeId }, FakeFocusDue { due: Ticket } }
+enum Menus { None, Noted { prev_focus: IdRef }, FakeFocusDue { due: Ticket } }
 ```
 
 ### Changes applied at restart
@@ -261,7 +262,7 @@ let count = cx.read(|core| core.tally.count());
 - Trap: an exit missed on an error leaves a profile active; a switch in Core while old speech plays changes its voice.
 
 ```rust
-fn active_profiles(settings: &Settings, app: &Identity, say_all: &SayAll, manual: &Manual) -> ProfileStack { /* derived, never stored */ }
+fn active_profiles(settings: &Settings, app: &ProcessKey, say_all: &SayAll, manual: &Manual) -> ProfileStack { /* derived, never stored */ }
 ```
 
 ### Refuse a command while a mode holds
@@ -338,7 +339,8 @@ let read: FocusRead = cx.ask(node, step::Read::of(node)).await?;   // a lone ste
 - Trap: comparing by a call per comparison puts crossings in every duplicate test.
 
 ```rust
-let same = cx.read(|core| core.versions.committed_runtime_id()) == read.runtime_id();
+let same = identity.is(focus)
+    || cx.ask(node, step::IsOneOf { subject, equal: Some(focus_node), at_address: Vec::new() }).await?.is_some();   // asked for an MSAA object only
 ```
 
 ### One object read through two APIs

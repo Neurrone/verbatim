@@ -1340,12 +1340,6 @@ pub mod props {
         Process
     );
     marker!(
-        /// [`PropertyId::RuntimeId`].
-        RuntimeId,
-        super::RuntimeId,
-        RuntimeId
-    );
-    marker!(
         /// [`PropertyId::HasKeyboardFocus`].
         HasKeyboardFocus,
         bool,
@@ -1392,12 +1386,6 @@ pub mod props {
         FocusedWithin,
         bool,
         Flag
-    );
-    marker!(
-        /// [`PropertyId::MsaaAddress`].
-        MsaaAddress,
-        crate::request::HeldIds,
-        MsaaAddress
     );
     marker!(
         /// [`PropertyId::WindowShown`].

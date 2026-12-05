@@ -72,7 +72,9 @@ struct TreeFacts { announced: LastReported<TreeStates> }
 - Each `FocusKind` variant's struct is owned by its feature's folder (`EditFacts` by `editable_text`, `TreeFacts` by the tree view's feature, `DocumentFacts` by the Word module), so a feature adds a field to its own struct, never a variant of `Committed`.
 - A focus not yet committed (today's `postponed`) belongs to the job that holds it, not beside the committed value.
 
-The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it. Its token stays held at the listener after the entry that read it has ended, for the duplicate test.
+The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it.
+
+The last focus accepted is a third fact, in the focus feature's record: both tests for a repeated focus judge it. [The focus idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed) say what it holds and when it is written and emptied. Its token keeps a UI Automation focus's element at the listener until then, after the focus's job has ended. Its shape is decided with the focus feature (Claude, 2026-12-05).
 
 Focus speech: each focus utterance's subject, its had-focus mark and its ancestors, which the job adds at its `Say`. Its one effect is named `Cull`. How a `Cull` names speech, and what removes an entry, is decided with the focus feature's design, since plain speech has no ticket.
 
@@ -139,12 +141,12 @@ Created only with its identity, its process id and its creation time, by the lis
 
 ```rust
 struct Application {
-    identity: Identity,
+    process: ProcessKey,
     sleep: Sleep,                                // enum Sleep { Awake, Asleep }
     accepted: AcceptedEvents,
     hung: Hung,
     backends: BTreeMap<WindowHandle, Backend>,
-    bars: BTreeMap<RuntimeId, Bar>,
+    bars: BTreeMap<ScreenPoint, Bar>,            // by each bar's centre, as NVDA's progressValueCache
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
@@ -206,7 +208,7 @@ enum Control { Local, Remote }
 
 - The key line, its `Stroke`s and say-all's modifier carry-over, is the driver's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's 150 ms release fires, and when a job passes its key or lets it go (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)). Core's process is the one sender of every key; a stroke goes with every transition deferred behind it up to the next unsent held stroke, in one `SendInput`.
 - Core's own integrity level is read once at start, not per foreground.
-- The mouse: `LastReported<Point>`. The hook view: a publication carrying the version of Core's records it was computed from.
+- The mouse: `LastReported<ScreenPoint>`. The hook view: a publication carrying the version of Core's records it was computed from.
 
 ## Core: the queue
 

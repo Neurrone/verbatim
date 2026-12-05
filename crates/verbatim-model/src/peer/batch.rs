@@ -1095,7 +1095,7 @@ impl OpKind {
 /// What a step found not there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Missing {
-    /// An object named by a reference, that the reader no longer has or that
+    /// An object named by a reference, that the reader does not have or that
     /// is of another sort.
     Id,
     /// The object its subject names by no id.

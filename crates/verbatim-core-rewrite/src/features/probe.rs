@@ -7,8 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::step::Found;
-use verbatim_model::peer::{Answers, IdRef, NoAnswer, Node, PropertySet, Tell, Token, Told};
-use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId, SetMismatch};
+use verbatim_model::peer::{
+    Answers, IdRef, Identity, NoAnswer, Node, PropertySet, Tell, Token, Told,
+};
+use verbatim_model::property::{PropertyId, PropertyValues, SetMismatch};
 
 use crate::core::NotSend;
 use crate::machinery::cx::Cx;
@@ -63,8 +65,9 @@ impl Entry for Job {
 #[must_use]
 pub fn told(tell: Tell) -> Job {
     Job::new("tell", move |mut cx: Cx| async move {
+        let identity = tell.identity();
         let element = match tell.object {
-            Told::Element { token, runtime_id } => Some((token, runtime_id)),
+            Told::Element { token, .. } => identity.map(|identity| (token, identity)),
             _ => None,
         };
         cx.change(move |core| core.features.probe.tell(tell.kind, element));
@@ -168,8 +171,8 @@ impl Happened {
     }
 }
 
-/// An event's element, with its runtime id.
-pub type Element = (IdRef<Token>, RuntimeId);
+/// An event's element, with its identity.
+pub type Element = (IdRef<Token>, Identity);
 
 /// Which result's job ran.
 #[derive(Clone, Debug, PartialEq, Eq)]

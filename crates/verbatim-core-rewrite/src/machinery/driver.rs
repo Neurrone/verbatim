@@ -772,16 +772,19 @@ impl Shared {
     ) {
         let run = self.run_of(reader);
         let asked = run.and_then(|to| Ok((to, links::batch(posed.asked, &posed.names, to)?)));
-        let named = posed.names.iter().flatten().next();
-        let link = run.ok().and_then(|run| self.core.links.get(run));
+        let run = run.ok();
+        let named = posed.names.iter().flatten();
+        let mut own = named.filter(|object| Some(object.of()) == run);
+        let window = own.clone().find_map(|object| object.window());
+        let link = run.and_then(|run| self.core.links.get(run));
         let role = link.and_then(|link| link.peer.role());
         let program = role.and_then(Role::program);
-        let program = program.or_else(|| named.and_then(|object| object.program()));
+        let program = program.or_else(|| own.next()?.program());
         let mut out = Out {
             owner: owner(posed.deliver),
             _names: posed.names,
             program,
-            window: posed.window,
+            window: posed.window.or(window),
             sent: self.core.now,
             due: None,
         };

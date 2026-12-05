@@ -234,11 +234,13 @@
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, Desktop};
-//! use verbatim_model::peer::{AfterKey, step::WaitForCaret};
+//! use verbatim_model::peer::{AfterKey, NoAnswer, step::WaitForCaret};
 //!
-//! async fn job(mut cx: Cx, watch: WaitForCaret) {
-//!     let (question, _watch) = AfterKey::new(watch);
-//!     let _ = cx.send_key_then_ask(Desktop, question).await;
+//! async fn job(mut cx: Cx, watch: WaitForCaret) -> Result<(), NoAnswer> {
+//!     let (question, watch) = AfterKey::new(watch);
+//!     let mut got = cx.send_key_then_ask(Desktop, question).await?;
+//!     got.get(watch)?;
+//!     Ok(())
 //! }
 //! ```
 //!
@@ -246,11 +248,13 @@
 //!
 //! ```compile_fail
 //! use verbatim_core_rewrite::{Cx, Desktop};
-//! use verbatim_model::peer::{AfterKey, step::WaitForCaret};
+//! use verbatim_model::peer::{AfterKey, NoAnswer, step::WaitForCaret};
 //!
-//! async fn job(mut cx: Cx, watch: WaitForCaret) {
-//!     let (question, _watch) = AfterKey::new(watch);
-//!     let _ = cx.ask(Desktop, question).await;
+//! async fn job(mut cx: Cx, watch: WaitForCaret) -> Result<(), NoAnswer> {
+//!     let (question, watch) = AfterKey::new(watch);
+//!     let mut got = cx.ask(Desktop, question).await?;
+//!     got.get(watch)?;
+//!     Ok(())
 //! }
 //! ```
 //!

@@ -96,7 +96,7 @@ action = "veto-focus"
 
 ```rust
 /// NVDAObjects/IAccessible/wx.py 51 to 60
-cx.ask(window, [/* probe: step undecided */]).await;
+cx.ask(window, [/* probe: step undecided */]).await?;
 ```
 
 ### Deferring for the system to catch up

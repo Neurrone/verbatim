@@ -9,8 +9,8 @@ use verbatim_model::peer::batch::{
     Done, MAX_NODES, Malformed, Relation, Results, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
-    AbortedBy, EndReason, IdRef, Item, NoAnswer, Outcome, Plan, Refusal, RequestNumber, ToPeer,
-    WINDOW, fixtures, step,
+    AbortedBy, EndReason, Id, IdRef, Item, Keeper, NoAnswer, Outcome, Plan, Refusal, RequestNumber,
+    ToPeer, WINDOW, fixtures, step,
 };
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::FollowGroup;
@@ -22,7 +22,9 @@ use super::{
 };
 use crate::machinery::driver::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{Clipboard, Core, Cx, Decision, Defect, Effect, Input, Peer, Speech, WorkDone};
+use crate::{
+    Clipboard, Core, Cx, Decision, Defect, Desktop, Effect, Input, Peer, Speech, WorkDone,
+};
 
 /// The read of `node`.
 fn read(node: u64) -> StepOutcome {
@@ -38,8 +40,13 @@ fn found(node: u64) -> Outcome {
 
 /// Has the application's outpost read a node.
 async fn node(cx: &mut Cx) -> IdRef {
+    node_of(cx, APP).await
+}
+
+/// Has `peer` read a node.
+async fn node_of(cx: &mut Cx, peer: Peer) -> IdRef {
     let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
-    let found = cx.ask(&at(APP, 1), read).await;
+    let found = cx.ask(&at(peer, 1), read).await;
     found.expect("read").node
 }
 
@@ -588,9 +595,9 @@ fn one_question_names_the_elements_of_two_events() {
     assert_eq!(rig.named, ids(&[1, 2]));
 }
 
-/// The question is about another window.
+/// A question about the new focus also names the old focus's ancestors.
 #[test]
-fn a_question_is_judged_by_the_window_of_what_it_names() {
+fn a_question_is_judged_by_the_window_of_what_it_is_about() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.probe(|mut cx: Cx| async move {
@@ -602,6 +609,59 @@ fn a_question_is_judged_by_the_window_of_what_it_names() {
     });
     rig.answer(APP, found(1));
     assert_eq!(rig.named, ids(&[1]));
+    assert_eq!(rig.judged, Some(fixtures::window(2).handle));
+}
+
+/// The id of what another reader keeps.
+fn elsewhere() -> Id {
+    Id::mint(Keeper::Elsewhere, 0)
+}
+
+/// Both readers gave their node the same id.
+#[test]
+fn a_question_can_mention_another_readers_object() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.up(OTHER);
+    rig.probe(|mut cx: Cx| async move {
+        let first = node(&mut cx).await;
+        let second = node_of(&mut cx, OTHER).await;
+        let which = step::IsOneOf {
+            subject: Subject::Focus,
+            equal: Some(first),
+            at_address: vec![second],
+        };
+        let _ = cx.ask(&at(OTHER, 1), which).await;
+        Ok(())
+    });
+    rig.answer(APP, found(1));
+    rig.answer(OTHER, found(1));
+    assert_eq!(rig.took().last().unwrap(), "ask 50 IsOneOf");
+    assert_eq!(rig.named, [vec![elsewhere()], ids(&[1])].concat());
+}
+
+/// An application's node is named first, in a window of its own.
+#[test]
+fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.up(APP);
+    rig.tell(follow, EventKind::UiaFocus, 7);
+    rig.probe(|mut cx: Cx| async move {
+        let node = node(&mut cx).await;
+        let elements = cx.read(|core| core.features.probe.elements().to_vec());
+        let mut plan = Plan::new();
+        plan.add(act(&node));
+        plan.add(step::Activate {
+            subject: (&elements[0].0).into(),
+        });
+        let _ = cx.ask(Desktop, plan).await;
+        Ok(())
+    });
+    let read = fixtures::node_read(1, 2, PropertyValues::default());
+    let steps = vec![StepOutcome::Done(Done::Read(read))];
+    rig.answer(APP, Outcome::Result(Results { steps }));
+    assert_eq!(rig.named, [vec![elsewhere()], ids(&[7])].concat());
     assert_eq!(rig.judged, Some(fixtures::window(1).handle));
 }
 

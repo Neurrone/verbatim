@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use verbatim_core_rewrite::probe::Job;
 use verbatim_core_rewrite::{Core, Cx, KeyState, Peer};
 use verbatim_model::peer::batch::Subject;
-use verbatim_model::peer::step;
+use verbatim_model::peer::{NoAnswer, step};
 use verbatim_model::{KeySeq, Pid};
 
 use crate::jobs::{Read, Then};
@@ -179,8 +179,11 @@ fn asks_another_peer(_key: KeySeq, found: Reports) -> Job {
             then: Then::Activate,
         };
         if let Some(node) = jobs::node(&mut cx, read(one), &found).await {
-            let knows = jobs::activate(&mut cx, read(other), node, &found).await;
-            if !knows {
+            let subject = (&node).into();
+            let (asked, step) = jobs::plan(step::Activate { subject });
+            let got = cx.ask(&jobs::at(other, 1), asked).await;
+            let got = got.and_then(|mut got| got.get(step));
+            if matches!(got, Err(NoAnswer::NotThere)) {
                 found.broke(Rule::Named, "another peer's node");
             }
         }

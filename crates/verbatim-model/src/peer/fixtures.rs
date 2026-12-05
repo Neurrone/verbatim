@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
 use super::batch::{NodeRead, Results, StepOutcome};
+use super::identity::Identity;
 use super::ids::{Id, IdRef, Keeper, NamesIds};
 use super::message::{
     Answer, Asked, Handled, HeldView, Item, ItemSeq, Outcome, Part, RequestNumber, Time, ToPeer,
@@ -12,7 +13,7 @@ use super::message::{
 use super::position::{Counted, Fate, Position, WINDOW};
 use super::tell::{Tell, Told};
 use crate::event_kind::EventKind;
-use crate::property::PropertyValues;
+use crate::property::{PropertyAnswer, PropertyValues};
 use crate::request::NodeWindow;
 use crate::tell::{AcceptanceFacts, Payload, Relation, TellWindow, WindowFacet};
 use crate::{Pid, WindowHandle};
@@ -48,9 +49,11 @@ pub fn sent<K>(number: u64, handle: u64) -> IdRef<K> {
     IdRef::sent(Id::mint(Keeper::Root, number), Some(window(handle)))
 }
 
-/// The read of node `number` in window `handle`.
+/// The read of node `number` in window `handle`, which has no identity.
 #[must_use]
-pub fn node_read(number: u64, handle: u64, values: PropertyValues) -> NodeRead {
+pub fn node_read(number: u64, handle: u64, mut values: PropertyValues) -> NodeRead {
+    let none = |id| PropertyAnswer { id, value: None };
+    values.0.extend(Identity::PROPERTIES.map(none));
     NodeRead {
         node: sent(number, handle),
         window: window(handle),
@@ -193,7 +196,8 @@ impl Side {
                 if let Asked::Batch(batch) = &mut ask.ask {
                     let mut wrong = None;
                     batch.names_ids(&mut |named| {
-                        if !held.ids.contains(&named.id()) {
+                        let id = named.id();
+                        if id.keeper() != Keeper::Elsewhere && !held.ids.contains(&id) {
                             wrong =
                                 Some(format!("a batch names {named:?}, which Core does not hold"));
                         }

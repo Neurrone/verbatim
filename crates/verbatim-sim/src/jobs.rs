@@ -6,7 +6,6 @@ use std::time::Duration;
 use verbatim_core_rewrite::probe::{self, Job, Nothing};
 use verbatim_core_rewrite::{Clipboard, Core, Cx, KeyState, Peer, Speech};
 use verbatim_model::peer::batch::Subject;
-use verbatim_model::peer::set::{property_set, props};
 use verbatim_model::peer::{IdRef, NoAnswer, Node, Plan, fixtures, step};
 use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::{KeySeq, Pid};
@@ -153,11 +152,6 @@ pub(crate) fn reads(read: Read, found: Reports) -> Job {
     })
 }
 
-property_set! {
-    /// What tells one element from another.
-    struct Which, WhichFields { runtime_id: props::RuntimeId }
-}
-
 /// Asks about the elements of the last two events in one question, and
 /// compares each answer with its own event.
 pub(crate) fn compares(found: Reports) -> Job {
@@ -170,17 +164,17 @@ pub(crate) fn compares(found: Reports) -> Job {
         let asked: Vec<_> = elements
             .into_iter()
             .map(|element| {
-                let read = plan.add(step::Read::<Which>::of(&element.0));
+                let read = plan.add(step::Read::<Nothing>::of(&element.0).with_node());
                 (read, element.1)
             })
             .collect();
         // Another reader's, or one that has ended, is not there.
         if let Ok(mut got) = cx.ask(&first, plan).await {
-            for (read, runtime_id) in asked {
+            for (read, identity) in asked {
                 if let Ok(read) = got.get(read)
-                    && read.runtime_id() != Some(&runtime_id)
+                    && !read.identity.as_ref().is_some_and(|it| it.is(&identity))
                 {
-                    let how = format!("{read:?} answers for {runtime_id:?}");
+                    let how = format!("{read:?} answers for {identity:?}");
                     found.broke(Rule::Named, how);
                 }
             }

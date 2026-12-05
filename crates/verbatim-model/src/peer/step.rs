@@ -9,9 +9,11 @@ use super::batch::{
     self, Ancestry, CaretAt, Chunks, Descended, Done, Malformed, Moved, NodeRead, Op, Order,
     SentenceMoved, Tested, VisibleText, Vitals, Walk, WalkEnd,
 };
+use super::identity::Identity;
 use super::ids::{IdRef, Node};
 use super::set::PropertySet;
 use crate::ActionName;
+use crate::property::PropertyId;
 use crate::request::NodeWindow;
 
 pub use super::batch::{
@@ -189,7 +191,7 @@ impl<S: PropertySet> Step for Read<S> {
     fn op(self) -> Op {
         batch::Read {
             subject: self.subject,
-            set: S::PROPERTIES.to_vec(),
+            set: with_identity::<S>(),
         }
         .into()
     }
@@ -220,6 +222,12 @@ impl<S: PropertySet> Step for ReadNode<S> {
     }
 }
 
+/// The properties asked of a node a step answers: the set's, then those of
+/// its identity.
+fn with_identity<S: PropertySet>() -> Vec<PropertyId> {
+    [S::PROPERTIES, &Identity::PROPERTIES].concat()
+}
+
 /// A node a step found, with the set it read.
 #[derive(Debug)]
 pub struct Found<S> {
@@ -227,15 +235,18 @@ pub struct Found<S> {
     pub node: IdRef<Node>,
     /// Its nearest window.
     pub window: NodeWindow,
+    /// Which object it is, `None` when nothing tells it from another.
+    pub identity: Option<Identity>,
     /// Its properties.
     pub read: S,
 }
 
 impl<S: PropertySet> Found<S> {
-    fn parse(read: NodeRead) -> Result<Self, Malformed> {
+    fn parse(mut read: NodeRead) -> Result<Self, Malformed> {
         Ok(Self {
             node: read.node,
             window: read.window,
+            identity: Identity::take(&mut read.values)?,
             read: S::parse(read.values).map_err(|_mismatch| Malformed::Properties)?,
         })
     }
@@ -268,7 +279,7 @@ macro_rules! walks {
                     batch::$step {
                         subject: self.subject,
                         $( $field: self.$field, )+
-                        set: S::PROPERTIES.to_vec(),
+                        set: with_identity::<S>(),
                     }
                     .into()
                 }

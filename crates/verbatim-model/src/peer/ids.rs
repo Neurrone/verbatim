@@ -23,6 +23,8 @@ pub enum Keeper {
     Worker(u64),
     /// The reader's main thread, for an event's element.
     Root,
+    /// Not the reader asked, so the id names nothing there.
+    Elsewhere,
 }
 
 /// An object's id, never used again in its reader's life: who keeps it, and
@@ -171,6 +173,16 @@ impl Reference {
         let held = Arc::downgrade(&object);
         self.0 = Form::Held(object);
         held
+    }
+
+    /// Makes it travel, in a question, as an id that names nothing: its object
+    /// is not of the reader asked.
+    pub fn disown(&mut self) {
+        let id = Id {
+            keeper: Keeper::Elsewhere,
+            number: 0,
+        };
+        self.0 = Form::Sent(Sent { id, window: None });
     }
 
     /// Makes it travel, in a question, and gives up the object that Core

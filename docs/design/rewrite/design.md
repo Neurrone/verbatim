@@ -284,11 +284,11 @@ Each process turns a message into a sealed record once, in its intake.
 **A reference (`IdRef`) is Core's hold on an object in a reader.** The reader keeps the object while Core has any copy of it. A record or a job stores one like any other value, copies it, and drops it.
 
 - As it travels, a reference is the object's id and nearest window. As Core holds it, it points to one shared record of the object: its id, its window, and the run of the reader that keeps it. `Answer::parse` turns one into the other before any feature sees the message. So a damaged message can name only its own reader's objects.
-- An id says who keeps the object, a worker or the reader's root, with that keeper's count. Every read gives a new id, and no id is used again in its reader's life. So references cannot be compared with `==`: each side compares the objects, by runtime id or by NVDA's equality.
+- An id says who keeps the object, a worker or the reader's root, with that keeper's count. Every read gives a new id, and no id is used again in its reader's life. So references cannot be compared with `==`: Core compares the objects, by `Identity` or by NVDA's equality, which it asks with `IsOneOf`.
 - A focus event says, of each earlier element the listener keeps with the same runtime id, whether it still has the keyboard focus. `Checked.kept` is read only through `kept.of(&reference)`, which answers for that element alone.
 - Core never makes a reference (`xtask/src/sealing.rs`).
 
-To ask a question, the driver takes the shared records out of its steps and keeps them with the request, so its objects live while it is out. An object of another run of the reader is answered "not there", and nothing is sent. The question is judged by the window of the first object it names that has one, or else by its plan's own.
+To ask a question, the driver takes the shared records out of its steps and keeps them with the request, so its objects live while it is out. An object of another run, or of another reader, is sent as an id that names nothing, and only the steps about it answer "not there". The question is judged by the window of the thing it is about, or else by that of the first object it names of the reader asked.
 
 **Every message Core sends a reader carries a held view:** the ids of that reader's objects that Core has a reference to, and `handled`, the position of the reader's last message Core had stepped. It is computed as the message is sent, from weak pointers to the shared records.
 
@@ -1050,10 +1050,9 @@ entries!(Job { EditableText, SayAll, Terminal, /* .. */ });                 // a
 - The table, `PropertyId` in `crates/verbatim-model/src/property.rs`, is the one declaration of every property, and reads are driven by it, with no hand-written read shapes.
 - Each feature's read type holds only the fields it asked for, generated from the table (Dickson, 2026-11-28). Each field is given or absent, two states of one type, so no field has a valid-looking default and no field can be read that was not asked.
 - Tests build each read type through one generated constructor, never field by field, because a fact added to a hand-built shared struct once touched 29 files, 9 of them tests that only added the new field (commit 8ce48d3e).
-- The form is the model crate's `property_set!` (Claude, 2026-12-03), which already generates such a type from the table's `props` markers: a field per property, `None` where the object has no value, the set's `PROPERTIES` sent by the step and its `parse` the one parse of the answer. The skeleton changes the macro in three ways (Claude, 2026-12-04):
+- The form is the model crate's `property_set!` (Claude, 2026-12-03), which already generates such a type from the table's `props` markers: a field per property, `None` where the object has no value, the set's `PROPERTIES` sent by the step and its `parse` the one parse of the answer. The skeleton changes the macro in two ways (Claude, 2026-12-04):
   - Its fields are private, read through one accessor each, and its one constructor, `new`, takes a generated struct of named fields with no default, `FocusRead::new(FocusReadFields { name, role, states, value })`, so a test cannot build one field by field and two fields of one type cannot be swapped by position.
   - It derives no `Clone`, and `PartialEq` only under `cfg(feature = "sim")`, as rule 4's read results do, since a read type is an entry type ("Core's queue and its async rules", rule 3) and today's derive would make a read holding reader ids a copyable value.
-  - A property whose value is a reader's id, such as `props::MsaaAddress`, answers a reference ("References and held views").
 
   A read type is declared in the feature folder that reads it and used as the type of `step::Read<S>` ("Parsing at the boundary"). Reason: the existing macro already holds the rule, so no second way is added.
 

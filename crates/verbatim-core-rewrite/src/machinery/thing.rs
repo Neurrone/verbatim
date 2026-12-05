@@ -11,7 +11,7 @@ use verbatim_model::tell::TellWindow;
 #[derive(Clone, Copy, Debug)]
 pub struct Thing {
     pub(super) reader: Reader,
-    /// The window a question that names no object is judged by.
+    /// The window a question about it is judged by.
     pub(super) window: Option<NodeWindow>,
 }
 

@@ -113,9 +113,9 @@ it brought, and the list is made from those that live as the message is sent. A
 job or a record keeps an `IdRef` like any other value.
 
 As a question is asked, the records of the objects in its steps move into the
-request's `Out`, which keeps them while it is out (`links::batch`). One about an
-object of an ended generation, or of another reader, is answered "not there",
-unsent.
+request's `Out`, which keeps them while it is out. An object of another generation
+than the one asked is sent as an id that names nothing (`links::batch`). A question
+about an object whose reader has ended is answered "not there", unsent.
 
 Core logs `Decision::ManyHeld` once for a generation that has more than
 `links::MOST_HELD` objects held, and `Dump::held` counts them.

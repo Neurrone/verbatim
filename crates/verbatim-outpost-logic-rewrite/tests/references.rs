@@ -12,7 +12,9 @@ use verbatim_model::peer::batch::{
     StepPlace, Subject, View, Walk, WindowOf,
 };
 use verbatim_model::peer::fixtures::text;
-use verbatim_model::peer::{Answer, CancelReason, Id, IdRef, Item, Outcome, Part, Token, Told};
+use verbatim_model::peer::{
+    Answer, CancelReason, Id, IdRef, Item, Keeper, Outcome, Part, Token, Told,
+};
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
@@ -222,6 +224,26 @@ fn a_reference_to_what_was_released_or_is_of_the_wrong_sort_is_not_there() {
     served.work();
     let missing = [StepOutcome::NotThere(Missing::Id)];
     assert_eq!(text(&outcomes(&mut served)), text(&missing));
+}
+
+#[test]
+fn a_reference_to_what_another_reader_keeps_is_not_there() {
+    let mut served = Served::new(0);
+    let id = Id::mint(Keeper::Elsewhere, 0);
+    let node: IdRef = IdRef::sent(id, None);
+    let place = Point::Held {
+        anchor: IdRef::sent(id, None),
+        offset: 0,
+    };
+    let about_place = step(read_text(Subject::Focus, place));
+    served.send(1, vec![read(&node), about_place, read(Subject::Focus)]);
+    served.work();
+    let steps = outcomes(&mut served);
+    let [by_node, by_place, StepOutcome::Done(_)] = steps.as_slice() else {
+        panic!("{steps:?}");
+    };
+    let missing = StepOutcome::NotThere(Missing::Id);
+    assert_eq!(text(&(by_node, by_place)), text(&(&missing, &missing)));
 }
 
 #[test]

@@ -10,12 +10,12 @@ use super::fixtures::{ended, item, node_read, request, result, sent, tell, windo
 use super::plan::{Asks, NoAnswer, Plan};
 use super::set::{PropertySet, property_set, props};
 use super::*;
-use crate::Pid;
 use crate::batch::Relation;
 use crate::event_kind::EventKind;
-use crate::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
-use crate::request::FollowGroup;
+use crate::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId};
+use crate::request::{FollowGroup, HeldIds, MsaaIds};
 use crate::tell::Read as Answered;
+use crate::{Pid, WindowHandle};
 use std::collections::BTreeSet;
 
 property_set! {
@@ -448,6 +448,112 @@ fn a_walks_ancestors_are_parsed_with_their_set() {
         line.ancestors[0].read.name().map(String::as_str),
         Some("Desktop")
     );
+}
+
+/// An MSAA object's event, by its child id.
+fn msaa(child: i32) -> MsaaIds {
+    MsaaIds {
+        window: WindowHandle(1),
+        object: -4,
+        child,
+    }
+}
+
+/// The identity of the event `object` was told with.
+fn identity_of(object: Told) -> Option<Identity> {
+    let told = Tell {
+        object,
+        ..tell(EventKind::NameChange, 5)
+    };
+    told.identity()
+}
+
+/// The identity of a node a read answers with these two answers.
+fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> {
+    let mut node = node_read(7, 1, name("Save"));
+    for answer in &mut node.values.0 {
+        match answer.id {
+            PropertyId::RuntimeId => {
+                answer.value = Some(PropertyValue::RuntimeId(RuntimeId(runtime_id.to_vec())));
+            }
+            PropertyId::MsaaAddress => answer.value = held.map(PropertyValue::MsaaAddress),
+            _ => {}
+        }
+    }
+    let ask = step::Read::<Named>::of(Subject::Focus).with_node();
+    let answer = result(request(3), StepOutcome::Done(Done::Read(node)));
+    answer_to(ask, answer).unwrap().unwrap().identity
+}
+
+/// The identity of the last focus, read by the event's child id `child` and
+/// held by `held_child`.
+fn last_focus(child: i32, held_child: i32) -> Identity {
+    let event = Some(msaa(child));
+    identity_read(&[], Some(HeldIds { event, held_child })).unwrap()
+}
+
+#[test]
+fn msaa_objects_are_the_same_only_by_equal_ids() {
+    let of = |child| identity_of(Told::Msaa(msaa(child))).unwrap();
+    assert!(!of(1).is(&of(2)));
+    assert!(of(1).is(&of(1)));
+}
+
+/// A list gives a deleted item's child id to the next item.
+#[test]
+fn an_msaa_focus_repeats_only_one_held_by_no_child() {
+    let event = identity_of(Told::Msaa(msaa(3))).unwrap();
+    assert!(event.repeats(&last_focus(3, 0)));
+    assert!(!event.repeats(&last_focus(3, 3)));
+    assert!(!event.repeats(&last_focus(2, 0)));
+    assert!(!event.repeats(&event), "a last focus that was never read");
+}
+
+#[test]
+fn an_element_with_no_runtime_id_has_no_identity() {
+    let runtime_id = || RuntimeId(Vec::new());
+    let followed = || Told::Followed {
+        runtime_id: runtime_id(),
+    };
+    let element = Told::Element {
+        token: sent(1, 1),
+        runtime_id: runtime_id(),
+    };
+    assert!(identity_of(followed()).is_none());
+    assert!(identity_of(element).is_none());
+    assert!(identity_read(&[], None).is_none());
+}
+
+#[test]
+fn a_node_read_has_the_identity_of_its_objects_events() {
+    let event = identity_of(Told::Msaa(msaa(3))).unwrap();
+    assert!(last_focus(3, 3).is(&event));
+    let element = identity_of(Told::Followed {
+        runtime_id: RuntimeId(vec![42, 1]),
+    });
+    let read = identity_read(&[42, 1], None).unwrap();
+    assert!(read.is(&element.unwrap()));
+    assert!(!read.is(&event));
+}
+
+/// Every reader answers both of an identity's properties, and each once.
+#[test]
+fn a_node_read_without_its_identity_is_malformed() {
+    for id in [PropertyId::RuntimeId, PropertyId::MsaaAddress] {
+        let ask = || step::Read::<Named>::of(Subject::Focus).with_node();
+        let malformed = |node| {
+            let answer = result(request(3), StepOutcome::Done(Done::Read(node)));
+            answer_to(ask(), answer).unwrap_err()
+        };
+        let mut without = node_read(7, 1, name("Save"));
+        without.values.0.retain(|answer| answer.id != id);
+        assert_eq!(malformed(without), Malformed::Properties);
+        let mut wrong = node_read(7, 1, name("Save"));
+        for answer in wrong.values.0.iter_mut().filter(|answer| answer.id == id) {
+            answer.value = Some(PropertyValue::Flag(true));
+        }
+        assert_eq!(malformed(wrong), Malformed::Properties);
+    }
 }
 
 #[test]

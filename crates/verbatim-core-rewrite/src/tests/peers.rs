@@ -9,7 +9,8 @@ use verbatim_model::peer::batch::{
     Filters, Followed, MOST_ABANDONED, Malformed, Missing, Results, StepOutcome,
 };
 use verbatim_model::peer::{
-    Bound, EndReason, Item, NoAnswer, Outcome, ProcessKey, Refusal, RequestNumber, fixtures,
+    Bound, EndReason, Id, Item, Keeper, NoAnswer, Outcome, ProcessKey, Refusal, RequestNumber,
+    fixtures,
 };
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
@@ -240,7 +241,7 @@ fn a_listener_that_ends_the_desktops_follow_is_ended_and_run_again() {
 
 /// An id of an ended generation names nothing of the next one's.
 #[test]
-fn an_old_generations_id_is_not_there_and_is_not_sent() {
+fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.tell(follow, EventKind::UiaFocus, 7);
@@ -250,17 +251,24 @@ fn an_old_generations_id_is_not_there_and_is_not_sent() {
     rig.ready(Peer::Listener);
     assert_ne!(rig.generation(Peer::Listener), listener);
     rig.took();
-    rig.probe(|mut cx| async move {
-        let token = cx.read(|core| core.features.probe.elements().to_vec());
-        let token = token[0].0.clone();
-        let activate = verbatim_model::peer::step::Activate {
-            subject: (&token).into(),
-        };
-        let got = cx.ask(Desktop, activate).await;
-        cx.say(format!("{got:?}"));
-        Ok(())
-    });
-    assert_eq!(rig.took(), ["say Err(NotThere)"]);
+    // The listener ends a question that names nothing of its own.
+    let steps = vec![StepOutcome::NotThere(Missing::Id)];
+    for outcome in [Outcome::Result(Results { steps }), Outcome::NotThere] {
+        rig.probe(|mut cx| async move {
+            let token = cx.read(|core| core.features.probe.elements().to_vec());
+            let token = token[0].0.clone();
+            let activate = verbatim_model::peer::step::Activate {
+                subject: (&token).into(),
+            };
+            let got = cx.ask(Desktop, activate).await;
+            cx.say(format!("{got:?}"));
+            Ok(())
+        });
+        assert_eq!(rig.took(), ["ask Listener Activate"]);
+        assert_eq!(rig.named, [Id::mint(Keeper::Elsewhere, 0)]);
+        rig.answer(Peer::Listener, outcome);
+        assert_eq!(rig.took(), ["say Err(NotThere)"]);
+    }
 }
 
 #[test]

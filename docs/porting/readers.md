@@ -28,8 +28,8 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 ## Ids in answers
 
 - An answer gives a reference, `IdRef`, for each object it names. A job or a record keeps one like any other value and can copy it. The reader keeps the object while any copy lives.
-- References cannot be compared, since each read of an object gives a new one. Compare runtime ids.
-- A question about an object of an ended reader is answered "not there" by Core without sending.
+- References cannot be compared, since each read of an object gives a new one. Compare objects by `Identity`, with `is`, or by NVDA's equality, with `step::IsOneOf`.
+- A question about an object of an ended reader, the thing asked about, is answered "not there" by Core without sending. One that only mentions such an object is sent, and the object matches nothing.
 
 ## Who owns a request
 
