@@ -15,7 +15,7 @@ Every type and function name here is a draft. Words used throughout:
 - Every addition maps onto the request list as it stands: typed reads, lists, conditions and the text interface are built from `Read`, `Related`, `Ancestors`, `Descendants`, `Test`, `Caret`, `ReadText`, `ReadRange`, `Move`, `FindText`, `Select`, `Locate` and `Visible`, with `Condition` for "only if". No new kind of request is needed for items 1 and 2. Three small gaps in existing operations are listed (a range read with formatting, a case-insensitive find, a comparison of two points that answers rather than skips); each is a field or a kind, so each is Dickson's under CLAUDE.md item 4.
 - The context removes most reads. Report title makes one read (a fresh name of the foreground) or none; Calculator's result handler makes one; Explorer's tab switch makes none. That matters most under the option where Core calls every hook, since there each read costs two crossings.
 - The largest open choice is who calls hooks, which decides each read's cost, who sees the queue's facts, and how a long handler is contained. The second is what waits while a holding hook runs long. Both are set out as options; Claude recommends for each, and the interfaces below work under every option.
-- Speech after Core's default announcement is best a separate, following registration rather than a verdict: then Core never holds the default for it, and its speech shares the fate of the announcement it follows.
+- Speech after Core's default announcement is not offered to extensions until one needs it (Dickson, 2026-12-05): no NVDA app module speaks after the next layer.
 - Typing echo and caret movement stay on the hot path with no hook: Calculator's typing echo is a declaration Core applies, bound to the module's own setting.
 
 ## The open question: who calls hooks
@@ -386,39 +386,7 @@ Departure: the reference listed the clipboard as not settled.
 
 ## 5. Speaking after Core's default announcement
 
-### The interface
-
-A following registration, not a verdict:
-
-```toml
-[[hooks]]
-hook = "after-focus"
-backend = "uia"
-match = { role = "list-item", window-class = "DirectUIHWND" }
-```
-
-```wit
-interface hooks {
-  /// Called once Core has queued its own announcement of the focus. Its
-  /// speech is spoken after that announcement. Nothing waits for it.
-  after-focus: func(ctx: context);
-  /// The same for an event Core handles itself.
-  after-event: func(ctx: context, event: event);
-}
-```
-
-### Ordering and focus validity
-
-- The append is part of the announcement it follows: Core speaks its default, the call is sent as that announcement is queued (a focus is committed before its hooks run, ADR 0003), and the hook's speech, when it arrives, joins the end of that announcement's speech.
-- It shares that announcement's fate: whatever cut the announcement (the key fence, a newer focus's announcement, cancel speech) drops the append; if the announcement finished speaking with nothing newer queued, the append is spoken then.
-- If a later entry's speech is already queued when the append arrives, two options: drop it (recommended, since speech about a control the user has left is the noise NVDA's own cancel avoids), or speak it after the later speech.
-- A holding `on-focus` hook that speaks keeps its place before the default, as NVDA's handler that speaks then calls `nextHandler`.
-
-### A long following hook
-
-Nothing waits, by construction. The options are only for the late answer: dropped by the fate rule above, or, as an option for a translation add-on, spoken whenever it comes if the focus is still the one it followed, even after the default finished. Claude recommends the second, since the fate rule already drops it once the user has moved.
-
-Departure: ADR 0003 left "a hook's speech after the default announcement" to M5 build B; the reference's verdicts had no form for it.
+Not offered (Dickson, 2026-12-05). No NVDA app module speaks after the next layer; the two handlers that do are NVDA's own classes (`NVDAObjects/IAccessible/sysTreeView32.py` 216, `NVDAObjects/IAccessible/ia2Web.py` 236), which in Verbatim are built-in behaviour ordered after the default. A form for extensions is designed when one needs it.
 
 ## 6. New event kinds, registered narrowly
 
@@ -586,20 +554,6 @@ fn on_event(cx: &mut Cx, _: &Event) -> Verdict {
 
 No read: the context holds the tab, its role, states and parent's automation id are in the tell's cached set or Core's read. A following form fits too, since the verdict is always `pass`; NVDA speaks before its default, so the holding form keeps NVDA's order.
 
-The after-focus form, as an add-on would use it (illustration only, not NVDA behaviour): after a file list item's announcement, speak the status bar's selection summary.
-
-```rust
-fn after_focus(cx: &mut Cx) {
-    let mut r = Request::new();
-    let bar = r.descendants(Subject::Foreground,
-        Walk::children().matching(matcher!(control-type = "StatusBar")).limit(1));
-    let parts = r.children::<Part>(bar.item(0)).only_if(bar.found());
-    if let Ok(parts) = cx.read(r).and_then(|a| a.list(parts)) {
-        cx.speak(parts.iter().map(|p| p.name.0.as_str()).collect::<Vec<_>>().join(", "));
-    }
-}
-```
-
 Its speech follows the item's announcement and is dropped once the user arrows on.
 
 ### Calculator
@@ -670,7 +624,7 @@ fn on_command(cx: &mut Cx, _: &str, _: Trigger) -> Result<(), Error> {
 
 ## Changes to the 2026-11-09 reference, all of them
 
-- The hooks page: the context argument on every hook; `after-focus` and `after-event`; `follow = true`; "Where hooks run" depends on the open question.
+- The hooks page: the context argument on every hook; `follow = true`; "Where hooks run" depends on the open question.
 - The events page: eleven kinds; `activity-id` in hook registrations.
 - The imports page: `read` and `read-text` replace the per-property and per-navigation functions, `find-window`, `node.text()`, `node.window()` and `node.process()`; `focus()` and `foreground()` move into the context; `speak-spelling`, `copy-text`, `clipboard-text` and `set-own` added.
 - The manifests page: `[[settings]]`, `reads-settings`, `[typing-echo]`.

@@ -253,7 +253,7 @@ when-focus = { window-class = "CListControl" }   # the scope key's name is the e
 ### Handler chain with `nextHandler`
 
 - NVDA: an event passes through global plugins, the app module, the tree interceptor and the object; each may drop it by not calling `nextHandler`, replace the report, or add work after it. `eventHandler.py:140`; `appModules/explorer.py:428` to 451; `appModules/totalcmd.py:41`; `appModules/thunderbird.py:34`; `appModules/wlmail.py:53`.
-- Verbatim: every layer's rules first, then holding hooks from the highest layer down answering `pass`, `drop`, `replace` or `rewrite`, then Core's default. Replacing the report is a hook that speaks and answers `drop`; work after the default is `after-focus` or `after-event`, its speech sharing the announcement's fate; the tree-interceptor layer is Core's document record.
+- Verbatim: every layer's rules first, then holding hooks from the highest layer down answering `pass`, `drop`, `replace` or `rewrite`, then Core's default. Replacing the report is a hook that speaks and answers `drop`; work after the default is built-in behaviour ordered after the default, and extensions have no form for it (Dickson, 2026-12-05); the tree-interceptor layer is Core's document record.
 - Trap: calling the next layer from inside a hook in another process nests crossings and holds the job across them.
 - Hosts are not built yet, so how a job asks one has no form.
 

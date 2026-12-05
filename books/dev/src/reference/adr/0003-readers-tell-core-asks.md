@@ -254,7 +254,7 @@ Still to be verified, before the installation phase relies on it: whether UIAcce
 
 ## Left to later phases
 
-- The extensions phase: the bound on a module's command, modules asking for extra events, a hook's speech after the default announcement, and the extension surface's missing effects and reads.
+- The extensions phase: the bound on a module's command, modules asking for extra events, and the extension surface's missing effects and reads.
 - The browse phase: the helper's loading and how long an application may wait on it, composed text, and the helper's tells.
 - The configurability phase: which settings a profile carries, the say-all trigger.
 - The installation phase: UIAccess, the secure instance and the lock-screen rules beyond what this design adds.

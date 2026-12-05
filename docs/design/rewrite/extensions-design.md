@@ -303,8 +303,6 @@ The hooks:
 | `on-focus(ctx)` | a committed focus matching the registration | `pass`, `drop`, `replace(node)`, `rewrite(changes)` | holding | app |
 | `on-event(ctx, event)` | an event of a registered kind and matcher | `pass`, `drop`, `rewrite(changes)` | holding, or following with `follow = true` | app |
 | `on-node(ctx, nodes)` | each batch of matching controls a queue entry reads for Core | the changes for each | holding | app |
-| `after-focus(ctx)` | once Core has queued its own announcement of a matching focus | nothing | following | app |
-| `after-event(ctx, event)` | the same, for an event Core handles itself | nothing | following | app |
 | `status-bar(ctx)` | when the user asks for the status bar | a node, or none | holding the command | app |
 | `on-command(ctx, command, trigger)` | one of the module's gestures | nothing | section 10 | app, global |
 | `on-list-dialog(ctx, dialog, answer)` | the user answers the module's list dialog | nothing | following | app, global |
@@ -314,7 +312,7 @@ Rules for speech:
 
 - Every effect is judged by Core in turn, as Core's own speech is, by the call's entry or the job the lane's handler pushes (section 6): by the key fence (speech of a press a later key superseded is dropped), by attention (speech for an application not in front is queued, never interrupting), by the lock-screen rule (section 5), and by the announcement it belongs to. Attention and the lock state are judged from `Foreground` at that turn, after every change queued ahead of the effect has been applied. A stale context therefore costs a wasted read or a dropped utterance, never wrong speech. Reason: Core sees every fact in order; the guest saw a snapshot.
 - A holding hook that speaks keeps its place before the default, as NVDA's handler that speaks and then calls `nextHandler`.
-- Speech after the default is a following registration, not a verdict (`extension-api-additions.md`, section 5). Core speaks its announcement and sends the call as that announcement is queued, and the hook's speech joins the end of that announcement's speech. It shares that announcement's fate: whatever cuts the announcement (the key fence, a newer focus, cancel speech) drops it, judged in that job against `Versions` and the focus speech map. Reason: Core never holds its default for speech that cannot change it. The other option, a verdict such as `pass-then(speech)`, makes every such hook a holding one.
+- Speech after the default is not offered to extensions: no NVDA app module speaks after the next layer, and only two of NVDA's own classes do, which are built-in behaviour (Dickson, 2026-12-05). It is added when an extension needs it.
 - `speak-node(node)` announces a node as Core announces a focus, styled by the user's theme; Core makes the reads the announcement needs (section 13).
 - `replace(node)` commits the named node as the focus and announces it, for redirects in code; it must be a node the instance holds.
 - `rewrite(changes)` changes properties for this announcement only; `on-node`'s changes apply wherever the control goes, as a node rule's do.
@@ -336,7 +334,7 @@ The stage is a step of the speech root's pipeline, not a queue in Core [review M
 ## 10. Commands and gestures
 
 - A module declares commands in `module.toml` with default gestures, a number of presses, a description and an optional `pass-through`. Every press fires at once; the hook thread alone judges from its published map whether the same keys are bound to a higher count, and stamps the press with `hold_until` only then (Dickson, 2026-11-09).
-- Order: the user's own gesture map above every layer; then a global module; then the focused application's app module; then Core's commands, as NVDA's `_yieldObjectsForFindScript` checks global plugins before the application's module (Dickson, 2026-11-09). An app module's commands follow Core's committed focus (Dickson, 2026-11-10). Gesture conflicts are listed in the install dialog, not refused.
+- Order: a global module; then the focused application's app module; then Core's commands, as NVDA's `_yieldObjectsForFindScript` checks global plugins before the application's module (Dickson, 2026-11-09). The user's own gesture map entry names the layer of the command it binds and is checked at that layer, as NVDA's is (`scriptHandler.py` 63 to 76), so a module's own binding of the same gesture at a layer checked earlier still wins (Dickson, 2026-12-05). An app module's commands follow Core's committed focus (Dickson, 2026-11-10). Gesture conflicts are listed in the install dialog, not refused.
 - A command bound to an unmodified key carries the capability of section 5, shown at install [review M7].
 - A press bound by a module in an active scope is resolved before the caret table, so a module that binds a caret key takes its hold away, as NVDA runs the app module's script in place of the caret script.
 - A command call is owned by the instance record and does not hold the queue: later keys and events go on, and its speech is judged by the key fence, stamped with its press's key number. Reason: a command's own work is not the hot path (ruling); a command that holds the queue would put a host on every later key's path. A holding hook of the same instance that becomes due while the command runs cancels it (section 6's order rule).
@@ -373,7 +371,7 @@ Recommended behaviour per hook (question 5):
 | Hook | Behaviour | Default causes and outcome |
 |---|---|---|
 | `on-focus`, holding `on-event`, `on-node` | Hold ended by causes | `ends-on = ["later-key"]`, `on-cancel = "pass"`, each overridable |
-| `after-focus`, `after-event`, `on-event` with `follow = true`, `on-list-dialog` | Do not hold; speech shares the fate of what it follows | none |
+| `on-event` with `follow = true`, `on-list-dialog` | Do not hold; speech shares the fate of what it follows | none |
 | `on-command` | Do not hold; speech judged by the key fence | none |
 | `status-bar` | Hold ended by causes | `later-key`, and the command says nothing |
 | `transform` | Holds only its taken utterances, in the speech root | cancelled with its utterance |
@@ -656,7 +654,7 @@ Status (Dickson, 2026-11-28):
    - The context filtered by the instance's scope (recommended), with `reads = ["focus", "foreground"]` as a declared, shown scope.
    - Commands on unmodified keys shown as "Sees what you type" (recommended), or refused for global modules.
    - Report title, Report focus and the tray lists reading by that narrow scope (recommended), or reading every application brought forward from the office phase.
-3. The API as a contract (item 1): the context argument; typed reads and the text interface, with the three request-list gaps; the sixteen event kinds and `activity-id` in hook registrations; matchers limited to what an event carries, with cache-request growth; `after-focus`, `after-event` and `follow = true`; `ends-on` and `on-cancel`; `speak-spelling`, `copy-text` and `clipboard-text`; `[[settings]]`, `reads-settings` and its public names, and whether `set-own` is allowed (recommended yes, since a command that toggles its own setting is common in NVDA add-ons and Core still saves and shows it); the new capability rows; and the version policy, 0.x until the inbox built-ins are ported (recommended). Options: approve as one set, or interface by interface as the 2026-11-09 work plan had it.
+3. The API as a contract (item 1): the context argument; typed reads and the text interface, with the three request-list gaps; the sixteen event kinds and `activity-id` in hook registrations; matchers limited to what an event carries, with cache-request growth; `follow = true`; `ends-on` and `on-cancel`; `speak-spelling`, `copy-text` and `clipboard-text`; `[[settings]]`, `reads-settings` and its public names, and whether `set-own` is allowed (recommended yes, since a command that toggles its own setting is common in NVDA add-ons and Core still saves and shows it); the new capability rows; and the version policy, 0.x until the inbox built-ins are ported (recommended). Options: approve as one set, or interface by interface as the 2026-11-09 work plan had it.
 4. The protocol and processes (items 3 and 4); the first two points decided as recommended (Dickson, 2026-11-28), the rest provisional:
    - The `Instance` standing step with `Holding` (recommended), or an implicit lane.
    - The instance record as an owner of requests (recommended), or every non-holding call as a queue entry, which would put a host on the path of every later key.
