@@ -1,6 +1,6 @@
 # verbatim-e2e
 
-The end-to-end suite, a scenario registry: it drives a real, running
+The end-to-end suite: it drives a real, running
 Verbatim (and target applications such as Notepad) through
 `verbatim-agent` and, tunneled through it, Verbatim's own control plane.
 Dev-only; a library rather than only a test binary because xtask's
@@ -14,8 +14,8 @@ this guide describes the code.
 ## Running, skipping, and failing
 
 - The suite is one test binary, `crates/verbatim-e2e/tests/e2e.rs`, which
-  builds a test from each entry of `registry::SCENARIOS`, named after it,
-  so the registry is the one list of the scenarios, each calling
+  builds a test from each scenario `registry::every` gives, the registry's
+  entries and then the scenario files, named after it, each calling
   `registry::run_named` with that name. The binary has its own `main`
   (`harness = false`), with `libtest-mimic` taking libtest's command line,
   so that after every test it prints the end-of-run summary
@@ -65,7 +65,7 @@ this guide describes the code.
 scenario, recorded or not, and recording changes nothing else:
 
 1. In a local run, builds `verbatim-app`, `verbatim-outpost`, `verbatim-listener`,
-   `verbatim-synth-host`, and `mockapp` (unless `VERBATIM_E2E_VERBATIM_EXE`
+   `verbatim-synth-host`, `verbatim-event-record` and `mockapp` (unless `VERBATIM_E2E_VERBATIM_EXE`
    names a build to stage), copies them, eSpeak NG's data, and the default
    theme's sounds into `target/e2e-stage`, and writes
    `Settings::for_e2e`'s fixed settings, with the scenario's own change
@@ -259,8 +259,8 @@ failure's point is the step under way when the body ended
 (`FailurePoint::now`), or at the end of the run for a problem found after
 the body. Once the logs are collected the run panics with the whole
 report (`FailurePoint::report`): the message, the failing step's trace
-with the flight recorder's inputs from 3 seconds before the step began to
-the failure (`artifacts::failure_lines`, over `FailurePoint::window_us`),
+with the flight recorder's inputs over the window `Artifacts` describes
+(`artifacts::failure_lines`, over `FailurePoint::window_us`),
 and the timeline. The window is on Verbatim's clock: the timeline keeps
 the newest speech frame's stamp with the instant it arrived
 (`Timeline::on_verbatim_clock`), and a moment of the harness's is that
@@ -276,11 +276,9 @@ as `latency.csv`; no latency budget is enforced (`books/dev/src/reference/testin
 
 Compare mode runs a scenario's own setup and body against NVDA instead of
 Verbatim, asserts nothing, and writes a report setting what the scenario
-expects Verbatim to say beside what NVDA said, step by step. It is a
-tool for exploration only, never run in CI, its reports never committed
-or checked;
-[the NVDA guide](../../how-to/nvda.md), "Comparing a scenario", says how to
-run it, how steps are formed, the report's contents and verdicts, and
+expects Verbatim to say beside what NVDA said, step by step.
+[The NVDA guide](../../how-to/nvda.md), "Comparing a scenario", says what
+compare mode is for, how to run it, how steps are formed, the report's contents and verdicts, and
 which scenarios cannot be compared. `compare::ENV`
 (`VERBATIM_E2E_COMPARE`), set to a scenario's name, selects it for that
 scenario only: `registry::run_named` asks `compare::selects`, and a
@@ -392,7 +390,7 @@ fails the run (`release_held_keys`, run again by the cleanup).
 `insert+v`, `verbatim_control::send_keys::gesture_keys`), so the
 keyboard hook decides and numbers them as a person's keys and the waits
 after it are ordered by its number. Pressed again within the
-multi-press timeout (500 ms) with no other key between, the same gesture
+multi-press timeout (`DEFAULT_MULTI_PRESS_TIMEOUT`) with no other key between, the same gesture
 counts as a second press, as a person's does; a step meant as a first
 press follows a different gesture or key, as `review_cursor` does before
 Verbatim+F10. For the measure set, `send_keys_paced(keys, interval_ms)` and
@@ -405,10 +403,9 @@ press's and the release's numbers; `take_all_queued_within(bound)` is
 `send_keys_from_verbatim` injects keys through Verbatim's own control
 plane (`Request::SendKeys`), which carry no harness number.
 
-Nothing taps keys or uses Alt+Tab to move the foreground, not even in a
-scenario about switching windows: the window is brought forward through
-the agent, as its taskbar button does, and a window that does not take the
-foreground fails the step. The agent can let a launched program take the
+Windows are brought forward only through the agent
+(`books/dev/src/reference/testing.md`, the rule on injected input), and a
+window that does not take the foreground fails the step. The agent can let a launched program take the
 foreground only while it injected the last input, which it does as every
 scenario runs (`books/dev/src/how-to/troubleshooting.md`).
 
@@ -450,8 +447,7 @@ input methods above:
   `launched_children` lists what the last launched program started.
 - `bring_window_forward(marker)` brings a window the scenario opened,
   found by the marker in its title, to the foreground, as its taskbar
-  button does and as NVDA's system tests do with `SetForegroundWindow`,
-  and waits on window events until it is in front; the suite switches
+  button does, and waits on window events until it is in front; the suite switches
   windows only this way. `bring_document_forward(name)` does the same for
   the Notepad document opened before launch; `save_document` and
   `expect_unsaved` wait on its title.
@@ -728,95 +724,10 @@ window's title, how Verbatim announces the terminal's text area,
 `text_area`, and the folder of its files). `SCENARIOS` lists them in
 order; `find` looks one up. The group says which runs include a
 scenario: the suite (`Suite`), the demonstrations (`Demo`) or the measure
-set (`Measure`); the suite's scenarios are listed below by topic. Each
-scenario module
-under `src/scenarios/` documents exactly what it asserts.
+set (`Measure`). Each scenario module under `src/scenarios/` documents
+exactly what it asserts; `books/dev/src/reference/test-coverage.md` maps
+each feature to its scenarios.
 
-- Speech: `menu_and_settings_dialog` (the walk through Verbatim's menu
-  and Speech settings dialog, every item and control announcing its name,
-  role, value, state and shortcut, eSpeak NG's voices and its Max
-  variant), `rapid_tabbing_in_settings` (a burst of Tab and Shift+Tab
-  presses must leave focus and the navigator on the control that has
-  focus), `switch_to_onecore` (to Microsoft David on OneCore through the
-  Select Synthesizer dialog, asserting the voice and the active
-  synthesizer, and back), `verbatim_lifecycle` (Windows' screen reader
-  flag set once Verbatim has started; a second Verbatim started, the
-  first exiting with code 0, its processes shut down cleanly and nothing
-  more said, and the second announcing as a start does; the second exited
-  through its menu, the exit sound the last thing played and its exit
-  code 0; the flag cleared once it has exited), `quit_inside_a_modal_dialog`
-  (the Select Synthesizer dialog left open, and the run's quit ending
-  Verbatim with code 0 inside its modal loop), `quit_inside_the_verbatim_menu`
-  (the Verbatim menu left open, and the run's quit ending Verbatim with
-  code 0 inside the menu's loop), `quit_inside_the_remove_theme_confirmation`
-  (the Theme page walk up to the Remove Theme confirmation, left open, and
-  the run's quit ending Verbatim with code 0 inside the task dialog's
-  loop), `quit_inside_a_file_dialog` (the Theme page's Import file dialog
-  left open, and the run's quit ending Verbatim with code 0 inside its
-  loop), `speak_time_and_date` (Verbatim+F12 pressed
-  twice in one burst, the time cut off by the date, the time and date read by the agent first, waiting
-  for the minute to turn when it is within two seconds),
-  `lock_key_announcements` (Scroll Lock, and Caps Lock by a double tap of
-  the Verbatim key, each key's state read through the agent first, then
-  announced on and off, and the teardown turning each back to the state
-  the setup found), `settings_dialog_keys`, `theme_panel` (a role changed to a
-  sound is then heard as that sound), and `terminal_settings_page` (its
-  applied change found in Core with Verbatim+5).
-- Shell: `second_application_and_verbatim_menu` (the Windows Forms text
-  box as a second application, Verbatim's menu, and back, the text box's
-  outpost the same process), `crash_recovery` (each ended by its process
-  id: the synthesizer host, the next announcement heard in full from the
-  host Verbatim starts in its place; an application's outpost, once Core
-  reports its end and is idle, nothing more said, and the review cursor
-  reading the text through a new outpost; and the focus listener, once its
-  replacement has joined Verbatim's job and Verbatim is idle, nothing more
-  said, and a second text box, an application with no outpost, which only
-  the listener's facts reveal, announced), `alt_tab_switcher` (two
-  Windows Forms text boxes opened in order, Alt held and Tab pressed, the
-  switcher's item for the first window said alone, every item's name, row,
-  column and position read by the agent from the switcher's list first;
-  then, Alt still held, Tab pressed once for each item, each next item said
-  alone, the last followed by the first, round to the first window's item
-  again; and Alt released, the first window announced),
-  `return_from_a_held_application` (the text box left for a
-  mockapp UIA window, read once, entered again while mockapp holds the
-  first call into it: its title said about a second later, and the return
-  to the text box announced as without the stall, before mockapp's
-  `release`), `menu_end_over_a_hung_window` (a mockapp MSAA window
-  stalls under Verbatim's menu till Windows judges it hung, shown by
-  mockapp's acknowledgement of a command it takes six seconds into the
-  stall; Escape leaves no window in front and says "Desktop window", and
-  the window answering again "<title> window"; the ghost case has no
-  step, since no run made a ghost, and is covered by Core's tests),
-  `owned_dialog_across_processes` (a mockapp UIA window and a
-  UIA dialog a second mockapp process opens over it, owned by it: the
-  dialog entered with no owner title, its two buttons by Tab and
-  Shift+Tab, and Space closing it, the owner saying only its focus),
-  `quick_link_menu` (the Windows+X menu opened from the desktop
-  and closed with Escape), `explorer_folder_window` (a File Explorer
-  window on a harness folder, with File Explorer's "Working on it..." an
-  optional utterance on the window's opening and after Enter and
-  Backspace), `settings_combo_box_expanded`
-  (a Date and time combo box opened with Alt+Down Arrow, "expanded"
-  before its first item, and closed with Escape), and
-  `settings_search_suggestions_reentered` (the box entered again by
-  Shift+Tab while it holds text, then the suggestions read as the
-  selection moves through them while the focus stays in the search box,
-  their number and names read by the agent first).
-- Navigation: `menu_and_settings_dialog` (over MSAA, in Verbatim's
-  own dialog), `object_navigation_over_uia` (over UIA, in `mockapp`'s
-  provider), and `system_information_tree` (msinfo32's real Win32 tree
-  view over MSAA, logical object navigation through it).
-- Text: editing, selection keys, review cursor, review words, typed word
-  echo and say-all, each in the Windows Forms text box
-  (`text_box_`) and in Windows 11 Notepad (`notepad_`), each its own code;
-  the protected fields `text_box_password` (a Windows Forms password text
-  box) and `wpf_password` (a WPF `PasswordBox`, through UI Automation), in
-  `scenarios/password.rs`; `spelling_errors` (`mockapp`'s scripted text)
-  and `notepad_spelling_errors`; and the terminal scenarios, each in
-  Windows Terminal (`windows_terminal_`) and in the console host
-  (`conhost_`), each its own code (below). The Notepad scenarios are
-  local-only.
 - Demo: `demo_notepad_editing`, `demo_review_cursor`, `demo_say_all`,
   `demo_terminal_session`, `demo_settings_dialog_keys`. Everything a
   demonstration shows is covered by a test scenario.
@@ -871,7 +782,7 @@ under `src/scenarios/` documents exactly what it asserts.
   A Windows Terminal window's body uses
   `expect_windows_terminal_prompt_read(state, repeats)`, with
   "\<title> terminal" also an optional utterance up to `repeats` times
-  before the one heard in full (`LAUNCH_REPEATS`, 1); a second window in
+  before the one heard in full (`LAUNCH_REPEATS`); a second window in
   the running Windows Terminal uses
   `expect_second_windows_terminal_prompt_read(state)`, which also accepts
   the repeats after it, each with or without its line, up to

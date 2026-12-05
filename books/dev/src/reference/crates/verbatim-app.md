@@ -103,7 +103,16 @@ the hook's cancel takes no lock; a unit test refuses an utterance's post
 through the `SpeechPostRefused` fault point and checks that it ends
 failed with its marks. The supervisor's sink is
 `EventSink::posting` over the reducer's port, which logs and drops a
-message the port refuses.
+message the port refuses. A refusal comes only from a system out of
+memory, so no timed retry wakes on a clock with no evidence (Dickson,
+2026-11-20). Limits: a message the app's port refuses is lost, and
+logged; a mailbox wake the relay's port refuses waits up to a ping
+interval; a key's post a port refuses waits for the next key, and a
+harness's `AwaitIdle` then fails at its timeout naming the input. The
+GUI's `switching` mark clears through a `Responder` whose drop answers,
+so it cannot stay set; the synthesizer switch's responder cannot answer
+while the synth thread holds the request in a driver call that never
+returns.
 
 The end-to-end harness's hooks (private `harness` module):
 

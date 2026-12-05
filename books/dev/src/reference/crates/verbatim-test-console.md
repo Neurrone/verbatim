@@ -1,7 +1,7 @@
 # verbatim-test-console
 
 A console the tests start, for the tests of a console window's provider
-process in `verbatim-win32` and `verbatim-outpost`
+process in `verbatim-win32`, `verbatim-listener` and `verbatim-outpost`
 (`books/dev/src/explanation/design/listener-without-connections.md`, section 4.3). It is a
 dev-dependency only: kept out of the crates it serves, so that their
 tests and their builds compile them once, with the same features.
@@ -43,7 +43,7 @@ no dependencies, into the build's output folder, where the library starts
 it from, since a library cannot name a binary of its own package and the
 crates whose tests use the console do not build this package's binaries;
 as the package's binary it is formatted and linted with the rest. It is
-native because Windows PowerShell, the client before it, did not set the
+native because Windows PowerShell did not set the
 title within ten seconds under `cargo xtask ci`'s load on GitHub's runner;
 `cmd.exe` is not used because its `title` command prefixes
 "Administrator: " when elevated, as GitHub's runner is.
@@ -58,8 +58,8 @@ typing (`docs/roadmap/product.md`, "Terminals"). It lives
 here because it is a console program for the tests that needs the Windows
 bindings this crate already has, and no other crate's tests depend on it.
 
-Each phase clears the screen, prints 26 lines of earlier output (the
-screen's height less four), streams its text in tokens of 2 to 12 bytes
+Each phase clears the screen, prints the screen's height less four lines of
+earlier output (26 on the 30-row screen the terminal scenarios open), streams its text in tokens of 2 to 12 bytes
 from a fixed seed, one token a frame, says it is done on its status row,
 and then leaves its state as programs do (the scroll region removed, the
 alternate screen left). Its frames depend only on their number and what
@@ -92,7 +92,6 @@ named `<way>:<placement>`:
 <path>]` runs the `--run` phases in order at its own rate, 60 frames a
 second unless `--fps` says otherwise, on a high-resolution waitable
 timer. It writes to `CONOUT$` and reads
-
 keys from `CONIN$` as they are typed, unechoed; typing shows at the
 prompt in the next frame while a phase runs and at once between phases,
 Backspace and Enter edit it, and Control+C ends the program. Its output
