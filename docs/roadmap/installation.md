@@ -81,7 +81,7 @@ NVDA's behaviours follow, by area.
 - [ ] **`navigatorObject_devInfo` (NVDA+f1)**: Logs information about the current navigator object which is useful to developers and activates the log viewer so the information can be examined. `nvda/source/globalCommands.py:3278`. Port: the Verbatim+F1 focus report for the log; verbatim-inspect is a developer tool, not this command. Verbatim: not yet.
 - [ ] **`log_markStartThenCopy` (NVDA+control+shift+f1)**: Mark the current end of the log as the start of the fragment to be copied to clipboard by pressing again. `nvda/source/globalCommands.py:3304`. Port: logging and support tools. Verbatim: not yet.
 - [ ] **`openUserConfigurationDirectory`**: Opens NVDA configuration directory for the current user. `nvda/source/globalCommands.py:3334`. Port: logging and support tools. Verbatim: not yet.
-- [ ] **Setting `general.loggingLevel`**: default string(default="INFO"). `nvda/source/config/configSpec.py:29`. Port: logging. Verbatim: today's product: tracing and the flight recorder only ([system parity](../parity/system.md), "Logging and the log viewer").
+- [ ] **Setting `general.loggingLevel`**: default string(default="INFO"). `nvda/source/config/configSpec.py:29`. Port: logging. Verbatim: today's product: tracing and the flight recorder only.
 - [ ] **Setting `debugLog.hwIo`**: default boolean(default=false). `nvda/source/config/configSpec.py:336`. Port: logging category. Verbatim: not yet.
 - [ ] **Setting `debugLog.MSAA`**: default boolean(default=false). `nvda/source/config/configSpec.py:337`. Port: logging category. Verbatim: not yet.
 - [ ] **Setting `debugLog.UIA`**: default boolean(default=false). `nvda/source/config/configSpec.py:338`. Port: logging category. Verbatim: not yet.

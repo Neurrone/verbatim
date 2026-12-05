@@ -101,7 +101,7 @@ Each item is one section of NVDA's `math` configuration, whose values MathCAT re
 
 - [ ] LaTeX input read and navigated as MathML is; NVDA reads no LaTeX input.
 - [ ] Wording in other languages, such as Greek, as rule sets.
-- [ ] [NVDA's maths](../nvda/math.md), line 4, and [the text parity entry](../parity/text.md), lines 666 to 667, which call maths unscheduled, corrected to name this phase; `math.md`'s "navigation state lives in the provider" gains the source object, parent and rectangle map NVDA keeps.
+- [ ] [NVDA's maths](../nvda/math.md), line 4, which calls maths unscheduled, corrected to name this phase; `math.md`'s "navigation state lives in the provider" gains the source object, parent and rectangle map NVDA keeps.
 
 ## Verification
 

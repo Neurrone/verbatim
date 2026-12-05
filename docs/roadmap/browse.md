@@ -273,8 +273,8 @@ NVDA's behaviours follow, by area.
 
 ### MSAA live-region events
 
-- [ ] **`event_liveRegionChange` on `MSHTML`**: a live region's content changed. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1124`. Core: MSAA live-region events (design.md, "Functionality in scope"). Verbatim: not yet ([alerts parity](../parity/alerts.md), "Live regions").
-- [ ] **Event source `liveRegionChange`**: winUser.EVENT_OBJECT_LIVEREGIONCHANGED raises event_liveRegionChange. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:58`. Core: MSAA live-region events (design.md, "Functionality in scope"). Verbatim: not yet ([alerts parity](../parity/alerts.md), "Live regions").
+- [ ] **`event_liveRegionChange` on `MSHTML`**: a live region's content changed. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1124`. Core: MSAA live-region events (design.md, "Functionality in scope"). Verbatim: not yet.
+- [ ] **Event source `liveRegionChange`**: winUser.EVENT_OBJECT_LIVEREGIONCHANGED raises event_liveRegionChange. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:58`. Core: MSAA live-region events (design.md, "Functionality in scope"). Verbatim: not yet.
 
 ### MSHTML, WebKit and web dialogs
 

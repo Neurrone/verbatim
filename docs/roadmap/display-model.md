@@ -2,7 +2,7 @@
 
 A GDI display model reads the text applications draw, for programs with no text API: PuTTY, SecureCRT, Tera Term and mIRC, and the window classes in Excel, Visual Studio and other applications that NVDA reads through it. It is delivered by the in-process helper that the browse phase builds, as the helper's second in-process client; its output is synthetic nodes, and live output goes through the terminal's announcement and flood rules. It gives screen review a third, pixel-faithful text source and text under the mouse in applications with no text API.
 
-NVDA's behaviour is described in [The display model](../nvda/display-model.md); the parity entry is in [the parity ledger](../parity/readme.md), "Display model".
+NVDA's behaviour is described in [The display model](../nvda/display-model.md).
 
 ## Rules that apply
 

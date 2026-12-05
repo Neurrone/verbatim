@@ -203,9 +203,8 @@ The documents that describe today's code, each deleted or rewritten when the cod
 - [ ] `books/dev/src/how-to/e2e.md`: rewritten with the one-file scenario format and the runner that walks feature folders.
 - [ ] `books/dev/src/how-to/mockapp.md`: its tests that drive Core removed with them.
 - [ ] `books/extensions/src/` (every page) and `books/user/src/reference/extension-install-dialog.md`: rewritten from the rewrite's extensions design when the extensions phase replaces `crates/verbatim-ext`.
-- [ ] `docs/parity/` (every area file): each entry's account of Verbatim rewritten when its area is ported; the entries explaining differences from NVDA stay.
+- [ ] `docs/parity/` (every area file): each difference's account of Verbatim checked when its area is ported, and removed once Verbatim matches NVDA.
 - [ ] `docs/flaky-tests.md`: each entry deleted when its scenario is rewritten or removed.
-- [ ] `docs/roadmap-done.md`: deleted with today's crates, whose comments cite it.
 - [ ] `docs/design/communication.md`: deleted with today's transport and threads, the crate guides and comments that cite it going with them.
 - [ ] `docs/design/readers-tell-core-asks-build3.md`: deleted with today's terminal code, whose comments cite its tables.
 

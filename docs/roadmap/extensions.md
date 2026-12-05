@@ -153,7 +153,7 @@ A global module with the commands that speak, show or copy text Verbatim holds o
 
 #### System tray and taskbar lists
 
-- [ ] The system tray and taskbar lists (Verbatim+F11, once and twice) as a global module reading File Explorer through `reads` (Dickson, 2026-11-03). They read the MSAA children of the taskbar's `Windows.UI.Input.InputSite.WindowClass` window, the taskbar's buttons under its first child, and click an item at its location, as the `systrayList` add-on does. Verbatim: in Core (test-coverage, "System tray list and task bar"; [parity](../parity/system.md), "The system tray and taskbar list").
+- [ ] The system tray and taskbar lists (Verbatim+F11, once and twice) as a global module reading File Explorer through `reads` (Dickson, 2026-11-03). They read the MSAA children of the taskbar's `Windows.UI.Input.InputSite.WindowClass` window, the taskbar's buttons under its first child, and click an item at its location, as the `systrayList` add-on does. Verbatim: in Core (test-coverage, "System tray list and task bar").
 
 #### File Explorer
 

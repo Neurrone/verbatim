@@ -1,6 +1,6 @@
 # Product
 
-The product phase rebuilds today's Verbatim on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core; keys, on the caret key the skeleton's prototype builds with the outpost sending it; the speech and audio pipeline as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own. At its end Verbatim does everything today's product does, with every NVDA behaviour in these areas ported or ruled. It depends on the [skeleton](skeleton.md).
+The product phase rebuilds today's Verbatim on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core; keys, with Core's key line sending the held caret key (Dickson, 2026-12-04); the speech and audio pipeline as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own. At its end Verbatim does everything today's product does, with every NVDA behaviour in these areas ported or ruled. It depends on the [skeleton](skeleton.md).
 
 ## Rules that apply
 
@@ -494,7 +494,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 ### Focus and announcements
 
 - [ ] Progress bars have one owner: Core asks, the listener tells, and a background application's bar is asked for only with the background setting on (Dickson, 2026-11-20). ADR 0001's "each window has one backend verdict" names the listener's verdict for bars. Spoken progress comes every 10 percent, as NVDA's does.
-- [ ] Background progress bar reporting with its setting, off by default as NVDA's (Dickson, 2026-10-10; [changes and selection](../parity/changes-and-selection.md), "Value change on focused node speaks bare value").
+- [ ] Background progress bar reporting with its setting, off by default as NVDA's (Dickson, 2026-10-10).
 - [ ] The dialog read once shown is built by postponement (Dickson, 2026-11-20); a dialog's text is gathered again after a visit to a window that raised no focus.
 - [ ] A fake focus after a menu or the task switcher ends is spoken once, also when the real focus's read outlasts the 50 ms grace.
 - [ ] A UI Automation menu opening while a focus is pending is judged at its turn, counting only accepted focuses as NVDA does (`nvda/source/UIAHandler/__init__.py`).
@@ -508,12 +508,11 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] MSAA live-region change events (design.md, "Functionality in scope").
 - [ ] A window's ghost taking the foreground is silent then and on release, as NVDA's capture of 2026-11-07 shows; the ghost is world data a recording captures.
 - [ ] File Explorer's checks in its recordings: the listener's first nearest-window lookup on a busy File Explorer measured on GitHub's runner (Dickson, 2026-10-21); an item's window title lagging its folder; a late focus on the `DirectUIHWND` pane, captured with NVDA first if heard.
-- [ ] [Focus context](../parity/focus-context.md) corrected: on the secure desktop's return NVDA says the window's title and the focus, as Verbatim does.
 
 ### Text and editing
 
 - [ ] The text interface built from its design, and every caret, selection, review and say-all read moved onto it.
-- [ ] A rich edit control read through its own object model (`ITextDocument`) as NVDA reads it whenever it can get the model (`nvda/source/NVDAObjects/window/edit.py:1041`): its paragraphs for Control+Up and Control+Down, its sentences for Alt+Up, Alt+Down and say-all, its embedded objects named, its alignment and links ([text](../parity/text.md), "Rich edit paragraphs").
+- [ ] A rich edit control read through its own object model (`ITextDocument`) as NVDA reads it whenever it can get the model (`nvda/source/NVDAObjects/window/edit.py:1041`): its paragraphs for Control+Up and Control+Down, its sentences for Alt+Up, Alt+Down and say-all, its embedded objects named, its alignment and links ([text](../parity/text.md), "TextInfo-equivalent layer").
 - [ ] Formatting in classic edit controls, plain and rich, as NVDA reads it.
 - [ ] Formatting in review commands and say-all.
 - [ ] NVDA's negative for an attribute that disappears ("no bold", `nvda/source/speech/speech.py:2909`).
@@ -529,7 +528,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] Alt+Up and Alt+Down speaking the line when the application moves the caret, settled by a capture.
 - [ ] Control+Delete over a selection and Control+V in the Windows Forms text box, each a scenario step, as NVDA speaks them.
 - [ ] A double-click inside a word says the word selected.
-- [ ] [The text parity entry](../parity/text.md) brought in line as each feature lands.
+- [ ] [The text parity entries](../parity/text.md) brought in line as each feature lands.
 - [ ] [NVDA's speech](../nvda/speech.md) corrected where it says say-all detects a changed document.
 
 ### Terminals
@@ -617,7 +616,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 ### Small parity items
 
-- [ ] The review cursor on objects that no longer exist: review commands read live from the application; a gone answer for the navigator's node re-seeds it from the focus, or says "No navigator object" when the dead node is the focus; held MSAA nodes are forgotten with their window; in both terminals a reviewed line stays on its text as new output is written below it (once the history is full, staying on the same row is acceptable); flat review's current-line command does not move the review position; object navigation from a node whose element is gone says what NVDA says ("No next", "No objects inside", or the window for a parent step, `nvda/source/NVDAObjects/UIA/__init__.py:2136`), settled against a capture ([review parity](../parity/review.md)).
+- [ ] The review cursor on objects that no longer exist: review commands read live from the application; a gone answer for the navigator's node re-seeds it from the focus, or says "No navigator object" when the dead node is the focus; held MSAA nodes are forgotten with their window; in both terminals a reviewed line stays on its text as new output is written below it (once the history is full, staying on the same row is acceptable); flat review's current-line command does not move the review position; object navigation from a node whose element is gone says what NVDA says ("No next", "No objects inside", or the window for a parent step, `nvda/source/NVDAObjects/UIA/__init__.py:2136`), settled against a capture.
 
 ### Security
 

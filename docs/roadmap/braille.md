@@ -2,7 +2,7 @@
 
 Braille output and input: liblouis translation, display drivers as extensions in their own hosts, the braille viewer so development and end-to-end tests need no hardware, routing keys, tethering to focus or review, and speech and braille kept in step through index marks. It also completes Remote's braille forwarding. It depends on the extensions phase (driver hosts), on Core's focus, caret and review, and on the text interface.
 
-NVDA's behaviour is described in [Braille](../nvda/braille.md); the parity entry is in [the system ledger](../parity/system.md), "Braille".
+NVDA's behaviour is described in [Braille](../nvda/braille.md).
 
 ## Rules that apply
 

@@ -1,6 +1,6 @@
 # Verbatim Roadmap
 
-The rewrite is the plan: Verbatim is rebuilt on main, today's product kept on the `legacy` branch with a `pre-rewrite` tag, and every outstanding milestone is absorbed into the rewrite's phases (Dickson, 2026-11-28 and 2026-12-03). The decisions it rests on, with its design, are in [the rewrite's design](design/rewrite/design.md), with [the extensions design](design/rewrite/extensions-design.md); the reasons for them are in [ADR 0007, the rewrite](../books/dev/src/reference/adr/0007-the-rewrite.md). Every port of NVDA behaviour is written as [the porting guide](porting/readme.md) says: how each NVDA pattern is expressed in Verbatim, the planned records, and the rules every porter follows. What each completed milestone delivered is in [Completed milestones](roadmap-done.md).
+The rewrite is the plan: Verbatim is rebuilt on main, today's product kept on the `legacy` branch with a `pre-rewrite` tag, and every outstanding milestone is absorbed into the rewrite's phases (Dickson, 2026-11-28 and 2026-12-03). The decisions it rests on, with its design, are in [the rewrite's design](design/rewrite/design.md), with [the extensions design](design/rewrite/extensions-design.md); the reasons for them are in [ADR 0007, the rewrite](../books/dev/src/reference/adr/0007-the-rewrite.md). Every port of NVDA behaviour is written as [the porting guide](porting/readme.md) says: how each NVDA pattern is expressed in Verbatim, the planned records, and the rules every porter follows.
 
 Each phase has a file of its own, with the designs it needs, the decisions waiting for Dickson, the work as checklists (every NVDA behaviour from the port list, with its source, its disposition and where Verbatim has it today, and Verbatim's own work), its verification, its exit and its parity as one number. The phases, in Dickson's order (2026-12-03): skeleton, product, extensions, browse, configurability, installation, office, remote, OCR, screen curtain and focus highlight, positional sound, maths, Java Access Bridge, display model, extension console, braille and magnifier.
 
@@ -16,7 +16,7 @@ The rewrite's foundation: the processes and their transport, Core's queue first,
 
 ## Product
 
-Today's Verbatim rebuilt on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core on NVDA's loop; keys, with the outpost sending the held caret key; the speech and audio process as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own.
+Today's Verbatim rebuilt on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core on NVDA's loop; keys, with Core's key line sending the held caret key; the speech and audio process as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own.
 
 - Depends on: the skeleton, and the text interface's design.
 - Exit: every item checked or ruled, so that Verbatim does everything today's product does; each area's NVDA recordings retired once every NVDA item in it is implemented, and mockapp's tests that drive Core in it removed.
@@ -40,7 +40,7 @@ Browse mode over web documents and every other document NVDA reads in browse mod
 
 ## Configurability
 
-What users set and how they control Verbatim beyond the defaults: symbol levels, speech dictionaries, automatic language switching and speech modes; document formatting and navigation options; configuration profiles and their triggers; localization; input help, gesture remapping and layered commands, Sticky Keys, mouse and touch, input composition and IME candidates; and audio themes with an earcon theme.
+What users set and how they control Verbatim beyond the defaults: symbol levels, speech dictionaries, automatic language switching and speech modes; document formatting and navigation options; configuration profiles' triggers and their dialogs, over the profile stack the skeleton built; localization; input help, gesture remapping and layered commands, Sticky Keys, mouse and touch, input composition and IME candidates; and audio themes with an earcon theme.
 
 - Depends on: the skeleton and product phases, browse for the injection helper that composed text needs, and extensions for layers and themes declared by extensions; audio ducking needs the installation phase's UIAccess.
 - Exit: every item checked or ruled; the earcon theme ships beside the default theme, whose output is unchanged; Verbatim ships in at least two languages.
