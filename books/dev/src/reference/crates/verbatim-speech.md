@@ -33,8 +33,8 @@ Public API:
   or at once if it is, for a driver that waits for its synthesizer and so
   has no push at which to see a cancel (the speech manager cancels the
   mixer first, then the job, whose waker it calls).
-- `CancelToken` — an utterance's cancellation
-  (`docs/design/communication.md`, section 7.3): a flag and the one waker
+- `CancelToken` — an utterance's cancellation, signalled rather than
+  polled ([verbatim-synth-host](verbatim-synth-host.md), "The protocol"): a flag and the one waker
   a driver registered, under one lock, so `on_cancel` decides whether to
   wake at once by reading the flag in the hold that registers the waker.
   `cancel()` sets the flag and calls the waker once, after unlocking;
@@ -280,7 +280,7 @@ Public API:
 
 - `hosting` (a public module) — the synthesizer host protocol (decision
   D18), the `SynthDriver` contract made into messages so a host process
-  runs any driver unchanged. `ToHost` is what Core sends: `Speak(sequence)`,
+  runs any driver unchanged. `ToHost` is what the hosted driver sends: `Speak(sequence)`,
   `Cancel(utterance_id)`, and `SetSetting { id, value }`. `FromHost` is
   what a host sends: `Ready(HostDescription)` first, or `Unavailable(reason)`
   before exiting; then, for each utterance, every message naming it:
@@ -293,7 +293,7 @@ Public API:
   `Failed(utterance, reason)`; and `SettingApplied(refusal)` for each
   setting. `FromHost::utterance()` names a message's utterance and
   `ends_utterance()` says whether it is `Done` or `Failed`, which is how
-  Core drops a cancelled utterance's last frames. `HostDescription` carries the display name,
+  the hosted driver drops a cancelled utterance's last frames. `HostDescription` carries the display name,
   `places_marks`, `changes_pitch`, the setting descriptors, and their
   current values.
   Each message is one frame of the transport
@@ -340,17 +340,13 @@ synthesizer.
 Starting a synthesizer, at startup or on a switch, builds it from the
 registry and then applies its saved values, read from the
 `SpeechSettingsStore` at that moment so a switch sees values committed
-since startup. Values are applied in the driver's descriptor order, voice first.
-Each is checked against its descriptor and then set; one that fails
-either check, such as a voice no longer installed, is skipped with a
-warning and the driver keeps its own value, so a stale setting never
-costs speech. At startup, when the initial synthesizer cannot be built,
-the manager tries every other registered synthesizer in registration
-order and logs which one it used; `new` fails only when none starts.
-The app registers eSpeak NG first, so it is the first fallback. A failed
-switch leaves the previous synthesizer active. All of this matches NVDA
-as described in docs/nvda/synth-drivers.md, less NVDA's silent last
-resort.
+since startup. Values are applied in the driver's descriptor order, voice first,
+each checked against its descriptor and then set. At startup, when the
+initial synthesizer cannot be built, the manager tries every other
+registered synthesizer in registration order (the app registers eSpeak
+NG first) and logs which one it used; `new` fails only when none starts.
+This is NVDA's model; the behaviour and its differences are in
+`docs/parity/speech-audio.md`, "Speech settings model".
 
 Endings (decision D17). Every utterance `speak` accepts ends exactly once,
 reported through `SpeechEvents::utterance_ended`. Until the queue thread
@@ -373,12 +369,9 @@ while paused, a synth switch, or shutdown) reports every lane entry
 cancelled, raises the speech source's cancel generation
 (`SourceControl::cancel`), which ends every utterance the mixer holds as
 cancelled and discards its unplayed audio, and then sets the in-flight
-job's flag. The order is the rule that makes a cancel exact
-(`books/dev/src/explanation/design/ownership.md`): the generation
-is raised before the token is cancelled, so the records the synth thread
-pushes after it sees the token, such as the finish of a driver the
-cancel woke, reach the mixer behind the raised generation, and the cut
-utterance ends cancelled, never completed. The lane refuses further
+job's flag. The order is the mixer's ordering rule
+([verbatim-audio](verbatim-audio.md), "Ordering rules"), which makes a
+cancel exact. The lane refuses further
 audio for an utterance registered before the raise, so a driver still
 running gets `Break` on its next push even if its flag was not yet seen.
 Utterances handed on after the cancellation, under the raised
@@ -467,8 +460,7 @@ around the capital. A driver with neither has the pitch changes removed.
 
 Host message frames (`hosting.rs`). Each message is one frame of the
 transport, whose header, raw section and 32 MB limit are
-`verbatim_process::transport`'s (`docs/design/communication.md`, section
-4.2). Every body is JSON, serde's encoding of the message. A PCM frame's
+`verbatim_process::transport`'s ([verbatim-process](verbatim-process.md)). Every body is JSON, serde's encoding of the message. A PCM frame's
 body is `{"Pcm":{"utterance":7,"sample_rate":22050,"channels":1,"samples":[0,2646]}}`,
 the last its samples' place in the frame's raw section, which they fill,
 as little-endian `i16`s, since a synthesizer streams far more audio than
@@ -476,8 +468,7 @@ anything else and JSON would multiply its size; no other message has a
 raw section. A body that is not a message, a PCM frame with no raw
 section, with samples that are not its whole raw section or that end
 inside a sample, and any other message with a raw section, are
-`InvalidData`. Decoding a chunk of 1,323 samples (60 ms at 22,050 Hz)
-takes about 0.2 microseconds in a release build, its encoding about 0.6.
+`InvalidData`.
 `Cancel` names the utterance it cancels, so a cancel that crosses that
 utterance's `Done` on the pipe cannot cancel the next utterance. Unit
 tests encode and decode every message of both directions, check a PCM

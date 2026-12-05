@@ -6,8 +6,7 @@ built-in alternative to the default, eSpeak NG
 process (decision D18): [verbatim-synth-host](verbatim-synth-host.md)
 builds it when started with `--synth onecore`, and
 [verbatim-app](verbatim-app.md) registers OneCore through
-[verbatim-synth-hosted](verbatim-synth-hosted.md) rather than linking
-this crate. The driver itself is unchanged by that move.
+[verbatim-synth-hosted](verbatim-synth-hosted.md).
 
 Public API: `OneCoreSynth::new()` and `ONECORE_ID`.
 `OneCoreSynth::interrupted_by(event)` has the driver also wait on an
@@ -30,7 +29,7 @@ audibly jumps from 1.0x to 3.25x — the jump is the feature. Appended
 silence is set to its minimum at startup, as NVDA does, and the speech
 manager trims what is left. `speak` waits on the synthesis operation's
 completion (its thread is dedicated), or for the cancel, whichever comes
-first, with no timer (`docs/design/communication.md`, section 7.3): it
+first, with no timer ([verbatim-synth-host](verbatim-synth-host.md), "The protocol"): it
 waits on events, one the completion sets, one the waker it registers
 with the sink (`SynthSink::on_cancel`) sets, and the interrupt event when
 it has one, on which it asks the sink's `is_cancelled` and waits again

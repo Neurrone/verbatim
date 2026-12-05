@@ -1,20 +1,20 @@
 # verbatim-control
 
-The control plane (architecture section 10, decision D8): protocol v4 and
-the named-pipe server. Pulled forward from M2 so every M1 change is
-verifiable live.
+The control plane (architecture section 10, decision D8): the control protocol
+(`PROTOCOL_VERSION`) and the named-pipe server. Each version's change is
+given on `PROTOCOL_VERSION`; the server answers every client in its own
+version's vocabulary.
 
 Public API:
 
 - `protocol` — `Request` (`Hello`, `Status`, `SubscribeEvents`,
   `SubscribeSpeech`, `SendKeys`, `Latency`, `DumpTree`,
-  `DumpRecorder`, `Quit`, since version 2 `AwaitIdle` and
-  `DumpFocus`, and since version 3 `OpenMenu`) in a `RequestEnvelope` with a correlation id;
+  `DumpRecorder`, `Quit`, `AwaitIdle`, `DumpFocus` and `OpenMenu`) in a `RequestEnvelope` with a correlation id;
   `Frame` (`Reply`, `Error`, `Event`, `Speech`, `SpeechStarted`,
-  `SpeechEnded`, `Sound`, `SpeechPaused`, and, since version 2, `InputHandled` and
+  `SpeechEnded`, `Sound`, `SpeechPaused`, `InputHandled` and
   `OutpostEnded`); `ReplyPayload`, `StatusInfo` (whose `ready` says Verbatim can take
-  input: GUI up, focus listener running, own-window outpost ready, focus
-  known),
+  input: GUI up, focus listener running, own-window outpost and the spare
+  outposts ready, focus known),
   `OutpostStatus`, `OutpostState`, `LatencyRecord`, `FocusReport`; `PIPE_NAME`, `PROTOCOL_VERSION`; the
   same newline-JSON framing helpers. Of the two readers, `read_message` is
   for connections whose reads never time out: a read that fails partway
@@ -52,20 +52,15 @@ Public API:
   both fields default to false, so older messages read unchanged); a walk that
   could not complete at all comes
   back as `Frame::Error`, the same convention `OpenMenu` uses.
-  `ReplyPayload::DumpRecorder` answers `Request::DumpRecorder` (milestone
-  M2) with the path Core wrote its flight recorder's contents to.
-  A `LatencyRecord` carries a timeline's three times and, since protocol
-  version 1, its `stages`: one `LatencyStage` per stage it has passed, in
+  `ReplyPayload::DumpRecorder` answers `Request::DumpRecorder` with the path Core wrote its flight recorder's contents to.
+  A `LatencyRecord` carries a timeline's three times and its `stages`: one `LatencyStage` per stage it has passed, in
   pipeline order, each with its `LatencyStageKind` (hook to Core,
   reducer, to speech, synthesis, or for a synthesizer host its parts,
   synthesizer request, to the synthesizer host, the host's first chunk,
   and back from the synthesizer host; leading silence, mixer and device,
   device clock; `label` names each as the latency log does, and
   `books/dev/src/how-to/inspect.md` says what each covers) and its time in
-  microseconds. Version 1 only adds fields, which a
-  version 0 peer ignores and reads as empty, so the server answers every
-  client in the same vocabulary.
-  Version 2 is the end-to-end harness's barrier and focus report.
+  microseconds.
   `AwaitIdle { after_input, timeout_ms }` is answered once Core has
   handled the harness input numbered `after_input` (see the
   [verbatim-input guide](verbatim-input.md)) and everything before it, and
@@ -77,24 +72,18 @@ Public API:
   speech, so on a speech connection every utterance Core queued first
   arrives before it. It fails, naming what was still outstanding, when
   `timeout_ms` runs out, which is always before a client's read timeout.
-  Version 3 removed the request that injected a gesture into the
-  keyboard hook's thread, so that the thread takes only keys
+  No request injects a gesture into the keyboard hook's thread, so that
+  the thread takes only keys
   (`books/dev/src/explanation/design/ownership.md`): a client
-  presses a gesture's keys with `SendKeys`. An older client that sends
-  the removed request has its connection closed, as for any malformed
-  request. Version 3 also added `OpenMenu`, which opens Verbatim's menu
+  presses a gesture's keys with `SendKeys`. `OpenMenu` opens Verbatim's menu
   as a click on the tray icon does, pressing no key, for the NVDA
   capture tool (`books/dev/src/how-to/nvda.md`).
-  Version 5 removed the status reply's count of live re-reads, the
-  latency stages no timeline produced with their call counts, and the
-  event stream's variants and fields no event carried.
   `InputHandled { input }` goes to event subscribers as Core handles each
   numbered input. `OutpostEnded { target_pid, reason }` goes to event
   subscribers once Core has handled an outpost's end, the evidence a test
   waits on before expecting its replacement. `DumpFocus` answers with a
   `FocusReport`: Core's focus, its ancestors, and the navigator object.
-- `client` — the control-plane client, promoted here from
-  `verbatim-inspect` so any client, not just the CLI, can share it:
+- `client` — the control-plane client every tool shares:
   `Client::connect_pipe()` on the well-known pipe, `connect_pipe_named(name)`
   for tests, `connect_tcp(addr)`, which dials `addr` and sends the
   control `Hello` at once, so it reaches only an endpoint that speaks the
@@ -131,7 +120,7 @@ Public API:
   `start_on(name, handlers)` for tests; `broadcast_event(..)`,
   `broadcast_speech(..)`, `broadcast_speech_started(..)`,
   `broadcast_speech_ended(..)`, `broadcast_sound(..)`,
-  `broadcast_input_handled(..)`, and `broadcast_outpost_ended(..)` fan
+  `broadcast_speech_paused(..)`, `broadcast_input_handled(..)`, and `broadcast_outpost_ended(..)` fan
   frames out to subscribed connections;
   `has_event_subscribers()` and `has_speech_subscribers()` let a caller
   skip copying an event or an utterance's text when nobody is subscribed.
@@ -167,8 +156,7 @@ pipe instance uses overlapped I/O with the calls wrapped to look
 synchronous. That is a correctness requirement, not a style choice: a
 synchronous pipe handle serializes its I/O directions at the driver level,
 so a pending blocking read on one thread blocks a concurrent write from
-another thread — even across duplicated handles — which deadlocked the
-original implementation. With overlapped I/O one handle serves a dedicated
+another thread, even across duplicated handles, and the two deadlock. With overlapped I/O one handle serves a dedicated
 reader thread and a dedicated writer thread per connection. Each
 connection's writer drains a bounded queue (256 frames), so a slow
 inspector can never block Core. A subscribed client whose queue is full

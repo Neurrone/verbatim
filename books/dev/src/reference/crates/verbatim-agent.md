@@ -34,8 +34,7 @@ Public API:
     messages and up to the time the request gives, for every process of
     each job it ended to have exited, so a staged file one of them held
     can be copied over once it answers, and answers with an error naming
-    those still running when the wait runs out), `EndLaunch` (protocol version
-    30: one launch at cleanup, waited for and if still running ended with
+    those still running when the wait runs out), `EndLaunch` (one launch at cleanup, waited for and if still running ended with
     its job, only through the handles kept from its launch; a pid the agent
     no longer holds a launch for is reported exited and never opened, since
     it may name another process by then), `ChildProcesses` (the
@@ -54,7 +53,7 @@ Public API:
     code).
   - The desktop: `ForegroundInfo` (the foreground window and the visible
     top-level windows, each with its handle, owning pid, title, class,
-    program, whether it is cloaked or minimized, whether Windows judges it not responding, `hung`, whether it has `WS_EX_NOACTIVATE`, so Windows never brings it to the foreground, `no_activate`, and whether it is hidden, `hidden`, which only the foreground window can be), `WaitChains` (protocol version 26, private `wait_chain` module: the wait chain, read with Wait Chain Traversal in a synchronous session following chains out of the process, into COM and into critical sections, of the thread owning each window named, and of each thread of each process named that owns a top-level window, or of every thread of one that owns none, each thread once; each chain's nodes with their kind and state, a thread node with its pid, thread id and image name, whether the chain is a cycle, and the error instead when it cannot be read, such as access denied to an elevated process's thread; a named process that has exited, judged by the handle the agent holds for a child it launched so a reused pid never names another process, has one chain saying so with its exit code; the chains are read on a thread of their own, one session of the process at a time, since a session opened and closed while another read a chain crashed the process, and a request not answered within 10 seconds is answered with an error saying so, since Microsoft documents no bound on a synchronous session's call; it registers COM's call and activation state functions from `ole32.dll` once, so a COM wait is followed to the thread serving it), `SetForeground`
+    program, whether it is cloaked or minimized, whether Windows judges it not responding, `hung`, whether it has `WS_EX_NOACTIVATE`, so Windows never brings it to the foreground, `no_activate`, and whether it is hidden, `hidden`, which only the foreground window can be), `WaitChains` (private `wait_chain` module: the wait chain, read with Wait Chain Traversal in a synchronous session following chains out of the process, into COM and into critical sections, of the thread owning each window named, and of each thread of each process named that owns a top-level window, or of every thread of one that owns none, each thread once; each chain's nodes with their kind and state, a thread node with its pid, thread id and image name, whether the chain is a cycle, and the error instead when it cannot be read, such as access denied to an elevated process's thread; a named process that has exited, judged by the handle the agent holds for a child it launched so a reused pid never names another process, has one chain saying so with its exit code; the chains are read on a thread of their own, one session of the process at a time, since a session opened and closed while another read a chain crashed the process, and a request not answered within 10 seconds is answered with an error saying so, since Microsoft documents no bound on a synchronous session's call; it registers COM's call and activation state functions from `ole32.dll` once, so a COM wait is followed to the thread serving it), `SetForeground`
     (restoring a window from minimized, minimizing it first, without
     activating another window, when it is restored and not in front, then
     `SetForegroundWindow`, injecting no input; the minimize and the
@@ -73,11 +72,11 @@ Public API:
     and observed, the restore observed, and `SetForegroundWindow`'s
     answer, with whether it accepted the window and whether the window
     was then in front),
-    `CaretOffset` and `FocusNamed` (protocol version 38, private `evidence`
+    `CaretOffset` and `FocusNamed` (private `evidence`
     module: where the focused edit's caret is, and the focused element's
     name, each waited for on UI Automation's events until it is the one a
     scenario's step names; an element that has gone is waited past),
-    `WaitForUiaAnswer` (protocol version 35: `WM_GETOBJECT` for
+    `WaitForUiaAnswer` (`WM_GETOBJECT` for
     `UiaRootObjectId` sent to a window with `SendMessageTimeoutW`, blocking
     and returning when its thread ends but not abandoning a thread Windows
     judges hung, answered with the window's result, a timeout, or the
@@ -89,9 +88,7 @@ Public API:
     not shown, counts as not shown in every condition, as it does for
     `CloseWindows`, which neither closes nor waits for one, `MinimizeAll` (the taskbar's Minimize All command,
     waited for up to `TASKBAR_LIMIT_MS`, then a minimize sent directly to
-    each window still restored, logged at info, since the command once
-    left a window just opened restored, suspected but not confirmed to be
-    because the taskbar had not taken it in yet; then a wait, up to the
+    each window still restored, logged at info; then a wait, up to the
     request's timeout, until every window that can be minimized is, then
     the desktop brought to the foreground with `SetForegroundWindow` and a
     second wait, up to the same timeout, for it to hold the foreground,
@@ -110,15 +107,14 @@ Public API:
     describes a window, so a failure names each one and whether Windows
     judges it not responding), `CloseWindow` (the same for one window by its
     handle, while it is still owned by the process and class it was found
-    with, whatever its title has become, since protocol version 20, and
-    refused since version 21 for a window in the connection's recorded
+    with, whatever its title has become, and
+    refused for a window in the connection's recorded
     starting windows, since every File Explorer folder window shares one
-    process and class), `CloseProcessWindows` (protocol version 29: the
+    process and class), `CloseProcessWindows` (the
     same for every shown window of one process, whatever their titles,
     refused unless the process is in the job of a program the agent
     launched, so a process whose windows are shared, such as File
-    Explorer's, is never closed this way), `ProcessDiagnostics` (protocol
-    version 29, private `diagnostics` module, which the harness asks of a
+    Explorer's, is never closed this way), `ProcessDiagnostics` (private `diagnostics` module, which the harness asks of a
     launched process, of Verbatim, and of an application whose window is
     not responding: the process's state,
     its user and kernel processor time from `GetProcessTimes`, the full
@@ -130,8 +126,7 @@ Public API:
     refused at once rather than queued; each part that cannot
     be read says why, with how long the reading took, and the request is
     read on a thread of its own and answered with an error after the time
-    limit the request gives, since version 36), `RunnerLoad` (protocol
-    version 36, private `runner_load` module: the machine's load, read with
+    limit the request gives), `RunnerLoad` (private `runner_load` module: the machine's load, read with
     no window or UI call and without opening any process, so a frozen
     desktop cannot hold it up: memory from `GlobalMemoryStatusEx`; the
     system's processor use from `GetSystemTimes` and every process's
@@ -140,8 +135,7 @@ Public API:
     the 12 processes that spent the most and every `dwm.exe`; and the
     physical disks' current and average queue from the performance data
     helper's English counter names; and every running Win32 service with
-    the process it runs in, from `EnumServicesStatusExW`, since version
-    37, so a busy `svchost.exe` is named. The interval is timed by the pacing
+    the process it runs in, from `EnumServicesStatusExW`, so a busy `svchost.exe` is named. The interval is timed by the pacing
     module's waitable timer. The parts are read on three threads of their
     own and the answer is given at the request's time limit with each part
     not read by then saying so, its thread left to finish alone), and
@@ -153,7 +147,7 @@ Public API:
     request starts the watch, a `WinEvent` hook for windows shown on a
     thread of its own, and reports nothing).
   - A scenario's windows, proving it left none open whatever their titles
-    have become (protocol version 15, private `scenario_windows` module):
+    have become (private `scenario_windows` module):
     `RecordWindows` records every top-level window there is, shown,
     hidden, or cloaked, titled or not, each identified by its handle with
     its owning process and class, never its title, as the baseline of the
@@ -223,8 +217,7 @@ Public API:
     is in front before its list exists, so the read first waits, up to
     the request's timeout, on UI Automation's focus-changed events, for
     the focus to be an element whose raw-view parent is that list, and
-    reads the items from that parent), and WaitForLastShownLine (protocol
-    version 34: waits, up to the request's timeout, for the last line the
+    reads the items from that parent), and WaitForLastShownLine (waits, up to the request's timeout, for the last line the
     focused element shows, the last line of its text pattern's visible
     ranges with anything but white space on it, trailing white space
     removed, to be the line asked for, reading it at once and again at
@@ -256,20 +249,20 @@ Public API:
     its `dwExtraInfo` (`verbatim_input::harness`), the last of each key or
     character marked last, and `KeysSent` and `TextTyped` answer with the
     last number, which Verbatim reports once it has handled that input.
-    `PressKey` and `ReleaseKey` (protocol version 16) press one key down
+    `PressKey` and `ReleaseKey` press one key down
     and leave it down, and release it, each a numbered stroke of its own,
     so a key such as Control can be held while `SendKeys` sends others. A
     connection cannot press a key it already holds or release one it does
     not, and every key a connection holds is released when the connection
     ends, so a failed test or capture never leaves a modifier down.
-    `SendKeysPaced` and `TypeTextPaced` (protocol version 17), for the
+    `SendKeysPaced` and `TypeTextPaced`, for the
     end-to-end measure set, inject one stroke or character every
     `interval_ms`, timed by a high-resolution waitable timer (the private
     `pace` module): each is due a whole number of intervals after the
     first, so a late one does not delay the rest. Every name or character
     is checked before any is sent, each is numbered as `SendKeys` and
     `TypeText` number theirs, and `KeysSent` and `TextTyped` answer once
-    the last is sent. `RepeatKey` (protocol version 23) holds one key
+    the last is sent. `RepeatKey` holds one key
     down as auto-repeat does: its press, `repeats` more presses with no
     release between them, the first `delay_ms` after the press and then
     `interval_ms` apart, and its release `interval_ms` after the last,
@@ -277,9 +270,8 @@ Public API:
     release's number once it is sent.
   - `SessionInfo` and `OpenControlTunnel`.
 
-  `KillProcessesByName`, `BringToForeground`, and the Control tap and
-  Alt+Tab it injected are gone: nothing is ended by its image name, and the
-  agent never injects input a test did not ask for. `KillOutcome` makes
+  Nothing is ended by its image name, and the agent never injects input a
+  test did not ask for. `KillOutcome` makes
   "the process was already gone" a non-error reply (`AlreadyExited`).
   `LaunchProcess` gives the child no standard handles by default, as a
   program a user starts has none; `stderr_to` names a file the child's
@@ -292,11 +284,11 @@ Public API:
   file, with its path, the standard input pipe, the job,
   `CreateProcessW`, the job's assignment, or the resume of its first
   thread.
-  `stdin_piped` (protocol version 14) gives the child a pipe as its
+  `stdin_piped` gives the child a pipe as its
   standard input, whose writing end the agent keeps with the launch for
   `WriteStdin`: the recording stops its capture by writing `q` to it,
   since killing ffmpeg cuts the end off its video. The command
-  `AGENT_SELF` (protocol version 24) launches the agent's own executable,
+  `AGENT_SELF` launches the agent's own executable,
   wherever it was deployed: the recording launches it as
   `verbatim-agent capture-desktop --framerate <n> --ffmpeg <path> --
   <ffmpeg output arguments>` (`capture`), which duplicates the first
@@ -313,8 +305,7 @@ Public API:
   used because its GDI blit of the screen waits while the compositor
   renders, seconds at a time on a machine without 3D graphics while the
   console host draws a flood.
-  `ignore_foreign_terminals`, set for a launch of Verbatim (protocol
-  version 11), names to the child, in `VERBATIM_IGNORE_PIDS`, every
+  `ignore_foreign_terminals`, set for a launch of Verbatim, names to the child, in `VERBATIM_IGNORE_PIDS`, every
   `WindowsTerminal.exe` process outside the agent's jobs and the
   `OpenConsole.exe` processes they host
   (`process::foreign_terminal_processes`, each opened and checked to run
@@ -357,14 +348,14 @@ after the agent closed it, then reset it when the child exited. Before the child
 foreground (`AllowSetForegroundWindow`), as a program a user starts may,
 and the reply says whether Windows let the agent allow it: it does while
 the agent injected the last input, which every end-to-end scenario's keys
-make so. A launch with `withhold_foreground` (protocol version 13) is
+make so. A launch with `withhold_foreground` is
 never allowed it, for a program the caller brings forward itself, as
 File Explorer's folder window and the console host's window are. The
 agent never injects a key to become eligible; a launch whose
 window does not take the foreground fails the test. A console window
 opened under the foreground lock raised its focus events while refused
-the foreground, and Verbatim, which drops a refused window's events as
-NVDA does, never announced it.
+the foreground, and Verbatim, which drops a refused window's events,
+never announced it.
 
 Every wait is event-driven and ends before the client's read timeout,
 which the client sets ten seconds past the wait it asked for. Window
@@ -376,7 +367,7 @@ again on each, blocking in `MsgWaitForMultipleObjectsEx` between them
 until a message comes or the wait's time is up, so no thread timer is
 needed to bound the wait. Process exits are recorded from each launched child's
 job object completion port (private `jobs` module), file waits use
-`FindFirstChangeNotification`, and event waits use the event's handle.
+`FindFirstChangeNotificationW`, and event waits use the event's handle.
 Nothing polls or sleeps.
 Lookup and termination act on raw pids via `OpenProcess`,
 `TerminateProcess`, and `GetExitCodeProcess`, so a test can manage a
@@ -391,11 +382,8 @@ ffmpeg's exit code after muxing, through `wait_for_exit`.
 Each launched child also runs in a job object of its own: it is created
 suspended, assigned to the job, and only then resumed, so everything it
 starts is in the job from the start. `KillProcess` on a launched child
-terminates its whole job. Before this, killing a launcher that runs the
-real program as its own child, such as the Chocolatey shim that `ffmpeg`
-on `PATH` often is, left the real program running: ten desktop captures
-accumulated this way and slowed window activation enough to make the
-Notepad scenario fail. The job kills on close, and the agent holds it in
+terminates its whole job, because killing a launcher such as the
+Chocolatey shim for `ffmpeg` left the real program running. The job kills on close, and the agent holds it in
 the launch's entry, so the agent exiting, by any path, ends everything it
 launched, which no later agent could otherwise find to end; an entry is
 dropped only once its job is empty.

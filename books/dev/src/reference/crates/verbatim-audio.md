@@ -327,15 +327,12 @@ underrun is counted when the device ran dry part-way through an
 utterance and more of that utterance then played: a gap the listener
 hears. The delivery thread logs it as a warning. The device running dry
 at an utterance's end is not one.
-With OneCore and the 40 ms WASAPI buffer, a full audible suite run has no
-underruns.
 
 The delivery thread (`mixer/delivery.rs`), at `THREAD_PRIORITY_HIGHEST`
 through the application's callback since it only moves messages, runs
 each source's listener with the time the audio thread read, logs the
 underrun warning, and drops what it is handed. A mark and an ending reach
-the speech queue and the reducer one hop later than when the audio
-thread ran the listeners itself; the latency ledger keeps the audio
+the speech queue and the reducer one hop after the audio thread; the latency ledger keeps the audio
 thread's times.
 
 The tap. The mixer keeps a copy of every frame it writes to the device

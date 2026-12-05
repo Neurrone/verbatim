@@ -5,7 +5,12 @@ How to measure Verbatim's latency, wake-ups and processor time on this machine.
 ## Measuring performance
 
 Verbatim is judged on latency, wake-ups and processor time together
-(`docs/design/communication.md`, section 18; `books/dev/src/explanation/design/wake-ups.md`).
+(`books/dev/src/explanation/design/wake-ups.md`), because a latency
+figure alone hides a cost paid on every event. A change passes only if
+no workload's wake-ups or processor time rise beyond the run-to-run
+variation, unless the rise is its stated purpose and Dickson has agreed
+to it; a change that removes a thread shows its wake-ups gone and no
+other thread's grown by more than it saved.
 Two commands measure them on this machine against a locally running
 agent, which each starts and ends itself. Both take over the desktop as
 every end-to-end run does, so run them on the console (`cargo xtask
@@ -41,15 +46,11 @@ median, the 99th and 99.9th percentiles, the maximum, and the share over
 1 and 2 ms, in milliseconds. A line that closes with the time from the
 last key to its speech being queued gives that time as its own figure,
 `from the last key to speech`: what a user waits for after a key, however
-it was split between reaching Core and Core's own wait. It ends with two
-totals summed per announcement: verbatim.exe's own stage with its hop to the outpost, the
-outpost's outbound queue and its pipe back, and the wait for the reducer;
-and a key's way to its speech queued. The stages are those the latency
-line names, listed with it under "Driving a running Verbatim with
-verbatim-inspect" ([inspect.md](inspect.md)) (`docs/design/communication.md`, section 10.1, gives
-each one's stamps): the listener's way to verbatim.exe, for instance,
-shows as listener handling, listener queue, and listener's pipe to
-verbatim.exe, followed by verbatim.exe's own stage. A total is what the
+it was split between reaching Core and Core's own wait. It ends with the
+totals `TOTALS` in `xtask/src/perf.rs` sums per announcement, such as a
+key's way to its speech queued (hook to Core, then to speech). The
+stages are those the latency line names, listed with it under "Driving a
+running Verbatim with verbatim-inspect" ([inspect.md](inspect.md)). A total is what the
 user waits on; a stage that shrinks while another grows by as much has
 moved the wait, not removed it.
 
@@ -142,8 +143,7 @@ processor time, where info level logs 2 lines for the flood. It traces the
 default floods too: `conhost_flood`'s floods 1 and 4 run with "Report new
 output" on, as a user has it, while floods 2 and 3 run with it off, when
 Core never holds the outpost and it reads on every change, so a window
-over them measures that mode, not the default (`books/dev/src/explanation/design/wake-ups.md`,
-"Measurements after the terminal and typing changes").
+over them measures that mode, not the default.
 
 Idle Verbatim, started directly with nothing happening, is traced by hand:
 start `target\debug\verbatim.exe`, wait 12 seconds, `cargo xtask trace
@@ -153,9 +153,8 @@ An idle period is time, which the suite's scenarios may not wait on.
 
 Counts in one window depend on what part of the scenario it caught, so
 compare per unit of work (per key event, per announcement, per message)
-or, for a scenario with a fixed workload, totals over the whole scenario
-from the outposts' debug logs (`intake pushed` and `worker: handled` lines
-in `target\e2e-artifacts\<scenario>\outpost-*.log`). Threads that exist
+or, for a scenario with a fixed workload, totals over the whole
+scenario. Threads that exist
 only for the harness (the WAV recorder, the control plane's readers and
 writers) are reported with the rest and left out of comparisons. In test
 runs the outposts log at debug, so a fifth or more of a busy outpost
@@ -172,7 +171,7 @@ PowerShell; it registers two tasks that run WPR as SYSTEM and that your
 account may start without elevation, as the park task does. `stop` writes
 the trace to `C:\ProgramData\Verbatim\Traces\verbatim-<time>.etl` and
 names it in `last-trace.txt` there; that folder is readable by your account,
-and he may delete what is in it. `cargo xtask trace waits <trace.etl>
+and your account may delete what is in it. `cargo xtask trace waits <trace.etl>
 [report] [process.exe ...]` reads a trace with `verbatim-trace-waits`, any
 of its reports (`--by-name`, `--wakers`, `--stacks`, `--samples`,
 `--blocked`, `--timeline`, `--schedule`, with `--symbols <folder>` for the PDBs of binaries run from a copy, such as the

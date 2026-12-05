@@ -77,8 +77,7 @@ tests. `Frames::arrived` (from
 `Supervisor::frames()`, on the reducer's thread) turns a frame into
 `Event(pid, outpost_id, position, message)`, the payload boxed: it parses
 each frame, stamps node ids with the outpost's id, records when the relay
-read it, and numbers the messages that carry node ids
-(`docs/design/communication.md`, section 4.8), the position `NodesHeld`
+read it, and numbers the messages that carry node ids, the position `NodesHeld`
 acknowledges. `send_elements_held` writes Core's held view of the
 listener's told elements (`CoreToListener::ElementsHeld`) behind every
 command sent before it, and `leave_elements_held` leaves one in the
@@ -105,8 +104,7 @@ heartbeat.
 ## How it works
 
 - The owner and relay (`owner`, `relay`) is one thread, `verbatim-relay`,
-  that launches and ends every child (`docs/design/communication.md`,
-  section 6.2). It waits only on one completion port, timing out at the
+  that launches and ends every child. It waits only on one completion port, timing out at the
   next heartbeat (3 s) or the end of the spares' backoff. It reads every
   child's pipe (`transport::PortReader`) and handles each frame in the
   pass that read it: a listener's frame decodes as a `ListenerToCore`,

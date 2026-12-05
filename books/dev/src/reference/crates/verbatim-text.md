@@ -49,7 +49,7 @@ time Chinese text is segmented and kept for the life of the process.
   break belongs to the line the break ends.
 - `floor_boundary`: the character boundary at or before an offset, where
   a position held from an earlier read falls in text read since; Core's
-  review and terminal review and the outpost's anchors use it.
+  review and the readers' text reads use it.
 - `proven`: a part of a text or a table at a range the caller proves is
   in it, empty after a failed debug assertion when it is not; Core reads
   its text through it.
@@ -110,21 +110,19 @@ terminal model").
     `len`, `first_kept`, `kept`, and `get` of a `Row` (its text as a
     `Text`, a 64-bit hash, whether it wraps onto the next row, its line's
     hash, and whether a program rewrote it).
-  - `trim`: keep only the screen above the screen and the rows below it
+  - `trim`: keep a screen above the next read's start and the rows below it
     (see "What the memory keeps").
   - `anchor`, `add_place`, `place` and `drop_place`: an `Anchor` (a row
     counted from the last read's first row, negative in the history above
     it, a column in characters, and its line's hash) made on a row the
     memory keeps, and the places kept at anchors for the caller, which
-    move with their rows; Core's review position is one of them, the
-    memory keeping none of its own.
+    move with their rows and are dropped when their row cannot be
+    followed; Core's review position and its review answers' rows are
+    among them, the memory keeping none of its own.
   - `marks`, `add_mark`, `replace_mark` and `newest_mark`: the command
     marks, at most `MARKS` (1,000), oldest dropped first.
-  - `add_place`, `place` and `drop_place`: numbered anchors the caller
-    holds (Core's review answers' rows), which move with their rows and
-    are dropped when their row cannot be followed.
-  - `restart(&Read)`: take a read for which the memory asked for the whole
-    document, for a caller that does not take it ("report new output"
+  - `restart(&Read)`: take a read for which the memory asked for a count
+    read, for a caller that does not take it ("report new output"
     off): the memory starts again from it.
 - `Outcome`, what a read did:
   - for each row of the read a `NewRow`: `New`; `Kept` (from which old
@@ -275,21 +273,14 @@ those rows with it; every read first trims what the last left. Nothing
 counted from the last read's first row moves, since the memory keeps how
 many rows it dropped. A read of the whole document, 9,000 rows, therefore leaves the
 same memory as an ordinary read, about 60 rows of a 120 by 30 screen, and
-the aside screen adds at most 60 hashes. With the reading rules, about
-21 KB is held between reads at that size, about 450 bytes per row kept.
+the aside screen adds at most 60 hashes.
 
 ### Cost
 
-The memory's and the rules' time together, at 120 by 30 with a full
-history, is about 50 microseconds for an ordinary read and under 2.5
-milliseconds for the costliest (an overflow that keeps nothing, a clear
-and reprint, or the subsequence's worst case);
-handling a whole-document read raises the peak by a few megabytes. The
-figures are in `books/dev/src/reference/performance.md`, "A terminal's rotation" and "A
+The memory's and the rules' time and memory are in
+`books/dev/src/reference/performance.md`, "A terminal's rotation" and "A
 terminal's reads in Core". The alignment's lookups by row hash are
-`BTreeMap`s and `BTreeSet`s, as the determinism rule asks of every crate
-on a reducer's path, at 12 to 62% more time on those cases than the
-fixed-hasher maps they replaced, kept as the simpler code
+`BTreeMap`s and `BTreeSet`s, as the determinism rule asks
 (`books/dev/src/reference/testing.md`, "The crates on a reducer's path").
 
 ### Tests
@@ -310,7 +301,7 @@ rules in detail"), written from that design on top of the row memory. It
 is a state machine with no clock and no thread: every input carries its
 time, and every input answers with what to say, what it withholds and
 why, and when the quiet-period timer should next fire. Floods are Core's
-to split (that design's "Features and settings", "Core's flood policy"):
+to split (that design's "Features and settings"):
 every new line goes to Core.
 
 ### Public API
@@ -457,7 +448,7 @@ next read with colours, or speaks it as gained when the window ends
 without one (`books/dev/src/explanation/design/terminal-model.md`, "Lists and colours").
 
 "Report new output" off speaks no output, holds nothing, and takes no
-whole-document read, starting the memory again instead
+count read, starting the memory again instead
 (`TerminalMemory::restart`); keys are still answered.
 
 With the optional `serde` feature, which `verbatim-core` enables, the

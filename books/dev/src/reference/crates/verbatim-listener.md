@@ -166,8 +166,6 @@ threads.
 
 ## The runtime
 
-(`docs/design/communication.md`, section 6.3.)
-
 - Its main thread is its I/O thread (completion port,
   `THREAD_PRIORITY_HIGHEST`); every thread that produces a message writes
   it itself, encoded into the sender's one buffer. While a write is in

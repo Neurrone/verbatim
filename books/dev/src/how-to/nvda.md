@@ -1,10 +1,13 @@
 # The NVDA transcript
 
-How to record what NVDA says during a scenario, so it can be compared
-with what Verbatim says. The transcript is a research instrument. Use it
-interactively to decide what Verbatim should say and to write Verbatim's
-own end-to-end assertions by hand. Verbatim's tests never compare against
-a transcript, and NVDA never runs in continuous integration. Where Verbatim
+How to record what NVDA says, so it can be compared with what Verbatim
+says. An expectation comes from NVDA's recordings of a scenario file,
+made twice by `cargo xtask scenario nvda` (below and `CLAUDE.md`, "How
+work is done"). The transcript add-on, its captures and its comparisons
+are exploration tools: they show what NVDA says for keys you choose or
+for a scenario's steps, and are never an expectation's source. Verbatim's
+tests never compare against a transcript, and NVDA never runs in
+continuous integration. Where Verbatim
 deliberately differs from NVDA, record the difference in
 [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
 
@@ -215,10 +218,8 @@ that it is silent (see "Test-audio mode" in [the end-to-end guide](e2e.md)), ope
 its menu with `--open-menu`, and move through the menu and
 dialogs with plain keys, which both screen readers let through.
 
-A capture that an expectation cites is committed beside the test that
-cites it (`CLAUDE.md`, "How work is done"); other captures are working
-material, not kept: they serve exploratory testing and comparing what
-Verbatim says with what NVDA says.
+Captures are working material and are not kept: they serve exploratory
+testing and comparing what Verbatim says with what NVDA says.
 
 Two traps. NVDA's automatic update check can open an
 "NVDA Update" dialog that takes the foreground, and every key then goes

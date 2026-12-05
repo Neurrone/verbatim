@@ -71,8 +71,7 @@ carries its application's name, read once per process and kept with the
 process held open (`outpost::ApplicationNames`).
 
 An outpost takes a window as its application's when the application serves
-its UIA (`verbatim_win32::provider::served_by`, through
-`verbatim_win32::provider::served_by`, local calls), and the focus read (`read::checked_focused_element`) reads no focused element in another
+its UIA (`verbatim_win32::provider::served_by`, local calls), and the focus read (`read::checked_focused_element`) reads no focused element in another
 process's window (`read::control_window`). `GetFocusedElementBuildCache`
 reads the keyboard focus again itself and can return an element of the
 application the focus has just moved to
@@ -264,7 +263,7 @@ the same tables and code, which the arbitrator's own lists are built from.
 - A timed-out probe is an unknown verdict (`arbitration::Verdict::Unknown`),
   which the worker reads through MSAA for the rest of its request, a walk
   that crosses the window included, and which is told to no one (Dickson,
-  2026-11-27, keeping the 2026-10-30 ruling). Its limit: on a busy
+  2026-11-27). Its limit: on a busy
   machine a walk whose probe of a window times out reads that window's
   MSAA client, which can differ from the ancestor Core holds, so an
   ancestor can be announced again or under another name. A probe on an
@@ -320,8 +319,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
 
 ## Inside an outpost
 
-(`docs/design/communication.md`, section 6.4;
-`books/dev/src/explanation/design/ownership.md`.)
+(`books/dev/src/explanation/design/ownership.md`.)
 
 - The mailbox (`outpost::shell::Mailbox`): the console host's hook
   callbacks (`CONSOLE_SUBSCRIPTIONS`), the subscription's callbacks,
@@ -383,7 +381,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   caller reads as a fact about the application. Nothing is refused for a
   hung window: Core judges a hang, and every event heard is handled and
   told, a hung window's included. An event's check before its first call
-  (`Worker::readable`) still drops an event of a window that cannot be
+  (`Context::window_unreadable`) still drops an event of a window that cannot be
   read, by the outpost's reader. The pong reports the abandoned workers
   that have not returned (`parked_count`), one value (`Lock<usize>`) written when a
   worker is parked or returns and read once per ping.
@@ -404,7 +402,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   The worker keeps nothing between programs. A worker the system cannot
   start, the first at `Shell::start` or a replacement, leaves its
   generation with none (`worker::spawn` returns the error, logged at
-  error level), and the outpost keeps running: each dispatch tries once
+  error level), and the outpost keeps running (Dickson, 2026-10-31): each dispatch tries once
   to start the generation's worker, warm as the first was, and with still
   none answers its program as failed ("the outpost failed handling the
   query") and keeps what the shell let go of, whose release can call into
@@ -449,11 +447,8 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
   queries, in arrival order, one entry per object and kind, a newer
   replacing it at the back (the console host's events per window and
   kind). A batch is what accumulated during the previous one. Core's
-  event queue judges every other event. Nothing is dropped at planning for a hung window: the worker
-  tests a UIA event's own window first as it handles it
-  (`IsHungAppWindow`, a window of 0 passing, as NVDA's test passes a
-  sender with no cached window), before any window lookup or read, and a
-  dropped event's parked element and range go with it.
+  event queue judges every other event. Nothing is dropped for a hung window: each event carries its window's
+  state, read as it arrives (`Context::window_state`).
 - The worker generation in charge is the only one calling into the
   application, one program at a time, so tells and answers leave in the
   order made. NVDA's acceptance test is Core's
@@ -669,7 +664,7 @@ and the inherited pipe handles.
 - NVDA's focused-state test of an MSAA focus
   (`FocusCandidate::has_focused_state`) goes on past an `accParent` that
   fails or names nothing from the parent window's own object, chosen by
-  `read::parent_window_for_focused_state` (the audit's difference 19): by
+  `read::parent_window_for_focused_state`: by
   the outpost's verdict, its MSAA client, read and walked up from, or its
   UIA element's focused state, one call; a ghost's or a hung window is a
   plain window, never focused, and the test goes on from its parent
@@ -943,7 +938,7 @@ no comparison Core did not ask for.
   programs as they are. They change only by a program's commits
   (`TextChange`) and a release, and the store lets go of each UIA range
   no fact names any more as it makes the change. No rule of the reducer
-  reads them, so the store holds them (Dickson's confirmed default,
+  reads them, so the store holds them (Dickson,
   2026-11-20).
 - A report's selection starts where Core can read before it: at the
   caret, in the caret's line, since a UIA caret is the selection's start,
@@ -1007,8 +1002,7 @@ written by Core's terminal reader
 (`verbatim_core::terminal::reader`) and run by the executors like any
 batch.
 
-What still runs outside the executors, counted at the one-path change's
-end (2026-11-22), is the dispatcher's chaining across backends (four
+What still runs outside the executors is the dispatcher's chaining across backends (four
 functions, above) and, with no UI Automation client, a caret wait's check
 by parts (`text_reads::watch`'s fallback, `text::check` over
 `TextSource`). `UiaText` implements `TextSource` for that fallback, for
@@ -1245,8 +1239,7 @@ every node it found, one program where the window allows.
 ## Messages to Core
 
 The thread that sends a message writes it itself (`outpost::outbound`,
-through the transport's `Sender`; `docs/design/communication.md`, section
-4.3): at once with one `WriteFile` when no write is in flight, otherwise
+through the transport's `Sender`, [verbatim-process](verbatim-process.md)): at once with one `WriteFile` when no write is in flight, otherwise
 into the sender's backlog, which the I/O thread writes as writes complete.
 Nothing that sends ever waits, so the reducer can always abandon a worker.
 
@@ -1270,8 +1263,7 @@ The supervisor and the listener never wait to send either.
 
 ## The idle barrier
 
-The harness's `AwaitIdle` (`verbatim-app`'s `idle` module;
-`docs/design/communication.md`, section 6.7) is answered after a round in
+The harness's `AwaitIdle` (`verbatim-app`'s `idle` module) is answered after a round in
 which every child said nothing that came before the question was in
 progress. The round is in band, so it covers pipes and backlogs.
 
@@ -1329,7 +1321,7 @@ The outpost's side (`Outpost::shutdown`), in order:
    a terminal's kept start (`Store::release_everything`).
 6. What waits is written, every write in flight completes
    (`ChildIo::finish`), and the pipe closes, since an exit would cancel a
-   write (`docs/design/communication.md`, section 4.6).
+   write.
 7. The thread leaves COM's apartment. `run_pipe`, the process's exit
    path, then gives back the process's hold
    (`verbatim_uia::release_mta_usage`), ending the registering thread with

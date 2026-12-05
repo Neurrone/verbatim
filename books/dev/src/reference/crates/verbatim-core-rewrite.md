@@ -3,8 +3,8 @@
 The rewrite's Core, built beside [verbatim-core](verbatim-core.md), whose
 name it takes when that one is deleted (Claude, 2026-12-04). It holds the
 machinery every feature stands on, the committed focus included, and the
-features built so far: the default event handlers, edit fields and tree
-views. `features/probe.rs`, compiled only for the tests and the simulator
+features built so far: the announcement, behaviours, the default event
+handlers, edit fields and tree views. `features/probe.rs`, compiled only for the tests and the simulator
 (the `sim` feature), holds the job and the record that stand in for a
 feature there.
 The rules and their reasons are in
@@ -192,8 +192,8 @@ compiles; it is deliberate work against the API, and no review allows it.
 `UnkeptFocus::keep_for(slot)` keeps a late result about the focus in its
 `FocusSlot` of the committed focus, when the handle's commit is the one
 committed; otherwise it drops it and logs `Decision::NotFocused`. The commit
-of the same object again keeps every slot, as the `fake_focus` ruling has it
-(Claude, 2026-12-05), and the commit of another drops them.
+of the same object again keeps every slot, as the `fake_focus` ruling (Dickson,
+2026-11-20) has it, widened to every slot (Claude, 2026-12-05), and the commit of another drops them.
 
 Tests and the simulator commit a focus with `Core::commit_focus_fixture`,
 which runs the commit's own transition. The simulator's disturbance commits
@@ -316,7 +316,7 @@ listener is run as Core starts.
 
 The supervisor ends a program's reader as the program exits. Core asks for it
 again, is told "not there", and forgets it (`peers::Became::Gone`). One that is not
-ready 11 seconds after it started is ended and run again.
+ready `HANDLING_DEADLINE` after it started is ended and run again.
 
 ## The half-second check
 

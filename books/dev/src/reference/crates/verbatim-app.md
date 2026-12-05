@@ -19,7 +19,7 @@ reducer how the copy went (`Input::ClipboardCopied`, with the trace of the
 input that asked for it), which confirms it (NVDA's "Copied to clipboard:"
 with the text, or "Unable to copy") under that key's fence, so a later key
 press drops it as it drops any earlier key's speech. Every copying gesture
-routes through it — the report-object triple-press is the first caller. It writes on a thread of
+routes through it. It writes on a thread of
 its own (`Clipboard`), not the reducer thread, because emptying the clipboard sends the previous owner, a window
 of whichever application copied last, `WM_DESTROYCLIPBOARD` and waits for
 the answer with no bound, which an owner that has stopped answering would
@@ -44,8 +44,7 @@ input's effects (`follow_ups`), so one input is reduced at a time;
 `Effect::Show` posts the menu or a shell list to the GUI, dropped with a
 warning before the GUI is up. The reducer thread
 waits only on its own I/O completion port
-(`verbatim_process::port_queue`; `docs/design/communication.md`, section
-6.2) and takes everything posted to it, one packet per input, in the
+(`verbatim_process::port_queue`) and takes everything posted to it, one packet per input, in the
 order it arrived: the supervisor's messages, each outpost's frames among
 them, posted by the relay as it reads them (through an `EventSink` that
 wraps each in `ShellCommand::Outpost`), the keyboard hook's keys,
@@ -53,7 +52,8 @@ gestures and typing, speech marks, GUI events and
 control-plane commands, so a key is reduced before an application's
 reaction that reached Core after it, and after one that reached Core
 before it, however busy the reducer was, as NVDA queues keys with events
-(`docs/design/communication.md`, section 4.5), and a review or
+([verbatim-process](verbatim-process.md), "Why the transport is built
+this way"), and a review or
 object-navigation gesture is reduced and its effects executed by the same
 path as an accessibility event; `Effect::Speak` is executed there, and so are
 `Effect::StopSpeech` and `Effect::DropExpiredSpeech`, through the speech
@@ -103,7 +103,16 @@ the hook's cancel takes no lock; a unit test refuses an utterance's post
 through the `SpeechPostRefused` fault point and checks that it ends
 failed with its marks. The supervisor's sink is
 `EventSink::posting` over the reducer's port, which logs and drops a
-message the port refuses.
+message the port refuses. A refusal comes only from a system out of
+memory, so no timed retry wakes on a clock with no evidence (Dickson,
+2026-11-20). Limits: a message the app's port refuses is lost, and
+logged; a mailbox wake the relay's port refuses waits up to a ping
+interval; a key's post a port refuses waits for the next key, and a
+harness's `AwaitIdle` then fails at its timeout naming the input. The
+GUI's `switching` mark clears through a `Responder` whose drop answers,
+so it cannot stay set; the synthesizer switch's responder cannot answer
+while the synth thread holds the request in a driver call that never
+returns.
 
 The end-to-end harness's hooks (private `harness` module):
 
@@ -140,8 +149,7 @@ The end-to-end harness's hooks (private `harness` module):
   waiter, by `harness::IdleLine::wait`); every harness input is a
   numbered key, so on the reducer thread it waits until the input it
   names has been handled, then
-  runs a round through every child (`idle.rs`, `IdleBarrier`;
-  `docs/design/communication.md`, section 6.7). The supervisor's relay
+  runs a round through every child (`idle.rs`, `IdleBarrier`). The supervisor's relay
   asks the listener, then every outpost, whether anything that came before
   the question is still in progress, and tells the reducer which outposts
   it asked (`OutpostMessage::IdleQueried`). Each child answers behind
@@ -156,10 +164,13 @@ The end-to-end harness's hooks (private `harness` module):
   for it is spoken when it ends. If they hold, the waiters are answered once
   everything queued so far has reached the speech manager; if not, the
   round runs again once they clear. A wait that runs out answers with
-  what was still outstanding.
+  what was still outstanding. The round covers Verbatim's own queues,
+  not the application: an event raised after the query is not waited
+  for, and a key that opens a caret watch and moves nothing holds the
+  round until the watch's bound.
 - `DumpFocus` answers with `SrState::focus_report`, within five seconds.
 
-Milestone M4's text protocol is wired here (`books/dev/src/reference/crates/verbatim-model.md`,
+The text protocol is wired here (`books/dev/src/reference/crates/verbatim-model.md`,
 "The text protocol"):
 
 - The reader settings (`settings.toml`'s `[reader]` section) are the
@@ -284,8 +295,8 @@ Milestone M4's text protocol is wired here (`books/dev/src/reference/crates/verb
   position of the outpost's last message handled alone) is left in that
   outpost's writer (`Supervisor::leave_nodes_held`), and the next command
   written there, a request or the relay's ping within three seconds,
-  carries it in the same write, after its own frame
-  (`docs/design/communication.md`, step 11): the caret's anchor changes
+  carries it in the same write, after its own frame, so a list costs
+  no write of its own: the caret's anchor changes
   with every key, and a terminal's output changes the position with every
   message (`books/dev/src/explanation/design/wake-ups.md`, item 4).
 - The listener's told elements Core holds (`SrState::held_tokens`) go to
@@ -298,7 +309,7 @@ Milestone M4's text protocol is wired here (`books/dev/src/reference/crates/verb
   left for the next command (`Supervisor::leave_elements_held`). A
   listener started (`ListenerStarted`) counts from 0.
 
-Milestone M4's themes and earcons are wired here too
+Themes and earcons are wired here too
 ([verbatim-model](verbatim-model.md), "Themes"):
 
 - `themes` loads the theme the configuration names
@@ -350,7 +361,9 @@ Milestone M4's themes and earcons are wired here too
   a file without staging it leaves the recorded state as it was.
 - `error_sound` is a tracing layer: every event logged at error level, on
   any thread, posts `Input::ErrorLogged` to the reducer thread, whose
-  reducer plays the error sound, as NVDA plays one for a logged error. It only sends, so logging from inside the speech pipeline
+  reducer plays the error sound, as NVDA's test versions do; NVDA's
+  releases play it only when its "Play a sound for logged errors" setting
+  says so. It only sends, so logging from inside the speech pipeline
   or the mixer can never reenter them.
 
 Public surface: none — this is the binary. Internal structure worth
@@ -362,29 +375,15 @@ knowing for review:
   a service exits with a diagnosis, before it could replace a working
   instance), load locales, replace any running instance, set Windows'
   screen reader flag, then `run`.
-- `screen_reader_flag::ScreenReaderFlag` — sets `SPI_SETSCREENREADER` as
-  NVDA does (saved in the user's profile, every window told) and clears
-  it when dropped, as `main` returns, before the startup mutex is
-  released, so a replacing instance's flag is never cleared by the
-  instance it replaced. A console control handler clears it on
-  Control+C, Control+Break and the console closed, and a hidden window
-  of its own, on a thread of its own, clears it when the session ends
-  (`WM_ENDSESSION`). A crash or a process ended from outside leaves it
-  set, as NVDA's does.
-- `single_instance::acquire_replacing` — NVDA's algorithm
-  (`terminateRunningNVDA` in `nvda.pyw`): find the old instance's hidden
-  window by title, post `WM_QUIT` so its loop exits and its normal
-  teardown runs, and wait up to five seconds for its process to exit
-  (NVDA waits four). If it is still running, end it
-  with `TerminateProcess` and wait up to two seconds more; its outposts,
-  focus listener and synthesizer hosts end with it through their
-  kill-on-close jobs, and the screen reader flag it leaves set is set
-  again by the new instance. Then serialize startup on a named mutex (an
-  abandoned mutex, from a crashed or ended predecessor, still grants
-  ownership, with a warning). An old instance that cannot be opened to
-  be ended, or does not exit once ended, is left running, and NVDA's
-  message box says so ("Couldn't end the running Verbatim, abandoning
-  start.", titled "Error") before startup fails. Before posting
+- `screen_reader_flag::ScreenReaderFlag` — Windows' screen reader flag,
+  as `docs/parity/system.md`, "Windows' screen reader flag", describes.
+- `single_instance::acquire_replacing` — replacing a running instance, as
+  `docs/parity/system.md`, "Replacing a running instance", describes:
+  it finds the old instance's hidden window by title and posts it
+  `WM_QUIT`, and its outposts, focus listener and synthesizer hosts end
+  with it through their kill-on-close jobs. Startup is then serialized on
+  a named mutex; an abandoned mutex, from a crashed or ended predecessor,
+  still grants ownership, with a warning. Before posting
   `WM_QUIT`, the new instance sets the old one's replacement event,
   `Local\Verbatim.Replacing.<pid>`, which every instance creates for
   itself as it acquires the mutex and keeps in its `InstanceGuard`;
@@ -460,7 +459,7 @@ knowing for review:
   the thread tells each live outpost (`send_views`) which of its nodes the reducer
   holds, with the position of the last of that outpost's messages it has
   handled, whenever either changes, written at once or left for the next
-  command as the held anchors are (below), so the outpost can release
+  command as the held anchors are (above), so the outpost can release
   everything else
   ([verbatim-outpost](verbatim-outpost.md), "Held objects"). On an end, other
   than one for its application's exit, which the supervisor reports
@@ -552,7 +551,7 @@ knowing for review:
   `latency`
   command newest first. Core-originated speech with no event reports its
   queue time as the timeline start.
-- `flight_dump` (milestone M2) — `dump_now(recorder, dumps_dir)` takes a
+- `flight_dump` — `dump_now(recorder, dumps_dir)` takes a
   `FlightSnapshot` of the shared `Arc<Mutex<ReducerRecorder>>` under its
   lock, one `Arc` per segment and no entry copied, so the reducer waits
   at most that step whatever the window holds (recovering a poisoned lock
@@ -566,14 +565,14 @@ knowing for review:
   panic hook and wraps its own dump attempt in `catch_unwind`, so the hook
   itself can never turn a panic into a second, masking panic; it logs and
   swallows any failure before calling the previous hook.
-- `datetime` (milestone M3) — `local_time()` and `local_date()` format the
+- `datetime` — `local_time()` and `local_date()` format the
   current time (no seconds) and long date through `GetTimeFormatEx` and
   `GetDateFormatEx` with the user default locale, NVDA's approach: the OS
   localizes per the user's regional preferences, so no Fluent message is
   involved for the values. It lives here because the composition root owns
   command routing and nothing else needs the pair.
 - `run` wires everything: the flight recorder (`Arc<Mutex<ReducerRecorder>>`
-  with the default bounds of 1,024 inputs and 8 MiB, to which the reducer
+  with the default bounds ([verbatim-core](verbatim-core.md)), to which the reducer
   thread hands the state after each input for the recorder's checkpoints,
   shared by the reducer thread, the control plane's `DumpRecorder` handler,
   and the panic hook installed as early as possible so it covers every
@@ -612,7 +611,7 @@ knowing for review:
   decides attention, its foreground record and the keyboard hook's
   view of the foreground), the
   reducer thread
-  (`ReducerThread`, described below), the keyboard hook (given
+  (`ReducerThread`, described above), the keyboard hook (given
   `key_reports`' callbacks), the control
   server with its
   injected handlers (`dump_tree` hands a `ShellCommand::DumpTree` with a
@@ -659,7 +658,9 @@ knowing for review:
   (`Input::ShellItemGone`) when the list dialog finds its chosen item
   gone, and of `GuiEvent::ShellItemUnclickable`
   (`Input::ShellItemUnclickable`) when it finds the item with no point to
-  click; the reducer says either queued. It tells it of
+  click, and of `GuiEvent::ShellItemClickFailed`
+  (`Input::ShellItemClickFailed`) when the request for the item's place
+  failed; the reducer says either queued. It tells it of
   `GuiEvent::BlockedByMessageBox` (`Input::BlockedByMessageBox`) when the
   menu's Settings or Exit is refused while a modal message box is up, and
   the reducer says NVDA's "Action unavailable while a dialog requires a
@@ -667,4 +668,4 @@ knowing for review:
   control-plane quit, or a replacing instance's `WM_QUIT` — teardown drops
   the hooks and shuts the outposts and the listener down cleanly through
   `Supervisor::shutdown`, killing through its job only a child that has
-  not exited within the time limit (see "Shutting down" below).
+  not exited within the time limit (see [verbatim-outpost](verbatim-outpost.md), "Shutting down").

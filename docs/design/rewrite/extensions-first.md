@@ -17,7 +17,7 @@ Status: design study, Claude, 2026-11-28. Nothing in the repository changes beca
 
 ## The hot path, defined
 
-The budget it must meet is D15 (`books/dev/src/explanation/architecture.md` 141 to 146): from the operating system's event, a key press or an accessibility event, to the utterance queued, 10 ms or less on every backend; and from queued to the first audio sample, 10 ms or less with eSpeak NG, OneCore exempt. Today's one measured figure for a whole path: a return to an application walked live, key or action to speech queued, median 0.8 ms and 99th percentile 11.6 ms (debug, `cargo xtask measure`, 2026-11-08; `books/dev/src/reference/performance.md` 322 to 324).
+The budget it must meet is D15 (`books/dev/src/explanation/architecture.md` 141 to 146): from the operating system's event, a key press or an accessibility event, to the utterance queued, 10 ms or less on every backend; and from queued to the first audio sample, 10 ms or less with eSpeak NG, OneCore exempt. Today's one measured figure for a whole path: a return to an application walked live, key or action to speech queued, median 0.8 ms and 99th percentile 11.6 ms (debug, `cargo xtask measure`, 2026-11-08; `books/dev/src/reference/performance.md`, "A return between top-level windows").
 
 The hot path is these steps, and nothing else:
 
@@ -114,7 +114,7 @@ Conflicts between the settled reference and later rulings, which the later rulin
 
 Figures measured in this repository:
 
-- Core to an outpost and back, for one request: 1.0 to 1.5 ms, 3.0 ms once with the outpost's worker busy, debug with the outpost logging; Core's turn is 0.20 to 0.27 ms of it; one wake each of Core and the outpost's worker (`performance.md` 155 to 164).
+- Core to an outpost and back, for one request: 1.0 to 1.5 ms, 3.0 ms once with the outpost's worker busy, debug with the outpost logging; Core's turn is 0.20 to 0.27 ms of it; one wake each of Core and the outpost's worker (`performance.md`, "Cancelled traces").
 - D15's own reason: three pipe hops cost under a millisecond (`architecture.md` 144 and 877 to 885).
 - No Wasm call, host turn or guest time has been measured. M5's step 4 was to measure the round trip and host-call overhead on both architectures (`m5-extensions-work.md`, step 4). Nothing below estimates the guest's own time.
 

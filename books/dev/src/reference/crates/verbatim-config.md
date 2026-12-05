@@ -1,15 +1,17 @@
 # verbatim-config
 
 Portable configuration next to `verbatim.exe`. `settings.toml` is the
-configuration; configuration profiles are the configurability phase's. The `themes` folder holds
+configuration, the base of Core's profile stack
+([verbatim-core-rewrite](verbatim-core-rewrite.md), "Settings"); profiles
+are not yet stored in it. The `themes` folder holds
 the user's themes, one directory each, and the `sounds` folder beside the
 program holds the shared sounds the built-in default theme plays.
 
 Public API:
 
 - `Settings` — the `settings.toml` schema: `locale`, `log_filter`,
-  `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader` (milestone M4),
-  and `theme` (milestone M4, see "Themes" below).
+  `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
+  and `theme` (see "Themes" below).
 - `ReaderSettings`, `TypingEcho`, `SayAllUnit` — re-exported from
   `verbatim-model`, which the reducer reads them from; the `[reader]`
   section, every key with NVDA's default:
@@ -39,12 +41,10 @@ Public API:
   - `terminal_last_lines`: "Last lines to speak", 30 by default: when more
     are waiting, the older ones become "skipped N lines" and this many of
     the newest are kept. Both limits are `TerminalLines`, kept between 1
-    and 10,000 (`MAX_TERMINAL_LINES`) as they are made or read from the
-    file, more than either terminal's history holds, so
-    "Lines spoken in full" may reach past it; Core's 10 MB bound on output
-    waiting protects memory.
+    and `MAX_TERMINAL_LINES` as they are made or read from the file
+    (`verbatim-model`).
 
-  These four and `speak_terminal_passwords` are the Terminal settings
+  `report_terminal_output`, the two limits and `speak_terminal_passwords` are the Terminal settings
   (`docs/parity/system.md`, "The terminal settings"), set on the settings dialog's Terminal page and, for "Report new
   output", with Verbatim+5.
 - `VerbatimKeys` — re-exported from `verbatim-model`, which the hook's
@@ -53,8 +53,8 @@ Public API:
   modifier's own transitions down the hook chain for a screen reader
   running behind Verbatim.
 - `KeyboardConfig`, `KeyboardLayout` — the active gesture-binding layout
-  (`desktop`, the default, or `laptop`), M3's `keyboard` section, and since
-  M4 NVDA's two speech interrupt settings, both `true` by default:
+  (`desktop`, the default, or `laptop`), the `keyboard` section, with
+  NVDA's two speech interrupt settings, both `true` by default:
   `speech_interrupt_for_characters` (a typed character, or Shift, cuts
   speech off) and `speech_interrupt_for_enter` (Enter cuts speech off),
   which the app maps to `verbatim-input`'s `DecisionConfig`. Exposed

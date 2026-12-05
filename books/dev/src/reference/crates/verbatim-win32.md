@@ -2,9 +2,10 @@
 
 The local window and process queries more than one of Verbatim's roles
 makes: an outpost, the focus listener, the MSAA and UIA clients, and
-Core's supervisor. None of them sends a window a message or calls into
-another process, so each is safe on any thread, a hung application's
-windows included, and none is counted (`books/dev/src/reference/performance.md`, "What
+Core's supervisor. All but one are local: `window::combo_box_list` sends
+the combo box a message (`GetComboBoxInfo`), a call into its application;
+every other query is safe on any thread, a hung application's windows
+included, and none is counted (`books/dev/src/reference/performance.md`, "What
 counts as a call"). Window handles are `isize`, zero for none. It is a
 Windows-specific crate and depends on `verbatim-model`,
 `verbatim-reader-rules` and the Windows bindings.
@@ -69,9 +70,9 @@ Public API:
   NVDA's order, all local calls. `event_window_unreadable(hwnd)` is why an
   event's window cannot be read, if it cannot (`Readability::reason`).
   `hung_window_from_ghost(hwnd)` is the hung window a ghost window stands
-  in for, by user32's undocumented `HungWindowFromGhostWindow` as NVDA
-  uses it, `None` for any other window: an outpost maps the window in
-  front through it, since a ghost's own process is the desktop window
+  in for, by user32's undocumented `HungWindowFromGhostWindow`, the
+  converse of the `GhostWindowFromHungWindow` NVDA uses; `None` for any
+  other window: the listener maps the window in front through it, since a ghost's own process is the desktop window
   manager's, and the app maps Verbatim+Tab's focus window through it.
   `input_desktop_opens()` is NVDA's test after a desktop switch, whether
   `OpenInputDesktop` opens the input desktop now: it does on the user's
@@ -81,34 +82,39 @@ Public API:
   asks at the moment of its decision, which tests replace, as a `ForegroundReader`
   replaces `GetForegroundWindow`. `top_level_windows(pid)` judges a
   window's application by the process that serves its UIA
-  (`provider::served_by`). `is_another_thread_of_its_application(hwnd, other)`
-  is whether `other` is a window of the same application as `hwnd` on
-  another UI thread, so, with `other` the window with the keyboard focus,
-  whether the user has moved on from `hwnd`;
-  `front_is_another_thread_of_its_application(hwnd)` asks it of the
-  window with the keyboard focus. Neither reader calls them now: Core
-  judges the foreground. `is_topmost(hwnd)` and `active_window()` are the
+  (`provider::served_by`). `is_topmost(hwnd)` and `active_window()` are the
   local reads the window facts take for Core's acceptance.
 - `provider` — the process that serves a window's UI Automation
   (`books/dev/src/explanation/design/listener-without-connections.md`, section 4.3):
   `serving_process(reads, hwnd, raised_by)`, `served_by`,
   `is_top_level_window`, `parent_across_process_boundary`,
   `raw_view_parent_window`, `parent_window`, `outermost_nearest_window`
-  and `plain_windows_start`. Callers in both backends use them from
-  here; `verbatim-uia`'s guide describes them ([verbatim-uia](verbatim-uia.md),
-  "Provider checks and the process boundary").
+  and `plain_windows_start`, used by callers in both backends.
+  `served_by(hwnd, pid)` is whether `pid` serves the window, for a console
+  window by whether it is one of `pid`'s threads' windows, so a console
+  host's outpost still recognizes its own console window.
+  `is_top_level_window(hwnd)` is whether `hwnd` is its own root
+  (`GetAncestor` with `GA_ROOT`). `parent_across_process_boundary(hwnd)`
+  is the window above `hwnd` in UIA's raw view when another process
+  serves it: its parent, or, for a top-level window, its owner while the
+  owner is visible; `None` for a top-level window with no visible owner
+  (the boundary is defined in
+  `books/dev/src/explanation/design/listener-without-connections.md`).
+  `raw_view_parent_window(hwnd)` is that window whatever process serves
+  it. All are local calls.
 - The process serving a window is decided by one rule,
   `window_facts::Owner::serving_process(class, reads, raised_by)`, which
   `provider::serving_process(reads, hwnd, raised_by)` reads the window's class and
   owner for: the owner by `GetWindowThreadProcessId`, except a console
   window, whose owner is its client and whose provider is its console
-  host: given the thread that raised an event on the window, a
-  `WinEvent`'s, which for a console window is the host's own, the
-  thread's process (`GetProcessIdOfThread`), the most direct evidence;
-  with no thread, the host read from the client (`console_host_of`,
-  private). The listener's `WinEvent` tells and its foreground report
-  (the event-named thread of a console in front) give a thread; every
-  other caller gives none. `None` for no
+  host: given an event raised on the window (`Raised`), a `WinEvent`'s
+  raising thread, which for a console window is the host's own, by the
+  thread's process (`GetProcessIdOfThread`), or a UI Automation event's
+  provider process, named directly, the most direct evidence; with no
+  event, the host read from the client with `NtQueryInformationProcess`'s
+  `ProcessConsoleHostProcess` (`console_host_of`, private). The
+  listener's `WinEvent` tells and foreground report give a thread, its
+  UIA focus checks the provider; every other caller gives none. `None` for no
   window and for a console whose host cannot be read, as for a client
   that runs as another user, never the client nor 0. Every reader, the
   shell and the tools call it: the listener's tells and its route of
@@ -149,6 +155,3 @@ process makes, on one thread and on two, and the console tests against a
 console from `verbatim-test-console`: a console window is its console
 host's, never its client's, and a console window and its client's own
 window are not one application.
-
-Limitation: `provider::parent_window` and the general `window::parent`
-make the same call; joining them is a follow-up.

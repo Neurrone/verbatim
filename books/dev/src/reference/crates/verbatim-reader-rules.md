@@ -1,8 +1,9 @@
 # verbatim-reader-rules
 
 What both of Verbatim's readers, an outpost and the focus listener, apply
-before reading a window: NVDA's class verdict,
-NVDA's limit on a thread's events, and a window's handle that is never 0.
+before reading a window: NVDA's class verdict, a dialog's own text, the
+numbering of their messages, a window's handle that is never 0, and the
+reader's side of the text protocol.
 NVDA's acceptance test is Core's (`crates/verbatim-core/src/focus/acceptance.rs`),
 since Core judges every tell. A rule both readers apply is defined here once, because the two
 readers' crates may not depend on each other and no test could tie two
@@ -92,5 +93,5 @@ Public API:
 Tests: the dialog text rule over scripted objects, the text algorithms over an
 in-memory source, the class normalization, the class lists pinned to their NVDA
 sources so an NVDA sync is a diff, the class verdict `classify_with` gives
-with NVDA's lists (the good, bad and shell rules), the numbering, the
-limit per thread, and a window's handle parsed.
+with NVDA's lists (the good, bad and shell rules), the numbering, and a
+window's handle parsed.

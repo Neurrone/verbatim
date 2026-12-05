@@ -13,7 +13,8 @@ Public API:
   `OpenShellItemList(ShellItemKind)`, `Shutdown`) and `GuiEvent`
   (`QuitRequested`; `ShellItemGone` and `ShellItemUnclickable` with the
   name of a tray icon or taskbar button the list dialog could not click,
-  which the app speaks; and `BlockedByMessageBox`, the settings dialog or
+  and `ShellItemClickFailed` with the name of an item whose place could
+  not be read, which the app speaks; and `BlockedByMessageBox`, the settings dialog or
   Exit refused while a modal message box is up, which the app says) — the
   two seams to the application. The GUI never exits the process; Exit
   raises `QuitRequested` and the app decides.
@@ -168,7 +169,7 @@ The private modules:
 - `terminal_panel` — the Terminal page's model (`TerminalPanel`),
   described below, pure apart from its `TerminalHost`; unit tested
   against a fake host.
-- `list_dialog` — the reusable list dialog component (M3): a title, a
+- `list_dialog` — the reusable list dialog component: a title, a
   static label above a single-selection list box around 550 by 250, and a
   configurable row of buttons plus an automatic Cancel. Callers describe
   the dialog as data: `ListDialogSpec` carries items as display strings
@@ -183,6 +184,12 @@ The private modules:
   check box otherwise announces as a bare "check"), `cycle_index`
   implements category wraparound, and `initial_list_selection` picks the
   list dialog's starting selection.
+- `tray_list` — the system tray and taskbar items dialog, NVDA's
+  systrayList add-on's: the list, its click actions and the pointer moves
+  they make.
+- `foreground` — taking the foreground for the menu and dialogs, NVDA's
+  `prePopup` and `postPopup`.
+- `hidden_frame` — the window property that marks the hidden frame.
 
 The build: `build/wx.rs` builds wxWidgets 3.3.3's base and core libraries
 statically, adapted from wxdragon-sys's recipe: the pinned archive is
@@ -204,30 +211,27 @@ the single-instance check also reads, is the single-instance rendezvous
 and dialog parent. It is stamped, once the GUI
 is up, with the `verbatim_model::HIDDEN_FRAME_WINDOW_PROP` window property
 (`hidden_frame::mark`, `SetPropW`) and unstamped at shutdown
-(`hidden_frame::unmark`, `RemovePropW`) — the marker every outpost checks
-before announcing a `FocusChanged` (decision D9; see `verbatim-outpost`'s
-section), so the frame's transit through real focus during the popup dance
+(`hidden_frame::unmark`, `RemovePropW`) — the marker an outpost reads as a fact of each focus's window and Core
+judges, dropping a focus on the frame's own object
+([verbatim-core](verbatim-core.md)), so the frame's transit through real focus during the popup dance
 below is never spoken as a nameless "Verbatim" window with role unknown.
 Closing the frame hides it; only shutdown destroys it. The Verbatim+V
 popup and the tray icon's right-click menu have the same two items.
-Showing the menu or a dialog performs NVDA's prePopup dance — show the
-frame, raise it, and force it foreground through the native window handle
-— because a popup from a hidden background window never receives
+Showing the menu or a dialog shows the frame, raises it, as NVDA's
+`prePopup` does, and forces it to the foreground through the native
+window handle, because a popup from a hidden background window never receives
 foreground or keyboard focus, and no outpost would ever be watching it
 (D9: outposts are per-application, spawned or re-announced by Core's
 foreground trigger). `force_foreground` tries `SetForegroundWindow`
 directly first, but a gesture that arrived via the control plane (no
 physical input, as every E2E test and any future remote session sends)
 fails Windows' foreground-lock heuristic outright; a bare `VK_CONTROL` tap
-injected first satisfies the heuristic directly (confirmed live: roughly
-150 to 450 ms, versus roughly two seconds for the `AttachThreadInput`
-fallback the code still keeps for the case even the tap does not help).
-`VK_MENU` was tried and rejected as the nudge — a lone Alt press activates
-menu bars and bounces foreground straight back. The frame hides again
-after the menu closes or the last dialog is dismissed, NVDA's postPopup;
-when the foreground window is then not visible, or there is none, the
-frame is shown and hidden once more (`foreground::foreground_visible`),
-as NVDA does, because a closing dialog makes its owner, the frame, the
+injected first satisfies it, and `AttachThreadInput` remains for when it
+does not; Alt is not used, since a lone Alt press activates menu bars.
+The frame hides again after the menu closes or the last dialog is
+dismissed; when the foreground window is then not visible, or there is
+none, the frame is shown and hidden once more
+(`foreground::foreground_visible`), as NVDA's `postPopup` does, because a closing dialog makes its owner, the frame, the
 foreground just before the frame hides, and the previous application
 could then take the foreground with no foreground event.
 
@@ -273,7 +277,7 @@ dialog has no check list box; one added later needs its own accessible,
 and must not notify on toggle itself, since wxWidgets 3.3.2 and later
 already do.
 
-The Theme page (milestone M4).
+The Theme page.
 From top to bottom, which is also the tab order: "Theme", a combo box of
 the installed themes, the built-in default first (moving through it
 applies each theme at once), and last, when the theme the configuration
@@ -337,7 +341,7 @@ category. A
 failed file operation is reported in a message box with
 the error worded through Fluent, one message for each `ThemeError` variant.
 
-The Terminal page (milestone M4; `docs/parity/system.md`, "The terminal
+The Terminal page (`docs/parity/system.md`, "The terminal
 settings"). From top to bottom, which is also the tab
 order: "Report new output", a check box; "Lines spoken in full" and "Last
 lines to speak", sliders from 1 to 10,000 (`MAX_TERMINAL_LINES`) that move by
@@ -360,10 +364,10 @@ undone by OK if the page still shows the setting on, and Cancel drops
 what was not applied, which Core never saw.
 The page joins the Control+Tab cycle as the third category.
 
-The systrayList replica (M3): `OpenShellItemList` focuses the existing
+The systrayList replica: `OpenShellItemList` focuses the existing
 dialog when one is open, drops the request when an enumeration is already
 in flight, and otherwise starts one; when the results arrive on the GUI
-thread, presentation performs the same prePopup dance as settings and
+thread, presentation shows and raises the frame as for settings and
 builds the dialog through `list_dialog` — a label over the item names with
 Left Click, Left Double Click, Right Click, and Cancel, where each click
 action closes the dialog and asks the host where the selected item is
@@ -384,5 +388,5 @@ missing button; an item found with no rectangle or an empty one, which
 the list cannot leave out since it reads no rectangles, clicks nothing
 and raises `GuiEvent::ShellItemUnclickable` ("Volume cannot be
 clicked"). Each dialog closes through one path in C++, which
-destroys it and tells `GuiCore`, and the deferred postPopup frame hide
+destroys it and tells `GuiCore`, and the deferred frame hide
 only happens once nothing still needs the frame as its visible owner.

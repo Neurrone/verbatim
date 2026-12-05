@@ -119,8 +119,6 @@ message, or an item no feature takes.
 - A held key that repeats in a text gives a release for each press, and the
   recording has one. The first step of `fast_keys_in_notepad` does that, so the
   scenario always fails, its later steps with the first.
-- The last step of `focus_moves_fast` presses Shift, which stops the run, so it
-  always fails.
 - A caret that moved is found only once its UI Automation event comes, 8 to 18 ms
   after the key. Code that reads the caret once, at an earlier `WinEvent`, finds the
   old one here and may find the new one live.

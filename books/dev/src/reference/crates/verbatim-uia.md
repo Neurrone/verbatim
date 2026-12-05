@@ -495,7 +495,7 @@ shapes, are described in `books/dev/src/reference/crates/verbatim-outpost.md`.
   `SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT` and
   `UIA_RAW_PROBE_TIMEOUT_MS` (3,000 ms), counted as one window message, so it
   is called only from deadline-guarded threads. It asks once, as NVDA
-  does, and its answer is kept for 500 ms ([ADR 0001: Focus](../adr/0001-focus.md), "One judge per
+  does, and its answer stands for `PROBE_LIFE_US` ([verbatim-model](verbatim-model.md), `request`) ([ADR 0001: Focus](../adr/0001-focus.md), "One judge per
   fact"). Unlike `UiaHasServerSideProvider`, which NVDA calls, it
   sends only that one message and makes no UIA connection, so it answers
   correctly where a connection would meet another process's queued remote
@@ -510,30 +510,10 @@ shapes, are described in `books/dev/src/reference/crates/verbatim-outpost.md`.
   arbitrator records nothing for. `RawProbe::has_provider` is true
   only for `Provider`. The probe's memory cost in the application is
   risk 7 of `books/dev/src/explanation/design/listener-without-connections.md`.
-- The functions below, from `serving_process` to
-  `raw_view_parent_window`, are `verbatim_win32::provider`'s
-  ([verbatim-win32](verbatim-win32.md)), which callers in both backends
-  use from there; they are described here, beside the checks that use
-  them.
-- `serving_process(reads, hwnd, raised_by)`: the process that
-  serves a window's UIA, by local calls: the window's owner, except a
-  console window, whose provider is its console host: the process of the
-  event's thread `raised_by` when given, else read from the
-  client with `NtQueryInformationProcess`'s `ProcessConsoleHostProcess`
-  (`books/dev/src/explanation/design/listener-without-connections.md`, section 4.3). A console
-  window whose host cannot be read has no provider process.
-  `served_by(hwnd, pid)` is whether `pid` serves the window, for such a
-  console window by whether it is one of `pid`'s threads' windows, so a
-  console host's outpost still recognizes its own console window.
-- `is_top_level_window(hwnd)`: whether `hwnd` is its own root
-  (`GetAncestor` with `GA_ROOT`); local.
-- `parent_across_process_boundary(hwnd)`: the window above `hwnd` in
-  UIA's raw view when another process serves it: its parent, or, for a
-  top-level window, its owner while the owner is visible; `None` for a
-  top-level window with no visible owner. Local calls only; the boundary
-  is defined in `books/dev/src/explanation/design/listener-without-connections.md`.
-  `raw_view_parent_window(hwnd)` is that window whatever process serves
-  it.
+- The process-boundary and provider-process functions
+  (`serving_process`, `served_by`, `is_top_level_window`,
+  `parent_across_process_boundary`, `raw_view_parent_window`) are
+  `verbatim_win32::provider`'s ([verbatim-win32](verbatim-win32.md)).
 - `console_reports_formatting(hwnd)`: the check NVDA makes on a console
   window with a provider before using it, whether its text area reports
   one visible range with its font. `held_console_reports_formatting(uia,
@@ -549,14 +529,9 @@ shapes, are described in `books/dev/src/reference/crates/verbatim-outpost.md`.
 
 ## Counting calls
 
-This crate counts its cross-process calls in the one per-thread count
-`verbatim_win32::calls` keeps for both backends: `count(kind)` counts
-one, once the thread's call gate lets it be made: an abandoned outpost
-worker's call fails with `CallError::Abandoned`, carried as the error
-`E_ABORT`, which no caller reads as a fact about the application, and is
-neither made nor counted. `take()` returns this thread's `CallCounts`
-since the last take and resets them, and `peek()` returns them without
-resetting, so a step can log its own calls by the difference. Every call that reaches the application is counted where it
+Each call is counted in `verbatim_win32::calls`' per-thread count
+([verbatim-win32](verbatim-win32.md)), once the thread's call gate lets it
+be made. Every call that reaches the application is counted where it
 is made: the `*BuildCache` fetches and tree-walker steps,
 `BuildUpdatedCache`, `FindFirst`, `CurrentControllerFor`, pattern fetches
 and methods, `NormalizeElementBuildCache`, and the provider checks' text
@@ -626,7 +601,7 @@ patterns its request holds.
   element: name, control type, class, automation id, framework, native
   window, process, keyboard focus and runtime id, the last read from the
   cache by a read kind of its own, so that a delivery makes no call.
-- The event shapes: `ListenerEvent` (NVDA's thirteen base properties,
+- The event shapes: `ListenerEvent` (NVDA's twelve base properties,
   `IsDialog` and `IsTogglePatternAvailable`, with the Text pattern;
   `parts(runtime_id)`; `lacked_keyboard_focus()`, true unless its cached
   `HasKeyboardFocus` is true, since a provider that answers nothing and
@@ -730,7 +705,7 @@ reference made already, returning the element it replaced; `existing_id`,
 `Agile<Kept>` back, which a reader refreshes into a declared shape when
 it needs more; `evict_element` takes a node's element out, returning it.
 The walks (`Uia::ancestors`, `ancestors_from`, `selected_node`,
-`neighbor`, the shapes' `snapshot`, and `verbatim-uia-rops`'s tree dump)
+the shapes' `snapshot`, and `verbatim-uia-rops`'s tree dump)
 take an `Interning` (`&dyn Interning`: `id_for`, `id_for_element`) rather
 than the registry, which the outpost's object store implements to tag
 each node issued or looked up with the request that named it, and the

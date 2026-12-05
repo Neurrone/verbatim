@@ -1,7 +1,7 @@
 # verbatim-synth-host
 
 `verbatim-synth-host.exe`: one synthesizer in its own process (decision
-D18). Core starts one per hosted synthesizer through
+D18). The speech manager starts one per hosted synthesizer through
 [verbatim-synth-hosted](verbatim-synth-hosted.md), contained in a
 kill-on-close job by [verbatim-process](verbatim-process.md), and the two
 talk over a pair of inherited overlapped pipes, each message a frame of
@@ -25,11 +25,11 @@ with no voices installed, for example), is reported as unavailable.
 eSpeak NG reads its data from `espeak-ng-data` next to the host
 executable, so that directory must be deployed beside it.
 
-Public API, a small library the binary is built on, so a test can serve
-Core with a scripted driver through the same code:
+Public API, a small library the binary is built on, so a test can run
+the host with a scripted driver through the same code:
 
-- `serve(commands, replies, build)` — serves Core on the calling thread
-  until Core closes the command pipe, returning the process's exit code.
+- `serve(commands, replies, build)` — serves the driver on the calling thread
+  until the driver closes the command pipe, returning the process's exit code.
   `commands` and `replies` are the host's overlapped pipe ends; `build`
   makes the driver and is given the command event, the
   `verbatim_process::event::Event` the command pipe's read sets, for a
@@ -52,10 +52,29 @@ builds the driver. If that fails it sends `Unavailable(reason)` and exits
 with a failure code. Otherwise it sends `Ready` with a `HostDescription`:
 the driver's display name, `places_marks`, `changes_pitch`, its setting
 descriptors, and the current value of each. It then serves commands until
-Core closes the command pipe, when it exits successfully. If a write to
-Core fails, Core is gone and the host exits with a failure code.
+the driver closes the command pipe, when it exits successfully. If a write to
+the driver fails, verbatim.exe is gone and the host exits with a failure code.
 
-One thread (`docs/design/communication.md`, sections 6.5 and 7.4). The
+The protocol. Every frame from the host about an utterance names it:
+`FirstAudio(u, timing)`, `Pcm(u, format, samples)`, `Mark(u, mark)`,
+`Done(u)` and `Failed(u, reason)`; `Ready`, `Unavailable` and
+`SettingApplied` name none. The hosted driver's commands are `Speak(sequence)`, the
+sequence carrying its utterance id, `Cancel(utterance)` and `SetSetting`,
+in order on one pipe, so a `Cancel` is always ahead of the next `Speak`.
+The host's stamps travel in `FirstAudio`, written in the same write as
+the first `Pcm`, so they cost no write and no wake. Because frames name
+their utterance, the driver writes the next `Speak` right behind a `Cancel`
+and drops the cancelled utterance's late frames, rather than waiting for
+its `Done`, which saves about ten wake-ups across two processes on every
+key that interrupts an utterance still being synthesized; and
+cancellation is the arrival of the command itself, never a timer, which
+removed up to about 30 ms between a key and the host stopping with
+OneCore, whose cancel had been polled every 10 ms on a 15.6 ms timer
+tick. NVDA's eSpeak NG driver behaves the same in effect: `stop` stops
+the player, the synthesis callback aborts at its next chunk, and the
+next `speak` is queued behind that chunk.
+
+One thread. The
 host has only its main thread, which waits only on events. The command
 pipe is read through a `transport::EventReader`, whose read is in flight
 whenever nothing else is being read; its event wakes the thread when a
@@ -94,7 +113,7 @@ together, reading every command that comes meanwhile. That wait is the
 backpressure that paces the driver. The write is never cancelled,
 whatever comes: a frame larger than the pipe's buffer is finished whole,
 and only then does a cancel read meanwhile stop the utterance, so the
-pipe never holds part of a frame (section 4.3).
+pipe never holds part of a frame.
 
 Logs. Core redirects the host's standard output and error to
 `logs\<Verbatim's pid>\synth-<id>.log` next to the executables, for
@@ -130,7 +149,7 @@ check).
 
 `tests/protocol.rs` (its own `main`; it runs itself as the host through
 `serve` with a scripted driver that waits on a named semaphore, the
-test's gate, before each chunk) covers the protocol of section 7: a
+test's gate, before each chunk) covers the protocol: a
 cancel during an utterance followed by a new one sends the new one's
 `Speak` before the old one's `Done` is read (the old one's next chunk
 waits at the gate, which opens only once the new request is written),

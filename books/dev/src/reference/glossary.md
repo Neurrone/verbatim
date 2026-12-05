@@ -22,7 +22,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Adapter** — the engine-specific DLL a native synthesizer extension
   ships, implementing Verbatim's C ABI (the `SynthDriver` trait as C
   exports) and loading the engine; the synthesizer host loads only it.
-  [native synthesizer plan](https://github.com/Neurrone/verbatim/blob/main/docs/design/m6-native-synth-work.md).
+  [The extensions phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extensions.md).
 - **Application identity** — the name a module binds to an outpost by:
   the executable name, replaced by the console client's for a console
   window, the hosted application's for WWAHost, the parent's for
@@ -83,7 +83,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   (D8). [verbatim-control](crates/verbatim-control.md).
 - **Core's inbox** — the one place on Core's thread where everything arrives, in arrival order; nothing waits there.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
-- **Due time** — when Core stops waiting for a request's answer: 11 seconds, 13 for a focus read, counted from when Core decides to ask.
+- **Due time** — when Core stops waiting for a request's answer, counted from when Core decides to ask: `HANDLING_DEADLINE`, or `FOCUS_READ_DEADLINE` for a focus read ([verbatim-model](crates/verbatim-model.md)).
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Earcon** — an event Verbatim reports at once, outside the speech
   queue (start, a mode switch, an application not responding), named
