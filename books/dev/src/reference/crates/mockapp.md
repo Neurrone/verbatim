@@ -1,16 +1,17 @@
 # mockapp
 
-The scripted UIA and MSAA provider test host (`books/dev/src/explanation/architecture.md`
-section 13, layer 2): a real, separate-process Win32 application that
+The scripted UIA and MSAA provider test host, the scripted provider of the
+real-API matrix and of recordings (`docs/design/rewrite/design.md`, "Three
+kinds of test"): a real, separate-process Win32 application that
 answers `WM_GETOBJECT` as a genuine out-of-process accessibility provider
 over a JSON-scripted tree, so `verbatim-uia` and `verbatim-ia2`'s real
 client stacks, and the outpost's arbitration, are exercised cross-process
 with no real applications, on plain CI Windows runners. `mockapp`'s own
-binary depends only on `verbatim-model` (for `Role`, `State`, and
-`StateSet`); the client crates it is built to be tested against
-(`verbatim-uia`, `verbatim-ia2`, `verbatim-outpost`, `verbatim-listener`
-and `verbatim-listener-logic`) are dev-dependencies,
-used only by its own integration tests. Running it by hand, and its stdin
+binary depends on `verbatim-model` (for `Role`, `State`, and
+`StateSet`) and `verbatim-process`, and on the client crates only through
+its `faults` feature ([verbatim-faults](verbatim-faults.md)); its
+integration tests depend on the client crates, Core, the readers and the
+world. Running it by hand, and its stdin
 commands, are in [the mockapp tooling guide](../../how-to/mockapp.md).
 
 ## The command line
@@ -22,8 +23,7 @@ title `mockapp`). It creates one real top-level Win32 window titled per
 `--title`, hidden unless `--show` is given, prints `ready` (flushed) once
 the window exists and the provider is answering, then processes stdin
 commands until `quit`. The cross-process tests leave the window hidden;
-the end-to-end suite's `spelling_errors` scenario shows it and drives it
-with real keys ([verbatim-e2e](verbatim-e2e.md)). The focus starts on the
+the end-to-end scenarios that use it show it and drive it with real keys ([verbatim-e2e](verbatim-e2e.md)). The focus starts on the
 first node in the `focused` state, if the fixture has one, as an
 application opens with its focus on a control.
 
@@ -116,7 +116,10 @@ complete name tables. The fields:
   it and its parent, `<id>-nest-1` named "Nest 1", outermost, to
   `<id>-nest-<nested>` right above it, for a tree deeper than a fixture's
   JSON can nest (`tests/fixtures/nested.json`, a button under 66 groups).
-- `window_class`, on the root: the host window's class. For example
+- `window_class`: on the root, the host window's class; on a `tree_view`
+  node, its superclass's name; on a node on the MSAA backend,
+  `tooltips_class32` hosts the node in a tooltip window owned by the host
+  (`tip_window`). For example
   `tests/fixtures/msaa_class_window.json` is a window of a class on NVDA's
   MSAA class list, `MozillaWindowClass`, whose focus the listener skips by
   its class; and
@@ -216,8 +219,7 @@ reviewable surface.
   `|` the texts of the others (`tests/fixtures/list_view.json`).
   `list-view-focus <row>` gives the list view the keyboard focus and its
   row the focused and selected states; `list-view-delete <row>` deletes
-  the row as the desktop's list deletes its focused item (recording of
-  2026-11-18): it takes the row's focus away, deletes it, raises the
+  the row as the desktop's list deletes its focused item: it takes the row's focus away, deletes it, raises the
   list's reset (destroy and create on its client, child 0), focuses the
   row now at its place, whose focus event names the deleted item's child
   id, raised by comctl32 when the window is in front and by mockapp when
@@ -234,6 +236,9 @@ reviewable surface.
   most one per fixture. `island <command>` applies a command to its tree,
   with its window.
 - `hits`: the provider-side hit counters (below).
+- `tip_window`: a node whose `window_class` is `tooltips_class32`, hosted
+  in a top-level window of comctl32's tooltip class owned by the host,
+  whose client object is the node's scripted object.
 
 ### The UIA text pattern
 
@@ -354,9 +359,9 @@ Framework 4.8.1 every Windows 11 has, for the target's architecture
 (`Framework64` or `FrameworkArm64`). Each takes its window's title and
 what it holds as arguments, says it is shown (on its standard output, or
 by writing the file it is given), and exits when its window is closed.
-Hosted in a Windows PowerShell script instead, a window waited on the
-cold start of the .NET Framework, PowerShell and the window's framework,
-which on GitHub's runners passed the tests' waits.
+Hosted in Windows PowerShell, a window waits on the cold start of the
+.NET Framework, PowerShell and its framework, which passes the tests' waits
+on GitHub's runners.
 
 - `forms_menu.cs`, a menu bar with one checked menu item, built into
   `OUT_DIR` and named to mockapp's tests as `MOCKAPP_FORMS_MENU` (below).
@@ -459,7 +464,7 @@ a walk of the window's whole tree would wait on its
     `on_frozen_time_with_options`) gives the frozen clock: the run's clock
     when the outpost was made, moved on only by the time passed and by a
     microsecond each read, so no real time is in it and no two reads are
-    equal. Every test whose assertions depend on a verdict's 500 ms keep
+    equal. Every test whose assertions depend on a verdict's keep (`PROBE_LIFE_US`)
     must use it, because on the real clock a slow runner's own steps run
     out a keep early: every `call_counts` test.
   - `OutpostUnderTest::new`, `with_options` and the rest give the real
@@ -509,8 +514,7 @@ Desktops are made per thread, not per test, because making one costs the
 Desktop Window Manager about a tenth of a second of work, done in turn for
 the whole session, and while it is behind, anything that waits on it is
 late, such as a window's title-bar information, which the MSAA proxy
-reads (a full `cargo test -p mockapp` with 12 worker threads makes 169
-desktops rather than 219; [troubleshooting](../../how-to/troubleshooting.md)).
+reads ([troubleshooting](../../how-to/troubleshooting.md)).
 
 A window and its events are seen only from its own desktop, and a process
 started on one, mockapp included, starts its children there, so nothing
@@ -527,6 +531,32 @@ under test which (`tests/common/outpost.rs`).
 ## The tests
 
 Each file's module comment says exactly what it asserts; in outline:
+
+- `world_capture.rs`: world capture of mockapp's window: what one call
+  caches of an element is what each access path reads live, and the world
+  written from it answers as mockapp does.
+- `batch.rs`: the request list's two executors on UI Automation subjects,
+  generated programs and call by call, answer every batch shape alike.
+- `batch_faults.rs` (`faults` feature): the program builder's fallback
+  rule, each failure made at a fault point before the real run.
+- `batch_readers.rs`: a real outpost running Core's batches on mockapp's
+  objects: a batch that does not parse is refused whole, and an MSAA
+  candidate is acquired once per batch and read lazily.
+- `dead_objects.rs`: the review cursor on objects that no longer exist,
+  through a real outpost.
+- `executors_agree.rs`: every batch shape through a real outpost answers
+  the same with remote operations on and off; with the `faults` feature
+  it runs its faulted cases alone.
+- `failure_paths.rs` (`faults` feature): the failure paths of the
+  outpost's worker and of the UIA subscription, each through its fault
+  point.
+- `focus_paths_agree.rs`: `FocusRead`'s arms answer the same by their
+  programs and by their calls, on every fixture `focus_reports` uses.
+- `listener_replays.rs`: replays of recorded runs across the process
+  boundary, each UI Automation tell's check made again by a stand-in for
+  the listener.
+- `watch_checks.rs`: a caret wait's check against mockapp's UIA text
+  provider answers alike each of the three ways the outpost makes it.
 
 - `uia_tree.rs` and `msaa_tree.rs` walk a rich scripted tree through each
   real client stack and assert normalized roles, names, values, states,
@@ -627,11 +657,11 @@ Each file's module comment says exactly what it asserts; in outline:
   started before the stall ended; and a navigation step, a walk down a
   focus's path, a UIA dialog's text (`dialog_class_window.json`, a
   top-level window of a dialog's class) and the taskbar's items
-  (`taskbar.json`, a frameless window of `Shell_TrayWnd`'s class) each wait past the
-  short limit they once had and answer in full. Each hold ends after
-  evidence that the old limit has passed: the outpost's frozen clock moved
-  past a limit that ran on it, or mockapp's window thread stalled for twice
-  a limit that ran in real time, the stall's printed end the evidence. A
+  (`taskbar.json`, a frameless window of `Shell_TrayWnd`'s class) each wait for as long as
+  the application takes and answer in full. Each hold ends after evidence
+  that a bounded wait would have ended: the outpost's frozen clock moved
+  past it, or mockapp's window thread stalled for twice half a second, the
+  stall's printed end the evidence. A
   query whose held call's window the outpost's reader then answers hung
   tells Core once that the window stopped responding, is not abandoned,
   the pong counting no worker parked, and answers its neighbor once
@@ -643,8 +673,7 @@ Each file's module comment says exactly what it asserts; in outline:
 - `window_messages.rs` holds a message to a native control inside its
   window procedure (`hold-message`) and watches `verbatim-ia2`'s sends at
   its observation point `WindowMessageSent`, so the binary requires the
-  `faults` feature: a text query whose `EM_GETSEL` waits behind a stall of twice the
-  old half-second limit answers the caret and selection the focus read,
+  `faults` feature: a text query whose `EM_GETSEL` waits behind a stall of a second answers the caret and selection the focus read,
   its send made with no time limit; a list view column read's buffer is
   still allocated in mockapp while its `LVM_GETITEMTEXTW` is held and free
   once the read answers; a second read on another thread during the hold
@@ -724,7 +753,7 @@ Each file's module comment says exactly what it asserts; in outline:
   whose last row has no line break after it, a prompt, read to its end.
   mockapp's `Move` leaves a collapsed range that moves no unit where it
   is, as the console host's and Windows Terminal's stay at the text's end
-  when moved forward from it (probed 2026-11-26).
+  when moved forward from it.
 - `compare_points.rs` runs a condition comparing two text positions
   through a real outpost remotely and by calls, which must agree: each
   row of the condition's table a provider can give, a refused move's
@@ -771,9 +800,7 @@ Each file's module comment says exactly what it asserts; in outline:
   its two lines inside that step's call. Its test of a real Windows Forms
   menu item, checked only in its legacy MSAA state, runs `forms_menu.cs`,
   which mockapp's `build.rs` compiles with the C# compiler of the .NET
-  Framework that Windows 11 ships, for the target's architecture: hosting
-  the window in Windows PowerShell instead passed the test's 15 s wait for
-  the window on GitHub's ARM64 runner.
+  Framework that Windows 11 ships, for the target's architecture.
 - `call_counts.rs` is the operation ledger's ratchet
   (`books/dev/src/reference/performance.md`, "The ledger"): over `counts.json`, and
   `dialog.json` (a message box) for a dialog's own text, it measures each
