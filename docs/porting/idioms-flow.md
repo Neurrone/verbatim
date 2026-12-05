@@ -7,7 +7,7 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer arrives it sends the key and asks the watch in one call, `cx.send_key_then_ask`, with an `AfterKey` that begins with `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. A waiting command or focus ends the watch, as NVDA's `isScriptWaiting` and pending-focus checks do, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a caret watch is then never asked (`KeyEffect::KeySent`), so the job says nothing. For any value but the caret, the job sends the key with `cx.send_key()?`; how it waits for the value is undecided (index, "Undecided").
+- Verbatim: Core's process sends every key ([Asking the readers](readers.md#the-held-caret-key)). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer arrives it sends the key and asks the watch in one call, `cx.send_key_then_ask`, with an `AfterKey` that begins with `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. A waiting command or focus ends the watch, as NVDA's `isScriptWaiting` and pending-focus checks do, judged in Core. The held key's release ([the key line](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-key-line)) sends the stroke whatever the queue's front, and a caret watch is then never asked (`KeyEffect::KeySent`), so the job says nothing. For any value but the caret, the job sends the key with `cx.send_key()?`; how it waits for the value is undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 The code is the caret example in `crates/verbatim-core-rewrite/src/lib.rs`, which is compiled.
@@ -15,7 +15,7 @@ The code is the caret example in `crates/verbatim-core-rewrite/src/lib.rs`, whic
 ### Send a key, then read at once
 
 - NVDA: passes the key and reads at once, sometimes after a pump, racing the application. `NVDAObjects/IAccessible/SysMonthCal32.py:21`; `NVDAObjects/IAccessible/qt.py:87`; `appModules/winamp.py:77`.
-- Verbatim: the job sends the key and then asks the read, with no wait between, so the shell sends the stroke before the read's `Ask` is written and the read follows the send, as racy as NVDA's. A key that went late, or was never held, still reads and speaks. Chosen over a watched wait, which changes NVDA's timing (Claude, 2026-12-03). Core's process sends the key, never the outpost (Dickson, 2026-12-04).
+- Verbatim: the job sends the key and then asks the read, with no wait between, so the shell sends the stroke before the read's `Ask` is written and the read follows the send, as racy as NVDA's. A key that went late, or was never held, still reads and speaks. Chosen over a watched wait, which changes NVDA's timing (Claude, 2026-12-03).
 - Trap: a read asked in a later step than the key's pass, after another wait, lets the application's reaction and other inputs come between them, so a replay gives a different answer from run to run.
 
 ```rust
@@ -96,7 +96,7 @@ cx.ask(window, [/* probe: step undecided */]).await?;
 ### Deferring for the system to catch up
 
 - NVDA: holds foreground judgement for up to two pump cycles until the system's state is consistent. `IAccessibleHandler/internalWinEventHandler.py:233` (`_shouldGetEvents`).
-- Verbatim: the listener's `PendingForeground::Holding { until: Due, .. }`; each event is told with what is in front as it is released.
+- Verbatim: the listener's `Pending::Holding { front, until, .. }` (`crates/verbatim-listener-logic-rewrite/src/foreground.rs`); each event is told with what is in front as it is released.
 - Trap: pump cycles mean nothing across processes; a listener deciding by its own cycle count drops or admits what Core would judge otherwise.
 
 ### Fallback chain tried in order
@@ -126,7 +126,7 @@ let moved = match cx.ask(node, by_text_pattern).await {
 ### Nested pump inside a handler
 
 - NVDA: calls `api.processPendingEvents` inside a script or handler so queued events run first, then continues, often checking the focus again. `api.py:381`; `NVDAObjects/IAccessible/__init__.py:2035`; `browseMode.py:768`; `editableText.py:96`; `NVDAObjects/window/edit.py:1076`; `NVDAObjects/window/excel.py:1222`; `appModules/msimn.py:92`; `appModules/winamp.py:77`.
-- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). Only a command's job pumps: the wait takes the job's `Pressed`, which only the machinery makes as it binds a press to a command, so a handler that pumps does not compile. Where NVDA pumps in a handler, the port judges the queue's pending facts instead ("Is anything of this kind pending"), as the Taskbar's "drop this if a focus waits" does. The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
+- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). Only a command's job pumps, by its `Pressed` ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). Where NVDA pumps in a handler, the port judges the queue's pending facts instead ("Is anything of this kind pending"), as the Taskbar's "drop this if a focus waits" does. The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
 - Trap: re-entering Core's step from inside a job breaks the one-job-at-a-time order; a "pump" in a reader cannot run Core's queue at all, so a literal port becomes a sleep and a re-read.
 
 ```rust
@@ -144,7 +144,7 @@ cx.send_key()?;                 // what the focus became is read after the wait,
 
 ```rust
 /// cursorManager.py 253, isScriptWaiting: any command that waits, not only another move
-if cx.read(|core| core.queue.command_waiting()) {
+if cx.read(Core::command_waits) {
     return Ok(());
 }
 ```

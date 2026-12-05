@@ -2,8 +2,8 @@
 
 The documents under `docs/` are the project's working material, read by
 the agents that build Verbatim and not published: the plans, the design
-records of work still being designed or built, the NVDA parity ledger and
-the notes on how NVDA works. Each document opens with its own status where
+records of work still being designed or built, the ledger of deliberate
+differences from NVDA and the notes on how NVDA works. Each document opens with its own status where
 it has one; this index names what each holds.
 
 The documentation meant for people is published from `books/`, one mdBook
@@ -40,10 +40,12 @@ project's invented vocabulary. If Windows APIs are unfamiliar,
 [the explainers](../books/dev/src/explanation/windows/readme.md) have a
 reading order.
 
-**Working on NVDA parity.** [The parity ledger](parity/readme.md) is the
-per-behaviour checklist, and its statuses are the definition of done;
-each entry links the file in [docs/nvda](nvda/readme.md) that documents
-how NVDA does it.
+**Porting NVDA's behaviour.** Each phase file's checklist under
+[the roadmap](roadmap.md) is the one record of which NVDA items are
+ported; [the porting guide](porting/readme.md) says how each is written;
+[docs/nvda](nvda/readme.md) documents how NVDA does it; and
+[the parity ledger](parity/readme.md) holds only the deliberate
+differences from NVDA, each pending until Dickson approves it.
 
 **Building a feature.** [The roadmap](roadmap.md) and its phase files scope the work; the
 crate you change has a guide in
@@ -91,10 +93,9 @@ captures and troubleshooting.
   [the port list](porting/port-list/readme.md), every item of NVDA's source
   with its ruling, and
   [the regression cases to carry](porting/regressions/readme.md).
-- [Completed milestones](roadmap-done.md) — what each finished milestone
-  delivered.
-- [Parity ledger](parity/readme.md) — what NVDA does for each behaviour
-  and where Verbatim stands.
+- [Parity ledger](parity/readme.md) — each deliberate difference from
+  NVDA, with NVDA's speech beside Verbatim's, who decided it and its
+  status.
 - [docs/nvda](nvda/readme.md) — how NVDA implements its features, cited
   against the pinned source.
 - [Known failing and flaky tests](flaky-tests.md) — each test known to fail,
@@ -116,26 +117,13 @@ captures and troubleshooting.
     [rewrite/facts.md](design/rewrite/facts.md), the fact tables with
     their failing rows, and what they rest on,
     described in [rewrite/readme.md](design/rewrite/readme.md):
-    [options](design/rewrite/options.md),
     [extensions first](design/rewrite/extensions-first.md),
     [the extension API draft](design/rewrite/extension-api-additions.md),
     the NVDA inventory of [the core loop](design/rewrite/nvda-inventory/core.md),
     [objects](design/rewrite/nvda-inventory/objects.md),
     [handlers](design/rewrite/nvda-inventory/handlers.md),
     [speech](design/rewrite/nvda-inventory/speech.md) and
-    [text](design/rewrite/nvda-inventory/text.md), and
-    [the pre-mortem](design/rewrite/premortem.md).
-  - [readers-tell-core-asks-build3.md](design/readers-tell-core-asks-build3.md)
-    — the approved design of the terminals build of "Readers tell, Core
-    asks" (ADR 0003), which is built; the terminal code's comments cite
-    its tables until the terminal rebuild replaces that code.
-  - [terminal-rebuild.md](design/terminal-rebuild.md) — the study for
-    the product phase's rebuild of the terminal reading on NVDA's loop: the inventory,
-    state tables, the defects replayed, and each Verbatim-only feature's
-    cost, with Dickson's rulings so far.
-  - [communication.md](design/communication.md) — every pipe and thread
-    from an event or a key to sound in today's product, cited by the crate
-    guides and code until today's transport is replaced.
+    [text](design/rewrite/nvda-inventory/text.md).
   - [security-model.md](design/security-model.md) — the threat model
     (assets, trust boundaries, adversaries and classes of threat), the
     architectural mitigations for each class, the gaps in today's code,
@@ -153,6 +141,3 @@ captures and troubleshooting.
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
     alignment and fuzzing.
-  - [m6-native-synth-work.md](design/m6-native-synth-work.md) — the
-    order of work and the tests for the native synthesizer host, material
-    the extensions phase restates against the speech process's root.

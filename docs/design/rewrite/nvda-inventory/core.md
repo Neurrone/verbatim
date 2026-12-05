@@ -88,7 +88,7 @@ A thread with a message-only window registered with `RegisterPointerInputTarget`
 
 ### scriptHandler.py (400 lines)
 
-- `findScript`, `_findScript`, `_yieldObjectsForFindScript`, filters (101 to 211): order gesture's own object, global plugins, app module, braille display, vision providers, ready tree interceptor (honouring pass-through), focus, focus ancestors whose script `canPropagate`, configuration-profile commands, global commands; on the lock screen only safe scripts. Runs on the keyboard hook thread for keys. R1.
+- `findScript`, `_findScript`, `_yieldObjectsForFindScript`, filters (101 to 211): order gesture's own object, global plugins, app module, braille display, vision providers, ready tree interceptor (honouring pass-through), focus, focus ancestors nearest first (`reversed(api.getFocusAncestors())`, 206) whose script `canPropagate`, configuration-profile commands, global commands; on the lock screen only safe scripts. Runs on the keyboard hook thread for keys. R1.
 - `queueScript`, `_queueScriptCallback`, intercepted-command counting (230 to 253). R1.
 - `executeScript`, `getLastScriptRepeatCount`, `clearLastScript` (264 to 323): a repeat within `multiPressTimeout` of the same script raises the count; say-all resumes after skim-reading scripts. Uses `time.time()`. R3: replace `scriptHandler.time` with the simulated clock. Bears on Repeated presses and every twice-or-three-times gesture (spell, copy, date).
 - The `script` decorator and the rest. R1.

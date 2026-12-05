@@ -8,9 +8,9 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 
 - NVDA: keeps the last focus queued apart from the focus executed; some rules judge one, some the other. `eventHandler.py:40` and 183; `UIAHandler/__init__.py:902`.
 - Verbatim: three named facts, and each rule says which it judges.
-  - The committed focus is in `Versions`, built as `core.focus`, written by the machinery's focus job's commit in turn. A feature reads it through `core.focus()` and reacts to it in `features::entered` and `features::gained`, which the focus job calls after the commit, outermost ancestor first, as NVDA's `event_focusEntered` and `event_gainFocus`; the items of its watch come to `features::focus_told`. A late result about the focus is asked with `cx.call_focus` and kept with `keep_for(slot)`, so the commit of another control drops it. uTorrent's acceptance judges it (`appModules/utorrent.py:26`).
+  - The committed focus is `core.focus`, written by the machinery's focus job's commit in turn. A feature reads it through `core.focus()`, and reacts to it with entries in the `FocusEntered` and `GainFocus` lists of `features/events.rs`, which the focus job runs after the commit, outermost ancestor first, as NVDA's `event_focusEntered` and `event_gainFocus`; the items of its watch are events about `On::Focus`. A late result about the focus is asked with `cx.call_focus` and kept with `keep_for(slot)`, so the commit of another control drops it. uTorrent's acceptance judges it (`appModules/utorrent.py:26`).
   - The last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives (Dickson, 2026-12-04). The event limit's exemption judges it (`IAccessibleHandler/__init__.py:1025`).
-  - The last focus accepted is what both tests for a repeated focus judge. It is held beside the committed focus in `core.focus` (Claude, 2026-12-05): the listener's token for a UI Automation focus. The focus job's commit writes it whole, with no `run_pending` between the test and the write, so a focus refused at any stage, or whose read failed, never becomes it. A change of the foreground to a window unrelated to the committed focus empties it, so a return to a program is always spoken (Dickson, 2026-11-02).
+  - The last focus accepted is what both tests for a repeated focus judge. It is held beside the committed focus in `core.focus`, as `LastAccepted` (Claude, 2026-12-05): the listener's token for a UI Automation focus. The focus job's commit writes it whole, with no `run_pending` between the test and the write, so a focus refused at any stage, or whose read failed, never becomes it. A change of the foreground to a window unrelated to the committed focus empties it, so a return to a program is always spoken (Dickson, 2026-11-02); that change is not built yet.
 - Why the last two are apart: NVDA queues a focus only once it is accepted (`IAccessibleHandler/__init__.py` 772 to 782), so its `lastQueuedFocusObject` is both. Core queues a focus before judging it.
 - Trap: remembering the last focus read, or queued, for the test. A control whose event comes before it has the focus is refused, and its next event is then taken for a repeat, so nothing is said.
 - Trap: a reader holding any of the three is guessing.
@@ -111,8 +111,9 @@ let in_front = facts.foreground == facts.window.handle;
 - Trap: hosts told separately of the switch each act on their own view of what is in front.
 
 ```rust
-/// appModuleHandler.py 392 to 446
-if cx.read(|core| core.versions.committed_app()) != line.app() {
+/// appModuleHandler.py 392 to 446: a stage of the machinery's focus job, not built yet. The committed
+/// focus's program is its line's first `AppName`, which the commit copies from `Shared.programs`.
+if committed_app != read_app {
     /* application-lost, application-gained hook stages; the derived profile stack goes out with the commit */
 }
 ```
@@ -187,7 +188,7 @@ action = { set = { role = "edit" } }
 
 ```rust
 /// NVDAObjects/UIA/__init__.py 1221, findOverlayClasses
-fn choose(read: &FocusRead) -> Behaviours { /* NVDA's predicates, in NVDA's order */ }
+fn choose(read: &ClassRead) -> Behaviours { /* NVDA's predicates, in NVDA's order */ }
 ```
 
 ### Property computed by reading when asked
@@ -316,9 +317,9 @@ kind = "speech-text-stage"   # module.toml
 - Trap: the speech process checking the focus itself needs a copy of Core's focus.
 
 ```rust
-/// eventHandler.py 207 to 293: what is overtaken is judged once the new focus is committed. `Cull` is not built yet
-cx.change(move |core| core.versions.commit(focus, follow));
-let overtaken = cx.read(|core| core.features.focus_speech.overtaken(&core.versions, &core.foreground));   // what the Cull names
+/// eventHandler.py 207 to 293: what is overtaken is judged once the machinery has committed the new focus,
+/// in a `GainFocus` entry. `Cull`, `focus_speech` and `Foreground` are not built yet
+let overtaken = cx.read(|core| core.features.focus_speech.overtaken(&core.focus, &core.foreground));   // what the Cull names
 ```
 
 ### Callback at a speech position

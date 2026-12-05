@@ -37,7 +37,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Module or class-level mutable state
 
 - NVDA: keeps state in a module global, a class attribute shared by instances, or an app module's attributes. `NVDAObjects/behaviors.py:42`, 553 and 786; `NVDAObjects/window/edit.py:1069`; `winConsoleHandler.py:28`; `speech/speech.py:85`; `NVDAHelper/__init__.py:69`; `appModules/totalcmd.py:13`; `appModules/winamp.py:47`; `appModules/vipmud.py:30`; `appModules/calculator.py:46`; `appModules/soffice.py:455`; `appModules/outlook.py:375`; `appModules/explorer.py:78`.
-- Verbatim: no statics. A field of the record that owns the fact (`Versions`, `Features`, `Application`, the last where NVDA's slot is process-wide in effect). In an extension, the instance's memory, one per process, which loses sharing across an application's processes: a difference the parity ledger states.
+- Verbatim: no statics. A field of the record that owns the fact (`core.focus`, `Features`, `Application`, the last where NVDA's slot is process-wide in effect). In an extension, the instance's memory, one per process, which loses sharing across an application's processes: a difference the parity ledger states.
 - Trap: a static in a process that serves several applications or generations shares state across owners.
 
 ### Global map keyed by an owner, or state per application
@@ -132,13 +132,13 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 ### Registration or monitor bound to the focus
 
 - NVDA: starts a registration or monitor on gain focus and stops it on lose focus, often with a side list of registered objects. `appModules/mirc.py:15`; `NVDAObjects/UIA/__init__.py:1623`; `UIAHandler/__init__.py:697`; `displayModel.py:199` and 296; `winConsoleHandler.py:83`.
-- Verbatim: the focus's watch is the machinery's: the focus job's commit opens it and puts its ticket in the committed focus's record, `core.focus`, replacing the old value and so dropping the old ticket, whose `Cancel` goes in the same step ([the design](../design/rewrite/design.md#what-each-ask-means), Dickson, 2026-12-04); the registration's state lives only in the outpost's `Request::Following`. Its group is `FollowGroup::Base`. A feature takes the watch's items in `features::focus_told`, and never opens a watch: `cx.watch` exists only for the machinery's tests and the simulator.
+- Verbatim: the focus's watch is the machinery's: the focus job's commit opens it and puts its ticket in the committed focus's record, `core.focus`, replacing the old value and so dropping the old ticket, whose `Cancel` goes in the same step ([the design](../design/rewrite/design.md#what-each-ask-means), Dickson, 2026-12-04); the registration's state lives only in the outpost's `Request::Following`. Its group is `FollowGroup::Base`. A feature takes the watch's items as events about `On::Focus`, through its entries in the kinds' lists in `features/events.rs`, and never opens a watch: `cx.watch` exists only for the machinery's tests and the simulator.
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-// The machinery's commit, one transition of the focus job's step:
-let watch = shared.watch(&node, FollowGroup::Base, each);   // each item becomes `features::focus_told`'s job
-core.focus.commit(generation, commit, Reach::Watched { node, _watch: watch });   // the old committed value, and its follow's ticket, dropped here
+// The machinery's commit, one transition of the focus job's step (machinery/focus.rs):
+let watch = self.watch(&node, FollowGroup::Base, each);   // each item becomes an event job about `On::Focus`
+self.core.commit(generation, commit, Reach::Watched { node, watch });   // the old committed value, and its follow's ticket, dropped here
 ```
 
 ### Liveness polled at every focus
@@ -182,7 +182,7 @@ core.focus.commit(generation, commit, Reach::Watched { node, _watch: watch });  
 
 ```rust
 /// globalCommands.py 3210 to 3230, script_title
-let count = cx.read(|core| core.presses().count(core.now()));   // NVDA's getLastScriptRepeatCount: 0 on the first press
+let count = cx.read(Core::press_count);   // NVDA's getLastScriptRepeatCount: 0 on the first press
 ```
 
 ## Modes, profiles, settings and gating
@@ -190,7 +190,7 @@ let count = cx.read(|core| core.presses().count(core.now()));   // NVDA's getLas
 ### Enter and exit pairs for profiles
 
 - NVDA: enters and exits profile triggers by hand, with a suspended list; say-all exits its trigger in its final callback. `config/__init__.py:514`, 822 and 883; `speech/sayAll.py:246` and 394 to 415.
-- Verbatim: the stack is derived at each read from the facts that decide it: the user's choice, say-all's run, and the program names of the committed focus line, the focus's first, or the names held while the focus is in Verbatim's own windows; then the base. A commit that changes it emits it to the speech process in order with speech; nothing is paired (Claude, 2026-12-03, built 2026-12-05).
+- Verbatim: the stack is derived at each read from the facts that decide it, never stored, and a commit that changes it emits it to the speech process in order with speech; nothing is paired (Claude, 2026-12-03). Its order and its write rule are in [the crate guide](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings).
 - Trap: an exit missed on an error leaves a profile active; a switch in Core while old speech plays changes its voice.
 
 ```rust
@@ -200,12 +200,12 @@ let words = cx.read(Core::setting::<SpeakTypedWords>);
 
 ### Refuse a command while a mode holds
 
-- NVDA: blocks scripts while a modal dialog is open, and allows only safe scripts on the lock screen. `scriptHandler.py:101` to 108.
-- Verbatim: data on the command table, judged by one function in Core; the hook's view carries what the hook needs to pass the key.
+- NVDA: allows only safe scripts on the lock screen (`scriptHandler.py:101` to 108, `findScript` against `utils.security.getSafeScripts`), and refuses some of its own scripts in the contexts each names with `@gui.blockAction.when(..)`, a decorator on the script and not part of `findScript`: one of NVDA's own modal message boxes open, secure mode, Windows locked, and others (`gui/blockAction.py:49` to 110, `gui/message.py:35`; for example `globalCommands.py:2635`). An application's dialog blocks nothing.
+- Verbatim: data on the command table, its `Flags`, judged once by `commands::may_run` as the press is resolved; the hook's view carries what the hook needs to pass the key. A command's blocking contexts join its `Flags` when Verbatim's own message boxes are built.
 - Trap: a check in each script repeats the guard at every site.
 
 ```rust
-fn may_run(command: &Command, core: &Core) -> bool { /* the lock screen and modal rules, once */ }
+fn may_run(flags: Flags, gate: Gate) -> Result<(), Refused> { /* the lock screen rule and each command's blocking contexts, once */ }
 ```
 
 ### Toggle a setting and say it

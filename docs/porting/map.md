@@ -5,10 +5,10 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 ## The layout
 
 - Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([the rewrite's design](../design/rewrite/design.md), "Source organization").
-- Core is a small `machinery/` part (the driver, the queue, the kinds of job, tickets, the peer and application records, held views) and one `features/<area>/` folder per feature, named after the NVDA module it ports. Machinery holds no feature logic.
+- Core is a small `machinery/` part (the driver, the queue, the kinds of job, tickets, the peer and application records, held views, and the NVDA core each feature stands on: the focus record and its job, the event lists' running, command resolution and the press count) and one `features/<area>` module per feature, named after the NVDA module it ports. Machinery holds no feature's own logic: what a control says, and what a command does, is in its feature.
 - A built-in extension lives in `extensions/builtin/<extension>/`, named after its application or its theme ([Extensions and built-ins](extensions.md)).
 - One central `features.rs`, written by hand, declares the enums features extend, each variant wrapping the feature's own type: the queue's `Job`, with the `Features` record and the command tables' registration. A new feature's 2 to 4 lines there are an allowed outside touch.
-- Its lines there, each where it applies: a variant of `Job` and its name in `entries!`; a field of `Features`; `filters`, the kinds of event it wants; `told`, the job of such an event; `command`, the job of a gesture; `focus_text`, what text the focus has; and `Features::focus`, the announced focus's node.
+- Its lines there, each where it applies: a variant of `Job` and its name in `entries!`; a field of `Features` and its line in `Features::filters`, the kinds of event it wants; a `CommandName` variant and its table in `COMMANDS`; and `focus_text`, for a behaviour that changes what text the focus has. Its event handlers go in the kinds' lists in `features/events.rs`.
 - A feature folder holds its rules, its record, its own `Job` enum, its behaviours and their facts if it has any (`Composed`, [the state plan](state.md#core-the-focus)), its commands, its phrases, its record tests, and a `scenarios/` folder with each scenario file, its recordings and its snapshot. The scenario runner finds scenarios by walking `features/*/scenarios/` and the built-ins' `scenarios/` folders, so no registry is edited.
 - Each feature folder's module comment names the NVDA files it mirrors, with their pinned paths, and describes its mechanism, which is where a reviewer looks first.
 - A reader never gets a feature folder. A new property's parse is one change in each backend's one parse at the boundary, an allowed outside touch; a new step is a contract touch ([Asking the readers](readers.md)).
@@ -19,14 +19,14 @@ The homes the rewrite's design and the source organization study name, and the o
 
 | NVDA module | Verbatim's home | Source |
 |---|---|---|
-| `eventHandler.py`: event acceptance, the focus's queueing and execution, overtaken focus speech | `features/focus/` | study |
-| `api.py`: the focus object, the foreground, `getFocusAncestors` | `features/focus/` and the `Foreground` record | study |
+| `eventHandler.py`: event acceptance, the focus's queueing and execution, overtaken focus speech | `machinery/focus.rs` (the focus job) and `machinery/events.rs` (running an event's list); overtaken focus speech is not built | study |
+| `api.py`: the focus object, the foreground, `getFocusAncestors` | `core.focus` in `machinery/focus.rs`, and the planned `Foreground` record | study |
 | `api.py` and `globalCommands.py`: the navigator, review and object navigation | `features/review/` | study |
 | `speech/speech.py`: `speakObject`, `getPropertiesSpeech`, the state and role order | `features/announcement/` | study |
 | `editableText.py` and `NVDAObjects/behaviors.py`'s `EditableText` | `features/editable_text/` | study |
-| `inputCore.py`, `scriptHandler.py`, `keyboardHandler.py`: gesture execution, the speech cut, the press tally | `features/keys/`, with the hook thread in `crates/verbatim-input-windows` | study |
+| `inputCore.py`, `scriptHandler.py`, `keyboardHandler.py`: gesture execution, the speech cut, the press tally | `machinery/commands.rs` (resolution, `may_run`, the press tally) and `machinery/keys.rs` (the key line), with the hook thread in `crates/verbatim-input-windows`; the key's speech cut is not built | study |
 | `NVDAObjects/behaviors.py`'s `Terminal` and `LiveText`, `NVDAObjects/UIA/winConsoleUIA.py`, `winConsoleHandler.py` | `features/terminal/`, with segmentation staying in `crates/verbatim-text` | scope |
-| `speech/sayAll.py` | `features/say_all/`, its stop inside the key's cut job in `features/keys/` | study |
+| `speech/sayAll.py` | `features/say_all/`, its stop at the key's speech cut | study |
 | `NVDAObjects/behaviors.py`'s `ProgressBar` | `features/progress_bar/` | study |
 | Live regions: `NVDAObjects/__init__.py` 1238, `NVDAObjects/UIA/__init__.py` 1641 | `features/live_region/` | study |
 | Toasts: `NVDAObjects/UIA/__init__.py`'s `Toast_win10` | `features/toast/` | study |
@@ -62,7 +62,7 @@ GPL-tier feature code is written so a reviewer can hold it beside NVDA's file an
 - Control flow: NVDA's branches stay branches. Where Verbatim's model changes a step (a wait, a read that crosses, a timer), the step becomes the idiom's one expression in place, and the rest of the function keeps NVDA's flow around it.
 - Each function's doc comment cites its NVDA source by path and line range at the pinned commit, as `editableText.py` 181 to 192; writing the citation is what exposes logic left out.
 - A reshape the model forces (a decision moved to the job's turn, a read gathered into one batch) is marked `// PORT NOTE: <why>` on the line, so the side-by-side reviewer is not misled.
-- Platform-neutral crates (CLAUDE.md lists them) take none of this: they implement from [the parity ledger](../parity/readme.md) and [NVDA's behaviour in prose](../nvda/readme.md), cite those, and name no NVDA file, function or line.
+- Platform-neutral crates (CLAUDE.md lists them) take none of this: they implement from [NVDA's behaviour in prose](../nvda/readme.md) and the ruled differences in [the parity ledger](../parity/readme.md), cite those, and name no NVDA file, function or line.
 
 ## Measuring a change
 
