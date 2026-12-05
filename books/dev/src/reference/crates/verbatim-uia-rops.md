@@ -141,8 +141,8 @@ read with and without colours.
 act, `Select`, so the act is its program's last step and runs only if
 every earlier step of its program finished; after a walk down the tree,
 whose later runs come before anything reads it; and before a step whose
-declared worst case would take the program past the platform's limit of
-10,000 executed instructions. A walk of the control view, since a
+declared worst case would take the program past the platform's
+instruction limit (below). A walk of the control view, since a
 program's `Navigate` walks the raw view, runs by calls (Claude,
 2026-11-21). Each step is lowered to a shape that holds no
 object of UI Automation's (its imports by their place, a point's text
@@ -211,15 +211,15 @@ makes each case of the fallback rule happen at a fault point
 
 ## Layer 1: instructions and the builder
 
-- `Opcode` is the table NVDA uses and five more, 109 opcodes
+- `Opcode` is the table NVDA uses and six more, 110 opcodes
   (`Opcode::ALL`): every general instruction from `0x00` to `0x54`,
   cache requests included, and the 19 text range methods, whose opcode is
   `(patternId << 16) | (relatedObject << 8) | vtableIndex`
   (`pattern_related_object_method`); and, from Microsoft's
   `RemoteOperationInstructions.h`, which NVDA does not use, the text
   pattern getters (`GetTextPattern` and `GetTextPattern2`, whose opcode is
-  the pattern's id) and three of their methods (`TextPatternGetSelection`,
-  `TextPatternGetDocumentRange`, and `TextPattern2GetCaretRange`, whose
+  the pattern's id) and four of their methods (`TextPatternGetSelection`,
+  `TextPatternGetVisibleRanges`, `TextPatternGetDocumentRange`, and `TextPattern2GetCaretRange`, whose
   opcode is `(patternId << 10) | vtableIndex`, `pattern_method`). The
   builder keeps `GetTextPattern2` and `TextPattern2GetCaretRange`, but no
   program emits them: the caret is the selection's start, as NVDA's is.
@@ -490,12 +490,9 @@ live in one function, so a failure is handled the same way everywhere.
 
 ### Cached properties filled remotely
 
-A cache filled by a remote program stores a property's default where a
-locally built cache stores "not supported", so a read that ignores
-defaults cannot tell the two apart (`books/dev/src/explanation/design/uia-shapes.md`, section
-7). `ValueIsReadOnly` and `RangeValueValue` are therefore read only when
-`IsValuePatternAvailable` and `IsRangeValuePatternAvailable` say the
-pattern is there. `IsDataValidForForm` and `IsEnabled` have no pattern,
+A remotely filled cache stores a property's default where a local one
+stores "not supported" ([verbatim-uia](verbatim-uia.md), "Mapping and the `map` module"), so
+the program leaves out what no pattern gates: `IsDataValidForForm` and `IsEnabled` have no pattern,
 so the program leaves each out of the cache of an element that does not
 support it (the console host's own provider for its window supplies no
 `IsEnabled`, which a filled cache would hold as false, disabled): since
@@ -582,8 +579,8 @@ end reveals, and that row is then read cell by cell. A program reads
 rows while a worst-case row still fits in `COLOUR_BUDGET` (4,600)
 instructions, so it stays under half the platform's limit, and the next
 program, built once a width and kept, goes on from the row where the
-last stopped. A row wider than about 300 cells is read alone, and one
-wider than about 1,300 is answered classically. The call arm makes the
+last stopped. A row wider than `FUSED_WIDTH` (300) cells is read alone, one row per
+program, under half the limit up to about 600 cells. The call arm makes the
 same checks call by call.
 
 The first of those programs is the window read's own. A program's rows
@@ -596,7 +593,7 @@ the node's `TextSupport`, so it ends with the node), and
 a `ReadColours` whose screen's `Visible` is a step of the same program
 is emitted into that program at that size (`colours::emit_from`, the
 same instructions the colour program starts with), when the width is
-at most 300 cells, so that the rows' loop stays within `COLOUR_BUDGET`,
+at most `FUSED_WIDTH` cells, so that the rows' loop stays within `COLOUR_BUDGET`,
 and the program's declared worst case, the loop's budget included,
 fits the instruction limit. The size kept is a guess that can only
 cost calls: when the program has run, the size its batch's own answers
@@ -848,7 +845,7 @@ which Verbatim does not call.
 
 ## The instruction limit and counting
 
-UIA lets one run execute 10,000 instructions and stops it past that with
+UIA lets one run execute 10,000 instructions (`batch::program::LIMIT`) and stops it past that with
 `Status::InstructionLimitExceeded`. `counting` measures programs against
 it: `counting::start()` turns it on for the thread, and
 `counting::stop()` returns how many of each program's own instructions
@@ -865,7 +862,7 @@ that overruns is a defect, as "The program builder and the
 ordinary-calls executor" says. Every program's worst case stays under
 half the limit (`books/dev/src/reference/performance.md`, "The
 instruction limit") except the caret read's walk of a span whose every
-stretch is mixed, about 8,000, which still runs under it. A read outside
+stretch is mixed, which still runs under it. A read outside
 the list that exceeded the limit would be answered classically for that
 call.
 

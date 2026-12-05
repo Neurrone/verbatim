@@ -56,7 +56,7 @@ Public API:
 - `launch_log_dir(exe_dir)` — this Verbatim launch's child log directory,
   `logs\<Verbatim's pid>` next to the executables.
 - `prepare_launch_logs(exe_dir)` — prepares that directory at startup,
-  best effort (see Logs below). The outpost supervisor calls it.
+  best effort (see Logs below). verbatim.exe calls it at startup.
 - `inherited_pipe_handles(pipe_in, pipe_out)` — the child side: turns
   the two handle values its command line carried into the `OwnedHandle`s
   it reads commands from and writes messages to, whether its ends are
@@ -67,9 +67,8 @@ Public API:
   pipe handle the process owns and nothing else uses, which no check can
   prove. It makes both handles non-inheritable, as they arrive
   inheritable, so no process the child creates, or a library inside it
-  creates, can hold Core's pipes open after the child exits. The outpost
-  binary, as an outpost and as the listener, and the synthesizer host use
-  it.
+  creates, can hold Core's pipes open after the child exits. The outpost,
+  the focus listener and the synthesizer host use it.
 - `clock` — the clock every
   process of a run stamps the times it compares across processes with:
   `now_us()`, the performance counter in microseconds plus one offset to
@@ -325,7 +324,7 @@ Public API:
   installs its log's subscriber (`RUST_LOG`, `info` by default),
   `report_error!` writes to standard error without panicking, and
   `end_without_detach(code)` ends the process with `TerminateProcess`, so
-  no DLL's detach code runs (`books/dev/src/explanation/architecture.md`, "Process lifetime"),
+  no DLL's detach code runs (`books/dev/src/explanation/architecture.md`, section 1),
   after `write_coverage_profile`, which in a build instrumented for
   coverage writes the profile the runtime would write at exit and does
   nothing in any other build (`books/dev/src/how-to/coverage.md`).
@@ -406,7 +405,7 @@ exactly one launch's logs, and a reused application pid never appends to
 an older application's log. `prepare_launch_logs` empties this launch's
 directory if an earlier process with the same pid left one, keeps only
 the newest ten launch directories (by modification time), and deletes
-any `.log` file the earlier flat layout left directly in `logs`. Removal
+any `.log` file left directly in `logs`. Removal
 is partial for a launch still running, since the files its children hold
 open stay until a later launch removes them.
 

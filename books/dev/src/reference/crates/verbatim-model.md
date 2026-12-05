@@ -3,8 +3,9 @@
 The normalized accessibility vocabulary (architecture section 3), the one
 language every other crate speaks. No I/O; serde derives exist so the same
 types travel over the Core-outpost pipe, the control plane, and the flight
-recorder unchanged. What the reducer does with each type is in
-[verbatim-core](verbatim-core.md). Its API is in its rustdoc (`cargo doc
+recorder unchanged. What Core does with each type is in
+[verbatim-core-rewrite](verbatim-core-rewrite.md), and, for the types
+only today's Core uses, [verbatim-core](verbatim-core.md). Its API is in its rustdoc (`cargo doc
 -p verbatim-model --no-deps --open`); this guide holds the rules the types
 carry.
 
@@ -93,8 +94,8 @@ carry.
   `described` (such an ancestor has a description whatever the theme,
   which Core's layout judgment reads; on `FocusAncestor::described`).
   Everything in `NodeDetails` defaults
-  to "not reported", and its serde default keeps older recordings
-  deserializing.
+  to "not reported", and a detail not reported is left out of the
+  message.
 - `Percent`: a progress bar's percentage, parsed at the boundary so
   nothing receiving one checks it again: held between 0 and 100 in
   hundredths, made only from a UI Automation bar's range or a bar's text.
@@ -105,9 +106,7 @@ carry.
   thread mints one (`KeySeq::after`), a review rule since the type is in
   this platform-neutral crate; tests construct them with `KeySeq::new`.
   Every press carries it as `key_seq`.
-  `KeySeq::NONE_YET` (zero) is the hook's start and what every key field
-  of an input from an old flight dump reads as (`KeySeq::none_yet`, the
-  fields' serde default).
+  `KeySeq::NONE_YET` (zero) is the hook's start.
 - `Input` and `Effect`: the reducer's contract. `Input::trace_id` is the
   trace an input carries, for those that carry one: the trace the shell
   executes the input's effects under.
@@ -213,8 +212,9 @@ tell, Core asks", which the protocol below carries.
   repeated, unasked or mistyped property.
 - `event_kind`: the event-kind table. `EventKind::entry` gives each kind's
   `EventKindEntry`: its name, its `Teller` (the listener's hook, focus
-  handler or global group, an outpost's `Follow` group, or the console
-  host), its `Source` (the `WinEvent` constant, the UI Automation event
+  handler or global group; an outpost's `Follow` group or its followed
+  terminal; the console host; or whichever reader hears the window's
+  event), its `Source` (the `WinEvent` constant, the UI Automation event
   id, or for a progress bar's range value change, `UiaProgress`, the one
   property's id), the properties its tell carries from the event's cache,
   and what a newer event of the kind replaces (`Merge`), by which the
@@ -409,7 +409,7 @@ margin of a second, and a compile-time assertion states each nesting.
   one request is promised to end by its own timeout.
 - `FOCUS_READ_DEADLINE`, 13 seconds: `HANDLING_DEADLINE` and two seconds
   for the checks around the walk, the deadline of a focus read: an
-  outpost's focus read (`Query::ReadFocus`), its report of a listener
+  outpost's focus read (a batch's `FocusRead`), its report of a listener
   read, and the listener's read from its start. Past it the read's thread
   is abandoned and the focus lost; no read has a time budget or bound of
   Verbatim's own within it.
@@ -514,8 +514,8 @@ implements. What each answer says is in `docs/parity/text.md`,
   selection points are the caret.
 - Anchors are kept by the outpost. `HeldAnchors` is the anchors Core
   holds, by outpost, which the shell sends with the held nodes; the
-  outpost keeps those and may forget any other once it has minted 64
-  newer ones for the node. A step naming a forgotten anchor is answered
+  outpost frees any other once Core has acknowledged the message that
+  carried it. A step naming a forgotten anchor is answered
   `NotThere(Missing::Anchor)`. Anchors die with the outpost generation.
 
 ### Chunks

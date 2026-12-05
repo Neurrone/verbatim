@@ -1,8 +1,9 @@
 # verbatim-ia2
 
-The minimal MSAA client (IA2 interface acquisition is an explicit seam
-left for the browse phase, landing with the browsers that motivate it; M3's backend
-parity work covers MSAA and UIA only).
+The MSAA client: `WinEvent` hooks, acquisition and reads of MSAA objects,
+and the standard edit, list-view and tree-view controls' messages. It
+reads no IAccessible2 yet (`verbatim_model::property::Ia2Read` is empty
+until the browse phase).
 
 Public API:
 
@@ -127,7 +128,7 @@ Public API:
   only from the clock, File Explorer and list views. The name, value and
   description rules of an object read alone, as an event's object or an
   equality check reads it, are those of a full read: one copy of each.
-- `edit` (milestone M4) — the standard Win32 edit and rich edit controls'
+- `edit` — the standard Win32 edit and rich edit controls'
   text through their window messages, ported from NVDA's `EditTextInfo`
   (this crate is GPL like NVDA). `edit_api_version(normalized_class)`
   gives NVDA's edit API version for a class name normalized by NVDA's
@@ -165,9 +166,8 @@ Public API:
   has returned, never before, so the application never writes into memory
   freed or reused while the message waited. A free that fails because the
   process has exited is no error, logged at debug: the exit took the
-  memory. The process is opened once per edit control from the window's
-  process, and its id kept (`GetProcessId` on the open handle, which keeps
-  the id from being reused). A rich edit window that is not Unicode may still
+  memory. The process is opened once per edit control, by the window's process
+  id, and held open by its handle while the control is read. A rich edit window that is not Unicode may still
   answer in UTF-16, so its whole text buffer is read back and decoded as
   NVDA decodes it (`decode_text_range`): UTF-16 when more than one
   character was copied and a byte past the copied count is not zero, and
@@ -511,9 +511,9 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
   to an application, the list view's, tree view's and edit control's,
   whatever the window's state: Core judges a hang. A message carrying the
   address of a buffer in the target's memory is sent with no check that
-  the window is still in the buffer's process: a window handle carries a
-  16-bit reuse counter, so a handle's value recurs only after about
-  65,536 reuses of its slot, no practical risk (Dickson, 2026-11-07). The
+  the window is still in the buffer's process, since a handle's value is
+  not reused in practice (`docs/design/rewrite/design.md`, "A destroyed
+  window"). The
   message is then sent with `SMTO_BLOCK | SMTO_ERRORONEXIT` and
   no time limit of its own, the largest that `SendMessageTimeoutW` waits,
   `i32::MAX` milliseconds (it takes a larger one as passed at once),
@@ -526,10 +526,8 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
   `WindowMessageSent` with its window, message, time limit and buffer
   ([verbatim-faults](verbatim-faults.md)).
 - `calls` — what `acquire` and the rest count as a cross-process call,
-  in the one per-thread count `verbatim_win32::calls` keeps for both
-  backends: `verbatim_win32::calls::count(kind)`, which fails with
-  `CallError::Abandoned`, making and counting no call, once the thread's
-  call gate's worker is abandoned.
+  in `verbatim_win32::calls`' per-thread count
+  ([verbatim-win32](verbatim-win32.md)).
   `count`, and the making of an object's agile reference, call the
   debug-build lock check (`verbatim_win32::held_locks::check`), which
   fails when the thread holds one of the outpost's locks.
@@ -604,8 +602,7 @@ by Core on entering the window: one acquisition) (per-hop `accParent` walks, out
   `acquire` makes the comparisons. `retain` releases the nodes the outpost
   no longer needs, returning their objects as `Released` (dropped after the lock is released, since
   releasing one can call into its process), and `forget_window` drops a
-  destroyed window's nodes so a reused handle never inherits them,
-  returning their ids and `Released` likewise. The walks in `acquire`,
+  destroyed window's nodes and releases their objects, returning their ids and `Released` likewise. The walks in `acquire`,
   `equality` and `dialog` take an `Interning` (`&dyn Interning`) rather
   than the registry: the registry's own operations (`id_for`, `find`,
   `insert`, `reissue`, `facts_of`, `key_of`, `locate`, `details`, and
