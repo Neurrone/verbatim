@@ -187,7 +187,7 @@ The permit: the app publishes Core's view after every input in
 `foreground`, a `ForegroundView` (a lock-free `ArcSwapOption` of
 `verbatim_model::HookForeground`), which says whether keys may be held
 for the window in front (`holds_keys`) and what text the focus has
-(`focus_text`, a `FocusTextKind` from `SrState::focus_text_kind`: `None`,
+(`focus_text`, a `FocusTextKind`: `None`,
 or `Field` or `Terminal` while the focus has text or may have, as for
 the caret keys whose evidence is watched).
 The hook makes one load of it per key, so it never waits. When the
@@ -211,7 +211,7 @@ Verbatim sends to it; a held key's release is still swallowed, and a
 release whose press is deferred still follows it. The hook does not work
 this out. The focus listener reports each window that comes to the front
 with its process's integrity level, and Core decides whether keys may be
-held there (`SrState::hook_foreground`). Until Core has caught up with a
+held there and publishes the view (`verbatim_model::HookForeground`). Until Core has caught up with a
 foreground change, or before Core has any view, nothing is held, a key
 judged without its caret costing less than a key lost. It is a temporary
 guard until uiAccess (the installation phase). Unit tests drive `decide`
@@ -240,10 +240,9 @@ does):
   thread, as NVDA uses for its issue 10113: the focus listener reports
   the thread a console window's foreground event names, Core publishes
   it as the window's keyboard thread in the hook's `ForegroundView`, and
-  the translation uses it while that window is in front. When the
-  listener starts with a console already in front, it hooks every
-  console's events until that console names its thread, then unhooks
-  them (`verbatim-listener-logic`, the `foreground` module). A console window
+  the translation uses it while that window is in front. When a
+  console is in front, the focus listener reports the thread its
+  foreground event names. A console window
   whose thread is not known yet, or a view Core has not brought up to
   date, falls back to the answer Windows gives. Alt alone, or the Windows key,
   make a shortcut, which types nothing. The result counts when it is text
@@ -303,10 +302,3 @@ does):
 - A key typed as a Unicode packet (`VK_PACKET`, from an on-screen keyboard
   or `SendInput` with `KEYEVENTF_UNICODE`) carries its UTF-16 unit, a
   surrogate pair as two keys, which are joined.
-
-The application's text events were the alternative and were rejected:
-they cannot tell typing from a paste, an autocompletion, or a program's own
-change; an input method's composition text appears in the document as it
-is composed, so it would be echoed key by key and again on commit; and a
-terminal's password prompt would need no rule at all, but every other
-terminal echo would wait for the screen.

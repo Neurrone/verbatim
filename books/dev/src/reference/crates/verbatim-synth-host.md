@@ -1,7 +1,7 @@
 # verbatim-synth-host
 
 `verbatim-synth-host.exe`: one synthesizer in its own process (decision
-D18). Core starts one per hosted synthesizer through
+D18). The speech manager starts one per hosted synthesizer through
 [verbatim-synth-hosted](verbatim-synth-hosted.md), contained in a
 kill-on-close job by [verbatim-process](verbatim-process.md), and the two
 talk over a pair of inherited overlapped pipes, each message a frame of
@@ -25,11 +25,11 @@ with no voices installed, for example), is reported as unavailable.
 eSpeak NG reads its data from `espeak-ng-data` next to the host
 executable, so that directory must be deployed beside it.
 
-Public API, a small library the binary is built on, so a test can serve
-Core with a scripted driver through the same code:
+Public API, a small library the binary is built on, so a test can run
+the host with a scripted driver through the same code:
 
-- `serve(commands, replies, build)` — serves Core on the calling thread
-  until Core closes the command pipe, returning the process's exit code.
+- `serve(commands, replies, build)` — serves the driver on the calling thread
+  until the driver closes the command pipe, returning the process's exit code.
   `commands` and `replies` are the host's overlapped pipe ends; `build`
   makes the driver and is given the command event, the
   `verbatim_process::event::Event` the command pipe's read sets, for a
@@ -52,18 +52,18 @@ builds the driver. If that fails it sends `Unavailable(reason)` and exits
 with a failure code. Otherwise it sends `Ready` with a `HostDescription`:
 the driver's display name, `places_marks`, `changes_pitch`, its setting
 descriptors, and the current value of each. It then serves commands until
-Core closes the command pipe, when it exits successfully. If a write to
-Core fails, Core is gone and the host exits with a failure code.
+the driver closes the command pipe, when it exits successfully. If a write to
+the driver fails, verbatim.exe is gone and the host exits with a failure code.
 
 The protocol. Every frame from the host about an utterance names it:
 `FirstAudio(u, timing)`, `Pcm(u, format, samples)`, `Mark(u, mark)`,
 `Done(u)` and `Failed(u, reason)`; `Ready`, `Unavailable` and
-`SettingApplied` name none. Core's commands are `Speak(sequence)`, the
+`SettingApplied` name none. The hosted driver's commands are `Speak(sequence)`, the
 sequence carrying its utterance id, `Cancel(utterance)` and `SetSetting`,
 in order on one pipe, so a `Cancel` is always ahead of the next `Speak`.
 The host's stamps travel in `FirstAudio`, written in the same write as
 the first `Pcm`, so they cost no write and no wake. Because frames name
-their utterance, Core writes the next `Speak` right behind a `Cancel`
+their utterance, the driver writes the next `Speak` right behind a `Cancel`
 and drops the cancelled utterance's late frames, rather than waiting for
 its `Done`, which saves about ten wake-ups across two processes on every
 key that interrupts an utterance still being synthesized; and

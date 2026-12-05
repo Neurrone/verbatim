@@ -6,8 +6,7 @@ built-in alternative to the default, eSpeak NG
 process (decision D18): [verbatim-synth-host](verbatim-synth-host.md)
 builds it when started with `--synth onecore`, and
 [verbatim-app](verbatim-app.md) registers OneCore through
-[verbatim-synth-hosted](verbatim-synth-hosted.md) rather than linking
-this crate. The driver itself is unchanged by that move.
+[verbatim-synth-hosted](verbatim-synth-hosted.md).
 
 Public API: `OneCoreSynth::new()` and `ONECORE_ID`.
 `OneCoreSynth::interrupted_by(event)` has the driver also wait on an

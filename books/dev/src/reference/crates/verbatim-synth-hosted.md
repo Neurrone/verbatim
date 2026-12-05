@@ -30,7 +30,7 @@ Public API:
 - `factory(exe, synth)` — a `SynthFactory` that calls `start`, which is
   how `verbatim-app` registers eSpeak NG and OneCore.
 - `HANG_TIMEOUT` — ten seconds: how long a host may send nothing while
-  it owes Core a message (its `Ready`, a request's answer, or a cancelled
+  it owes the driver a message (its `Ready`, a request's answer, or a cancelled
   utterance's end) before it is judged hung. A synthesizer produces audio
   many times faster than real time, so ten seconds of silence is never
   normal.

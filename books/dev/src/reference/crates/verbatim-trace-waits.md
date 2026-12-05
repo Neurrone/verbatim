@@ -145,5 +145,5 @@ process id at 16 and its file name at 56; a CPU sample's instruction
 pointer at 0 and thread at 8; a stack walk's process and thread at 8 and
 12, then its return addresses from 16.
 
-A trace of WPR's CPU profile grows by about 20 MB a second, so a trace is
-kept to the run being measured, and deleted once read.
+A trace is kept to the run being measured, and deleted once read
+(`books/dev/src/how-to/measuring.md`).

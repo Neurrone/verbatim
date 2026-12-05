@@ -14,9 +14,8 @@ Public API:
   `name_from_vk` (letters and digits resolve procedurally, everything else
   through a table where the extended flag distinguishes twins like insert
   and numpad insert), plus `VERBATIM_MODIFIER_NAME`. Shared with the
-  control plane's key injection so both sides speak identical names. M3
-  filled out the numpad and navigation-cluster vocabulary the object- and
-  review-navigation bindings need: `numpad0` through `numpad9` are the
+  control plane's key injection so both sides speak identical names. The
+  numpad and navigation-cluster names: `numpad0` through `numpad9` are the
   non-extended twins of the navigation cluster (Num Lock off reports the
   same vk as `home`, `uparrow`, and so on), matching the existing
   `insert`/`numpadinsert` pattern; `numpad5` has no navigation-cluster twin
@@ -48,8 +47,7 @@ Public API:
   the places in line of its `mask`'s press and release (below); `Held`, a
   caret key's press held back, with the observed gesture, the `CaretKey`
   the map gives it and its place; `Reaches`, passed now or deferred to a
-  place, with the `observed` gesture the key completed if any (milestone
-  M4's caret keys), `typing`, what a press that reaches the application
+  place, with the `observed` gesture the key completed if any, `typing`, what a press that reaches the application
   reports (the text it types, which the hook translates, or, typing none,
   that it may have edited the text), and `toggle`, a lock key passed to
   the operating system, whose new state is announced; and `Shared`, the
@@ -92,12 +90,12 @@ Public API:
   builds the hook's map from it: the menu gesture and the scripts bound,
   the clearing keys, editing chords and selection keys observed, Enter
   held only and the other caret keys held.
-- `scripts` — the M3 script vocabulary. `KeyboardLayout` (`Desktop` or
+- `scripts` — the script vocabulary. `KeyboardLayout` (`Desktop` or
   `Laptop`, `verbatim-model`'s, which the configuration stores) and `ScriptAction`
-  (every M3 command: object navigation, review-cursor text reading, speak
+  (every command: object navigation, review-cursor text reading, speak
   time, show tray list) plus `bindings_for(layout) -> Vec<(GestureId,
-  ScriptAction)>`, the complete gesture table for a layout, transcribed from
-  `docs/roadmap-done.md`'s M3 binding lists; the laptop layout has the
+  ScriptAction)>`, the complete gesture table for a layout, with NVDA's keys
+  (`docs/parity/review.md` and `docs/parity/input.md`); the laptop layout has the
   numpad bindings as well, which NVDA binds for every layout. `toggle` —
   `ToggleKey` (Caps Lock, Num Lock, Scroll Lock) and the unbound gesture a
   lock key reaching the operating system is reported as, for its new state
@@ -106,21 +104,21 @@ Public API:
   the lookup its hook callbacks make (`key_reports`) come. Rebinding at
   runtime, for example on a layout change, is not implemented; a new
   layout takes effect on the next start.
-- M4's commands (`docs/parity/review.md`, with NVDA's keys). Every layout: Verbatim+Alt+Home and Verbatim+Alt+End (the
+- The review and typing commands (`docs/parity/review.md`, with NVDA's keys). Every layout: Verbatim+Alt+Home and Verbatim+Alt+End (the
   review cursor to the selection's start and end), numpad Plus (say all
   from the review cursor), Verbatim+F9 (set the start marker),
   Verbatim+Shift+F9 (the review cursor to the start marker), Verbatim+F10
   (select from the marker to the review cursor; twice, copy), Verbatim+6
   (caret moves review cursor), Verbatim+2 and Verbatim+3 (speak typed
-  characters and words), and Verbatim+5 (report new output in terminals,
-  M4 item 9; NVDA's key for its "report dynamic content changes" toggle).
+  characters and words), and Verbatim+5 (report new output in terminals;
+  NVDA's key for its "report dynamic content changes" toggle).
   The desktop layout's own: Verbatim+Page Up and
   Page Down (the review cursor by page), Verbatim+Down Arrow (say all from
   the caret), Verbatim+numpad Delete (the caret's location), and
   Verbatim+Shift+numpad Delete (the review cursor's location). The laptop
   layout's own: Verbatim+Shift+Page Up and Page Down, Verbatim+A (say all),
   Verbatim+Shift+A (say all from the review cursor), Verbatim+Delete and
-  Verbatim+Shift+Delete (the locations). The tables are now the layout's
+  Verbatim+Shift+Delete (the locations). The tables are the layout's
   own bindings followed by those of every layout, since desktop and laptop
   give Verbatim+Down Arrow different meanings, as NVDA's `kb(desktop):`
   and `kb(laptop):` bindings do.
@@ -259,13 +257,13 @@ rules):
   a typed character (a letter, digit, punctuation key, or Space, with no
   modifier held or Shift alone, or a lock key not serving as the Verbatim
   modifier) and Shift leave speech alone; with the second off, Enter does.
-- Injected keys are processed identically to physical ones, which is what
-  lets the control plane drive gestures with synthetic input; they cancel
-  speech too.
+- Keys another program injects, the end-to-end harness's among them, are
+  processed as physical ones and cancel speech too; Verbatim's own keys
+  are not (`KeySource::Own`, and the passed-on tag).
 - Chords normalize modifiers to generic names (left and right control both
   become `control`), and gesture assembly relies on `GestureId::parse` for
   ordering, so press order never matters.
-- Multi-press counting (NVDA semantics, M3): every `RaisedGesture` carries
+- Multi-press counting (NVDA's): every `RaisedGesture` carries
   a `repeat` count — 0 for the first press, 1 for the second, 2 for the
   third, saturating rather than overflowing. Pressing the same bound
   gesture again within `multi_press_timeout` (500 ms) of its previous
