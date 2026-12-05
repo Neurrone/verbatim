@@ -65,7 +65,7 @@ The starting read is one remote-operations round trip through UIA where the wind
 
 The watch is a request in the outpost's table of waiting requests. It checks the caret at once and then about every 10 ms, every 5 ms in the console host, comparing it with the starting point; on the first check that shows the key's effect, or at the bound, it runs the batch's reads after the wait and answers once. The bound is NVDA's 100 ms from the pass, multiplied by 3 in Windows Terminal; NVDA's 1.5 for an older console host applies only where a user forces UI Automation onto it, a setting Verbatim does not have. Through UI Automation each poll is one program, the check followed by those reads, gated on the check, so a key found by a check costs one round trip; an edit control reads them by its messages after the check. Its poll and bound share one high-resolution waitable timer, because at Windows' default 15.6 ms resolution a 5 or 10 ms poll would miss most reads.
 
-Remote operations audit (CLAUDE.md): each poll, the check with the reads after it, is one round trip through UIA, and its program stays under 10,000 executed instructions.
+Each poll, the check with the reads after it, is one round trip through UIA, and its program stays under UIA's limit of 10,000 executed instructions ([verbatim-uia-rops](../../reference/crates/verbatim-uia-rops.md), "The instruction limit and counting").
 
 ### The console host's caret poll
 
@@ -81,7 +81,7 @@ At exit, once the hook is gone, the strokes still in line are dropped, since the
 
 ## Costs
 
-Measured on debug builds with the read before each key that the starting read is, before the watch replaced the outpost's earlier evidence reads.
+Measured on debug builds, with the read before each key that the starting read is.
 
 - Latency added per held key, from the hook's press to the re-sent key's injection (minimum, P50, P95, P99, maximum, in ms): text box 0.9, 1.4, 4.9, 12.4, 44.3 (1,305 keys); Notepad 1.5, 2.0, 9.0, 12.7, 44.8 (1,305); console host 1.2, 1.6, 3.9, 5.7, 12.7 (396); Windows Terminal 1.3, 1.9, 3.6, 32.7, 62.8 (396).
 - Enter, held (2026-11-19, debug, the three held Enters of `notepad_caret_keys` and `text_box_caret_keys`, from the flight recorder): press to the starting read's answer, after which the key is passed, 1.4 to 2.2 ms; press to the application's first event 2.7 to 3.5 ms, once 13.5 ms. Three presses only; a larger count needs a measure scenario that presses Enter.

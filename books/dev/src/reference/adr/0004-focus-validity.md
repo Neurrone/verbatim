@@ -1,6 +1,6 @@
 # ADR 0004: One definition of focus validity, decided in Core
 
-Status: decided, 2026-11-18, by Dickson; the decisions marked as delegated were Claude's, reported to him. [Focus validity](../../explanation/design/focus-validity.md) explains how it works today, and the crate guides of [verbatim-core](../crates/verbatim-core.md), [verbatim-outpost](../crates/verbatim-outpost.md), [verbatim-ia2](../crates/verbatim-ia2.md) and [verbatim-listener-logic](../crates/verbatim-listener-logic.md) describe the code. Every rule, with NVDA's source, is in [the parity entry for focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md).
+Status: decided, 2026-11-18, by Dickson, except the decisions marked "(Claude, 2026-11-18)", which were reported to him. [Focus validity](../../explanation/design/focus-validity.md) explains how it works today, and the crate guides of [verbatim-core](../crates/verbatim-core.md), [verbatim-outpost](../crates/verbatim-outpost.md), [verbatim-ia2](../crates/verbatim-ia2.md) and [verbatim-listener-logic](../crates/verbatim-listener-logic.md) describe the code. Every rule, with NVDA's source, is in [the parity entry for focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md).
 
 This record rests on [ADR 0003](0003-readers-tell-core-asks.md): readers tell Core of each event, read only when Core asks, and Core holds every rule that decides what is spoken.
 
@@ -18,7 +18,7 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 
 ## MSAA candidates
 
-- A run of waiting MSAA candidates is walked strictly newest first across applications, as NVDA's pump has no grouping by application (delegated). Each candidate is its own request to its own outpost, naming its own window, so a hung application holds only its own read. A refused candidate sends the walk to the next older one, a duplicate ends the run, and the first valid one is spoken.
+- A run of waiting MSAA candidates is walked strictly newest first across applications, as NVDA's pump has no grouping by application (Claude, 2026-11-18). Each candidate is its own request to its own outpost, naming its own window, so a hung application holds only its own read. A refused candidate sends the walk to the next older one, a duplicate ends the run, and the first valid one is spoken.
 - A focus event takes NVDA's redirect: a list's own focus is read as the child its `accFocus` names, and another object's own child id 0 as its focused child. A menu start takes no redirect and is read at its event's address, as NVDA builds it (Dickson, 2026-11-18).
 - The duplicate test. For a plain object, held by child id 0, a later focus with the same window, object and child ids is a duplicate with no read, as NVDA's test. For an item, held by a child id above 0, NVDA's test never finds a duplicate, as child ids are positions. Verbatim adds the identity check there (Dickson, 2026-11-18). A later MSAA focus is a duplicate when all of these hold:
   - no key and no failed try has come since;
@@ -26,16 +26,16 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
   - it reads as Core's record of what was spoken, compared in this order and stopping at the first difference: states, role, position in the set and the set's size where the control gives them with no walk, name, value.
 
   The outpost makes the comparison against the values Core names and answers "the same" as a fact; Core makes it the duplicate. A pending judgement makes no identity read.
-- A caret key confirms an unconfirmed MSAA focus raised before its bound with a read of the focus's facts alone, stored on the waiting candidate, so each is read at most once; it counts only if the read finds it focused (Dickson, 2026-11-18). A menu start behind the key is confirmed for its role, as NVDA's wait pumps and its pump queues a menu popup start (delegated).
+- A caret key confirms an unconfirmed MSAA focus raised before its bound with a read of the focus's facts alone, stored on the waiting candidate, so each is read at most once; it counts only if the read finds it focused (Dickson, 2026-11-18). A menu start behind the key is confirmed for its role, as NVDA's wait pumps and its pump queues a menu popup start (Claude, 2026-11-18).
 - The check after a menu, popup or switcher closes with no focus reads the application's current focus and is judged by the same definition: NVDA's MSAA duplicate test and the focused state.
 - A candidate on the desktop window's own object is refused unread, since no reader reads the desktop's process; NVDA reads it and refuses it as never focused, so the speech is the same (Dickson, 2026-11-18).
 
 ## UI Automation candidates
 
-- The check thread's delivery-time calls are judged in Core: the nearest window, the probe, each kept element's keyboard focus, the element's own keyboard focus, and the overrides' extra reads. Core's backend cache is the one owner of a window's verdict; the check thread's probe record only spares a repeated probe and never ends a check (delegated).
+- The check thread's delivery-time calls are judged in Core: the nearest window, the probe, each kept element's keyboard focus, the element's own keyboard focus, and the overrides' extra reads. Core's backend cache is the one owner of a window's verdict; the check thread's probe record only spares a repeated probe and never ends a check (Claude, 2026-11-18).
 - The duplicate test compares runtime ids and asks whether the element Verbatim kept for the last focus still has the keyboard focus, by the answer the tell carries, as NVDA's live read of its earlier object.
 - UI Automation tells are never held behind a foreground event; the foreground hold keeps only MSAA tells, as NVDA's defers only its `WinEvent`s (Dickson, 2026-11-17).
-- A menu opening on the committed element is that focus executed again, after acceptance and its keyboard-focus answer, as NVDA redirects it to its focus object (delegated).
+- A menu opening on the committed element is that focus executed again, after acceptance and its keyboard-focus answer, as NVDA redirects it to its focus object (Claude, 2026-11-18).
 - A UI Automation candidate never needs a read, so it counts as pending as soon as its rows pass. Caret events, alerts and UI Automation menu openings do not count an unconfirmed MSAA focus and make no read for it, as NVDA's events not yet pumped are not pending (Dickson, 2026-11-18).
 
 ## What both share
