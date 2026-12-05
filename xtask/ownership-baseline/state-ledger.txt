@@ -81,6 +81,11 @@ Reported.states: LastReported<StateSet> -- owner the control's states as last sa
 Reported.description: LastReported<Option<String>> -- owner the control's description as last said of it
 LastReported::Was.0: T -- owner the value last said
 
+## crates/verbatim-core-rewrite/src/features/behaviours.rs
+Behaviours.0: u64 -- owner one bit for each behaviour in the set
+Composed.plain: Behaviours -- owner the control's behaviours that keep no facts
+Composed.edit: Option<EditFacts> -- owner whether the control is an edit field, with that behaviour's facts
+
 ## crates/verbatim-core-rewrite/src/features/probe.rs
 Job.name: &'static str -- owner
 Job.script: Script -- handle
@@ -229,6 +234,7 @@ Line.ancestors: Vec<LineEntry> -- owner its ancestors, nearest first
 LineEntry.identity: Option<Identity> -- owner which object the control is
 LineEntry.window: NodeWindow -- owner the control's nearest window
 LineEntry.read: FocusRead -- owner what was read of the control as the focus entered it
+LineEntry.composed: Composed -- owner the control's behaviours with their facts, chosen as the commit brought it into the line
 LineEntry.reported: Reported -- owner what was last said of the control
 Reach::Watched.node: IdRef<Node> -- owner the program's node of the focus
 Reach::Watched.watch: Ticket -- handle the focus's watch, as a ticket

@@ -1376,6 +1376,18 @@ pub mod props {
         TextSummary
     );
     marker!(
+        /// [`PropertyId::WindowClass`].
+        WindowClass,
+        String,
+        Text
+    );
+    marker!(
+        /// [`PropertyId::ChildCount`].
+        ChildCount,
+        u32,
+        Count
+    );
+    marker!(
         /// [`PropertyId::ValueFromSelection`].
         ValueFromSelection,
         bool,

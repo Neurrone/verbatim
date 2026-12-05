@@ -11,7 +11,7 @@ use verbatim_model::peer::batch::Subject;
 use verbatim_model::peer::step::Read;
 use verbatim_model::peer::{IdRef, Node, Unanswered};
 use verbatim_model::property::{Property, PropertyAnswer, PropertyId, PropertyValues, props};
-use verbatim_model::tell::Payload;
+use verbatim_model::tell::{Payload, TellWindow};
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
 use super::cx::Cx;
@@ -20,7 +20,8 @@ use super::event::{Event, EventObject};
 use super::failure::GaveUp;
 use super::focus::{AncestorNode, FocusHandle, LineAt};
 use crate::features::announcement::{self, Heard, Presented, Reported};
-use crate::features::{FocusRead, FocusReadFields};
+use crate::features::behaviours::{self, ClassRead, Judged, Rules};
+use crate::features::{ControlRead, FocusRead, FocusReadFields};
 
 /// The control an event is about. Only Core makes a [`FocusHandle`] or an
 /// [`AncestorNode`].
@@ -107,14 +108,14 @@ pub trait Carried: Sized + 'static {
 /// A kind a handler may run with `Cx::run_control_handlers` or
 /// `Cx::run_event`, whose data Core makes as it runs it.
 pub trait Runnable: Carried + Into<What> {
-    /// Makes the data: one read of the control for a kind with values, none
-    /// for one that carries nothing.
+    /// Makes the data, with the control's behaviours: one read of the
+    /// control for a kind with values, none for one that carries nothing.
     #[doc(hidden)]
     fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self>;
 }
 
-/// The making of a run event's data.
-pub type Made<'a, E> = Pin<Box<dyn Future<Output = Result<E, GaveUp>> + 'a>>;
+/// The making of a run event's data, with its control's behaviours.
+pub type Made<'a, E> = Pin<Box<dyn Future<Output = Result<(Judged, E), GaveUp>> + 'a>>;
 
 /// The focus committed, as its handlers are lent it.
 #[derive(Debug)]
@@ -561,12 +562,12 @@ impl From<WindowOpened> for What {
 
 // Making a run event's data.
 
-/// What the focus line kept of the control `on` names, and what was said
-/// of it.
-fn kept(cx: &Cx, at: LineAt) -> Option<Presented> {
-    cx.with(false, |shared| {
-        shared.core.focus.read_at(at).map(Presented::of)
-    })
+/// The behaviours the focus line keeps of the entry `at` names, while its
+/// commit is held.
+fn kept_behaviours(cx: &Cx, at: Option<LineAt>) -> Option<Judged> {
+    let at = at?;
+    let kept = cx.with(false, |shared| shared.core.focus.behaviours_at(at));
+    kept.map(Judged::chosen)
 }
 
 /// What was said of `on`, as Core diffs a change against it.
@@ -577,21 +578,23 @@ pub(super) fn reported<T>(cx: &Cx, on: &On, diff: impl FnOnce(Option<&Reported>)
     })
 }
 
-/// One read of the control `on` names: a fresh one where a reader keeps it,
-/// else what the focus line kept.
-async fn presented(cx: &mut Cx, on: &On) -> Result<Presented, GaveUp> {
+/// What the control `on` names is presented as, with its behaviours: from
+/// one fresh read where a reader keeps it, else from what the focus line
+/// kept. A focus-line entry's behaviours are those kept since its commit;
+/// any other control's are chosen from the read.
+async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> {
     let fresh = match on {
         On::Focus(focus) => match focus.node() {
             Some(node) => {
                 let mut plan = node.plan();
-                let read = plan.about(Read::<FocusRead>::of);
+                let read = plan.about(Read::<ControlRead>::of);
                 Some(cx.ask_focus(plan).await?.get(read)?)
             }
             None => None,
         },
         On::Ancestor(_) => None,
         On::Element(EventObject::Element(element)) => {
-            let heard = cx.read_event::<FocusRead>(element, Vec::new(), 0).await?;
+            let heard = cx.read_event::<ControlRead>(element, Vec::new(), 0).await?;
             Some(heard.element.read)
         }
         // Neither reader keeps such an object, so nothing can read it.
@@ -600,13 +603,25 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<Presented, GaveUp> {
             return Err(Unanswered::NotThere.into());
         }
         On::Node(node) => {
-            let read = Read::<FocusRead>::of(Subject::from(node));
+            let read = Read::<ControlRead>::of(Subject::from(node));
             Some(cx.ask(node, read).await?)
         }
     };
-    match (fresh, on.line_entry()) {
-        (Some(read), _) => Ok(Presented::of(&read)),
-        (None, Some(at)) => kept(cx, at).ok_or_else(|| Unanswered::NotThere.into()),
+    let rules = Rules::loaded();
+    let at = on.line_entry();
+    match (fresh, kept_behaviours(cx, at)) {
+        (Some(read), kept) => {
+            let (read, class) = read.split();
+            let chosen = || Judged::chosen(behaviours::of(&class, &rules));
+            let behaviours = kept.unwrap_or_else(chosen);
+            Ok((Presented::of(&read, behaviours, &rules), behaviours))
+        }
+        (None, Some(behaviours)) => {
+            let kept =
+                at.and_then(|at| cx.with(false, |shared| shared.core.focus.presented_at(at)));
+            let kept = kept.ok_or(Unanswered::NotThere)?;
+            Ok((kept, behaviours))
+        }
         (None, None) => Err(Unanswered::NotThere.into()),
     }
 }
@@ -618,14 +633,20 @@ fn with_values<'a, E: 'static>(
     of: fn(Presented, Option<&Reported>) -> E,
 ) -> Made<'a, E> {
     Box::pin(async move {
-        let presented = presented(cx, on).await?;
-        Ok(reported(cx, on, |reported| of(presented, reported)))
+        let (presented, behaviours) = presented(cx, on).await?;
+        Ok((
+            behaviours,
+            reported(cx, on, |reported| of(presented, reported)),
+        ))
     })
 }
 
-/// Makes a kind that carries nothing.
-fn bare<'a, E: 'static>(made: fn(MadeByCore) -> E) -> Made<'a, E> {
-    Box::pin(async move { Ok(made(MadeByCore(()))) })
+/// Makes a kind that carries nothing, with no read: a focus-line entry's
+/// behaviours are those kept since its commit, and any other control's are
+/// unread, since nothing tells them.
+fn bare<'a, E: 'static>(cx: &'a Cx, on: &'a On, made: fn(MadeByCore) -> E) -> Made<'a, E> {
+    let behaviours = kept_behaviours(cx, on.line_entry()).unwrap_or(Judged::UNREAD);
+    Box::pin(async move { Ok((behaviours, made(MadeByCore(())))) })
 }
 
 impl Runnable for Entered {
@@ -654,58 +675,58 @@ impl Runnable for DescriptionChange {
     }
 }
 impl Runnable for Alert {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for Selection {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for SelectionAdd {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for SelectionRemove {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for SelectionWithin {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for Show {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for Hide {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for Caret {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for TextChange {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for ElementSelected {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 impl Runnable for WindowOpened {
-    fn make<'a>(_cx: &'a mut Cx, _on: &'a On) -> Made<'a, Self> {
-        bare(Self)
+    fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
+        bare(cx, on, Self)
     }
 }
 
@@ -723,17 +744,23 @@ enum Becomes {
 
 impl What {
     /// The data of the event `event` tells, made at its turn from the values
-    /// it carries and what the focus line keeps, with no read; `None` for a
-    /// kind no list takes. A change told of a control of the focus line
-    /// updates what the line keeps of it first. A control outside the line
-    /// is presented with only the values its tell carries. A carried value
-    /// Core cannot use is logged and leaves what was known.
-    pub(crate) fn told(cx: &mut Cx, event: &Event<On>) -> Option<Self> {
+    /// it carries and what the focus line keeps, with no read, and its
+    /// control's behaviours; `None` for a kind no list takes. A change told
+    /// of a control of the focus line updates what the line keeps of it
+    /// first. A control outside the line is presented with only the values
+    /// its tell carries, and its behaviours are chosen from them and its
+    /// window's class. A carried value Core cannot use is logged and leaves
+    /// what was known.
+    pub(crate) fn told(cx: &mut Cx, event: &Event<On>) -> Option<(Judged, Self)> {
         let made = MadeByCore(());
+        let on = event.object();
         let change = match becomes(event) {
             Becomes::Change(change) => change,
-            Becomes::Bare(what) => return Some(what(made)),
-            Becomes::Notification => return notification(event.payload()).map(Self::Notification),
+            Becomes::Bare(what) => return Some((told_behaviours(cx, event), what(made))),
+            Becomes::Notification => {
+                let data = notification(event.payload())?;
+                return Some((told_behaviours(cx, event), Self::Notification(data)));
+            }
             Becomes::Nothing => return None,
         };
         let mut told = event.cached().clone();
@@ -745,18 +772,69 @@ impl What {
             });
         }
         let carries = Carries::of(cx, &told);
-        let on = event.object();
         let at = on.line_entry();
-        let presented = cx.with(true, |shared| {
-            let read = at.and_then(|at| shared.core.focus.read_at_mut(at));
-            read.map(|read| {
+        let rules = Rules::loaded();
+        let kept = cx.with(true, |shared| {
+            let kept = at.and_then(|at| shared.core.focus.read_at_mut(at));
+            kept.map(|(read, behaviours)| {
                 *read = carries.update(read);
-                Presented::of(read)
+                let behaviours = Judged::chosen(behaviours);
+                (Presented::of(read, behaviours, &rules), behaviours)
             })
         });
-        let presented =
-            presented.unwrap_or_else(|| Presented::of(&carries.update(&nothing_read())));
-        Some(reported(cx, on, |reported| change(presented, reported)))
+        let (presented, behaviours) = kept.unwrap_or_else(|| {
+            let read = carries.update(&nothing_read());
+            let behaviours = chosen_told(event.window(), &told, &rules);
+            (Presented::of(&read, behaviours, &rules), behaviours)
+        });
+        let what = reported(cx, on, |reported| change(presented, reported));
+        Some((behaviours, what))
+    }
+}
+
+/// The behaviours of the control a told event of a kind with no values is
+/// about: a focus-line entry's, kept since its commit, or any other's,
+/// chosen from the values its tell carries.
+fn told_behaviours(cx: &Cx, event: &Event<On>) -> Judged {
+    kept_behaviours(cx, event.object().line_entry())
+        .unwrap_or_else(|| chosen_told(event.window(), event.cached(), &Rules::loaded()))
+}
+
+/// The behaviours of a control outside the focus line, chosen from the
+/// values `told` with it, which every UI Automation kind caches as NVDA's
+/// base cache request has them (`UIAHandler/__init__.py` 61 to 74 and 548 to
+/// 555), and from the class of its tell's `window`: unread when the tell's
+/// kind caches no role or text pattern, as an MSAA event's caches nothing, or
+/// its window's walk failed. A value Core cannot use is logged as the event's
+/// data is made, and leaves them unread.
+pub(crate) fn chosen_told(window: &TellWindow, told: &PropertyValues, rules: &Rules<'_>) -> Judged {
+    class_told(window, told).map_or(Judged::UNREAD, |class| {
+        Judged::chosen(behaviours::of(&class, rules))
+    })
+}
+
+/// What [`chosen_told`] chooses from, `None` when it is unread.
+fn class_told(window: &TellWindow, told: &PropertyValues) -> Option<ClassRead> {
+    let window_class = match window {
+        TellWindow::Found(facts) => Some(facts.window.class.clone()),
+        TellWindow::NoWindow => None,
+        TellWindow::Failed => return None,
+    };
+    Some(ClassRead::new(
+        cached::<props::Role>(told).ok()?,
+        window_class,
+        cached::<props::HasTextPattern>(told).ok()?,
+    ))
+}
+
+/// Its kind caches no value of the property, or the one cached is of no use.
+struct Uncached;
+
+/// The value of `P` cached in `told`.
+fn cached<P: Property>(told: &PropertyValues) -> Result<Option<P::Value>, Uncached> {
+    match value::<P>(told) {
+        Ok(announcement::Change::To(value)) => Ok(value),
+        Ok(announcement::Change::Keep) | Err(Unusable(_)) => Err(Uncached),
     }
 }
 

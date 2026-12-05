@@ -149,7 +149,8 @@ of the committed focus's watch becomes an event about `On::Focus`, the
 commit's `FocusHandle`. The `PeerEnded` entry detaches the focus when its
 node's reader ends. Each line entry keeps `Reported`, what was last said of
 the control (`features/announcement.rs`); only the announcement's `speak` and
-`remember` write it.
+`remember` write it. Each also keeps the control's behaviours ("Behaviours"),
+chosen as the commit brings it into the line.
 
 `Cx::focus_now(node)` is the executed focus: it reads the node and its
 ancestors, commits it and runs its lists inside the calling job, with neither
@@ -199,7 +200,9 @@ slice of `Entry` run top to bottom: `Entry::RULES`, `Entry::HOOKS`, then
 handlers placed with `entry!(f)` (the control's or the default's) or
 `entry!(document: f)` (browse mode's). A handler is an async function
 `fn(&mut Cx, &On, &E) -> Result<Verdict, Ended>`; `entry!` only boxes its
-future. `Verdict::Pass` runs the next entry and `Verdict::Stop(Because)` ends
+future. A behaviour's handler is placed with `entry!(TreeViewItem => f)` and runs only
+for a control with that behaviour; the others skip it unlogged.
+`Verdict::Pass` runs the next entry and `Verdict::Stop(Because)` ends
 the event. `Ended::GaveUp` is a failure, logged by its entry, and
 `Ended::Refocused` an executed focus. Each entry run is logged as
 `Decision::Entry` with its outcome, and each nested event as
@@ -228,6 +231,32 @@ as NVDA's UIA `_get_value` writes it; a carried value of the wrong type is
 logged as `Decision::Unusable` and leaves what was known of the property.
 The default handlers (`features/announcement/default.rs`) are ordinary
 entries that answer `Pass`.
+
+## Behaviours
+
+A control's behaviours (`features/behaviours.rs`) are NVDA's overlay classes
+as data: `Is` names each, `Behaviours` is a set of them, and `Composed` is the
+set with each behaviour's facts, one `Option` field per behaviour that keeps
+any (`edit`, an edit field's `EditFacts`), so a behaviour with facts is present
+exactly when its facts are. `behaviours::of(read, rules)` chooses them:
+`choose` ports NVDA's predicates in NVDA's order over a `ClassRead`, the
+control's role, nearest window's class and whether it has a text pattern,
+made where they are chosen and never kept; `Rules::apply` then applies
+each layer's `behaviours` rule, lowest first, removing then adding; and `needs`
+brings back what each remaining behaviour needs. The commit reads each control
+as a `ControlRead`, keeps its `FocusRead` part, and chooses the entry's
+behaviours once from the rest, so they end when it leaves the line. An event's
+behaviours are a value made as its data is, `Judged`: a line entry's kept ones;
+for another control, those chosen from the role and text pattern its tell
+caches, which every UI Automation kind outside the focus caches as NVDA's base
+cache request does, and its tell's window class, or from the read that makes a
+nested event's data; or `Unread` where a tell caches neither, as an MSAA
+event's, or names no window, so that no behaviour's entry runs.
+
+`Presented::of` applies, after the read, each behaviour's override in
+`PRESENT`, top to bottom so a later entry wins (a tree view item's role and
+value), and then the node rules, so a program's rule wins over a behaviour.
+`features::focus_text` answers `Field` when the focus has `EditFacts`.
 
 ## Speech
 

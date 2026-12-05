@@ -277,6 +277,13 @@ mod uia_event {
     pub(super) const RANGE_VALUE_VALUE: i32 = 30047;
 }
 
+// Every UI Automation kind whose element can be outside the focus line
+// caches its role and whether it has a text pattern, from NVDA's base cache
+// request (`UIAHandler/__init__.py` 61 to 74), which that control's
+// behaviours are chosen from; the caret and text changes, heard only on the
+// focus, whose behaviours the focus line keeps, cache neither (Claude,
+// 2026-12-05).
+
 /// What a UI Automation focus or menu opening carries: what Core's
 /// native-element test, its overrides and its rules for an application's
 /// elements read. The parent's automation id is the check thread's read,
@@ -486,6 +493,7 @@ const UIA_ELEMENT_SELECTED: EventKindEntry = kind(
         PropertyId::ClassName,
         PropertyId::NativeWindow,
         PropertyId::Process,
+        PropertyId::HasTextPattern,
     ],
 );
 
@@ -499,6 +507,8 @@ const UIA_WINDOW_OPENED: EventKindEntry = kind(
         PropertyId::Name,
         PropertyId::ClassName,
         PropertyId::NativeWindow,
+        PropertyId::Role,
+        PropertyId::HasTextPattern,
     ],
 )
 .merging(Merge::Never);
@@ -513,6 +523,8 @@ const UIA_NOTIFICATION: EventKindEntry = kind(
         PropertyId::AutomationId,
         PropertyId::NativeWindow,
         PropertyId::Process,
+        PropertyId::Role,
+        PropertyId::HasTextPattern,
     ],
 )
 .merging(Merge::Never);
@@ -527,6 +539,8 @@ const UIA_PROGRESS: EventKindEntry = kind(
         PropertyId::AutomationId,
         PropertyId::NativeWindow,
         PropertyId::Process,
+        PropertyId::Role,
+        PropertyId::HasTextPattern,
     ],
 );
 
@@ -535,7 +549,7 @@ const UIA_PROPERTY_CHANGED: EventKindEntry = kind(
     "UI Automation property changed",
     Teller::OutpostFollowGroup,
     Source::Uia(uia_event::PROPERTY_CHANGED),
-    &[PropertyId::HasTextPattern],
+    &[PropertyId::HasTextPattern, PropertyId::Role],
 );
 
 const UIA_TEXT_CHANGED: EventKindEntry = kind(

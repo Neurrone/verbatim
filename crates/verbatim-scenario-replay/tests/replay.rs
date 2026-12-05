@@ -813,3 +813,31 @@ fn each_event_of_switching_windows_runs_its_whole_list_and_each_step_ends_in_a_f
         assert_eq!(events, expected);
     }
 }
+
+/// What text the focus has as each step ends, by its behaviours: an edit
+/// field's while Notepad's document is the focus.
+fn texts_at_each_end(world: &str) -> Vec<FocusTextKind> {
+    let mut replay = replay(world);
+    let mut texts = Vec::new();
+    while let Some(due) = replay.release() {
+        if let What::End(_) = due.what {
+            texts.push(verbatim_core_rewrite::features::focus_text(
+                &replay.records(),
+            ));
+        }
+    }
+    assert_eq!(missed(&replay), []);
+    texts
+}
+
+#[test]
+fn the_focus_has_an_edit_fields_text_only_in_notepads_document() {
+    use FocusTextKind::{Field, None};
+    // Explorer's list items, then Notepad's document.
+    for world in [SWITCHING, SWITCHING_AGAIN] {
+        assert_eq!(texts_at_each_end(world), [None, None, Field]);
+    }
+    for world in [CARET, CARET_AGAIN] {
+        assert_eq!(texts_at_each_end(world), [Field; 4]);
+    }
+}

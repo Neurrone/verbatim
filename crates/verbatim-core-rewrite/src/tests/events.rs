@@ -13,7 +13,7 @@ use verbatim_model::{State, StateSet};
 
 use super::Rig;
 use super::focus::hears;
-use crate::machinery::events::{Entry, HookAnswer, Hooked, Then, run_list};
+use crate::machinery::events::{Control, Entry, HookAnswer, Hooked, Then, run_list};
 use crate::probe::{self, EntryScript, Why};
 use crate::{
     Because, Cause, Change, Cx, Decision, Defect, Ended, GaveUp, HandedKind, HandedOn, HandedTo,
@@ -238,8 +238,16 @@ async fn runs_list<E: Runnable>(
     on: &On,
     list: &'static [Entry<E>],
 ) -> Result<Verdict, Ended> {
-    let data = E::make(cx, on).await?;
-    run_list(cx, list, on, data, Start::Top, 10).await?;
+    let (behaviours, data) = E::make(cx, on).await?;
+    run_list(
+        cx,
+        list,
+        &Control::new(on, behaviours),
+        data,
+        Start::Top,
+        10,
+    )
+    .await?;
     Ok(Verdict::Pass)
 }
 
@@ -379,7 +387,7 @@ fn a_rewrite_makes_the_diff_again() {
 
 /// The application tells, on the focus's watch `watch`, a change of states
 /// to `states`.
-fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) {
+pub(super) fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) {
     let mut tell = fixtures::tell(EventKind::StateChange, 7);
     tell.cached = PropertyValues(vec![PropertyAnswer {
         id: PropertyId::States,

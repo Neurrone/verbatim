@@ -41,7 +41,8 @@ use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
 use crate::core::{Core, NotSend};
 use crate::features::announcement::{Presented, Reported};
-use crate::features::{self, FocusRead, FocusSlot};
+use crate::features::behaviours::{self, Behaviours, Composed, Judged, Rules};
+use crate::features::{self, ControlRead, FocusRead, FocusSlot};
 
 /// The focus's record: the committed focus's lifecycle, and the last focus
 /// accepted.
@@ -92,13 +93,15 @@ struct Line {
     ancestors: Vec<LineEntry>,
 }
 
-/// What was read of one control of the line, and what was said of it. It
-/// holds no reader's id, so it outlives the reader that read it.
+/// What was read of one control of the line, its behaviours, and what was
+/// said of it. It holds no reader's id, so it outlives the reader that read
+/// it.
 #[derive(Debug)]
 struct LineEntry {
     identity: Option<Identity>,
     window: NodeWindow,
     read: FocusRead,
+    composed: Composed,
     reported: Reported,
 }
 
@@ -271,15 +274,32 @@ impl Focus {
             .nth(at.place)
     }
 
-    /// What was last read of the line entry `at` names.
-    pub(crate) fn read_at(&self, at: LineAt) -> Option<&FocusRead> {
-        self.entry(at).map(|entry| &entry.read)
+    /// What the line entry `at` names is presented as, from what was last
+    /// read of it.
+    pub(crate) fn presented_at(&self, at: LineAt) -> Option<Presented> {
+        self.entry(at).map(LineEntry::presented)
     }
 
-    /// The same, for Core to write a told change into as it makes the
-    /// change's event.
-    pub(in crate::machinery) fn read_at_mut(&mut self, at: LineAt) -> Option<&mut FocusRead> {
-        self.entry_mut(at).map(|entry| &mut entry.read)
+    /// The behaviours of the line entry `at` names, kept since its commit.
+    pub(crate) fn behaviours_at(&self, at: LineAt) -> Option<Behaviours> {
+        self.entry(at).map(|entry| entry.composed.behaviours())
+    }
+
+    /// The committed focus's behaviours with their facts, also after its
+    /// reader ended.
+    #[must_use]
+    pub fn composed(&self) -> Option<&Composed> {
+        self.line().map(|line| &line.focus.composed)
+    }
+
+    /// What was last read of the line entry `at` names, for Core to write a
+    /// told change into as it makes the change's event, with its behaviours.
+    pub(in crate::machinery) fn read_at_mut(
+        &mut self,
+        at: LineAt,
+    ) -> Option<(&mut FocusRead, Behaviours)> {
+        let entry = self.entry_mut(at)?;
+        Some((&mut entry.read, entry.composed.behaviours()))
     }
 
     /// What was last said of the line entry `at` names.
@@ -402,7 +422,12 @@ impl Focus {
                 of: generation,
                 place: nearest.saturating_add(1),
             };
-            (AncestorNode(at), Entered::new(Presented::of(&entry.read)))
+            let behaviours = entry.composed.behaviours();
+            (
+                AncestorNode(at),
+                Entered::new(entry.presented()),
+                behaviours,
+            )
         });
         let entered = entered.collect();
         let node = match &reach {
@@ -413,7 +438,11 @@ impl Focus {
             of: generation,
             node,
         };
-        let gained = (handle, Gained::new(Presented::of(&focus.read)));
+        let gained = (
+            handle,
+            Gained::new(focus.presented()),
+            focus.composed.behaviours(),
+        );
         let mut ancestors = walked;
         if let (Some(held), Some(met)) = (held, met) {
             ancestors.extend(held.into_entries().skip(met));
@@ -467,14 +496,28 @@ impl Line {
 }
 
 impl LineEntry {
-    /// A control read, of which nothing was said yet.
-    fn of<N>(found: Found<FocusRead, N>) -> Self {
+    /// A control read, with its behaviours chosen, of which nothing was said
+    /// yet.
+    fn of<N>(found: Found<ControlRead, N>) -> Self {
+        Self::new(found.identity, found.window, &found.read)
+    }
+
+    fn new(identity: Option<Identity>, window: NodeWindow, read: &ControlRead) -> Self {
+        let (read, class) = read.split();
+        let chosen = behaviours::of(&class, &Rules::loaded());
         Self {
-            identity: found.identity,
-            window: found.window,
-            read: found.read,
+            identity,
+            window,
+            read,
+            composed: Composed::new(chosen),
             reported: Reported::default(),
         }
+    }
+
+    /// What it is presented as.
+    fn presented(&self) -> Presented {
+        let behaviours = self.composed.behaviours();
+        Presented::of(&self.read, Judged::chosen(behaviours), &Rules::loaded())
     }
 }
 
@@ -501,11 +544,11 @@ struct Commit {
     accepted: Option<IdRef<Token>>,
 }
 
-/// What the commit lends the lists.
+/// What the commit lends the lists, with each control's behaviours.
 struct Lent {
-    gained: (FocusHandle, Gained),
+    gained: (FocusHandle, Gained, Behaviours),
     /// Outermost first.
-    entered: Vec<(AncestorNode, Entered)>,
+    entered: Vec<(AncestorNode, Entered, Behaviours)>,
 }
 
 impl Shared {
@@ -568,20 +611,15 @@ impl crate::Core {
     ) {
         let process = window.process.expect("the window of a program");
         let program = Role::Outpost(process).program().expect("an outpost's");
-        let nothing = FocusRead::PROPERTIES.iter().map(|id| PropertyAnswer {
+        let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyAnswer {
             id: *id,
             value: None,
         });
-        let read = FocusRead::parse(PropertyValues(nothing.collect()));
+        let read = ControlRead::parse(PropertyValues(nothing.collect()));
         let read = read.expect("every property answered");
         let commit = Commit {
             program,
-            focus: LineEntry {
-                identity: None,
-                window,
-                read,
-                reported: Reported::default(),
-            },
+            focus: LineEntry::new(None, window, &read),
             walked: Vec::new(),
             met: None,
             accepted: None,
@@ -767,7 +805,7 @@ async fn gain(mut cx: Cx, event: Event) -> Result<(), GaveUp> {
             return Ok(());
         }
         // The read, its walk stopping at the line held.
-        let heard = cx.read_event::<FocusRead>(element, held.known, MAX_DEPTH);
+        let heard = cx.read_event::<ControlRead>(element, held.known, MAX_DEPTH);
         let heard = heard.await?;
         // TODO(port): a failed walk commits the focus without its UI Automation
         // ancestors (docs/parity/focus-events.md, "A focus whose element is gone
@@ -829,7 +867,7 @@ fn pumped_watch(core: &Core) -> Option<(Awaited, FocusGeneration)> {
 
 /// The place in the held line of the entry a walk met, `None` when it met
 /// none.
-fn met<N>(line: &Walked<FocusRead, N>, places: &[usize]) -> Result<Option<usize>, Unanswered> {
+fn met<N>(line: &Walked<ControlRead, N>, places: &[usize]) -> Result<Option<usize>, Unanswered> {
     // TODO(port): a walk that ends below the top is completed through the
     // program's reader (ADR 0003, "A UI Automation focus read"); until then it
     // enters only the ancestors read, and counts as meeting nothing.
@@ -858,13 +896,15 @@ async fn commit_and_run(cx: &mut Cx, node: Option<IdRef<Node>>, commit: Commit) 
     if cuts {
         cx.with(true, Shared::cut);
     }
-    let (focus, gained) = gained;
+    let (focus, gained, behaviours) = gained;
     let entered = entered
         .into_iter()
-        .map(|(ancestor, data)| (On::Ancestor(ancestor), data.into()));
-    for (on, what) in entered.chain([(On::Focus(focus), gained.into())]) {
+        .map(|(ancestor, data, behaviours)| (On::Ancestor(ancestor), data.into(), behaviours));
+    let gained = (On::Focus(focus), gained.into(), behaviours);
+    for (on, what, behaviours) in entered.chain([gained]) {
         let number = cx.nesting.number();
-        match events::run(cx, &on, what, Start::Top, number).await {
+        let behaviours = Judged::chosen(behaviours);
+        match events::run(cx, &on, what, behaviours, Start::Top, number).await {
             Ok(()) | Err(Ended::GaveUp(_)) => {}
             Err(Ended::Refocused(_)) => return,
         }
@@ -897,8 +937,8 @@ impl Cx {
 async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
     let held = cx.read(|core| core.focus.held());
     let mut plan = Plan::new();
-    let read = plan.add(ReadStep::<FocusRead>::of(Subject::from(&node)).with_node());
-    let line = plan.add(Ancestors::<FocusRead> {
+    let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
+    let line = plan.add(Ancestors::<ControlRead> {
         subject: Subject::from(&node),
         until: held.known,
         depth: MAX_DEPTH,

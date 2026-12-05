@@ -623,7 +623,7 @@ impl Worker<'_> {
     /// Tells Core of the change of UI Automation property `id` that the
     /// `Follow` registration delivered for `event`'s element, with the
     /// value it carried, whether the element has the Text pattern
-    /// (`text_pattern`), for a suggestions change its automation id
+    /// (`text_pattern`) and its role, for a suggestions change its automation id
     /// (`automation_id`), both from the event's cache, which Core's rule
     /// for a suggestions change off the focus reads, and the facts of the
     /// element's own window its callback gathered, which Core's
@@ -645,10 +645,16 @@ impl Worker<'_> {
         observed_at_us: u64,
     ) {
         let (property, value) = told_property(id, &event.parts, element);
-        let mut cached = vec![PropertyAnswer {
-            id: PropertyId::HasTextPattern,
-            value: Some(PropertyValue::Flag(text_pattern)),
-        }];
+        let mut cached = vec![
+            PropertyAnswer {
+                id: PropertyId::HasTextPattern,
+                value: Some(PropertyValue::Flag(text_pattern)),
+            },
+            PropertyAnswer {
+                id: PropertyId::Role,
+                value: Some(PropertyValue::Role(event.parts.role)),
+            },
+        ];
         if property == PropertyId::Suggestions {
             cached.push(PropertyAnswer {
                 id: PropertyId::AutomationId,

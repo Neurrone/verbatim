@@ -13,7 +13,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 - A request in flight lives in the variant that awaits it, as its `Ticket`. Leaving the variant drops the ticket, and the drop cancels the request at its peer and resolves its `Out` half, so nothing pairs a variant with its call. Who may own a request is stated once, in the design's ["Who owns a request"](../design/rewrite/design.md#who-owns-a-request). The request's lifecycle (the ask, the ticket and its endings) is Core's one shared mechanism, in `machinery/`; a feature never writes its own.
 - A due's `Ticket` lives inside the variant that waits for it. In Core it is made by `cx.due_in(delay, job)` from the step's `now()`, and dropping it cancels its timer. The driver alone judges that it fired.
 - One fact, one version. A fact that is both committed and in flight keeps its in-flight version in the queue, read by predicate, as NVDA's `isPendingEvents` reads its queue; a record never keeps a second, observed copy beside the committed one.
-- A fact about the focused control is a field of that control's `FocusKind` variant, replaced whole at the next commit. The test for a new field there: it is true of the focused control only; otherwise it belongs to another record.
+- A fact about a control of the focus line belongs to one of its behaviours, as a field of that behaviour's facts in the control's line entry (`Composed`, "Core: the focus"): made at the commit that brings the control into the line and dropped with the entry. The test for a new field there: it is true of that control only, while it is in the line; otherwise it belongs to another record.
 - The ticket of a late result about the focused control is in the committed focus too, so the next focus cancels it. The next focus is another node, or the sleeping focus of the secure desktop, whose `restore` keeps no such ticket. The same node committed again keeps `fake_focus` (["Who owns a request"](../design/rewrite/design.md#who-owns-a-request)).
 - One owner and one representation per fact. Before adding a field, find the record that owns the fact; read it there or pass it in. A field that would copy a fact another record owns is not written. The state ledger (`xtask/src/ledger.rs`, its baseline in `xtask/ownership-baseline/state-ledger.txt`) lists every field of every root with its category, and a new root's fields admit no `known-copy`; classify each new field there when you add it.
 - A lifecycle is one enum whose variants carry the data valid in them, never flags, optional fields or stamps beside it. `Option<T>` stays only where `None` is a genuine value that is neither a lifecycle stage nor a miss; a `bool` stays only where it is orthogonal to every enum beside it, and even then a two-variant enum with names reads better.
@@ -46,29 +46,15 @@ The committed focus, created by the first commit:
 enum Started { Starting, Running(Versions) }   // no "no focus yet" value stands in
 enum Committed {
     Live(Box<Focus>),
-    Detached { copied: CopiedLine, kind: FocusKind },   // after the outpost's generation ended: no ids
+    Detached { copied: CopiedLine },                    // after the outpost's generation ended: no ids
     Sleeping { restore: Box<Committed> },               // on the secure desktop; takes Live or Detached only
 }
-struct Focus { node: IdRef, line: Line, ids: FocusIds, kind: FocusKind, fake_focus: Option<Ticket> }
-enum FocusKind {
-    Edit(EditFacts),
-    Document(DocumentFacts),       // classic Word, the office phase
-    Terminal(TerminalHandle),
-    Other,
-}
-struct EditFacts { selection: Selection, ime: Ime, protection: Protection }
-enum Selection { NotDetecting, Detecting { last: Baseline, anchored: AnchorEnd, since_last: Content } }
-enum AnchorEnd { Start, End }
-enum Content { Unchanged, Changed }
-enum Ime { Closed, Open { composition: Composition, candidates: Candidates } }   // the input method's state, changed by its tells in turn
-enum Composition { None, Composing(Text) }
-enum Candidates { Hidden, Shown(List) }
-enum Protection { Plain, Protected }   // a latch: Plain to Protected only, as editableText's protected flag
-struct DocumentFacts { selection: Selection, caret_report: CaretReport }
-enum CaretReport { SkipIfUnchanged { last: Baseline }, ForceNext }
+struct Focus { node: IdRef, line: Line, ids: FocusIds, fake_focus: Option<Ticket> }
+struct LineEntry { identity: Option<Identity>, window: NodeWindow, read: FocusRead, composed: Composed, reported: Reported }
+struct Composed { plain: Behaviours, edit: Option<EditFacts> /* .. one field per behaviour that keeps facts */ }
 ```
 
-- Each `FocusKind` variant's struct is owned by its feature's folder (`EditFacts` by `editable_text`, `DocumentFacts` by the Word module), so a feature adds a field to its own struct, never a variant of `Committed`.
+- Each line entry keeps the control's behaviours in `Composed` (`features/behaviours.rs`), chosen once by the commit that brings the control into the line, as NVDA builds an object's classes once, and kept for as long as the entry stays in the line. A behaviour that keeps facts has its own field, `Option` of its feature's struct (`EditFacts` by `editable_text`), so it is present exactly when its facts are; the others are bits of `plain`. A feature adds a field to its own struct, and a new behaviour with facts adds its field to `Composed`.
 - What was last said of each control of the line, NVDA's `_speakObjectPropertiesCache`, is its line entry's `Reported` (`features/announcement.rs`): only the announcement's speaking functions write it, and an event's diff (`gained` and `lost`, or whether a value was heard) is the only way other code sees it. A tree item's announced states are its `Reported`, so no feature keeps its own copy (Claude, 2026-12-05).
 - A focus not yet committed (today's `postponed`) belongs to the job that holds it, not beside the committed value.
 
@@ -297,12 +283,11 @@ Each is kept by an owner's end, an id checked on arrival, or one in-turn transit
 - Every id a record names belongs to its peer's current generation; an ask naming an ended one is answered "not there" by Core. It stays because records outlive the peer generations whose ids they name.
 - A running outpost request's slot and generation are the slot's `Busy` generation, by the completion's stamp. It stays because a worker's completion crosses threads.
 - `Preempted` resumes only priorities below the current one, an order between values no variant can state.
-- `Protection` moves only from `Plain` to `Protected` within one committed focus, a rule on transitions rather than on states.
 - A `Pending` extension instance exists only while its extension is `RulesReady`. It stays because the extension and the application are different owners.
 
 ## Where variants would multiply
 
-Nest enums inside the feature module that owns them, as `FocusKind` does: the browse document's `DocState` (11 variants nested against 48 flat), `Application`'s per-feature entries, the speech settings as maps of `Applied<T>`, and the extension instance's four nested enums. If `Output` gains variants, move `preempted` into a struct beside a `Playing | Paused | WaitingForDuck` state so it is written once.
+Nest enums inside the feature module that owns them, as each behaviour's facts in `Composed` are: the browse document's `DocState` (11 variants nested against 48 flat), `Application`'s per-feature entries, the speech settings as maps of `Applied<T>`, and the extension instance's four nested enums. If `Output` gains variants, move `preempted` into a struct beside a `Playing | Paused | WaitingForDuck` state so it is written once.
 
 ## Not yet shaped
 

@@ -187,7 +187,7 @@ action = { set = { role = "edit" } }
 
 ```rust
 /// NVDAObjects/UIA/__init__.py 1221, findOverlayClasses
-fn find_overlay_classes(read: &FocusRead) -> FocusKind { /* NVDA's predicates, in NVDA's order */ }
+fn choose(read: &FocusRead) -> Behaviours { /* NVDA's predicates, in NVDA's order */ }
 ```
 
 ### Property computed by reading when asked

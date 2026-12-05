@@ -31,12 +31,14 @@ pub(super) fn control(number: u64, window: u64) -> NodeRead {
         none(PropertyId::Value),
         none(PropertyId::States),
         none(PropertyId::Description),
+        none(PropertyId::WindowClass),
+        none(PropertyId::HasTextPattern),
     ];
     identified(number, window, PropertyValues(values))
 }
 
 /// The read of control `number`, its `values` then its identity.
-fn identified(number: u64, window: u64, values: PropertyValues) -> NodeRead {
+pub(super) fn identified(number: u64, window: u64, values: PropertyValues) -> NodeRead {
     let mut read = fixtures::node_read(number, window, values);
     let runtime_id = RuntimeId(vec![42, runtime(number)]);
     for answer in &mut read.values.0 {

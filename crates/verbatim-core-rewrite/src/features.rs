@@ -3,8 +3,10 @@
 //! built yet: [`probe`] stands in their place.
 
 pub mod announcement;
+pub mod behaviours;
 pub mod events;
 pub mod probe;
+pub mod tree_view;
 
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::{property_set, props};
@@ -17,15 +19,51 @@ use crate::machinery::queue::{Entry, Running};
 use crate::machinery::{events as handling, peers};
 
 property_set! {
-    /// What Core reads of the focus and of each ancestor it enters, kept in
-    /// the focus line. A feature that needs a property of the focus adds it
-    /// here.
+    /// What Core keeps of the focus and of each ancestor it enters, in the
+    /// focus line. A feature that needs a property of the focus adds it
+    /// here and to [`ControlRead`].
     pub struct FocusRead, FocusReadFields {
         name: props::Name,
         role: props::Role,
         value: props::Value,
         states: props::States,
         description: props::Description,
+    }
+}
+
+property_set! {
+    /// What Core reads of a control as it enters the focus line, or as an
+    /// event about it is made from a read: what is kept, [`FocusRead`], and
+    /// what its behaviours are chosen from,
+    /// [`ClassRead`](behaviours::ClassRead), which is not kept.
+    pub struct ControlRead, ControlReadFields {
+        name: props::Name,
+        role: props::Role,
+        value: props::Value,
+        states: props::States,
+        description: props::Description,
+        window_class: props::WindowClass,
+        text_pattern: props::HasTextPattern,
+    }
+}
+
+impl ControlRead {
+    /// What is kept of it, and what its behaviours are chosen from.
+    #[must_use]
+    pub fn split(&self) -> (FocusRead, behaviours::ClassRead) {
+        let kept = FocusRead::new(FocusReadFields {
+            name: self.name().cloned(),
+            role: self.role().copied(),
+            value: self.value().cloned(),
+            states: self.states().copied(),
+            description: self.description().cloned(),
+        });
+        let class = behaviours::ClassRead::new(
+            self.role().copied(),
+            self.window_class().cloned(),
+            self.text_pattern().copied(),
+        );
+        (kept, class)
     }
 }
 
@@ -68,11 +106,15 @@ impl Features {
     }
 }
 
-/// What text the focus has, by which the hook holds caret keys. A feature with
-/// such text adds its line here.
+/// What text the focus has, by which the hook holds caret keys: an edit
+/// field's, by its behaviours, kept since its commit.
+// TODO(port): a terminal's, with the terminal's behaviour.
 #[must_use]
-pub fn focus_text(_core: &Core) -> FocusTextKind {
-    FocusTextKind::None
+pub fn focus_text(core: &Core) -> FocusTextKind {
+    match core.focus().composed() {
+        Some(composed) if composed.edit().is_some() => FocusTextKind::Field,
+        Some(_) | None => FocusTextKind::None,
+    }
 }
 
 /// The job that `gesture` queues. Presses are counted as it runs, so this takes

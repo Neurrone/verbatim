@@ -2148,8 +2148,14 @@ mod tests {
 
     const SHORT: Duration = Duration::from_millis(50);
 
-    /// A collector on `timeline` with nothing fed yet, and what feeds it.
-    fn scripted(timeline: Timeline) -> (SpeechCollector, Script) {
+    /// The collector's bound on each wait in a test whose waits are met by
+    /// frames fed: a bound on a hang, never reached. A test whose wait is
+    /// to run out uses [`SHORT`].
+    const HANG: Duration = Duration::from_secs(60);
+
+    /// A collector on `timeline` with nothing fed yet, which waits up to
+    /// `end` for the connection's end, and what feeds it.
+    fn scripted(timeline: Timeline, end: Duration) -> (SpeechCollector, Script) {
         let (feed, frames) = mpsc::channel();
         let (idle, handed) = mpsc::channel();
         let sent = std::sync::Arc::default();
@@ -2165,7 +2171,7 @@ mod tests {
                 sent: std::sync::Arc::clone(&sent),
             }),
             timeline,
-            SHORT,
+            end,
         )
         .expect("starts the reader thread");
         let script = Script {
@@ -2201,13 +2207,21 @@ mod tests {
         }
     }
 
+    /// A collector whose reader has passed `frames` on, for a test whose
+    /// wait is to run out.
+    fn waited_out(frames: Vec<Frame>) -> SpeechCollector {
+        let (speech, mut script) = scripted(Timeline::new(), SHORT);
+        script.feed(frames);
+        speech
+    }
+
     fn collector(frames: Vec<Frame>) -> SpeechCollector {
         collector_on(Timeline::new(), frames)
     }
 
     /// A collector on `timeline` whose reader has passed `frames` on.
     fn collector_on(timeline: Timeline, frames: Vec<Frame>) -> SpeechCollector {
-        let (speech, mut script) = scripted(timeline);
+        let (speech, mut script) = scripted(timeline, HANG);
         script.feed(frames);
         speech
     }
@@ -2310,7 +2324,7 @@ mod tests {
         let marked: Vec<(&str, bool)> = waits
             .into_iter()
             .map(|(name, frames, wait)| {
-                let mut speech = collector(frames);
+                let mut speech = waited_out(frames);
                 (name, failure(move || wait(&mut speech)).waited_out)
             })
             .collect();
@@ -2344,7 +2358,7 @@ mod tests {
 
     #[test]
     fn waiting_for_the_next_utterance_leaves_it_to_be_matched() {
-        let (mut speech, mut script) = scripted(Timeline::new());
+        let (mut speech, mut script) = scripted(Timeline::new(), HANG);
         script.feed(vec![queued(1, "first")]);
         speech.await_next_queued();
         script.feed(vec![ended(1, UtteranceEnding::Completed)]);
@@ -2460,7 +2474,7 @@ mod tests {
 
     #[test]
     fn a_leading_optional_utterance_arrived_before_the_keys_is_matched_by_the_step() {
-        let (mut speech, mut script) = scripted(Timeline::new());
+        let (mut speech, mut script) = scripted(Timeline::new(), HANG);
         script.feed(vec![
             queued(1, "sound: suggestions-closed"),
             ended(1, UtteranceEnding::Completed),
@@ -2495,7 +2509,7 @@ mod tests {
 
     #[test]
     fn a_leading_optional_utterance_arrived_after_the_keys_is_matched_in_sequence() {
-        let (mut speech, mut script) = scripted(Timeline::new());
+        let (mut speech, mut script) = scripted(Timeline::new(), HANG);
         speech.require_asserted_before("before the keys [\"tab\"]", &tab_after_escape());
         script.feed(vec![
             queued(1, "sound: suggestions-closed"),
@@ -2513,7 +2527,7 @@ mod tests {
 
     #[test]
     fn a_leading_optional_utterance_never_said_passes_the_check_and_the_step() {
-        let (mut speech, mut script) = scripted(Timeline::new());
+        let (mut speech, mut script) = scripted(Timeline::new(), HANG);
         speech.require_asserted_before("before the keys [\"tab\"]", &tab_after_escape());
         script.feed(vec![
             queued(1, "account button"),
@@ -2836,7 +2850,7 @@ mod tests {
 
     #[test]
     fn a_pause_no_step_asserted_is_left_behind_at_the_next_input() {
-        let mut speech = collector(vec![Frame::SpeechPaused {
+        let mut speech = waited_out(vec![Frame::SpeechPaused {
             paused: true,
             at_ms: 0,
         }]);
@@ -2897,7 +2911,7 @@ mod tests {
     /// utterance's audio start counts in the latency rows.
     #[test]
     fn the_speech_up_to_the_connections_end_is_taken() {
-        let (mut speech, script) = scripted(Timeline::new());
+        let (mut speech, script) = scripted(Timeline::new(), HANG);
         for frame in [queued(1, "last"), started(1)] {
             script
                 .feed
@@ -2922,7 +2936,7 @@ mod tests {
     /// asserted, as a replaced Verbatim's exit makes, passes.
     #[test]
     fn the_readers_end_after_the_connections_end_is_not_a_failure() {
-        let (mut speech, mut script) = scripted(Timeline::new());
+        let (mut speech, mut script) = scripted(Timeline::new(), HANG);
         script.feed(vec![
             queued(1, "last"),
             ended(1, UtteranceEnding::Completed),
@@ -2943,7 +2957,7 @@ mod tests {
     /// as a problem of the run, not waited on further.
     #[test]
     fn a_connection_that_does_not_end_is_reported() {
-        let (mut speech, _script) = scripted(Timeline::new());
+        let (mut speech, _script) = scripted(Timeline::new(), SHORT);
         assert_eq!(
             speech.take_until_the_end(),
             Err(format!(
@@ -2956,7 +2970,7 @@ mod tests {
     fn a_failure_prints_the_sequences_the_steps_trace_and_the_failed_step_in_full() {
         let timeline = Timeline::new();
         let stray = TraceId::mint();
-        let (mut speech, mut script) = scripted(timeline.clone());
+        let (mut speech, mut script) = scripted(timeline.clone(), HANG);
         script.feed(vec![
             queued(1, "first"),
             ended(1, UtteranceEnding::Completed),
@@ -2993,7 +3007,7 @@ mod tests {
     fn an_utterance_never_queued_is_traced_by_the_steps_newest_utterance_or_by_none() {
         let timeline = Timeline::new();
         let heard_first = TraceId::mint();
-        let (mut speech, mut script) = scripted(timeline.clone());
+        let (mut speech, mut script) = scripted(timeline.clone(), SHORT);
         timeline.push_keys(&["downarrow"]);
         script.feed(vec![
             traced(1, "first", heard_first),
@@ -3009,10 +3023,11 @@ mod tests {
         );
 
         let timeline = Timeline::new();
-        let mut speech = collector_on(
-            timeline.clone(),
-            vec![queued(1, "before"), ended(1, UtteranceEnding::Completed)],
-        );
+        let (mut speech, mut script) = scripted(timeline.clone(), SHORT);
+        script.feed(vec![
+            queued(1, "before"),
+            ended(1, UtteranceEnding::Completed),
+        ]);
         speech.expect(&["before"]);
         timeline.push_keys(&["downarrow"]);
         let failed = failure(move || speech.expect(&["after"]));
@@ -3040,7 +3055,7 @@ mod tests {
         use crate::timeline::Said;
 
         let timeline = Timeline::new();
-        let (mut speech, mut script) = scripted(timeline.clone());
+        let (mut speech, mut script) = scripted(timeline.clone(), HANG);
         speech.compare_mode();
         // Before any input: the desktop, not compared.
         script.feed(vec![
@@ -3090,7 +3105,7 @@ mod tests {
         use crate::compare::{QuietPeriod, ReportHeader, Verdict, render_report};
 
         let timeline = Timeline::new();
-        let (mut speech, mut script) = scripted(timeline.clone());
+        let (mut speech, mut script) = scripted(timeline.clone(), HANG);
         speech.compare_mode();
         // The first press's speech is asserted to start, for the second
         // press to cut off: neither it nor the check before the second
@@ -3153,7 +3168,7 @@ mod tests {
     #[test]
     fn speech_to_interrupt_in_compare_mode_waits_for_nvda_s_first_speech_or_notes_none() {
         let timeline = Timeline::new();
-        let (mut speech, mut script) = scripted(timeline.clone());
+        let (mut speech, mut script) = scripted(timeline.clone(), SHORT);
         speech.compare_mode();
         timeline.push_keys(&["insert+f10"]);
         // Nothing queued: the assertion gives up after the step timeout,
@@ -3178,7 +3193,7 @@ mod tests {
     #[test]
     fn an_action_in_compare_mode_starts_a_step_and_the_check_before_it_waits() {
         let timeline = Timeline::new();
-        let (mut speech, mut script) = scripted(timeline.clone());
+        let (mut speech, mut script) = scripted(timeline.clone(), HANG);
         speech.compare_mode();
         speech.expect(&[]);
         assert_eq!(script.requests_sent(), 1);
@@ -3205,7 +3220,7 @@ mod tests {
     #[test]
     fn a_compare_mode_expectation_waits_for_nvda_and_the_input_after_it_does_not_wait_again() {
         let timeline = Timeline::new();
-        let (mut speech, mut script) = scripted(timeline.clone());
+        let (mut speech, mut script) = scripted(timeline.clone(), HANG);
         speech.compare_mode();
         script.feed(vec![
             queued(1, "Desktop list"),
@@ -3222,7 +3237,7 @@ mod tests {
 
     #[test]
     fn compare_mode_refuses_what_needs_verbatim_s_own_speech() {
-        let (mut speech, _script) = scripted(Timeline::new());
+        let (mut speech, _script) = scripted(Timeline::new(), HANG);
         speech.compare_mode();
         let message = fails(move || {
             speech.take_until("flood line 100", SHORT);

@@ -20,6 +20,7 @@ use super::what::{
 };
 use crate::core::Core;
 use crate::features::announcement::Rewrite;
+use crate::features::behaviours::{Is, Judged};
 use crate::features::{self, events as lists};
 
 /// The deepest that run events nest: a deeper one can only be a loop.
@@ -39,8 +40,9 @@ pub(crate) enum Who {
     /// run from the top reaches.
     Program,
     /// The control's or the default's: what NVDA's direct call
-    /// `obj.event_x()` runs.
-    Control,
+    /// `obj.event_x()` runs. A behaviour's runs only on a control that has
+    /// it.
+    Control(Option<Is>),
 }
 
 /// What an entry does.
@@ -126,10 +128,12 @@ const fn no_hooks<E>(_core: &Core, _on: &On, _event: &E) -> Vec<(HookId, Hooked)
     Vec::new()
 }
 
-/// Places a handler in a list, boxing its future: `entry!(f)` for one of the
-/// control's or the default's, `entry!(document: f)` for the document's,
-/// which [`Cx::run_control_handlers`] skips as NVDA's direct call skips the
-/// tree interceptor.
+/// Places a handler in a list, boxing its future: `entry!(f)` for the
+/// default's or another that every control runs, `entry!(B => f)` for
+/// behaviour `B`'s, which runs only on a control with `B`, and
+/// `entry!(document: f)` for the document's, which
+/// [`Cx::run_control_handlers`] skips as NVDA's direct call skips the tree
+/// interceptor.
 macro_rules! entry {
     (document: $handler:path) => {
         $crate::machinery::events::Entry::handler(
@@ -138,10 +142,17 @@ macro_rules! entry {
             |cx, on, event| Box::pin($handler(cx, on, event)),
         )
     };
+    ($is:ident => $handler:path) => {
+        $crate::machinery::events::Entry::handler(
+            stringify!($handler),
+            $crate::machinery::events::Who::Control(Some($crate::features::behaviours::Is::$is)),
+            |cx, on, event| Box::pin($handler(cx, on, event)),
+        )
+    };
     ($handler:path) => {
         $crate::machinery::events::Entry::handler(
             stringify!($handler),
-            $crate::machinery::events::Who::Control,
+            $crate::machinery::events::Who::Control(None),
             |cx, on, event| Box::pin($handler(cx, on, event)),
         )
     };
@@ -471,7 +482,7 @@ impl Cx {
             start,
         });
         let ran = match E::make(self, on).await {
-            Ok(data) => run(self, on, data.into(), start, event).await,
+            Ok((behaviours, data)) => run(self, on, data.into(), behaviours, start, event).await,
             Err(why) => {
                 self.log(Decision::Unmade { event, why });
                 Err(why.into())
@@ -497,78 +508,103 @@ impl Cx {
     }
 }
 
-/// Runs `what` about `on` from `start`: the one way into a list, each kind
-/// finding its own by an exhaustive match. `event` is its number in the
-/// job.
+/// Runs `what` about `on`, a control with `behaviours`, from `start`: the
+/// one way into a list, each kind finding its own by an exhaustive match.
+/// `event` is its number in the job.
 pub(in crate::machinery) fn run<'a>(
     cx: &'a mut Cx,
     on: &'a On,
     what: What,
+    behaviours: Judged,
     start: Start,
     event: u32,
 ) -> Pin<Box<dyn Future<Output = Result<(), Ended>> + 'a>> {
+    let on = Control::new(on, behaviours);
     Box::pin(async move {
         match what {
-            What::GainFocus(data) => run_list(cx, lists::GAIN_FOCUS, on, data, start, event).await,
+            What::GainFocus(data) => run_list(cx, lists::GAIN_FOCUS, &on, data, start, event).await,
             What::FocusEntered(data) => {
-                run_list(cx, lists::FOCUS_ENTERED, on, data, start, event).await
+                run_list(cx, lists::FOCUS_ENTERED, &on, data, start, event).await
             }
             What::StateChange(data) => {
-                run_list(cx, lists::STATE_CHANGE, on, data, start, event).await
+                run_list(cx, lists::STATE_CHANGE, &on, data, start, event).await
             }
             What::NameChange(data) => {
-                run_list(cx, lists::NAME_CHANGE, on, data, start, event).await
+                run_list(cx, lists::NAME_CHANGE, &on, data, start, event).await
             }
             What::ValueChange(data) => {
-                run_list(cx, lists::VALUE_CHANGE, on, data, start, event).await
+                run_list(cx, lists::VALUE_CHANGE, &on, data, start, event).await
             }
             What::DescriptionChange(data) => {
-                run_list(cx, lists::DESCRIPTION_CHANGE, on, data, start, event).await
+                run_list(cx, lists::DESCRIPTION_CHANGE, &on, data, start, event).await
             }
-            What::Alert(data) => run_list(cx, lists::ALERT, on, data, start, event).await,
-            What::Selection(data) => run_list(cx, lists::SELECTION, on, data, start, event).await,
+            What::Alert(data) => run_list(cx, lists::ALERT, &on, data, start, event).await,
+            What::Selection(data) => run_list(cx, lists::SELECTION, &on, data, start, event).await,
             What::SelectionAdd(data) => {
-                run_list(cx, lists::SELECTION_ADD, on, data, start, event).await
+                run_list(cx, lists::SELECTION_ADD, &on, data, start, event).await
             }
             What::SelectionRemove(data) => {
-                run_list(cx, lists::SELECTION_REMOVE, on, data, start, event).await
+                run_list(cx, lists::SELECTION_REMOVE, &on, data, start, event).await
             }
             What::SelectionWithin(data) => {
-                run_list(cx, lists::SELECTION_WITHIN, on, data, start, event).await
+                run_list(cx, lists::SELECTION_WITHIN, &on, data, start, event).await
             }
-            What::Show(data) => run_list(cx, lists::SHOW, on, data, start, event).await,
-            What::Hide(data) => run_list(cx, lists::HIDE, on, data, start, event).await,
-            What::Caret(data) => run_list(cx, lists::CARET, on, data, start, event).await,
+            What::Show(data) => run_list(cx, lists::SHOW, &on, data, start, event).await,
+            What::Hide(data) => run_list(cx, lists::HIDE, &on, data, start, event).await,
+            What::Caret(data) => run_list(cx, lists::CARET, &on, data, start, event).await,
             What::TextChange(data) => {
-                run_list(cx, lists::TEXT_CHANGE, on, data, start, event).await
+                run_list(cx, lists::TEXT_CHANGE, &on, data, start, event).await
             }
             What::ElementSelected(data) => {
-                run_list(cx, lists::ELEMENT_SELECTED, on, data, start, event).await
+                run_list(cx, lists::ELEMENT_SELECTED, &on, data, start, event).await
             }
             What::WindowOpened(data) => {
-                run_list(cx, lists::WINDOW_OPENED, on, data, start, event).await
+                run_list(cx, lists::WINDOW_OPENED, &on, data, start, event).await
             }
             What::Notification(data) => {
-                run_list(cx, lists::NOTIFICATION, on, data, start, event).await
+                run_list(cx, lists::NOTIFICATION, &on, data, start, event).await
             }
         }
     })
 }
 
+/// The control an event is about, with its behaviours as the event starts:
+/// a focus-line entry's, kept since its commit, or any other's, chosen from
+/// the values the event was made from.
+#[derive(Clone, Copy)]
+pub(crate) struct Control<'a> {
+    on: &'a On,
+    behaviours: Judged,
+}
+
+impl<'a> Control<'a> {
+    /// The control `on` names, with `behaviours`.
+    pub(crate) const fn new(on: &'a On, behaviours: Judged) -> Self {
+        Self { on, behaviours }
+    }
+}
+
 /// Runs one list, from its top or from the control's handlers, logging each
-/// entry it runs.
+/// entry it runs and skipping a behaviour's that the control lacks.
 pub(crate) async fn run_list<E: Carried>(
     cx: &mut Cx,
     list: &[Entry<E>],
-    on: &On,
+    control: &Control<'_>,
     mut data: E,
     start: Start,
     event: u32,
 ) -> Result<(), Ended> {
+    let Control { on, behaviours } = *control;
     let outer = cx.nesting.running;
     let ran = async {
         for entry in list {
-            if start == Start::Control && entry.who == Who::Program {
+            let runs = match entry.who {
+                Who::Program => start == Start::Top,
+                Who::Control(None) => true,
+                // A behaviour's entry needs its behaviours known.
+                Who::Control(Some(is)) => behaviours.known().is_some_and(|known| known.has(is)),
+            };
+            if !runs {
                 continue;
             }
             cx.nesting.running = Some(event);
@@ -712,11 +748,20 @@ impl Queued for Job {
 async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
     #[cfg(any(test, feature = "sim"))]
     features::probe::took(&mut cx, &event);
-    let Some(what) = What::told(&mut cx, &event) else {
+    let Some((behaviours, what)) = What::told(&mut cx, &event) else {
         return Ok(());
     };
     let number = cx.nesting.number();
-    match run(&mut cx, event.object(), what, Start::Top, number).await {
+    match run(
+        &mut cx,
+        event.object(),
+        what,
+        behaviours,
+        Start::Top,
+        number,
+    )
+    .await
+    {
         Ok(()) | Err(Ended::GaveUp(_) | Ended::Refocused(_)) => Ok(()),
     }
 }

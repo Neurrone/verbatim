@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use verbatim_model::{
-    Message, Role, SegmentContent, SpeechMark, State, UtteranceId, UtteranceSegment,
+    Message, Phrase, Role, SegmentContent, SpeechMark, State, UtteranceId, UtteranceSegment,
 };
 
 use crate::core::NotSend;
@@ -93,6 +93,13 @@ impl Span {
     #[must_use]
     pub const fn message(message: Message) -> Self {
         Self::new(SegmentContent::Message(message))
+    }
+
+    /// A phrase with a value, such as "52 items". `msg!` replaces this once
+    /// it is built (Dickson, 2026-11-28).
+    #[must_use]
+    pub const fn phrase(phrase: Phrase) -> Self {
+        Self::new(SegmentContent::Phrase(phrase))
     }
 
     /// The same, in the language of this BCP 47 tag.

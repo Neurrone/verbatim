@@ -112,7 +112,8 @@ Inside a record, two nestings were weighed (Claude, 2026-12-03):
 Facts about the focused control:
 
 - Records for each feature, stamped with the focus commit's generation and ended by the next commit. Rejected: each record is a second place that must follow the focus's lifecycle, and each check of a stamp is a lookup that can miss.
-- A `FocusKind` on the committed focus. Taken. The committed focus keeps the focus, its line of ancestors and its ids, plus a `FocusKind` whose variants carry only the facts that kind of control has, such as an edit field's selection and IME composition, or a tree item's announced states. The whole value is replaced at the next commit, so those facts end with it by containment.
+- One variant per kind of control on the committed focus. Rejected: a control has several behaviours at once, as NVDA composes a terminal from a terminal's, live text's and editable text's classes, so one variant cannot hold its facts.
+- The facts kept with the control in the committed focus. Taken. The committed focus keeps the focus, its line of ancestors and its ids, and each entry of the line keeps the control's behaviours in a `Composed`, whose fields carry only the facts each behaviour keeps, such as an edit field's. An entry is dropped when its control leaves the line, so those facts end with it by containment.
 
 Invalid states are unrepresentable across every record. About 43 of the roughly 65 records inventoried change shape for it (Claude, 2026-12-03). They include:
 
@@ -121,7 +122,7 @@ Invalid states are unrepresentable across every record. About 43 of the roughly 
 - lifecycle enums for the outpost and supervisor roots;
 - the valid-looking values that stood for "missing" at the readers' boundary, each of which gets a named variant.
 
-The cost is more types and nested enums for a reader to learn. Variants multiply fastest in the committed focus, the browse document, `Application` and the speech settings, and each is contained by enums nested inside one feature's module, as `FocusKind` is. Some invariants that span records stay checked at run time: each is kept by an owner's end, an id checked on arrival, or a simulator invariant, never by a lookup that can silently miss.
+The cost is more types and nested enums for a reader to learn. Variants multiply fastest in the committed focus, the browse document, `Application` and the speech settings, and each is contained by enums nested inside one feature's module, as each behaviour's facts are. Some invariants that span records stay checked at run time: each is kept by an owner's end, an id checked on arrival, or a simulator invariant, never by a lookup that can silently miss.
 
 Goals served: correctness and one way per pattern, at some cost to readable feature code and size.
 
@@ -208,7 +209,7 @@ Goals served: correctness, one way per pattern and performance.
 Five layouts were weighed:
 
 - By layer: rules, records, phrases and tests each in folders of their own. Rejected: one behaviour's change touches every layer's folder.
-- By feature area alone, with a crate for each feature. Rejected: Rust's enums are closed, so `FocusKind` and the queue's entries would have to live in a downstream crate that feature crates cannot name, and Cargo rebuilds every crate that depends on a changed one.
+- By feature area alone, with a crate for each feature. Rejected: Rust's enums are closed, so the behaviours and the queue's entries would have to live in a downstream crate that feature crates cannot name, and Cargo rebuilds every crate that depends on a changed one.
 - By process alone, as the crates are today. This is kept, since the tiers and the process split require it, but it is not enough inside Core.
 - Today's layout. Rejected: Core's machinery and features are mixed in one flat folder, the terminal's logic is split across two crates, and scenarios and recordings sit far from the code they test behind a central registry.
 - A mix of these. Taken:

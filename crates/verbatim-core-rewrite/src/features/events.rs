@@ -2,7 +2,8 @@
 //! the extensions' hooks, browse mode's document, the control's behaviours,
 //! the default, then the built-in handlers written after it
 //! (`docs/design/rewrite/design.md`, "The lists"). An entry's place is the
-//! only link between entries of different features.
+//! only link between entries of different features, and a behaviour's entry,
+//! `entry!(B => f)`, runs only on a control with behaviour `B`.
 //!
 //! The probe's entries, last in a list, are compiled only for the crate's
 //! tests and the simulator.
@@ -10,6 +11,7 @@
 #[cfg(test)]
 use super::probe;
 use crate::features::announcement::default;
+use crate::features::tree_view;
 use crate::machinery::events::{Entry, entry};
 use crate::machinery::what::{
     Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
@@ -42,6 +44,7 @@ pub const STATE_CHANGE: &[Entry<StateChange>] = &[
     Entry::RULES,
     Entry::HOOKS,
     entry!(default::state_change), // NVDAObjects/__init__.py 1341 to 1356
+    entry!(TreeViewItem => tree_view::say_item_count), // after it, sysTreeView32.py 216 to 226
     #[cfg(test)]
     entry!(probe::scripted),
 ];

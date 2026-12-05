@@ -1,0 +1,220 @@
+//! A control's behaviours, chosen as the commit brings it into the focus
+//! line and kept in its line entry, and a behaviour's entry, which runs only
+//! on a control with that behaviour
+//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Behaviours").
+
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::RequestNumber;
+use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::{Outcome, fixtures};
+use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
+use verbatim_model::tell::{TellWindow, WindowFacet};
+use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
+
+use super::events::states_now;
+use super::focus::{finds, focuses, identified, rig};
+use super::{APP, Rig};
+use crate::features::behaviours::{Behaviours, Is, Judged, Rules};
+use crate::features::focus_text;
+use crate::machinery::events::Outcome as Ran;
+use crate::machinery::what::chosen_told;
+use crate::{Decision, Peer, Verdict};
+
+/// Control `number` in window 1, a `role` in a window of class `class`, as
+/// a reader sends its read of the focus.
+fn control(number: u64, role: Role, class: &str, text_pattern: Option<bool>) -> NodeRead {
+    let answer = |id, value| PropertyAnswer { id, value };
+    let values = vec![
+        answer(
+            PropertyId::Name,
+            Some(PropertyValue::Text(format!("c{number}"))),
+        ),
+        answer(PropertyId::Role, Some(PropertyValue::Role(role))),
+        answer(PropertyId::Value, None),
+        answer(PropertyId::States, None),
+        answer(PropertyId::Description, None),
+        answer(
+            PropertyId::WindowClass,
+            Some(PropertyValue::Text(class.to_owned())),
+        ),
+        answer(
+            PropertyId::HasTextPattern,
+            text_pattern.map(PropertyValue::Flag),
+        ),
+    ];
+    identified(number, 1, PropertyValues(values))
+}
+
+/// The listener tells of a focus on `read`, control 1, with no ancestor,
+/// and the application finds it: the commit is made, and its watch is the
+/// application's last request.
+fn commits(read: NodeRead) -> (Rig, RequestNumber) {
+    let (mut rig, follow) = rig();
+    focuses(&mut rig, follow, 1, 1);
+    let steps = vec![
+        StepOutcome::Done(Done::Read(read)),
+        StepOutcome::Done(Done::Ancestors(Ancestry {
+            ancestors: Vec::new(),
+            end: WalkEnd::Top,
+        })),
+    ];
+    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+    finds(&mut rig, 1, 1);
+    rig.took();
+    rig.ran.clear();
+    let watch = rig.last(APP);
+    (rig, watch)
+}
+
+/// The names of the entries the state change lists ran since this was last
+/// asked, each passing.
+fn entries(rig: &mut Rig) -> Vec<&'static str> {
+    let ran = std::mem::take(&mut rig.ran).into_iter();
+    ran.map(|decision| match decision {
+        Decision::Entry { entry, outcome, .. } => {
+            assert_eq!(outcome, Ran::Verdict(Verdict::Pass), "{entry}");
+            entry
+        }
+        other => panic!("only entries: {other:?}"),
+    })
+    .collect()
+}
+
+/// The application answers how many children the focus holds.
+fn counts(rig: &mut Rig, count: u32) {
+    let values = vec![PropertyAnswer {
+        id: PropertyId::ChildCount,
+        value: Some(PropertyValue::Count(count)),
+    }];
+    let read = fixtures::node_read(101, 1, PropertyValues(values));
+    let steps = vec![StepOutcome::Done(Done::Read(read))];
+    rig.answer(APP, Outcome::Result(Results { steps }));
+}
+
+const WITH_COUNT: [&str; 5] = [
+    "rules",
+    "hooks",
+    "default::state_change",
+    "tree_view::say_item_count",
+    "probe::scripted",
+];
+
+#[test]
+fn a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default() {
+    let (mut rig, watch) = commits(control(1, Role::TreeItem, "SysTreeView32", None));
+    states_now(&mut rig, watch, &[State::Expanded]);
+    assert_eq!(rig.took(), ["ask 40 Read"]);
+    counts(&mut rig, 3);
+    assert_eq!(rig.took(), ["say Items(3)"]);
+    assert_eq!(entries(&mut rig), WITH_COUNT);
+    // Expanded was said, so a change that keeps it says no count, and
+    // neither does collapsing.
+    states_now(&mut rig, watch, &[State::Expanded, State::Selected]);
+    states_now(&mut rig, watch, &[State::Collapsed]);
+    assert_eq!(rig.took(), Vec::<String>::new());
+    assert_eq!(entries(&mut rig), [WITH_COUNT, WITH_COUNT].concat());
+    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
+}
+
+#[test]
+fn a_control_that_is_not_a_tree_view_item_skips_its_entry() {
+    let (mut rig, watch) = commits(control(1, Role::TreeItem, "QWidget", None));
+    states_now(&mut rig, watch, &[State::Expanded]);
+    assert_eq!(rig.took(), Vec::<String>::new());
+    let without = ["rules", "hooks", "default::state_change", "probe::scripted"];
+    assert_eq!(entries(&mut rig), without);
+}
+
+#[test]
+fn a_focused_edit_field_holds_the_caret_keys() {
+    let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(true)));
+    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::Field);
+    let (rig, _) = commits(control(1, Role::Document, "RichEditD2DPT", Some(false)));
+    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
+    let (rig, _) = super::focus::rig();
+    assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
+}
+
+/// A tell's window, of class `class`.
+fn window(class: &str) -> TellWindow {
+    let mut facts = match fixtures::foreground(9).window {
+        TellWindow::Found(facts) => facts,
+        TellWindow::NoWindow | TellWindow::Failed => unreachable!("a foreground's window is found"),
+    };
+    facts.window = WindowFacet {
+        handle: WindowHandle(9),
+        class: class.to_owned(),
+        process: Some(Pid(40)),
+        thread: 41,
+    };
+    TellWindow::Found(facts)
+}
+
+/// The values a UI Automation tell caches of a control's role and whether
+/// it has a text pattern.
+fn cached(role: Role, text_pattern: bool) -> PropertyValues {
+    PropertyValues(vec![
+        PropertyAnswer {
+            id: PropertyId::Role,
+            value: Some(PropertyValue::Role(role)),
+        },
+        PropertyAnswer {
+            id: PropertyId::HasTextPattern,
+            value: Some(PropertyValue::Flag(text_pattern)),
+        },
+    ])
+}
+
+#[test]
+fn a_control_outside_the_line_has_the_behaviours_its_tells_cached_values_choose() {
+    let rules = Rules::NONE;
+    let field = cached(Role::Document, true);
+    let edit = Judged::chosen([Is::EditableText].into_iter().collect());
+    assert_eq!(chosen_told(&window("RichEditD2DPT"), &field, &rules), edit);
+    assert_eq!(chosen_told(&TellWindow::NoWindow, &field, &rules), edit);
+    let progress = cached(Role::ProgressBar, false);
+    let none = Judged::chosen(Behaviours::NONE);
+    assert_eq!(
+        chosen_told(&window("msctls_progress32"), &progress, &rules),
+        none
+    );
+    // An MSAA tell caches nothing, and a walk that failed names no window.
+    let nothing = PropertyValues::default();
+    let msaa = window("SysTreeView32");
+    assert_eq!(chosen_told(&msaa, &nothing, &rules), Judged::UNREAD);
+    assert_eq!(
+        chosen_told(&TellWindow::Failed, &field, &rules),
+        Judged::UNREAD
+    );
+}
+
+#[test]
+fn a_progress_bar_outside_the_line_runs_its_entries() {
+    let (mut rig, follow) = super::focus::rig();
+    rig.took();
+    // A UI Automation progress bar's value, told with what it caches, and
+    // an MSAA one's, which caches nothing: each runs every entry but a
+    // behaviour's, with no read.
+    for cached in [cached(Role::ProgressBar, false), PropertyValues::default()] {
+        let mut tell = fixtures::tell(EventKind::ValueChange, 1);
+        tell.cached = PropertyValues(
+            [
+                cached.0,
+                vec![PropertyAnswer {
+                    id: PropertyId::Value,
+                    value: Some(PropertyValue::Text("50%".to_owned())),
+                }],
+            ]
+            .concat(),
+        );
+        tell.window = window("msctls_progress32");
+        rig.item(
+            Peer::Listener,
+            follow,
+            verbatim_model::peer::Item::Event(Box::new(tell)),
+        );
+        assert_eq!(rig.took(), Vec::<String>::new());
+        let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
+        assert_eq!(entries(&mut rig), ran);
+    }
+}

@@ -1,0 +1,552 @@
+//! A control's behaviours: NVDA's overlay classes that define handlers,
+//! scripts or property overrides (`NVDAObjects/behaviors.py` and the
+//! classes of each API), as named values (`docs/design/rewrite/design.md`,
+//! "Behaviours of a control"). [`choose`] decides them from what was read of
+//! the control, the program's rules add or remove some, and each present
+//! behaviour brings those it needs, as an NVDA class brings its bases. A
+//! control of the focus line keeps them, with their facts, in its
+//! [`Composed`]; any other control's are a value of its event, [`Judged`].
+
+use verbatim_model::Role;
+use verbatim_model::class;
+
+use super::announcement::{Presented, Rewrite};
+
+/// A behaviour. A new one is placed in [`Is::ALL`], in its own bit, in
+/// [`Is::needs`], in [`Composed::has`] and in [`choose`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Is {
+    /// Editable text with a caret: `EditableTextWithAutoSelectDetection`
+    /// and its bases (`NVDAObjects/behaviors.py` 239 to 360,
+    /// `editableText.py`).
+    EditableText,
+    /// An item of a Win32 tree view (`NVDAObjects/IAccessible/sysTreeView32.py`
+    /// 46 to 226).
+    TreeViewItem,
+}
+
+impl Is {
+    /// Every behaviour.
+    pub const ALL: [Self; 2] = [Self::EditableText, Self::TreeViewItem];
+
+    /// The behaviours this one brings, as an NVDA class brings its bases.
+    #[must_use]
+    pub const fn needs(self) -> &'static [Self] {
+        match self {
+            Self::EditableText | Self::TreeViewItem => &[],
+        }
+    }
+
+    /// Its place in a [`Behaviours`].
+    const fn bit(self) -> u64 {
+        match self {
+            Self::EditableText => 1,
+            Self::TreeViewItem => 1 << 1,
+        }
+    }
+}
+
+/// A set of behaviours: what [`choose`] answers and the program's rules
+/// change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Behaviours(u64);
+
+impl Behaviours {
+    /// No behaviour.
+    pub const NONE: Self = Self(0);
+
+    /// Whether `is` is in the set.
+    #[must_use]
+    pub const fn has(self, is: Is) -> bool {
+        self.0 & is.bit() != 0
+    }
+
+    /// Adds `is`.
+    pub const fn add(&mut self, is: Is) {
+        self.0 |= is.bit();
+    }
+
+    /// Removes `is`.
+    pub const fn remove(&mut self, is: Is) {
+        self.0 &= !is.bit();
+    }
+
+    /// The behaviours in the set, in [`Is::ALL`]'s order.
+    pub fn iter(self) -> impl Iterator<Item = Is> {
+        Is::ALL.into_iter().filter(move |is| self.has(*is))
+    }
+}
+
+impl FromIterator<Is> for Behaviours {
+    fn from_iter<I: IntoIterator<Item = Is>>(behaviours: I) -> Self {
+        let mut set = Self::NONE;
+        behaviours.into_iter().for_each(|is| set.add(is));
+        set
+    }
+}
+
+/// A focus-line control's behaviours, with the facts of each behaviour that
+/// keeps any, made once at the commit that brings the control into the line.
+/// A behaviour with facts is present exactly when its facts are.
+#[derive(Debug)]
+pub struct Composed {
+    /// The behaviours that keep no facts; written only by [`Composed::new`].
+    plain: Behaviours,
+    edit: Option<EditFacts>,
+}
+
+/// What an edit field keeps: its feature's facts, which [`Composed::edit`]
+/// lends. It keeps none of its own yet: its presence is what the hook's view
+/// reads (`features::focus_text`).
+#[derive(Debug)]
+pub struct EditFacts {}
+
+impl Composed {
+    /// The behaviours `chosen`, with the facts of each that keeps any.
+    #[must_use]
+    pub fn new(chosen: Behaviours) -> Self {
+        let mut plain = chosen;
+        plain.remove(Is::EditableText);
+        Self {
+            plain,
+            edit: chosen.has(Is::EditableText).then_some(EditFacts {}),
+        }
+    }
+
+    /// Whether the control has `is`.
+    #[must_use]
+    pub const fn has(&self, is: Is) -> bool {
+        match is {
+            Is::EditableText => self.edit.is_some(),
+            Is::TreeViewItem => self.plain.has(is),
+        }
+    }
+
+    /// Its behaviours, as a set.
+    #[must_use]
+    pub fn behaviours(&self) -> Behaviours {
+        Is::ALL.into_iter().filter(|is| self.has(*is)).collect()
+    }
+
+    /// An edit field's facts, when it is one.
+    #[must_use]
+    pub const fn edit(&self) -> Option<&EditFacts> {
+        self.edit.as_ref()
+    }
+}
+
+/// What NVDA's predicates read of a control to choose its behaviours:
+/// made where they are chosen, from a read or the values cached with a
+/// tell, and never kept. Each field is `None` when the control has none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClassRead {
+    role: Option<Role>,
+    window_class: Option<String>,
+    text_pattern: Option<bool>,
+}
+
+impl ClassRead {
+    /// A control with `role`, whose nearest window is of `window_class`,
+    /// and which has a UI Automation text pattern when `text_pattern` says
+    /// so; only UI Automation answers that.
+    #[must_use]
+    pub const fn new(
+        role: Option<Role>,
+        window_class: Option<String>,
+        text_pattern: Option<bool>,
+    ) -> Self {
+        Self {
+            role,
+            window_class,
+            text_pattern,
+        }
+    }
+}
+
+/// An event's control's behaviours, as its list's behaviour entries judge
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Judged(Judging);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Judging {
+    /// A focus-line entry's, kept since its commit, or another control's,
+    /// chosen from what was read or cached of it.
+    Chosen(Behaviours),
+    /// Nothing they are chosen from was read or cached, as for an MSAA
+    /// event about a control outside the focus line, whose tell caches no
+    /// value: no behaviour's entry runs.
+    // TODO(port): a read of the control, once such a list has a behaviour's
+    // entry.
+    Unread,
+}
+
+impl Judged {
+    /// Nothing they are chosen from was read or cached, as for an MSAA
+    /// event about a control outside the focus line, whose tell caches no
+    /// value: no behaviour's entry runs.
+    pub const UNREAD: Self = Self(Judging::Unread);
+
+    /// `behaviours`, chosen or kept.
+    #[must_use]
+    pub const fn chosen(behaviours: Behaviours) -> Self {
+        Self(Judging::Chosen(behaviours))
+    }
+
+    /// The behaviours, `None` when they are unread.
+    #[must_use]
+    pub const fn known(self) -> Option<Behaviours> {
+        match self.0 {
+            Judging::Chosen(behaviours) => Some(behaviours),
+            Judging::Unread => None,
+        }
+    }
+}
+
+/// The behaviours of a control read as `read`, under the program's `rules`:
+/// [`choose`], then the rules, then each behaviour's needs.
+#[must_use]
+pub fn of(read: &ClassRead, rules: &Rules<'_>) -> Behaviours {
+    needs(rules.apply(choose(read)))
+}
+
+/// The behaviours NVDA's overlay classes give a control read as `read`: each
+/// API's `findOverlayClasses`, then the window's, in NVDA's order of
+/// predicates (`NVDAObjects/UIA/__init__.py` 1221 to 1497,
+/// `NVDAObjects/IAccessible/__init__.py` 581 to 771,
+/// `NVDAObjects/window/__init__.py` 123 to 151).
+#[must_use]
+pub fn choose(read: &ClassRead) -> Behaviours {
+    let mut chosen = Behaviours::NONE;
+    let window_class = read.window_class.as_deref().map(class::normalize);
+    // UI Automation's, 1222 to 1480.
+    // TODO(port): every predicate before editable text: placeholder menu
+    // items, WPF rows, Excel, Word, toasts, tool tips, Edge, Chromium, PDFs,
+    // DevExpress, progress bars, Control Panel links, column headers, menu
+    // items, combo boxes, list items, dialogs, search fields, suggestions,
+    // Visual Studio, consoles, terminals and list views.
+    // 1481 to 1491: a text pattern, and text that is navigable or can be
+    // selected. Only UI Automation answers whether a control has a text
+    // pattern.
+    // TODO(port): `XamlEditableText` and `WpfTextView` (1486 to 1490), and a
+    // pattern whose `SupportedTextSelection` is not none (1484).
+    if read.text_pattern == Some(true) && navigable(read.role) {
+        chosen.add(Is::EditableText);
+    }
+    // MSAA's, 581 to 771.
+    // TODO(port): Java, unfocusable containers and IAccessible2 text (582 to
+    // 595), the rest of the static map, the special cases after it (621 to
+    // 757) and the window roots (759 to 771).
+    // 599 to 619, by `_staticMap` (2840; its entries 2867 and 2868): a Win32
+    // tree view's items.
+    // NVDA reads a `SysTreeView32` window only through MSAA
+    // (`badUIAWindowClassNames`, `UIAHandler/__init__.py` 109 to 112), as
+    // `verbatim_model::class::BAD` has Verbatim read it, so the class names
+    // the API.
+    if window_class == Some("SysTreeView32")
+        && matches!(read.role, Some(Role::TreeItem | Role::MenuItem))
+    {
+        chosen.add(Is::TreeViewItem);
+    }
+    // TODO(port): the window's classes, `window/__init__.py` 123 to 151.
+    chosen
+}
+
+/// Whether text with this role is navigable, NVDA's `_hasNavigableText` for
+/// a control with a text pattern (`NVDAObjects/__init__.py` 1590 to 1603).
+// TODO(port): the editable state (1599), which Verbatim's states do not
+// carry.
+const fn navigable(role: Option<Role>) -> bool {
+    matches!(
+        role,
+        Some(Role::EditableText | Role::Terminal | Role::Document)
+    )
+}
+
+/// `chosen`, with every behaviour a present one needs, and those they need.
+#[must_use]
+pub fn needs(chosen: Behaviours) -> Behaviours {
+    needs_by(chosen, Is::needs)
+}
+
+fn needs_by(chosen: Behaviours, needs: fn(Is) -> &'static [Is]) -> Behaviours {
+    let mut set = chosen;
+    loop {
+        let wider: Behaviours = set
+            .iter()
+            .flat_map(needs)
+            .copied()
+            .chain(set.iter())
+            .collect();
+        if wider == set {
+            return set;
+        }
+        set = wider;
+    }
+}
+
+/// One layer's `behaviours` rule for a program: the behaviours it removes,
+/// then those it adds (`docs/design/rewrite/extensions-design.md`,
+/// section 8).
+#[derive(Clone, Copy, Debug)]
+pub struct BehaviourRule {
+    remove: Behaviours,
+    add: Behaviours,
+}
+
+impl BehaviourRule {
+    /// The rule that removes `remove`, then adds `add`.
+    #[must_use]
+    pub const fn new(remove: Behaviours, add: Behaviours) -> Self {
+        Self { remove, add }
+    }
+}
+
+/// The rules of the modules loaded for a control's program that change what
+/// it is: each layer's `behaviours` rule and node rules, lowest layer first.
+#[derive(Debug)]
+pub struct Rules<'a> {
+    behaviours: &'a [BehaviourRule],
+    nodes: &'a [Rewrite],
+}
+
+impl<'a> Rules<'a> {
+    /// No rule.
+    pub const NONE: Rules<'static> = Rules {
+        behaviours: &[],
+        nodes: &[],
+    };
+
+    /// The `behaviours` rules and node rules given, lowest layer first.
+    #[must_use]
+    pub const fn new(behaviours: &'a [BehaviourRule], nodes: &'a [Rewrite]) -> Self {
+        Self { behaviours, nodes }
+    }
+
+    /// The rules in force.
+    // TODO(port): the modules loaded for the control's program
+    // (`docs/design/rewrite/extensions-design.md`, sections 7 and 8).
+    #[must_use]
+    pub const fn loaded() -> Rules<'static> {
+        Rules::NONE
+    }
+
+    /// `chosen`, changed by each layer's `behaviours` rule, the lowest first,
+    /// so the highest layer's wins.
+    #[must_use]
+    pub fn apply(&self, chosen: Behaviours) -> Behaviours {
+        self.behaviours.iter().fold(chosen, |mut set, rule| {
+            rule.remove.iter().for_each(|is| set.remove(is));
+            rule.add.iter().for_each(|is| set.add(is));
+            set
+        })
+    }
+
+    /// Applies the node rules to `presented`, the lowest layer first.
+    pub(crate) fn present(&self, presented: &mut Presented) {
+        for rule in self.nodes {
+            presented.rewrite(rule.clone());
+        }
+    }
+}
+
+/// A behaviour's property override.
+pub type Override = fn(&mut Presented);
+
+/// Every behaviour's property overrides, applied top to bottom to a control
+/// that has the behaviour, so a later entry wins: the more specific class is
+/// written lower, as it shadows the general one in NVDA's order
+/// (`NVDAObjects/__init__.py` 180 to 185).
+pub const PRESENT: &[(Is, Override)] = &[(Is::TreeViewItem, super::tree_view::present)];
+
+/// `presented`, with the overrides of `list` that `behaviours` has, top to
+/// bottom.
+pub(crate) fn present_by(
+    presented: &mut Presented,
+    behaviours: Behaviours,
+    list: &[(Is, Override)],
+) {
+    for (is, change) in list {
+        if behaviours.has(*is) {
+            change(presented);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::Role;
+
+    use super::{
+        BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, needs_by,
+        present_by,
+    };
+    use crate::features::announcement::{Change, Presented, Rewrite};
+    use crate::features::{FocusRead, FocusReadFields};
+
+    fn set(behaviours: &[Is]) -> Behaviours {
+        behaviours.iter().copied().collect()
+    }
+
+    fn class(role: Role, window_class: &str, text_pattern: Option<bool>) -> ClassRead {
+        ClassRead::new(Some(role), Some(window_class.to_owned()), text_pattern)
+    }
+
+    fn read(role: Role) -> FocusRead {
+        FocusRead::new(FocusReadFields {
+            name: None,
+            role: Some(role),
+            value: Some("2".to_owned()),
+            states: None,
+            description: None,
+        })
+    }
+
+    #[test]
+    fn each_layers_rule_removes_then_adds_and_the_highest_layer_wins() {
+        let built_in = BehaviourRule::new(set(&[Is::EditableText]), set(&[Is::TreeViewItem]));
+        let installed = BehaviourRule::new(set(&[Is::TreeViewItem]), set(&[Is::EditableText]));
+        let one = [built_in];
+        let removes_and_adds = Rules::new(&one, &[]);
+        assert_eq!(
+            removes_and_adds.apply(set(&[Is::EditableText])),
+            set(&[Is::TreeViewItem])
+        );
+        let two = [built_in, installed];
+        let both = Rules::new(&two, &[]);
+        assert_eq!(
+            both.apply(set(&[Is::EditableText])),
+            set(&[Is::EditableText])
+        );
+        assert_eq!(
+            Rules::NONE.apply(set(&[Is::TreeViewItem])),
+            set(&[Is::TreeViewItem])
+        );
+    }
+
+    #[test]
+    fn a_base_a_rule_removed_comes_back_with_a_behaviour_that_needs_it() {
+        // A table in which a tree view item is a kind of edit field, and
+        // that brings a tree view item in turn: the needs are followed
+        // until nothing more is added.
+        fn needs(is: Is) -> &'static [Is] {
+            match is {
+                Is::EditableText => &[Is::TreeViewItem],
+                Is::TreeViewItem => &[Is::EditableText],
+            }
+        }
+        let rule = [BehaviourRule::new(
+            set(&[Is::TreeViewItem]),
+            Behaviours::NONE,
+        )];
+        let removed = Rules::new(&rule, &[]);
+        let left = removed.apply(set(&[Is::EditableText, Is::TreeViewItem]));
+        assert_eq!(left, set(&[Is::EditableText]));
+        assert_eq!(
+            needs_by(left, needs),
+            set(&[Is::EditableText, Is::TreeViewItem])
+        );
+        assert_eq!(needs_by(Behaviours::NONE, needs), Behaviours::NONE);
+        assert_eq!(super::needs(set(&Is::ALL)), set(&Is::ALL));
+    }
+
+    #[test]
+    fn a_composed_control_has_exactly_the_behaviours_chosen() {
+        for is in Is::ALL {
+            let composed = Composed::new(set(&[is]));
+            for other in Is::ALL {
+                assert_eq!(composed.has(other), other == is, "{is:?} has {other:?}");
+            }
+            assert_eq!(composed.behaviours(), set(&[is]));
+            assert_eq!(composed.edit().is_some(), is == Is::EditableText);
+        }
+        assert_eq!(Composed::new(set(&Is::ALL)).behaviours(), set(&Is::ALL));
+        assert_eq!(
+            Composed::new(Behaviours::NONE).behaviours(),
+            Behaviours::NONE
+        );
+    }
+
+    #[test]
+    fn a_text_pattern_with_navigable_text_is_an_edit_field_and_a_win32_tree_views_items_are_its_items()
+     {
+        let chosen = |role, window, pattern| super::choose(&class(role, window, pattern));
+        assert_eq!(
+            chosen(Role::Document, "RichEditD2DPT", Some(true)),
+            set(&[Is::EditableText])
+        );
+        assert_eq!(
+            chosen(Role::EditableText, "Edit", Some(true)),
+            set(&[Is::EditableText])
+        );
+        assert_eq!(
+            chosen(Role::Document, "RichEditD2DPT", Some(false)),
+            Behaviours::NONE
+        );
+        assert_eq!(
+            chosen(Role::ListItem, "DirectUIHWND", Some(true)),
+            Behaviours::NONE
+        );
+        assert_eq!(
+            chosen(Role::TreeItem, "SysTreeView32", None),
+            set(&[Is::TreeViewItem])
+        );
+        assert_eq!(
+            chosen(Role::MenuItem, "SysTreeView32", None),
+            set(&[Is::TreeViewItem])
+        );
+        let windows_forms = "WindowsForms10.SysTreeView32.app.0.1";
+        assert_eq!(
+            chosen(Role::TreeItem, windows_forms, None),
+            set(&[Is::TreeViewItem])
+        );
+        assert_eq!(chosen(Role::TreeItem, "QWidget", None), Behaviours::NONE);
+        assert_eq!(chosen(Role::List, "SysTreeView32", None), Behaviours::NONE);
+    }
+
+    #[test]
+    fn a_later_override_wins_and_the_node_rules_apply_last() {
+        let list: &[(Is, Override)] = &[
+            (Is::EditableText, |presented| {
+                presented.set_value(Some("first".to_owned()));
+            }),
+            (Is::TreeViewItem, |presented| {
+                presented.set_value(Some("second".to_owned()));
+            }),
+            (Is::EditableText, |presented| {
+                presented.set_value(Some("third".to_owned()));
+            }),
+        ];
+        let read = read(Role::MenuItem);
+        let mut presented = Presented::read(&read);
+        present_by(
+            &mut presented,
+            set(&[Is::EditableText, Is::TreeViewItem]),
+            list,
+        );
+        assert_eq!(presented.value(), Some("third"));
+        let mut presented = Presented::read(&read);
+        present_by(&mut presented, set(&[Is::TreeViewItem]), list);
+        assert_eq!(presented.value(), Some("second"));
+        // The tree view item's own override makes it a tree item with no
+        // value; a node rule, applied after it, sets the value again.
+        let item = Judged::chosen(set(&[Is::TreeViewItem]));
+        let presented = Presented::of(&read, item, &Rules::NONE);
+        assert_eq!(
+            (presented.role(), presented.value()),
+            (Some(Role::TreeItem), None)
+        );
+        let named = Change::To(Some("level 2".to_owned()));
+        let rule = Rewrite::new(Change::Keep, named, Change::Keep, Change::Keep);
+        let rules = [rule];
+        let presented = Presented::of(&read, item, &Rules::new(&[], &rules));
+        assert_eq!(presented.role(), Some(Role::TreeItem));
+        assert_eq!(presented.value(), Some("level 2"));
+        // A control whose behaviours are unread is presented as read.
+        let presented = Presented::of(&read, Judged::UNREAD, &Rules::NONE);
+        assert_eq!(
+            (presented.role(), presented.value()),
+            (Some(Role::MenuItem), Some("2"))
+        );
+    }
+}

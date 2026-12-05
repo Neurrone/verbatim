@@ -2,6 +2,7 @@
 //! shell and for every peer, each with its [`Side`] of the protocol, so a
 //! request or a cancel that breaks it fails whichever test sent it.
 
+mod behaviours;
 mod cx;
 mod events;
 mod focus;
@@ -442,8 +443,9 @@ fn text(speech: &Speech) -> String {
         .segments()
         .iter()
         .map(|segment| match &segment.content {
-            SegmentContent::Text(text) => text.as_str(),
-            _ => "",
+            SegmentContent::Text(text) => text.clone(),
+            SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
+            _ => String::new(),
         });
     texts.collect()
 }

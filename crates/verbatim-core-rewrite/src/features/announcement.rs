@@ -8,6 +8,7 @@ pub mod default;
 use verbatim_model::{Role, StateSet};
 
 use crate::features::FocusRead;
+use crate::features::behaviours::{self, Judged, PRESENT, Rules};
 use crate::machinery::cx::Cx;
 use crate::machinery::what::On;
 
@@ -48,11 +49,21 @@ pub struct Presented {
 }
 
 impl Presented {
-    /// What `read` presents.
-    // TODO(port): behaviours' property overrides and the node rules
-    // (`docs/design/rewrite/design.md`), which come with behaviours.
+    /// What `read` presents of a control with `behaviours`: what was read,
+    /// with each behaviour's overrides ([`PRESENT`]), then the node rules. A
+    /// control whose behaviours are unread is presented with no override.
     #[must_use]
-    pub fn of(read: &FocusRead) -> Self {
+    pub fn of(read: &FocusRead, behaviours: Judged, rules: &Rules<'_>) -> Self {
+        let mut presented = Self::read(read);
+        if let Some(behaviours) = behaviours.known() {
+            behaviours::present_by(&mut presented, behaviours, PRESENT);
+        }
+        rules.present(&mut presented);
+        presented
+    }
+
+    /// What `read` says, with nothing overridden.
+    pub(crate) fn read(read: &FocusRead) -> Self {
         Self {
             name: read.name().cloned(),
             role: read.role().copied(),
@@ -60,6 +71,16 @@ impl Presented {
             states: read.states().copied().unwrap_or_default(),
             description: read.description().cloned(),
         }
+    }
+
+    /// Overrides its role.
+    pub(crate) fn set_role(&mut self, role: Option<Role>) {
+        self.role = role;
+    }
+
+    /// Overrides its value.
+    pub(crate) fn set_value(&mut self, value: Option<String>) {
+        self.value = value;
     }
 
     /// Its name.
@@ -107,8 +128,9 @@ impl Presented {
     }
 }
 
-/// A hook's changes to an event's properties.
-#[derive(Debug)]
+/// A hook's changes to an event's properties, or a node rule's to a
+/// control's.
+#[derive(Clone, Debug)]
 pub struct Rewrite {
     name: Change<Option<String>>,
     value: Change<Option<String>>,

@@ -7,7 +7,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Property memoised on the object
 
 - NVDA: caches a property for one core cycle (`AutoPropertyObject`, cleared by the pump) or for the object's life by assignment. `api.py:394`; `NVDAObjects/IAccessible/__init__.py:2399` to 2403; `NVDAObjects/window/winword.py:1707` to 1723; `NVDAObjects/UIA/__init__.py:1148`; `UIAHandler/__init__.py:1459` and 1488; `browseMode.py:2445`; `NVDAObjects/behaviors.py:198`; `eventHandler.py:204`; `NVDAObjects/__init__.py:1134`.
-- Verbatim: read it again in the job's batch, whose per-read type holds what that batch asked. A value used beyond one job lives in the record of the owner it describes, usually the committed focus's `FocusKind`. A memo on the outpost's element only where it saves calls, cannot change speech and a measurement shows a missed budget, marked `PERF(port)` and as a guess (Claude, 2026-12-03: whether the memo can change speech decides).
+- Verbatim: read it again in the job's batch, whose per-read type holds what that batch asked. A value used beyond one job lives in the record of the owner it describes, usually a behaviour's facts in the focus line entry's `Composed` ([the state plan](state.md#core-the-focus)). A memo on the outpost's element only where it saves calls, cannot change speech and a measurement shows a missed budget, marked `PERF(port)` and as a guess (Claude, 2026-12-03: whether the memo can change speech decides).
 - Trap: a memo on a reader's element that changes speech is a copy Core cannot see expire; a memo in Core keyed by an object's identity outlives the object.
 
 ### Time-bounded cache
