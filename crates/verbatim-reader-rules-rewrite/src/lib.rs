@@ -20,3 +20,5 @@ pub mod values;
 pub mod worker;
 #[cfg(feature = "world")]
 pub mod world;
+
+pub use node::nearest_window;

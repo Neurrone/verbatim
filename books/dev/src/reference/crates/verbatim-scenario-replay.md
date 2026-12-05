@@ -30,13 +30,13 @@ the product's own `DecisionMachine`. Passing a key to the recorded program
 releases the program's reaction. A key that the recorded program was passed, and
 that the replay never passes, is a miss, which fails its step and every later one.
 
-The caret feature fills in both functions of `Keyboard`, as Core does not publish
-what they need yet. A test can set them too:
+What the hook asks of Core is answered by Core's own `features.rs`, so a feature
+that adds its line there needs no change here. A test can set both functions of
+`Keyboard`:
 
-- `permit` says whether the focus lets keys be held. It lets none be held until
-  then, so every key passes at once.
-- `job` gives the job that a gesture queues, none until then. When Core has its
-  command table, its own type replaces `probe::Job`.
+- `focus_text` says what text the focus has. Keys are held for a text field, and
+  in a terminal all but Enter. The hook's other conditions are under "Limits".
+- `command` gives the job that a gesture queues.
 
 ## Speech
 
@@ -59,13 +59,16 @@ the effect, and the loop does not compile until it is handled.
 ## The report
 
 `cargo xtask scenario replay [<name>...]` runs the crate's program, which replays
-both worlds of each scenario and compares each step's speech with NVDA's run on
-that world, exactly (`report.rs`). A run fails if the headings in `nvda.txt` are not
-the recording's steps. `files::expected` of
-[verbatim-scenario](verbatim-scenario.md) takes out the lines that need a piece of
-Verbatim that is not built. Each failing step is printed, starting with `FAILED`,
-and so is a run that a panic stopped. The traces are in
-`target/scenario-replay/<name>/`.
+both worlds of each scenario named, or of every one that has recordings. It compares
+each step's speech with NVDA's run on that world, exactly but for spaces in a row,
+which count as one (`report.rs`). A run fails if the headings in `nvda.txt` are not
+the recording's steps. Each failing step is printed, starting with `FAILED`, and so
+is a run that a panic stopped. The traces are in `target/scenario-replay/<name>/`.
+
+What cannot be judged is printed too, starting with `not judged`: each step after the
+one a run stopped in, and each line of NVDA's that needs a piece of Verbatim that is
+not built, which `files::expected` of [verbatim-scenario](verbatim-scenario.md) takes
+out.
 
 A step also fails for a read or a deed that the recording does not answer. A key's
 fails every later step too. One before the first step is printed and fails nothing.
@@ -75,23 +78,47 @@ never returns from a job that goes on for ever without waiting.
 
 ## What stands in for the rest
 
-- `event.rs` does what Windows' callbacks will do for the listener. It
-  translates only the kinds of event Core has asked for, as only those are
-  hooked.
+- `event.rs` does what Windows' callbacks will do. For the listener it translates
+  only the kinds of event Core has asked for, as only those are hooked. An outpost
+  hears the UI Automation events of each object Core watches, from the time its
+  worker registers for them: the caret's moves, the changes of the properties NVDA
+  follows on a focus, and for the extended group the text's.
 - The supervisor starts each reader at once. It and the speech process keep the
   protocol's rules, through `verbatim-model`'s `fixtures::Side`.
 - Core's shell answers from the world which windows are hung and which are in
   use.
 
 Anything else stops the run with a panic that names it, the time and the step:
-Shift pausing speech, a sound, the clipboard, an outpost's watch on an object, an event that
-brings a payload, foreground events of the shell alone, and whatever would end a reader. So does a defect, a malformed
+Shift pausing speech, a sound, the clipboard, a watch on a terminal or on an extra object
+such as the parent of a slider's thumb, a desktop event that brings a payload, foreground events of the shell alone, and whatever would end a reader. So does a defect, a malformed
 message, or an item no feature takes.
 
 ## Limits
 
+- These conditions of the keyboard hook (`crates/verbatim-input-windows/src/hook.rs`)
+  are not applied:
+  - While the window in front is not the one that Core's view names, or Core has
+    published no view, no key is held or deferred. The recorder reads the window in
+    front only as an event comes, which is when Core is told too, so a recording does
+    not say how long the two differed.
+  - While that window's integrity is higher than Verbatim's, or is not known, no key
+    is held or deferred.
+  - While an input method or a keyboard text service composes, Enter is not held.
+  - With Num Lock on, the numpad's operators type and are no commands. It is always
+    off here.
+  - A command pressed with Alt or the Windows key, or with Control and Shift, is
+    followed by a key that does nothing, so that letting go of those does nothing
+    either. None is sent here.
+  - After a switch to another desktop, such as the secure one, the keys held and
+    deferred before it and the modifiers are forgotten, but for an Alt still down.
+  - A key that Verbatim itself typed cancels no speech and is never held or deferred.
+    Every recorded key counts as the user's.
+  - A key that comes while the hook decides another passes.
 - A held key that repeats in a text gives a release for each press, and the
-  recording has one. No trial recording does that.
+  recording has one. The first step of `fast_keys_in_notepad` does that, so the
+  scenario always fails, its later steps with the first.
+- The last step of `focus_moves_fast` presses Shift, which stops the run, so it
+  always fails.
 - A caret that moved is found only once its UI Automation event comes, 8 to 18 ms
   after the key. Code that reads the caret once, at an earlier `WinEvent`, finds the
   old one here and may find the new one live.
@@ -101,4 +128,5 @@ message, or an item no feature takes.
   tests of real Windows behaviour and the end-to-end runs cover those.
 - A program's exit and a window's destruction are not told. `switching_windows`
   closes a program in its first step. Core then keeps its reader, which changes
-  no speech.
+  no speech. A watch on something that has gone does not end either.
+- A terminal's events are not told.

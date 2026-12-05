@@ -10,8 +10,10 @@ use verbatim_model::peer::batch::{Batch, BatchStep, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
     Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, Outcome as Ending,
-    Part, Position, ProcessKey, ToPeer,
+    Part, Position, ProcessKey, RequestNumber, ToPeer,
 };
+use verbatim_model::request::FollowGroup;
+use verbatim_world::format::ElementId;
 use verbatim_world::{LoadError, Server, SimTime, World};
 
 use crate::arena::Names;
@@ -165,6 +167,16 @@ impl Bench {
         let worker = self.workers.get_mut(&id)?;
         worker.platform.now = SimTime(now);
         Some((id, worker.run(job, names)))
+    }
+
+    /// Each element its workers are registered on, with its watch and group.
+    pub fn registered(&self) -> impl Iterator<Item = (&ElementId, RequestNumber, FollowGroup)> {
+        let workers = self.workers.values();
+        let watches = workers.flat_map(|worker| &worker.platform.registered);
+        watches.flat_map(|(watch, on)| {
+            let elements = on.iter().flatten();
+            elements.map(|(element, group)| (element, *watch, *group))
+        })
     }
 
     /// How many objects a worker keeps.

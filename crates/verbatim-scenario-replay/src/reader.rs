@@ -5,15 +5,18 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use verbatim_listener_logic_rewrite::{self as listener, Listener};
-use verbatim_model::event_kind::EventKind;
+use verbatim_model::event_kind::EventKind as Kind;
 use verbatim_model::peer::{Time, ToPeer};
 use verbatim_outpost_logic_rewrite::{self as outpost, Outpost};
 use verbatim_reader_rules_rewrite::bench::Bench;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::{Front, Heard};
+use verbatim_reader_rules_rewrite::event::Front;
 use verbatim_reader_rules_rewrite::worker::Outcome;
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
+use verbatim_world::format::{Event, EventKind};
 use verbatim_world::{Server, SimTime};
+
+use super::event;
 
 /// What a reader is given.
 #[derive(Debug)]
@@ -22,8 +25,6 @@ pub(crate) enum Given {
     Message(ToPeer),
     /// What a worker's calls gave.
     Completed(WorkerId, Outcome<Element>),
-    /// An event, which the listener alone hears.
-    Heard(Box<Heard<Element>>),
     /// What was due is.
     Due,
 }
@@ -31,7 +32,7 @@ pub(crate) enum Given {
 #[derive(Debug)]
 enum Root {
     /// The listener's, with the kinds of event it hears.
-    Listener(Box<Listener<Element>>, BTreeSet<EventKind>),
+    Listener(Box<Listener<Element>>, BTreeSet<Kind>),
     Outpost(Box<Outpost<Element>>),
 }
 
@@ -56,16 +57,8 @@ impl Reader {
         Self { root, bench }
     }
 
-    /// The kinds of event it hears, for the listener.
-    pub(crate) const fn hooked(&self) -> Option<&BTreeSet<EventKind>> {
-        match &self.root {
-            Root::Listener(_, kinds) => Some(kinds),
-            Root::Outpost(_) => None,
-        }
-    }
-
     /// Has the listener hear these kinds of event in place of the last.
-    pub(crate) fn hook(&mut self, to: &BTreeSet<EventKind>) {
+    pub(crate) fn hook(&mut self, to: &BTreeSet<Kind>) {
         if let Root::Listener(_, kinds) = &mut self.root {
             kinds.clone_from(to);
         }
@@ -89,7 +82,6 @@ impl Reader {
                     Given::Completed(worker, outcome) => {
                         listener::Input::Completed(worker, outcome)
                     }
-                    Given::Heard(heard) => listener::Input::Heard(*heard),
                     Given::Due => {
                         listener::Input::Due(Front::read(&mut self.bench.platform(now.0)))
                     }
@@ -100,12 +92,38 @@ impl Reader {
                 let input = match given {
                     Given::Message(message) => outpost::Input::Core(message),
                     Given::Completed(worker, outcome) => outpost::Input::Completed(worker, outcome),
-                    Given::Heard(heard) => panic!("an outpost was given {heard:?}"),
                     Given::Due => outpost::Input::Due,
                 };
                 stepping(|| root.step(input, at))
             }
         };
+        self.bench.take(effects);
+    }
+
+    /// Gives its root a recorded event, if it hears it: the listener by its
+    /// kind, and an outpost under each watch on the event's element itself.
+    pub(crate) fn hear(&mut self, event: (usize, &Event), now: SimTime) {
+        let (server, at) = (&self.bench.server, Time(now.0));
+        let mut effects = Vec::new();
+        match &mut self.root {
+            Root::Listener(root, kinds) => {
+                if let Some(heard) = event::heard(server, now, kinds, event) {
+                    effects = stepping(|| root.step(listener::Input::Heard(heard), at));
+                }
+            }
+            Root::Outpost(root) => {
+                let EventKind::Uia { sender, .. } = &event.1.kind else {
+                    return;
+                };
+                let watches = self.bench.registered();
+                for (_, watch, group) in watches.filter(|(element, ..)| *element == sender) {
+                    if let Some((window, heard)) = event::watched(server, now, group, event) {
+                        let input = outpost::Input::Heard(watch, window, heard);
+                        effects.extend(stepping(|| root.step(input, at)));
+                    }
+                }
+            }
+        }
         self.bench.take(effects);
     }
 }

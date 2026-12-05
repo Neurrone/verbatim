@@ -5,12 +5,13 @@ use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, channel};
 
 use verbatim_core_rewrite::{Clipboard, Cx, Speech, probe};
-use verbatim_input::HoldPermit;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Filters, Subject};
-use verbatim_model::peer::{NoAnswer, property_set, props, step};
-use verbatim_model::request::NodeWindow;
-use verbatim_model::{KeySeq, Pid, WindowHandle};
+use verbatim_model::peer::batch::{Filters, Subject, WindowOf};
+use verbatim_model::peer::{NoAnswer, Tell, property_set, props, step};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::request::{FollowGroup, NodeWindow};
+use verbatim_model::tell::Payload;
+use verbatim_model::{Backend, FocusTextKind, KeySeq, Pid, WindowHandle};
 use verbatim_scenario_replay::Replay;
 use verbatim_scenario_replay::report::{Run, token};
 use verbatim_world::format::ElementId;
@@ -45,26 +46,30 @@ thread_local! {
 /// A replay in which Verbatim's own commands take no key, so that a test's
 /// speech is the only speech after a key.
 fn replay(world: &str) -> Replay {
-    // Notepad is in front in each recording's setup.
-    const IN_FRONT: SimTime = SimTime(20_000_000);
     let mut replay = Replay::new(world).expect("the recording loads");
-    replay.keyboard.permit = |_| HoldPermit::None;
-    replay.keyboard.job = |_| None;
+    replay.keyboard.focus_text = |_| FocusTextKind::None;
+    replay.keyboard.command = |_, _| None;
+    // Notepad is in front in each recording's setup.
+    NOTEPAD.set(Some(in_front(&replay, 20_000_000)));
+    replay
+}
+
+/// The window in front at a time.
+fn in_front(replay: &Replay, at: u64) -> NodeWindow {
+    let at = SimTime(at);
     let mut server = replay.server.borrow_mut();
-    let front = server.foreground_window(IN_FRONT);
+    let front = server.foreground_window(at);
     let front = front.expect("it was recorded").expect("a window");
-    let facts = server.window(IN_FRONT, front).expect("it was recorded");
-    drop(server);
+    let facts = server.window(at, front).expect("it was recorded");
     let handle = WindowHandle(front.0);
-    NOTEPAD.set(Some(NodeWindow {
+    NodeWindow {
         handle,
         top_level: handle,
         root_owner: handle,
         process: Some(Pid(facts.pid)),
         thread: facts.tid,
         desktop: false,
-    }));
-    replay
+    }
 }
 
 fn notepad() -> NodeWindow {
@@ -85,6 +90,29 @@ fn ask_focus(replay: &mut Replay, at: u64) -> Receiver<Result<Option<String>, No
         let read = cx.ask(&notepad(), read).await;
         let name = read.map(|read| read.name().cloned());
         tell.send(name).expect("the test waits for it");
+        Ok(())
+    });
+    replay.probe(SimTime(at), job);
+    told
+}
+
+/// An event of a watch: when, its kind and what it brings.
+type Watched = (u64, EventKind, Payload);
+
+/// Has Core watch `subject`, of `window`'s program, from `at` on. The record
+/// keeps the watch.
+fn watch(replay: &mut Replay, at: u64, window: NodeWindow, subject: Subject) -> Receiver<Watched> {
+    let (tell, told) = channel();
+    let job = probe::Job::new("watches", move |mut cx: Cx| async move {
+        let read = step::Read::<Named>::of(subject).with_node();
+        let found = cx.ask(&window, read).await.expect("it is there");
+        let each = move |event: Tell| {
+            let watched = (event.at.0, event.kind, event.payload.clone());
+            tell.send(watched).expect("the test waits for it");
+            probe::told(event)
+        };
+        cx.watch(&found.node, FollowGroup::Base, each)
+            .keep(|core, watch| core.features.probe.keep_follow(Some(watch)));
         Ok(())
     });
     replay.probe(SimTime(at), job);
@@ -164,9 +192,9 @@ async fn caret(cx: &mut Cx) -> Result<u32, NoAnswer> {
 /// caret is before it sends the key, straight after, and 20 ms later.
 fn holding(world: &str) -> Replay {
     let mut replay = replay(world);
-    replay.keyboard.permit = |_| HoldPermit::HoldAndDefer;
-    replay.keyboard.job = |_| {
-        Some(probe::Job::new("caret", |mut cx: Cx| async move {
+    replay.keyboard.focus_text = |_| FocusTextKind::Field;
+    replay.keyboard.command = |_, _| {
+        let job = probe::Job::new("caret", |mut cx: Cx| async move {
             let before = caret(&mut cx).await?;
             cx.send_key()?;
             let straight_after = caret(&mut cx).await?;
@@ -177,7 +205,8 @@ fn holding(world: &str) -> Replay {
             let later = caret(&mut cx).await?;
             cx.say(format!("{before} {straight_after} {later}"));
             Ok(())
-        }))
+        });
+        Some(job.into())
     };
     replay
 }
@@ -392,6 +421,47 @@ fn speech_equal_to_nvdas_passes() {
 }
 
 #[test]
+fn spaces_in_a_row_are_judged_as_one_and_printed_as_they_are() {
+    let mut replay = holding(CARET);
+    while replay.release().is_some() {}
+    for said in &mut replay.said {
+        said.words = said.words.replace("6 6", "6   6");
+    }
+    let said = ["0 0  1", "1 1 6", "6 6 23", "23 23 17"].into_iter();
+    let steps = STEPS.into_iter().zip(said);
+    let steps = steps.map(|(heading, said)| format!("{heading}\nsay {said}\n"));
+    let nvda: String = steps.collect();
+    let report = run(&nvda).judge(&replay, None);
+    assert_eq!(report, Ok("passed notepad_caret, world 1\n".to_owned()));
+
+    let nvda = nvda.replace("0 0  1", "0 0  2").replace("6 6 23", "66 23");
+    let report = run(&nvda).judge(&replay, None);
+    assert_eq!(failed(&report), [STEPS[0], STEPS[2]]);
+    let report = report.expect_err("it fails");
+    for speech in [
+        "  say 0 0  2\nVerbatim:\n  say 0 0 1\n",
+        "  say 66 23\nVerbatim:\n  say 6   6 23\n",
+    ] {
+        assert!(report.contains(speech), "{report}");
+    }
+}
+
+#[test]
+fn a_line_that_waits_for_a_piece_of_verbatim_is_printed_as_not_judged() {
+    const NVDA: &str = include_str!(
+        "../../verbatim-core-rewrite/src/features/focus/scenarios/switching_windows/nvda.txt"
+    );
+    let run = Run::new("switching_windows", 1, SWITCHING, NVDA).expect("a run");
+    let report = run.judge(&replay(SWITCHING), None);
+    let report = report.expect_err("it fails");
+    let expected = "not judged: switching_windows, world 1, step 1: press downarrow, then close: \
+                    cut This line goes on for long enough to be playing when another window \
+                    comes forward\n";
+    assert!(report.starts_with(expected), "{report}");
+    assert_eq!(report.matches("not judged").count(), 1, "{report}");
+}
+
+#[test]
 fn a_miss_fails_its_step_and_a_keys_every_later_one() {
     let mut replay = replay(CARET);
     for now in [20_000_000, 54_000_000] {
@@ -433,6 +503,9 @@ fn a_stopped_run_fails_the_step_it_stopped_in() {
     assert_eq!(failed(&run(NVDA).judge(&replay, Some("why"))), STEPS[..2]);
     let report = report.expect_err("it fails");
     assert!(report.contains("\nthe run stopped: why\n"), "{report}");
+    let later = STEPS[2..].iter();
+    let later = later.map(|step| format!("not judged: notepad_caret, world 1, {step}\n"));
+    assert!(report.ends_with(&later.collect::<String>()), "{report}");
 }
 
 /// The element has a newer read, which does not count until the next key is
@@ -488,6 +561,78 @@ fn letting_go_of_an_answers_objects_takes_no_time() {
     until(&mut replay, 25_000_000);
     let answered = when(&replay, ASKED, "Done(Caret(");
     assert_eq!(answered, [5_000, 10_000, 15_000].map(|after| ASKED + after));
+}
+
+/// Each caret's event comes 8 to 19 ms after its key. The clock's name changes
+/// meanwhile too, which is not the text's.
+#[test]
+fn a_watched_text_tells_each_move_of_its_caret_and_nothing_else() {
+    for world in [CARET, CARET_AGAIN] {
+        let mut replay = replay(world);
+        let watched = watch(&mut replay, 25_000_000, notepad(), Subject::Focus);
+        every_step_replays(&mut replay, 4);
+        let pressed = "extended: true, released: false }: Ok(())";
+        let keys = when(&replay, 25_000_000, pressed);
+        let events = Vec::from_iter(watched.try_iter());
+        assert_eq!((keys.len(), events.len()), (4, 4), "{events:?}");
+        for (key, (at, kind, payload)) in keys.into_iter().zip(events) {
+            assert!((8_000..=19_000).contains(&(at - key)), "{key} {at}");
+            assert_eq!(kind, EventKind::UiaTextSelectionChanged);
+            assert_eq!(payload, Payload::None);
+        }
+    }
+}
+
+/// The caret moves twice before the watch ends, and twice after.
+#[test]
+fn a_dropped_watch_tells_nothing_more() {
+    const ENDS: u64 = 50_000_000;
+    let mut replay = replay(CARET);
+    let watched = watch(&mut replay, 25_000_000, notepad(), Subject::Focus);
+    let ends = probe::Job::new("ends", |mut cx: Cx| async move {
+        cx.change(|core| core.features.probe.keep_follow(None));
+        Ok(())
+    });
+    replay.probe(SimTime(ENDS), ends);
+    every_step_replays(&mut replay, 4);
+    let events = Vec::from_iter(watched.try_iter());
+    assert!(events.iter().all(|(at, ..)| *at < ENDS));
+    assert_eq!(events.len(), 2, "{events:?}");
+}
+
+#[test]
+fn a_watch_on_file_explorers_item_replays() {
+    const OPENED: u64 = 62_100_000;
+    for world in [SWITCHING, SWITCHING_AGAIN] {
+        let mut replay = replay(world);
+        let explorer = in_front(&replay, OPENED);
+        assert_ne!(explorer, notepad());
+        let _watched = watch(&mut replay, OPENED, explorer, Subject::Focus);
+        every_step_replays(&mut replay, 3);
+    }
+}
+
+/// File Explorer's window gets its title as it opens, told four times.
+#[test]
+fn a_changed_property_is_told_with_its_value() {
+    const OPENED: u64 = 33_700_000;
+    let mut replay = replay(SWITCHING);
+    let explorer = in_front(&replay, OPENED);
+    let subject = Subject::Window {
+        which: WindowOf::Handle(explorer.handle),
+        backend: Backend::Uia,
+        visible: false,
+    };
+    let watched = watch(&mut replay, OPENED, explorer, subject);
+    until(&mut replay, 34_000_000);
+    let title = "verbatim-e2e-switching_windows-explorer-folder-mx9eyr20 - File Explorer";
+    let payload = Payload::PropertyChanged {
+        property: PropertyId::Name,
+        value: Some(PropertyValue::Text(title.to_owned())),
+    };
+    let told = [33_839_265, 33_863_241, 33_891_152, 33_944_890];
+    let told = told.map(|at| (at, EventKind::UiaPropertyChanged, payload.clone()));
+    assert_eq!(Vec::from_iter(watched.try_iter()), told);
 }
 
 /// The focus goes from Notepad to a folder's window 3 ms after the question.

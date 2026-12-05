@@ -3,10 +3,9 @@
 
 use std::collections::VecDeque;
 
-use verbatim_core_rewrite::Speech;
 use verbatim_model::peer::Item;
 use verbatim_model::{
-    KeySeq, SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceId,
+    KeySeq, SpeechPriority, Theme, ThemeOptions, TraceId, Utterance, UtteranceId, UtteranceSegment,
 };
 use verbatim_speech::{ActiveTheme, SpeechItem, ThemeHandle, ThemePresenter};
 use verbatim_world::SimTime;
@@ -53,12 +52,12 @@ impl Speaker {
         now: SimTime,
         utterance: UtteranceId,
         fence: KeySeq,
-        speech: &Speech,
+        speech: &[UtteranceSegment],
     ) -> Result<Spoken, String> {
         let says = Utterance {
             trace_id: TraceId::mint(),
             priority: SpeechPriority::Queued,
-            segments: speech.segments().to_vec(),
+            segments: speech.to_vec(),
             source: None,
             validity: None,
             say_all: false,
@@ -115,7 +114,7 @@ impl Speaker {
 #[cfg(test)]
 mod tests {
     use verbatim_model::peer::fixtures::text;
-    use verbatim_model::{SegmentContent, SpeechMark, State, UtteranceSegment};
+    use verbatim_model::{SegmentContent, SpeechMark, State};
 
     use super::*;
 
@@ -127,9 +126,9 @@ mod tests {
     }
 
     /// Two letters, 120 ms long, with a mark between them and one after.
-    fn marked() -> Speech {
+    fn marked() -> [UtteranceSegment; 4] {
         let [a, b] = ["a", "b"].map(UtteranceSegment::text);
-        Speech::from(vec![a, mark(1), b, mark(2)])
+        [a, mark(1), b, mark(2)]
     }
 
     /// Says it at `now`, and whether it is cut at once.
@@ -202,8 +201,7 @@ mod tests {
     #[test]
     fn words_are_joined_as_nvdas_recorder_joins_them() {
         let mut speaker = Speaker::new();
-        let mut words = |segments: Vec<UtteranceSegment>| {
-            let speech = Speech::from(segments);
+        let mut words = |speech: Vec<UtteranceSegment>| {
             let spoken = speaker.say(SimTime(0), UtteranceId(1), OLD, &speech);
             spoken.expect("no sound").words
         };

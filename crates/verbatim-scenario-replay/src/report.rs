@@ -105,16 +105,24 @@ impl Run {
         let mut passed = true;
         for (n, (heading, nvda)) in (1..).zip(&self.nvda) {
             let stopped = match stopped {
-                Some(_) if n > last => break,
+                Some(_) if n > last => {
+                    let _ = writeln!(out, "not judged: {run}, {heading}");
+                    continue;
+                }
                 stopped => stopped.filter(|_| n == last),
             };
             let said = self.said(replay, n);
-            let (nvda, wrong) = match files::expected(&self.scenario, n, nvda) {
+            let (expected, wrong) = match files::expected(&self.scenario, n, nvda) {
                 Ok(expected) => (expected, None),
                 Err(wrong) => (nvda.clone(), Some(wrong)),
             };
+            for line in nvda.iter().filter(|line| !expected.contains(line)) {
+                let _ = writeln!(out, "not judged: {run}, {heading}: {line}");
+            }
+            let nvda = expected;
             let mut fails = misses.iter().filter(|miss| fails(miss, n)).peekable();
-            if said == nvda && wrong.is_none() && stopped.is_none() && fails.peek().is_none() {
+            let same = heard(&said) == heard(&nvda);
+            if same && wrong.is_none() && stopped.is_none() && fails.peek().is_none() {
                 continue;
             }
             passed = false;
@@ -149,6 +157,23 @@ impl Run {
         });
         lines.collect()
     }
+}
+
+/// The lines with any run of spaces as one. NVDA's recorder joins the pieces of
+/// its speech with a space, and a piece such as the `Alt, ` of a shortcut key
+/// ends in one (`nvda/source/speech/shortcutKeys.py`, `_getKeySpeech`).
+fn heard(lines: &[Line]) -> Vec<Line> {
+    let spaced = |words: &str| {
+        let mut words = Vec::from_iter(words.chars());
+        words.dedup_by(|one, other| (*one, *other) == (' ', ' '));
+        String::from_iter(words)
+    };
+    let lines = lines.iter().map(|line| match line {
+        Line::Say(words) => Line::Say(spaced(words)),
+        Line::Cut(words) => Line::Cut(spaced(words)),
+        Line::Sound(_) | Line::Tone { .. } => line.clone(),
+    });
+    lines.collect()
 }
 
 /// Whether a miss fails a step: a key's fails every later one too.

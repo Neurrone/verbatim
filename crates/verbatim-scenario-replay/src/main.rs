@@ -9,9 +9,6 @@ use std::time::Duration;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario_replay::report::Run;
 
-/// The scenarios left out when none is named.
-const LEFT_OUT: [&str; 2] = ["review_word", "say_all_in_notepad"];
-
 /// How long the replays may take, many times what they do.
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -51,10 +48,6 @@ fn main() -> ExitCode {
 fn chosen(mut found: Vec<Found>, names: &[String]) -> Result<Vec<Found>, String> {
     if names.is_empty() {
         found.retain(|found| found.folder().exists());
-        for name in LEFT_OUT {
-            println!("left out {name}: no command keeps its keys yet");
-        }
-        found.retain(|found| !LEFT_OUT.contains(&&*found.scenario.name));
         return Ok(found);
     }
     let unknown = |name: &&String| !found.iter().any(|found| found.scenario.name == **name);
@@ -63,4 +56,20 @@ fn chosen(mut found: Vec<Found>, names: &[String]) -> Result<Vec<Found>, String>
     }
     found.retain(|found| names.contains(&found.scenario.name));
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_none_named_every_scenario_that_has_recordings_is_replayed() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let found = files::walk(&root).expect("every scenario parses");
+        let mut recorded = found.clone();
+        recorded.retain(|found| found.folder().join(files::WORLDS[0]).exists());
+        let chosen = chosen(found, &[]).expect("none is unknown");
+        let names = |found: Vec<Found>| Vec::from_iter(found.into_iter().map(|f| f.scenario.name));
+        assert_eq!(names(chosen), names(recorded));
+    }
 }

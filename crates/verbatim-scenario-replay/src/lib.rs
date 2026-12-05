@@ -21,6 +21,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, Vitals};
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{Answer, Asked, Item, PeerGeneration, Role, Time, ToPeer};
+use verbatim_model::request::FollowGroup;
 use verbatim_model::{KeySeq, Pid, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::Did;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -296,18 +297,14 @@ impl Replay {
             }
             win @ Recorded::Win { .. } => self.note(format_args!("released {win:?}")),
         }
-        let mut readers = self.readers.iter();
-        let listener = readers.find_map(|(id, reader)| Some((*id, reader.hooked()?)));
-        let Some((listener, kinds)) = listener else {
-            return;
-        };
-        let heard = event::heard(&self.server, self.now, kinds, (*number, event));
-        if let Some(heard) = heard {
-            self.reader(listener, Given::Heard(Box::new(heard)));
+        for id in Vec::from_iter(self.readers.keys().copied()) {
+            let reader = self.readers.get_mut(&id).expect("no reader ends");
+            reader.hear((*number, event), self.now);
+            self.work(id);
         }
     }
 
-    /// Steps a reader, and makes the calls it asks for.
+    /// Steps a reader, and does what it asks for.
     fn reader(&mut self, id: PeerGeneration, given: Given) {
         if let Given::Message(ToPeer::Ask(ask)) = &given
             && let Asked::Batch(batch) = &ask.ask
@@ -315,9 +312,15 @@ impl Replay {
         {
             self.watch(id, &step.of);
         }
+        let reader = self.readers.get_mut(&id).expect("no reader ends");
+        reader.step(given, self.now);
+        self.work(id);
+    }
+
+    /// Makes the calls a reader asks for, and sends its messages.
+    fn work(&mut self, id: PeerGeneration) {
         let now = self.now;
         let reader = self.readers.get_mut(&id).expect("no reader ends");
-        reader.step(given, now);
         let completed: Vec<_> = std::iter::from_fn(|| reader.bench.run(now.0)).collect();
         for did in reader.bench.did() {
             match did {
@@ -355,6 +358,12 @@ impl Replay {
                     reader.hook(&filters.kinds);
                 }
             }
+            // What its worker registers for says which events it hears.
+            Followed::Object {
+                group: FollowGroup::Base | FollowGroup::Extended,
+                extra: None,
+                ..
+            } => {}
             Followed::Object { .. } => self.stop(of),
         }
     }
@@ -372,7 +381,8 @@ impl Replay {
         let answer = match effect {
             Effect::Send(to, message, window) => return self.message(to, message, window),
             Effect::Say(utterance, fence, speech) => {
-                let spoken = self.speaker.say(self.now, utterance, fence, &speech);
+                let segments = speech.segments();
+                let spoken = self.speaker.say(self.now, utterance, fence, segments);
                 let Spoken { words, cut } = spoken.unwrap_or_else(|sound| self.stop(sound));
                 self.said.push(Said {
                     step: self.step,
