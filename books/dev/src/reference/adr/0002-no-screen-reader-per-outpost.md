@@ -2,7 +2,7 @@
 
 Status: decided, 2026-11-13.
 
-This record keeps why the keys, the focus and everything that depends on them are judged in Core and not in each application's outpost: the problem, the options weighed, what was chosen and by whom, and the limits accepted. How the processes are laid out is in [the architecture](../../explanation/architecture.md), section 1, and how a focus travels is in [How focus works](../../explanation/design/focus.md).
+This record keeps why the keys, the focus and everything that depends on them are judged in Core and not in each application's outpost: the problem, the options weighed, what was chosen and by whom, and the limits accepted. How the processes are laid out is in [the architecture](../../explanation/architecture.md), "The processes and what each owns", and how a focus travels is in [How focus works](../../explanation/design/focus.md).
 
 ## The problem
 

@@ -85,8 +85,7 @@ The items keep their numbers, since code and the crate guides cite them.
     the background woke the thread Windows waits on for every key
     (47,061 times in 6 seconds). Fixed: the hook thread hooks no event;
     the focus listener learns the console's thread from its foreground
-    event and Core publishes it (`books/dev/src/reference/crates/verbatim-input-windows.md`;
-    architecture section 5).
+    event and Core publishes it (`books/dev/src/reference/crates/verbatim-input-windows.md`).
 11. Threads that exist only for the test harness (the WAV recorder, the
     control plane's speech writers) wake often and cost a user nothing;
     figures leave them out.
