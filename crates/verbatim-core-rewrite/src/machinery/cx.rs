@@ -155,7 +155,8 @@ impl Cx {
     }
 
     /// Runs `run` on the driver's state. A job that `acts` first has what it
-    /// let go of ended.
+    /// let go of ended, and then has the speech process told the profile
+    /// stack if what it did changed it.
     pub(super) fn with<T>(&self, acts: bool, run: impl FnOnce(&mut Shared) -> T) -> T {
         let mut shared = self.shared.borrow_mut();
         #[cfg(feature = "sim")]
@@ -165,7 +166,11 @@ impl Cx {
             #[cfg(feature = "sim")]
             shared.log_carried();
         }
-        run(&mut shared)
+        let done = run(&mut shared);
+        if acts {
+            shared.tell_stack();
+        }
+        done
     }
 
     /// Waits for what `begin` has the driver send.
@@ -234,6 +239,21 @@ impl Cx {
             if !speech.is_empty() {
                 shared.say_about(focus, speech);
             }
+        });
+    }
+
+    /// Changes Core's records and speaks in one call, for a test of the
+    /// order in which the stack and the speech are told.
+    #[cfg(test)]
+    pub(crate) fn change_and_say(
+        &mut self,
+        change: impl FnOnce(&mut Core) + Send + 'static,
+        speech: impl Into<Speech>,
+    ) {
+        let speech = speech.into();
+        self.with(true, |shared| {
+            change(&mut shared.core);
+            shared.say(speech);
         });
     }
 

@@ -371,8 +371,9 @@ fn a_fixture_commit_names_no_program() {
         ..verbatim_model::peer::fixtures::window(2)
     };
     rig.change(move |core| core.commit_focus_fixture(None, wordpad));
-    // The fixture cannot tell speech, and enters no program's profile.
-    assert_eq!(rig.took(), ["cancel 40 Withdrawn"]);
+    // It enters no program's profile, and its change is told as any
+    // change in turn is.
+    assert_eq!(rig.took(), ["profiles ", "cancel 40 Withdrawn"]);
     assert_eq!(layers(&mut rig), stack(&[]));
 }
 
@@ -465,6 +466,21 @@ fn say_alls_trigger_is_held_the_same_way() {
 }
 
 #[test]
+fn the_hold_takes_whether_say_all_reads_from_its_record() {
+    let (mut rig, follow) = with_verbatim();
+    commit(&mut rig, follow, 1, &[50]);
+    super::say_all::reading(&mut rig);
+    // Its settings window, opened from Notepad as say-all reads, whose
+    // commit's cut then stops it.
+    commit(&mut rig, follow, 2, &[60]);
+    let held = Hold::Held {
+        names: vec![told("notepad")],
+        say_all: true,
+    };
+    assert_eq!(hold(&mut rig), held);
+}
+
+#[test]
 fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_profile() {
     let (mut rig, follow) = with_programs(&[(
         "notepad",
@@ -532,6 +548,8 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
             core.add_profile(name("skims"), skims, Vec::new());
             core.choose_profile(Some(name("skims"))).expect("a profile");
         });
+        // The choice, a change in turn, is told.
+        assert_eq!(rig.took(), ["profiles skims"]);
         // Down pressed while say-all read by the caret.
         let job = rig.change(|core| {
             let on = core.focus().node().expect("a focus");

@@ -292,7 +292,13 @@ fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
             let asked = awaits(&mut rig, of, 0, first);
             holds(&mut rig);
             let press = |rig: &mut Rig| {
-                let press = crate::Press::new(KeySeq::new(9), None, rig.now);
+                let press = crate::Press::new(
+                    KeySeq::new(9),
+                    None,
+                    rig.now,
+                    crate::KeySpeech::Untouched,
+                    false,
+                );
                 rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)));
             };
             if pressed_first {

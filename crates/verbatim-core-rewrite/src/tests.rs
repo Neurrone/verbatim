@@ -19,6 +19,8 @@ mod pump;
 mod queue;
 mod requests;
 mod results;
+mod review;
+mod say_all;
 mod settings;
 mod things;
 
@@ -48,7 +50,8 @@ use crate::machinery::settings::{ProfileName, Stack};
 use crate::machinery::tickets::after;
 use crate::probe::{Job, Nothing};
 use crate::{
-    Core, Cx, Decision, Defect, Driver, Effect, GaveUp, InUse, Input, Peer, Press, Speech, probe,
+    Core, Cx, Decision, Defect, Driver, Effect, GaveUp, InUse, Input, KeySpeech, Peer, Press,
+    Speech, probe,
 };
 
 /// The application the tests read, and another.
@@ -625,7 +628,7 @@ fn caret_key<F: Future<Output = Result<(), GaveUp>> + 'static>(
 
 /// A press that no key is held for.
 fn unheld(rig: &mut Rig, job: Job) {
-    let press = Press::new(KeySeq::new(9), None, rig.now);
+    let press = Press::new(KeySeq::new(9), None, rig.now, KeySpeech::Untouched, false);
     rig.step(Input::Pressed(press, Resolved::Runs(job.into())));
 }
 

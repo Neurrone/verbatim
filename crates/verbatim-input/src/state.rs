@@ -209,6 +209,11 @@ pub struct Decision {
     pub speech: Option<KeySpeechEffect>,
     /// What the hook does with the transition, and what it reports.
     pub act: Act,
+    /// Whether the key pressed is a modifier as NVDA counts one (its
+    /// `isModifier`, `keyboardHandler.py` 553 to 554): the Verbatim
+    /// modifier acting as one, or Shift, Control, Alt or a Windows key.
+    /// Always false for a release.
+    pub modifier: bool,
 }
 
 /// What the hook does with a key transition and what it reports, one
@@ -623,12 +628,13 @@ impl DecisionMachine {
             permit,
             may_mask,
         } = input;
-        let (speech, pressed) = if event.pressed {
+        let (speech, pressed, modifier) = if event.pressed {
             let speech = self.speech_effect(event);
-            (speech, self.on_press(event, now, num_lock))
+            let (pressed, modifier) = self.on_press(event, now, num_lock);
+            (speech, pressed, modifier)
         } else {
             self.on_release(event, now);
-            (None, Pressed::Pass)
+            (None, Pressed::Pass, false)
         };
         // Verbatim's own key reports nothing but a bound gesture or a lock
         // key, and does nothing to speech.
@@ -678,7 +684,11 @@ impl DecisionMachine {
                 }
             }
         };
-        Decision { speech, act }
+        Decision {
+            speech,
+            act,
+            modifier,
+        }
     }
 
     /// Whether the modifiers down in the application could act if
@@ -862,8 +872,9 @@ impl DecisionMachine {
     }
 
     /// Decides a key-down in three steps: what part the key plays, where that
-    /// leaves the lone-modifier lifecycle, and what chord it completes.
-    fn on_press(&mut self, event: KeyEvent, now: u64, num_lock: bool) -> Pressed {
+    /// leaves the lone-modifier lifecycle, and what chord it completes; and
+    /// says whether the key is a modifier.
+    fn on_press(&mut self, event: KeyEvent, now: u64, num_lock: bool) -> (Pressed, bool) {
         let key: KeyCode = (event.vk, event.extended);
 
         // Step one: the key's part in this press. A modifier key whose press
@@ -878,7 +889,24 @@ impl DecisionMachine {
         // mean, so the record of lone taps is right even for keys Verbatim
         // will decline to name.
         self.lone_modifier = LoneModifier::after_press(key, hands_to_os, role);
+        let modifier = role == KeyRole::Modifier || is_normal_modifier(event.vk);
+        (
+            self.chord(event, key, role, hands_to_os, now, num_lock),
+            modifier,
+        )
+    }
 
+    /// Step three of a key-down: names the key, builds the chord it
+    /// completes, and decides.
+    fn chord(
+        &mut self,
+        event: KeyEvent,
+        key: KeyCode,
+        role: KeyRole,
+        hands_to_os: bool,
+        now: u64,
+        num_lock: bool,
+    ) -> Pressed {
         // Step three: name the key, build the chord it completes, and decide.
         let main_name = match role {
             KeyRole::Modifier => keys::VERBATIM_MODIFIER_NAME,
@@ -1128,6 +1156,41 @@ mod tests {
     const Z: u16 = 0x5A;
     const A: u16 = 0x41;
     const CONTROL: u16 = 0x11;
+
+    /// NVDA's `isModifier` (`keyboardHandler.py` 553 to 554): the Verbatim
+    /// modifier acting as one, in share mode too, and Shift, Control, Alt
+    /// and the Windows keys; not a letter, nor a release, nor the Verbatim
+    /// key handed to Windows by a double tap.
+    #[test]
+    fn a_press_says_whether_its_key_is_a_modifier() {
+        let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+        let t = START;
+        let modifiers = [
+            (CAPS, false),
+            (INSERT, true),
+            (CONTROL, false),
+            (ALT, false),
+        ];
+        for (vk, extended) in modifiers {
+            assert!(m.on_key(key(down(vk, extended), t)).modifier, "key {vk:#x}");
+            assert!(!m.on_key(key(up(vk, extended), t)).modifier, "key {vk:#x}");
+        }
+        for (vk, extended) in [(LEFT_SHIFT, false), (LEFT_WINDOWS, true)] {
+            assert!(m.on_key(key(down(vk, extended), t)).modifier, "key {vk:#x}");
+            m.on_key(key(up(vk, extended), t));
+        }
+        assert!(!m.on_key(key(down(A, false), t)).modifier);
+        m.on_key(key(up(A, false), t));
+        // A double tap hands the second press to Windows.
+        m.on_key(key(down(CAPS, false), t + ms(10)));
+        m.on_key(key(up(CAPS, false), t + ms(20)));
+        assert!(!m.on_key(key(down(CAPS, false), t + ms(30))).modifier);
+        m.on_key(key(up(CAPS, false), t + ms(40)));
+        let mut config = DecisionConfig::default();
+        config.keys.share_modifier = true;
+        let mut shared = machine(config, &[]);
+        assert!(shared.on_key(key(down(INSERT, true), t)).modifier);
+    }
 
     #[test]
     fn every_key_press_cancels_speech_bound_or_not() {
@@ -2254,6 +2317,7 @@ mod tests {
             assert_eq!(
                 m.on_key(masking(none, down(HOME, true), t)),
                 Decision {
+                    modifier: false,
                     speech: Some(KeySpeechEffect::Cancel),
                     act: Act::Gesture {
                         gesture: RaisedGesture {

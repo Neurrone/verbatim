@@ -1,10 +1,8 @@
 //! What the keyboard hook does with each recorded key.
 
-#[cfg(test)]
-use verbatim_core_rewrite::commands::Refused;
-use verbatim_core_rewrite::commands::{self, Resolved};
+use verbatim_core_rewrite::commands::{self, Refused, Resolved};
 use verbatim_core_rewrite::features;
-use verbatim_core_rewrite::{Core, Input, Press};
+use verbatim_core_rewrite::{Core, Input, KeySpeech, Press};
 use verbatim_input::{
     DecisionConfig, DecisionMachine, HoldPermit, KeyEvent, KeyInput, KeySource, KeySpeechEffect,
     KeyboardLayout, Tables, Verdict,
@@ -91,11 +89,16 @@ impl Replay {
         if event.pressed {
             self.last_key = KeySeq::after(self.last_key);
         }
-        match decision.speech {
-            Some(KeySpeechEffect::Cancel) => self.cancel(self.last_key),
+        let speech = match decision.speech {
+            Some(KeySpeechEffect::Cancel) => {
+                self.cancel(self.last_key);
+                KeySpeech::Cancels
+            }
+            // The replay does not pause speech, so a recording that does
+            // stops here.
             Some(pause @ KeySpeechEffect::TogglePause) => self.stop(pause),
-            None => {}
-        }
+            None => KeySpeech::Untouched,
+        };
         let stroke = |sequence| Stroke {
             vk: event.vk,
             scan_code: event.scan_code,
@@ -104,7 +107,11 @@ impl Replay {
         };
         let verdict = decision.verdict();
         let gesture = decision.emitted().or(decision.observed());
-        if event.pressed && (verdict != Verdict::Swallow || gesture.is_some()) {
+        // Every press that does something to speech reaches Core, so that
+        // say-all stops at its cut: a swallowed one with no gesture, the
+        // Verbatim modifier's own, runs nothing.
+        let swallowed = verdict == Verdict::Swallow && gesture.is_none();
+        if event.pressed && (!swallowed || decision.speech.is_some()) {
             let held = match verdict {
                 // Its modifiers are down already.
                 Verdict::Hold(place) => Some(HeldStroke {
@@ -113,10 +120,20 @@ impl Replay {
                 }),
                 _ => None,
             };
-            let press = Press::new(self.last_key, held, Time(self.now.0));
+            let press = Press::new(
+                self.last_key,
+                held,
+                Time(self.now.0),
+                speech,
+                decision.modifier,
+            );
             let command = self.keyboard.command;
             let gesture = gesture.map(|raised| &raised.gesture);
-            let resolved = resolve(&self.driver.core(), command, gesture, event.vk);
+            let resolved = if swallowed {
+                Resolved::Refused(Refused::Passes)
+            } else {
+                resolve(&self.driver.core(), command, gesture, event.vk)
+            };
             self.core(Input::Pressed(press, resolved));
         }
         match verdict {
@@ -177,6 +194,42 @@ mod tests {
         assert_eq!(refused(SHIFT), Refused::Passes);
         assert_eq!(refused(RIGHT_CONTROL), Refused::Passes);
         assert_eq!(refused(F), Refused::Unbound);
+    }
+
+    /// The Verbatim modifier tapped alone is swallowed with no gesture, and
+    /// still cuts speech, so its press reaches Core, which runs nothing for
+    /// it, and stops say-all in its turn.
+    #[test]
+    fn the_verbatim_modifier_alone_reaches_core_as_a_press_that_cuts_and_runs_nothing() {
+        const INSERT: u16 = 0x2D;
+        let mut replay = Replay::new(include_str!(
+            "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/world-1.jsonl"
+        ))
+        .expect("the recording loads");
+        let insert = |flags| Key {
+            t: verbatim_world::format::WorldTime(0),
+            vk: INSERT,
+            scan: 0x52,
+            flags,
+            injected: false,
+            chars: String::new(),
+            toggled: None,
+            passed: None,
+        };
+        let before = replay.trace.len();
+        replay.key(&insert(1));
+        replay.key(&insert(0x81));
+        let pressed: Vec<_> = replay.trace[before..]
+            .iter()
+            .filter_map(|line| line.split_once(" Core takes Pressed"))
+            .map(|(_, press)| press.to_owned())
+            .collect();
+        let at = replay.now.0;
+        let key = replay.last_key;
+        let press = format!(
+            "(Press {{ key: {key:?}, held: None, at: Time({at}), speech: Cancels, modifier: true }}, Refused(Passes))"
+        );
+        assert_eq!(pressed, [press]);
     }
 
     #[test]

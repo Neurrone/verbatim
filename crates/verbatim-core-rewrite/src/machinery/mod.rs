@@ -18,6 +18,7 @@ pub(crate) mod queue;
 mod reads;
 pub mod settings;
 pub(crate) mod speech;
+pub(crate) mod text;
 pub(crate) mod thing;
 pub(crate) mod tickets;
 pub(crate) mod what;

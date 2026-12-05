@@ -13,9 +13,9 @@ use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, S
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::{Fault, GaveUp};
-use crate::machinery::focus::FocusNode;
+use crate::machinery::focus::{FocusNode, Review};
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::settings::AllowSkimReadingInSayAll;
+use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
 use crate::machinery::speech::Span;
 use crate::machinery::what::{On, ValueChange};
 
@@ -159,8 +159,14 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     if cx.read(Core::command_waits) {
         return Ok(());
     }
-    // TODO(port): forgetting the typed word and moving the review cursor
-    // (174 to 175).
+    // TODO(port): forgetting the typed word (174).
+    // `review.handleCaretMove` (175; `review.py` 159 to 176): while the
+    // review cursor follows the caret, the focus's review position goes, and
+    // the next review press makes it from the caret. A focus committed since
+    // is not the navigator this followed, and is left.
+    if cx.read(Core::setting::<FollowCaret>) {
+        cx.review_to(&on, Review::Unset);
+    }
     let skim = cx.read(Core::setting::<AllowSkimReadingInSayAll>);
     if press.will_say_all_resume(skim) {
         return Ok(());

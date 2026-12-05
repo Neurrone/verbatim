@@ -17,6 +17,9 @@
 //!   with `Identity::is`, since an MSAA object has no runtime id.
 //! - A feature makes no sealed subject, opens no watch, commits no focus and
 //!   makes no press.
+//! - Only `FocusNode::keep` makes a `KeptNode`: no struct literal of one
+//!   stands outside it, and no `Self` literal inside `impl KeptNode`, so
+//!   say-all's node is always a committed focus's.
 //!   The compiler refuses each where the `fixtures` and `sim` features are
 //!   off, but a workspace build turns them on, so these name them instead.
 //!
@@ -46,9 +49,14 @@ const OPEN: &[(&str, &[&str])] = &[
     ("probe.rs", &["Woke", "Focused"]),
     (
         "driver.rs",
-        &["Input", "Effect", "Decision", "Defect", "WatchEnd"],
+        &[
+            "Input", "Effect", "Decision", "Defect", "WatchEnd", "NotKept",
+        ],
     ),
     ("event.rs", &["EventObject"]),
+    // The review position passes between the focus's record and the review
+    // keys, which make and read it (Claude, 2026-12-06).
+    ("focus.rs", &["Review"]),
     // An entry's verdict and the control an event is about pass between the
     // runner and the features' handlers (Claude, 2026-12-05).
     ("events.rs", &["Verdict", "Because", "Ended", "Outcome"]),
@@ -126,6 +134,95 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
     features.then(|| format!("{path}:{line}: {instead}"))
 }
 
+/// The findings of single lines of `code`, the file `path`: a second
+/// fixture, a minted id or reference, and an id read.
+fn line_findings(path: &str, code: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut fixtures = 0;
+    for (line, text) in code.iter().enumerate() {
+        let line = line + 1;
+        if text.contains("fn fixture") {
+            fixtures += 1;
+            if fixtures > 1 {
+                found.push(format!(
+                    "{path}:{line}: a second `fixture`: a module's record has one"
+                ));
+            }
+        }
+        if text.contains("Id::mint(") {
+            found.push(format!(
+                "{path}:{line}: Core mints no id: it takes each from the message that brings it"
+            ));
+        }
+        if text.contains("IdRef::") && text.contains("::sent(") {
+            found.push(format!(
+                "{path}:{line}: Core makes no reference: it takes each from the message that brings it"
+            ));
+        }
+        found.extend(reads_ids(path, line, text));
+    }
+    found
+}
+
+/// The findings of `code`, the file `path`, that make a `KeptNode` other
+/// than in `fn keep`: a literal of it outside that function, or a `Self`
+/// literal inside `impl KeptNode`.
+fn makes_kept_node(path: &str, code: &[String]) -> Vec<String> {
+    /// Where a block began, and whether its body has been entered.
+    struct Block {
+        depth: usize,
+        entered: bool,
+    }
+    let literal = |text: &str, name: &str| {
+        text.match_indices(&format!("{name} {{")).any(|(at, _)| {
+            let before = text[..at].trim_end();
+            !["struct", "impl", "->"]
+                .iter()
+                .any(|word| before.ends_with(word))
+        })
+    };
+    let mut found = Vec::new();
+    let mut depth = 0_usize;
+    let mut keep: Option<Block> = None;
+    let mut kept_impl: Option<Block> = None;
+    for (index, text) in code.iter().enumerate() {
+        let line = index + 1;
+        let mut named = words(text);
+        if named.next() == Some("impl") && named.next() == Some("KeptNode") {
+            kept_impl = Some(Block {
+                depth,
+                entered: false,
+            });
+        }
+        if text.contains("fn keep(self) -> KeptNode") {
+            keep = Some(Block {
+                depth,
+                entered: false,
+            });
+        }
+        if keep.is_none() && literal(text, "KeptNode") {
+            found.push(format!(
+                "{path}:{line}: only `FocusNode::keep` makes a `KeptNode`, from a committed focus"
+            ));
+        }
+        if kept_impl.is_some() && literal(text, "Self") {
+            found.push(format!(
+                "{path}:{line}: a `KeptNode` is made only by `FocusNode::keep`, not by its own methods"
+            ));
+        }
+        depth = (depth + text.matches('{').count()).saturating_sub(text.matches('}').count());
+        for block in [&mut keep, &mut kept_impl] {
+            if let Some(open) = block {
+                open.entered |= depth > open.depth;
+                if open.entered && depth <= open.depth {
+                    *block = None;
+                }
+            }
+        }
+    }
+    found
+}
+
 /// The findings in `sources`, a crate's files by path, each starting with
 /// its file and line.
 fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
@@ -193,29 +290,8 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
                 }
             }
         }
-        let mut fixtures = 0;
-        for (line, text) in code.iter().enumerate() {
-            let line = line + 1;
-            if text.contains("fn fixture") {
-                fixtures += 1;
-                if fixtures > 1 {
-                    found.push(format!(
-                        "{path}:{line}: a second `fixture`: a module's record has one"
-                    ));
-                }
-            }
-            if text.contains("Id::mint(") {
-                found.push(format!(
-                    "{path}:{line}: Core mints no id: it takes each from the message that brings it"
-                ));
-            }
-            if text.contains("IdRef::") && text.contains("::sent(") {
-                found.push(format!(
-                    "{path}:{line}: Core makes no reference: it takes each from the message that brings it"
-                ));
-            }
-            found.extend(reads_ids(path, line, text));
-        }
+        found.extend(line_findings(path, &code));
+        found.extend(makes_kept_node(path, &code));
     }
     for (path, field) in records {
         // The driver's own values beside the records are no type of Core's.
@@ -358,6 +434,78 @@ enum Stage",
                 "{found:#?}"
             );
         }
+    }
+
+    #[test]
+    fn a_kept_node_made_outside_focus_nodes_keep_fails() {
+        let file = "crates/core/src/features/focus.rs";
+        for (to, line, says) in [
+            (
+                "fn of(node: IdRef<Node>) -> KeptNode {
+    KeptNode { node }
+}
+enum Stage",
+                6,
+                "only `FocusNode::keep` makes a `KeptNode`",
+            ),
+            (
+                "impl KeptNode {
+    fn again(&self) -> Self {
+        Self { node: self.node.clone() }
+    }
+}
+enum Stage",
+                7,
+                "a `KeptNode` is made only by `FocusNode::keep`",
+            ),
+        ] {
+            let found = found(&FOCUS.replace("enum Stage", to));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(
+                found[0].starts_with(&format!("{file}:{line}: {says}")),
+                "{found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_keep_makes_no_kept_node() {
+        let found = found(&FOCUS.replace(
+            "enum Stage",
+            "impl Focus {
+    fn keep(&mut self, of: FocusGeneration) {
+        let _ = KeptNode { node: self.node.clone() };
+    }
+}
+enum Stage",
+        ));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("only `FocusNode::keep` makes a `KeptNode`"));
+    }
+
+    #[test]
+    fn focus_nodes_keep_makes_a_kept_node() {
+        let found = found(&FOCUS.replace(
+            "enum Stage",
+            "pub struct KeptNode {
+    node: IdRef<Node>,
+}
+impl FocusNode {
+    pub fn keep(self) -> KeptNode {
+        KeptNode { node: self.node }
+    }
+}
+impl KeptNode {
+    pub fn plan(&self) -> KeptPlan {
+        KeptPlan { node: self.node.clone() }
+    }
+}
+fn after() {
+    let plan = KeptPlan { node };
+}
+enum Stage",
+        ));
+        assert_eq!(found, Vec::<String>::new());
     }
 
     #[test]

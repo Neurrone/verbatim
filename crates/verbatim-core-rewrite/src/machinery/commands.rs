@@ -668,7 +668,7 @@ pub(crate) fn resolve_in(
     map: &UserMap,
     gate: Gate,
 ) -> Resolved {
-    let found = find(core, gesture, commands, map, say_all_reads(core));
+    let found = find(core, gesture, commands, map, stamp(core));
     let admitted = match &found {
         Some(Found::Command(flags, _)) => may_run(*flags, gate),
         // An emulation is a script of NVDA's with no flag set.
@@ -718,13 +718,20 @@ fn is_modifier(gesture: &GestureId) -> bool {
     }
 }
 
-/// Whether say-all reads now: as a key is pressed, and for its profile's
-/// trigger.
-// TODO(port): say-all's record, with the modifier carry-over in the key line
-// (`inputCore.py` 571 to 581), once say-all is built; until then it never
-// reads.
-pub(crate) const fn say_all_reads(_core: &Core) -> SayAllAtPress {
-    SayAllAtPress::NotRunning
+/// Whether say-all reads now, by its record: for a key's arrival, the
+/// settings' hold and its profile's trigger.
+pub(crate) const fn say_all_reads(core: &Core) -> SayAllAtPress {
+    core.features.say_all.reads()
+}
+
+/// Whether say-all read as a key was pressed, NVDA's `wasInSayAll`
+/// (`inputCore.py` 571 to 581): as a modifier pressed with the key found it,
+/// whose own cut has stopped it since, or else as its record says.
+fn stamp(core: &Core) -> SayAllAtPress {
+    match core.keys.carried() {
+        Some(mode) => SayAllAtPress::Running(mode),
+        None => say_all_reads(core),
+    }
 }
 
 /// What a press finds: a command, with its flags and job, or an
@@ -969,6 +976,11 @@ pub enum Job {
     /// queued, or its chord sent when it resolves to no command, as NVDA's
     /// `emulateGesture` (`inputCore.py` 767 to 781).
     Emulate(Emulated),
+    /// A key's cut of speech, queued ahead of its press's job, as NVDA queues
+    /// `speech.cancelSpeech` (`inputCore.py` 584 to 603): it stops say-all,
+    /// as `cancelSpeech` does (`speech/speech.py` 217 to 222), and sends no
+    /// cut, since the shell has cut speech as the key arrived.
+    Cut,
 }
 
 impl From<Job> for features::Job {
@@ -982,6 +994,7 @@ impl Entry for Job {
         match self {
             Self::Forget => "forget",
             Self::Emulate(_) => "emulate",
+            Self::Cut => "cut",
         }
     }
 
@@ -990,6 +1003,7 @@ impl Entry for Job {
             match self {
                 Self::Forget => cx.change(|core| core.presses.forget()),
                 Self::Emulate(emulated) => cx.emulate(&emulated)?,
+                Self::Cut => cx.change(|core| core.features.say_all.stop()),
             }
             Ok::<(), GaveUp>(())
         })

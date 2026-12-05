@@ -1,0 +1,403 @@
+//! Say-all's record and what stops it: its node kept past the focus's
+//! commits, a key's cut, the focus job's cut, the modifier's carry-over to
+//! the next key's stamp, and the profile stack told as it starts and stops
+//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "Say-all").
+
+use std::time::Duration;
+
+use verbatim_model::KeySeq;
+use verbatim_model::peer::RequestNumber;
+use verbatim_model::peer::batch::WalkEnd;
+use verbatim_model::peer::step::{Activate, Caret};
+
+use super::focus::{JOINED, first, gains, rig};
+use super::{APP, Rig, caret_read, says};
+use crate::commands::{
+    Command, Flags, Gate, Help, Refused, Resolved, SayAllAtPress, SayAllMode, Scope, Session,
+    SkimReading, Sleep, UserMap, resolve_in,
+};
+use crate::features::{self, CommandName, probe};
+use crate::machinery::settings::{Profile, ProfileName, Trigger};
+use crate::{Cx, HeldRange, Input, KeptNode, KeySpeech, Press, Pressed, TextPos};
+
+/// How long the ticket say-all keeps waits for its job.
+const MINUTE: Duration = Duration::from_secs(60);
+
+/// Say-all by the caret starts over the focus, reading from its caret, and
+/// keeps the ticket of one utterance not yet spoken: a timer's a minute
+/// away, which says "unspoken" unless its ticket is dropped.
+pub(super) fn reading(rig: &mut Rig) {
+    rig.probe(|mut cx: Cx| async move {
+        let focus = cx.read(|core| core.focus().node()).expect("a focus");
+        let mut question = focus.plan();
+        let caret = question.about(|subject| Caret {
+            subject,
+            adopt: None,
+            char_offset: false,
+        });
+        let mut got = cx.ask_focus(question).await?;
+        let at = got.get(caret)?.caret;
+        let reader = HeldRange::collapsed(TextPos::new(at, 0));
+        let node = focus.keep();
+        cx.change(move |core| core.features.say_all.start(SayAllMode::Caret, node, reader));
+        cx.due_in(MINUTE, || says("unspoken"))
+            .keep(|core, ticket| core.features.say_all.keep(1, ticket));
+        Ok(())
+    });
+    assert_eq!(rig.took(), ["ask 40 Caret"]);
+    rig.answer(APP, caret_read());
+}
+
+/// A focus on control 1 with ancestors 2 and 3, found, read by say-all.
+fn read_in_focus() -> (Rig, RequestNumber) {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    reading(&mut rig);
+    assert_eq!(rig.took(), [""; 0]);
+    (rig, follow)
+}
+
+/// Whether say-all reads, and how many of its utterances it awaits.
+fn state(rig: &mut Rig) -> (SayAllAtPress, usize) {
+    rig.change(|core| {
+        let say_all = &core.features.say_all;
+        (say_all.reads(), say_all.awaited())
+    })
+}
+
+const RUNNING: (SayAllAtPress, usize) = (SayAllAtPress::Running(SayAllMode::Caret), 1);
+const IDLE: (SayAllAtPress, usize) = (SayAllAtPress::NotRunning, 0);
+
+/// Key `key` is pressed, doing `speech` to speech, a `modifier` or not, and
+/// comes to `resolved`.
+fn press(rig: &mut Rig, key: u64, (speech, modifier): (KeySpeech, bool), resolved: Resolved) {
+    let press = Press::new(KeySeq::new(key), None, rig.now, speech, modifier);
+    rig.step(Input::Pressed(press, resolved));
+}
+
+/// A key that is no modifier and cuts speech, and one that is.
+const CUTS: (KeySpeech, bool) = (KeySpeech::Cancels, false);
+const MODIFIER_CUTS: (KeySpeech, bool) = (KeySpeech::Cancels, true);
+
+/// A command's job that says nothing.
+fn command() -> Resolved {
+    let job = probe::Job::command("command", Pressed::fixture(), |_cx, _press| async {
+        Ok(())
+    });
+    Resolved::Runs(job.into())
+}
+
+#[test]
+fn a_commit_leaves_say_all_reading_its_kept_node() {
+    let (mut rig, follow) = read_in_focus();
+    // Another control, inside the same window: no cut.
+    let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
+    assert_eq!(did, JOINED);
+    assert_eq!(state(&mut rig), RUNNING);
+    // Its node is asked about, the old focus's, not the new one's.
+    rig.probe(|mut cx: Cx| async move {
+        let node = cx.read(|core| core.features.say_all.node().map(KeptNode::plan));
+        let mut plan = node.expect("say-all reads");
+        plan.about(|subject| Activate { subject });
+        let (about, plan) = plan.asked();
+        let asked = cx.ask(about, plan).await;
+        cx.say(format!("{:?}", asked.map(|_| ())));
+        Ok(())
+    });
+    assert_eq!(rig.took(), ["ask 40 Activate"]);
+    assert_eq!(rig.named, super::ids(&[101]));
+}
+
+#[test]
+fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent() {
+    let (mut rig, _follow) = read_in_focus();
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    // The supervisor is asked to run the reader again, as after any end.
+    rig.pass(Duration::ZERO);
+    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
+    rig.probe(|mut cx: Cx| async move {
+        let node = cx.read(|core| core.features.say_all.node().map(KeptNode::plan));
+        let mut plan = node.expect("say-all reads");
+        plan.about(|subject| Activate { subject });
+        let (about, plan) = plan.asked();
+        let asked = cx.ask(about, plan).await;
+        cx.say(format!("{:?}", asked.map(|_| ())));
+        Ok(())
+    });
+    assert_eq!(rig.took(), ["say Err(NotThere)"]);
+}
+
+/// Whether say-all keeps the ticket of another utterance, as it does only
+/// while it runs: a timer's a second away, which says "another" unless its
+/// ticket is dropped.
+fn takes_another(rig: &mut Rig) -> bool {
+    rig.probe(|mut cx: Cx| async move {
+        cx.due_in(SECOND, || says("another"))
+            .keep(|core, ticket| core.features.say_all.keep(2, ticket));
+        Ok(())
+    });
+    rig.pass(SECOND);
+    let said = rig.took();
+    assert!(said.is_empty() || said == ["say another"], "{said:?}");
+    !said.is_empty()
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+
+#[test]
+fn at_its_last_unit_say_all_finishes_while_its_utterances_are_unspoken() {
+    let (mut rig, _follow) = read_in_focus();
+    rig.change(|core| core.features.say_all.finish());
+    // Still reading, as NVDA's `isRunning`, awaiting its first utterance,
+    // and keeping no more.
+    assert_eq!(state(&mut rig), RUNNING);
+    assert!(!takes_another(&mut rig));
+    rig.pass(MINUTE);
+    assert_eq!(rig.took(), ["say unspoken"]);
+    // With none unspoken, it is done.
+    let (mut rig, follow) = super::focus::rig();
+    first(&mut rig, follow);
+    rig.probe(|mut cx: Cx| async move {
+        let focus = cx.read(|core| core.focus().node()).expect("a focus");
+        let mut question = focus.plan();
+        let caret = question.about(|subject| Caret {
+            subject,
+            adopt: None,
+            char_offset: false,
+        });
+        let mut got = cx.ask_focus(question).await?;
+        let reader = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
+        let node = focus.keep();
+        cx.change(move |core| {
+            core.features.say_all.start(SayAllMode::Caret, node, reader);
+            core.features.say_all.finish();
+        });
+        Ok(())
+    });
+    rig.took();
+    rig.answer(APP, caret_read());
+    assert_eq!(state(&mut rig), IDLE);
+}
+
+#[test]
+fn a_key_that_cuts_stops_say_all_running_or_finishing_and_drops_its_tickets() {
+    for finishing in [false, true] {
+        let passing = || Resolved::Refused(Refused::Unbound);
+        for resolved in [command as fn() -> Resolved, passing] {
+            let (mut rig, _follow) = read_in_focus();
+            if finishing {
+                rig.change(|core| core.features.say_all.finish());
+                assert!(!takes_another(&mut rig), "it finishes");
+            }
+            assert_eq!(state(&mut rig), RUNNING);
+            press(&mut rig, 1, CUTS, resolved());
+            assert_eq!(state(&mut rig), IDLE, "finishing {finishing}");
+            // Its utterance's ticket went with it.
+            rig.pass(MINUTE);
+            assert_eq!(rig.took(), [""; 0]);
+            assert!(rig.idle());
+        }
+    }
+    // While it does not read, the cut changes nothing.
+    let (mut rig, _follow) = rig();
+    press(&mut rig, 1, CUTS, command());
+    assert_eq!(state(&mut rig), IDLE);
+    assert_eq!(rig.took(), [""; 0]);
+}
+
+#[test]
+fn shift_and_a_key_that_leaves_speech_alone_leave_say_all_reading() {
+    let (mut rig, _follow) = read_in_focus();
+    // Shift pauses, as the shell has done, and a volume key passes.
+    press(
+        &mut rig,
+        1,
+        (KeySpeech::TogglesPause, true),
+        Resolved::Refused(Refused::Passes),
+    );
+    press(
+        &mut rig,
+        2,
+        (KeySpeech::Untouched, false),
+        Resolved::Refused(Refused::Unbound),
+    );
+    assert_eq!(state(&mut rig), RUNNING);
+    rig.pass(MINUTE);
+    assert_eq!(rig.took(), ["say unspoken"]);
+    // Running, it keeps another utterance's ticket.
+    assert!(takes_another(&mut rig));
+}
+
+#[test]
+fn the_focus_jobs_cut_stops_say_all() {
+    let (mut rig, follow) = read_in_focus();
+    // A focus that meets nothing of the line cuts speech.
+    gains(&mut rig, follow, 7, (&[], WalkEnd::Top), 7);
+    assert_eq!(state(&mut rig), IDLE);
+}
+
+/// A command for Down, with and without the Verbatim modifier, that resumes
+/// say-all by the caret, whose job says whether say-all goes on after it,
+/// as skim reading lets it: whether the press was stamped in say-all.
+static RESUMES: &[Command] = &[Command::new(
+    CommandName::Probe(7),
+    Scope::Global(stamped),
+    &["kb:downarrow", "kb:downarrow+verbatim"],
+    Flags::DEFAULT.resumes_say_all(SayAllMode::Caret),
+)];
+
+static COMMANDS: &[&[Command]] = &[RESUMES];
+
+fn stamped(press: Pressed) -> features::Job {
+    let job = probe::Job::command("stamped", press, |mut cx: Cx, press| async move {
+        let resumes = press.will_say_all_resume(SkimReading::On);
+        cx.say(format!("in say-all {resumes}"));
+        Ok(())
+    });
+    job.into()
+}
+
+/// What a press of `raw` resolves to now, among [`COMMANDS`].
+fn resolves(rig: &Rig, raw: &str) -> Resolved {
+    let gesture = verbatim_model::GestureId::parse(raw).expect("a gesture");
+    let open = Gate::new(Session::Unlocked, Sleep::Awake, Help::Off);
+    let core = rig.driver.core();
+    resolve_in(&core, &gesture, COMMANDS, &UserMap::default(), open)
+}
+
+#[test]
+fn a_key_pressed_with_a_modifier_pressed_in_say_all_is_stamped_in_it() {
+    let (mut rig, _follow) = read_in_focus();
+    // Control's own cut stops say-all.
+    let control = resolves(&rig, "kb:control");
+    press(&mut rig, 1, MODIFIER_CUTS, control);
+    assert_eq!(state(&mut rig), IDLE);
+    // A second modifier, pressed once it has stopped, keeps the first's.
+    let alt = resolves(&rig, "kb:alt");
+    press(&mut rig, 2, MODIFIER_CUTS, alt);
+    let down = resolves(&rig, "kb:downarrow");
+    press(&mut rig, 3, CUTS, down);
+    assert_eq!(rig.took(), ["say in say-all true"]);
+    // The key took what was carried: the next is stamped by the record.
+    let down = resolves(&rig, "kb:downarrow");
+    press(&mut rig, 4, CUTS, down);
+    assert_eq!(rig.took(), ["say in say-all false"]);
+}
+
+#[test]
+fn in_share_mode_the_verbatim_modifier_is_a_modifier_that_keeps_the_carry() {
+    let (mut rig, _follow) = read_in_focus();
+    let control = resolves(&rig, "kb:control");
+    press(&mut rig, 1, MODIFIER_CUTS, control);
+    // Insert passes in share mode, and the shell finds it no gesture.
+    press(
+        &mut rig,
+        2,
+        MODIFIER_CUTS,
+        Resolved::Refused(Refused::Unbound),
+    );
+    let down = resolves(&rig, "kb:downarrow+verbatim");
+    press(&mut rig, 3, CUTS, down);
+    assert_eq!(rig.took(), ["say in say-all true"]);
+}
+
+#[test]
+fn a_key_is_stamped_by_say_alls_record() {
+    let (mut rig, _follow) = read_in_focus();
+    let down = resolves(&rig, "kb:downarrow");
+    // A key that leaves speech alone, so that say-all reads at its turn.
+    press(&mut rig, 1, (KeySpeech::Untouched, false), down);
+    assert_eq!(rig.took(), ["say in say-all true"]);
+    rig.change(|core| core.features.say_all.stop());
+    let down = resolves(&rig, "kb:downarrow");
+    press(&mut rig, 2, (KeySpeech::Untouched, false), down);
+    assert_eq!(rig.took(), ["say in say-all false"]);
+}
+
+#[test]
+fn tapping_the_verbatim_modifier_alone_stops_say_all_and_fences_off_nothing_after_it() {
+    let (mut rig, _follow) = read_in_focus();
+    // Swallowed with no gesture, it runs nothing.
+    press(
+        &mut rig,
+        5,
+        MODIFIER_CUTS,
+        Resolved::Refused(Refused::Passes),
+    );
+    assert_eq!(state(&mut rig), IDLE);
+    rig.step(Input::Probe(says("next")));
+    assert_eq!(rig.took(), ["say next"]);
+    // Spoken behind the modifier's cut, not before it.
+    assert_eq!(rig.fence, KeySeq::new(5));
+}
+
+/// Say-all's profile, "reading", which nothing else enters.
+fn with_reading_profile(rig: &mut Rig) {
+    rig.change(|core| {
+        let name = ProfileName::new("reading".to_owned());
+        core.add_profile(name, Profile::default(), vec![Trigger::SayAll]);
+    });
+    assert_eq!(rig.took(), [""; 0]);
+}
+
+#[test]
+fn say_alls_start_and_a_keys_stop_tell_the_stack_before_any_later_speech() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    with_reading_profile(&mut rig);
+    reading(&mut rig);
+    assert_eq!(rig.took(), ["profiles reading"]);
+    press(&mut rig, 1, CUTS, command());
+    rig.step(Input::Probe(says("after")));
+    assert_eq!(rig.took(), ["profiles ", "say after"]);
+}
+
+#[test]
+fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    with_reading_profile(&mut rig);
+    reading(&mut rig);
+    rig.change(|core| core.features.say_all.stop());
+    assert_eq!(rig.took(), ["profiles reading", "profiles "]);
+    // Started again, with speech, in one call.
+    rig.probe(|mut cx: Cx| async move {
+        let focus = cx.read(|core| core.focus().node()).expect("a focus");
+        let mut question = focus.plan();
+        let caret = question.about(|subject| Caret {
+            subject,
+            adopt: None,
+            char_offset: false,
+        });
+        let mut got = cx.ask_focus(question).await?;
+        let reader = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
+        let node = focus.keep();
+        cx.change_and_say(
+            move |core| core.features.say_all.start(SayAllMode::Caret, node, reader),
+            "first",
+        );
+        Ok(())
+    });
+    rig.took();
+    rig.answer(APP, caret_read());
+    assert_eq!(rig.took(), ["profiles reading", "say first"]);
+}
+
+#[test]
+fn a_focus_job_that_commits_and_cuts_ends_with_the_stack_told_without_say_all() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    with_reading_profile(&mut rig);
+    reading(&mut rig);
+    assert_eq!(rig.took(), ["profiles reading"]);
+    let did = gains(&mut rig, follow, 7, (&[], WalkEnd::Top), 7);
+    let told = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Follow",
+        "cut",
+        "profiles ",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(did, told);
+}

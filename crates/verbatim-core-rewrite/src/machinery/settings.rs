@@ -472,7 +472,7 @@ impl crate::Core {
     }
 
     // TODO(port): the settings dialog's choice, and NVDA's profile
-    // activation commands, which emit the stack as the commit does.
+    // activation commands, whose change in turn is told as any is.
     /// The user chooses a profile, or none, for a test.
     ///
     /// # Errors

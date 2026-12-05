@@ -630,7 +630,8 @@
 //!     let mut got = cx.send_key_then_ask(question).await?;
 //!     got.get(now)?;
 //!     // NVDA forgets the typed word and moves the review cursor here, before it
-//!     // looks at the text (`editableText.py` 174). Neither is built yet.
+//!     // looks at the text (`editableText.py` 174 to 175), as the edit field's
+//!     // own job does with `cx.review_to`; the typed word is not built yet.
 //!     if let Some(chunk) = got.get(text)?.chunks.pop() {
 //!         cx.say([spoken(&chunk.text, unit)]);
 //!     }
@@ -778,7 +779,9 @@ pub use features::announcement::{Change, Rewrite};
 pub use features::probe;
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
-pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, InUse, Input, WatchEnd};
+pub use machinery::driver::{
+    Decision, Defect, Driver, Dump, Effect, InUse, Input, NotKept, WatchEnd,
+};
 pub use machinery::event::{Event, EventElement, EventObject};
 pub use machinery::events::{
     Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
@@ -787,12 +790,14 @@ pub use machinery::events::{
 pub use machinery::failure::{Fault, GaveUp, KeyEffect, NeverSent, WorkFailed};
 pub use machinery::focus::{
     AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
+    KeptNode, KeptPlan, Review,
 };
-pub use machinery::keys::{KeyLine, KeyState, Press};
+pub use machinery::keys::{KeyLine, KeySpeech, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
 pub use machinery::queue::{Entry, WaitPoint};
 pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};
+pub use machinery::text::{HeldRange, TextPos};
 #[cfg(test)]
 pub use machinery::thing::Desktop;
 pub use machinery::thing::Thing;

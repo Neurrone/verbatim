@@ -150,7 +150,8 @@ no focus yet; `Live`, with the commit's number, its line (the focus and its ance
 identity, nearest window, its program's name and `features::FocusRead`, and
 each ancestor with `Kept`: the outpost's node of it, or `Unkept` for one the
 listener read), whether the program's
-node of it was found, with that node and its watch, and the late results
+node of it was found, with that node, its watch and the review position in
+it, and the late results
 begun for it; and `Detached` once a reader whose node the line holds ended,
 keeping the number and a `Line<()>`, which can hold no reference. Beside it
 is the last focus accepted: the listener's token of a UI Automation focus, or
@@ -219,9 +220,29 @@ compiles; it is deliberate work against the API, and no review allows it.
 
 `UnkeptFocus::keep_for(slot)` keeps a late result about the focus in its
 `FocusSlot` of the committed focus, when the handle's commit is the one
-committed; otherwise it drops it and logs `Decision::NotFocused`. The commit
+committed; otherwise it drops it and logs `Decision::NotFocused(NotKept::Late)`. The commit
 of the same object again keeps every slot, as the `fake_focus` ruling (Dickson,
 2026-11-20) has it, widened to every slot (Claude, 2026-12-05), and the commit of another drops them.
+
+The review position is a `Review` in the found node's `Reach::Watched`:
+`Unset`, NVDA's review position of `None`, or `Text` with a `HeldRange`
+(`machinery/text.rs`), two `TextPos`es each an anchor the reader keeps and
+an offset into it. With no object navigation the navigator is the committed
+focus, so no record holds it. Each commit, of the same object too, starts
+the position `Unset`, as NVDA's `setNavigatorObject(obj, isFocus=True)`
+drops it, and the reader's end drops it with the node. Only
+`Cx::review_to(&FocusNode, Review)` writes it, while the node's commit is
+the one held; otherwise a `Text` is dropped and logged as
+`Decision::NotFocused(NotKept::Review)`, and an `Unset` dropped silently,
+as NVDA's `handleCaretMove` returns. `Core::focus().review()` gives the
+node and the position from one commit. A caret key's job writes `Unset`
+once it has spoken, while the `FollowCaret` setting is on.
+
+`FocusNode::keep` makes a `KeptNode`, the node without its commit's number,
+which say-all holds as NVDA's reader object while the focus moves on; only
+`keep` makes one (`xtask`'s sealing check). `KeptNode::plan` makes a
+`KeptPlan`, whose `asked()` gives its subject and plan for `Cx::ask`. Once
+its reader has ended, the ask is answered `NotThere` unsent.
 
 Tests and the simulator commit a focus with `Core::commit_focus_fixture`,
 which runs the commit's own transition. The simulator's disturbance commits
@@ -310,7 +331,8 @@ value), and then the node rules, so a program's rule wins over a behaviour.
 
 `Cx::say` takes a `Speech`, made from text or from `Span`s, and sends none that
 has only empty text. `Effect::Cut` cuts all speech, as the focus job does when
-its walk meets nothing of the line held.
+its walk meets nothing of the line held; every cut Core makes stops say-all in
+the same transition.
 
 `Cx::say_about` says the committed focus's announcement, given its
 `FocusHandle`. While the handle names the commit held, the utterance's record
@@ -329,6 +351,17 @@ part, such as a name, a state or a position, which the speech process puts into
 words. A feature that needs another kind adds its constructor to
 `machinery/speech.rs`. Only `Speech::at_mark` and `Marked::then_mark` make a
 mark, each with its job.
+
+## Say-all
+
+`core.features.say_all` is say-all's record (`features/say_all.rs`), one
+state value: `Idle`; `Running`, with its mode, the `KeptNode` it reads, its
+reader position as a `HeldRange` and the tickets of its utterances not yet
+spoken; and `Finishing`, which awaits its last utterances. `stop` leaves
+either for `Idle`, dropping the node and every ticket, so no mark of a
+stopped run is run; a key's cut job and `Shared::cut` call it.
+`say_all_reads` reads it, as the settings' hold, the say-all profile and a
+press's stamp do. Its reading and speech are not built yet.
 
 ## Held views
 
@@ -396,6 +429,18 @@ does not. A job learns what became of its key from the call that sends it.
 switch or a reset of the hook's line. `Cx::send_key_then_ask` asks what the key
 did, so it also fails for one already sent or never held.
 
+Each `Press` carries what the hook did to speech, a `KeySpeech`
+(`Cancels`, `TogglesPause` or `Untouched`), which the shell has already
+done, and whether the key is a modifier, the hook's own role, the Verbatim
+modifier included. Every press that does something to speech reaches Core,
+a swallowed one with no gesture resolved as `Refused::Passes`. For
+`Cancels` the driver queues `commands::Job::Cut` ahead of the press's own
+job, as NVDA queues `cancelSpeech`, which stops say-all in its turn and
+sends no cut. At a modifier's arrival `KeyLine` keeps whether say-all read
+then, its carry, unless one is kept already; a key that is no modifier
+takes it, NVDA's `lastModifierWasInSayAll`, so Control's own cut does not
+leave Control and Down stamped outside say-all.
+
 The keyboard hook asks Core two things as a key is pressed.
 `features::focus_text` says what text the focus has, by which the hook holds
 caret keys. `commands::resolve` says what the press comes to, which
@@ -444,9 +489,10 @@ if the hook held it; or `Refused`, whose `Unbound` queues the machinery's
 
 `Pressed` is the press bound to its command, held by the command's job. Only
 the machinery makes one, and `Cx::run_pending` takes it, so only a command's
-job pumps. It carries say-all's state at the press, a stamp, from which
-`Pressed::will_say_all_resume` says whether say-all goes on after the command,
-so the command leaves it to speak; say-all is not built, so it never reads.
+job pumps. It carries say-all's state at the press, a stamp: the key line's
+carry, else whether say-all's record reads at the press. From it
+`Pressed::will_say_all_resume` says whether say-all goes on after the
+command, so the command leaves it to speak.
 
 `core.presses` is the press count, written only by the machinery: as a
 command's entry starts, the same command within the `MultiPressTimeout`
@@ -506,9 +552,14 @@ nothing. Only the commit writes the hold.
 
 `Cx::set_setting::<S>(value, &Pressed)` writes into the stack's newest
 layer, or the base when none is in force, and writes nothing when the stack
-already gives the value, so no profile takes a copy of a lower layer's. A
-commit whose stack differs from the one before it emits `Effect::Profiles`,
-in order with its speech, for the speech process. No profile is loaded from
+already gives the value, so no profile takes a copy of a lower layer's.
+`Shared::tell_stack` is the one path that tells the speech process the
+stack: it derives the stack and, when it differs from the one the speech
+peer's generation was last told (`Generation.stack`, set as the generation
+opens), emits `Effect::Profiles`. It runs at the end of every acting
+`Cx::with`, the door for every job's commit, cut, setting and say-all
+change, and before each `Say`, so speech is always spoken under the stack
+in force. No profile is loaded from
 the settings file yet; tests add them with `Core::add_profile` and choose
 one with `Core::choose_profile`.
 

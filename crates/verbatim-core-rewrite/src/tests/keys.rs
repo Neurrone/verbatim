@@ -13,7 +13,7 @@ use verbatim_model::{GestureId, KeySeq};
 
 use super::{APP, OTHER, Rig, activated, ask, at, says};
 use crate::probe::{self, Job};
-use crate::{Core, Cx, Defect, Input, KeyState, Peer, Press};
+use crate::{Core, Cx, Defect, Input, KeySpeech, KeyState, Peer, Press};
 
 fn stroke(vk: u16) -> Stroke {
     Stroke {
@@ -30,7 +30,13 @@ pub(super) fn held(key: u16, at: Time) -> Press {
         stroke: stroke(key),
         modifiers: Vec::new(),
     };
-    Press::new(KeySeq::new(u64::from(key)), Some(held), at)
+    Press::new(
+        KeySeq::new(u64::from(key)),
+        Some(held),
+        at,
+        KeySpeech::Untouched,
+        false,
+    )
 }
 
 pub(super) fn deferred(vk: u16, pressed: bool) -> Input {
@@ -112,7 +118,7 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
     rig.up(APP);
     let press = |key| {
         Input::Pressed(
-            Press::new(KeySeq::new(key), None, Time(0)),
+            Press::new(KeySeq::new(key), None, Time(0), KeySpeech::Untouched, false),
             Resolved::Refused(Refused::Unbound),
         )
     };

@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use verbatim_core_rewrite::{Input, Press};
+use verbatim_core_rewrite::{Input, KeySpeech, Press};
 use verbatim_model::peer::Time;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_model::{KeySeq, Pid};
@@ -81,7 +81,10 @@ impl Keyboard {
             key: SentTransition::Held(stroke.clone()),
             held: Some((self.last, Time(now.0 + HELD_FOR))),
         });
-        (self.last, Press::new(self.last, Some(stroke), now))
+        // The simulator gains no rule (Dickson, 2026-12-05): its presses
+        // leave speech alone, so that no cut job joins its runs.
+        let press = Press::new(self.last, Some(stroke), now, KeySpeech::Untouched, false);
+        (self.last, press)
     }
 
     /// Takes a letter's press or release, which the hook lets through unless

@@ -38,7 +38,7 @@ use verbatim_model::{Backend, Pid, Role, State, UtteranceId, WindowHandle};
 use super::commands::LineNode;
 use super::commands::{self, SayAllAtPress};
 use super::cx::Cx;
-use super::driver::{Decision, Shared};
+use super::driver::{Decision, NotKept, Shared};
 use super::event::{Event, EventElement, EventObject};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::GaveUp;
@@ -46,6 +46,7 @@ use super::links::Each;
 use super::queue::{Entry, Running};
 use super::settings::AppName;
 use super::speech::Subject as Announced;
+use super::text::HeldRange;
 use super::thing::Thing;
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
@@ -138,10 +139,51 @@ struct LineEntry {
 /// Whether the program's node of the focus was found.
 #[derive(Debug)]
 enum Reach {
-    /// It was, and is watched.
-    Watched { node: IdRef<Node>, watch: Ticket },
+    /// It was, and is watched; the review position in it is `review`.
+    Watched {
+        node: IdRef<Node>,
+        watch: Ticket,
+        review: Review,
+    },
     /// Its program reports another element focused.
     Unfound,
+}
+
+/// The review position in the committed focus, which is the navigator
+/// while the navigator follows the focus and no object navigation is built
+/// (`api.py` 189 to 190 and 235 to 291): it belongs to one commit, which
+/// starts it `Unset`, as NVDA's `setNavigatorObject(obj, isFocus=True)`
+/// drops the review position at every focus (332 to 334). The range's
+/// node is the reach's own.
+#[derive(Clone, Debug)]
+pub enum Review {
+    /// None is stored, NVDA's `reviewPosition` of `None`: a press makes one
+    /// from the caret, else the start (`review.py` 19 to 38).
+    Unset,
+    /// This range of the focus's text, boxed so that an unset position
+    /// costs the focus's record no room.
+    Text {
+        /// The range.
+        range: Box<HeldRange>,
+    },
+}
+
+/// Say-all's node: the node of a committed focus without the number of its
+/// commit, so that no code judges the focus by it. Only
+/// [`FocusNode::keep`] makes one (`xtask`'s sealing check). It is NVDA's
+/// `self.reader.obj` (`speech/sayAll.py` 240 to 249), the object say-all
+/// reads until it stops, whatever is focused since.
+#[derive(Debug)]
+pub struct KeptNode {
+    node: IdRef<Node>,
+}
+
+/// A question about the node a [`KeptNode`] keeps: a plan whose steps name
+/// the node through [`KeptPlan::about`]. Made only by [`KeptNode::plan`].
+#[derive(Debug)]
+pub struct KeptPlan {
+    node: IdRef<Node>,
+    plan: Plan,
 }
 
 /// The last focus accepted: the newest focus a reader read that Core executed
@@ -691,6 +733,41 @@ impl Focus {
         }
     }
 
+    /// The committed focus's node with its review position, read together
+    /// from one commit, while the node is found and its reader runs.
+    #[must_use]
+    pub fn review(&self) -> Option<(FocusNode, Review)> {
+        let Now::Live(live) = &self.now else {
+            return None;
+        };
+        match &live.reach {
+            Reach::Watched { node, review, .. } => {
+                let focus = FocusNode {
+                    node: node.clone(),
+                    of: live.generation,
+                };
+                Some((focus, review.clone()))
+            }
+            Reach::Unfound => None,
+        }
+    }
+
+    /// Writes `review` as the review position of the committed focus, if
+    /// it is the commit `of` and its node was found; otherwise gives it
+    /// back.
+    fn review_to(&mut self, of: FocusGeneration, review: Review) -> Result<(), Review> {
+        match &mut self.now {
+            Now::Live(live) if live.generation == of => match &mut live.reach {
+                Reach::Watched { review: held, .. } => {
+                    *held = review;
+                    Ok(())
+                }
+                Reach::Unfound => Err(review),
+            },
+            Now::Live(_) | Now::Starting | Now::Detached(_) => Err(review),
+        }
+    }
+
     /// The reader `ended` ended: a focus whose line holds a node it kept,
     /// the focus's or an ancestor's, keeps its line, and drops every node,
     /// its watch and its late results. Every reference a live line holds is
@@ -941,9 +1018,9 @@ struct Lent {
 }
 
 impl Shared {
-    /// Commits the focus, found as `node` or not, with its watch, naming
-    /// each entry's program from the program record, and tells the speech
-    /// process the profile stack if that changed.
+    /// Commits the focus, found as `node` or not, with its watch and no
+    /// review position, naming each entry's program from the program
+    /// record.
     fn commit_focus(
         &mut self,
         node: Option<IdRef<Node>>,
@@ -962,17 +1039,15 @@ impl Shared {
                     Some(events::Job::new(event).into())
                 });
                 let watch = self.watch(&node, FollowGroup::Base, each);
-                Reach::Watched { node, watch }
+                Reach::Watched {
+                    node,
+                    watch,
+                    review: Review::Unset,
+                }
             }
             None => Reach::Unfound,
         };
-        let before = self.core.stack();
-        let committed = self.core.commit(generation, commit, reach);
-        let after = self.core.stack();
-        if after != before {
-            self.tell_profiles(after);
-        }
-        committed
+        self.core.commit(generation, commit, reach)
     }
 
     /// Keeps a late result about the commit `of` in `slot`, or drops it.
@@ -984,7 +1059,18 @@ impl Shared {
     ) {
         if let Err(ticket) = self.core.focus.keep(of, slot, ticket) {
             drop(ticket);
-            self.log(Decision::NotFocused(slot));
+            self.log(Decision::NotFocused(NotKept::Late(slot)));
+        }
+    }
+
+    /// Writes the review position of the commit `of`, or drops it: a range
+    /// for an older commit is logged, and a follow's `Unset` is not, as
+    /// NVDA's `handleCaretMove` returns for an object no longer the
+    /// navigator (`review.py` 165 to 176).
+    fn review_to(&mut self, of: FocusGeneration, review: Review) {
+        match self.core.focus.review_to(of, review) {
+            Ok(()) | Err(Review::Unset) => {}
+            Err(Review::Text { .. }) => self.log(Decision::NotFocused(NotKept::Review)),
         }
     }
 }
@@ -1072,7 +1158,11 @@ impl crate::Core {
             accepted: None,
         };
         let reach = match reach {
-            Some((node, watch)) => Reach::Watched { node, watch },
+            Some((node, watch)) => Reach::Watched {
+                node,
+                watch,
+                review: Review::Unset,
+            },
             None => Reach::Unfound,
         };
         let generation = self.focus.next();
@@ -1107,6 +1197,13 @@ impl FocusNode {
     #[cfg(test)]
     pub(crate) const fn test_node(&self) -> &IdRef<Node> {
         &self.node
+    }
+
+    /// Its node without the number of its commit, for say-all to read
+    /// whatever is focused since.
+    #[must_use]
+    pub fn keep(self) -> KeptNode {
+        KeptNode { node: self.node }
     }
 
     /// A subject naming the focus's node, new for each step.
@@ -1170,6 +1267,51 @@ impl FocusPlan {
     pub(in crate::machinery) fn prepare(self) -> (Thing, FocusGeneration, Prepared<Answers>) {
         let about = Thing::from(&self.focus.node);
         (about, self.focus.of, self.plan.prepare())
+    }
+}
+
+impl KeptNode {
+    /// A question about its node.
+    #[must_use]
+    pub fn plan(&self) -> KeptPlan {
+        KeptPlan {
+            node: self.node.clone(),
+            plan: Plan::new(),
+        }
+    }
+}
+
+impl KeptPlan {
+    /// Adds a step about the node: `step` is given a subject naming it, a
+    /// new one for each step.
+    pub fn about<S: Step>(&mut self, step: impl FnOnce(Subject) -> S) -> Handle<S> {
+        let subject = Subject::from(&self.node);
+        self.plan.add(step(subject))
+    }
+
+    /// Adds a step that names something else, such as an earlier step's
+    /// answer.
+    pub fn add<S: Step>(&mut self, step: S) -> Handle<S> {
+        self.plan.add(step)
+    }
+
+    /// How a later step names the step of `handle`.
+    #[must_use]
+    pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
+        self.plan.place(handle)
+    }
+
+    /// A point of what the step of `handle` answers.
+    #[must_use]
+    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Point {
+        self.plan.point(handle, of)
+    }
+
+    /// What it is about, and the plan, to ask with [`Cx::ask`]: a node whose
+    /// reader has ended is answered "not there", unsent.
+    #[must_use]
+    pub fn asked(self) -> (Thing, Plan) {
+        (Thing::from(&self.node), self.plan)
     }
 }
 
@@ -1608,6 +1750,14 @@ async fn commit_and_run(cx: &mut Cx, node: Option<IdRef<Node>>, commit: Commit<U
 }
 
 impl Cx {
+    /// Writes `review` as the review position of the committed focus, if
+    /// `focus` names the commit held; otherwise drops it, logging a range
+    /// as written for a focus no longer committed.
+    pub fn review_to(&mut self, focus: &FocusNode, review: Review) {
+        let of = focus.of;
+        self.with(true, |shared| shared.review_to(of, review));
+    }
+
     /// Commits `node` as the focus now and runs its lists, nested in this
     /// job: NVDA's `executeEvent("gainFocus", obj)`, which has neither the
     /// acceptance nor the repeat test (`eventHandler.py` 312 to 359), nor the
@@ -1694,4 +1844,7 @@ const _: () = {
     sent::<FocusHandle>();
     sent::<FocusPlan>();
     sent::<FocusAfterKey>();
+    sent::<KeptNode>();
+    sent::<KeptPlan>();
+    sent::<Review>();
 };

@@ -11,6 +11,7 @@ use verbatim_model::KeySeq;
 use verbatim_model::peer::Time;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 
+use super::commands::{SayAllAtPress, SayAllMode};
 use super::tickets::{Due, Notice};
 use crate::core::NotSend;
 
@@ -27,15 +28,68 @@ pub struct Press {
     pub(super) held: Option<HeldStroke>,
     /// When the hook saw it.
     pub(super) at: Time,
+    /// What the hook decided it does to speech, which the shell has done.
+    pub(super) speech: KeySpeech,
+    /// Whether the hook counts the key a modifier (NVDA's `isModifier`,
+    /// `keyboardHandler.py` 553 to 554): the Verbatim modifier, or Shift,
+    /// Control, Alt or a Windows key.
+    pub(super) modifier: bool,
 }
 
 impl Press {
     /// The press numbered `key`, which the hook saw at `at`, with the stroke
-    /// it held back, if it did.
+    /// it held back, if it did, its effect on speech `speech`, and whether
+    /// the hook counts it a `modifier`.
     #[must_use]
-    pub const fn new(key: KeySeq, held: Option<HeldStroke>, at: Time) -> Self {
-        Self { key, held, at }
+    pub const fn new(
+        key: KeySeq,
+        held: Option<HeldStroke>,
+        at: Time,
+        speech: KeySpeech,
+        modifier: bool,
+    ) -> Self {
+        Self {
+            key,
+            held,
+            at,
+            speech,
+            modifier,
+        }
     }
+}
+
+/// What a key press does to speech, as the keyboard hook decides it and
+/// the shell carries it out at once (NVDA's `speechEffectWhenExecuted`,
+/// `keyboardHandler.py` 719 to 738).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeySpeech {
+    /// It cuts speech, and stops say-all in turn, as NVDA queues
+    /// `speech.cancelSpeech` ahead of the key's script (`inputCore.py` 584
+    /// to 603).
+    Cancels,
+    /// It pauses or resumes speech: Shift on its own.
+    TogglesPause,
+    /// It leaves speech alone: a volume key, a key Windows does not know,
+    /// or a typed character, Shift or Enter with their interrupt off.
+    Untouched,
+}
+
+/// Say-all's state carried from a modifier's press to the next key's
+/// (`inputCore.py` 571 to 581): a modifier pressed while say-all read lets
+/// the key it is held with be stamped as pressed in say-all, though the
+/// modifier's own cut has stopped it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Carry {
+    /// Nothing is carried.
+    #[default]
+    None,
+    /// A modifier was pressed while say-all read in this mode.
+    // TODO(port): NVDA carries only whether say-all read
+    // (`lastModifierWasInSayAll`), and `willSayAllResume` compares the
+    // command's mode with `lastSayAllMode` as the script runs
+    // (`scriptHandler.py` 256 to 261), which outlives the run; this carries
+    // the mode at the modifier until say-all's record keeps its `LastRun`.
+    InSayAll(SayAllMode),
 }
 
 /// A key the hook held back, kept in the queue with its press's job. Dropping
@@ -92,14 +146,34 @@ enum InLine {
     Dropped(KeySeq),
 }
 
-/// The line of keys.
+/// The line of keys, and say-all's state carried from a modifier.
 #[derive(Debug, Default)]
 pub struct KeyLine {
     line: VecDeque<InLine>,
+    carry: Carry,
     _not_send: NotSend,
 }
 
 impl KeyLine {
+    /// A key arrived, a `modifier` or not, with say-all as `reads` then: a
+    /// modifier carries say-all's state unless one is carried already, and
+    /// any other key takes what is carried (`inputCore.py` 571 to 581).
+    pub(super) fn arrived(&mut self, modifier: bool, reads: SayAllAtPress) {
+        self.carry = match (modifier, self.carry, reads) {
+            (true, Carry::None, SayAllAtPress::Running(mode)) => Carry::InSayAll(mode),
+            (true, carry, _) => carry,
+            (false, _, _) => Carry::None,
+        };
+    }
+
+    /// The mode say-all read in as a modifier still carried was pressed.
+    pub(super) const fn carried(&self) -> Option<SayAllMode> {
+        match self.carry {
+            Carry::InSayAll(mode) => Some(mode),
+            Carry::None => None,
+        }
+    }
+
     /// What became of the held key `key`, whose job has not ended.
     #[must_use]
     pub fn state(&self, key: KeySeq) -> KeyState {

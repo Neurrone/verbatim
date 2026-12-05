@@ -40,7 +40,8 @@ Public API:
   the hook judges); and `may_mask`, whether that view lets keys be
   held in the window it names, read without checking the window is still
   in front. A `Decision` carries `speech`, the transition's effect on
-  speech, if any, and one `Act`, a variant for each combination that can
+  speech, if any; `modifier`, whether a press is of a modifier, the
+  Verbatim modifier acting as one included, false for a release; and one `Act`, a variant for each combination that can
   occur: `Swallowed`, raising nothing; `Gesture`, swallowed, raising a
   bound gesture (a `RaisedGesture`, which the hook stamps with a trace id
   as it reports it, `stamped(trace_id)`, making an `EmittedGesture`) with

@@ -80,6 +80,7 @@ Job::Commands.0: commands::Job -- owner a queued press's own machinery job, forg
 Job::EditableText.0: editable_text::Job -- owner a queued caret command's job
 CommandName::EditableText.0: editable_text::Script -- configuration
 CommandName::Probe.0: u8 -- configuration
+Features.say_all: say_all::SayAll -- owner say-all's record
 Features.probe: probe::Probe -- owner
 
 ## crates/verbatim-core-rewrite/src/features/announcement.rs
@@ -127,6 +128,17 @@ Probe.follow: Option<Ticket> -- handle
 Probe.due: Option<Ticket> -- handle
 Probe.speech: BTreeMap<u64, Ticket> -- handle
 Probe._not_send: NotSend -- handle
+
+## crates/verbatim-core-rewrite/src/features/say_all.rs
+SayAll.state: State -- owner say-all's lifecycle
+SayAll._not_send: NotSend -- handle
+State::Running.mode: SayAllMode -- owner the mode say-all reads in
+State::Running.node: KeptNode -- owner the node say-all reads, NVDA's reader object, kept past the focus's commits
+State::Running.reader: HeldRange -- owner say-all's reader position
+State::Running.spoken: BTreeMap<u64, Ticket> -- handle the tickets of say-all's utterances not yet spoken
+State::Finishing.mode: SayAllMode -- owner the mode say-all read in
+State::Finishing.node: KeptNode -- owner the node say-all read
+State::Finishing.spoken: BTreeMap<u64, Ticket> -- handle the tickets of say-all's utterances not yet spoken
 
 ## crates/verbatim-core-rewrite/src/machinery/applications.rs
 Applications.by_process: BTreeMap<Pid, Application> -- owner each application the listener told of, by its process
@@ -215,7 +227,7 @@ Decision::Left.0: RequestNumber -- owner
 Decision::GaveUp.0: &'static str -- owner
 Decision::GaveUp.1: Option<WaitPoint> -- owner
 Decision::GaveUp.2: GaveUp -- owner
-Decision::NotFocused.0: FocusSlot -- owner the slot of a late result refused because the focus was no longer the handle's
+Decision::NotFocused.0: NotKept -- owner what was refused because the focus was no longer the handle's
 Decision::Ended.0: Peer -- owner
 Decision::Ended.1: PeerGeneration -- owner
 Decision::ServeEnded.0: PeerGeneration -- owner
@@ -234,6 +246,7 @@ Decision::Unmade.why: GaveUp -- owner why its data could not be made
 Decision::Refocused.0: Option<u32> -- owner the event inside which a focus was executed
 Decision::Unusable.0: PropertyId -- owner the property whose told value Core could not use
 Decision::Defect.0: Defect -- owner
+NotKept::Late.0: FocusSlot -- owner the slot of the late result refused
 WatchEnd::Unanswered.0: Unanswered -- owner why a watch ended unanswered
 Defect::Plan.0: RequestNumber -- owner
 Defect::Misread.0: RequestNumber -- owner
@@ -313,6 +326,9 @@ LineEntry.composed: Composed -- owner the control's behaviours with their facts,
 LineEntry.reported: Reported -- owner what was last said of the control
 Reach::Watched.node: IdRef<Node> -- owner the program's node of the focus
 Reach::Watched.watch: Ticket -- handle the focus's watch, as a ticket
+Reach::Watched.review: Review -- owner the review position in the committed focus
+Review::Text.range: Box<HeldRange> -- owner the review position's range in the focus's text
+KeptNode.node: IdRef<Node> -- owner the node say-all reads, without its commit's number
 LastAccepted::Element.token: IdRef<Token> -- owner the listener's reference to the last accepted element
 LastAccepted::Object.identity: Option<Identity> -- owner the identity read of the last accepted MSAA object
 FocusGeneration.0: NonZeroU64 -- owner the value of a commit's number
@@ -326,6 +342,7 @@ LineAt.place: usize -- handle the entry's place in that commit's line
 Job.0: Box<Event> -- owner the UI Automation focus event a focus job runs for
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
+Carry::InSayAll.0: SayAllMode -- owner the mode say-all read in as a modifier was pressed
 HeldKey.key: KeySeq -- owner
 HeldKey.drops: Sender<Notice> -- handle
 InLine::Held.key: KeySeq -- owner
@@ -334,6 +351,7 @@ InLine::Held._release: Due -- handle
 InLine::Follows.0: SentTransition -- owner
 InLine::Dropped.0: KeySeq -- owner
 KeyLine.line: VecDeque<InLine> -- owner
+KeyLine.carry: Carry -- owner say-all's state carried from a modifier to the next key
 KeyLine._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/kinds.rs
@@ -373,6 +391,7 @@ Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
 Generation.filters: Option<Filters> -- own-outbound-record
+Generation.stack: Option<Stack> -- own-outbound-record the profile stack the speech process was last told
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Starting.due: Option<Due> -- handle
 State::Up.0: Generation -- owner
@@ -462,6 +481,12 @@ Sent::Focus.0: Subject -- owner
 Utterances.last: u64 -- owner
 Utterances.sent: BTreeMap<u64, Sent> -- request-table
 Utterances._not_send: NotSend -- handle
+
+## crates/verbatim-core-rewrite/src/machinery/text.rs
+TextPos.anchor: IdRef<Anchor> -- owner the reader's anchor of a position
+TextPos.offset: u32 -- owner the byte offset into the anchor's chunk
+HeldRange.start: TextPos -- owner a kept range's start
+HeldRange.end: TextPos -- owner a kept range's end
 
 ## crates/verbatim-core-rewrite/src/machinery/tickets.rs
 Notice::Ticket.0: Awaited -- owner

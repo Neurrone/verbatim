@@ -17,6 +17,7 @@ use verbatim_model::peer::{
 };
 use verbatim_model::request::NodeWindow;
 
+use super::settings::Stack;
 use super::tickets::{Due, Notice, Ticket, after};
 use crate::core::NotSend;
 use crate::features::Job;
@@ -307,6 +308,9 @@ pub(crate) struct Generation {
     /// What the listener was last told to tell Core of; `None` until its watch
     /// on the desktop is opened, and for every other peer.
     pub(super) filters: Option<Filters>,
+    /// The profile stack the speech process was last told; `None` for
+    /// every other peer.
+    pub(super) stack: Option<Stack>,
 }
 
 impl Generation {

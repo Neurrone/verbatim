@@ -9,6 +9,7 @@ pub mod editable_text;
 pub mod events;
 #[cfg(any(test, feature = "sim"))]
 pub mod probe;
+pub mod say_all;
 pub mod tree_view;
 
 use verbatim_model::FocusTextKind;
@@ -141,6 +142,8 @@ pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS];
 /// The features' records.
 #[derive(Debug, Default)]
 pub struct Features {
+    /// Say-all's record.
+    pub say_all: say_all::SayAll,
     /// The probe's record.
     #[cfg(any(test, feature = "sim"))]
     pub probe: probe::Probe,

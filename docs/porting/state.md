@@ -72,31 +72,29 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
 
 ## Core: feature records
 
-- The navigator:
+- The review position, built in the committed focus's record, `Reach::Watched { node, watch, review: Review }` (`machinery/focus.rs`), with no navigator record, since without object navigation the navigator is the committed focus:
   ```rust
-  enum Navigator { FollowingFocus, At(Review) }
-  struct Review { node: IdRef, point: Point }
-  enum Point { Object, Text { range: HeldRange, column: Column, mode: ReviewMode, rebuild: Rebuild } }   // Object: NVDA's unset review position; HeldRange, Column and Rebuild: the text interface's (docs/design/rewrite/text-interface.md)
+  enum Review { Unset, Text { range: Box<HeldRange> } }   // Unset: NVDA's reviewPosition None; HeldRange: two TextPos, each an anchor the reader keeps and an offset
   ```
-  The navigator saved at the lock lives in `Foreground`'s `Lock::Locked` ("Core: records outside `Application`"), so the lock and what it saved are one value.
-  The annotation origin is a `Tally` with a `LastReported<usize>`.
-  The navigator's point changes by the text interface's rules ("Records, lifecycles and states" there): following the caret sets `Object`, and the column is kept by line moves only.
+  Each commit starts it `Unset`, as NVDA's `setNavigatorObject(obj, isFocus=True)` drops it; only `Cx::review_to` writes it, for the commit held. `Column`, `ReviewMode` and `Rebuild` join it with the line keys, the review modes and the miss build. The lock's saved navigator is left to the lock's port.
 - The start marker: `None | Marked { at: HeldRange } | Selected { at: HeldRange, range: HeldRange }`.
-- Say-all, its node, its reader position and its utterances in flight inside the variant that awaits them:
+- Say-all, its node, its reader position and its utterances in flight inside the variant that awaits them, built in `features/say_all.rs`:
   ```rust
-  enum SayAll {
-      Never,
-      Idle(LastRun),
-      Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, held: Held, spoken: BTreeMap<u64, Ticket> },
-      Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<u64, Ticket> },
+  enum State {
+      Idle,
+      Running { mode: SayAllMode, node: KeptNode, reader: HeldRange, spoken: BTreeMap<u64, Ticket> },
+      Finishing { mode: SayAllMode, node: KeptNode, spoken: BTreeMap<u64, Ticket> },
   }
+  ```
+  `KeptNode` is a committed focus's node without its commit's number, made only by `FocusNode::keep`, NVDA's reader object kept while the focus moves on. `stop`, from a key's cut job or `Shared::cut`, leaves either variant for `Idle`, so the tickets go with it and a mark from a stopped run cannot move a new run's caret. Say-all's reading joins it with these, planned: `caret: Follows`, `held: Held` in `Running`, and `Idle(LastRun)`:
+  ```rust
   struct Reached { at: HeldRange, ends: Option<u64> }   // a mark's job: its own unit's range and, for the last mark of an utterance, that utterance's number in `spoken`
   struct Held(Vec<(HeldRange, String)>)   // the units speaking without pauses holds back, each with its text not yet sent; at most 10, NVDA's MAX_BUFFERED_LINES
-  struct LastRun { mode: Mode, from: StartedFrom }
+  struct LastRun { mode: SayAllMode, from: StartedFrom }
   enum StartedFrom { Script, Other }
   enum Follows { MovesCaret, ReviewOnly }
   ```
-  Each mark's job has its own unit's range, and moves the caret, or the review position, to it, so an utterance that failed misplaces no later one. A ticket covers a whole utterance, so only the job of its last mark lets go of it, with those of any earlier utterance, which failed: dropped at an earlier mark, it would cancel the rest. Leaving the variant drops the tickets, so a mark from a stopped run cannot move a new run's caret. The read is the `SayAllRead` job's (stage `say_all.read`), whose request its running entry owns: a key's cut, a queued job, stops say-all, and a read answered after the run left `Running` changes nothing.
+  Each mark's job has its own unit's range, and moves the caret, or the review position, to it, so an utterance that failed misplaces no later one. A ticket covers a whole utterance, so only the job of its last mark lets go of it, with those of any earlier utterance, which failed: dropped at an earlier mark, it would cancel the rest. The read is the `SayAllRead` job's (stage `say_all.read`), whose request its running entry owns: a key's cut, a queued job, stops say-all, and a read answered after the run left `Running` changes nothing.
 - Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.

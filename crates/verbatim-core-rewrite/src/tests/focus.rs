@@ -15,7 +15,7 @@ use super::{APP, OTHER, Rig, ids};
 use crate::features::FocusSlot;
 use crate::machinery::focus::EntryFields;
 use crate::probe::{self, Focused};
-use crate::{Decision, Input, Peer};
+use crate::{Decision, Input, NotKept, Peer};
 
 /// The application's control `number`, named after it, in window `window`,
 /// with the runtime id `[42, number]`, as a reader sends its read of
@@ -589,7 +589,10 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
         rig.took(),
         ["ask 40 Activate", "cancel 40 Withdrawn Withdrawn"]
     );
-    assert_eq!(not_focused(&rig), [Decision::NotFocused(FocusSlot::Probe)]);
+    assert_eq!(
+        not_focused(&rig),
+        [Decision::NotFocused(NotKept::Late(FocusSlot::Probe))]
+    );
     // A fixture commit leaves the last focus accepted as it was.
     let fixture = Held {
         node: None,
@@ -633,7 +636,10 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     // The question runs the application's reader again, and waits for it.
     let serves = ["ask Supervisor Serve Outpost(Pid(40))"];
     assert_eq!(rig.took(), serves);
-    assert_eq!(not_focused(&rig), [Decision::NotFocused(FocusSlot::Probe)]);
+    assert_eq!(
+        not_focused(&rig),
+        [Decision::NotFocused(NotKept::Late(FocusSlot::Probe))]
+    );
     assert_eq!(held(&mut rig), detached);
 }
 

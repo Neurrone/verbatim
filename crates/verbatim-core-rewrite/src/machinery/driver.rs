@@ -30,7 +30,7 @@ use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{Fault, GaveUp, NeverSent};
 use super::focus::{self, FocusHandle};
-use super::keys::{HeldKey, KeyState, Press, RELEASE_AFTER};
+use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::Kind;
 use super::links::{
     self, Delivered, Each, Ending, Generation, Halt, Life, Link, MOST_HELD, Names, Out, Owner,
@@ -114,8 +114,6 @@ pub enum Effect {
     /// order with speech.
     Profiles(Stack),
     /// Cut all speech, as NVDA's `speech.cancelSpeech` does.
-    // TODO(port): a cut also drops the tickets of its utterances' marks
-    // (`docs/design/rewrite/design.md`, "Items").
     Cut,
     /// Drop these focus utterances, each where the speech process still
     /// holds it, as NVDA's speech manager drops cancelled speech
@@ -158,9 +156,9 @@ pub enum Decision {
     Left(RequestNumber),
     /// This job gave up, having last waited here, for this reason.
     GaveUp(&'static str, Option<WaitPoint>, GaveUp),
-    /// A late result about the focus, kept for this slot, was dropped, since
-    /// its focus is not the one committed.
-    NotFocused(FocusSlot),
+    /// What was to be kept for a focus was dropped, since its focus is not
+    /// the one committed.
+    NotFocused(NotKept),
     /// A peer's generation ended.
     Ended(Peer, PeerGeneration),
     /// A served process ended, for this reason.
@@ -208,6 +206,15 @@ pub enum Decision {
     Unusable(PropertyId),
     /// A defect of Core's own.
     Defect(Defect),
+}
+
+/// What was to be kept for a focus no longer committed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// A late result, for this slot.
+    Late(FocusSlot),
+    /// A review position.
+    Review,
 }
 
 /// How a watch ended.
@@ -305,8 +312,23 @@ impl Carrier {
 }
 
 impl Shared {
-    /// Tells the speech process the profile stack, in order with speech.
-    pub(super) fn tell_profiles(&mut self, stack: Stack) {
+    /// Tells the speech process the profile stack, in order with speech, if
+    /// it differs from the one that run of it was last told: the one path
+    /// by which the stack is told, run at the end of every call that acts
+    /// and before each utterance, so that a change by any of its inputs is
+    /// told before any later speech.
+    pub(super) fn tell_stack(&mut self) {
+        let Some(speech) = self.core.links.serving(Peer::Speech) else {
+            return;
+        };
+        let stack = self.core.stack();
+        let Some(up) = self.core.links.up(speech) else {
+            return;
+        };
+        if up.stack.as_ref() == Some(&stack) {
+            return;
+        }
+        up.stack = Some(stack.clone());
         self.effects.push(Effect::Profiles(stack));
     }
 
@@ -422,7 +444,12 @@ impl Driver {
         };
         for peer in [Peer::Supervisor, Peer::Speech] {
             let generation = PeerGeneration(shared.core.mint());
-            let state = State::Up(shared.generation(generation));
+            let mut up = shared.generation(generation);
+            if peer == Peer::Speech {
+                // The speech process starts with the stack Core starts with.
+                up.stack = Some(shared.core.stack());
+            }
+            let state = State::Up(up);
             shared.core.links.open(generation, Link { peer, state });
         }
         if let Some(speech) = shared.core.links.serving(Peer::Speech) {
@@ -554,6 +581,12 @@ impl Shared {
 
     fn pressed(&mut self, press: Press, resolved: Resolved) {
         self.core.queue.pressed(press.key);
+        let reads = commands::say_all_reads(&self.core);
+        self.core.keys.arrived(press.modifier, reads);
+        // The shell has cut speech already; say-all stops in turn.
+        if press.speech == KeySpeech::Cancels {
+            self.arrive(Kind::Other, commands::Job::Cut.into(), None, None);
+        }
         let held = press.held.map(|stroke| {
             let at = after(press.at, RELEASE_AFTER);
             let release = self.core.timers.at(at, Timed::Key(press.key));
@@ -1155,6 +1188,7 @@ impl Shared {
             brought: Vec::new(),
             crowded: false,
             filters: None,
+            stack: None,
             life: Life::Heard(self.core.timers.at(at, Timed::Silent(generation))),
         }
     }
@@ -1251,8 +1285,10 @@ impl Shared {
 
     // What jobs do at once.
 
-    /// Speaks for the running job.
+    /// Speaks for the running job, after telling the speech process the
+    /// stack it is spoken under.
     pub(super) fn say(&mut self, speech: Speech) -> UtteranceId {
+        self.tell_stack();
         let utterance = self.core.utterances.mint();
         let front = self.core.queue.front();
         let fence = front.map_or(KeySeq::NONE_YET, |front| front.fence);
@@ -1279,9 +1315,11 @@ impl Shared {
         }
     }
 
-    /// Cuts all speech.
+    /// Cuts all speech, and stops say-all, as NVDA's `cancelSpeech` stops
+    /// it (`speech/speech.py` 217 to 222).
     pub(in crate::machinery) fn cut(&mut self) {
         self.effects.push(Effect::Cut);
+        self.core.features.say_all.stop();
     }
 
     /// Culls the focus utterances `expired`.
