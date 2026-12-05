@@ -1,6 +1,7 @@
 //! The key line: held strokes, what is deferred behind them, and the
 //! release.
 
+use crate::commands::{Pressed, Refused, Resolved};
 use std::time::Duration;
 
 use verbatim_model::KeySeq;
@@ -24,7 +25,7 @@ fn stroke(vk: u16) -> Stroke {
 }
 
 /// The press of key `key` at `at`, which the hook held.
-fn held(key: u16, at: Time) -> Press {
+pub(super) fn held(key: u16, at: Time) -> Press {
     let held = HeldStroke {
         stroke: stroke(key),
         modifiers: Vec::new(),
@@ -32,7 +33,7 @@ fn held(key: u16, at: Time) -> Press {
     Press::new(KeySeq::new(u64::from(key)), Some(held), at)
 }
 
-fn deferred(vk: u16, pressed: bool) -> Input {
+pub(super) fn deferred(vk: u16, pressed: bool) -> Input {
     Input::Deferred {
         stroke: stroke(vk),
         pressed,
@@ -42,7 +43,7 @@ fn deferred(vk: u16, pressed: bool) -> Input {
 /// Key `key` is pressed now, which the hook holds for `job`.
 pub(super) fn press(rig: &mut Rig, key: u16, job: Job) {
     let press = held(key, rig.now);
-    rig.step(Input::Pressed(press, Some(job.into())));
+    rig.step(Input::Pressed(press, Resolved::Runs(job.into())));
 }
 
 /// Passes its key after a read, as a caret key does, and then asks for the
@@ -98,7 +99,12 @@ fn a_passed_key_goes_with_what_is_deferred_behind_it_up_to_the_next() {
 fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
     let mut rig = Rig::new();
     rig.up(APP);
-    let press = |key| Input::Pressed(Press::new(KeySeq::new(key), None, Time(0)), None);
+    let press = |key| {
+        Input::Pressed(
+            Press::new(KeySeq::new(key), None, Time(0)),
+            Resolved::Refused(Refused::Unbound),
+        )
+    };
     rig.step(press(1));
     rig.probe(|cx| ask(cx, APP, 1));
     rig.step(press(2));
@@ -110,7 +116,10 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
 #[test]
 fn a_press_no_job_handles_is_sent_at_once() {
     let mut rig = Rig::new();
-    rig.step(Input::Pressed(held(1, Time(0)), None));
+    rig.step(Input::Pressed(
+        held(1, Time(0)),
+        Resolved::Refused(Refused::Unbound),
+    ));
     assert_eq!(rig.took(), ["keys held 1"]);
 }
 
@@ -137,7 +146,7 @@ fn a_key_let_go_behind_an_unsent_one_goes_with_it_in_press_order() {
 fn a_job_that_ends_sends_no_key_held_before_its_own() {
     let mut rig = busy();
     let pumps = Job::new("pumps", |mut cx: Cx| async move {
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         let state = cx.read(Core::key_state);
         cx.say(format!("{state:?}"));
         Ok(())
@@ -165,7 +174,7 @@ fn a_deferred_key_with_none_held_ahead_of_it_goes_at_once() {
 /// its key.
 fn pumps() -> Job {
     Job::new("pumps", |mut cx: Cx| async move {
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         cx.send_key()?;
         cx.say("resumed");
         Ok(())
@@ -339,7 +348,7 @@ fn a_held_key_taken_late_is_released_150_ms_after_its_press() {
     let mut rig = busy();
     let pressed = held(1, rig.now);
     rig.pass(Duration::from_millis(100));
-    rig.step(Input::Pressed(pressed, Some(caret().into())));
+    rig.step(Input::Pressed(pressed, Resolved::Runs(caret().into())));
     rig.pass(Duration::from_millis(49));
     assert_eq!(rig.took(), [""; 0]);
     rig.pass(Duration::from_millis(1));

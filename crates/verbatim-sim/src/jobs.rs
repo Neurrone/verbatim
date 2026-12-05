@@ -2,6 +2,7 @@
 
 use std::sync::mpsc::{TryRecvError, channel};
 use std::time::Duration;
+use verbatim_core_rewrite::commands::Pressed;
 
 use verbatim_core_rewrite::features::FocusSlot;
 use verbatim_core_rewrite::probe::{self, Job, Nothing};
@@ -241,14 +242,14 @@ pub(crate) fn pumps(read: Read, nested: bool, found: Reports) -> Job {
         let (ran, waited) = channel();
         let waits = Job::new("waits", move |mut cx: Cx| async move {
             if nested {
-                cx.run_pending().await;
+                cx.run_pending(&Pressed::fixture()).await;
             }
             // The pumping job may have ended.
             let _ = ran.send(());
             Ok(())
         });
         cx.queue(waits);
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         if waited.try_recv() == Err(TryRecvError::Empty) {
             found.broke(Rule::Pumped, "a job that waited has yet to run");
         }
@@ -302,7 +303,7 @@ pub(crate) fn caret(key: KeySeq, read: Read, found: Reports) -> Job {
         match read.then {
             Then::Keep => return Ok(()),
             Then::LetGo => {}
-            Then::Activate => cx.run_pending().await,
+            Then::Activate => cx.run_pending(&Pressed::fixture()).await,
         }
         if cx.read(Core::key_state) == Some(KeyState::Held) {
             let _ = cx.send_key();

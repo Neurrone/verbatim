@@ -1,6 +1,7 @@
 //! Late results: each becomes a job in its turn, unless its ticket is dropped
 //! before that job starts.
 
+use crate::commands::{Pressed, Refused, Resolved};
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
@@ -252,7 +253,7 @@ fn a_pump_ends_though_a_dropped_ticket_took_out_what_it_waited_for() {
     let asked = awaits(&mut rig, Of::Call, 0, first);
     holds(&mut rig);
     rig.probe(|mut cx| async move {
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         cx.say("resumed");
         Ok(())
     });
@@ -271,7 +272,7 @@ fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
             holds(&mut rig);
             let press = |rig: &mut Rig| {
                 let press = crate::Press::new(KeySeq::new(9), None, rig.now);
-                rig.step(Input::Pressed(press, None));
+                rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)));
             };
             if pressed_first {
                 press(&mut rig);

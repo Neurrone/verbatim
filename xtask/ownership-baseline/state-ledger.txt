@@ -53,6 +53,7 @@ NotSend.0: PhantomData<*const ()> -- handle
 Core.peers: Peers -- owner
 Core.features: Features -- owner
 Core.focus: Focus -- owner the focus's record
+Core.presses: Presses -- owner the press count
 Core.queue: Queue -- owner
 Core.keys: KeyLine -- owner
 Core.links: Links -- owner
@@ -72,6 +73,10 @@ Job::Peers.0: peers::Job -- owner
 Job::Focus.0: focus::Job -- owner a queued focus job
 Job::Event.0: handling::Job -- owner a queued event job
 Job::Probe.0: probe::Job -- owner
+Job::Commands.0: commands::Job -- owner a queued press's own machinery job, forgetting or emulating
+Job::EditableText.0: editable_text::Job -- owner a queued caret command's job
+CommandName::EditableText.0: editable_text::Script -- configuration
+CommandName::Probe.0: u8 -- configuration
 Features.probe: probe::Probe -- owner
 
 ## crates/verbatim-core-rewrite/src/features/announcement.rs
@@ -86,9 +91,17 @@ Behaviours.0: u64 -- owner one bit for each behaviour in the set
 Composed.plain: Behaviours -- owner the control's behaviours that keep no facts
 Composed.edit: Option<EditFacts> -- owner whether the control is an edit field, with that behaviour's facts
 
+## crates/verbatim-core-rewrite/src/features/editable_text.rs
+Job.on: FocusNode -- handle the focus's node the caret key was bound to at the press
+Job.unit: TextUnit -- configuration
+Job.press: Pressed -- owner the press the caret command's job was bound to
+
 ## crates/verbatim-core-rewrite/src/features/probe.rs
 Job.name: &'static str -- owner
-Job.script: Script -- handle
+Job.runs: Runs -- owner
+Runs::Script.0: Script -- handle
+Runs::Command.0: Pressed -- owner the press a probe command's job was bound to
+Runs::Command.1: CommandScript -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<String> -- owner
 Focused::Entered.0: Option<String> -- owner the name the probe's `entered` entry was lent
@@ -112,6 +125,45 @@ Probe.due: Option<Ticket> -- handle
 Probe.speech: BTreeMap<u64, Ticket> -- handle
 Probe._not_send: NotSend -- handle
 
+## crates/verbatim-core-rewrite/src/machinery/commands.rs
+Command.name: CommandName -- configuration
+Command.scope: Scope -- configuration
+Command.gestures: &'static [&'static str] -- configuration
+Command.flags: Flags -- configuration
+Scope::Global.0: fn(Pressed) -> features::Job -- configuration
+Scope::Focus.0: Is -- configuration
+Scope::Focus.1: fn(&OnFocus<'_>, Pressed) -> Result<features::Job, Pressed> -- configuration
+Scope::FocusOrAncestor.0: Is -- configuration
+Scope::FocusOrAncestor.1: fn(&OnLine<'_>, Pressed) -> Result<features::Job, Pressed> -- configuration
+Scope::Profiles.0: fn(Pressed) -> features::Job -- configuration
+OnFocus.focus: FocusHandle -- handle the committed focus a command is bound to as the key is pressed
+OnFocus.composed: &'a Composed -- handle a borrow of the focus's line entry's behaviours while the press is resolved
+OnLine.at: LineNode -- handle the control of the line a command is bound to as the key is pressed
+OnLine.composed: &'a Composed -- handle a borrow of that line entry's behaviours while the press is resolved
+LineNode::Focus.0: FocusHandle -- handle
+LineNode::Ancestor.0: AncestorNode -- handle
+Flags.say_all: AfterSayAll -- configuration
+Flags.on_demand: OnDemand -- configuration
+Flags.input_help: InputHelp -- configuration
+Flags.sleep: InSleep -- configuration
+Flags.lock_screen: Locked -- configuration
+AfterSayAll::Resumes.0: SayAllMode -- configuration
+SayAllAtPress::Running.0: SayAllMode -- owner
+Pressed.command: &'static Command -- configuration
+Pressed.say_all: SayAllAtPress -- owner whether say-all read as the key was pressed, a stamp of the press
+Emulated.gesture: GestureId -- owner the gesture a user's map entry emulates
+Emulated.chord: Chord -- owner the key a user's map entry emulates, sent when its gesture runs no command
+Chord.modifiers: Vec<Modifier> -- owner
+Chord.vk: u16 -- owner
+Chord.scan_code: u32 -- owner
+Chord.extended: bool -- owner
+Presses.tally: Tally -- owner the last command run, when, and how many times again
+Presses._not_send: NotSend -- handle
+Tally::Last.command: CommandName -- owner
+Tally::Last.at: Time -- owner
+Tally::Last.repeats: u32 -- owner
+Job::Emulate.0: Emulated -- owner a queued emulation of a user's map entry
+
 ## crates/verbatim-core-rewrite/src/machinery/cx.rs
 Cx.shared: Rc<RefCell<Shared>> -- owner
 Cx.nesting: Nesting -- owner the job's run events: how deep they nest, their numbers and the one whose entries run
@@ -125,6 +177,7 @@ Effect::Say.0: UtteranceId -- owner
 Effect::Say.1: KeySeq -- owner
 Effect::Say.2: Speech -- owner
 Effect::SendKeys.0: Vec<SentTransition> -- owner
+Effect::Press.0: Chord -- owner
 Effect::Check.0: Vec<(RequestNumber, WindowHandle)> -- owner
 Effect::Work.0: RequestNumber -- owner
 Effect::Work.1: ShellWork -- owner
@@ -167,6 +220,7 @@ Decision::Defect.0: Defect -- owner
 WatchEnd::Unanswered.0: Unanswered -- owner why a watch ended unanswered
 Defect::Plan.0: RequestNumber -- owner
 Defect::Misread.0: RequestNumber -- owner
+Defect::Fault.0: Fault -- owner
 Defect::Carried.0: &'static std::panic::Location<'static> -- owner
 Defect::Carried.1: Option<WaitPoint> -- owner
 Driver.cx: Cx -- owner
@@ -215,6 +269,7 @@ Why::Unanswered.0: Unanswered -- owner the unanswered request a job gave up for
 Why::Step.0: StepFailed -- owner the failed step a job gave up for
 Why::Key.0: KeyEffect -- owner the key's effect a job gave up for
 Why::Work.0: WorkFailed -- owner the failed work a job gave up for
+Why::Fault.0: Fault -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/focus.rs
 Focus.now: Now -- owner the committed focus's lifecycle: none yet, committed, or its node's reader ended
@@ -240,6 +295,8 @@ Reach::Watched.node: IdRef<Node> -- owner the program's node of the focus
 Reach::Watched.watch: Ticket -- handle the focus's watch, as a ticket
 LastAccepted::Element.token: IdRef<Token> -- owner the listener's reference to the last accepted element
 FocusGeneration.0: NonZeroU64 -- owner the value of a commit's number
+FocusNode.node: IdRef<Node> -- handle the program's node of the commit a caret command was bound to
+FocusNode.of: FocusGeneration -- handle the commit a caret command was bound to
 FocusHandle.of: FocusGeneration -- handle the commit an event about the focus names
 FocusHandle.node: Option<IdRef<Node>> -- handle the program's node of that commit, when it was found
 AncestorNode.0: LineAt -- handle the line entry of an ancestor an event is about
@@ -401,6 +458,15 @@ ShellWork::WriteClipboard.0: String -- owner
 ShellWork::Open.0: String -- owner
 ShellWork::KeyState.0: u16 -- owner
 ShellWork::Hung.0: Vec<WindowHandle> -- owner
+ShellWork::MovePointer.0: PointerMove -- owner
+PointerMove.to: ScreenPoint -- owner
+PointerMove.only_within: Option<ScreenRect> -- owner
+ScreenPoint.x: i32 -- owner
+ScreenPoint.y: i32 -- owner
+ScreenRect.left: i32 -- owner
+ScreenRect.top: i32 -- owner
+ScreenRect.right: i32 -- owner
+ScreenRect.bottom: i32 -- owner
 
 ## crates/verbatim-core/src/announcements/mod.rs
 Announcement.tell: Event -- owner

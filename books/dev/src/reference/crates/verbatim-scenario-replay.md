@@ -30,13 +30,15 @@ the product's own `DecisionMachine`. Passing a key to the recorded program
 releases the program's reaction. A key that the recorded program was passed, and
 that the replay never passes, is a miss, which fails its step and every later one.
 
-What the hook asks of Core is answered by Core's own `features.rs`, so a feature
-that adds its line there needs no change here. A test can set both functions of
-`Keyboard`:
+What the hook asks of Core is answered by Core itself, so a feature that adds a
+command needs no change here. A test can set both functions of `Keyboard`:
 
-- `focus_text` says what text the focus has. Keys are held for a text field, and
-  in a terminal all but Enter. The hook's other conditions are under "Limits".
-- `command` gives the job that a gesture queues.
+- `focus_text` says what text the focus has, `features::focus_text` by default.
+  Keys are held for a text field, and in a terminal all but Enter. The hook's
+  other conditions are under "Limits".
+- `command` says what a press of a gesture comes to, `commands::resolve` by
+  default. A key the hook names no gesture for comes to
+  `commands::unmapped(vk)`: a modifier passes, any other key is unbound.
 
 ## Speech
 

@@ -17,6 +17,7 @@ use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
 use crate::machinery::keys::KeyState;
+use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Deliver, Halt, Owner, Posed};
 use crate::machinery::queue::{Entry, Front, Resume, Run, Waits};
 #[cfg(feature = "sim")]
@@ -122,6 +123,11 @@ impl Shared {
     /// Puts the next entry at the front, if there is one.
     fn start(&mut self) -> Option<Job> {
         let next = self.core.queue.next()?;
+        // NVDA counts a press as its script starts (`scriptHandler.py` 283
+        // to 291).
+        if next.kind == Kind::Command {
+            self.core.presses.started(next.job.command(), self.core.now);
+        }
         self.core.queue.begin(Front {
             fence: next.fence,
             key: next.key,

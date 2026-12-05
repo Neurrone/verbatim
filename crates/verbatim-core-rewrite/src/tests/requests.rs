@@ -1,6 +1,7 @@
 //! Requests of the front entry and of records, each with its one ending,
 //! and the held views.
 
+use crate::commands::Pressed;
 use std::marker::PhantomData;
 use std::time::Duration;
 
@@ -981,7 +982,7 @@ fn a_paused_jobs_ids_are_kept() {
     rig.probe(|mut cx: Cx| async move {
         let node = node(&mut cx).await;
         cx.queue(Job::new("pumped", |cx| ask(cx, APP, 1)));
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         drop(node);
         Ok(())
     });

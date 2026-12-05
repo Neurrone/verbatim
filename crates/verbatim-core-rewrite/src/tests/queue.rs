@@ -1,5 +1,6 @@
 //! The waiting line, its hooks, and "run what's pending".
 
+use crate::commands::Pressed;
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
@@ -78,7 +79,7 @@ fn an_event_of_the_current_round_is_not_replaced() {
 /// Pumps once the running job ends, then says "resumed".
 fn pumping() -> Job {
     Job::new("pumping", |mut cx| async move {
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         cx.say("resumed");
         Ok(())
     })
@@ -155,7 +156,7 @@ fn a_pump_inside_a_pump_resumes_first() {
     rig.step(Input::Probe(holding()));
     for name in ["outer", "inner"] {
         rig.probe(move |mut cx| async move {
-            cx.run_pending().await;
+            cx.run_pending(&Pressed::fixture()).await;
             cx.say(name);
             Ok(())
         });
@@ -175,7 +176,7 @@ fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     rig.up(APP);
     rig.probe(|mut cx| async move {
         cx.queue(holding());
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         cx.say("resumed");
         Ok(())
     });

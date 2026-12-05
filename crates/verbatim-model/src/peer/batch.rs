@@ -391,6 +391,14 @@ steps! {
         /// The object.
         subject: Subject,
     } => Option<ActionName>,
+    /// Give the subject the keyboard focus: UI Automation's `SetFocus`,
+    /// or MSAA's `accSelect` with `SELFLAG_TAKEFOCUS`, as NVDA's `setFocus`
+    /// does (Dickson, 2026-12-05). The focus event it causes is told as any
+    /// other.
+    TakeFocus {
+        /// The object.
+        subject: Subject,
+    } => (),
     /// Follow something, or change what is followed: the one step of its
     /// batch.
     Follow {
@@ -1034,6 +1042,7 @@ impl Op {
             Self::Descendants(step) => &step.subject,
             Self::IsOneOf(step) => &step.subject,
             Self::Activate(step) => &step.subject,
+            Self::TakeFocus(step) => &step.subject,
             Self::Caret(step) => &step.subject,
             Self::ReadText(step) => &step.subject,
             Self::ReadRange(step) => &step.subject,

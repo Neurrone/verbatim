@@ -1,0 +1,594 @@
+//! Commands: what a press finds, layer by layer with the user's map first at
+//! each, whether it may run, the press count, say-all's resume, and the
+//! requests a command makes (`books/dev/src/reference/crates/verbatim-core-rewrite.md`,
+//! "Commands").
+
+use std::time::Duration;
+
+use verbatim_model::stroke::Modifier;
+use verbatim_model::{GestureId, KeySeq, Role};
+
+use super::behaviours::{commits_line, control};
+use super::keys::press;
+use super::{APP, Rig};
+use crate::commands::{
+    AfterSayAll, Chord, Command, Emulated, Flags, Gate, Help, Layer, LineNode, Refused, Remap,
+    RemapTo, Resolved, SayAllAtPress, SayAllMode, Scope, Session, SkimReading, Sleep, UserMap,
+    may_run, resolve_in, resumes,
+};
+use crate::features::behaviours::Is;
+use crate::features::editable_text::{self, Script};
+use crate::features::{self, CommandName, probe};
+use crate::machinery::commands::Job as Machinery;
+use crate::machinery::failure::Fault;
+use crate::machinery::queue::Entry;
+use crate::{
+    Core, Cx, Decision, Defect, GaveUp, Input, NeverSent, PointerMove, PointerMoved, Press,
+    Pressed, ScreenPoint, ScreenRect, Shell, WorkDone,
+};
+
+/// A probe command's job, named `name`.
+fn job(name: &'static str, press: Pressed) -> features::Job {
+    probe::Job::command(name, press, |_cx, _press| async { Ok(()) }).into()
+}
+
+/// Commands at every layer, most of them for `kb:a`.
+static LAYERS: &[Command] = &[
+    // Never applies, so the next one does.
+    Command::new(
+        CommandName::Probe(1),
+        Scope::Focus(Is::EditableText, |_focus, press| Err(press)),
+        &["kb:a"],
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Probe(2),
+        Scope::Focus(Is::EditableText, |_focus, press| {
+            Ok(job("edit field", press))
+        }),
+        &["kb:a", "kb:e"],
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Probe(3),
+        Scope::FocusOrAncestor(Is::TreeViewItem, |on, press| {
+            let name = match on.at() {
+                LineNode::Focus(_) => "tree item focus",
+                LineNode::Ancestor(ancestor) if ancestor.place() == 1 => "tree item ancestor 1",
+                LineNode::Ancestor(_) => "tree item ancestor further",
+            };
+            Ok(job(name, press))
+        }),
+        &["kb:a", "kb:b"],
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Probe(4),
+        Scope::Profiles(|press| job("profiles", press)),
+        &["kb:a", "kb:c"],
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Probe(5),
+        Scope::Global(|press| job("global", press)),
+        &["kb:a", "kb:c", "kb:d", "kb:shift"],
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Probe(6),
+        Scope::FocusOrAncestor(Is::EditableText, |on, press| {
+            let name = match on.at() {
+                LineNode::Focus(_) => "edit line focus",
+                LineNode::Ancestor(_) => "edit line ancestor",
+            };
+            Ok(job(name, press))
+        }),
+        &["kb:y"],
+        Flags::DEFAULT,
+    ),
+];
+
+static COMMANDS: &[&[Command]] = &[LAYERS];
+
+/// The gate of an unlocked session, awake, with input help off.
+const OPEN: Gate = Gate::new(Session::Unlocked, Sleep::Awake, Help::Off);
+
+fn gesture(raw: &str) -> GestureId {
+    GestureId::parse(raw).expect("a gesture")
+}
+
+/// What a press of `raw` comes to among [`COMMANDS`]: the job's name and
+/// its command, or what refused it.
+fn found(core: &Core, raw: &str, map: &UserMap) -> String {
+    named(resolve_in(core, &gesture(raw), COMMANDS, map, OPEN))
+}
+
+fn named(resolved: Resolved) -> String {
+    match resolved {
+        Resolved::Runs(features::Job::Commands(job)) => format!("{job:?}"),
+        Resolved::Runs(job) => {
+            let command = job.command().expect("a command's job");
+            format!("{} {command:?}", job.name())
+        }
+        Resolved::Refused(refused) => format!("{refused:?}"),
+    }
+}
+
+/// An edit field focused, with no ancestor.
+fn edit_field() -> Rig {
+    commits_line(
+        control(1, Role::Document, "RichEditD2DPT", Some(true)),
+        Vec::new(),
+    )
+    .0
+}
+
+/// A plain control focused in two tree view items, then an edit field,
+/// then a plain control.
+fn in_tree() -> Rig {
+    let ancestors = vec![
+        control(2, Role::TreeItem, "SysTreeView32", None),
+        control(3, Role::TreeItem, "SysTreeView32", None),
+        control(4, Role::Document, "RichEditD2DPT", Some(true)),
+        control(5, Role::Pane, "Pane", None),
+    ];
+    commits_line(control(1, Role::Button, "Button", None), ancestors).0
+}
+
+fn remap(raw: &str, layer: Layer, to: RemapTo) -> Remap {
+    Remap::new(gesture(raw), layer, to)
+}
+
+fn chord() -> Chord {
+    Chord::new(vec![Modifier::Control], 0x46, 0x21, false)
+}
+
+/// Control+F's emulation, whose gesture runs no command.
+fn emulated() -> Emulated {
+    Emulated::new(gesture("kb:control+f"), chord())
+}
+
+#[test]
+fn each_layer_finds_its_own_commands_in_nvdas_order() {
+    let none = UserMap::default();
+    let rig = edit_field();
+    let core = rig.driver.core();
+    // The focus first, its first command that applies, then the profiles,
+    // then the global commands.
+    assert_eq!(found(&core, "kb:a", &none), "edit field Probe(2)");
+    assert_eq!(found(&core, "kb:c", &none), "profiles Probe(4)");
+    assert_eq!(found(&core, "kb:d", &none), "global Probe(5)");
+    assert_eq!(found(&core, "kb:z", &none), "Unbound");
+    // Gestures are matched normalized.
+    assert_eq!(found(&core, "kb:E", &none), "edit field Probe(2)");
+    drop(core);
+    let rig = in_tree();
+    let core = rig.driver.core();
+    // A command that propagates binds to the nearest ancestor with its
+    // behaviour, and one of the focus's alone is not found above it, though
+    // an ancestor has its behaviour.
+    assert_eq!(found(&core, "kb:a", &none), "tree item ancestor 1 Probe(3)");
+    assert_eq!(found(&core, "kb:b", &none), "tree item ancestor 1 Probe(3)");
+    assert_eq!(found(&core, "kb:e", &none), "Unbound");
+    assert_eq!(found(&core, "kb:y", &none), "edit line ancestor Probe(6)");
+    drop(core);
+    let rig = commits_line(
+        control(1, Role::TreeItem, "SysTreeView32", None),
+        Vec::new(),
+    )
+    .0;
+    assert_eq!(
+        found(&rig.driver.core(), "kb:b", &none),
+        "tree item focus Probe(3)"
+    );
+    // With no focus, only the profiles and the global commands.
+    let rig = Rig::new();
+    let core = rig.driver.core();
+    assert_eq!(found(&core, "kb:a", &none), "profiles Probe(4)");
+    assert_eq!(found(&core, "kb:e", &none), "Unbound");
+}
+
+#[test]
+fn the_users_map_is_checked_at_each_layer_before_its_own_commands() {
+    let edit = Layer::Behaviour(Is::EditableText);
+    let tree = Layer::Behaviour(Is::TreeViewItem);
+    let rig = edit_field();
+    let core = rig.driver.core();
+    // A gesture mapped to a command of the layer runs it.
+    let map = UserMap::new(vec![remap(
+        "kb:x",
+        edit,
+        RemapTo::Command(CommandName::Probe(2)),
+    )]);
+    assert_eq!(found(&core, "kb:x", &map), "edit field Probe(2)");
+    // A gesture unbound at a layer goes on to the next.
+    let map = UserMap::new(vec![remap("kb:a", edit, RemapTo::Unbound)]);
+    assert_eq!(found(&core, "kb:a", &map), "profiles Probe(4)");
+    let map = UserMap::new(vec![
+        remap("kb:a", edit, RemapTo::Unbound),
+        remap("kb:a", Layer::Profiles, RemapTo::Unbound),
+    ]);
+    assert_eq!(found(&core, "kb:a", &map), "global Probe(5)");
+    let map = UserMap::new(vec![remap("kb:d", Layer::Global, RemapTo::Unbound)]);
+    assert_eq!(found(&core, "kb:d", &map), "Unbound");
+    // An entry for a layer the press does not reach is not read.
+    let map = UserMap::new(vec![remap("kb:a", tree, RemapTo::Unbound)]);
+    assert_eq!(found(&core, "kb:a", &map), "edit field Probe(2)");
+    // A mapping to a command another layer holds runs it there.
+    let map = UserMap::new(vec![remap(
+        "kb:x",
+        Layer::Global,
+        RemapTo::Command(CommandName::Probe(5)),
+    )]);
+    assert_eq!(found(&core, "kb:x", &map), "global Probe(5)");
+    // An emulation at the focus emulates its key.
+    let map = UserMap::new(vec![remap("kb:a", edit, RemapTo::Emulates(emulated()))]);
+    assert_eq!(
+        found(&core, "kb:a", &map),
+        format!("Emulate({:?})", emulated())
+    );
+    drop(core);
+    // At an ancestor, an emulation does not apply, but a command does.
+    let rig = in_tree();
+    let core = rig.driver.core();
+    let map = UserMap::new(vec![remap("kb:z", tree, RemapTo::Emulates(emulated()))]);
+    assert_eq!(found(&core, "kb:z", &map), "Unbound");
+    let map = UserMap::new(vec![remap(
+        "kb:z",
+        tree,
+        RemapTo::Command(CommandName::Probe(3)),
+    )]);
+    assert_eq!(found(&core, "kb:z", &map), "tree item ancestor 1 Probe(3)");
+}
+
+#[test]
+fn an_ancestors_map_entry_decides_its_layer_as_nvdas_does() {
+    let edit = Layer::Behaviour(Is::EditableText);
+    let rig = in_tree();
+    let core = rig.driver.core();
+    // The edit field, the third ancestor, holds a command of the focus's
+    // alone: the entry takes the layer, which runs nothing, and its own
+    // binding is not reached.
+    let to_focus = RemapTo::Command(CommandName::Probe(2));
+    let map = UserMap::new(vec![remap("kb:y", edit, to_focus)]);
+    assert_eq!(found(&core, "kb:y", &map), "Unbound");
+    // An emulation there does not propagate, and takes the layer too.
+    let map = UserMap::new(vec![remap("kb:y", edit, RemapTo::Emulates(emulated()))]);
+    assert_eq!(found(&core, "kb:y", &map), "Unbound");
+    // An entry naming a command the layer does not hold goes on to the
+    // next entry, then the layer's own binding.
+    let to_global = RemapTo::Command(CommandName::Probe(5));
+    let map = UserMap::new(vec![remap("kb:y", edit, to_global)]);
+    assert_eq!(found(&core, "kb:y", &map), "edit line ancestor Probe(6)");
+    let map = UserMap::new(vec![
+        remap("kb:y", edit, RemapTo::Command(CommandName::Probe(5))),
+        remap("kb:y", edit, RemapTo::Command(CommandName::Probe(6))),
+    ]);
+    assert_eq!(found(&core, "kb:y", &map), "edit line ancestor Probe(6)");
+}
+
+#[test]
+fn a_modifier_runs_nothing_and_forgets_nothing() {
+    let rig = Rig::new();
+    let core = rig.driver.core();
+    assert_eq!(found(&core, "kb:shift", &UserMap::default()), "Passes");
+    let help = Gate::new(Session::Unlocked, Sleep::Awake, Help::On);
+    let resolved = resolve_in(
+        &core,
+        &gesture("kb:shift"),
+        COMMANDS,
+        &UserMap::default(),
+        help,
+    );
+    assert_eq!(named(resolved), "Described");
+}
+
+#[test]
+fn the_lock_screen_sleep_mode_and_input_help_decide_in_nvdas_order() {
+    let safe = Flags::DEFAULT.safe_on_lock_screen();
+    let wakes = safe.runs_in_sleep();
+    let bypasses = wakes.runs_in_input_help();
+    let locked = Gate::new(Session::Locked, Sleep::Awake, Help::Off);
+    let asleep = Gate::new(Session::Unlocked, Sleep::Asleep, Help::Off);
+    let full = Gate::new(Session::Unlocked, Sleep::Full, Help::Off);
+    let help = Gate::new(Session::Unlocked, Sleep::Awake, Help::On);
+    let locked_help = Gate::new(Session::Locked, Sleep::Awake, Help::On);
+    let cases = [
+        (Flags::DEFAULT, OPEN, Ok(())),
+        (Flags::DEFAULT, locked, Err(Refused::Unbound)),
+        (Flags::DEFAULT, locked_help, Err(Refused::Described)),
+        (safe, locked, Ok(())),
+        (safe, asleep, Err(Refused::Passes)),
+        (wakes, asleep, Ok(())),
+        (wakes, full, Err(Refused::Passes)),
+        (wakes, help, Err(Refused::Described)),
+        (bypasses, help, Ok(())),
+        (bypasses, locked_help, Ok(())),
+    ];
+    for (flags, gate, runs) in cases {
+        assert_eq!(may_run(flags, gate), runs, "{flags:?} {gate:?}");
+    }
+    let rig = edit_field();
+    let core = rig.driver.core();
+    let none = UserMap::default();
+    let resolved = |raw, gate| named(resolve_in(&core, &gesture(raw), COMMANDS, &none, gate));
+    assert_eq!(resolved("kb:a", locked), "Unbound");
+    assert_eq!(resolved("kb:z", asleep), "Passes");
+    assert_eq!(resolved("kb:z", help), "Described");
+}
+
+#[test]
+fn say_all_goes_on_after_a_command_only_in_its_own_mode_when_skimming() {
+    let caret = AfterSayAll::Resumes(SayAllMode::Caret);
+    let reading = SayAllAtPress::Running(SayAllMode::Caret);
+    let review = SayAllAtPress::Running(SayAllMode::Review);
+    let cases = [
+        (caret, reading, SkimReading::On, Some(SayAllMode::Caret)),
+        (caret, reading, SkimReading::Off, None),
+        (caret, review, SkimReading::On, None),
+        (caret, SayAllAtPress::NotRunning, SkimReading::On, None),
+        (AfterSayAll::Stays, reading, SkimReading::On, None),
+    ];
+    for (after, at_press, skim, mode) in cases {
+        assert_eq!(
+            resumes(after, at_press, skim),
+            mode,
+            "{after:?} {at_press:?} {skim:?}"
+        );
+    }
+    // Skim reading is off, NVDA's default, so no press resumes it.
+    let line = &editable_text::COMMANDS[0];
+    assert!(!Pressed::stamped(line, reading).will_say_all_resume());
+}
+
+/// Two commands whose jobs say the press count.
+static COUNTED: &[Command] = &[
+    Command::new(
+        CommandName::Probe(1),
+        Scope::Global(|press| job("a", press)),
+        &[],
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Probe(2),
+        Scope::Global(|press| job("b", press)),
+        &[],
+        Flags::DEFAULT,
+    ),
+];
+
+/// A press of `command`, whose job says the press count.
+fn counted(rig: &mut Rig, command: &'static Command) {
+    let press = Pressed::stamped(command, SayAllAtPress::NotRunning);
+    let job = probe::Job::command("count", press, |mut cx: Cx, _| async move {
+        let count = cx.read(|core| core.presses().count(core.now()));
+        cx.say(count.to_string());
+        Ok(())
+    });
+    let key = Press::new(KeySeq::new(1), None, rig.now);
+    rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
+}
+
+#[test]
+fn a_command_run_again_within_the_timeout_is_counted() {
+    let (a, b) = (&COUNTED[0], &COUNTED[1]);
+    let mut rig = Rig::new();
+    let mut said = Vec::new();
+    let mut step = |rig: &mut Rig, pass: u64, run: &mut dyn FnMut(&mut Rig)| {
+        rig.pass(Duration::from_millis(pass));
+        run(rig);
+        said.extend(rig.took());
+    };
+    step(&mut rig, 0, &mut |rig| counted(rig, a));
+    step(&mut rig, 400, &mut |rig| counted(rig, a));
+    step(&mut rig, 400, &mut |rig| counted(rig, a));
+    // Past the timeout.
+    step(&mut rig, 501, &mut |rig| counted(rig, a));
+    // Another command.
+    step(&mut rig, 0, &mut |rig| counted(rig, b));
+    step(&mut rig, 0, &mut |rig| counted(rig, b));
+    // A job that is no command's leaves the count.
+    step(&mut rig, 0, &mut |rig| rig.probe(|_cx| async { Ok(()) }));
+    step(&mut rig, 0, &mut |rig| counted(rig, b));
+    // A key bound to nothing forgets the last command.
+    step(&mut rig, 0, &mut |rig| {
+        let key = Press::new(KeySeq::new(2), None, rig.now);
+        rig.step(Input::Pressed(key, Resolved::Refused(Refused::Unbound)));
+    });
+    step(&mut rig, 0, &mut |rig| counted(rig, b));
+    // A modifier forgets nothing, nor does a press input help describes.
+    step(&mut rig, 0, &mut |rig| {
+        for (number, refused) in [(3, Refused::Passes), (4, Refused::Described)] {
+            let key = Press::new(KeySeq::new(number), None, rig.now);
+            rig.step(Input::Pressed(key, Resolved::Refused(refused)));
+        }
+    });
+    step(&mut rig, 0, &mut |rig| counted(rig, b));
+    let counts = ["0", "1", "2", "0", "0", "1", "2", "0", "1"];
+    assert_eq!(said, counts.map(|count| format!("say {count}")));
+    assert!(rig.idle());
+}
+
+#[test]
+fn an_emulated_chord_follows_the_held_key_and_is_never_repeated() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    counted(&mut rig, &COUNTED[0]);
+    press(
+        &mut rig,
+        1,
+        probe::Job::new("emulate", |mut cx: Cx| async move {
+            cx.press(chord())?;
+            Ok(())
+        }),
+    );
+    counted(&mut rig, &COUNTED[0]);
+    let pressed = format!("press {:?}", chord());
+    assert_eq!(rig.took(), ["say 0", "keys held 1", &pressed, "say 0"]);
+    assert!(rig.idle());
+}
+
+/// A press of the user's map entry's emulation of `emulated`.
+fn emulates(rig: &mut Rig, emulated: Emulated) {
+    let key = Press::new(KeySeq::new(2), None, rig.now);
+    let job = Machinery::Emulate(emulated);
+    rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
+}
+
+#[test]
+fn an_emulation_with_no_command_sends_its_chord_and_forgets_the_last() {
+    let mut rig = Rig::new();
+    counted(&mut rig, &COUNTED[0]);
+    emulates(&mut rig, emulated());
+    counted(&mut rig, &COUNTED[0]);
+    let pressed = format!("press {:?}", chord());
+    assert_eq!(rig.took(), ["say 0", &pressed, "say 0"]);
+    // A modifier's emulation runs nothing and is sent.
+    let shift = Chord::new(Vec::new(), 0x10, 0x2A, false);
+    emulates(&mut rig, Emulated::new(gesture("kb:shift"), shift.clone()));
+    assert_eq!(rig.took(), [format!("press {shift:?}")]);
+    assert!(rig.idle());
+}
+
+#[test]
+fn an_emulation_runs_the_command_its_gesture_resolves_to_at_its_turn() {
+    let mut rig = edit_field();
+    let down = Chord::new(Vec::new(), 0x28, 0x50, true);
+    emulates(&mut rig, Emulated::new(gesture("kb:downarrow"), down));
+    // The caret command reads where the caret is, and no chord is sent.
+    assert_eq!(rig.took(), ["ask 40 Caret ReadText"]);
+}
+
+#[test]
+fn a_chord_is_never_sent_once_its_key_was_dropped() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    rig.probe(|cx| super::ask(cx, APP, 1));
+    press(
+        &mut rig,
+        1,
+        probe::Job::new("emulate", |mut cx: Cx| async move {
+            let sent = cx.press(chord());
+            cx.say(format!("{sent:?}"));
+            Ok(())
+        }),
+    );
+    rig.step(Input::KeysReset);
+    rig.took();
+    rig.answer(APP, super::activated());
+    assert_eq!(
+        rig.took(),
+        [
+            "say Ok(None)",
+            &format!("say {:?}", Err::<(), _>(NeverSent))
+        ]
+    );
+    assert!(rig.idle());
+}
+
+#[test]
+fn the_pointer_is_moved_by_the_shell_which_says_what_became_of_it() {
+    let to = ScreenPoint::new(10, 20);
+    let only_within = Some(ScreenRect::new(0, 0, 100, 40));
+    let work = PointerMove::new(to, only_within);
+    let answers = [
+        (
+            Some(WorkDone::Pointer(PointerMoved::Moved)),
+            "say Ok(Moved)",
+        ),
+        (
+            Some(WorkDone::Pointer(PointerMoved::Outside)),
+            "say Ok(Outside)",
+        ),
+        (Some(WorkDone::Failed), "say Err(Failed)"),
+    ];
+    for (done, said) in answers {
+        let mut rig = Rig::new();
+        rig.probe(move |mut cx: Cx| async move {
+            let moved = cx.blocking(Shell::move_pointer(work)).await;
+            cx.say(format!("{moved:?}"));
+            Ok(())
+        });
+        assert_eq!(rig.took(), [format!("work MovePointer({work:?})")]);
+        let number = rig.work.expect("work began");
+        rig.step(Input::Worked(number, done));
+        assert_eq!(rig.took(), [said]);
+        assert!(rig.idle());
+    }
+}
+
+#[test]
+fn an_edit_fields_caret_keys_are_its_commands() {
+    let rig = edit_field();
+    let core = rig.driver.core();
+    let none = UserMap::default();
+    let commands: &'static [&'static [Command]] = features::COMMANDS;
+    let script = |raw| {
+        let resolved = resolve_in(&core, &gesture(raw), commands, &none, OPEN);
+        match resolved {
+            Resolved::Runs(job) => job.command(),
+            Resolved::Refused(_) => None,
+        }
+    };
+    let by = |script| Some(CommandName::EditableText(script));
+    for raw in ["kb:uparrow", "kb:downarrow", "kb:pageup", "kb:pagedown"] {
+        assert_eq!(script(raw), by(Script::MoveByLine), "{raw}");
+    }
+    assert_eq!(script("kb:control+home"), by(Script::MoveByLine));
+    assert_eq!(script("kb:control+end"), by(Script::MoveByLine));
+    for raw in ["kb:leftarrow", "kb:rightarrow", "kb:home", "kb:end"] {
+        assert_eq!(script(raw), by(Script::MoveByCharacter), "{raw}");
+    }
+    for raw in ["kb:control+leftarrow", "kb:control+rightarrow"] {
+        assert_eq!(script(raw), by(Script::MoveByWord), "{raw}");
+    }
+    assert_eq!(script("kb:shift+downarrow"), None);
+    drop(core);
+    // Elsewhere they are not.
+    let rig = in_tree();
+    let core = rig.driver.core();
+    let resolved = resolve_in(&core, &gesture("kb:downarrow"), commands, &none, OPEN);
+    assert_eq!(named(resolved), "Unbound");
+}
+
+#[test]
+fn every_commands_gestures_are_written_normalized() {
+    let every = features::COMMANDS.iter().flat_map(|feature| feature.iter());
+    for command in every {
+        for raw in command.gestures() {
+            assert_eq!(gesture(raw).as_str(), *raw, "{raw}");
+        }
+    }
+}
+
+#[test]
+fn a_fault_in_an_answer_is_logged_as_a_defect_and_the_job_gives_up() {
+    let mut rig = Rig::new();
+    // The rig fails on a defect it was not told to expect.
+    rig.defects.push(Defect::Fault(Fault::NoUnit));
+    rig.probe(|mut cx: Cx| async move { Err(cx.fault(Fault::NoUnit)) });
+    assert!(rig.defects.is_empty(), "the defect was logged");
+    let gave_up = Decision::GaveUp("probe", None, GaveUp::fault(Fault::NoUnit));
+    assert_eq!(rig.decisions, [gave_up]);
+    assert_eq!(rig.took(), Vec::<String>::new());
+}
+
+#[test]
+fn the_held_key_an_emulation_ran_is_consumed_and_its_chord_takes_its_place() {
+    let mut rig = Rig::new();
+    let job = Machinery::Emulate(emulated());
+    rig.step(Input::Pressed(
+        super::keys::held(1, rig.now),
+        Resolved::Runs(job.into()),
+    ));
+    // A key deferred behind the held one follows the chord.
+    rig.step(super::keys::deferred(2, true));
+    assert_eq!(
+        rig.took(),
+        [format!("press {:?}", chord()), "keys down 2".to_owned()]
+    );
+    // Its release timer finds nothing to send.
+    rig.pass(crate::machinery::keys::RELEASE_AFTER);
+    assert_eq!(rig.took(), Vec::<String>::new());
+    assert!(rig.idle());
+}

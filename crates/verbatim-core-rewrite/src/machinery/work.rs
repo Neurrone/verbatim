@@ -31,6 +31,110 @@ pub enum ShellWork {
     KeyState(u16),
     /// Find which of these windows are hung.
     Hung(Vec<WindowHandle>),
+    /// Move the mouse pointer.
+    MovePointer(PointerMove),
+}
+
+/// A move of the mouse pointer, as NVDA's Explorer module moves it off the
+/// notification area (`appModules/explorer.py` 80 to 95).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PointerMove {
+    /// Where to, in screen coordinates.
+    to: ScreenPoint,
+    /// Moves it only if it is in this rectangle now, which the shell judges
+    /// as it reads the pointer, a fact no record of Core's holds.
+    only_within: Option<ScreenRect>,
+}
+
+impl PointerMove {
+    /// A move to `to`, only if the pointer is now within `only_within`,
+    /// when one is given.
+    #[must_use]
+    pub const fn new(to: ScreenPoint, only_within: Option<ScreenRect>) -> Self {
+        Self { to, only_within }
+    }
+
+    /// Where to.
+    #[must_use]
+    pub const fn to(&self) -> ScreenPoint {
+        self.to
+    }
+
+    /// The rectangle the pointer must be in now, if any.
+    #[must_use]
+    pub const fn only_within(&self) -> Option<ScreenRect> {
+        self.only_within
+    }
+}
+
+/// A point on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenPoint {
+    /// From the left.
+    x: i32,
+    /// From the top.
+    y: i32,
+}
+
+impl ScreenPoint {
+    /// The point `x` from the left and `y` from the top.
+    #[must_use]
+    pub const fn new(x: i32, y: i32) -> Self {
+        Self { x, y }
+    }
+
+    /// From the left.
+    #[must_use]
+    pub const fn x(self) -> i32 {
+        self.x
+    }
+
+    /// From the top.
+    #[must_use]
+    pub const fn y(self) -> i32 {
+        self.y
+    }
+}
+
+/// A rectangle on the screen, its right and bottom edges outside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenRect {
+    /// The left edge.
+    left: i32,
+    /// The top edge.
+    top: i32,
+    /// The right edge.
+    right: i32,
+    /// The bottom edge.
+    bottom: i32,
+}
+
+impl ScreenRect {
+    /// The rectangle of these edges.
+    #[must_use]
+    pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    /// Whether `point` is inside it, its right and bottom edges outside.
+    #[must_use]
+    pub const fn holds(self, point: ScreenPoint) -> bool {
+        point.x >= self.left && point.x < self.right && point.y >= self.top && point.y < self.bottom
+    }
+}
+
+/// What became of a move of the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerMoved {
+    /// It moved.
+    Moved,
+    /// It was outside the rectangle, so it stayed.
+    Outside,
 }
 
 /// What the shell answers.
@@ -50,6 +154,8 @@ pub enum WorkDone {
     KeyState(bool),
     /// The windows that are hung.
     Hung(Vec<WindowHandle>),
+    /// What became of a move of the pointer.
+    Pointer(PointerMoved),
 }
 
 /// The clipboard's work.
@@ -125,4 +231,6 @@ works! {
     Shell key_state(u16) => KeyState, KeyState, bool;
     /// Finds which of these windows are hung.
     Shell hung(Vec<WindowHandle>) => Hung, Hung, Vec<WindowHandle>;
+    /// Moves the mouse pointer (Dickson, 2026-12-05).
+    Shell move_pointer(PointerMove) => MovePointer, Pointer, PointerMoved;
 }

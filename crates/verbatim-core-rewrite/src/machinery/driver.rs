@@ -23,10 +23,11 @@ use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, UtteranceId, WindowHandle};
 
+use super::commands::{self, Chord, Emulated, Refused, Resolved};
 use super::cx::Cx;
 use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
-use super::failure::{GaveUp, NeverSent};
+use super::failure::{Fault, GaveUp, NeverSent};
 use super::focus;
 use super::keys::{HeldKey, KeyState, Press, RELEASE_AFTER};
 use super::kinds::Kind;
@@ -68,9 +69,10 @@ pub enum Input {
     Undecoded(PeerGeneration),
     /// A peer's pipe ended, after every message it wrote.
     PipeEnded(PeerGeneration),
-    /// A key was pressed, which this job handles, if any. The job owns the
-    /// key if the hook held it.
-    Pressed(Press, Option<Job>),
+    /// A key was pressed, and this is what it comes to, found as it arrived
+    /// ([`commands::resolve`](crate::commands::resolve)). A command's job
+    /// owns the key if the hook held it.
+    Pressed(Press, Resolved),
     /// The hook deferred a key behind a held one.
     Deferred {
         /// The key.
@@ -109,6 +111,9 @@ pub enum Effect {
     Cut,
     /// Send the program these keys.
     SendKeys(Vec<SentTransition>),
+    /// Send the program this chord: its modifiers not down pressed first
+    /// and released after, its key's press and its release.
+    Press(Chord),
     /// Find which of these requests' windows are hung, and what is in use.
     Check(Vec<(RequestNumber, WindowHandle)>),
     /// Do this blocking work, unless this time has passed.
@@ -216,6 +221,8 @@ pub enum Defect {
     Misread(RequestNumber),
     /// A handler ran an event nested deeper than any but a loop could.
     TooDeep,
+    /// A job was answered with this fault, and gave up.
+    Fault(Fault),
     /// A job acted on what it had read here, which changed across its wait
     /// there.
     #[cfg(feature = "sim")]
@@ -465,7 +472,7 @@ impl Shared {
         }
     }
 
-    fn pressed(&mut self, press: Press, job: Option<Job>) {
+    fn pressed(&mut self, press: Press, resolved: Resolved) {
         self.core.queue.pressed(press.key);
         let held = press.held.map(|stroke| {
             let at = after(press.at, RELEASE_AFTER);
@@ -473,9 +480,45 @@ impl Shared {
             self.core.keys.hold(press.key, stroke, release);
             HeldKey::new(press.key, self.core.timers.drops())
         });
-        if let Some(job) = job {
-            self.arrive(Kind::Command, job, held, None);
+        // A key no job takes, if held, goes now.
+        self.comes_to(resolved, held);
+    }
+
+    /// Queues what a press came to, its command's job owning `held`; says
+    /// whether the key goes to the program, as NVDA's `executeGesture` raises
+    /// `NoInputGestureAction` (`inputCore.py` 564 to 654).
+    fn comes_to(&mut self, resolved: Resolved, held: Option<HeldKey>) -> KeyGoes {
+        match resolved {
+            Resolved::Runs(job) => {
+                self.arrive(Kind::Command, job, held, None);
+                KeyGoes::No
+            }
+            Resolved::Refused(Refused::Unbound) => {
+                self.arrive(Kind::Other, commands::Job::Forget.into(), None, None);
+                KeyGoes::Yes
+            }
+            Resolved::Refused(Refused::Passes) => KeyGoes::Yes,
+            Resolved::Refused(Refused::Described) => KeyGoes::No,
         }
+    }
+
+    /// Runs `emulated`: what its gesture resolves to now is queued, or its
+    /// chord pressed when no command takes it (`inputCore.py` 767 to 781).
+    /// The key that ran it, if the hook held it, is consumed and never sent,
+    /// as a script NVDA found consumes its gesture (`inputCore.py` 646 to
+    /// 648); the chord takes its place in the line.
+    pub(super) fn emulate(&mut self, emulated: &Emulated) -> Result<(), NeverSent> {
+        let consumed = self.core.queue.key().map(|key| self.core.keys.consume(key));
+        if consumed == Some(KeyState::Dropped) {
+            return Err(NeverSent);
+        }
+        let resolved = commands::resolve(&self.core, emulated.gesture());
+        if self.comes_to(resolved, None) == KeyGoes::Yes {
+            self.effects.push(Effect::Press(emulated.chord().clone()));
+        }
+        let sent = self.core.keys.flush();
+        self.send_keys(sent);
+        Ok(())
     }
 
     fn send_keys(&mut self, sent: Vec<SentTransition>) {
@@ -1124,6 +1167,13 @@ impl Shared {
         self.ticket(Awaited::Timer(timer))
     }
 
+    /// Sends the running job's key, if the hook holds it, then `chord`.
+    pub(super) fn press(&mut self, chord: Chord) -> Result<(), NeverSent> {
+        self.send_key()?;
+        self.effects.push(Effect::Press(chord));
+        Ok(())
+    }
+
     /// Sends the running job's key.
     pub(super) fn send_key(&mut self) -> Result<(), NeverSent> {
         match self.pass_key() {
@@ -1264,4 +1314,13 @@ fn desktop(kind: &Kind, event: Event) -> Job {
             lists::Job::new(event.map(On::Element)).into()
         }
     }
+}
+
+/// Whether a pressed or emulated key goes to the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyGoes {
+    /// It does.
+    Yes,
+    /// It does not: a command took it, or input help described it.
+    No,
 }

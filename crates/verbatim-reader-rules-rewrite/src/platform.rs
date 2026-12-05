@@ -269,6 +269,11 @@ pub trait Platform: Sized {
     fn locale(&mut self, id: i32) -> Option<String>;
     /// Selects a range.
     fn select(&mut self, range: &Self::Range) -> Call<()>;
+    /// Gives an element the keyboard focus, UI Automation's `SetFocus`.
+    fn set_focus(&mut self, element: &Self::Element) -> Call<()>;
+    /// Gives an MSAA object the keyboard focus, `accSelect` with
+    /// `SELFLAG_TAKEFOCUS`.
+    fn take_focus(&mut self, object: &Self::Object) -> Call<()>;
 
     /// Registers for events under a follow's number.
     fn register(&mut self, number: RequestNumber, source: Source<'_, Self::Element>) -> Call<()>;

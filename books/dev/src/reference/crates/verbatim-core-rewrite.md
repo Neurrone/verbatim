@@ -334,10 +334,78 @@ does not. A job learns what became of its key from the call that sends it.
 switch or a reset of the hook's line. `Cx::send_key_then_ask` asks what the key
 did, so it also fails for one already sent or never held.
 
-The keyboard hook asks Core two things, in `features.rs`, where a feature adds
-its line. `features::focus_text` says what text the focus has, by which the hook
-holds caret keys. `features::command` gives the job that a gesture queues, as its
-key is pressed. `Input::Pressed` carries that job.
+The keyboard hook asks Core two things as a key is pressed.
+`features::focus_text` says what text the focus has, by which the hook holds
+caret keys. `commands::resolve` says what the press comes to, which
+`Input::Pressed` carries (section "Commands").
+
+`Cx::press(chord)` has the program sent a chord, as NVDA's `gesture.send()` of a
+gesture it made: the job's own key first, if the hook still holds it, then the
+chord as `Effect::Press`, ahead of every key held behind it. It fails with
+`NeverSent` only when the job's key was dropped, as `Cx::send_key` does.
+
+## Commands
+
+A feature lists its commands in a `const` table of `Command`s, and
+`features::COMMANDS` lists the tables in the order their commands are found.
+A `Command` has a `CommandName`, one variant per feature holding its own
+script's name; a `Scope`, which says where it applies and holds the function
+that makes its job there; its gestures, written normalized; and `Flags`, NVDA's
+script attributes: `resumeSayAllMode`, `speakOnDemand`, `bypassInputHelp`,
+`allowInSleepMode` and whether it is safe on the lock screen.
+
+`commands::resolve` runs in Core's thread as the key arrives, against the focus
+committed then, so a control's command is bound at the press to the control it
+matched (Dickson, 2026-11-13). It walks NVDA's layers in NVDA's order: the
+focus, each ancestor nearest first, the profiles' activation, then the global
+commands. The document and the modules' layers come with browse mode and the
+extension host. A `Scope::Focus(is, ..)` command applies only at the focus with
+the behaviour `is`; a `Scope::FocusOrAncestor(is, ..)` one also at an ancestor
+with it, as NVDA's `canPropagate`. At each layer the user's map is read first,
+its entries for that layer in order, then the layer's own commands in source
+order (Dickson, 2026-12-05). An entry may bind the gesture to a command, unbind
+it there, so resolution goes on to the next layer, or emulate a chord, which an
+ancestor does not, as NVDA's emulation does not propagate. The user's map is
+empty until the settings file holds one. A scope's function takes the press
+and gives it back with `Err` when its control does not serve it, such as an
+edit field whose node was never found; the press is not `Clone`, so resolution
+goes on with the one press.
+
+The found command then meets `may_run`, in NVDA's order: the lock screen
+refuses all but the safe commands, sleep mode passes the key, and input help
+describes it; then a modifier key's own gesture runs nothing. The lock state,
+sleep mode and input help are not built yet, so the gate is open. What a press
+comes to is a `Resolved`: `Runs(job)`, queued as a command, which owns the key
+if the hook held it; or `Refused`, whose `Unbound` queues the machinery's
+`commands::Job::Forget`, which forgets the last command, as NVDA's
+`clearLastScript`, while `Passes` and `Described` queue nothing.
+
+`Pressed` is the press bound to its command, held by the command's job. Only
+the machinery makes one, and `Cx::run_pending` takes it, so only a command's
+job pumps. It carries say-all's state at the press, a stamp, from which
+`Pressed::will_say_all_resume` says whether say-all goes on after the command,
+so the command leaves it to speak; say-all is not built, so it never reads.
+
+`core.presses` is the press count, written only by the machinery: as a
+command's entry starts, the same command within NVDA's multi-press timeout
+counts once more, another starts again at 0, and a job that is no command's,
+such as an emulation, forgets it, as does `Forget`. `Presses::count(now)` is
+NVDA's `getLastScriptRepeatCount`.
+
+The edit field's caret commands, in `features/editable_text.rs`, move by line,
+character and word. Each job reads the caret and its line, sends its key and
+waits for the caret to move, then, unless a command waits or say-all will go
+on, speaks the unit at the caret, as NVDA's `EditableText` scripts do.
+
+A command has three requests of its own beside the key's (Dickson,
+2026-12-05). `TakeFocus` gives a control the keyboard focus, a step of a batch
+answered `()` or the step's failure, which the reader runs as UI Automation's
+`SetFocus` or MSAA's `accSelect`. `Cx::press` sends a chord through the key
+line. `ShellWork::MovePointer` moves the mouse pointer, through
+`Cx::blocking(Shell::move_pointer(..))`, only if it is inside a rectangle when
+one is given, which the shell judges as it reads the pointer; it answers
+`PointerMoved::Moved` or `Outside`, or fails with `WorkFailed`. Their tests
+against Windows are owed (test coverage, "Open gaps").
 
 ## Tests
 

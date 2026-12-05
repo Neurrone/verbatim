@@ -3,6 +3,7 @@
 //! request or a cancel that breaks it fails whichever test sent it.
 
 mod behaviours;
+mod commands;
 mod cx;
 mod events;
 mod focus;
@@ -17,6 +18,7 @@ mod requests;
 mod results;
 mod things;
 
+use crate::commands::Resolved;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::channel;
 use std::time::Duration;
@@ -236,6 +238,7 @@ impl Rig {
                 self.fence = fence;
                 format!("say {}", text(&speech))
             }
+            Effect::Press(chord) => format!("press {chord:?}"),
             Effect::SendKeys(keys) => {
                 let keys = keys.iter().map(|key| match key {
                     SentTransition::Held(held) => {
@@ -599,7 +602,7 @@ fn caret_key<F: Future<Output = Result<(), GaveUp>> + 'static>(
 /// A press that no key is held for.
 fn unheld(rig: &mut Rig, job: Job) {
     let press = Press::new(KeySeq::new(9), None, rig.now);
-    rig.step(Input::Pressed(press, Some(job.into())));
+    rig.step(Input::Pressed(press, Resolved::Runs(job.into())));
 }
 
 /// A probe that only says `text`.

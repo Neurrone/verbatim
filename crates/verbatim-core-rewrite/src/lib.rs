@@ -11,10 +11,10 @@
 //! goes.
 //!
 //! ```
-//! use verbatim_core_rewrite::{Core, Cx, GaveUp};
+//! use verbatim_core_rewrite::{Core, Cx, GaveUp, Pressed};
 //!
-//! async fn job(mut cx: Cx) -> Result<(), GaveUp> {
-//!     cx.run_pending().await;
+//! async fn job(mut cx: Cx, press: Pressed) -> Result<(), GaveUp> {
+//!     cx.run_pending(&press).await;
 //!     cx.send_key()?;
 //!     let now = cx.read(Core::now);
 //!     cx.say(format!("{now:?}"));
@@ -82,14 +82,50 @@
 //! Nor does a job that joins two waits:
 //!
 //! ```compile_fail
-//! use verbatim_core_rewrite::Cx;
+//! use verbatim_core_rewrite::{Cx, Pressed};
 //!
-//! async fn job(mut cx: Cx) {
-//!     let first = cx.run_pending();
-//!     let second = cx.run_pending();
+//! async fn job(mut cx: Cx, press: Pressed) {
+//!     let first = cx.run_pending(&press);
+//!     let second = cx.run_pending(&press);
 //!     first.await;
 //!     second.await;
 //! }
+//! ```
+//!
+//! Only a command's job runs what is pending, as NVDA's scripts do, so a job
+//! that pumps shows the press it was bound to:
+//!
+//! ```compile_fail,E0061
+//! use verbatim_core_rewrite::Cx;
+//!
+//! async fn job(mut cx: Cx) {
+//!     cx.run_pending().await;
+//! }
+//! ```
+//!
+//! And only the machinery makes a press, which is not copied:
+//!
+//! ```compile_fail,E0599
+//! use verbatim_core_rewrite::Pressed;
+//!
+//! fn keep(press: Pressed) -> (Pressed, Pressed) {
+//!     (press.clone(), press)
+//! }
+//! ```
+//!
+//! A command that does not apply to the control gives its press back, so
+//! resolution goes on with it to the next layer, never `None`:
+//!
+//! ```compile_fail,E0308
+//! use verbatim_core_rewrite::commands::{Command, Flags, Scope};
+//! use verbatim_core_rewrite::features::{CommandName, behaviours::Is, editable_text::Script};
+//!
+//! static MINE: Command = Command::new(
+//!     CommandName::EditableText(Script::MoveByLine),
+//!     Scope::Focus(Is::EditableText, |_focus, _press| None),
+//!     &["kb:uparrow"],
+//!     Flags::DEFAULT,
+//! );
 //! ```
 //!
 //! A job that does not wait for a result gives the job that the result
@@ -97,12 +133,12 @@
 //!
 //! ```
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
-//! async fn job(mut cx: Cx) {
+//! async fn job(mut cx: Cx, press: Pressed) {
 //!     cx.due_in(Duration::ZERO, probe::fired)
 //!         .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
-//!     cx.run_pending().await;
+//!     cx.run_pending(&press).await;
 //! }
 //! ```
 //!
@@ -138,11 +174,11 @@
 //!
 //! ```compile_fail
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
-//! async fn job(mut cx: Cx) {
+//! async fn job(mut cx: Cx, press: Pressed) {
 //!     let due = cx.due_in(Duration::ZERO, probe::fired);
-//!     cx.run_pending().await;
+//!     cx.run_pending(&press).await;
 //!     due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
 //! }
 //! ```
@@ -151,23 +187,23 @@
 //!
 //! ```compile_fail
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
-//! async fn job(mut cx: Cx) {
+//! async fn job(mut cx: Cx, press: Pressed) {
 //!     let due = Some(cx.due_in(Duration::ZERO, probe::fired));
-//!     cx.run_pending().await;
+//!     cx.run_pending(&press).await;
 //!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
 //! }
 //! ```
 //!
 //! ```
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
-//! async fn job(mut cx: Cx) {
+//! async fn job(mut cx: Cx, press: Pressed) {
 //!     let due = Some(cx.due_in(Duration::ZERO, probe::fired));
 //!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
-//!     cx.run_pending().await;
+//!     cx.run_pending(&press).await;
 //! }
 //! ```
 //!
@@ -175,21 +211,21 @@
 //!
 //! ```compile_fail
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
-//! async fn job(mut cx: Cx) {
+//! async fn job(mut cx: Cx, press: Pressed) {
 //!     let _due = cx.due_in(Duration::ZERO, probe::fired);
-//!     cx.run_pending().await;
+//!     cx.run_pending(&press).await;
 //! }
 //! ```
 //!
 //! ```
 //! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, probe};
+//! use verbatim_core_rewrite::{Cx, Pressed, probe};
 //!
-//! async fn job(mut cx: Cx) {
+//! async fn job(mut cx: Cx, press: Pressed) {
 //!     drop(cx.due_in(Duration::ZERO, probe::fired));
-//!     cx.run_pending().await;
+//!     cx.run_pending(&press).await;
 //! }
 //! ```
 //!
@@ -735,6 +771,7 @@ mod tests;
 pub use core::{Core, NotSend};
 pub use features::announcement::{Change, Rewrite};
 pub use features::probe;
+pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, InUse, Input, WatchEnd};
 pub use machinery::event::{Event, EventElement, EventObject};
@@ -742,7 +779,7 @@ pub use machinery::events::{
     Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
     Refocused, RuleId, Ruling, Start, Verdict,
 };
-pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, WorkFailed};
+pub use machinery::failure::{Fault, GaveUp, KeyEffect, NeverSent, WorkFailed};
 pub use machinery::focus::{
     AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
 };
@@ -759,4 +796,7 @@ pub use machinery::what::{
     MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd, SelectionRemove,
     SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
 };
-pub use machinery::work::{Blocking, Clipboard, Shell, ShellWork, WorkDone};
+pub use machinery::work::{
+    Blocking, Clipboard, PointerMove, PointerMoved, ScreenPoint, ScreenRect, Shell, ShellWork,
+    WorkDone,
+};

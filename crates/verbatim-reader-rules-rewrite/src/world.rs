@@ -9,7 +9,7 @@ use verbatim_model::peer::{RequestNumber, Time};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_world::format::{Action, ElementId, Hwnd, ObjectId, Unit, Value as Recorded};
+use verbatim_world::format::{Action, ElementId, Hwnd, ObjectId, Subject, Unit, Value as Recorded};
 use verbatim_world::{
     Access as Reading, Ancestor as Above, CacheRequest, Cached, Condition as View, Deed, Endpoint,
     Range, Refusal, Server, SimTime, Walk as Step,
@@ -452,6 +452,18 @@ impl Platform for WorldPlatform {
             element: range.element.clone(),
             span: range.span,
         });
+        let done = self.server.borrow_mut().did(self.now, deed);
+        done.map_err(|_| CallError::Failed)
+    }
+
+    fn set_focus(&mut self, element: &Element) -> Call<()> {
+        let deed = Deed::Act(Action::SetFocus(Subject::Element(element.id.clone())));
+        let done = self.server.borrow_mut().did(self.now, deed);
+        done.map_err(|_| CallError::Failed)
+    }
+
+    fn take_focus(&mut self, object: &Object) -> Call<()> {
+        let deed = Deed::Act(Action::SetFocus(Subject::Object(object.id)));
         let done = self.server.borrow_mut().did(self.now, deed);
         done.map_err(|_| CallError::Failed)
     }

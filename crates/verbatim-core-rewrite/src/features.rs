@@ -4,15 +4,17 @@
 
 pub mod announcement;
 pub mod behaviours;
+pub mod editable_text;
 pub mod events;
 pub mod probe;
 pub mod tree_view;
 
+use verbatim_model::FocusTextKind;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::{property_set, props};
-use verbatim_model::{FocusTextKind, GestureId};
 
 use crate::core::Core;
+use crate::machinery::commands::{self, Command};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
@@ -87,7 +89,41 @@ pub enum Job {
     Event(handling::Job),
     /// A probe's.
     Probe(probe::Job),
+    /// What a press comes to that runs no feature's command.
+    Commands(commands::Job),
+    /// An edit field's.
+    EditableText(editable_text::Job),
 }
+
+impl Job {
+    /// The command whose press this job is, `None` for a job that is no
+    /// feature's command.
+    pub(crate) const fn command(&self) -> Option<CommandName> {
+        match self {
+            Self::EditableText(job) => Some(job.pressed().command()),
+            Self::Probe(job) => match job.pressed() {
+                Some(pressed) => Some(pressed.command()),
+                None => None,
+            },
+            Self::Peers(_) | Self::Focus(_) | Self::Event(_) | Self::Commands(_) => None,
+        }
+    }
+}
+
+/// A command's name: one variant per feature with commands, holding its own
+/// script's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandName {
+    /// An edit field's.
+    EditableText(editable_text::Script),
+    /// A test's or the simulator's.
+    #[cfg(any(test, feature = "sim"))]
+    Probe(u8),
+}
+
+/// Every feature's commands, in the order they are found within a layer:
+/// the first in the source that applies wins.
+pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS];
 
 /// The features' records.
 #[derive(Debug, Default)]
@@ -117,19 +153,6 @@ pub fn focus_text(core: &Core) -> FocusTextKind {
     }
 }
 
-/// The job that `gesture` queues. Presses are counted as it runs, so this takes
-/// no count. A feature
-/// with a command adds its line here.
-///
-/// It is called as the key is pressed. A caret key's job acts on the control
-/// that has the focus then, though the focus may have moved by its turn, so it
-/// takes that control's handle from `core.focus()` (Dickson, 2026-11-13). A
-/// global command finds its object when it runs.
-#[must_use]
-pub fn command(_core: &Core, _gesture: &GestureId) -> Option<Job> {
-    None
-}
-
 /// Implements [`Entry`] for [`Job`] by each variant's own.
 macro_rules! entries {
     ($($feature:ident),+ $(,)?) => {
@@ -145,7 +168,7 @@ macro_rules! entries {
     };
 }
 
-entries!(Peers, Focus, Event, Probe);
+entries!(Peers, Focus, Event, Probe, Commands, EditableText);
 
 /// The jobs that change each fact of each feature's record, by which the
 /// simulator finds a value carried across a pump.

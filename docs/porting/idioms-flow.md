@@ -126,19 +126,14 @@ let moved = match cx.ask(node, by_text_pattern).await {
 ### Nested pump inside a handler
 
 - NVDA: calls `api.processPendingEvents` inside a script or handler so queued events run first, then continues, often checking the focus again. `api.py:381`; `NVDAObjects/IAccessible/__init__.py:2035`; `browseMode.py:768`; `editableText.py:96`; `NVDAObjects/window/edit.py:1076`; `NVDAObjects/window/excel.py:1222`; `appModules/msimn.py:92`; `appModules/winamp.py:77`.
-- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
+- Verbatim: the approved "run what's pending" wait when NVDA pumps with `processEventQueue=True`, its default; nothing when NVDA passes `False`, because Core places every arrival in its queue in the step it arrives, so a pending predicate is already current (Claude, 2026-12-03, choosing by NVDA's argument among the audits' four forms). Only a command's job pumps: the wait takes the job's `Pressed`, which only the machinery makes as it binds a press to a command, so a handler that pumps does not compile. Where NVDA pumps in a handler, the port judges the queue's pending facts instead ("Is anything of this kind pending"), as the Taskbar's "drop this if a focus waits" does. The wait nests as NVDA's pump does: the entries waiting then, and nothing that arrives later, run inside it, each as front, and the paused job resumes before anything else once they have ended, so any record may change across it as NVDA's state does ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)). The job holds no request and no obligation at the wait, but may keep its held key, and reads every fact after it, not before; the world-change check catches a read carried across it.
 - Trap: re-entering Core's step from inside a job breaks the one-job-at-a-time order; a "pump" in a reader cannot run Core's queue at all, so a literal port becomes a sleep and a re-read.
 
 ```rust
-/// NVDAObjects/IAccessible/__init__.py 2025 to 2040, event_alert
-if cx.read(Core::focus_waits) {
-    cx.run_pending().await;
-}
-let ancestors = cx.read(|core| core.versions.ancestors());   // the focus's, read after the wait
-let place = cx.ask(&self.node, step::IsOneOf { subject, equal: None, at_address: ancestors }).await?;   // references are never compared in Core
-if place.is_some() {
-    return Ok(());
-}
+/// browseMode.py 766 to 769, script_passThrough
+focus_last_focusable(&mut cx, &document).await?;
+cx.run_pending(&press).await;   // the command's own `Pressed`
+cx.send_key()?;                 // what the focus became is read after the wait, not before
 ```
 
 ### Is anything of this kind pending
@@ -238,13 +233,12 @@ fn step(&mut self, input: Input) -> Effects { /* Callback(transit) -> coalesce, 
 ### Hook-thread read of main-thread state at the press
 
 - NVDA: the keyboard hook or gesture executor reads the focus, sleep mode, say-all state or a sending flag on its thread. `inputCore.py:565` to 581; `_remoteClient/client.py:546` (set at 638); `browseMode.py:446`; `scriptHandler.py:129`.
-- Verbatim: the hook reads a view Core published at a version and stamps the press with that version; Core judges anything that speaks at the key's turn, against its current records. A fact is stamped at the press only where NVDA judges it at the press, as `wasInSayAll` (design, async rule 8). Chosen over a view "listed as a copy" with no version, which cannot say which state it reflected (Claude, 2026-12-03). The hook's lock-free load of held-key mode stays the one listed exception.
+- Verbatim: the hook names the gesture and Core resolves it in its own thread as the key arrives, `commands::resolve`, against the focus committed then, as NVDA binds against its committed focus (ADR 0003, "Keys and commands"). Core judges anything that speaks at the key's turn, against its current records. A fact is stamped at the press only where NVDA judges it at the press, as `wasInSayAll` (design, async rule 8), which the command's `Pressed` carries. The hook's lock-free load of held-key mode stays the one listed exception.
 - Trap: the hook thread reading Core's live state is a race; a hook that resolves the script itself is a second judge.
 
 ```rust
-// not built yet: the press carries the map version it was bound under; Core re-judges it at the key's turn
-struct Press { stroke: Stroke, bound_under: MapVersion, say_all: SayAllAtPress }
-enum SayAllAtPress { Running, NotRunning }   // inputCore.py 574 to 581, wasInSayAll
+// commands.rs: say-all's state at the press, held in the command's own `Pressed`
+pub enum SayAllAtPress { NotRunning, Running(SayAllMode) }   // inputCore.py 571 to 581, wasInSayAll
 ```
 
 ### Event-thread read of main-thread state at arrival

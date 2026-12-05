@@ -29,6 +29,7 @@ use verbatim_model::property::{PropertyAnswer, PropertyValues};
 use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::tell::Read;
 
+use super::commands::LineNode;
 use super::cx::Cx;
 use super::driver::{Decision, Shared};
 use super::event::{Event, EventObject};
@@ -149,6 +150,14 @@ pub struct FocusHandle {
 /// the line of one commit. Only Core makes one.
 #[derive(Clone, Copy, Debug)]
 pub struct AncestorNode(LineAt);
+
+impl AncestorNode {
+    /// Its place in the line: 1 for the nearest ancestor.
+    #[cfg(test)]
+    pub(crate) const fn place(self) -> usize {
+        self.0.place
+    }
+}
 
 /// An entry of the focus line of one commit: 0 is the focus, then each
 /// ancestor, nearest first.
@@ -283,6 +292,22 @@ impl Focus {
     /// The behaviours of the line entry `at` names, kept since its commit.
     pub(crate) fn behaviours_at(&self, at: LineAt) -> Option<Behaviours> {
         self.entry(at).map(|entry| entry.composed.behaviours())
+    }
+
+    /// Each control of the line, the focus then its ancestors, nearest first,
+    /// with its behaviours and their facts, also after the focus's reader
+    /// ended: what commands are found among as a key is pressed.
+    pub(crate) fn line_behaviours(&self) -> Vec<(LineNode, &Composed)> {
+        let (Some(focus), Some(line)) = (self.handle(), self.line()) else {
+            return Vec::new();
+        };
+        let of = focus.of;
+        let ancestors = (1..).zip(&line.ancestors).map(|(place, entry)| {
+            let at = LineAt { of, place };
+            (LineNode::Ancestor(AncestorNode(at)), &entry.composed)
+        });
+        let focus = (LineNode::Focus(focus), &line.focus.composed);
+        iter::once(focus).chain(ancestors).collect()
     }
 
     /// The committed focus's behaviours with their facts, also after its

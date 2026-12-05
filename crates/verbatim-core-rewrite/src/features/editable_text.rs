@@ -1,0 +1,203 @@
+//! An edit field's commands: NVDA's `EditableText` caret scripts, which send
+//! the key, wait for the caret to move and speak the unit it moved by
+//! (`editableText.py` 165 to 192 and 267 to 276, its gestures 388 to 403).
+
+use verbatim_model::peer::batch::{CaretWait, EffectTest, Point, PointOf, Subject};
+use verbatim_model::peer::step::{Caret, ReadText};
+use verbatim_model::{Message, TextDetails, TextUnit};
+
+use super::CommandName;
+use super::behaviours::Is;
+use crate::core::Core;
+use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, Scope};
+use crate::machinery::cx::Cx;
+use crate::machinery::failure::{Fault, GaveUp};
+use crate::machinery::focus::FocusNode;
+use crate::machinery::queue::{Entry, Running};
+use crate::machinery::speech::Span;
+
+/// An edit field's scripts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Script {
+    /// `caret_moveByLine`.
+    MoveByLine,
+    /// `caret_moveByCharacter`.
+    MoveByCharacter,
+    /// `caret_moveByWord`.
+    MoveByWord,
+}
+
+/// An edit field's commands, which move the caret.
+// TODO(port): paragraphs and sentences (`_caretMoveBySentenceHelper`,
+// 278 to 291 and 377 to 385), deleting (323 to 349) and a new line (208).
+pub const COMMANDS: &[Command] = &[
+    Command::new(
+        CommandName::EditableText(Script::MoveByLine),
+        Scope::Focus(Is::EditableText, |focus, press| {
+            caret_job(focus, press, TextUnit::Line)
+        }),
+        &[
+            "kb:uparrow",
+            "kb:downarrow",
+            "kb:pageup",
+            "kb:pagedown",
+            "kb:control+home",
+            "kb:control+end",
+        ],
+        Flags::DEFAULT.resumes_say_all(SayAllMode::Caret),
+    ),
+    Command::new(
+        CommandName::EditableText(Script::MoveByCharacter),
+        Scope::Focus(Is::EditableText, |focus, press| {
+            caret_job(focus, press, TextUnit::Character)
+        }),
+        &["kb:leftarrow", "kb:rightarrow", "kb:home", "kb:end"],
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::EditableText(Script::MoveByWord),
+        Scope::Focus(Is::EditableText, |focus, press| {
+            caret_job(focus, press, TextUnit::Word)
+        }),
+        &["kb:control+leftarrow", "kb:control+rightarrow"],
+        Flags::DEFAULT,
+    ),
+];
+
+/// An edit field's job: a caret key's, bound at the press to the focus then
+/// (Dickson, 2026-11-13).
+#[derive(Debug)]
+pub struct Job {
+    on: FocusNode,
+    unit: TextUnit,
+    press: Pressed,
+}
+
+impl Job {
+    /// The press it was bound to.
+    pub(crate) const fn pressed(&self) -> &Pressed {
+        &self.press
+    }
+}
+
+impl From<Job> for super::Job {
+    fn from(job: Job) -> Self {
+        Self::EditableText(job)
+    }
+}
+
+impl Entry for Job {
+    fn name(&self) -> &'static str {
+        "caret"
+    }
+
+    fn run(self, cx: Cx) -> Running {
+        Box::pin(caret(cx, self))
+    }
+}
+
+/// The job of a caret key moving by `unit` in the focus, which can be asked
+/// only while its node is found; otherwise the key is not the edit field's.
+fn caret_job(focus: &OnFocus<'_>, press: Pressed, unit: TextUnit) -> Result<super::Job, Pressed> {
+    let Some(on) = focus.focus().node() else {
+        return Err(press);
+    };
+    Ok(Job { on, unit, press }.into())
+}
+
+/// `_caretMovementScriptHelper` (181 to 192): reads the caret, sends the key
+/// and waits for the caret to move, then `_caretScriptPostMovedHelper` (165
+/// to 179) speaks the unit at the caret.
+async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
+    let Job { on, unit, press } = job;
+    let mut start = on.plan();
+    let from = start.about(caret_of);
+    let at = start.point(&from, PointOf::Caret);
+    let line = start.about(|subject| read(subject, at, TextUnit::Line));
+    // A caret that cannot be read: the key goes as the job ends (182 to 185).
+    let mut got = cx.ask_focus(start).await?;
+    let (from, mut lines) = (got.get(from)?, got.get(line)?);
+    let Some(line) = lines.chunks.pop() else {
+        return Err(cx.fault(Fault::NoUnit));
+    };
+    // `_hasCaretMoved` (70 to 147): `caretMoveTimeoutMs`, polled every 10 ms,
+    // with caret and text events trusted.
+    // TODO(port): the multiplier and events of the controls that change them,
+    // and the word of the deleting keys.
+    let wait = CaretWait {
+        from: from.held,
+        line: line.text,
+        offset: line.offset,
+        word: None,
+        effect: EffectTest {
+            unit: false,
+            line: false,
+        },
+        poll_us: 10_000,
+        bound_us: 100_000,
+        events: true,
+    };
+    let (mut question, _watched) = on.after_key(wait);
+    let now = question.about(caret_of);
+    let at = Point::Of(question.place(&now), PointOf::Caret);
+    let text = question.about(|subject| read(subject, at, unit));
+    let mut got = cx.send_key_then_ask(question).await?;
+    got.get(now)?;
+    // TODO(port): `caretMovementFailed` (189), which no control built fires.
+    if cx.read(Core::command_waits) {
+        return Ok(());
+    }
+    // TODO(port): forgetting the typed word and moving the review cursor
+    // (174 to 175).
+    if press.will_say_all_resume() {
+        return Ok(());
+    }
+    let Some(chunk) = got.get(text)?.chunks.pop() else {
+        return Err(cx.fault(Fault::NoUnit));
+    };
+    cx.say([spoken(&chunk.text, unit)]);
+    Ok(())
+}
+
+/// The caret of `subject`.
+const fn caret_of(subject: Subject) -> Caret {
+    Caret {
+        subject,
+        adopt: None,
+        char_offset: false,
+    }
+}
+
+/// One `unit` of `subject`'s text from `at`.
+const fn read(subject: Subject, at: Point, unit: TextUnit) -> ReadText {
+    ReadText {
+        subject,
+        at,
+        unit,
+        movement: None,
+        count: 1,
+        details: TextDetails::NONE,
+        whole: false,
+        trim: false,
+        char_offset: false,
+    }
+}
+
+/// How a unit of text is spoken (`speech/speech.py` 1755 to 1762, and
+/// `isBlank`): a character or a word of one character is spelt, and blank
+/// text is "blank".
+// TODO(port): `speakTextInfo`'s formatting and its other units.
+fn spoken(text: &str, unit: TextUnit) -> Span {
+    let one = if text.trim().is_empty() {
+        text
+    } else {
+        text.trim()
+    };
+    if matches!(unit, TextUnit::Character | TextUnit::Word) && one.chars().count() == 1 {
+        Span::character(one)
+    } else if text.chars().all(|each| " \n\r\0\u{a0}".contains(each)) {
+        Span::message(Message::Blank)
+    } else {
+        Span::text(text)
+    }
+}

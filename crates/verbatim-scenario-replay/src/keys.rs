@@ -1,6 +1,9 @@
 //! What the keyboard hook does with each recorded key.
 
-use verbatim_core_rewrite::features::{self, Job};
+#[cfg(test)]
+use verbatim_core_rewrite::commands::Refused;
+use verbatim_core_rewrite::commands::{self, Resolved};
+use verbatim_core_rewrite::features;
 use verbatim_core_rewrite::{Core, Input, Press};
 use verbatim_input::{
     DecisionConfig, DecisionMachine, HoldPermit, KeyEvent, KeyInput, KeySource, KeySpeechEffect,
@@ -20,15 +23,15 @@ use super::Replay;
 pub struct Keyboard {
     /// What text the focus has.
     pub focus_text: fn(&Core) -> FocusTextKind,
-    /// The job a gesture queues.
-    pub command: fn(&Core, &GestureId) -> Option<Job>,
+    /// What a press of a gesture comes to.
+    pub command: fn(&Core, &GestureId) -> Resolved,
 }
 
 impl Default for Keyboard {
     fn default() -> Self {
         Self {
             focus_text: features::focus_text,
-            command: features::command,
+            command: commands::resolve,
         }
     }
 }
@@ -42,6 +45,20 @@ fn permit(text: FocusTextKind, vk: u16) -> HoldPermit {
         FocusTextKind::Field => HoldPermit::HoldAndDefer,
         FocusTextKind::Terminal if vk != ENTER => HoldPermit::HoldAndDefer,
         FocusTextKind::Terminal | FocusTextKind::None => HoldPermit::Defer,
+    }
+}
+
+/// What a press of the key `vk` comes to, named `gesture` by the hook if it
+/// names one, as `command` resolves it.
+fn resolve(
+    core: &Core,
+    command: fn(&Core, &GestureId) -> Resolved,
+    gesture: Option<&GestureId>,
+    vk: u16,
+) -> Resolved {
+    match gesture {
+        Some(gesture) => command(core, gesture),
+        None => Resolved::Refused(commands::unmapped(vk)),
     }
 }
 
@@ -98,8 +115,9 @@ impl Replay {
             };
             let press = Press::new(self.last_key, held, Time(self.now.0));
             let command = self.keyboard.command;
-            let job = gesture.and_then(|raised| command(&self.driver.core(), &raised.gesture));
-            self.core(Input::Pressed(press, job));
+            let gesture = gesture.map(|raised| &raised.gesture);
+            let resolved = resolve(&self.driver.core(), command, gesture, event.vk);
+            self.core(Input::Pressed(press, resolved));
         }
         match verdict {
             Verdict::Pass => self.pass(stroke(0), event.pressed),
@@ -140,6 +158,26 @@ impl Replay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_modifier_the_hook_names_nothing_for_passes_and_another_key_is_unbound() {
+        const SHIFT: u16 = 0x10;
+        const RIGHT_CONTROL: u16 = 0xA3;
+        const F: u16 = 0x46;
+        let replay = Replay::new(include_str!(
+            "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/world-1.jsonl"
+        ))
+            .expect("the recording loads");
+        let core = replay.driver.core();
+        let command = Keyboard::default().command;
+        let refused = |vk| match resolve(&core, command, None, vk) {
+            Resolved::Refused(refused) => refused,
+            Resolved::Runs(job) => panic!("{vk} runs {job:?}"),
+        };
+        assert_eq!(refused(SHIFT), Refused::Passes);
+        assert_eq!(refused(RIGHT_CONTROL), Refused::Passes);
+        assert_eq!(refused(F), Refused::Unbound);
+    }
 
     #[test]
     fn a_text_lets_caret_keys_be_held_and_a_terminal_all_but_enter() {

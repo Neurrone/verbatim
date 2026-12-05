@@ -155,7 +155,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `api.getNavigatorObject()`, `api.setNavigatorObject()` | the navigator record, read through `cx.read`, changed through its transition in `cx.change` |
 | `eventHandler.isPendingEvents(..)` | a predicate over `Queue` read through `cx.read`, or nothing inside a caret watch, which a waiting focus ends by itself ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | `scriptHandler.isScriptWaiting()` | a predicate over `Queue` read through `cx.read`, or nothing inside a caret watch, which a waiting command ends by itself ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
-| `api.processPendingEvents()` | `cx.run_pending()` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
+| `api.processPendingEvents()` | `cx.run_pending(&press)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
 | `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech process is already a job in the line |
 | `core.callLater(..)`, `wx.CallLater(..)` | `cx.due_in(delay, job)`, its ticket inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |
 | `ui.message(..)`, `speech.speakMessage(..)` | `cx.say(msg!(..))`, with "blank" for text that may be blank, as NVDA says (`speech/speech.py` 243 to 256), since `cx.say` of empty text says nothing; and an object's own parts `cx.say([Span::label(name), Span::lacks(State::Selected), Span::position(1, Some(4))])` |

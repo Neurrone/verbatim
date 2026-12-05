@@ -4,6 +4,7 @@ mod slow;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
+use verbatim_core_rewrite::commands::Pressed;
 
 use verbatim_core_rewrite::probe::Job;
 use verbatim_core_rewrite::{Core, Cx, KeyState, Peer};
@@ -163,7 +164,7 @@ fn carries_across_ask(_key: KeySeq, _found: Reports) -> Job {
 fn carries_across_pending(_key: KeySeq, _found: Reports) -> Job {
     Job::new("carries", |mut cx: Cx| async move {
         let told = cx.read(|core| core.features.probe.told().len());
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         cx.say(format!("{told} told"));
         Ok(())
     })

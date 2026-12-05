@@ -1,5 +1,6 @@
 //! The kinds of job, against each other and against what a job may wait for.
 
+use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{AbortedBy, Item, Outcome, RequestNumber, Tell, fixtures, step};
 use verbatim_model::property::PropertyId;
@@ -48,7 +49,7 @@ async fn works(mut cx: Cx) -> Result<(), GaveUp> {
 /// Waits for what is pending, which waits for an answer.
 async fn pumps(mut cx: Cx) -> Result<(), GaveUp> {
     cx.queue(Job::new("pumped", reads));
-    cx.run_pending().await;
+    cx.run_pending(&Pressed::fixture()).await;
     Ok(())
 }
 
@@ -169,7 +170,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
     caret_key(&mut rig, |mut cx| async move {
         let from = baseline(&mut cx).await;
         cx.queue(Job::new("pumped", reads));
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         watch(&mut cx, from).await;
         Ok(())
     });

@@ -19,11 +19,12 @@ use verbatim_model::peer::{IdRef, Node, Tell};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::request::FollowGroup;
 
-use super::driver::Shared;
+use super::commands::{Chord, Emulated, Pressed};
 use super::driver::runner::WaitsFor;
+use super::driver::{Decision, Defect, Shared};
 use super::event::EventElement;
 use super::events::Nesting;
-use super::failure::{KeyEffect, NeverSent, WorkFailed};
+use super::failure::{Fault, GaveUp, KeyEffect, NeverSent, WorkFailed};
 use super::focus::{FocusAfterKey, FocusGeneration, FocusPlan};
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
@@ -247,6 +248,42 @@ impl Cx {
         self.with(true, Shared::send_key)
     }
 
+    /// Has the program sent `chord`, as NVDA's `gesture.send()` of a gesture
+    /// it made: the job's own key first, if the hook holds it, then the
+    /// chord, ahead of every key the hook still holds behind it, through
+    /// Core's key line, the one sender of keys (Dickson, 2026-12-05).
+    ///
+    /// # Errors
+    ///
+    /// Only when the chord will never reach the program: the job's key was
+    /// dropped with the line.
+    // TODO(port): also when the input desktop is not the user's, once Core
+    // is told of the secure desktop.
+    pub fn press(&mut self, chord: Chord) -> Result<(), NeverSent> {
+        self.with(true, |shared| shared.press(chord))
+    }
+
+    /// Logs `fault`, an answer no reader keeping the protocol gives, as a
+    /// defect, and gives the job's reason to give up.
+    #[must_use]
+    pub fn fault(&mut self, fault: Fault) -> GaveUp {
+        self.with(false, |shared| {
+            shared.log(Decision::Defect(Defect::Fault(fault)));
+        });
+        GaveUp::fault(fault)
+    }
+
+    /// Runs a user's map entry's emulation: what its gesture resolves to now
+    /// is queued, or its chord sent through [`Cx::press`] when it resolves
+    /// to no command, as NVDA's `emulateGesture` (`inputCore.py` 767 to 781).
+    ///
+    /// # Errors
+    ///
+    /// As [`Cx::press`], when the chord is sent.
+    pub(in crate::machinery) fn emulate(&mut self, emulated: &Emulated) -> Result<(), NeverSent> {
+        self.with(true, |shared| shared.emulate(emulated))
+    }
+
     /// Sends the job's key as [`Cx::send_key`] does, and asks `question` of
     /// the focus it was made from, whose watch Core writes about the focus's
     /// node. An error says why there is no answer: nothing is asked of a key
@@ -399,9 +436,9 @@ impl Cx {
     }
 
     /// Runs what waits in the queue, as NVDA's event pump does, before
-    /// going on.
+    /// going on. Only a command's job pumps, so it shows its press.
     #[track_caller]
-    pub fn run_pending(&mut self) -> impl Future<Output = ()> {
+    pub fn run_pending(&mut self, _command: &Pressed) -> impl Future<Output = ()> {
         let at = Location::caller();
         self.wait(false, move |shared, answer| shared.pause_front(at, answer))
     }

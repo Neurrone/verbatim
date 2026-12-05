@@ -32,7 +32,10 @@ pub fn of_worker(op: &Op) -> bool {
 /// Whether this step begins a job of its own, so that a `Cancel` read
 /// before it is in time: it acts on the application.
 const fn acts(op: &Op) -> bool {
-    matches!(op, Op::Activate(_) | Op::Select(_) | Op::MoveBySentence(_))
+    matches!(
+        op,
+        Op::Activate(_) | Op::TakeFocus(_) | Op::Select(_) | Op::MoveBySentence(_)
+    )
 }
 
 /// Steps one after another that one job runs, which a platform may answer
@@ -146,6 +149,16 @@ impl<P: Platform> Segment<'_, P> {
         Ok(holds != when.negated)
     }
 
+    /// Gives `subject` the keyboard focus, by its own API's call.
+    fn take_focus(&mut self, platform: &mut P, subject: &Subject) -> Answered<()> {
+        let node = self.one(platform, subject)?;
+        match &node.object {
+            Object::Uia(element) => platform.set_focus(element)?,
+            Object::Msaa(object) => platform.take_focus(object)?,
+        }
+        Ok(())
+    }
+
     fn step(&mut self, platform: &mut P, step: &BatchStep, found: &mut Found) -> Answered<Done> {
         if let Some(when) = &step.when
             && !self.runs(platform, &step.op, when)?
@@ -228,6 +241,7 @@ impl<P: Platform> Segment<'_, P> {
                 found.holds = which.is_some();
                 Done::IsOneOf(which)
             }
+            Op::TakeFocus(step) => Done::TakeFocus(self.take_focus(platform, &step.subject)?),
             Op::Follow(step) => {
                 let Followed::Object { node, group, extra } = &step.of else {
                     return Err(UNSUPPORTED);

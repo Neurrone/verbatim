@@ -31,7 +31,7 @@ struct Due { timer: TimerNumber }                           // the driver's own 
 enum Window<T> { Closed, Open { since: Instant, value: T } } // a time window
 enum Debounce<T> { Idle, Pending { latest: T, due: Ticket } }  // the newest value and when it fires
 enum LastReported<T> { Never, Was(T) }                      // "never reported" is a variant, not a default
-enum Tally { None, Last { script: ScriptId, at: Instant, count: NonZeroU8 } } // repeated presses
+enum Tally { None, Last { command: CommandName, at: Time, repeats: u32 } } // repeated presses, `core.presses`
 ```
 
 A node's states keep only independent facts: one optional check state and one optional expansion state (Dickson, 2026-10-28), the expansion `Expanded`, `Collapsed` or `ExpandedAndCollapsed`, the third written only by the MSAA reader and spoken "expanded collapsed" as NVDA does (Dickson, 2026-11-09).
@@ -97,7 +97,7 @@ Focus speech: each focus utterance's subject, its had-focus mark and its ancesto
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
 - Profiles: `Manual: None | Named` and a trigger's `Active | Suspended`; the active stack is derived, never stored. Per-profile speech values are the speech process's.
 - Settings: the file parses into `enum Loaded { File(Config), Missing, Unreadable(ParseError) }`; a key absent from the file is the schema's stated default, chosen by the schema, never by the reader of the value.
-- The press tally: a `Tally`, written at the command job's start.
+- The press tally: `core.presses`, a `Tally`, written by the machinery at a command's entry's start and forgotten at a press bound to nothing.
 - Extensions:
   ```rust
   enum Extension {
@@ -111,7 +111,7 @@ Focus speech: each focus utterance's subject, its had-focus mark and its ancesto
   enum Origin { BuiltIn { turned_off: BTreeSet<ModuleId> }, Installed }
   enum DisabledBy { User, Breaker }
   ```
-- The screen curtain: `Off | AwaitingWarning { span, dialog } | On { span } | Failed { told }`, with `enum Span { Session, UntilRestart }` and `enum Told { NotYet, Told }`; its double press is a `Tally`.
+- The screen curtain: `Off | AwaitingWarning { span, dialog } | On { span } | Failed { told }`, with `enum Span { Session, UntilRestart }` and `enum Told { NotYet, Told }`; its double press is read from `core.presses`.
 - Recognition: `Idle | Recognizing { call: Ticket } | Showing { result, refresh: Ticket }`.
 - Remote: the link and the leader's choices are one value, `Link` ("Core: records outside `Application`"), the leader's choices inside `Role::Leader`.
 - Maths: `Inactive | Interacting { source, document }`.

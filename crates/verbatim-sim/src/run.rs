@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
+use verbatim_core_rewrite::commands::Resolved;
 
 use verbatim_core_rewrite::probe::{self, Happened as Told};
 use verbatim_core_rewrite::{Driver, Input, Peer};
@@ -901,7 +902,7 @@ impl Sim {
             Some(job) => job(key, found),
             None => jobs::caret(key, read, found),
         };
-        self.feed(Input::Pressed(press, Some(job.into())));
+        self.feed(Input::Pressed(press, Resolved::Runs(job.into())));
         if self.profile.faults && self.chooser.draw(Stream::Script, 8) == 7 {
             let at = after(self.now, 10_000);
             self.later.push((at, Later::ResetKeys));

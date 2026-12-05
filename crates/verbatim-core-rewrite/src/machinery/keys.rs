@@ -143,6 +143,24 @@ impl KeyLine {
         self.ready()
     }
 
+    /// The running job consumes its held key `key`, which is never sent;
+    /// what became of it before. The keys behind it go at the next
+    /// [`KeyLine::flush`].
+    pub(super) fn consume(&mut self, key: KeySeq) -> KeyState {
+        let state = self.state(key);
+        for place in &mut self.line {
+            if matches!(place, InLine::Held { key: held, .. } if *held == key) {
+                *place = InLine::Dropped(key);
+            }
+        }
+        state
+    }
+
+    /// What may go now.
+    pub(super) fn flush(&mut self) -> Vec<SentTransition> {
+        self.ready()
+    }
+
     /// Lets the held keys that `which` names be sent.
     fn release(&mut self, which: impl Fn(KeySeq) -> bool) {
         for place in &mut self.line {

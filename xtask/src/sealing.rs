@@ -15,7 +15,8 @@
 //! - Core mints no id and makes no reference.
 //! - A feature reads no runtime id and no reference's id: it compares objects
 //!   with `Identity::is`, since an MSAA object has no runtime id.
-//! - A feature makes no sealed subject, opens no watch and commits no focus.
+//! - A feature makes no sealed subject, opens no watch, commits no focus and
+//!   makes no press.
 //!   The compiler refuses each where the `fixtures` and `sim` features are
 //!   off, but a workspace build turns them on, so these name them instead.
 //!
@@ -41,7 +42,7 @@ const ROOTS: &[&str] = &["Core", "Features"];
 /// features' closed lists, each feature's own job, and the values
 /// that pass between Core, its shell and its features.
 const OPEN: &[(&str, &[&str])] = &[
-    ("features.rs", &["Job"]),
+    ("features.rs", &["Job", "CommandName"]),
     ("probe.rs", &["Woke", "Focused"]),
     (
         "driver.rs",
@@ -57,6 +58,22 @@ const OPEN: &[(&str, &[&str])] = &[
     ("links.rs", &["Peer"]),
     ("peers.rs", &["Job"]),
     ("work.rs", &["ShellWork", "WorkDone"]),
+    // A command's scope, the line control it binds to, a user's map entry
+    // and what a press comes to pass between the machinery, the features'
+    // command tables and the shell (Claude, 2026-12-05).
+    (
+        "commands.rs",
+        &[
+            "Scope",
+            "LineNode",
+            "AfterSayAll",
+            "SayAllAtPress",
+            "Resolved",
+            "Layer",
+            "RemapTo",
+            "Job",
+        ],
+    ),
 ];
 
 /// Runs the check from the workspace root `root`, returning its findings as
@@ -89,7 +106,7 @@ fn visibility(line: &str) -> (&str, &str) {
 }
 
 /// The finding of a feature's line that reads what an object's identity is
-/// made of, makes a sealed subject, watches or commits the focus.
+/// made of, makes a sealed subject, watches or commits the focus, or makes a press.
 fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
     let features = path.contains("/src/features/") || path.ends_with("/src/features.rs");
     let ids = words(text).any(|word| ["RuntimeId", "runtime_id"].contains(&word));
@@ -101,6 +118,8 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
         "only Core watches: take the focus's items in `features::focus_told`"
     } else if text.contains("commit_focus_fixture") {
         "only Core commits the focus"
+    } else if text.contains("Pressed::fixture") {
+        "only the machinery binds a press to a command, in `commands::resolve`"
     } else {
         return None;
     };
@@ -321,6 +340,15 @@ mod tests {
                 "fn of(core: &mut Core, window: NodeWindow) {\n    core.commit_focus_fixture(None, window);\n}\nenum Stage",
                 6,
                 "only Core commits the focus",
+            ),
+            (
+                "enum Stage",
+                "fn of(cx: &mut Cx) {
+    let _ = cx.run_pending(&Pressed::fixture());
+}
+enum Stage",
+                6,
+                "only the machinery binds a press",
             ),
         ] {
             let found = found(&FOCUS.replacen(from, to, 1));

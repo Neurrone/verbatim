@@ -177,13 +177,12 @@ core.focus.commit(generation, commit, Reach::Watched { node, _watch: watch });  
 ### Multi-press command
 
 - NVDA: counts repeats of a script by time and acts differently on a second press. `scriptHandler.py:302`; `globalCommands.py:4959` to 4960; `NVDAObjects/UIA/wordDocument.py:1163`.
-- Verbatim: the `Tally`, applied at the command job's start, as NVDA counts at execution (`scriptHandler.py:292`); the hook judges only whether a press waits for a binding with more presses (Claude, 2026-12-03: one count, at NVDA's point).
-- Trap: counting in the hook and again in Core gives two counts that disagree after a dropped key.
+- Verbatim: `core.presses`, which the machinery alone writes as a command's entry starts, as NVDA counts at execution (`scriptHandler.py:292`), and forgets at a press bound to nothing; a command's job only reads it. The hook judges only whether a press waits for a binding with more presses (Claude, 2026-12-03: one count, at NVDA's point).
+- Trap: counting in the hook and again in Core gives two counts that disagree after a dropped key; a feature writing the count would be a second writer.
 
 ```rust
 /// globalCommands.py 3210 to 3230, script_title
-cx.change(|core| core.tally.script_started(Script::Title, core.now()));
-let count = cx.read(|core| core.tally.count());   // NVDA's getLastScriptRepeatCount: 0 on the first press
+let count = cx.read(|core| core.presses().count(core.now()));   // NVDA's getLastScriptRepeatCount: 0 on the first press
 ```
 
 ## Modes, profiles, settings and gating

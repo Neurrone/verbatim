@@ -426,7 +426,8 @@ impl Replay {
                     ShellWork::ReadClipboard
                     | ShellWork::WriteClipboard(_)
                     | ShellWork::Open(_)
-                    | ShellWork::KeyState(_) => self.stop(work),
+                    | ShellWork::KeyState(_)
+                    | ShellWork::MovePointer(_) => self.stop(work),
                 };
                 Input::Worked(number, Some(done))
             }
@@ -437,7 +438,8 @@ impl Replay {
             Effect::AbandonWork(_) => return,
             Effect::Cut => return self.cut(),
             Effect::SendKeys(keys) => return self.send_keys(keys),
-            Effect::ClosePipe(_) => self.stop(effect),
+            // No recording holds a chord a command pressed.
+            Effect::ClosePipe(_) | Effect::Press(_) => self.stop(effect),
             Effect::Log(decision) => match decision {
                 Decision::Defect(_)
                 | Decision::Malformed(..)

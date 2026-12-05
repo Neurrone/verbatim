@@ -229,6 +229,11 @@ impl Queue {
         queued || self.focus_pumps()
     }
 
+    /// Whether a command's job waits in the line.
+    pub(crate) fn command_waits(&self) -> bool {
+        self.waiting.iter().any(|entry| entry.kind == Kind::Command)
+    }
+
     /// Whether the focus job is paused in its pump, the only `Runs::Of`.
     fn focus_pumps(&self) -> bool {
         let mut paused = self.paused.iter();

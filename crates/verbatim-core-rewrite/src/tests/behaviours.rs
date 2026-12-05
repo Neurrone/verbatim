@@ -22,7 +22,12 @@ use crate::{Decision, Peer, Verdict};
 
 /// Control `number` in window 1, a `role` in a window of class `class`, as
 /// a reader sends its read of the focus.
-fn control(number: u64, role: Role, class: &str, text_pattern: Option<bool>) -> NodeRead {
+pub(super) fn control(
+    number: u64,
+    role: Role,
+    class: &str,
+    text_pattern: Option<bool>,
+) -> NodeRead {
     let answer = |id, value| PropertyAnswer { id, value };
     let values = vec![
         answer(
@@ -49,12 +54,17 @@ fn control(number: u64, role: Role, class: &str, text_pattern: Option<bool>) -> 
 /// and the application finds it: the commit is made, and its watch is the
 /// application's last request.
 fn commits(read: NodeRead) -> (Rig, RequestNumber) {
+    commits_line(read, Vec::new())
+}
+
+/// As [`commits`], the walk finding `ancestors`, nearest first.
+pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, RequestNumber) {
     let (mut rig, follow) = rig();
     focuses(&mut rig, follow, 1, 1);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(Done::Ancestors(Ancestry {
-            ancestors: Vec::new(),
+            ancestors,
             end: WalkEnd::Top,
         })),
     ];

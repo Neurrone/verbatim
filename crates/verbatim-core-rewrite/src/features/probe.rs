@@ -16,6 +16,7 @@ use verbatim_model::property::{PropertyId, PropertyValues, SetMismatch};
 use verbatim_model::tell::Payload;
 
 use crate::core::NotSend;
+use crate::machinery::commands::Pressed;
 use crate::machinery::cx::Cx;
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::event::{Event, EventObject};
@@ -30,10 +31,21 @@ use crate::machinery::what::{Entered, Gained, On};
 /// What a probe does when it runs.
 type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
 
+/// A command's script, given its press.
+type CommandScript = Box<dyn FnOnce(Cx, Pressed) -> Running + Send>;
+
 /// A probe.
 pub struct Job {
     name: &'static str,
-    script: Script,
+    runs: Runs,
+}
+
+/// What a probe runs.
+enum Runs {
+    /// A script.
+    Script(Script),
+    /// A command's script, with the press it was bound to.
+    Command(Pressed, CommandScript),
 }
 
 impl std::fmt::Debug for Job {
@@ -56,7 +68,29 @@ impl Job {
     ) -> Self {
         Self {
             name,
-            script: Box::new(move |cx| Box::pin(script(cx))),
+            runs: Runs::Script(Box::new(move |cx| Box::pin(script(cx)))),
+        }
+    }
+
+    /// The probe `name`, a command's job bound to `press`, which runs
+    /// `script` with it.
+    pub fn command<F: Future<Output = Result<(), GaveUp>> + 'static>(
+        name: &'static str,
+        press: Pressed,
+        script: impl FnOnce(Cx, Pressed) -> F + Send + 'static,
+    ) -> Self {
+        let script: CommandScript = Box::new(move |cx, press| Box::pin(script(cx, press)));
+        Self {
+            name,
+            runs: Runs::Command(press, script),
+        }
+    }
+
+    /// The press it was bound to, if it is a command's.
+    pub(crate) const fn pressed(&self) -> Option<&Pressed> {
+        match &self.runs {
+            Runs::Command(press, _) => Some(press),
+            Runs::Script(_) => None,
         }
     }
 }
@@ -67,7 +101,10 @@ impl Entry for Job {
     }
 
     fn run(self, cx: Cx) -> Running {
-        (self.script)(cx)
+        match self.runs {
+            Runs::Script(script) => script(cx),
+            Runs::Command(press, script) => script(cx, press),
+        }
     }
 }
 

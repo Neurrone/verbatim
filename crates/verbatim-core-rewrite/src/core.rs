@@ -7,6 +7,7 @@ use std::num::NonZeroU64;
 use verbatim_model::peer::{RequestNumber, Time};
 
 use crate::features::Features;
+use crate::machinery::commands::Presses;
 use crate::machinery::focus::Focus;
 use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
@@ -26,6 +27,8 @@ pub struct Core {
     pub features: Features,
     /// The focus's record, the machinery's own.
     pub(crate) focus: Focus,
+    /// The press count, the machinery's own.
+    pub(crate) presses: Presses,
     // The driver's own.
     pub(crate) queue: Queue,
     pub(crate) keys: KeyLine,
@@ -43,6 +46,7 @@ impl Core {
             peers: Peers::default(),
             features: Features::default(),
             focus: Focus::default(),
+            presses: Presses::default(),
             queue: Queue::default(),
             keys: KeyLine::default(),
             links: Links::default(),
@@ -72,6 +76,18 @@ impl Core {
     #[must_use]
     pub fn focus_waits(&self) -> bool {
         self.queue.focus_waits()
+    }
+
+    /// The press count.
+    #[must_use]
+    pub const fn presses(&self) -> &Presses {
+        &self.presses
+    }
+
+    /// Whether a command waits, NVDA's `isScriptWaiting`.
+    #[must_use]
+    pub fn command_waits(&self) -> bool {
+        self.queue.command_waits()
     }
 
     /// Which peers Core wants run.

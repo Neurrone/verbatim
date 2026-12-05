@@ -19,7 +19,8 @@ use crate::request::NodeWindow;
 
 pub use super::batch::{
     Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
-    MoveBySentence, ReadColours, ReadRange, ReadText, Select, Test, Visible, WaitForCaret,
+    MoveBySentence, ReadColours, ReadRange, ReadText, Select, TakeFocus, Test, Visible,
+    WaitForCaret,
 };
 
 /// Keeps [`Step`] and [`Asks`](super::plan::Asks) to the types declared here.
@@ -144,6 +145,7 @@ plain! {
     Test => Tested,
     IsOneOf => Option<u32>,
     Activate => Option<ActionName>,
+    TakeFocus => (),
     Caret => CaretAt,
     ReadText => Chunks,
     ReadRange => batch::RangeText,

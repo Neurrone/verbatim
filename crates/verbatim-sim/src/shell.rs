@@ -108,8 +108,9 @@ impl Sim {
                 self.broke(Rule::Defects, format!("{decision:?}"));
             }
             // The simulator's speech process is not cut: it ends each
-            // utterance as it was told.
-            Effect::Cut | Effect::AbandonWork(_) | Effect::Log(_) => {}
+            // utterance as it was told. No simulator job presses a chord, and
+            // the simulator gains no rules (Dickson, 2026-12-05).
+            Effect::Cut | Effect::AbandonWork(_) | Effect::Log(_) | Effect::Press(_) => {}
         }
         None
     }

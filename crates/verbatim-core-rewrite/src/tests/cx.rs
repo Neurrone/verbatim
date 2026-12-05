@@ -1,5 +1,6 @@
 //! What a job's context does, and when.
 
+use crate::commands::Pressed;
 use std::sync::mpsc::{Sender, channel};
 
 use verbatim_model::peer::Time;
@@ -49,7 +50,7 @@ fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
                     Goes::Pauses => {
                         last.0
                             .queue(crate::probe::Job::new("asks", |cx| ask(cx, APP, 1)));
-                        last.0.run_pending().await;
+                        last.0.run_pending(&Pressed::fixture()).await;
                     }
                 }
                 Ok(())
@@ -141,7 +142,7 @@ mod sim {
             7 => drop(cx.due_in(Duration::ZERO, || says("it"))),
             8 => drop(cx.ask(&at(APP, 1), plan().0).await),
             9 => drop(cx.blocking(Clipboard::read()).await),
-            _ => cx.run_pending().await,
+            _ => cx.run_pending(&Pressed::fixture()).await,
         }
     }
 
@@ -155,7 +156,7 @@ mod sim {
         rig.probe(|cx| ask(cx, APP, 1));
         rig.probe(move |mut cx| async move {
             before(&cx);
-            cx.run_pending().await;
+            cx.run_pending(&Pressed::fixture()).await;
             after(&cx);
             act(&mut cx, which).await;
             Ok(())

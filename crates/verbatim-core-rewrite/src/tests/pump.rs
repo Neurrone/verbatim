@@ -3,6 +3,7 @@
 //! executed focus"). A test has the probe's entry, last in each list, run its
 //! script.
 
+use crate::commands::Pressed;
 use std::any::Any;
 
 use verbatim_model::event_kind::EventKind;
@@ -241,7 +242,7 @@ fn a_pump_inside_a_commands_run_pending_leaves_its_round_so_a_later_key_runs_aft
     let command = Job::new("command", |mut cx: Cx| async move {
         let (plan, _) = super::plan();
         let _ = cx.ask(&super::at(APP, 1), plan).await;
-        cx.run_pending().await;
+        cx.run_pending(&Pressed::fixture()).await;
         cx.say("command");
         Ok(())
     });

@@ -450,7 +450,7 @@ impl Cx {
     fn ask_focus(&mut self, asked: FocusPlan) -> impl Future<Output = Result<Answers, Unanswered>>;
     fn read_event<S: PropertySet>(&mut self, element: &EventElement, until: Vec<Known>, depth: u32) -> impl Future<Output = Result<Heard<S>, NotRead>>;
     fn send_key_then_ask(&mut self, question: FocusAfterKey) -> impl Future<Output = Result<Answers, KeyEffect>>;
-    fn run_pending(&mut self) -> impl Future<Output = ()>;
+    fn run_pending(&mut self, command: &Pressed) -> impl Future<Output = ()>;
     fn blocking<W: Blocking>(&mut self, work: W) -> impl Future<Output = Result<W::Done, WorkFailed>>;
 }
 ```
@@ -458,7 +458,7 @@ impl Cx {
 - Each takes its caller's line of code, which logs and dumps show with the job's name.
 - A job asks about a thing, never a reader: a node, an event's element or a window (Claude, 2026-12-05). The committed focus is asked about only through a `FocusPlan` or `FocusAfterKey` made from its `FocusNode`, whose `about` lends the sealed subject, and an event's element only through `read_event`, so no question names the focus or an element by hand (Claude, 2026-12-05). The thing says which reader is asked, which is run if it is not, and the window the question is judged by when it names no object with one. Reason: a job that chose the reader, ran it and gave the window could forget each or have it wrong.
 - NVDA tells an object that has gone from no other failure, so a feature that speaks on a failure matches `Err(_)` of its call, never `ReaderEnded` alone.
-- `run_pending` returns once every entry that waited has ended, run or not, at once if none did. The job holds no obligation across it, checked as `Done` checks it, but may keep its held key, as NVDA's pass-through script does.
+- `run_pending` takes the running command's `Pressed`, so only a command's job pumps (Claude, 2026-12-05). This is Verbatim's rule, not NVDA's, whose handlers pump too (`event_alert`, `NVDAObjects/IAccessible/__init__.py` 2033 to 2035); a handler instead judges the queue's pending facts. It returns once every entry that waited has ended, run or not, at once if none did. The job holds no obligation across it, checked as `Done` checks it, but may keep its held key, as NVDA's pass-through script does.
 - `blocking` sends `work` as a shell step; Core's shell runs it on a worker off Core's thread through `Io` and answers it as a shell input, and the simulator's `Io` answers it from the world (its `clipboard` lines). It ends through one ticket, as `cx.ask` does, but its endings follow the work, since a worker cannot be stopped once it acts (Claude, 2026-12-04):
   - The work carries a `not_after`, Core's due for it, as an outpost's act steps do ("An outpost"). The worker checks it before acting; work not started by then is not done and answers `NotStarted`, which resolves the ticket `NotResponding`. So Core's due ends only work that has not begun, and Core never resolves the ticket by its own clock.
   - Once started, the wait ends only by the work's completion, so the job speaks the true result, as NVDA's synchronous `copyToClip` reports it (`api.py` 399 to 425). Core gives it up once the user has left the focus's window ("The front window"): the shell abandons the worker, and the job is told `Left`. A completion after that is logged and dropped by its number.

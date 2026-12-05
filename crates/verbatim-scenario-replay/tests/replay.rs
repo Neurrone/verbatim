@@ -4,8 +4,9 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, channel};
 
+use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::probe::Focused;
-use verbatim_core_rewrite::{Clipboard, Cx, Decision, Outcome, Speech, Verdict, probe};
+use verbatim_core_rewrite::{Clipboard, Cx, Decision, Outcome, Span, Speech, Verdict, probe};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Sealed, Subject, WindowOf};
 use verbatim_model::peer::{NotRead, Tell, property_set, props, step};
@@ -49,7 +50,7 @@ thread_local! {
 fn replay(world: &str) -> Replay {
     let mut replay = Replay::new(world).expect("the recording loads");
     replay.keyboard.focus_text = |_| FocusTextKind::None;
-    replay.keyboard.command = |_, _| None;
+    replay.keyboard.command = |_, _| Resolved::Refused(Refused::Unbound);
     // Notepad is in front in each recording's setup.
     NOTEPAD.set(Some(in_front(&replay, 20_000_000)));
     replay
@@ -208,7 +209,7 @@ fn holding(world: &str) -> Replay {
             cx.say(format!("{before} {straight_after} {later}"));
             Ok(())
         });
-        Some(job.into())
+        Resolved::Runs(job.into())
     };
     replay
 }
@@ -839,5 +840,30 @@ fn the_focus_has_an_edit_fields_text_only_in_notepads_document() {
     }
     for world in [CARET, CARET_AGAIN] {
         assert_eq!(texts_at_each_end(world), [Field; 4]);
+    }
+}
+
+/// The caret commands, bound at the press with Verbatim's own keyboard, say
+/// in each run what NVDA said, step by step.
+#[test]
+fn notepad_carets_steps_say_nvdas_speech_with_verbatims_own_commands() {
+    for (number, world) in [(1, CARET), (2, CARET_AGAIN)] {
+        let run = Run::new("notepad_caret", number, world, NVDA).expect("a run");
+        let mut replay = Replay::new(world).expect("the recording loads");
+        while replay.release().is_some() {}
+        let said = replay.said.iter().filter(|said| said.step.is_some());
+        let said = said.map(|said| said.speech.clone());
+        // NVDA's "l", "beta", "delta epsilon" and "d": a character is spelt,
+        // and the judge ignores the white space a unit ends with.
+        let spoken = [
+            Span::character("l"),
+            Span::text("beta "),
+            Span::text("delta epsilon\r"),
+            Span::character("d"),
+        ];
+        let spoken = spoken.map(|span| Speech::from([span]));
+        assert_eq!(Vec::from_iter(said), spoken, "world {number}");
+        let passed = format!("passed notepad_caret, world {number}\n");
+        assert_eq!(run.judge(&replay, None), Ok(passed));
     }
 }
