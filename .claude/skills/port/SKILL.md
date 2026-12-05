@@ -15,7 +15,7 @@ The requested scope is:
 
 $ARGUMENTS
 
-This is a redesign migration, not a source-to-source translation. NVDA is a behavioral and implementation reference; Verbatim deliberately has different architecture. Preserve behavior that Verbatim has chosen to match. In GPL-tier code, match NVDA's structure (names, order and control flow) so the port can be reviewed side by side with NVDA's source, except where the porting guide gives Verbatim's own expression. In the platform-neutral crates, write from the parity ledger and never from NVDA's code.
+This is a redesign migration, not a source-to-source translation. NVDA is a behavioral and implementation reference; Verbatim deliberately has different architecture. Preserve behavior that Verbatim has chosen to match. In GPL-tier code, match NVDA's structure (names, order and control flow) so the port can be reviewed side by side with NVDA's source, except where the porting guide gives Verbatim's own expression. In the platform-neutral crates, write from NVDA's behaviour in prose (`docs/nvda/`) and the parity ledger's ruled differences, never from NVDA's code.
 
 A session runs the scope from research through design, judge, implementation, review, and documentation to a finished batch. The files under `references/` hold the checklists and templates; each phase says when to read one.
 
@@ -33,9 +33,9 @@ Write every brief from `references/brief.md`, and point it at the "How work is d
 
 - `CLAUDE.md` contains repository-wide rules and authoritative reading paths.
 - `books/dev/src/explanation/architecture.md` contains architectural decisions and invariants.
-- `docs/roadmap.md` and its phase files in `docs/roadmap/` define each phase's scope, its items and its exit.
+- `docs/roadmap.md` and its phase files in `docs/roadmap/` define each phase's scope, its items and its exit; each phase file's checklist is the one record of which NVDA items are ported.
 - `docs/porting/readme.md`, the porting guide, defines how each NVDA pattern is written in the rewrite, the planned records, the don't-translate list and the port markers; read it before porting any item.
-- `docs/parity/readme.md` and the files it indexes record which NVDA behaviors Verbatim intends to match and their verification status.
+- `docs/parity/readme.md` and the files it indexes record only the deliberate differences from NVDA, each with NVDA's speech beside Verbatim's, who decided it and when, and whether it is pending or approved. Matching NVDA needs no entry.
 - `docs/nvda/` records how NVDA actually behaves and implements nontrivial features, cited against the pinned NVDA source.
 - `docs/design/` holds designs of work not yet built; once built, each becomes an explanation page and a decision record and is deleted, as `CLAUDE.md`'s writing conventions say.
 - `books/dev/src/reference/crates/` explains implemented crate responsibilities and public APIs.
@@ -54,11 +54,11 @@ Before anything else, write down what the scope means in concrete terms: every i
 
 ## Phase 1: Establish the current state and order the work
 
-Read the relevant parts of `docs/readme.md` to choose the shortest authoritative reading path, then the relevant architecture decisions, parity entries, `docs/nvda/` documents, and crate and design documentation, reading parity entries and sections with `scripts/entry.py` as above. Leave the Verbatim implementation and the NVDA source to research subagents. If existing documentation already establishes a fact, do not rediscover it unless current code or NVDA source gives reason to doubt it.
+Read the relevant parts of `docs/readme.md` to choose the shortest authoritative reading path, then the scope's items in its phase file's checklist, the relevant architecture decisions, the parity entries for its deliberate differences, `docs/nvda/` documents, and crate and design documentation, reading parity entries and sections with `scripts/entry.py` as above. Leave the Verbatim implementation and the NVDA source to research subagents. If existing documentation already establishes a fact, do not rediscover it unless current code or NVDA source gives reason to doubt it.
 
-If the scope contains several behaviors, order the work into dependency-ordered steps, each crossing the layers needed to make one behavior real rather than consisting of arbitrary files. For an event subsystem, steps might be registration and lifetime, raw intake, coalescing and ordering, normalization, focus and foreground behavior, acceptance filtering, backend arbitration, stale-event handling, reducer effects, speech consequences, and restart behavior; derive the actual order from the subsystem and the repository. For each step identify the behavior it delivers, its prerequisites, the affected crates, the independent evidence that will prove it, and which later steps depend on it. Map the scope well enough that an early step is unlikely to force an architectural reversal later. For a narrow request, this phase may be a few sentences.
+If the scope contains several behaviors, order the work into dependency-ordered steps, each crossing the layers needed to make one behavior real rather than consisting of arbitrary files. For an event subsystem, steps might be registration and lifetime, raw intake, coalescing and ordering, normalization, focus and foreground behavior, acceptance filtering, backend arbitration, stale-event handling, Core's jobs and records, speech consequences, and restart behavior; derive the actual order from the subsystem and the repository. For each step identify the behavior it delivers, its prerequisites, the affected crates, the independent evidence that will prove it, and which later steps depend on it. Map the scope well enough that an early step is unlikely to force an architectural reversal later. For a narrow request, this phase may be a few sentences.
 
-For a scope with several steps, group them into a few builds, and after the first, note which rules this skill, the design, or the parity entry lacked before trusting the plan. The migration write-ups this skill draws on all found their critical rule gaps on a three-file trial, not in planning.
+For a scope with several steps, group them into a few builds, and after the first, note which rules this skill, the design, or the porting guide lacked before trusting the plan. The migration write-ups this skill draws on all found their critical rule gaps on a three-file trial, not in planning.
 
 ## Phase 2: Establish what NVDA actually does
 
@@ -93,7 +93,7 @@ Where the assertion runs: choose the kind of test by the rewrite's verification 
 
 Where the expected value comes from: for anything spoken, NVDA's speech, recorded with `cargo xtask scenario nvda` (`docs/design/rewrite/scenarios.md`) as `CLAUDE.md`'s "How work is done" says. `cargo xtask nvda capture` is only for exploring. Commit the recording with its scenario. Never take it from Verbatim's current output, because an expectation copied from Verbatim records its old rule rather than NVDA's behaviour.
 
-Performance has its own judge. An operation that makes calls into an application gets an exact call-count test in `crates/mockapp/tests/call_counts.rs`, because an exact count is a ratchet that fails CI when a later change adds a call; when the operation is on the event or speech path, its ledger entry names that test, with the minimum and the reasoning but not the count. A change that adds a thread, a timer or a message on the event or speech path is also measured as `books/dev/src/how-to/measuring.md`, "Measuring performance", prescribes, against the figures recorded before the change.
+Performance has its own judge. In today's product, an operation that makes calls into an application gets an exact call-count test in `crates/mockapp/tests/call_counts.rs`, because an exact count is a ratchet that fails CI when a later change adds a call; when the operation is on the event or speech path, its ledger entry names that test, with the minimum and the reasoning but not the count. The rewrite has no call-count judge yet: performance is measured later, if it becomes a problem (`docs/design/rewrite/design.md`, "Cost per focus"), so a port into it states its calls in its design and adds no test to mockapp, whose tests that drive Core the product phase removes. A change that adds a thread, a timer or a message on the event or speech path is also measured as `books/dev/src/how-to/measuring.md`, "Measuring performance", prescribes, against the figures recorded before the change.
 
 If the required judge does not exist, building the smallest trustworthy one is part of the work. Validate a new judge where feasible by showing that it passes the intended implementation and fails a deliberately wrong or previously failing case, because a judge that cannot detect a known error has not proved parity.
 
@@ -107,7 +107,7 @@ If implementation shows the agreed specification is wrong, stop the loop, return
 
 Brief implementation subagents in dependency order. Fix root causes rather than adding a mechanism for each failure, because the outpost code once became a pile of independent mechanisms each added for one live failure and had to be redesigned.
 
-Ported code in the GPL-tier crates (the logic crates and the Windows-specific crates) cites, in a comment, the NVDA source path and function it comes from; platform-neutral crates cite `docs/parity/` entries, as `docs/parity/readme.md` says, or `docs/nvda/` sections instead, per `CLAUDE.md`. Writing the citation forces the implementer to trace the logic rather than approximate it; a port of libinjection found that demanding source-line citations was what exposed omitted logic.
+Ported code in the GPL-tier crates (the logic crates and the Windows-specific crates) cites, in a comment, the NVDA source path and function it comes from; platform-neutral crates cite `docs/nvda/` sections instead, or the `docs/parity/` entry of a ruled difference, per `CLAUDE.md`. Writing the citation forces the implementer to trace the logic rather than approximate it; a port of libinjection found that demanding source-line citations was what exposed omitted logic.
 
 ## Phase 8: Verify progressively
 
@@ -125,7 +125,7 @@ Review the scope once its implementation is complete and its judge passes, as on
 
 ## Phase 10: Close the scope
 
-The scope is delivered only when its behavior is implemented as confirmed at the start, its independent judge passes, the relevant documentation is current, every semantic-review finding is resolved or recorded, and every deliberate NVDA divergence it introduced is documented. Then finish the batch as `CLAUDE.md`'s "How work is done" says, and the session ends there.
+The scope is delivered only when its behavior is implemented as confirmed at the start, its independent judge passes, its items are ticked in their phase file's checklist, the relevant documentation is current, every semantic-review finding is resolved or recorded, and every deliberate NVDA divergence it introduced has its parity entry, pending until Dickson approves it. Then finish the batch as `CLAUDE.md`'s "How work is done" says, and the session ends there.
 
 A scope left unfinished is the exception. When it happens, leave the repository coherent and record in the appropriate durable artifact the confirmed scope, the work order, completed and remaining steps, unresolved questions, tests or measurements still required, and the next dependency-ordered action, so that a fresh session can resume without the previous conversation.
 

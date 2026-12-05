@@ -42,7 +42,7 @@ The same three choices recur for each kind of hook, so they are named once here,
 - Hold, ended by causes: the entry waits as in Hold, but declares the abort causes design-v2 already has (`Command`, `Focus`, `Committed`). When one holds, Core cancels the call (the lane ends the suspended guest), goes on with the default as if the hook had passed, and drops any late answer. A slow handler then delays only the event it was called for, and only until the user does something else.
 - Do not hold: the entry goes on with the default at once, the call runs beside the queue, and its answer can only add speech, judged when it arrives (as a following hook's is). This is available only to a hook whose answer cannot change the event's speech.
 
-A bound counted by a clock (the 2026-11-09 reference's 11-second handling deadline, and ADR 0003's "short bound counted from when Core sends the call") is a fourth option, deliberately left without a figure here, as the brief asks; it could be added to Hold or to Hold ended by causes as a user setting or a fixed safety net, and it is listed as a question.
+A bound counted by a clock (the 2026-11-09 reference's handling deadline, `HANDLING_DEADLINE`, and ADR 0003's "short bound counted from when Core sends the call") is a fourth option, deliberately left without a figure here, as the brief asks; it could be added to Hold or to Hold ended by causes as a user setting or a fixed safety net, and it is listed as a question.
 
 Claude's recommendation: holding hooks take Hold ended by causes; commands and following hooks take Do not hold. A host that does not answer at all (stuck in native code) is a separate matter, the liveness rule of `extensions.md` section 4, which ends the host; it is not a bound on the handler's own work.
 
@@ -629,7 +629,7 @@ fn on_command(cx: &mut Cx, _: &str, _: Trigger) -> Result<(), Error> {
 - The imports page: `read` and `read-text` replace the per-property and per-navigation functions, `find-window`, `node.text()`, `node.window()` and `node.process()`; `focus()` and `foreground()` move into the context; `speak-spelling`, `copy-text`, `clipboard-text` and `set-own` added.
 - The manifests page: `[[settings]]`, `reads-settings`, `[typing-echo]`.
 - The capabilities page: "moves the caret in it" for `select`; the clipboard-read warning; "Not settled yet" loses the clipboard.
-- The limits page: the 11-second handling deadline replaced by the options under "What waits while a handler runs long".
+- The limits page: the handling deadline replaced by the options under "What waits while a handler runs long".
 
 ## Questions for Dickson
 

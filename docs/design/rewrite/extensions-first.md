@@ -108,7 +108,7 @@ For each thing an NVDA app module or global plugin uses, what the settled refere
 Conflicts between the settled reference and later rulings, which the later ruling settles (Claude's to correct in the guide, not reopened):
 
 - Who calls hooks and where reads go. The guide's "Where hooks run" says the process reading the application calls the hook and the reads go back to it; the roadmap's M5 entry and `extensions.md` section 4 say the same. ADR 0003 (Dickson, 2026-11-12) has Core call every hook and the reads go through Core, and design-v2's M5 section follows it.
-- The hook's clock. `extensions.md` section 4 and the guide's Reliability page give one clock, the host's, bounded by the 11-second handling deadline. ADR 0003 gives a hook that holds the queue "a short bound counted from when Core sends the call", its figure to be set before build B. Under the hot-path ruling that bound is a hot-path figure. Decision for Dickson: the figure (proposed: set from the built-ins' measured guest time, as `extensions.md` section 7 sets the compute bound).
+- The hook's clock. `extensions.md` section 4 and the guide's Reliability page give one clock, the host's, bounded by the handling deadline (`HANDLING_DEADLINE`). ADR 0003 gives a hook that holds the queue "a short bound counted from when Core sends the call", its figure to be set before build B. Under the hot-path ruling that bound is a hot-path figure. Decision for Dickson: the figure (proposed: set from the built-ins' measured guest time, as `extensions.md` section 7 sets the compute bound).
 
 ## 3. Cost and latency
 

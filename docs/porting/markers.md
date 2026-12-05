@@ -25,4 +25,4 @@ When an item of a phase's port list is checked off, its line in the phase file u
 - Outside touches and spread, as [Where NVDA's code goes](map.md#measuring-a-change) defines them; the allowed touches are listed apart.
 - Review rounds: the reviews until one returned no must-fix finding.
 
-These feed the size goal of about two times NVDA's lines once the infrastructure exists, the speed of the port, and the parity number each phase tracks.
+These feed the size goal of about two times NVDA's lines once the infrastructure exists, and the speed of the port. Progress is each phase file's checklist under `docs/roadmap/`.

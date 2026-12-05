@@ -148,7 +148,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 
 | NVDA | Verbatim |
 |---|---|
-| `api.getFocusObject()` | the committed focus in `Versions`, read through `cx.read` |
+| `api.getFocusObject()` | the committed focus, `core.focus()`, read through `cx.read`; its node only as a `FocusNode` |
 | `eventHandler.lastQueuedFocusObject` | the last queued focus or the last focus accepted, as the rule needs ([idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed)) |
 | `api.getForegroundObject()` | `Foreground`, read through `cx.read` |
 | `winUser.getForegroundWindow()` | the event's `AcceptanceFacts.foreground` ([idioms](idioms-focus.md#live-system-read-at-judgement-time)) |
@@ -159,13 +159,13 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech process is already a job in the line |
 | `core.callLater(..)`, `wx.CallLater(..)` | `cx.due_in(delay, job)`, its ticket inside the variant that waits ([idioms](idioms-flow.md#one-shot-delayed-call)) |
 | `ui.message(..)`, `speech.speakMessage(..)` | `cx.say(msg!(..))`, with "blank" for text that may be blank, as NVDA says (`speech/speech.py` 243 to 256), since `cx.say` of empty text says nothing; and an object's own parts `cx.say([Span::label(name), Span::lacks(State::Selected), Span::position(1, Some(4))])` |
-| `speech.cancelSpeech()` on a key | the key's speech cut, a queued job in `features/keys/` |
+| `speech.cancelSpeech()` on a key | the key's speech cut, not built yet |
 | `speech.speakObject(..)`, `speakObjectProperties(..)` | the announcement feature's functions, in `features/announcement/` |
 | `obj.name`, `obj.role`, `obj.states`, `obj.value` and other property reads | a `Read` step for the properties of the feature's per-read type, every read a decision needs gathered into one batch |
 | `obj.parent`, `obj.firstChild`, `obj.lastChild`, `obj.next`, `obj.previous` | a `Related` step (`Parent`, `FirstChild`, `LastChild`, `NextSibling`, `PreviousSibling`) in the same batch |
 | a walk up `obj.parent` to the root, `api.getFocusAncestors()` | an `Ancestors` step, or the committed focus's line |
 | `obj.doAction()` | an `Activate` step, skipped by the outpost if Core's `Cancel` reached it first |
-| `obj.setFocus()` | no step yet: `TODO(port): needs a step that sets the focus` |
+| `obj.setFocus()` | a `TakeFocus` step (Dickson, 2026-12-05) |
 | `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `Plan` ([Text operations](#text-operations)) |
 | a key passed with `gesture.send()`, then a poll for the caret | `cx.send_key_then_ask(..)`, with an `AfterKey` that begins with `WaitForCaret` ([idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)) |
 | `api.copyToClip(..)` | `cx.blocking(Clipboard::write(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
