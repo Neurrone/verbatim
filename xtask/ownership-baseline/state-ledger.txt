@@ -65,19 +65,30 @@ Core._not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/features.rs
 FocusRead.name: props::Name -- cache-of-application-data the control's name, as its program said it when the focus entered it
 FocusRead.role: props::Role -- cache-of-application-data the control's role, as its program said it when the focus entered it
+FocusRead.value: props::Value -- cache-of-application-data the control's value, as its program said it when the focus entered it or a change told it since
+FocusRead.states: props::States -- cache-of-application-data the control's states, as its program said them when the focus entered it or a change told them since
+FocusRead.description: props::Description -- cache-of-application-data the control's description, as its program said it when the focus entered it or a change told it since
 Job::Peers.0: peers::Job -- owner
 Job::Focus.0: focus::Job -- owner a queued focus job
+Job::Event.0: handling::Job -- owner a queued event job
 Job::Probe.0: probe::Job -- owner
 Features.probe: probe::Probe -- owner
+
+## crates/verbatim-core-rewrite/src/features/announcement.rs
+Reported.name: LastReported<Option<String>> -- owner the control's name as last said of it
+Reported.value: LastReported<Option<String>> -- owner the control's value as last said of it
+Reported.states: LastReported<StateSet> -- owner the control's states as last said of it
+Reported.description: LastReported<Option<String>> -- owner the control's description as last said of it
+LastReported::Was.0: T -- owner the value last said
 
 ## crates/verbatim-core-rewrite/src/features/probe.rs
 Job.name: &'static str -- owner
 Job.script: Script -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<String> -- owner
-Focused::Entered.0: Option<String> -- owner the name the probe's `entered` reaction was lent
-Focused::Gained.0: Option<String> -- owner the name the probe's `gained` reaction was lent
-Focused::Gained.1: bool -- owner whether the probe's `gained` reaction was lent a node
+Focused::Entered.0: Option<String> -- owner the name the probe's `entered` entry was lent
+Focused::Gained.0: Option<String> -- owner the name the probe's `gained` entry was lent
+Focused::Gained.1: bool -- owner whether the probe's `gained` entry was lent a found focus
 Watched.at: Time -- owner when an item of the focus's watch that the probe took came
 Watched.kind: EventKind -- owner the kind of an item of the focus's watch that the probe took
 Watched.payload: Payload -- owner what an item of the focus's watch that the probe took brought
@@ -87,7 +98,7 @@ Probe.filters: Filters -- owner
 Probe.told: Vec<Happened> -- owner
 Probe.woke: Vec<Woke> -- owner
 Probe.elements: Vec<Element> -- owner
-Probe.focused: Vec<Focused> -- owner what Core's focus job lent the probe's reactions, in order
+Probe.focused: Vec<Focused> -- owner what the focus's lists lent the probe's entries, in order
 Probe.watched: Vec<Watched> -- owner the items of the focus's watch the probe took, in order
 Probe.call: Option<Ticket> -- handle
 Probe.read: Option<Ticket> -- handle
@@ -98,6 +109,7 @@ Probe._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/cx.rs
 Cx.shared: Rc<RefCell<Shared>> -- owner
+Cx.nesting: Nesting -- owner the job's run events: how deep they nest, their numbers and the one whose entries run
 
 ## crates/verbatim-core-rewrite/src/machinery/driver.rs
 Effect::Send.0: PeerGeneration -- owner
@@ -134,6 +146,18 @@ Decision::Ended.1: PeerGeneration -- owner
 Decision::ServeEnded.0: PeerGeneration -- owner
 Decision::ManyHeld.0: PeerGeneration -- owner
 Decision::ManyHeld.1: usize -- owner
+Decision::Entry.event: u32 -- owner the number in its job of the event an entry ran for
+Decision::Entry.entry: &'static str -- owner the name of the entry that ran
+Decision::Entry.outcome: Ran -- owner what the entry answered
+Decision::Runs.event: u32 -- owner the number in its job of an event a handler ran
+Decision::Runs.inside: Option<u32> -- owner the event whose handler ran it
+Decision::Runs.kind: &'static str -- owner the kind of the event run
+Decision::Runs.on: Discriminant<On> -- owner the kind of control it was run on
+Decision::Runs.start: Start -- owner whether it ran from the top or from the control's handlers
+Decision::Unmade.event: u32 -- owner the number of a run event whose data could not be made
+Decision::Unmade.why: GaveUp -- owner why its data could not be made
+Decision::Refocused.0: Option<u32> -- owner the event inside which a focus was executed
+Decision::Unusable.0: PropertyId -- owner the property whose told value Core could not use
 Decision::Defect.0: Defect -- owner
 WatchEnd::Unanswered.0: Unanswered -- owner why a watch ended unanswered
 Defect::Plan.0: RequestNumber -- owner
@@ -166,6 +190,17 @@ Event.cached: PropertyValues -- owner an event as told: the values cached with i
 Event.payload: Payload -- owner an event as told: what its kind brings
 Event.object: O -- owner an event as told: its object
 Event.checked: Option<Checked> -- owner an event as told: what the listener found at delivery
+EventObject::Element.0: EventElement -- owner an event as told: the element the listener keeps for it
+EventObject::Followed.0: Option<Identity> -- owner an event as told: which followed object it names
+EventObject::Msaa.0: MsaaIds -- owner an event as told: the MSAA object's ids
+EventElement.token: IdRef<Token> -- handle the listener's reference to the event's element
+EventElement.identity: Option<Identity> -- owner an event as told: which object its element is
+
+## crates/verbatim-core-rewrite/src/machinery/events.rs
+Nesting.depth: u8 -- owner how deep the job's run events nest now
+Nesting.last: u32 -- owner the number of the job's last event
+Nesting.running: Option<u32> -- owner the event whose entries run
+Job.0: Box<Event<On>> -- owner a queued event: the tell parsed, about the control it names
 
 ## crates/verbatim-core-rewrite/src/machinery/failure.rs
 KeyEffect::Unanswered.0: Unanswered -- owner why a key's request went unanswered
@@ -181,7 +216,7 @@ Focus.now: Now -- owner the committed focus's lifecycle: none yet, committed, or
 Focus.accepted: LastAccepted -- owner the last focus accepted: the newest focus a reader read that Core executed
 Focus._not_send: NotSend -- handle
 Now::Live.0: Box<Live> -- owner the committed focus while its node's reader runs
-Now::Detached.0: Detached -- owner the committed focus after its node's reader ended
+Now::Detached.0: Box<Detached> -- owner the committed focus after its node's reader ended
 Live.generation: FocusGeneration -- owner the number of the committed focus's commit
 Live.program: Program -- owner the program whose reader told the committed focus
 Live.line: Line -- owner the committed focus and its ancestors as read
@@ -194,10 +229,16 @@ Line.ancestors: Vec<LineEntry> -- owner its ancestors, nearest first
 LineEntry.identity: Option<Identity> -- owner which object the control is
 LineEntry.window: NodeWindow -- owner the control's nearest window
 LineEntry.read: FocusRead -- owner what was read of the control as the focus entered it
-Reach::Watched._watch: Ticket -- handle the focus's watch, as a ticket
+LineEntry.reported: Reported -- owner what was last said of the control
 Reach::Watched.node: IdRef<Node> -- owner the program's node of the focus
+Reach::Watched.watch: Ticket -- handle the focus's watch, as a ticket
 LastAccepted::Element.token: IdRef<Token> -- owner the listener's reference to the last accepted element
 FocusGeneration.0: NonZeroU64 -- owner the value of a commit's number
+FocusHandle.of: FocusGeneration -- handle the commit an event about the focus names
+FocusHandle.node: Option<IdRef<Node>> -- handle the program's node of that commit, when it was found
+AncestorNode.0: LineAt -- handle the line entry of an ancestor an event is about
+LineAt.of: FocusGeneration -- handle the commit whose line it names
+LineAt.place: usize -- handle the entry's place in that commit's line
 Job.0: Box<Event> -- owner the UI Automation focus event a focus job runs for
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
@@ -294,6 +335,9 @@ Front.at: Option<&'static Location<'static>> -- owner
 Front.run: Run -- owner
 Paused.front: Front -- owner
 Paused.resume: Resume -- handle
+Paused.runs: Runs -- owner what a paused job runs: the round, or one watch's items of it
+Runs::Of.before: EntryId -- owner the round the watch pump widened, set back as the focus job resumes
+Runs::Of.of: Awaited -- handle the watch whose items the pump runs
 Resume.0: Sender<()> -- handle
 Queue.last: EntryId -- owner
 Queue.round: EntryId -- owner
@@ -339,6 +383,12 @@ Timers.last: u64 -- owner
 Timers.waiting: BTreeMap<TimerNumber, (Time, Timed)> -- owner
 Timers.drops: Sender<Notice> -- handle
 Timers._not_send: NotSend -- handle
+
+## crates/verbatim-core-rewrite/src/machinery/what.rs
+On::Focus.0: FocusHandle -- handle the committed focus an event is about
+On::Ancestor.0: AncestorNode -- handle the ancestor an event is about
+On::Element.0: EventObject -- owner an event as told: the object of the desktop it names
+On::Node.0: IdRef<Node> -- handle the reader's node an event is about
 
 ## crates/verbatim-core-rewrite/src/machinery/work.rs
 ShellWork::WriteClipboard.0: String -- owner

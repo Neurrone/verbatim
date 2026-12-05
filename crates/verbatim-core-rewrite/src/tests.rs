@@ -3,12 +3,14 @@
 //! request or a cancel that breaks it fails whichever test sent it.
 
 mod cx;
+mod events;
 mod focus;
 mod front;
 mod gives_up;
 mod keys;
 mod kinds;
 mod peers;
+mod pump;
 mod queue;
 mod requests;
 mod results;
@@ -57,6 +59,8 @@ struct Rig {
     /// What each step did, until it is read.
     did: Vec<String>,
     decisions: Vec<Decision>,
+    /// What the events' lists ran, in order.
+    ran: Vec<Decision>,
     /// The defects a test expects.
     defects: Vec<Defect>,
     /// The peers that answer no ping by themselves.
@@ -101,6 +105,7 @@ impl Rig {
             wake_at: None,
             did: Vec::new(),
             decisions: Vec::new(),
+            ran: Vec::new(),
             defects: Vec::new(),
             silent: BTreeSet::new(),
             deaf: BTreeSet::new(),
@@ -263,6 +268,10 @@ impl Rig {
             Effect::Log(decision) => {
                 match decision {
                     Decision::Defect(defect) => assert_eq!(self.defects.pop(), Some(defect)),
+                    Decision::Entry { .. }
+                    | Decision::Runs { .. }
+                    | Decision::Unmade { .. }
+                    | Decision::Refocused(_) => self.ran.push(decision),
                     _ => self.decisions.push(decision),
                 }
                 return None;

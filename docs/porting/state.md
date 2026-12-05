@@ -53,7 +53,6 @@ struct Focus { node: IdRef, line: Line, ids: FocusIds, kind: FocusKind, fake_foc
 enum FocusKind {
     Edit(EditFacts),
     Document(DocumentFacts),       // classic Word, the office phase
-    TreeItem(TreeFacts),
     Terminal(TerminalHandle),
     Other,
 }
@@ -67,10 +66,10 @@ enum Candidates { Hidden, Shown(List) }
 enum Protection { Plain, Protected }   // a latch: Plain to Protected only, as editableText's protected flag
 struct DocumentFacts { selection: Selection, caret_report: CaretReport }
 enum CaretReport { SkipIfUnchanged { last: Baseline }, ForceNext }
-struct TreeFacts { announced: LastReported<TreeStates> }
 ```
 
-- Each `FocusKind` variant's struct is owned by its feature's folder (`EditFacts` by `editable_text`, `TreeFacts` by the tree view's feature, `DocumentFacts` by the Word module), so a feature adds a field to its own struct, never a variant of `Committed`.
+- Each `FocusKind` variant's struct is owned by its feature's folder (`EditFacts` by `editable_text`, `DocumentFacts` by the Word module), so a feature adds a field to its own struct, never a variant of `Committed`.
+- What was last said of each control of the line, NVDA's `_speakObjectPropertiesCache`, is its line entry's `Reported` (`features/announcement.rs`): only the announcement's speaking functions write it, and an event's diff (`gained` and `lost`, or whether a value was heard) is the only way other code sees it. A tree item's announced states are its `Reported`, so no feature keeps its own copy (Claude, 2026-12-05).
 - A focus not yet committed (today's `postponed`) belongs to the job that holds it, not beside the committed value.
 
 The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it.

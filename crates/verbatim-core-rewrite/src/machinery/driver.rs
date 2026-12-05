@@ -4,6 +4,7 @@
 
 use std::cell::{Ref, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem::Discriminant;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -16,6 +17,7 @@ use verbatim_model::peer::{
     HeldView, IdRef, Item, Node, Outcome, Part, PeerGeneration, ProcessKey, RequestNumber, Role,
     Time, ToPeer, Unanswered, WINDOW,
 };
+use verbatim_model::property::PropertyId;
 use verbatim_model::request::FollowGroup;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
@@ -23,6 +25,7 @@ use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, UtteranceId, WindowHandle};
 
 use super::cx::Cx;
 use super::event::Event;
+use super::events::{self as lists, Outcome as Ran, Start};
 use super::failure::{GaveUp, NeverSent};
 use super::focus;
 use super::keys::{HeldKey, KeyState, Press, RELEASE_AFTER};
@@ -36,9 +39,10 @@ use super::queue::{Front, Running, WaitPoint, Waits};
 use super::speech::{Marked, Speech};
 use super::thing::{Reader, Thing};
 use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after};
+use super::what::On;
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
-use crate::features::{self, FocusSlot, Job, probe};
+use crate::features::{FocusSlot, Job, probe};
 
 mod check;
 pub(super) mod runner;
@@ -118,7 +122,7 @@ pub enum Effect {
 }
 
 /// A decision of the driver's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
     /// A peer's message was for a request Core no longer awaits.
     Late(RequestNumber),
@@ -147,6 +151,43 @@ pub enum Decision {
     /// need: references to them may be forgotten. Logged once for each run of
     /// the reader.
     ManyHeld(PeerGeneration, usize),
+    /// An entry of an event's list ran: the event's number in its job, the
+    /// entry's name and what it came to.
+    Entry {
+        /// The event.
+        event: u32,
+        /// The entry.
+        entry: &'static str,
+        /// What it came to.
+        outcome: Ran,
+    },
+    /// A handler ran an event: its number, the number of the event whose
+    /// handler ran it, its kind, its control and where its list started.
+    Runs {
+        /// The event.
+        event: u32,
+        /// The event it is inside, `None` outside any.
+        inside: Option<u32>,
+        /// Its kind.
+        kind: &'static str,
+        /// Which kind of control it is about.
+        on: Discriminant<On>,
+        /// Where its list started.
+        start: Start,
+    },
+    /// Core could not make the data of the event of this number.
+    Unmade {
+        /// The event.
+        event: u32,
+        /// Why.
+        why: GaveUp,
+    },
+    /// A focus executed inside the event of this number was committed.
+    Refocused(Option<u32>),
+    /// A tell carried a value of this property that Core cannot use, of
+    /// another type or a range value that is not a finite number; the event
+    /// keeps what was known of the property.
+    Unusable(PropertyId),
     /// A defect of Core's own.
     Defect(Defect),
 }
@@ -173,6 +214,8 @@ pub enum Defect {
     Plan(RequestNumber),
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
+    /// A handler ran an event nested deeper than any but a loop could.
+    TooDeep,
     /// A job acted on what it had read here, which changed across its wait
     /// there.
     #[cfg(feature = "sim")]
@@ -302,9 +345,7 @@ impl Driver {
         }
         shared.run_peer(Peer::Listener);
         Self {
-            cx: Cx {
-                shared: Rc::new(RefCell::new(shared)),
-            },
+            cx: Cx::new(Rc::new(RefCell::new(shared))),
             jobs: Vec::new(),
         }
     }
@@ -578,7 +619,7 @@ impl Shared {
                             self.log(Decision::Malformed(from, Some(Malformed::Kind)));
                             return;
                         };
-                        (desktop(&kind, event), None)
+                        (Some(desktop(&kind, event)), None)
                     }
                     (_, _) => (None, None),
                 };
@@ -1215,11 +1256,12 @@ fn ending(outcome: Outcome) -> Ending {
 }
 
 /// The job of an event of the desktop's follow: Core's own focus job for a
-/// UI Automation focus, a feature's for any other; `None` for one no feature
-/// takes.
-fn desktop(kind: &Kind, event: Event) -> Option<Job> {
+/// UI Automation focus, its list's for any other.
+fn desktop(kind: &Kind, event: Event) -> Job {
     match kind {
-        Kind::Focus => Some(focus::Job::new(event).into()),
-        Kind::Command | Kind::Event(..) | Kind::Other => features::told(event),
+        Kind::Focus => focus::Job::new(event).into(),
+        Kind::Command | Kind::Event(..) | Kind::Other => {
+            lists::Job::new(event.map(On::Element)).into()
+        }
     }
 }

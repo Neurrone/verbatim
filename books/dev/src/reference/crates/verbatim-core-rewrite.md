@@ -59,7 +59,13 @@ name, where it last waited and the reason.
 it. An entry carries the number of the newest key when it arrived, which
 fences its speech, and its press's key if the hook held it. "Run what's pending"
 moves the front onto the paused jobs and begins a round, and resumes it once
-none of the round waits.
+none of the round waits. Each paused job keeps what it runs, a `Runs`:
+`Round`, every entry of the round, or `Of`, the round's entries of one watch,
+which only the focus job's watch pump uses (`Cx::run_watch_pending`). The pump
+widens the round to reach the watch's items and its resume sets it back, so an
+outer "run what's pending" waits for no more than it began with.
+`Core::focus_waits` counts the focus job paused in its pump as a focus
+waiting.
 
 The driver gives each job a `Kind` as it joins the line, from how it arrived.
 `machinery/kinds.rs` holds the kinds and what each does to the jobs already
@@ -107,7 +113,7 @@ is heard. `Shared::tell_filters` ends each step: it opens the follow for a new
 listener, and sends it the filters when `Features::filters`, with the desktop
 switches and the UI Automation focus the driver itself needs, gives others.
 Each event becomes an `Event` as it is queued (`machinery/event.rs`): a UI
-Automation focus the focus job's, any other `features::told`'s. If the
+Automation focus the focus job's, any other an event job's ("Handling an event"). If the
 follow ends, or a change of filters fails, `Shared::watch_failed` ends the
 listener, which is then run again. A feature changes what is told by its own
 record alone, and may get an event that only another wanted.
@@ -133,15 +139,27 @@ reads the element with `Cx::read_event`, its walk stopping at the line held;
 asks the program for its focus, which is the node only when it is the element
 read; commits, in one transition that replaces the old `Live` (dropping the old
 watch and, for another object, the late results) and writes the last focus
-accepted; cuts speech when the walk met nothing; then calls
-`features::entered` for each ancestor entered, outermost first, and
-`features::gained`. A failure before the commit ends the job unspoken. Each
-item of the committed focus's watch becomes `features::focus_told`'s job, as a
-`FocusEvent` about the commit's `FocusNode`. The `PeerEnded` entry detaches
-the focus when its node's reader ends.
+accepted; cuts speech when the walk met nothing; then runs the `FocusEntered`
+list for each ancestor entered, outermost first, and the `GainFocus` list
+("Handling an event"). A failure before the commit ends the job unspoken.
+When the walk meets the committed focus itself, the new focus being inside
+it, the job first pumps the committed focus's watch's waiting items, once; if
+a pumped item moved the focus, it starts again from the acceptance. Each item
+of the committed focus's watch becomes an event about `On::Focus`, the
+commit's `FocusHandle`. The `PeerEnded` entry detaches the focus when its
+node's reader ends. Each line entry keeps `Reported`, what was last said of
+the control (`features/announcement.rs`); only the announcement's `speak` and
+`remember` write it.
+
+`Cx::focus_now(node)` is the executed focus: it reads the node and its
+ancestors, commits it and runs its lists inside the calling job, with neither
+the acceptance nor the repeat test nor the pump, and leaves the last focus
+accepted as it was. Once it has committed it returns `Ended::Refocused`, which
+only it can make, so `?` ends every event that ran it and the replaced focus's
+remaining lists; it logs `Decision::Refocused`.
 
 A feature reaches the focus only through the `FocusNode` that `node()` and
-`Gained` lend, which names its commit's number. `FocusNode::plan` makes a
+a `FocusHandle` lend, which names its commit's number. `FocusNode::plan` makes a
 `FocusPlan`, asked with `Cx::ask_focus` or `Cx::call_focus`;
 `FocusNode::after_key` makes a `FocusAfterKey`, asked with
 `Cx::send_key_then_ask`. Each step about the focus is added with `about`,
@@ -165,6 +183,51 @@ Tests and the simulator commit a focus with `Core::commit_focus_fixture`,
 which runs the commit's own transition. The simulator's disturbance commits
 one, not found, in the committed focus's window, so a `FocusNode` carried
 across a pump names an older commit.
+
+## Handling an event
+
+Each tell a reader sends that is not a focus becomes an event job
+(`machinery/events.rs`), about the control `On` names: the committed focus
+(`On::Focus`, an item of its watch), an ancestor (`On::Ancestor`), an element
+of the desktop (`On::Element`) or a node a reader keeps (`On::Node`). At its
+turn the job makes the event's data, a `What`, from the tell and the line's
+read, with no read of its own, and runs its kind's list from the top. A kind
+with no list, such as a focus or the machinery's own, runs nothing.
+
+The lists are constants in `features/events.rs`, one per kind of data, each a
+slice of `Entry` run top to bottom: `Entry::RULES`, `Entry::HOOKS`, then
+handlers placed with `entry!(f)` (the control's or the default's) or
+`entry!(document: f)` (browse mode's). A handler is an async function
+`fn(&mut Cx, &On, &E) -> Result<Verdict, Ended>`; `entry!` only boxes its
+future. `Verdict::Pass` runs the next entry and `Verdict::Stop(Because)` ends
+the event. `Ended::GaveUp` is a failure, logged by its entry, and
+`Ended::Refocused` an executed focus. Each entry run is logged as
+`Decision::Entry` with its outcome, and each nested event as
+`Decision::Runs` (or `Decision::Unmade` when its data could not be made).
+
+A handler runs another event as NVDA's handlers do:
+`Cx::run_control_handlers::<E>(on)` for a direct call, which skips rules,
+hooks and the document and passes a failure to its caller;
+`Cx::run_event::<E>(on)` for `executeEvent`, which runs the whole list and
+ends only itself on a failure; and `Cx::focus_now`. Events nest at most four
+deep; a deeper call is refused, logged as `Defect::TooDeep`, and returns the
+failure to its caller, so it ends what any failure ends. A hook's
+answers map onto the same verdicts: `drop` stops with its words, a cancelled
+hook answers its `on-cancel`, `rewrite` changes the event's `Presented` and
+makes its diff again, and `hand-on` and `hand-on-focus` become the calls
+above. The rules and hooks are stubs until modules and hosts are built.
+
+An event's data carries a `Presented`, what the event presents the control
+as, and for a change the diff against the control's `Reported`: a state
+change's `gained` and `lost`, or whether a name, value or description was
+already heard. A control never reported counts as changed. The diff is made
+before the list runs and stays fixed while the default writes `Reported`.
+A told change is made from the values its tell carries, with no read. A told
+range value is the value when no value is told with it, rounded half to even
+as NVDA's UIA `_get_value` writes it; a carried value of the wrong type is
+logged as `Decision::Unusable` and leaves what was known of the property.
+The default handlers (`features/announcement/default.rs`) are ordinary
+entries that answer `Pass`.
 
 ## Speech
 
@@ -250,7 +313,9 @@ key is pressed. `Input::Pressed` carries that job.
 ## Tests
 
 `src/tests.rs` stands in for the shell and for every peer, each test naming
-every step. [verbatim-sim](verbatim-sim.md) runs the same driver from a seed.
+every step. The probe's entry `probe::scripted`, last in each list under
+`cfg(test)`, runs a test's script, so a test drives a list's handlers without
+a list of its own. [verbatim-sim](verbatim-sim.md) runs the same driver from a seed.
 Both keep each peer's side of the protocol in `verbatim-model`'s
 `fixtures::Side`, so a batch naming an id the peer has released fails
 whichever test sent it.

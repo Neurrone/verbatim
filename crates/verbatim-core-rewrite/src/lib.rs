@@ -303,32 +303,33 @@
 //! }
 //! ```
 //!
-//! Core reads, commits and watches the focus itself. A feature reacts to it
-//! in `features::entered` and `features::gained`, and asks about it through
-//! the handle of the commit, whose steps [`FocusPlan::about`] lends a subject.
-//! This announces the window and the focus after a switch, as
-//! `event_focusEntered` and `event_gainFocus` do
-//! (`NVDAObjects/__init__.py` 1362 to 1369), with the line at the caret:
+//! Core reads, commits and watches the focus itself, then runs the
+//! `FocusEntered` list for each ancestor entered and the `GainFocus` list. A
+//! handler is an async function with the same shape for every kind, placed
+//! in its kind's list in `features/events.rs`. It is lent the control as an
+//! [`On`] and asks about the focus through its handle, whose steps
+//! [`FocusPlan::about`] lends a subject. This announces the window and the
+//! focus after a switch, as `event_focusEntered` and `event_gainFocus` do
+//! (`NVDAObjects/__init__.py` 1358 to 1370), with the line at the caret:
 //!
 //! ```
-//! use verbatim_core_rewrite::{Cx, Entered, Gained, GaveUp};
+//! use verbatim_core_rewrite::{Cx, Ended, Entered, Gained, On, Verdict};
 //! use verbatim_model::peer::batch::PointOf;
 //! use verbatim_model::peer::step::{Caret, ReadText};
 //! use verbatim_model::{TextDetails, TextUnit};
 //!
-//! async fn entered(cx: &mut Cx, ancestor: &Entered) -> Result<(), GaveUp> {
-//!     if let Some(name) = ancestor.read().name() {
-//!         cx.say(name.clone());
+//! async fn focus_entered(cx: &mut Cx, _on: &On, ancestor: &Entered) -> Result<Verdict, Ended> {
+//!     if let Some(name) = ancestor.presented().name() {
+//!         cx.say(name.to_owned());
 //!     }
-//!     Ok(())
+//!     Ok(Verdict::Pass)
 //! }
 //!
-//! async fn gained(cx: &mut Cx, focus: &Gained) -> Result<(), GaveUp> {
-//!     cx.say(focus.read().name().cloned().unwrap_or_default());
-//!     let Some(on) = focus.node() else {
-//!         return Ok(());
-//!     };
-//!     let mut t = on.plan();
+//! async fn gain_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict, Ended> {
+//!     cx.say(focus.presented().name().unwrap_or_default().to_owned());
+//!     let On::Focus(handle) = on else { return Ok(Verdict::Pass) };
+//!     let Some(node) = handle.node() else { return Ok(Verdict::Pass) };
+//!     let mut t = node.plan();
 //!     let caret = t.about(|subject| Caret { subject, adopt: None, char_offset: false });
 //!     let at = t.point(&caret, PointOf::Caret);
 //!     let line = t.about(|subject| ReadText {
@@ -346,21 +347,105 @@
 //!     if let Some(line) = got.get(line)?.chunks.pop() {
 //!         cx.say(line.text);
 //!     }
-//!     Ok(())
+//!     Ok(Verdict::Pass)
 //! }
 //! ```
 //!
 //! `Gained` holds no ancestors, so none is announced twice:
 //!
 //! ```compile_fail,E0599
-//! use verbatim_core_rewrite::{Cx, Gained, GaveUp};
+//! use verbatim_core_rewrite::{Cx, Ended, Gained, On, Verdict};
 //!
-//! async fn gained(cx: &mut Cx, focus: &Gained) -> Result<(), GaveUp> {
+//! async fn gain_focus(cx: &mut Cx, _on: &On, focus: &Gained) -> Result<Verdict, Ended> {
 //!     for ancestor in focus.ancestors() {
-//!         cx.say(ancestor.read().name().cloned().unwrap_or_default());
+//!         cx.say(ancestor.presented().name().unwrap_or_default().to_owned());
+//!     }
+//!     Ok(Verdict::Pass)
+//! }
+//! ```
+//!
+//! A stop names its reason:
+//!
+//! ```compile_fail,E0533
+//! use verbatim_core_rewrite::{Cx, Ended, NameChange, On, Verdict};
+//!
+//! async fn name_change(_cx: &mut Cx, _on: &On, _: &NameChange) -> Result<Verdict, Ended> {
+//!     Ok(Verdict::Stop)
+//! }
+//! ```
+//!
+//! A handler's kind is its list's: a value change's handler is no state
+//! change's.
+//!
+//! ```compile_fail,E0308
+//! use verbatim_core_rewrite::{Cx, Ended, Handler, On, StateChange, ValueChange, Verdict};
+//!
+//! async fn beep(_cx: &mut Cx, _on: &On, _: &ValueChange) -> Result<Verdict, Ended> {
+//!     Ok(Verdict::Pass)
+//! }
+//! let _: Handler<StateChange> = |cx, on, change| Box::pin(beep(cx, on, change));
+//! ```
+//!
+//! An event's data is made only by Core, so no handler is called by hand:
+//!
+//! ```compile_fail,E0451
+//! use verbatim_core_rewrite::StateChange;
+//! use verbatim_core_rewrite::features::announcement::Presented;
+//!
+//! let _ = StateChange { presented: Presented::default(), gained: Default::default(), lost: Default::default() };
+//! ```
+//!
+//! and what was said of a control is seen only through an event's diff, the
+//! states it `gained` and `lost`:
+//!
+//! ```compile_fail,E0624
+//! use verbatim_core_rewrite::{Core, Cx};
+//!
+//! fn said(cx: &Cx) {
+//!     cx.read(|core: &Core| core.focus().reported_mut(todo!()).is_some());
+//! }
+//! ```
+//!
+//! A handler that must have another event handled runs it itself, as NVDA's
+//! handlers call it: [`Cx::run_control_handlers`] for a direct call
+//! `obj.event_x()`, [`Cx::run_event`] for `executeEvent`, and
+//! [`Cx::focus_now`] for an executed focus, which ends the job through `?`.
+//! Browse mode's replay of the ancestors entered goes on past one that fails,
+//! as NVDA's `try` around each does (`browseMode.py` 2216 to 2219):
+//!
+//! ```
+//! use verbatim_core_rewrite::{Cx, Ended, Entered, On};
+//!
+//! async fn replay(cx: &mut Cx, entered: &[On]) -> Result<(), Ended> {
+//!     for ancestor in entered {
+//!         match cx.run_control_handlers::<Entered>(ancestor).await {
+//!             Ok(()) | Err(Ended::GaveUp(_)) => {}
+//!             Err(refocused) => return Err(refocused),
+//!         }
 //!     }
 //!     Ok(())
 //! }
+//! ```
+//!
+//! A run's result is not dropped, since a refocus inside it must end the
+//! caller too:
+//!
+//! ```compile_fail
+//! #![deny(unused_must_use)]
+//! use verbatim_core_rewrite::{Cx, Ended, On, Show, Verdict};
+//!
+//! async fn shown(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
+//!     cx.run_event::<Show>(on).await;
+//!     Ok(Verdict::Pass)
+//! }
+//! ```
+//!
+//! Only [`Cx::focus_now`] makes a [`Refocused`]:
+//!
+//! ```compile_fail,E0423
+//! use verbatim_core_rewrite::{Ended, Refocused};
+//!
+//! let _ = Ended::Refocused(Refocused(()));
 //! ```
 //!
 //! No feature takes a focus's tell, and no question is about one:
@@ -375,17 +460,17 @@
 //! }
 //! ```
 //!
-//! Nor is a result kept about an item of the focus's watch, which would
-//! outlive the focus:
+//! Nor is a result kept about an event's control, which may be the focus and
+//! would outlive it:
 //!
 //! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{Cx, FocusEvent, probe};
+//! use verbatim_core_rewrite::{Cx, On, probe};
 //! use verbatim_model::peer::Plan;
 //!
-//! fn job(cx: &mut Cx, event: &FocusEvent, plan: Plan) {
-//!     let _ = cx.call(event, plan, probe::answered);
+//! fn job(cx: &mut Cx, on: &On, plan: Plan) {
+//!     let _ = cx.call(on, plan, probe::answered);
 //! }
-//! let _ = job as fn(&mut Cx, &FocusEvent, Plan);
+//! let _ = job as fn(&mut Cx, &On, Plan);
 //! ```
 //!
 //! Nor does a plain plan name the focus, whose result nothing would drop when
@@ -648,13 +733,18 @@ mod machinery;
 mod tests;
 
 pub use core::{Core, NotSend};
+pub use features::announcement::{Change, Rewrite};
 pub use features::probe;
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::driver::{Decision, Defect, Driver, Dump, Effect, InUse, Input, WatchEnd};
 pub use machinery::event::{Event, EventElement, EventObject};
+pub use machinery::events::{
+    Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
+    Refocused, RuleId, Ruling, Start, Verdict,
+};
 pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, WorkFailed};
 pub use machinery::focus::{
-    Entered, Focus, FocusAfterKey, FocusEvent, FocusGeneration, FocusNode, FocusPlan, Gained,
+    AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
 };
 pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
@@ -664,4 +754,9 @@ pub use machinery::speech::{Marked, Span, Speech};
 pub use machinery::thing::Desktop;
 pub use machinery::thing::Thing;
 pub use machinery::tickets::Ticket;
+pub use machinery::what::{
+    Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Gained, Hide, Made,
+    MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd, SelectionRemove,
+    SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
+};
 pub use machinery::work::{Blocking, Clipboard, Shell, ShellWork, WorkDone};

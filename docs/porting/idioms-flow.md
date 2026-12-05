@@ -131,7 +131,7 @@ let moved = match cx.ask(node, by_text_pattern).await {
 
 ```rust
 /// NVDAObjects/IAccessible/__init__.py 2025 to 2040, event_alert
-if cx.read(|core| core.queue.pending_focus()) {
+if cx.read(Core::focus_waits) {
     cx.run_pending().await;
 }
 let ancestors = cx.read(|core| core.versions.ancestors());   // the focus's, read after the wait
@@ -144,7 +144,7 @@ if place.is_some() {
 ### Is anything of this kind pending
 
 - NVDA: asks whether an event of a kind is queued (`isPendingEvents`) or a script is waiting (`isScriptWaiting`), and returns, skips an act or waits. `eventHandler.py:90`; `scriptHandler.py:333`; `cursorManager.py:253`; `documentBase.py:424`; `virtualBuffers/__init__.py:687`; `browseMode.py:1979`; `NVDAObjects/IAccessible/__init__.py:2723`; `NVDAObjects/JAB/__init__.py:689`; `UIAHandler/__init__.py:772`; `appModules/explorer.py:434` and 506; `appModules/spotify.py:26`.
-- Verbatim: in Core, a predicate over `Queue` read through `cx.read` at the decision when no request is out, and nothing when the check sits inside a caret watch, which the driver ends by itself. The running job is not "pending", as NVDA's running script is not in its queue. A guest reads the context's pending facts, which Core reads again at each `Resume`, so a check made after a read, where NVDA makes it, is live as of that read's answer.
+- Verbatim: in Core, a predicate over `Queue` read through `cx.read` at the decision when no request is out, and nothing when the check sits inside a caret watch, which the driver ends by itself. The running job is not "pending", as NVDA's running script is not in its queue, but a focus job paused in its watch pump is: `Core::focus_waits` counts it as a focus waiting, as NVDA's queue holds that focus behind the changes the pump runs (ADR 0003, "The narrow ordering rule"). A guest reads the context's pending facts, which Core reads again at each `Resume`, so a check made after a read, where NVDA makes it, is live as of that read's answer.
 - Trap: a counter or flag beside the queue is a second representation of it and drifts; a reader that answers "is a focus pending" needs Core's queue copied to it.
 
 ```rust

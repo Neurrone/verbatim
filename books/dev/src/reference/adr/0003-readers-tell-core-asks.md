@@ -116,7 +116,7 @@ A UI Automation focus is read in two ordinary requests chained through Core unde
 
 ### The narrow ordering rule (Dickson, 2026-11-12)
 
-The listener's events and an outpost's UI Automation events come from two processes with no order between them. When a focus answer arrives whose ancestors include the committed focus, Core first judges the committed focus's waiting state changes, in their order, then takes the new focus. Reason: a combo box's "expanded" must be heard before the item focused inside it, as today.
+The listener's events and an outpost's UI Automation events come from two processes with no order between them. When a focus answer arrives whose ancestors include the committed focus, Core first runs all the waiting items of the committed focus's watch, in their order, then takes the new focus (Dickson, 2026-12-05): the watch pump, `Cx::run_watch_pending`, which only the focus job calls. Reason: a combo box's "expanded" must be heard before the item focused inside it, as today, and one outpost's items keep their own order.
 
 ### Extensions (Dickson, 2026-11-12)
 

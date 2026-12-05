@@ -22,6 +22,7 @@ use crate::machinery::queue::{Entry, Front, Resume, Run, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::{Read, Reads};
 use crate::machinery::thing::{Reader, Thing};
+use crate::machinery::tickets::Awaited;
 use crate::machinery::tickets::after;
 use crate::machinery::work::{ShellWork, WorkDone};
 
@@ -56,9 +57,7 @@ impl Driver {
             match next {
                 Next::Poll => self.poll(),
                 Next::Start(job) => {
-                    let cx = Cx {
-                        shared: Rc::clone(&self.cx.shared),
-                    };
+                    let cx = Cx::new(Rc::clone(&self.cx.shared));
                     self.jobs.push(Box::pin(async move { job.run(cx).await }));
                 }
                 Next::Again => {}
@@ -230,6 +229,23 @@ impl Shared {
         #[cfg(feature = "sim")]
         self.before_pause();
         self.core.queue.pause(Resume(resume));
+    }
+
+    /// Pauses the front job, which waits at `at`, while the waiting results
+    /// of `of` run.
+    pub(in crate::machinery) fn pause_front_for(
+        &mut self,
+        at: &'static Location<'static>,
+        of: Awaited,
+        resume: Sender<()>,
+    ) {
+        if let Some(front) = self.core.queue.front_mut() {
+            front.at = Some(at);
+            front.run.began = None;
+        }
+        #[cfg(feature = "sim")]
+        self.judge_reads(Reads::stopped);
+        self.core.queue.pause_for(of, Resume(resume));
     }
 
     /// Begins `work` for the front job, which waits at `at` for what

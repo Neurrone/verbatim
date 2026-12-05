@@ -48,6 +48,11 @@ const OPEN: &[(&str, &[&str])] = &[
         &["Input", "Effect", "Decision", "Defect", "WatchEnd"],
     ),
     ("event.rs", &["EventObject"]),
+    // An entry's verdict and the control an event is about pass between the
+    // runner and the features' handlers (Claude, 2026-12-05).
+    ("events.rs", &["Verdict", "Because", "Ended", "Outcome"]),
+    ("what.rs", &["On", "What"]),
+    ("announcement.rs", &["Change"]),
     ("failure.rs", &["KeyEffect"]),
     ("links.rs", &["Peer"]),
     ("peers.rs", &["Job"]),

@@ -79,10 +79,7 @@ macro_rules! peer_property_set {
         }
 
         $(#[$doc])*
-        // Clone, so that Core's focus job can lend reactions a copy of what
-        // its focus line holds (`docs/design/rewrite/design.md`, "Core's
-        // queue and its async rules", rule 3).
-        #[derive(Clone, Debug)]
+        #[derive(Debug)]
         $vis struct $set {
             fields: $fields,
         }

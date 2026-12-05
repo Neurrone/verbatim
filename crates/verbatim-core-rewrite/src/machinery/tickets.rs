@@ -55,6 +55,11 @@ impl Ticket {
             _not_send: NotSend::default(),
         }
     }
+
+    /// What it stands for.
+    pub(crate) const fn of(&self) -> Awaited {
+        self.of
+    }
 }
 
 impl Drop for Ticket {

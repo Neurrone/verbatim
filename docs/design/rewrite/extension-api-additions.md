@@ -8,7 +8,7 @@ Every type and function name here is a draft. Words used throughout:
 
 - A crossing is one message from one process to another and its answer: two wakes.
 - The context is the record Core sends with every hook call, holding the facts Core already has (below). A hook that needs only the context makes no read.
-- A holding hook is one whose answer can change the speech of the event it is called for (`drop`, `rewrite`, `replace`), so the event's default handling waits for it. A following hook is one whose answer cannot, so nothing waits for it.
+- A holding hook is one whose answer can change the speech of the event it is called for (`drop` with the words it said, `rewrite`, `hand-on`, `hand-on-focus`), so the event's default handling waits for it. A following hook is one whose answer cannot, so nothing waits for it.
 
 ## Assessment first
 

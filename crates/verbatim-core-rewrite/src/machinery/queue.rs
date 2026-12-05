@@ -138,6 +138,28 @@ impl Front {
 struct Paused {
     front: Front,
     resume: Resume,
+    runs: Runs,
+}
+
+/// What a paused job waits to run.
+#[derive(Clone, Copy, Debug)]
+enum Runs {
+    /// Every entry of the round: `Cx::run_pending`.
+    Round,
+    /// Only the results of `of` in the round, in their order: the focus job's
+    /// pump of its watch. `before` is the round it replaced, set back as the
+    /// job resumes.
+    Of { of: Awaited, before: EntryId },
+}
+
+impl Runs {
+    /// Whether `entry` is one this pause runs, in the round `round`.
+    fn takes(self, entry: &Waiting, round: EntryId) -> bool {
+        match self {
+            Self::Round => entry.id <= round,
+            Self::Of { of, .. } => entry.id <= round && entry.of == Some(of),
+        }
+    }
 }
 
 /// Tells a paused job to go on.
@@ -194,14 +216,32 @@ impl Queue {
     /// 97).
     pub(super) fn ends_watch(&self) -> Option<AbortedBy> {
         let waiting = self.waiting.iter();
-        waiting.filter_map(|entry| entry.kind.ends_watch()).min()
+        let waiting = waiting.filter_map(|entry| entry.kind.ends_watch());
+        let pumping = self.focus_pumps().then_some(AbortedBy::Focus);
+        waiting.chain(pumping).min()
+    }
+
+    /// Whether a focus waits: one queued, or the focus job paused while it
+    /// runs its watch's items, as NVDA's queue holds the focus behind those
+    /// changes.
+    pub(crate) fn focus_waits(&self) -> bool {
+        let queued = self.waiting.iter().any(|entry| entry.kind == Kind::Focus);
+        queued || self.focus_pumps()
+    }
+
+    /// Whether the focus job is paused in its pump, the only `Runs::Of`.
+    fn focus_pumps(&self) -> bool {
+        let mut paused = self.paused.iter();
+        paused.any(|paused| matches!(paused.runs, Runs::Of { .. }))
     }
 
     /// Takes the first entry, the current round's alone under a paused job,
     /// beginning a round if it is past the current one.
     pub(super) fn next(&mut self) -> Option<Waiting> {
-        let runs = |entry: &Waiting| self.paused.is_empty() || entry.id <= self.round;
-        let next = self.waiting.iter().position(runs)?;
+        let runs = self.paused.last().map(|paused| paused.runs);
+        let round = self.round;
+        let taken = |entry: &Waiting| runs.is_none_or(|runs| runs.takes(entry, round));
+        let next = self.waiting.iter().position(taken)?;
         let next = self.waiting.remove(next)?;
         if next.id > self.round {
             self.round = self.last;
@@ -223,20 +263,44 @@ impl Queue {
     /// later, which is a round.
     pub(super) fn pause(&mut self, resume: Resume) {
         self.round = self.last;
-        let paused = self.front.take().map(|front| Paused { front, resume });
+        self.hold(resume, Runs::Round);
+    }
+
+    /// Pauses the front, to run the waiting results of `of` that arrived
+    /// before now, and nothing else. The round widens to reach them, and is
+    /// set back as the job resumes.
+    pub(super) fn pause_for(&mut self, of: Awaited, resume: Resume) {
+        let before = self.round;
+        self.round = self.last;
+        self.hold(resume, Runs::Of { of, before });
+    }
+
+    fn hold(&mut self, resume: Resume, runs: Runs) {
+        let paused = self.front.take().map(|front| Paused {
+            front,
+            resume,
+            runs,
+        });
         self.paused.extend(paused);
     }
 
-    /// Brings the last paused job back to the front once none of the round
-    /// is queued; whether it did. A job paused inside a pump began a later
-    /// round, which held what the outer one waits for too.
+    /// Brings the last paused job back to the front once none of what it
+    /// waits for is queued; whether it did. A job paused inside a pump began
+    /// a later round, which held what the outer one waits for too.
     pub(super) fn resume(&mut self) -> bool {
-        if self.waiting.iter().any(|entry| entry.id <= self.round) {
+        let Some(runs) = self.paused.last().map(|paused| paused.runs) else {
+            return false;
+        };
+        let round = self.round;
+        if self.waiting.iter().any(|entry| runs.takes(entry, round)) {
             return false;
         }
         let Some(paused) = self.paused.pop() else {
             return false;
         };
+        if let Runs::Of { before, .. } = paused.runs {
+            self.round = before;
+        }
         // The job waits at its pause, holding the receiver.
         let _ = paused.resume.0.send(());
         self.front = Some(paused.front);

@@ -17,11 +17,15 @@ use verbatim_model::tell::Payload;
 
 use crate::core::NotSend;
 use crate::machinery::cx::Cx;
+#[cfg(any(test, feature = "sim"))]
 use crate::machinery::event::{Event, EventObject};
+#[cfg(any(test, feature = "sim"))]
+use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::failure::GaveUp;
-use crate::machinery::focus::{Entered, FocusEvent, Gained};
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::tickets::Ticket;
+#[cfg(any(test, feature = "sim"))]
+use crate::machinery::what::{Entered, Gained, On};
 
 /// What a probe does when it runs.
 type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
@@ -67,22 +71,6 @@ impl Entry for Job {
     }
 }
 
-/// The probe of an event: its record keeps the event's kind and element.
-#[must_use]
-pub fn told(event: Event) -> Job {
-    Job::new("tell", move |mut cx: Cx| async move {
-        let element = match event.object() {
-            EventObject::Element(element) => element
-                .identity()
-                .map(|identity| (element.token().clone(), identity.clone())),
-            EventObject::Followed(_) | EventObject::Msaa(_) => None,
-        };
-        let kind = event.kind();
-        cx.change(move |core| core.features.probe.tell(kind, element));
-        Ok(())
-    })
-}
-
 /// The probe of an item of a watch a test or the simulator opened: its record
 /// keeps the item's kind and element, as [`told`] does.
 #[cfg(any(test, feature = "sim"))]
@@ -99,39 +87,97 @@ pub fn watched(tell: Tell) -> Job {
     })
 }
 
-/// The probe of an item of the focus's watch: its record keeps when it came,
-/// its kind and what it brought.
-#[must_use]
-pub fn focus_told(event: FocusEvent) -> Job {
-    Job::new("focus told", move |mut cx: Cx| async move {
-        let watched = Watched {
-            at: event.at(),
-            kind: event.kind(),
-            payload: event.payload().clone(),
-        };
-        cx.change(move |core| core.features.probe.watched.push(watched));
-        Ok(())
-    })
+/// Keeps what an event a reader told was about, before its list runs: its
+/// kind and element, or for an item of the focus's watch when it came, its
+/// kind and what it brought.
+#[cfg(any(test, feature = "sim"))]
+pub(crate) fn took(cx: &mut Cx, event: &Event<On>) {
+    let kind = event.kind();
+    match event.object() {
+        On::Focus(_) => {
+            let watched = Watched {
+                at: event.at(),
+                kind,
+                payload: event.payload().clone(),
+            };
+            cx.change(move |core| core.features.probe.watched.push(watched));
+        }
+        On::Element(object) => {
+            let element = match object {
+                EventObject::Element(element) => element
+                    .identity()
+                    .map(|identity| (element.token().clone(), identity.clone())),
+                EventObject::Followed(_) | EventObject::Msaa(_) => None,
+            };
+            cx.change(move |core| core.features.probe.tell(kind, element));
+        }
+        On::Ancestor(_) | On::Node(_) => {}
+    }
 }
 
-/// The probe's reaction to an ancestor the focus entered: its record keeps
+/// The probe's entry for an ancestor the focus entered: its record keeps
 /// the ancestor's name.
-pub(crate) fn entered(cx: &mut Cx, ancestor: &Entered) {
-    let name = ancestor.read().name().cloned();
+#[cfg(any(test, feature = "sim"))]
+pub(crate) async fn entered(cx: &mut Cx, _on: &On, ancestor: &Entered) -> Result<Verdict, Ended> {
+    let name = ancestor.presented().name().map(str::to_owned);
     cx.change(move |core| core.features.probe.focused.push(Focused::Entered(name)));
+    Ok(Verdict::Pass)
 }
 
-/// The probe's reaction to the focus committed: its record keeps the focus's
+/// The probe's entry for the focus committed: its record keeps the focus's
 /// name, and whether its node was found.
-pub(crate) fn gained(cx: &mut Cx, focus: &Gained) {
-    let name = focus.read().name().cloned();
-    let found = focus.node().is_some();
+#[cfg(any(test, feature = "sim"))]
+pub(crate) async fn gained(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict, Ended> {
+    let name = focus.presented().name().map(str::to_owned);
+    let found = matches!(on, On::Focus(focus) if focus.node().is_some());
     cx.change(move |core| {
         core.features
             .probe
             .focused
             .push(Focused::Gained(name, found));
     });
+    Ok(Verdict::Pass)
+}
+
+/// Why the probe stopped an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// A test's script said so.
+    Scripted,
+}
+
+/// What a test has the probe's last entry of a list do, given the event's
+/// data: one script for each entry run, in order.
+#[cfg(test)]
+pub(crate) type EntryScript =
+    for<'a> fn(&'a mut Cx, &'a On, &'a dyn std::any::Any) -> crate::machinery::events::Ruling<'a>;
+
+#[cfg(test)]
+thread_local! {
+    /// The scripts a test gave, the next first.
+    static SCRIPTS: std::cell::RefCell<std::collections::VecDeque<EntryScript>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// Has the probe's entries run `scripts`, one for each entry run, in order;
+/// an entry run with none left passes.
+#[cfg(test)]
+pub(crate) fn script(scripts: impl IntoIterator<Item = EntryScript>) {
+    SCRIPTS.with_borrow_mut(|queued| *queued = scripts.into_iter().collect());
+}
+
+/// The probe's entry last in each list, which runs the test's next script.
+#[cfg(test)]
+pub(crate) async fn scripted<E: std::any::Any>(
+    cx: &mut Cx,
+    on: &On,
+    data: &E,
+) -> Result<Verdict, Ended> {
+    let next = SCRIPTS.with_borrow_mut(std::collections::VecDeque::pop_front);
+    match next {
+        Some(script) => script(cx, on, data).await,
+        None => Ok(Verdict::Pass),
+    }
 }
 
 /// The probe named `name` that records `woke`, and then lets go as `lets_go`
@@ -416,6 +462,7 @@ impl Probe {
         self.due = due;
     }
 
+    #[cfg(any(test, feature = "sim"))]
     /// Takes an event.
     fn tell(&mut self, kind: EventKind, element: Option<Element>) {
         let to = element.as_ref().map(|element| format!("{:?}", element.0));

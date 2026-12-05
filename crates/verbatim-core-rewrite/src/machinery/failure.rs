@@ -56,6 +56,13 @@ enum Why {
     NeverSent,
     Key(KeyEffect),
     Work(WorkFailed),
+    TooDeep,
+}
+
+impl GaveUp {
+    /// A handler ran an event more deeply nested than any but a loop could
+    /// (`machinery/events.rs`).
+    pub(crate) const TOO_DEEP: Self = Self(Why::TooDeep);
 }
 
 impl From<Unanswered> for GaveUp {

@@ -220,13 +220,14 @@ scenarios cover it.
 - Acceptance is judged on the foreground facts the listener read as it
   placed the tell, as NVDA judges an event against the foreground window
   as it processes it ("Event acceptance").
-- Limit: an outpost's UI Automation property changes of the objects Core
-  names come from another process, with no order between them and the
+- An outpost's UI Automation property changes of the objects Core names
+  come from another process, with no order between them and the
   listener's tells. When a focus answer's ancestors include the committed
-  focus, Core first judges the committed focus's waiting state changes,
-  the narrow rule, so a combo box's "expanded" is heard before the item
-  focused inside it; a state change of the old focus arriving after a
-  focus elsewhere is not said (ADR 0003, "The narrow ordering rule" and
+  focus, the focus job first runs every waiting item of the committed
+  focus's watch, in their order, the watch pump, so a combo box's
+  "expanded" is heard before the item focused inside it, as NVDA's one
+  queue has it; a state change of the old focus arriving after a focus
+  elsewhere is not said (ADR 0003, "The narrow ordering rule" and
   "Limits accepted").
 
 ### Event acceptance

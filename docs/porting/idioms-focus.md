@@ -32,23 +32,26 @@ let repeated = checked.kept.of(last_token) == Some(Read::Answered(true));
 ### Focus bounce: a focus handler hands focus to another object
 
 - NVDA: in `event_gainFocus`, executes or queues a gain focus on a child or another object, sometimes unless a focus is pending. `appModules/explorer.py:101`; `appModules/logonui.py:27`; `appModules/spotify.py:26`; `NVDAObjects/IAccessible/hh.py:45`; `NVDAObjects/IAccessible/sysListView32.py:254`; `NVDAObjects/JAB/__init__.py:689`; `NVDAObjects/window/excel.py:2159`.
-- Verbatim: a new focus job pushed from the commit's transition, judged and limited like any focus, with the duplicate test applied as NVDA applies it. An extension's `replace(node)` pushes the same job (Claude, 2026-12-03: anything that names a new focus goes through the focus job, so the duplicate and limit rules apply).
-- Trap: a bounce executed directly commits a focus Core never judged.
+- Verbatim: where NVDA executes the focus (`eventHandler.executeEvent("gainFocus", obj)`), `cx.focus_now(node)?` inside the handler: it reads the node and its ancestors, commits it and runs its `FocusEntered` and `GainFocus` lists in the calling job, with neither the acceptance nor the repeat test, as `executeEvent` has neither. Once it has committed it returns `Err(Ended::Refocused)`, so `?` ends the handler, every event that ran it, and the replaced focus's remaining lists. An extension's `hand-on-focus` answer does the same. Where NVDA queues the focus, `cx.raise` of a focus, which the focus job takes at its turn and judges like any focus (not built yet).
+- Trap: matching away `Ended::Refocused` lets a list go on with a control that is no longer the focus.
 
 ```rust
-/// NVDAObjects/IAccessible/sysListView32.py 254: hand focus to the focused item
-cx.queue(FocusJob::from_child(child));
+/// appModules/explorer.py 98 to 105: the notification area toolbar hands focus to its focused child
+match cx.focus_now(child).await? {}
 ```
 
 ### Event re-raised or promoted to another event
 
 - NVDA: a handler queues or executes a different event: a selection promoted to focus, a text change queuing a caret event unless one is pending, a script re-queued, a fake gain focus after an action. `appModules/mmc.py:31`; `appModules/powerpnt.py:448`; `appModules/explorer.py:484` to 497; `NVDAObjects/UIA/wordDocument.py:1055`; `NVDAObjects/UIA/__init__.py:2786`; `UIAHandler/__init__.py:1491`; `browseMode.py:2042`; `globalCommands.py:2561`.
-- Verbatim: a pushed job; "unless one is pending" is a rule of the new job's kind, not built yet, which drops it when one is queued, since NVDA keeps the queued event (`NVDAObjects/UIA/wordDocument.py` 1060, `winConsoleHandler.py` 169). An extension's event to its own module is a pushed job too, never a direct call inside the guest; a fake focus after an action is a due, then a focus job (Claude, 2026-12-03: one path for every event, so the queue's order holds).
-- Trap: a direct call skips the queue's order; an event re-raised in a reader is a second source Core cannot tell from the application's.
+- Verbatim: where NVDA executes the other event (`executeEvent`), `cx.run_event::<E>(on)` runs its kind's list from the top in the same job; where it calls a handler directly (`obj.event_x()`), `cx.run_control_handlers::<E>(on)` runs only the control's handlers and the default, skipping rules, hooks and the document. Core makes the new event's data when it runs, and a failure inside `run_event` ends only that event, as `executeEvent` catches it, where a direct call's reaches its caller. Where NVDA queues the event (`queueEvent`), `cx.raise(on, kind)`, an ordinary entry at the back of the queue whose data is made at its turn (not built yet); "unless one is pending" is a rule of the new job's kind, not built yet, which drops it when one is queued, since NVDA keeps the queued event (`NVDAObjects/UIA/wordDocument.py` 1060, `winConsoleHandler.py` 169). An extension hands an event on with its `hand-on` answer, which Core runs as either call (Claude, 2026-12-05).
+- Trap: a pushed job where NVDA executes the event runs it after the events queued meanwhile; an event re-raised in a reader is a second source Core cannot tell from the application's.
 
 ```rust
-/// NVDAObjects/UIA/wordDocument.py 1060: a text change queues a caret event unless one is pending
-cx.queue(CaretEvent { node: self.node });   // dropped when one for this node is queued
+/// appModules/mmc.py 31 to 33: a selection on another object runs its focus now
+match cx.focus_now(node).await? {}
+/// NVDAObjects/UIA/__init__.py 2786: an item selected in a WinForms combo box's list
+/// calls the focused combo box's value change handler directly
+cx.run_control_handlers::<ValueChange>(&focus).await?;
 ```
 
 ### Redirect an event to the existing focus object
@@ -253,7 +256,7 @@ when-focus = { window-class = "CListControl" }   # the scope key's name is the e
 ### Handler chain with `nextHandler`
 
 - NVDA: an event passes through global plugins, the app module, the tree interceptor and the object; each may drop it by not calling `nextHandler`, replace the report, or add work after it. `eventHandler.py:140`; `appModules/explorer.py:428` to 451; `appModules/totalcmd.py:41`; `appModules/thunderbird.py:34`; `appModules/wlmail.py:53`.
-- Verbatim: every layer's rules first, then holding hooks from the highest layer down answering `pass`, `drop`, `replace` or `rewrite`, then Core's default. Replacing the report is a hook that speaks and answers `drop`; work after the default is built-in behaviour ordered after the default, and extensions have no form for it (Dickson, 2026-12-05); the tree-interceptor layer is Core's document record.
+- Verbatim: one list per kind of event in `features/events.rs`, run top to bottom in the event's job: every layer's rules, the extensions' hooks highest layer first, browse mode's document, the control's behaviours, the default, then built-in handlers ordered after the default. Each entry answers `Verdict::Pass` or `Verdict::Stop` with its reason. A hook answers `pass`, `drop` with the words it said, `rewrite`, `hand-on` or `hand-on-focus`; replacing the report is a hook that speaks and answers `drop`. Work after the default is a built-in entry placed after it, and extensions have no form for it (Dickson, 2026-12-05); the tree-interceptor layer is Core's document record.
 - Trap: calling the next layer from inside a hook in another process nests crossings and holds the job across them.
 - Hosts are not built yet, so how a job asks one has no form.
 

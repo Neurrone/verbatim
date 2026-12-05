@@ -4,6 +4,7 @@
 pub(crate) mod cx;
 pub(crate) mod driver;
 pub(crate) mod event;
+pub(crate) mod events;
 pub(crate) mod failure;
 pub(crate) mod focus;
 pub(crate) mod keys;
@@ -16,4 +17,5 @@ mod reads;
 pub(crate) mod speech;
 pub(crate) mod thing;
 pub(crate) mod tickets;
+pub(crate) mod what;
 pub(crate) mod work;

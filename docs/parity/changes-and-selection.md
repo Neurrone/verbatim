@@ -525,9 +525,9 @@ Settings raises the combo box's expand state change before the item's
 focus, from 0 to 2 ms before it. The change is told by the outpost
 following the combo box and the focus by the focus listener, two
 processes with no order between them, so when the item's focus read
-completes with the committed combo box among its ancestors, Core first
-judges the combo box's waiting UI Automation state changes, then takes
-the focus (`books/dev/src/reference/adr/0003-readers-tell-core-asks.md`,
+completes with the committed combo box among its ancestors, the focus
+job first runs every waiting item of the combo box's watch, the watch
+pump, then takes the focus (`books/dev/src/reference/adr/0003-readers-tell-core-asks.md`,
 "The narrow ordering rule"), and Verbatim says "expanded" there too. A change that reaches
 Core only after the focus has been taken is said after the item, as an
 ancestor's change.

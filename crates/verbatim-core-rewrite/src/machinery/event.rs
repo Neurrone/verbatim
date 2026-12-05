@@ -124,6 +124,20 @@ impl<O> Event<O> {
     pub(crate) fn about(tell: Tell, object: O) -> Self {
         Self::of(tell, object)
     }
+
+    /// The same event, about what `about` makes of its object.
+    pub(crate) fn map<P>(self, about: impl FnOnce(O) -> P) -> Event<P> {
+        Event {
+            kind: self.kind,
+            program: self.program,
+            window: self.window,
+            at: self.at,
+            cached: self.cached,
+            payload: self.payload,
+            object: about(self.object),
+            checked: self.checked,
+        }
+    }
 }
 
 impl Event {

@@ -19,16 +19,20 @@ use crate::{Decision, Input, Peer};
 /// The application's control `number`, named after it, in window `window`,
 /// with the runtime id `[42, number]`, as a reader sends its read of
 /// [`FocusRead`](crate::features::FocusRead).
-fn control(number: u64, window: u64) -> NodeRead {
+pub(super) fn control(number: u64, window: u64) -> NodeRead {
     let name = PropertyAnswer {
         id: PropertyId::Name,
         value: Some(PropertyValue::Text(format!("c{number}"))),
     };
-    let role = PropertyAnswer {
-        id: PropertyId::Role,
-        value: None,
-    };
-    identified(number, window, PropertyValues(vec![name, role]))
+    let none = |id| PropertyAnswer { id, value: None };
+    let values = vec![
+        name,
+        none(PropertyId::Role),
+        none(PropertyId::Value),
+        none(PropertyId::States),
+        none(PropertyId::Description),
+    ];
+    identified(number, window, PropertyValues(values))
 }
 
 /// The read of control `number`, its `values` then its identity.
@@ -62,14 +66,14 @@ fn focus_tell(number: u64, window: u64, checked: Option<Checked>) -> Tell {
 }
 
 /// The listener tells of a focus on control `number` in window `window`.
-fn focuses(rig: &mut Rig, follow: RequestNumber, number: u64, window: u64) {
+pub(super) fn focuses(rig: &mut Rig, follow: RequestNumber, number: u64, window: u64) {
     let tell = focus_tell(number, window, None);
     rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
 }
 
 /// The listener answers the focus job's read: the element `number` and the
 /// ancestors walked, nearest first, to `end`.
-fn hears(rig: &mut Rig, number: u64, window: u64, ancestors: &[u64], end: WalkEnd) {
+pub(super) fn hears(rig: &mut Rig, number: u64, window: u64, ancestors: &[u64], end: WalkEnd) {
     let ancestors = ancestors.iter().map(|each| control(*each, window));
     let ancestry = Ancestry {
         ancestors: ancestors.collect(),
@@ -84,7 +88,7 @@ fn hears(rig: &mut Rig, number: u64, window: u64, ancestors: &[u64], end: WalkEn
 
 /// The application answers the find: its focused element is control `number`,
 /// its node numbered 100 more.
-fn finds(rig: &mut Rig, number: u64, window: u64) {
+pub(super) fn finds(rig: &mut Rig, number: u64, window: u64) {
     let mut read = identified(number, window, PropertyValues::default());
     read.node = fixtures::sent(number + 100, window);
     let steps = vec![StepOutcome::Done(Done::Read(read))];
@@ -93,7 +97,7 @@ fn finds(rig: &mut Rig, number: u64, window: u64) {
 
 /// A focus on control `number` in window 1, its walk given `ancestors` up to
 /// `end`, and the application reporting control `focused`: what Core did.
-fn gains(
+pub(super) fn gains(
     rig: &mut Rig,
     follow: RequestNumber,
     number: u64,
@@ -111,7 +115,7 @@ fn gains(
 }
 
 /// A rig with the listener and the application up, and nothing focused.
-fn rig() -> (Rig, RequestNumber) {
+pub(super) fn rig() -> (Rig, RequestNumber) {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
@@ -121,19 +125,19 @@ fn rig() -> (Rig, RequestNumber) {
 
 /// The record, whole, as a test compares it.
 #[derive(Debug, PartialEq, Eq)]
-struct Held {
-    generation: Option<String>,
-    detached: bool,
-    node: Option<Id>,
-    window: Option<u64>,
+pub(super) struct Held {
+    pub(super) generation: Option<String>,
+    pub(super) detached: bool,
+    pub(super) node: Option<Id>,
+    pub(super) window: Option<u64>,
     /// The process of the program whose reader told it.
-    program: Option<u32>,
+    pub(super) program: Option<u32>,
     /// The names of the focus, then of its ancestors.
-    line: Vec<Option<String>>,
-    late: Vec<FocusSlot>,
+    pub(super) line: Vec<Option<String>>,
+    pub(super) late: Vec<FocusSlot>,
 }
 
-fn held(rig: &mut Rig) -> Held {
+pub(super) fn held(rig: &mut Rig) -> Held {
     rig.change(|core| {
         let focus = core.focus();
         let reads = focus.reads().into_iter();
@@ -151,7 +155,7 @@ fn held(rig: &mut Rig) -> Held {
 
 /// The record after one commit numbered `generation`, of the line `names`,
 /// found as control `found` or not.
-fn live(generation: u64, found: Option<u64>, names: &[u64]) -> Held {
+pub(super) fn live(generation: u64, found: Option<u64>, names: &[u64]) -> Held {
     let found = found.map(|number| ids(&[number + 100])[0]);
     Held {
         generation: Some(format!("FocusGeneration({generation})")),
@@ -165,15 +169,15 @@ fn live(generation: u64, found: Option<u64>, names: &[u64]) -> Held {
 }
 
 /// What the probe's reactions saw, since this was last asked.
-fn reacted(rig: &mut Rig) -> Vec<Focused> {
+pub(super) fn reacted(rig: &mut Rig) -> Vec<Focused> {
     rig.change(|core| core.features.probe.take_focused())
 }
 
-fn entered(number: u64) -> Focused {
+pub(super) fn entered(number: u64) -> Focused {
     Focused::Entered(Some(format!("c{number}")))
 }
 
-fn gained(number: u64, found: bool) -> Focused {
+pub(super) fn gained(number: u64, found: bool) -> Focused {
     Focused::Gained(Some(format!("c{number}")), found)
 }
 
@@ -193,7 +197,7 @@ const FOUND: [&str; 4] = [
 ];
 
 /// A later focus that meets the line: no cut, and the old watch dropped.
-const JOINED: [&str; 4] = [
+pub(super) const JOINED: [&str; 4] = [
     "ask Listener Read Ancestors",
     "ask 40 Read",
     "ask 40 Follow",
@@ -201,7 +205,7 @@ const JOINED: [&str; 4] = [
 ];
 
 /// A focus on control 1 in a window with ancestors 2 and 3, found.
-fn first(rig: &mut Rig, follow: RequestNumber) {
+pub(super) fn first(rig: &mut Rig, follow: RequestNumber) {
     let did = gains(rig, follow, 1, (&[2, 3], WalkEnd::Top), 1);
     assert_eq!(did, FOUND);
     reacted(rig);
@@ -502,7 +506,7 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
 fn not_focused(rig: &Rig) -> Vec<Decision> {
     let decisions = rig.decisions.iter();
     let dropped = decisions.filter(|it| matches!(it, Decision::NotFocused(_)));
-    dropped.copied().collect()
+    dropped.cloned().collect()
 }
 
 /// The detach is the peers' job, behind the job that asked, so the handle is

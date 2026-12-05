@@ -94,6 +94,8 @@ pub struct Replay {
     pub cancels: Vec<(SimTime, KeySeq)>,
     /// When Core cut all speech, and at which step.
     pub cuts: Vec<(SimTime, Option<u32>)>,
+    /// What the events' lists ran, each with the step it ran in.
+    pub ran: Vec<(Option<u32>, Decision)>,
     /// What the hook asks of Core.
     pub keyboard: Keyboard,
     machine: DecisionMachine,
@@ -152,6 +154,7 @@ impl Replay {
             heard: 0,
             cancels: Vec::new(),
             cuts: Vec::new(),
+            ran: Vec::new(),
             keyboard: Keyboard::default(),
             machine: keys::machine(),
             last_key: KeySeq::NONE_YET,
@@ -436,8 +439,16 @@ impl Replay {
             Effect::SendKeys(keys) => return self.send_keys(keys),
             Effect::ClosePipe(_) => self.stop(effect),
             Effect::Log(decision) => match decision {
-                Decision::Defect(_) | Decision::Malformed(..) | Decision::Untaken(_) => {
-                    self.stop(decision)
+                Decision::Defect(_)
+                | Decision::Malformed(..)
+                | Decision::Untaken(_)
+                | Decision::Unusable(_) => self.stop(decision),
+                Decision::Entry { .. }
+                | Decision::Runs { .. }
+                | Decision::Unmade { .. }
+                | Decision::Refocused(_) => {
+                    let step = self.step;
+                    return self.ran.push((step, decision));
                 }
                 Decision::Late(_)
                 | Decision::Replaced(_)

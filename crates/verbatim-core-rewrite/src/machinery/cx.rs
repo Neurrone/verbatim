@@ -22,6 +22,7 @@ use verbatim_model::request::FollowGroup;
 use super::driver::Shared;
 use super::driver::runner::WaitsFor;
 use super::event::EventElement;
+use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
 use super::focus::{FocusAfterKey, FocusGeneration, FocusPlan};
 #[cfg(any(test, feature = "sim"))]
@@ -29,7 +30,7 @@ use super::links::Peer;
 use super::queue::Waits;
 use super::speech::{Marked, Speech};
 use super::thing::Thing;
-use super::tickets::Ticket;
+use super::tickets::{Awaited, Ticket};
 use super::work::{Blocking, WorkDone};
 use crate::core::Core;
 use crate::features::{FocusSlot, Job};
@@ -56,6 +57,8 @@ impl<T: fmt::Debug + Send + 'static> Readable for T {}
 /// what is run then is `Send` or captures nothing, and a context is neither.
 pub struct Cx {
     pub(super) shared: Rc<RefCell<Shared>>,
+    /// The events the job runs, nested in one another.
+    pub(super) nesting: Nesting,
 }
 
 impl fmt::Debug for Cx {
@@ -142,6 +145,14 @@ const fn captures_nothing<F>() {
 }
 
 impl Cx {
+    /// A job's context on `shared`.
+    pub(super) fn new(shared: Rc<RefCell<Shared>>) -> Self {
+        Self {
+            shared,
+            nesting: Nesting::default(),
+        }
+    }
+
     /// Runs `run` on the driver's state. A job that `acts` first has what it
     /// let go of ended.
     pub(super) fn with<T>(&self, acts: bool, run: impl FnOnce(&mut Shared) -> T) -> T {
@@ -393,6 +404,21 @@ impl Cx {
     pub fn run_pending(&mut self) -> impl Future<Output = ()> {
         let at = Location::caller();
         self.wait(false, move |shared, answer| shared.pause_front(at, answer))
+    }
+
+    /// Runs the waiting items of the watch `of` that were queued before this
+    /// call, in their order, and nothing else: the narrow ordering rule's
+    /// pump, which only the focus job makes (ADR 0003, "The narrow ordering
+    /// rule").
+    #[track_caller]
+    pub(in crate::machinery) fn run_watch_pending(
+        &mut self,
+        of: Awaited,
+    ) -> impl Future<Output = ()> {
+        let at = Location::caller();
+        self.wait(false, move |shared, answer| {
+            shared.pause_front_for(at, of, answer);
+        })
     }
 
     /// Waits for blocking work of Core's own side: an error says that it

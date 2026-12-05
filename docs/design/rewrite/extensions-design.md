@@ -45,7 +45,7 @@ Decisions for Dickson, grouped (each set out in "Open questions" with options an
 - Rule: a matcher and an action, applied by Verbatim as data with no call into the module.
 - Declaration: data in a manifest that changes Verbatim's own behaviour, such as `sleep-mode` or the Calculator's typing-echo override.
 - Hook: a function a module exports and Core calls.
-- Holding hook: a hook whose answer can change the speech of the event it is called for (`drop`, `replace`, `rewrite`), so the event's default handling waits for it.
+- Holding hook: a hook whose answer can change the speech of the event it is called for (`drop`, `rewrite`, `hand-on`, `hand-on-focus`), so the event's default handling waits for it.
 - Following hook: a hook whose answer cannot change that speech, so nothing waits for it.
 - Context: the record Core sends with every call, holding the facts Core already has. A hook that needs only the context makes no read.
 - Crossing: one message from one process to another and its answer, two wakes.
@@ -254,7 +254,7 @@ Lifecycle states this adds to Core: the instance record's four variants, the lan
   - for `focus`, also Core's own focus read with its ancestry, so an `on-focus` matcher may name an ancestor's cached properties;
   - for `notification`, its kind and activity id.
 - A property that cannot be cached with an event, such as a relation (a parent's automation id) or a live state, cannot be matched; the hook reads it itself, one read charged to the events its matcher admits.
-- Rules: window rules (`backend`, `silent`, `normalize-class`) and event drops and focus vetoes on cached properties ride in the listener's desktop follow's filters; node rules (`set`, `clear`, `transform`, states, `presentation`, `position`, `drop`, `veto-focus`, `redirect-focus`) and `accept` apply in Core to answers. Within one event, every layer's rules apply first, lowest layer first, so the highest layer wins a contested property; then holding hooks run from the highest layer down, each seeing the node as the layers above left it (Dickson, 2026-10-22 and 2026-10-28). `pass` and `rewrite` continue the chain, `drop` and `replace` end it, and a drop is never undone by a lower layer.
+- Rules: window rules (`backend`, `silent`, `normalize-class`) and event drops and focus vetoes on cached properties ride in the listener's desktop follow's filters; node rules (`set`, `clear`, `transform`, states, `presentation`, `position`, `drop`, `veto-focus`, `redirect-focus`) and `accept` apply in Core to answers. Within one event, every layer's rules apply first, lowest layer first, so the highest layer wins a contested property; then holding hooks run from the highest layer down, each seeing the node as the layers above left it (Dickson, 2026-10-22 and 2026-10-28). `pass`, `rewrite` and `hand-on` with `then: pass` continue the chain, `drop`, `hand-on` with `then: drop` and `hand-on-focus` end it, and a drop is never undone by a lower layer.
 - Provenance: for every property a rule or hook changed, Core records which module and rule set it, shown in the focus report. It is data of each announcement, not a lifecycle.
 
 ### The event kinds
@@ -270,7 +270,7 @@ The 2026-11-09 reference's five, and eleven more drawn from NVDA's inbox app mod
 | `notification` | `UIA_notification` | kind, processing, text or none, activity id or none |
 | `window-opened` | `UIA_window_windowOpen` | none |
 | `shown` | `show` | none |
-| `state-change` | `stateChange` | the states before and after, as Core holds them |
+| `state-change` | `stateChange` | the states now, and those gained and lost since Core last announced the control's states (all of them gained for a control never announced) |
 | `item-status` | `UIA_itemStatus` | the new status, or none |
 | `focus-entered` | `focusEntered` | none |
 | `application-gained` | `appModule_gainFocus` | none |
@@ -300,8 +300,8 @@ The hooks:
 
 | Hook | Called | Answer | Kind of hook | Modules |
 |---|---|---|---|---|
-| `on-focus(ctx)` | a committed focus matching the registration | `pass`, `drop`, `replace(node)`, `rewrite(changes)` | holding | app |
-| `on-event(ctx, event)` | an event of a registered kind and matcher | `pass`, `drop`, `rewrite(changes)` | holding, or following with `follow = true` | app |
+| `on-focus(ctx)` | a committed focus matching the registration | `pass`, `drop(words)`, `rewrite(changes)`, `hand-on(events, from, then)`, `hand-on-focus(node)` | holding | app |
+| `on-event(ctx, event)` | an event of a registered kind and matcher | `pass`, `drop(words)`, `rewrite(changes)`, `hand-on(events, from, then)`, `hand-on-focus(node)` | holding, or following with `follow = true` | app |
 | `on-node(ctx, nodes)` | each batch of matching controls a queue entry reads for Core | the changes for each | holding | app |
 | `status-bar(ctx)` | when the user asks for the status bar | a node, or none | holding the command | app |
 | `on-command(ctx, command, trigger)` | one of the module's gestures | nothing | section 10 | app, global |
@@ -313,8 +313,14 @@ Rules for speech:
 - Every effect is judged by Core in turn, as Core's own speech is, by the call's entry or the job the lane's handler pushes (section 6): by the key fence (speech of a press a later key superseded is dropped), by attention (speech for an application not in front is queued, never interrupting), by the lock-screen rule (section 5), and by the announcement it belongs to. Attention and the lock state are judged from `Foreground` at that turn, after every change queued ahead of the effect has been applied. A stale context therefore costs a wasted read or a dropped utterance, never wrong speech. Reason: Core sees every fact in order; the guest saw a snapshot.
 - A holding hook that speaks keeps its place before the default, as NVDA's handler that speaks and then calls `nextHandler`.
 - Speech after the default is not offered to extensions: no NVDA app module speaks after the next layer, and only two of NVDA's own classes do, which are built-in behaviour (Dickson, 2026-12-05). It is added when an extension needs it.
+- A following hook (`follow = true`) may not speak: it keeps its own state, and its effects are those that change no speech (Dickson, 2026-12-05). Reason: nothing waits for it, so its speech would land after events it was not ordered with.
 - `speak-node(node)` announces a node as Core announces a focus, styled by the user's theme; Core makes the reads the announcement needs (section 13).
-- `replace(node)` commits the named node as the focus and announces it, for redirects in code; it must be a node the instance holds.
+- `drop(words)` ends the event and names, for the log, what the hook said in its place; a hook that replaces the report speaks and answers `drop`.
+- `hand-on(events, from, then)` has Core run each named event in turn, a state, name, value or description change of this control or of the focus: from the top of its list (`from: top`, NVDA's `executeEvent`) or from the control's handlers (`from: control`, NVDA's direct call `obj.event_x()`); then the hook's own event goes on (`then: pass`) or ends with its words (`then: drop(words)`). Thunderbird's name change while its drop-shadow menu is the focus is `hand-on([state-change of the focus], from: control, then: pass)` (`appModules/thunderbird.py` 53 to 58).
+- `hand-on-focus(node)` commits the named node as the focus now and announces it, NVDA's `executeEvent("gainFocus", obj)`, ending the event that called the hook; it must be a node the instance holds (`appModules/spotify.py` 41).
+- `raise(node, kind)` queues an event of a kind on a node behind what waits, NVDA's `queueEvent`, its data made at its turn; a raised focus is judged like any focus (the emoji panel's selection, `appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py` 250 to 316).
+- `navigate(node)` moves the navigator object to the node, NVDA's `api.setNavigatorObject`.
+- A cancelled holding hook answers its registration's `on-cancel`: `pass` goes on down the list, `drop` ends the event (section 11).
 - `rewrite(changes)` changes properties for this announcement only; `on-node`'s changes apply wherever the control goes, as a node rule's do.
 
 ### The speech-text stage
@@ -562,9 +568,9 @@ A third-party speech-text stage that translates what Verbatim says through an on
 
 An illustration, not NVDA behaviour: a module for a music player, "Example Player", that speaks the new track when it changes, with a setting to switch that off and a command for the elapsed time.
 
-- Manifest: `kind = "app"`, `applications = ["exampleplayer"]`; a following `on-event` (`follow = true`) for `name-change` matching `automation-id = "NowPlaying"`, added to the name-change cache request; a `[[settings]]` toggle `announce-tracks`; a command `elapsed` on `verbatim+shift+e`.
+- Manifest: `kind = "app"`, `applications = ["exampleplayer"]`; a holding `on-event` for `name-change` matching `automation-id = "NowPlaying"`, added to the name-change cache request; a `[[settings]]` toggle `announce-tracks`; a command `elapsed` on `verbatim+shift+e`.
 - Code: the event hook speaks the event's new name when the setting is on; the command makes one read of the `Elapsed` text's name and speaks it.
-- Behaviour: the track change never delays the player's other events, and its speech is queued, not interrupting, when the player is not in front. While the focus is in another application, the context's focus and foreground are `outside`, so nothing of that application reaches the module [review M7].
+- Behaviour: the hook holds only the player's name change, answering `pass` once it has spoken, and its speech is queued, not interrupting, when the player is not in front. A following hook could not speak it. While the focus is in another application, the context's focus and foreground are `outside`, so nothing of that application reaches the module [review M7].
 - Install dialog: "Example Player: changes how Verbatim reads it", and the command with its gesture and any conflict.
 - Verification: replayed over a recorded world of the player with the transcript the author approved; not compared with NVDA.
 

@@ -66,6 +66,14 @@ impl Core {
         self.now
     }
 
+    /// Whether a focus waits: one queued, or the focus job paused while the
+    /// committed focus's waiting changes run, as NVDA's queue holds the focus
+    /// behind them.
+    #[must_use]
+    pub fn focus_waits(&self) -> bool {
+        self.queue.focus_waits()
+    }
+
     /// Which peers Core wants run.
     #[must_use]
     pub const fn peers(&self) -> &Peers {

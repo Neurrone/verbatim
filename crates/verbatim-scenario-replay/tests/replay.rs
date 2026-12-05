@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, channel};
 
 use verbatim_core_rewrite::probe::Focused;
-use verbatim_core_rewrite::{Clipboard, Cx, Speech, probe};
+use verbatim_core_rewrite::{Clipboard, Cx, Decision, Outcome, Speech, Verdict, probe};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Sealed, Subject, WindowOf};
 use verbatim_model::peer::{NotRead, Tell, property_set, props, step};
@@ -757,4 +757,59 @@ fn what_is_not_supported_stops_the_run_by_name() {
     });
     replay.probe(SimTime(20_000_000), job);
     until(&mut replay, 25_000_000);
+}
+
+/// The entries of the focus's two lists in the replay, as `features/events.rs`
+/// places them: no rule or hook is loaded, so each entry passes.
+const FOCUS_ENTERED: [&str; 3] = ["hooks", "default::focus_entered", "super::probe::entered"];
+const GAIN_FOCUS: [&str; 3] = ["hooks", "default::gain_focus", "super::probe::gained"];
+
+/// The focus jobs of either recording of switching windows, in order: the
+/// step each ran in, `None` for the setup, and how many ancestors it ran
+/// `focusEntered` for before its `gainFocus`, each numbered from one in its
+/// job.
+const FOCUS_JOBS: [(Option<u32>, u32); 7] = [
+    (None, 2),
+    (None, 7),
+    (None, 1),
+    (Some(1), 7),
+    (Some(2), 0),
+    (Some(2), 0),
+    (Some(3), 2),
+];
+
+#[test]
+fn each_event_of_switching_windows_runs_its_whole_list_and_each_step_ends_in_a_focus() {
+    for world in [SWITCHING, SWITCHING_AGAIN] {
+        let mut replay = replay(world);
+        every_step_replays(&mut replay, 3);
+        // Each event's entries, in the order they ran, with its step.
+        let mut events: Vec<(Option<u32>, u32, Vec<&str>)> = Vec::new();
+        for (step, decision) in &replay.ran {
+            let Decision::Entry {
+                event,
+                entry,
+                outcome,
+            } = decision
+            else {
+                panic!("nothing nests in this recording: {decision:?}");
+            };
+            assert_eq!(*outcome, Outcome::Verdict(Verdict::Pass), "{entry}");
+            match events.last_mut() {
+                Some((at, number, entries))
+                    if at == step && number == event && *entry != "hooks" =>
+                {
+                    entries.push(entry);
+                }
+                _ => events.push((*step, *event, vec![entry])),
+            }
+        }
+        let mut expected = Vec::new();
+        for (step, entered) in FOCUS_JOBS {
+            let job = (1..=entered).map(|event| (step, event, FOCUS_ENTERED.to_vec()));
+            expected.extend(job);
+            expected.push((step, entered + 1, GAIN_FOCUS.to_vec()));
+        }
+        assert_eq!(events, expected);
+    }
 }
