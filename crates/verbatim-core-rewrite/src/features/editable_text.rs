@@ -14,6 +14,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{Fault, GaveUp};
 use crate::machinery::focus::FocusNode;
 use crate::machinery::queue::{Entry, Running};
+use crate::machinery::settings::AllowSkimReadingInSayAll;
 use crate::machinery::speech::Span;
 
 /// An edit field's scripts.
@@ -74,6 +75,13 @@ pub struct Job {
 }
 
 impl Job {
+    /// The caret job of `press` moving by `unit` in the focus `on`, for a
+    /// test that stamps the press itself.
+    #[cfg(test)]
+    pub(crate) const fn of(on: FocusNode, unit: TextUnit, press: Pressed) -> Self {
+        Self { on, unit, press }
+    }
+
     /// The press it was bound to.
     pub(crate) const fn pressed(&self) -> &Pressed {
         &self.press
@@ -149,7 +157,8 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     }
     // TODO(port): forgetting the typed word and moving the review cursor
     // (174 to 175).
-    if press.will_say_all_resume() {
+    let skim = cx.read(Core::setting::<AllowSkimReadingInSayAll>);
+    if press.will_say_all_resume(skim) {
         return Ok(());
     }
     let Some(chunk) = got.get(text)?.chunks.pop() else {

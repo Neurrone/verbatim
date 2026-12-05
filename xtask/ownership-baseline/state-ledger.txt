@@ -54,6 +54,7 @@ Core.peers: Peers -- owner
 Core.features: Features -- owner
 Core.focus: Focus -- owner the focus's record
 Core.presses: Presses -- owner the press count
+Core.settings: Settings -- owner the settings record: the base, the profiles with their triggers, the user's choice and the hold
 Core.queue: Queue -- owner
 Core.keys: KeyLine -- owner
 Core.links: Links -- owner
@@ -178,6 +179,7 @@ Effect::Say.1: KeySeq -- owner
 Effect::Say.2: Speech -- owner
 Effect::SendKeys.0: Vec<SentTransition> -- owner
 Effect::Press.0: Chord -- owner
+Effect::Profiles.0: Stack -- owner the profile stack told to the speech process at that step
 Effect::Check.0: Vec<(RequestNumber, WindowHandle)> -- owner
 Effect::Work.0: RequestNumber -- owner
 Effect::Work.1: ShellWork -- owner
@@ -226,13 +228,15 @@ Defect::Carried.1: Option<WaitPoint> -- owner
 Driver.cx: Cx -- owner
 Driver.jobs: Vec<Running> -- owner
 Shared.core: Core -- owner
-Shared.programs: BTreeMap<Pid, ProcessKey> -- ordered-snapshot the listener's apps
+Shared.programs: BTreeMap<Pid, Told> -- ordered-snapshot the listener's apps
 Shared.notices: Receiver<Notice> -- handle
 Shared.check: check::Next -- owner
 Shared.wake_at: Option<Time> -- own-outbound-record
 Shared.effects: Vec<Effect> -- owner
 Shared.disturbs: bool -- configuration
 Shared.calls: u32 -- owner
+Told.key: ProcessKey -- ordered-snapshot the listener's record of the process, as it told it
+Told.name: AppName -- ordered-snapshot the listener's record of the program's name, parsed once as it told it
 
 ## crates/verbatim-core-rewrite/src/machinery/driver/check.rs
 Next::Due._timer: Due -- handle
@@ -288,6 +292,7 @@ Line.focus: LineEntry -- owner the focus: one line entry
 Line.ancestors: Vec<LineEntry> -- owner its ancestors, nearest first
 LineEntry.identity: Option<Identity> -- owner which object the control is
 LineEntry.window: NodeWindow -- owner the control's nearest window
+LineEntry.app: AppName -- ordered-snapshot the name of the program serving the control's window as of the commit, beside `Told.name`, which the program record drops when the process exits
 LineEntry.read: FocusRead -- owner what was read of the control as the focus entered it
 LineEntry.composed: Composed -- owner the control's behaviours with their facts, chosen as the commit brought it into the line
 LineEntry.reported: Reported -- owner what was last said of the control
@@ -417,6 +422,21 @@ Read.key: (TypeId, String) -- owner
 Read.find: Box<dyn Fn(&Core) -> String> -- ordered-snapshot Core, as the job read it
 Read.found: String -- ordered-snapshot Core, as the job read it
 Read.changed: bool -- owner
+
+## crates/verbatim-core-rewrite/src/machinery/settings.rs
+ProfileName.0: String -- owner the value of a profile's name
+AppName::Told.0: Executable -- owner the value of a told program's name
+Executable.0: String -- owner the value of an executable's name, lower-cased
+Stack.0: Vec<ProfileName> -- owner the value of the profile stack as derived at one moment, newest first
+Hold::Held.names: Vec<AppName> -- owner the program names of the last focus line outside Verbatim's own program, in force while the focus is in it
+Hold::Held.say_all: bool -- owner whether say-all read as the focus entered Verbatim's own program
+Settings.base: Profile -- owner the base layer's values, from the settings file and written when no profile is in force
+Settings.profiles: BTreeMap<ProfileName, Profile> -- owner each profile's values
+Settings.apps: BTreeMap<Executable, ProfileName> -- configuration
+Settings.say_all: Option<ProfileName> -- configuration
+Settings.chosen: Option<ProfileName> -- owner the profile the user chose
+Settings.hold: Hold -- owner whether the application names are held, and which
+Settings._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/speech.rs
 Speech.0: Vec<UtteranceSegment> -- owner
@@ -1559,6 +1579,7 @@ CheckedEvent.about: About -- owner
 CheckedEvent.runtime_id: RuntimeId -- owner
 CheckedEvent.element: Transit<E> -- handle
 CheckedEvent.place: Option<NodeWindow> -- cache-of-application-data
+CheckedEvent.programs: Programs -- cache-of-application-data
 CheckedEvent.window: TellWindow -- cache-of-application-data
 CheckedEvent.probe: Option<Probe> -- cache-of-application-data
 CheckedEvent.keyboard_focus: Option<Read<bool>> -- cache-of-application-data
@@ -1618,6 +1639,7 @@ Run.outcomes: Vec<StepOutcome> -- owner
 Run.found: Vec<Found> -- owner
 Run.kept: Vec<Id> -- owner
 Run.opened: Option<Opened<E>> -- owner
+Run.programs: Programs -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/worker.rs
 Job::Steps.0: Run<E> -- owner

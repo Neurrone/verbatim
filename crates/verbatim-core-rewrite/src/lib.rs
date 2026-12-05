@@ -786,6 +786,7 @@ pub use machinery::focus::{
 pub use machinery::keys::{KeyLine, KeyState, Press};
 pub use machinery::links::{Peer, Serving};
 pub use machinery::queue::{Entry, WaitPoint};
+pub use machinery::settings;
 pub use machinery::speech::{Marked, Span, Speech};
 #[cfg(test)]
 pub use machinery::thing::Desktop;

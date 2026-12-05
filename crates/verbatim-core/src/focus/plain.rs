@@ -114,6 +114,8 @@ impl PlainObject {
             top_level: self.window,
             root_owner: self.window,
             process: Some(self.process),
+            // The old Core names no program by its window.
+            program: None,
             thread: self.thread,
             desktop: self.kind == PlainKind::Desktop,
         }

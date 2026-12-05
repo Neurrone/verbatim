@@ -69,6 +69,7 @@ fn in_front(replay: &Replay, at: u64) -> NodeWindow {
         top_level: handle,
         root_owner: handle,
         process: Some(Pid(facts.pid)),
+        program: Some(Pid(facts.pid)),
         thread: facts.tid,
         desktop: false,
     }

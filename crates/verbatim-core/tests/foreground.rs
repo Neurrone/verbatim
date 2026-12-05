@@ -178,6 +178,7 @@ fn node_window(app: App, win: Win) -> NodeWindow {
         top_level: WindowHandle(win.top),
         root_owner: WindowHandle(win.owner),
         process: Some(app.pid),
+        program: None,
         thread: 41,
         desktop: false,
     }

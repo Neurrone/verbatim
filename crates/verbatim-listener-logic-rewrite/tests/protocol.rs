@@ -377,6 +377,114 @@ fn a_process_is_told_before_its_first_event() {
     assert!(matches!(told.part, Part::Item { item, .. } if text(&item) == text(&gone)));
 }
 
+/// What was done, with each process and event told named by its pid or kind.
+fn summary(did: Vec<Did>) -> Vec<String> {
+    let did = did.into_iter().map(|did| match did {
+        Did::Sent(answer) => match answer.part {
+            Part::Item {
+                item: Item::Process { process, identity },
+                ..
+            } => format!("told {} {identity}", process.pid.0),
+            Part::Item {
+                item: Item::Event(tell),
+                ..
+            } => format!("told {:?}", tell.kind),
+            Part::Final(_) => format!("answered {}", answer.number.0),
+            part @ Part::Item { .. } => format!("{part:?}"),
+        },
+        did => format!("{did:?}"),
+    });
+    did.collect()
+}
+
+/// A console's host, whose events name its client's windows.
+fn conhost() -> (Pid, Option<Running>) {
+    let running = Running {
+        created: Some(1),
+        identity: "conhost".to_owned(),
+    };
+    (Pid(9000), Some(running))
+}
+
+const HOST: ProcessKey = ProcessKey {
+    pid: Pid(9000),
+    created: Some(1),
+};
+
+/// A console's window names its client as its owner, while its events come
+/// from its console host: the client is told before the first window that
+/// names it, though it was never an event's process.
+#[test]
+fn a_windows_owner_is_told_before_the_first_event_that_names_it() {
+    let mut served = Served::following(&[]);
+    served.process = conhost();
+    // The focused element's window is owned by the world's notepad.
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    assert_eq!(
+        summary(served.bench.did()),
+        [
+            format!("{:?}", Did::Awaits(HOST)),
+            format!("{:?}", Did::Started(CHECK)),
+            format!("{:?}", Did::Started(READING)),
+            "told 9000 conhost".to_owned(),
+            format!("{:?}", Did::Gave(CHECK, Given::Check)),
+            format!("{:?}", Did::Awaits(KEY)),
+            "told 8120 notepad".to_owned(),
+            "told UiaFocus".to_owned(),
+        ]
+    );
+}
+
+/// The same holds of an answer: an owner left out while Core ignored it is
+/// told before the first answer that names one of its windows.
+#[test]
+fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
+    let mut served = Served::following(&[PROCESS]);
+    served.process = conhost();
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let told = served.told().pop().expect("a tell");
+    served.send(2, vec![change(KINDS)]);
+    served.bench.did();
+    served.send(3, vec![read(&token(&told))]);
+    served.work();
+    assert_eq!(
+        summary(served.bench.did()),
+        [
+            format!("{:?}", Did::Gave(READING, Given::Steps(3))),
+            format!("{:?}", Did::Awaits(KEY)),
+            "told 8120 notepad".to_owned(),
+            "answered 3".to_owned(),
+        ]
+    );
+}
+
+/// A worker reads an owner before what its root has taken since: a process
+/// its root knows by that id, here one created after the read, is left to its
+/// events and exit.
+#[test]
+fn an_owners_read_replaces_no_process_known_by_its_id() {
+    let mut served = Served::following(&[]);
+    served.process = (PROCESS, Some(running(2)));
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    served.process = conhost();
+    served.bench.did();
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    assert_eq!(
+        summary(served.bench.did()),
+        [
+            format!("{:?}", Did::Awaits(HOST)),
+            format!("{:?}", Did::Started(CHECK)),
+            format!("{:?}", Did::Started(READING)),
+            "told 9000 conhost".to_owned(),
+            format!("{:?}", Did::Gave(CHECK, Given::Check)),
+            "told UiaFocus".to_owned(),
+        ]
+    );
+}
+
 #[test]
 fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
     let mut served = Served::following(&[]);

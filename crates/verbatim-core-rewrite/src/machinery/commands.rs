@@ -296,12 +296,11 @@ impl Pressed {
 
     /// Whether say-all goes on once the command ends, NVDA's
     /// `willSayAllResume` (`scriptHandler.py` 256 to 261), so a command
-    /// leaves say-all to speak.
-    // TODO(port): read `AllowSkimReadingInSayAll` through `Core::setting`
-    // once settings are built; NVDA's default is off.
+    /// leaves say-all to speak, with skim reading as `skim`, the
+    /// `AllowSkimReadingInSayAll` setting read where this is asked.
     #[must_use]
-    pub const fn will_say_all_resume(&self) -> bool {
-        resumes(self.command.flags.say_all, self.say_all, SKIM_READING).is_some()
+    pub const fn will_say_all_resume(&self, skim: SkimReading) -> bool {
+        resumes(self.command.flags.say_all, self.say_all, skim).is_some()
     }
 
     /// A press of a command no feature has, for a test or the simulator,
@@ -331,9 +330,6 @@ static FIXTURE: Command = Command {
     gestures: &[],
     flags: Flags::DEFAULT,
 };
-
-/// Whether say-all is let skim, `AllowSkimReadingInSayAll`: NVDA's default.
-const SKIM_READING: SkimReading = SkimReading::Off;
 
 /// Whether say-all goes on after a command that moves the caret:
 /// `AllowSkimReadingInSayAll`.
@@ -678,7 +674,7 @@ pub(crate) fn resolve_in(
     map: &UserMap,
     gate: Gate,
 ) -> Resolved {
-    let found = find(core, gesture, commands, map, say_all_at_press(core));
+    let found = find(core, gesture, commands, map, say_all_reads(core));
     let admitted = match &found {
         Some(Found::Command(flags, _)) => may_run(*flags, gate),
         // An emulation is a script of NVDA's with no flag set.
@@ -728,11 +724,12 @@ fn is_modifier(gesture: &GestureId) -> bool {
     }
 }
 
-/// Whether say-all reads as a key is pressed.
+/// Whether say-all reads now: as a key is pressed, and for its profile's
+/// trigger.
 // TODO(port): say-all's record, with the modifier carry-over in the key line
 // (`inputCore.py` 571 to 581), once say-all is built; until then it never
 // reads.
-const fn say_all_at_press(_core: &Core) -> SayAllAtPress {
+pub(crate) const fn say_all_reads(_core: &Core) -> SayAllAtPress {
     SayAllAtPress::NotRunning
 }
 
@@ -917,27 +914,23 @@ enum Tally {
     },
 }
 
-/// NVDA's `multiPressTimeout`, its default.
-// TODO(port): `Core::setting::<MultiPressTimeout>()` once settings are
-// built.
-const MULTI_PRESS: Duration = Duration::from_millis(500);
-
 impl Presses {
     /// How many times the command running was run again before it, each
-    /// within the timeout of the one before, as of `now`: 0 for the first
+    /// within `timeout` of the one before, as of `now`: 0 for the first
     /// press, and once the timeout has passed (`getLastScriptRepeatCount`).
+    /// [`Core::press_count`] asks it with the setting.
     #[must_use]
-    pub fn count(&self, now: Time) -> u32 {
+    pub fn count(&self, now: Time, timeout: Duration) -> u32 {
         match self.tally {
-            Tally::Last { at, repeats, .. } if !past(at, now) => repeats,
+            Tally::Last { at, repeats, .. } if !past(at, now, timeout) => repeats,
             Tally::Last { .. } | Tally::None => 0,
         }
     }
 
-    /// A command's entry starts at `now`: `None` for a job that is no
-    /// command's, a key's emulation, which NVDA makes a new script of at
-    /// each press, so it is never repeated.
-    pub(crate) fn started(&mut self, command: Option<CommandName>, now: Time) {
+    /// A command's entry starts at `now`, counted again within `timeout`:
+    /// `None` for a job that is no command's, a key's emulation, which NVDA
+    /// makes a new script of at each press, so it is never repeated.
+    pub(crate) fn started(&mut self, command: Option<CommandName>, now: Time, timeout: Duration) {
         let repeats = match (&self.tally, command) {
             (
                 Tally::Last {
@@ -946,7 +939,7 @@ impl Presses {
                     repeats,
                 },
                 Some(command),
-            ) if *last == command && !past(*at, now) => repeats.saturating_add(1),
+            ) if *last == command && !past(*at, now, timeout) => repeats.saturating_add(1),
             _ => 0,
         };
         self.tally = match command {
@@ -965,9 +958,9 @@ impl Presses {
     }
 }
 
-/// Whether the timeout has passed between `at` and `now`.
-fn past(at: Time, now: Time) -> bool {
-    let timeout = u64::try_from(MULTI_PRESS.as_micros()).unwrap_or(u64::MAX);
+/// Whether `timeout` has passed between `at` and `now`.
+fn past(at: Time, now: Time, timeout: Duration) -> bool {
+    let timeout = u64::try_from(timeout.as_micros()).unwrap_or(u64::MAX);
     now.0.saturating_sub(at.0) > timeout
 }
 

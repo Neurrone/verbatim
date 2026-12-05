@@ -74,6 +74,7 @@ impl App {
             top_level: self.top_level(),
             root_owner: self.top_level(),
             process: Some(self.pid),
+            program: None,
             thread: 41,
             desktop: false,
         }

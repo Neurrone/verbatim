@@ -133,7 +133,9 @@ Public API:
   tell already decided passed in with the event's thread so it is not
   read twice, and a console window's thread the event's; and
   `node_window`, the `NodeWindow` a node read carries, its process the
-  serving process as an `Option<Pid>` (Claude, 2026-11-27). The listener gathers its tells' facts with it, and an
+  serving process as an `Option<Pid>` (Claude, 2026-11-27), and its
+  `program` the window's owner by `GetWindowThreadProcessId`, a console
+  window's client, by which Core names its program (Claude, 2026-12-05). The listener gathers its tells' facts with it, and an
   outpost's callback the facts of its followed node's window.
 - `integrity` — `process_integrity(pid)` and `own_integrity()`, a
   process's mandatory integrity level, which the listener reads for each

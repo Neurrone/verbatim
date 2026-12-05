@@ -11,6 +11,7 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::{Bound, Id, NamesIds, RequestNumber};
 use verbatim_model::request::FollowGroup;
 
+use crate::event::Programs;
 use crate::platform::Transit;
 
 /// What a later step may name of a step.
@@ -49,6 +50,8 @@ pub struct Run<E> {
     pub(crate) kept: Vec<Id>,
     /// What it found, if it opens a follow.
     pub opened: Option<Opened<E>>,
+    /// The owners of the windows its outcomes name.
+    pub(crate) programs: Programs,
 }
 
 impl<E> Run<E> {
@@ -66,7 +69,14 @@ impl<E> Run<E> {
             found: Vec::new(),
             kept: Vec::new(),
             opened: None,
+            programs: Programs::new(),
         }
+    }
+
+    /// Takes the processes the windows its outcomes name have as their
+    /// owners, which its root knows before it is answered.
+    pub fn take_programs(&mut self) -> Programs {
+        std::mem::take(&mut self.programs)
     }
 
     /// What it follows, if it opens a follow.

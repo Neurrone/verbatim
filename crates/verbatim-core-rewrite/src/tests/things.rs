@@ -125,6 +125,8 @@ fn an_events_window_is_the_one_it_was_found_in() {
         top_level: WindowHandle(8),
         root_owner: WindowHandle(9),
         process: Some(Pid(40)),
+        // A tell's window facts name no program.
+        program: None,
         thread: 41,
         desktop: false,
     };

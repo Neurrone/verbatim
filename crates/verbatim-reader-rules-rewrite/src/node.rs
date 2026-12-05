@@ -44,6 +44,7 @@ pub fn place<P: Platform>(platform: &mut P, handle: WindowHandle) -> Call<(NodeW
         root_owner: above(Ancestor::RootOwner)?,
         desktop: platform.desktop() == Some(handle),
         process: facts.process,
+        program: facts.program,
         thread: facts.thread,
     };
     Ok((window, facts.class))

@@ -176,6 +176,7 @@ fn a_wanted_batch_is_answered_by_its_named_handles() {
         top_level: WindowHandle(5),
         root_owner: WindowHandle(5),
         process: Some(Pid(9)),
+        program: None,
         thread: 1,
         desktop: false,
     })

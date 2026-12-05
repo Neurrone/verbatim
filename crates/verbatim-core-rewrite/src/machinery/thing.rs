@@ -114,6 +114,9 @@ fn window_of(window: &TellWindow) -> Option<NodeWindow> {
             top_level: facts.root.handle,
             root_owner: facts.root_owner.handle,
             process: facts.window.process,
+            // A tell's window facts name no program; this window only
+            // routes a request, by its serving process.
+            program: None,
             thread: facts.window.thread,
             desktop: facts.desktop,
         }),

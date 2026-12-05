@@ -81,7 +81,7 @@ Focus speech: each focus utterance's subject, its had-focus mark and its ancesto
   enum SayAll {
       Never,
       Idle(LastRun),
-      Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<u64, Ticket> },
+      Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, held: Held, spoken: BTreeMap<u64, Ticket> },
       Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<u64, Ticket> },
   }
   struct Reached { at: HeldRange, ends: Option<u64> }   // a mark's job: its own unit's range and, for the last mark of an utterance, that utterance's number in `spoken`
@@ -89,13 +89,12 @@ Focus speech: each focus utterance's subject, its had-focus mark and its ancesto
   struct LastRun { mode: Mode, from: StartedFrom }
   enum StartedFrom { Script, Other }
   enum Follows { MovesCaret, ReviewOnly }
-  enum Trigger { NotEntered, Entered(ProfileId) }
   ```
   Each mark's job has its own unit's range, and moves the caret, or the review position, to it, so an utterance that failed misplaces no later one. A ticket covers a whole utterance, so only the job of its last mark lets go of it, with those of any earlier utterance, which failed: dropped at an earlier mark, it would cancel the rest. Leaving the variant drops the tickets, so a mark from a stopped run cannot move a new run's caret. The read is the `SayAllRead` job's (stage `say_all.read`), whose request its running entry owns: a key's cut, a queued job, stops say-all, and a read answered after the run left `Running` changes nothing.
 - Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
-- Profiles: `Manual: None | Named` and a trigger's `Active | Suspended`; the active stack is derived, never stored. Per-profile speech values are the speech process's.
+- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers (a program's name or say-all, one profile each), `chosen: Option<ProfileName>` and `enum Hold { FromLine, Held { names: Vec<AppName>, say_all: bool } }`, which only the focus commit writes. The stack is derived at each read from the choice, say-all's run, the held names or the committed line's program names, never stored; say-all's run enters its trigger with no field of its own. A program's name is `enum AppName { Told(Executable), NotTold }`, kept in the program record and copied into each line entry by the commit. Per-profile speech values are the speech process's.
 - Settings: the file parses into `enum Loaded { File(Config), Missing, Unreadable(ParseError) }`; a key absent from the file is the schema's stated default, chosen by the schema, never by the reader of the value.
 - The press tally: `core.presses`, a `Tally`, written by the machinery at a command's entry's start and forgotten at a press bound to nothing.
 - Extensions:
@@ -266,7 +265,7 @@ enum Ducking { Off, Ducking, Ducked, Releasing { due: Due } }
 ```
 
 - Its messages to Core are the items of the `Listen` request Core opens on it for its life, `Mark { utterance, mark }` and `Ended { utterance }` (the design's "Items"). Every utterance Core sent gets exactly one `Ended`, spoken or dropped by a cut, a `Cull` or a fence; an ending removes the utterance here, and ended utterances are not kept.
-- Speech settings, two versions named apart: `wanted: BTreeMap<ProfileId, Values>`, what the user set per profile, and the running driver's applied values, each `enum Applied<T> { Accepted(T), Refused { wanted: T, kept: T }, Unsupported }`. The settings ring's position is `enum Ring { At(SettingId) }`, never "none".
+- Speech settings, two versions named apart: `wanted: BTreeMap<ProfileName, Values>`, what the user set per profile, and the running driver's applied values, each `enum Applied<T> { Accepted(T), Refused { wanted: T, kept: T }, Unsupported }`. The settings ring's position is `enum Ring { At(SettingId) }`, never "none".
 - The last reported language: `LastReported<Lang>`.
 
 ## The supervisor

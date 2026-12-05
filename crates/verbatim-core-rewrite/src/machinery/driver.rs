@@ -21,7 +21,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_model::request::FollowGroup;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
-use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, UtteranceId, WindowHandle};
+use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 
 use super::commands::{self, Chord, Emulated, Refused, Resolved};
 use super::cx::Cx;
@@ -37,6 +37,7 @@ use super::links::{
 };
 use super::peers::{self, Became};
 use super::queue::{Front, Running, WaitPoint, Waits};
+use super::settings::{AppName, Stack};
 use super::speech::{Marked, Speech};
 use super::thing::{Reader, Thing};
 use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after};
@@ -105,6 +106,9 @@ pub enum Effect {
     ClosePipe(PeerGeneration),
     /// Speak.
     Say(UtteranceId, KeySeq, Speech),
+    /// Tell the speech process the profile stack, which changed here, in
+    /// order with speech.
+    Profiles(Stack),
     /// Cut all speech, as NVDA's `speech.cancelSpeech` does.
     // TODO(port): a cut also drops the tickets of its utterances' marks
     // (`docs/design/rewrite/design.md`, "Items").
@@ -239,9 +243,9 @@ pub struct Driver {
 /// What the driver and its running job take turns to use.
 pub(super) struct Shared {
     pub(super) core: Core,
-    /// The programs a listener told of, which have not exited. The next
-    /// listener tells which of them have since.
-    programs: BTreeMap<Pid, ProcessKey>,
+    /// The programs a listener told of, which have not exited, with their
+    /// names. The next listener tells which of them have since.
+    programs: BTreeMap<Pid, Told>,
     notices: Receiver<Notice>,
     check: check::Next,
     wake_at: Option<Time>,
@@ -252,6 +256,28 @@ pub(super) struct Shared {
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
+}
+
+/// A program a listener told of.
+#[derive(Debug)]
+struct Told {
+    key: ProcessKey,
+    /// Its name, which the focus commit copies into each line entry of its
+    /// windows.
+    name: AppName,
+}
+
+impl Shared {
+    /// Tells the speech process the profile stack, in order with speech.
+    pub(super) fn tell_profiles(&mut self, stack: Stack) {
+        self.effects.push(Effect::Profiles(stack));
+    }
+
+    /// The name of the program serving a window of `process`.
+    pub(super) fn app_name(&self, process: Option<Pid>) -> AppName {
+        let told = process.and_then(|pid| self.programs.get(&pid));
+        told.map_or(AppName::NotTold, |told| told.name.clone())
+    }
 }
 
 /// What a dump shows of the driver.
@@ -328,10 +354,10 @@ impl std::fmt::Debug for Driver {
 impl Driver {
     /// Core as it starts, with the supervisor and the speech process up.
     #[must_use]
-    pub fn new(now: Time) -> Self {
+    pub fn new(now: Time, settings: &ReaderSettings) -> Self {
         let (notice, notices) = channel();
         let mut shared = Shared {
-            core: Core::new(now, Timers::new(notice)),
+            core: Core::new(now, Timers::new(notice), settings),
             programs: BTreeMap::new(),
             notices,
             check: check::Next::None,
@@ -628,9 +654,10 @@ impl Shared {
             }
             // The jobs of the marks it reached stay in the line.
             Item::Ended { utterance } => self.core.utterances.forget(utterance),
-            // No feature takes it yet, nor an exit.
-            Item::Process { process, .. } => {
-                self.programs.insert(process.pid, process);
+            Item::Process { process, identity } => {
+                let name = AppName::parse(&identity);
+                self.programs
+                    .insert(process.pid, Told { key: process, name });
             }
             Item::ProcessExited { pid } => {
                 self.programs.remove(&pid);
@@ -1236,7 +1263,7 @@ impl Shared {
             return;
         }
         if up.filters.replace(filters.clone()).is_none() {
-            let known = self.programs.values().copied().collect();
+            let known = self.programs.values().map(|told| told.key).collect();
             let opening = Asked::Batch(Batch::desktop(filters.clone(), known));
             self.post_own(listener, opening, Owner::Desktop(listener), None);
         }

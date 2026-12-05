@@ -38,6 +38,7 @@ pub fn window(handle: u64) -> NodeWindow {
         top_level: WindowHandle(handle),
         root_owner: WindowHandle(handle),
         process: Some(Pid(40)),
+        program: Some(Pid(40)),
         thread: u32::try_from(handle).unwrap_or(u32::MAX),
         desktop: false,
     }

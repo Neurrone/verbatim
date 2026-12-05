@@ -338,11 +338,11 @@ fn say_all_goes_on_after_a_command_only_in_its_own_mode_when_skimming() {
     }
     // Skim reading is off, NVDA's default, so no press resumes it.
     let line = &editable_text::COMMANDS[0];
-    assert!(!Pressed::stamped(line, reading).will_say_all_resume());
+    assert!(!Pressed::stamped(line, reading).will_say_all_resume(SkimReading::Off));
 }
 
 /// Two commands whose jobs say the press count.
-static COUNTED: &[Command] = &[
+pub(super) static COUNTED: &[Command] = &[
     Command::new(
         CommandName::Probe(1),
         Scope::Global(|press| job("a", press)),
@@ -358,10 +358,10 @@ static COUNTED: &[Command] = &[
 ];
 
 /// A press of `command`, whose job says the press count.
-fn counted(rig: &mut Rig, command: &'static Command) {
+pub(super) fn counted(rig: &mut Rig, command: &'static Command) {
     let press = Pressed::stamped(command, SayAllAtPress::NotRunning);
     let job = probe::Job::command("count", press, |mut cx: Cx, _| async move {
-        let count = cx.read(|core| core.presses().count(core.now()));
+        let count = cx.read(Core::press_count);
         cx.say(count.to_string());
         Ok(())
     });

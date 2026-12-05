@@ -13,6 +13,7 @@ use std::iter;
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
+use verbatim_model::Pid;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::PropertySet;
 use verbatim_model::peer::batch::{CaretWait, Point, PointOf, StepPlace};
@@ -30,6 +31,7 @@ use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::tell::Read;
 
 use super::commands::LineNode;
+use super::commands::{self, SayAllAtPress};
 use super::cx::Cx;
 use super::driver::{Decision, Shared};
 use super::event::{Event, EventObject};
@@ -37,6 +39,7 @@ use super::events::{self, Ended, Refocused, Start};
 use super::failure::GaveUp;
 use super::links::Each;
 use super::queue::{Entry, Running};
+use super::settings::AppName;
 use super::thing::Thing;
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
@@ -101,6 +104,8 @@ struct Line {
 struct LineEntry {
     identity: Option<Identity>,
     window: NodeWindow,
+    /// The name of the program serving its window, as of the commit.
+    app: AppName,
     read: FocusRead,
     composed: Composed,
     reported: Reported,
@@ -378,6 +383,12 @@ impl Focus {
         Some(node.node.object()?.of())
     }
 
+    /// The program names of the line held, the focus's first, then each
+    /// ancestor's, nearest first: the stack's application layers.
+    pub(crate) fn app_names(&self) -> impl Iterator<Item = &AppName> {
+        self.line().into_iter().flat_map(Line::names)
+    }
+
     /// The line held, live or detached.
     const fn line(&self) -> Option<&Line> {
         match &self.now {
@@ -518,21 +529,41 @@ impl Line {
     fn into_entries(self) -> impl Iterator<Item = LineEntry> {
         iter::once(self.focus).chain(self.ancestors)
     }
+
+    /// Each entry's program's name, the focus's first, then each
+    /// ancestor's, nearest first.
+    fn names(&self) -> impl Iterator<Item = &AppName> {
+        iter::once(&self.focus)
+            .chain(&self.ancestors)
+            .map(|entry| &entry.app)
+    }
+}
+
+impl Unnamed {
+    fn of<N>(found: Found<ControlRead, N>) -> Self {
+        Self {
+            identity: found.identity,
+            window: found.window,
+            read: found.read,
+        }
+    }
 }
 
 impl LineEntry {
-    /// A control read, with its behaviours chosen, of which nothing was said
-    /// yet.
-    fn of<N>(found: Found<ControlRead, N>) -> Self {
-        Self::new(found.identity, found.window, &found.read)
-    }
-
-    fn new(identity: Option<Identity>, window: NodeWindow, read: &ControlRead) -> Self {
+    /// A control read, of the program `app`, with its behaviours chosen, of
+    /// which nothing was said yet.
+    fn new(unnamed: Unnamed, app: AppName) -> Self {
+        let Unnamed {
+            identity,
+            window,
+            read,
+        } = unnamed;
         let (read, class) = read.split();
         let chosen = behaviours::of(&class, &Rules::loaded());
         Self {
             identity,
             window,
+            app,
             read,
             composed: Composed::new(chosen),
             reported: Reported::default(),
@@ -557,16 +588,50 @@ struct Held {
     places: Vec<usize>,
 }
 
-/// What a commit writes, besides its node.
-struct Commit {
+/// A control of the line as read, before the commit names its program.
+struct Unnamed {
+    identity: Option<Identity>,
+    window: NodeWindow,
+    read: ControlRead,
+}
+
+/// What a commit writes, besides its node: its entries `Unnamed` as read,
+/// then `LineEntry`s once the commit has named each one's program.
+struct Commit<E = LineEntry> {
     program: Program,
-    focus: LineEntry,
+    focus: E,
     /// The ancestors walked, nearest first.
-    walked: Vec<LineEntry>,
+    walked: Vec<E>,
     /// The place in the held line of the entry the walk met.
     met: Option<usize>,
     /// The last focus accepted, which a fixture commit leaves.
     accepted: Option<IdRef<Token>>,
+}
+
+impl Commit<Unnamed> {
+    /// Names each entry's program by `name`, from its window's process.
+    fn named(self, name: impl Fn(Option<Pid>) -> AppName) -> Commit {
+        let Self {
+            program,
+            focus,
+            walked,
+            met,
+            accepted,
+        } = self;
+        let entry = |unnamed: Unnamed| {
+            // The window's program, a console window's client, as NVDA
+            // names it, not its serving process, which routes requests.
+            let app = name(unnamed.window.program);
+            LineEntry::new(unnamed, app)
+        };
+        Commit {
+            program,
+            focus: entry(focus),
+            walked: walked.into_iter().map(entry).collect(),
+            met,
+            accepted,
+        }
+    }
 }
 
 /// What the commit lends the lists, with each control's behaviours.
@@ -577,8 +642,11 @@ struct Lent {
 }
 
 impl Shared {
-    /// Commits the focus, found as `node` or not, with its watch.
-    fn commit_focus(&mut self, node: Option<IdRef<Node>>, commit: Commit) -> Lent {
+    /// Commits the focus, found as `node` or not, with its watch, naming
+    /// each entry's program from the program record, and tells the speech
+    /// process the profile stack if that changed.
+    fn commit_focus(&mut self, node: Option<IdRef<Node>>, commit: Commit<Unnamed>) -> Lent {
+        let commit = commit.named(|process| self.app_name(process));
         let generation = self.core.focus.next();
         let reach = match node {
             Some(node) => {
@@ -595,7 +663,13 @@ impl Shared {
             }
             None => Reach::Unfound,
         };
-        self.core.focus.commit(generation, commit, reach)
+        let before = self.core.stack();
+        let lent = self.core.commit(generation, commit, reach);
+        let after = self.core.stack();
+        if after != before {
+            self.tell_profiles(after);
+        }
+        lent
     }
 
     /// Keeps a late result about the commit `of` in `slot`, or drops it.
@@ -613,6 +687,21 @@ impl Shared {
 }
 
 impl crate::Core {
+    /// The commit's transition: the focus's record, then the settings'
+    /// hold, which judges the line before and after.
+    fn commit(&mut self, generation: FocusGeneration, commit: Commit, reach: Reach) -> Lent {
+        let before = self
+            .focus
+            .line()
+            .map(|line| line.names().cloned().collect());
+        let lent = self.focus.commit(generation, commit, reach);
+        let say_all = matches!(commands::say_all_reads(self), SayAllAtPress::Running(_));
+        if let Some(line) = self.focus.line() {
+            self.settings.committed(before, &line.focus.app, say_all);
+        }
+        lent
+    }
+
     /// The focus's record.
     #[must_use]
     pub const fn focus(&self) -> &Focus {
@@ -642,9 +731,17 @@ impl crate::Core {
         });
         let read = ControlRead::parse(PropertyValues(nothing.collect()));
         let read = read.expect("every property answered");
+        // Core holds no program's name, and no listener told this
+        // window's: it names none.
+        let app = AppName::NotTold;
+        let unnamed = Unnamed {
+            identity: None,
+            window,
+            read,
+        };
         let commit = Commit {
             program,
-            focus: LineEntry::new(None, window, &read),
+            focus: LineEntry::new(unnamed, app),
             walked: Vec::new(),
             met: None,
             accepted: None,
@@ -654,7 +751,7 @@ impl crate::Core {
             None => Reach::Unfound,
         };
         let generation = self.focus.next();
-        self.focus.commit(generation, commit, reach);
+        self.commit(generation, commit, reach);
     }
 }
 
@@ -871,10 +968,10 @@ async fn gain(mut cx: Cx, event: Event) -> Result<(), GaveUp> {
         // "Extensions"), and the foreground entry that empties the last focus
         // accepted (ADR 0003, "The ancestors Core already knows and leaving a
         // window").
-        let walked = line.ancestors.into_iter().map(LineEntry::of).collect();
+        let walked = line.ancestors.into_iter().map(Unnamed::of).collect();
         let commit = Commit {
             program: event.program(),
-            focus: LineEntry::of(heard.element),
+            focus: Unnamed::of(heard.element),
             walked,
             met,
             accepted: Some(element.token().clone()),
@@ -915,7 +1012,7 @@ fn met<N>(line: &Walked<ControlRead, N>, places: &[usize]) -> Result<Option<usiz
 /// `FocusEntered` list for each ancestor entered, outermost first, and the
 /// `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
-async fn commit_and_run(cx: &mut Cx, node: Option<IdRef<Node>>, commit: Commit) {
+async fn commit_and_run(cx: &mut Cx, node: Option<IdRef<Node>>, commit: Commit<Unnamed>) {
     let cuts = commit.met.is_none();
     let Lent { gained, entered } = cx.with(true, |shared| shared.commit_focus(node, commit));
     if cuts {
@@ -977,10 +1074,10 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
     let met = met(&line, &held.places)?;
     let program = found.window.process.map(|pid| Role::Outpost(pid).program());
     let program = program.flatten().ok_or(Unanswered::NotThere)?;
-    let walked = line.ancestors.into_iter().map(LineEntry::of).collect();
+    let walked = line.ancestors.into_iter().map(Unnamed::of).collect();
     let commit = Commit {
         program,
-        focus: LineEntry::of(found),
+        focus: Unnamed::of(found),
         walked,
         met,
         accepted: None,

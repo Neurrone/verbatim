@@ -250,6 +250,7 @@ pub fn node_window(reads: &impl WindowReads, window: isize) -> NodeWindow {
         top_level: WindowHandle::from(reads.root(window)),
         root_owner: WindowHandle::from(reads.root_owner(window)),
         process: owner.serving_process(&reads.class(window), reads, None),
+        program: (owner.thread() != 0).then(|| Pid(owner.process())),
         thread: owner.thread(),
         desktop: window == reads.desktop(),
     }
@@ -907,6 +908,7 @@ mod tests {
                 top_level: WindowHandle(1),
                 root_owner: WindowHandle(1),
                 process: Some(Pid(200)),
+                program: Some(Pid(200)),
                 thread: 100,
                 desktop: false,
             }

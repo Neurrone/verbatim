@@ -16,6 +16,7 @@ mod pump;
 mod queue;
 mod requests;
 mod results;
+mod settings;
 mod things;
 
 use crate::commands::Resolved;
@@ -37,9 +38,10 @@ use verbatim_model::peer::{
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
+use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, WindowHandle};
 
 use crate::machinery::driver::SILENT_FOR;
+use crate::machinery::settings::{ProfileName, Stack};
 use crate::machinery::tickets::after;
 use crate::probe::{Job, Nothing};
 use crate::{
@@ -101,7 +103,7 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let mut rig = Self {
-            driver: Driver::new(Time(0)),
+            driver: Driver::new(Time(0), &ReaderSettings::default()),
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),
@@ -234,6 +236,7 @@ impl Rig {
             }
             Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
             Effect::Cut => "cut".to_owned(),
+            Effect::Profiles(stack) => profiles(&stack),
             Effect::Say(_, fence, speech) => {
                 self.fence = fence;
                 format!("say {}", text(&speech))
@@ -436,6 +439,12 @@ impl Rig {
     }
 }
 
+/// The stack told to speech, as a line.
+fn profiles(stack: &Stack) -> String {
+    let names = stack.names().iter().map(ProfileName::as_str);
+    format!("profiles {}", names.collect::<Vec<_>>().join(" "))
+}
+
 /// The longest time shorter than `time`.
 fn just_under(time: Duration) -> Duration {
     time.saturating_sub(Duration::from_micros(1))
@@ -460,6 +469,7 @@ fn at(peer: Peer, handle: u64) -> NodeWindow {
     };
     NodeWindow {
         process: Some(pid),
+        program: Some(pid),
         ..fixtures::window(handle)
     }
 }

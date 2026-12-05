@@ -22,7 +22,7 @@ use verbatim_model::peer::batch::{Done, Followed, Op, StepOutcome, Vitals};
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{Answer, Asked, Item, PeerGeneration, Role, Time, ToPeer};
 use verbatim_model::request::FollowGroup;
-use verbatim_model::{KeySeq, Pid, UtteranceId, WindowHandle};
+use verbatim_model::{KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::Did;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Ancestor, Platform};
@@ -143,7 +143,7 @@ impl Replay {
                 break;
             }
         }
-        let driver = Driver::new(Time(now.0));
+        let driver = Driver::new(Time(now.0), &ReaderSettings::default());
         let own = [Peer::Supervisor, Peer::Speech].map(|peer| driver.serving(peer));
         let own = own.into_iter().flatten();
         let mut replay = Self {
@@ -435,7 +435,9 @@ impl Replay {
                 self.wake_at = at;
                 return;
             }
-            Effect::AbandonWork(_) => return,
+            // The replay's speaker reads no profiles; the trace notes the
+            // stack told.
+            Effect::AbandonWork(_) | Effect::Profiles(_) => return,
             Effect::Cut => return self.cut(),
             Effect::SendKeys(keys) => return self.send_keys(keys),
             // No recording holds a chord a command pressed.

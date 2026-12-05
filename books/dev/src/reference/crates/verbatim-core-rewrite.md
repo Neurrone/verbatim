@@ -117,8 +117,10 @@ Automation focus the focus job's, any other an event job's ("Handling an event")
 follow ends, or a change of filters fails, `Shared::watch_failed` ends the
 listener, which is then run again. A feature changes what is told by its own
 record alone, and may get an event that only another wanted.
-`Shared.programs` keeps the programs the listener told of, so that the next one
-tells which have closed.
+`Shared.programs` keeps the programs the listener told of, each with its
+`AppName` parsed once from the `Process` item's name, so that the next
+listener tells which have closed and the focus commit names each line
+entry's program ("Settings").
 
 ## The focus
 
@@ -126,7 +128,7 @@ tells which have closed.
 and only the machinery writes it. Its lifecycle is one value: `Starting`, with
 no focus yet; `Live`, with the commit's number, the program whose reader told
 it, its line (the focus and its ancestors, nearest first, each with its
-identity, nearest window and `features::FocusRead`), whether the program's
+identity, nearest window, its program's name and `features::FocusRead`), whether the program's
 node of it was found, with that node and its watch, and the late results
 begun for it; and `Detached` once its node's reader ended, keeping the number
 and the line and no reference. Beside it is the last focus accepted, the
@@ -387,10 +389,12 @@ job pumps. It carries say-all's state at the press, a stamp, from which
 so the command leaves it to speak; say-all is not built, so it never reads.
 
 `core.presses` is the press count, written only by the machinery: as a
-command's entry starts, the same command within NVDA's multi-press timeout
-counts once more, another starts again at 0, and a job that is no command's,
-such as an emulation, forgets it, as does `Forget`. `Presses::count(now)` is
-NVDA's `getLastScriptRepeatCount`.
+command's entry starts, the same command within the `MultiPressTimeout`
+setting, read then, counts once more, another starts again at 0, and a job
+that is no command's, such as an emulation, forgets it, as does `Forget`.
+`Core::press_count` is NVDA's `getLastScriptRepeatCount`, reading the
+setting as it is asked. `Pressed::will_say_all_resume` takes the
+`AllowSkimReadingInSayAll` setting, which the caret commands read as they ask.
 
 The edit field's caret commands, in `features/editable_text.rs`, move by line,
 character and word. Each job reads the caret and its line, sends its key and
@@ -406,6 +410,46 @@ line. `ShellWork::MovePointer` moves the mouse pointer, through
 one is given, which the shell judges as it reads the pointer; it answers
 `PointerMoved::Moved` or `Outside`, or fails with `WorkFailed`. Their tests
 against Windows are owed (test coverage, "Open gaps").
+
+## Settings
+
+`machinery/settings.rs` holds the settings (`core.settings`). Each key is a
+type declared once by `settings!`, with its value and NVDA's default;
+`Profile` holds one optional value per key. `Core::setting::<S>()` reads a
+key through the profile stack, newest first: the profile the user chose,
+say-all's trigger's while say-all reads, then each application profile, the
+focus's program first, then each ancestor's, nearest first, each name once;
+then the base, which is the settings file's `ReaderSettings` passed to
+`Driver::new`; then the key's default. The stack is derived at each read
+from those inputs and is held by no record. A feature reads a setting where
+it uses it and never keeps it.
+
+A program's name is an `AppName`: `Told` with its executable's name
+lower-cased, or `NotTold` for a process not told or told with no name (the
+listener tells each window's owner before the window, so that is an ended
+process or a reader that tells none),
+which enters no trigger. The focus commit copies each entry's name from
+`Shared.programs` by its window's `program`, the process Windows names as
+the window's owner, which for a console window is its client, such as
+`cmd`, as NVDA names it, and not the console host that serves it; a reader
+and its requests go by the serving process. A fixture commit names no
+program. So the committed line names the programs in force, and a profile stays in force after its process exits,
+until the next commit. Two processes under one name share its profile; a
+process id used again is named by its newest `Process` item.
+
+While the committed focus is in Verbatim's own program (`verbatim`, the
+executable `verbatim-app` builds), the hold keeps the application names, and
+whether say-all read, of the last line outside it; leaving returns the stack
+to the line. A first focus inside it, with none before outside, holds
+nothing. Only the commit writes the hold.
+
+`Cx::set_setting::<S>(value, &Pressed)` writes into the stack's newest
+layer, or the base when none is in force, and writes nothing when the stack
+already gives the value, so no profile takes a copy of a lower layer's. A
+commit whose stack differs from the one before it emits `Effect::Profiles`,
+in order with its speech, for the speech process. No profile is loaded from
+the settings file yet; tests add them with `Core::add_profile` and choose
+one with `Core::choose_profile`.
 
 ## Tests
 

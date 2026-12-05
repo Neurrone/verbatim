@@ -201,6 +201,15 @@ pub struct NodeWindow {
     /// cannot be read, as for a console whose client runs as another user:
     /// no reader serves a request on the node (Claude, 2026-11-27).
     pub process: Option<Pid>,
+    /// The program the window is of: the process Windows names as its
+    /// owner (`GetWindowThreadProcessId`), which for a console window is
+    /// its client, such as `cmd`, not its console host, as NVDA names a
+    /// console window's program (`NVDAObjects/UIA/__init__.py` 2335 to
+    /// 2344). Core names a program's profiles by it, never a reader. `None`
+    /// for no window, and where it was not read: a tell's window facts
+    /// carry none (Claude, 2026-12-05).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<Pid>,
     /// The thread Windows names as its owner, which keys its backend
     /// verdict.
     pub thread: u32,
@@ -1241,6 +1250,7 @@ mod tests {
                 top_level: WindowHandle(5),
                 root_owner: WindowHandle(5),
                 process: Some(Pid(9)),
+                program: Some(Pid(9)),
                 thread: 2,
                 desktop: false,
             },

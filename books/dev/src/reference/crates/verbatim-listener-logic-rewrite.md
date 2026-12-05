@@ -20,6 +20,12 @@ checks.
   endings of the requests it was to answer. Nothing of a process is told after
   its exit. The follow's opening names the processes Core knows already, and the
   listener tells of those that have exited, by their ids and creation times.
+- Core is likewise told of a window's owner (`NodeWindow::program`) before the
+  first event or answer that names the window, a console window's owner being
+  its client, which may never be an event's process. A worker reads each owner
+  as it reads the window (`Programs`), so a read never replaces a process the
+  listener knows by that id; one that exited after its read is known again,
+  and its wait reports the exit at once.
 - An event from a hung window is dropped and reported, as an event of the kind
   `HungWindow`, except those that end something.
 - A foreground event whose window is not in front yet holds the MSAA events

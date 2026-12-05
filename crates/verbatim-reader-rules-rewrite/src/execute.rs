@@ -11,10 +11,11 @@ use verbatim_model::peer::batch::{
     Ancestry, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
     NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, View, Walk, WalkEnd,
 };
-use verbatim_model::peer::{Bound, Id, IdRef};
+use verbatim_model::peer::{Bound, Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
 
 use crate::arena::{Arena, Held, Names, Node};
+use crate::event::read_program;
 use crate::node::Finder;
 use crate::platform::{self, CallError, Platform, Transit};
 use crate::run::{Found, Opened, Run};
@@ -115,10 +116,16 @@ impl<P: Platform> Segment<'_, P> {
                 return;
             }
             let mut found = Found::default();
-            let outcome = match self.step(platform, step, &mut found) {
+            let mut outcome = match self.step(platform, step, &mut found) {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unanswered) => unanswered.into(),
             };
+            let programs = &mut self.run.programs;
+            outcome.names_ids(&mut |named| {
+                if let Some(window) = named.window() {
+                    read_program(platform, programs, &window);
+                }
+            });
             self.run.answer_with(outcome, found);
         }
     }

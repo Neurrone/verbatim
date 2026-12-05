@@ -10,6 +10,7 @@ use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 
+use crate::event::Running;
 use crate::execute::Segment;
 
 /// Why a call has no answer.
@@ -119,6 +120,10 @@ pub struct WindowFacts {
     /// The process that serves it, a console window's being its console
     /// host; `None` when it cannot be read.
     pub process: Option<Pid>,
+    /// The process Windows names as its owner, a console window's being
+    /// its client (`verbatim_model::request::NodeWindow::program`); `None`
+    /// when it cannot be read.
+    pub program: Option<Pid>,
     /// The thread that owns it.
     pub thread: u32,
     /// Whether it is visible.
@@ -282,6 +287,8 @@ pub trait Platform: Sized {
 
     /// A window's facts, `None` for one that does not exist.
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts>;
+    /// What Windows says of a process, `None` once it has ended.
+    fn running(&mut self, process: Pid) -> Option<Running>;
     /// A window's ancestor.
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle>;
     /// The desktop window.

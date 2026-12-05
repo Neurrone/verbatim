@@ -15,6 +15,7 @@ pub(crate) mod peers;
 pub(crate) mod queue;
 #[cfg(feature = "sim")]
 mod reads;
+pub mod settings;
 pub(crate) mod speech;
 pub(crate) mod thing;
 pub(crate) mod tickets;

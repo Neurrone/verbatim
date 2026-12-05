@@ -206,8 +206,61 @@ the end of [Braille](../nvda/braille.md).
 Configuration profiles and triggers (app, say-all, manual;
 queue-synchronized application to speech). NVDA:
 [Configuration and profiles](../nvda/config-and-profiles.md).
-Verbatim: **not yet (configurability phase)** — `verbatim-config` holds `settings.toml`
-alone; the layering and trigger semantics are undesigned.
+Verbatim: **partly built** in the rewrite's Core
+([crate guide](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/crates/verbatim-core-rewrite.md),
+"Settings"): every setting is read through a stack derived at each read,
+the user's choice, say-all's trigger, then an application profile for each
+program on the focus line, the focus's program first, then the base, as
+NVDA's `config.conf` reads (`nvda/source/config/__init__.py` 1178-1240). A
+program is named as NVDA's `appName` names it, its executable lower-cased
+without its extension (`nvda/source/appModuleHandler.py` 158-176), a
+console window by its client program, such as `cmd`, not its console host,
+as NVDA takes a console window's process from the window
+(`nvda/source/NVDAObjects/UIA/__init__.py` 2335-2344), and
+every program on the line enters its trigger, as NVDA enters the app
+module of each focus ancestor and then the focus
+(`nvda/source/api.py` 151-154). A write goes to the newest profile unless
+the stack already gives the value (`nvda/source/config/__init__.py`
+1355-1366 and 1442-1446). While the focus is in Verbatim's own windows, the
+application profiles of the program they were opened from stay in force, as
+NVDA suspends its triggers (`nvda/source/appModuleHandler.py` 418-428 and
+448-452). Not built: the settings file's profile sections and new keys,
+which are Dickson's to decide, so no profile is loaded yet; the settings
+dialog's choice of a profile; and say-all, whose trigger is in the stack but
+never entered.
+
+Differences:
+
+- Say-all's profile and a program's both set a key, and the program
+  changes during say-all, so the program's trigger is entered after
+  say-all's. NVDA: the newest entered wins, so a program setting rate 60
+  over say-all's 40 reads on at rate 60 (`nvda/source/config/__init__.py`
+  895-902). Verbatim: say-all's always wins, so it reads on at rate 40.
+  Accepted (Dickson, 2026-12-05).
+- Two programs on one focus line both have profiles setting one key, and
+  the outer was entered after the inner, as when a program's window comes
+  to the focus line inside another's after the inner's. NVDA: the outer,
+  entered newest, wins, so the focus is read at the outer program's rate.
+  Verbatim: the focus's program wins, the line's order deciding, so it is
+  read at the inner program's rate. Pending (Claude, 2026-12-05).
+- Verbatim's settings window is opened from Notepad and left open, and the
+  user switches to Word, whose profile sets a faster rate. NVDA: Word is
+  read at Notepad's rate until the settings window closes
+  (`nvda/source/appModuleHandler.py` 448-452). Verbatim: Word is read at its
+  own faster rate at once, since the hold ends when the focus leaves
+  Verbatim's windows. Pending (Claude, 2026-12-05); it ends when Verbatim's
+  GUI tells Core as a holding window opens and closes, an input built with
+  the first such window (Dickson, 2026-12-05).
+- Any window of Verbatim's own program holds the profiles. NVDA: only its
+  settings dialogs, the profiles dialog, the browse mode elements list and
+  find dialog and its menu hold them
+  (`nvda/source/gui/settingsDialogs.py` 157, `nvda/source/gui/configProfiles.py`
+  20, `nvda/source/browseMode.py` 1482, `nvda/source/cursorManager.py` 56,
+  `nvda/source/gui/__init__.py` 1015-1017), so in its other windows, such as
+  a message box, the stack is NVDA's own program's and its settings are read
+  at that profile's rate. Verbatim: every one of its windows keeps the rate
+  of the program it was opened from. Pending (Claude, 2026-12-05); it ends
+  with the same input (Dickson, 2026-12-05).
 
 ### A settings file that fails to load
 

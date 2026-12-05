@@ -72,6 +72,7 @@ pub fn window() -> NodeWindow {
         top_level: WindowHandle(4),
         root_owner: WindowHandle(4),
         process: Some(APP),
+        program: None,
         thread: 41,
         desktop: false,
     }

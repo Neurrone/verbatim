@@ -22,6 +22,7 @@ use crate::machinery::links::{Deliver, Halt, Owner, Posed};
 use crate::machinery::queue::{Entry, Front, Resume, Run, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::{Read, Reads};
+use crate::machinery::settings::MultiPressTimeout;
 use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::Awaited;
 use crate::machinery::tickets::after;
@@ -126,7 +127,10 @@ impl Shared {
         // NVDA counts a press as its script starts (`scriptHandler.py` 283
         // to 291).
         if next.kind == Kind::Command {
-            self.core.presses.started(next.job.command(), self.core.now);
+            let timeout = self.core.setting::<MultiPressTimeout>();
+            self.core
+                .presses
+                .started(next.job.command(), self.core.now, timeout);
         }
         self.core.queue.begin(Front {
             fence: next.fence,

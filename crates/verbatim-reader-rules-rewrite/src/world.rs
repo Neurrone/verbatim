@@ -9,12 +9,15 @@ use verbatim_model::peer::{RequestNumber, Time};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_world::format::{Action, ElementId, Hwnd, ObjectId, Subject, Unit, Value as Recorded};
+use verbatim_world::format::{
+    Action, ElementId, Hwnd, ObjectId, ProcessEvent, Subject, Unit, Value as Recorded,
+};
 use verbatim_world::{
     Access as Reading, Ancestor as Above, CacheRequest, Cached, Condition as View, Deed, Endpoint,
     Range, Refusal, Server, SimTime, Walk as Step,
 };
 
+use crate::event::Running;
 use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
     ThreadWindows, Value, Walk, WindowFacts,
@@ -494,11 +497,26 @@ impl Platform for WorldPlatform {
         Some(WindowFacts {
             class: facts.class,
             process: Some(Pid(facts.pid)),
+            // A recorded window's process is its owner's, as
+            // `GetWindowThreadProcessId` answers.
+            program: Some(Pid(facts.pid)),
             thread: facts.tid,
             visible: facts.visible,
             topmost: facts.exstyle & TOPMOST != 0,
             // Verbatim does not run as a world is recorded.
             hidden_frame: false,
+        })
+    }
+
+    fn running(&mut self, process: Pid) -> Option<Running> {
+        let Pid(pid) = process;
+        let process = self.read(|server, now| server.process(now, pid)).ok()?;
+        (process.event == ProcessEvent::Start).then(|| Running {
+            created: process.created,
+            identity: match process.refused {
+                Some(_) => String::new(),
+                None => process.identity,
+            },
         })
     }
 

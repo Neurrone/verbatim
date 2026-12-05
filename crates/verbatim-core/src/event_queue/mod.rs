@@ -104,6 +104,8 @@ impl RequestWindow {
             top_level: self.top_level,
             root_owner: self.root_owner,
             process: Some(self.process),
+            // The old Core names no program by its window.
+            program: None,
             thread: self.thread,
             desktop: false,
         }

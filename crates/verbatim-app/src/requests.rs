@@ -206,6 +206,7 @@ mod tests {
             top_level: WindowHandle(5),
             root_owner: WindowHandle(5),
             process: Some(Pid(9)),
+            program: Some(Pid(9)),
             thread: 1,
             desktop: false,
         };

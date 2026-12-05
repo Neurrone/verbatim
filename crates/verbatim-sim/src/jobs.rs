@@ -85,6 +85,7 @@ pub(crate) fn at(peer: Peer, window: u64) -> NodeWindow {
     };
     NodeWindow {
         process,
+        program: process,
         ..fixtures::window(window)
     }
 }

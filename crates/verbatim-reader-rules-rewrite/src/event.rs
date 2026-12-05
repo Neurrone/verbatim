@@ -60,6 +60,25 @@ pub struct Running {
     pub identity: String,
 }
 
+/// The processes windows name as their owners
+/// (`verbatim_model::request::NodeWindow::program`), each read as its window
+/// is, so that its root knows each before Core is told what names it, as it
+/// does an event's process. One that had ended is not among them.
+// PERF(port): read again for each window read, as a worker keeps nothing.
+pub type Programs = BTreeMap<Pid, Running>;
+
+/// Reads the process a window names as its owner into `programs`.
+pub fn read_program<P: Platform>(platform: &mut P, programs: &mut Programs, window: &NodeWindow) {
+    let Some(pid) = window.program else {
+        return;
+    };
+    if let std::collections::btree_map::Entry::Vacant(entry) = programs.entry(pid)
+        && let Some(running) = platform.running(pid)
+    {
+        entry.insert(running);
+    }
+}
+
 impl About {
     /// The event as Core is told it, with nothing found.
     #[must_use]
@@ -191,6 +210,8 @@ pub struct CheckedEvent<E> {
     pub element: Transit<E>,
     /// Its nearest window, in which its root can keep it.
     pub place: Option<NodeWindow>,
+    /// That window's owner ([`Programs`]).
+    pub programs: Programs,
     /// That window's facts.
     pub window: TellWindow,
     /// The probe of its window that stands, when its class does not say.
@@ -230,6 +251,7 @@ impl<E: Clone> EventCheck<E> {
         let mut found = CheckedEvent {
             element: self.element.clone(),
             place: None,
+            programs: Programs::new(),
             window: TellWindow::NoWindow,
             about: self.about.clone(),
             runtime_id: self.runtime_id.clone(),
@@ -259,6 +281,9 @@ impl<E: Clone> EventCheck<E> {
         }
         found.window = acceptance(platform, window);
         found.place = place(platform, window).ok().map(|(window, _)| window);
+        if let Some(place) = &found.place {
+            read_program(platform, &mut found.programs, place);
+        }
         if focus {
             self.focus_reads(platform, &element, &mut found);
         }

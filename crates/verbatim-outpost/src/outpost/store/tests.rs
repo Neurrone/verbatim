@@ -32,6 +32,7 @@ fn focus(nodes: &[NodeId]) -> OutpostToCore {
             top_level: window,
             root_owner: window,
             process: None,
+            program: None,
             thread: 0,
             desktop: false,
         },

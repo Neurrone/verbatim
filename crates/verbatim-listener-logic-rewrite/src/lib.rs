@@ -22,7 +22,7 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
-    About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object,
+    About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs, Running,
 };
 use verbatim_reader_rules_rewrite::execute::of_worker;
 use verbatim_reader_rules_rewrite::platform::Transit;
@@ -264,6 +264,8 @@ impl<E: Clone> Listener<E> {
             };
             run.answer(outcome);
         }
+        let programs = run.take_programs();
+        self.know_programs(programs);
         self.reader.answer(slot, run);
     }
 
@@ -340,17 +342,45 @@ impl<E: Clone> Listener<E> {
     fn awaits(&mut self, about: &About) -> bool {
         let passes = self.passes(about.kind, about.process);
         if let (Some(number), Some(running)) = (passes, &about.running) {
-            let process = ProcessKey {
-                pid: about.process,
-                created: running.created,
-            };
-            if self.know(process) {
-                let identity = running.identity.clone();
-                let item = Item::Process { process, identity };
-                self.reader.tell(number, item);
-            }
+            self.tell_process(number, about.process, running);
         }
         passes.is_some() && self.apps.contains_key(&about.process)
+    }
+
+    /// Knows the processes that windows about to be sent name as their
+    /// owners, as it knows an event's: a console window's is its client,
+    /// which may never be an event's process. A worker read them before
+    /// what this root has taken since, so one whose id it knows is judged
+    /// by its events and exits alone, and none replaces it. One that has
+    /// exited since it was read is known again, and its wait reports the
+    /// exit at once ([`Effect::Await`]).
+    fn know_programs(&mut self, programs: Programs) {
+        let Some(desktop) = &self.desktop else {
+            return;
+        };
+        let number = desktop.number;
+        let ignored = &desktop.filters.ignored;
+        let apps = &self.apps;
+        let new = programs.into_iter();
+        let new: Vec<_> = new
+            .filter(|(pid, _)| !ignored.contains(pid) && !apps.contains_key(pid))
+            .collect();
+        for (pid, running) in new {
+            self.tell_process(number, pid, &running);
+        }
+    }
+
+    /// Tells Core of a process it does not know, before what names it.
+    fn tell_process(&mut self, number: RequestNumber, pid: Pid, running: &Running) {
+        let process = ProcessKey {
+            pid,
+            created: running.created,
+        };
+        if self.know(process) {
+            let identity = running.identity.clone();
+            let item = Item::Process { process, identity };
+            self.reader.tell(number, item);
+        }
     }
 
     /// Watches a process for its exit; whether it is a new one. The process
@@ -429,6 +459,7 @@ impl<E: Clone> Listener<E> {
             runtime_id,
             element,
             place: of,
+            programs,
             window,
             probe,
             keyboard_focus,
@@ -472,6 +503,7 @@ impl<E: Clone> Listener<E> {
             kept,
             previous_sibling,
         };
+        self.know_programs(programs);
         self.tell(Tell {
             checked: Some(checked),
             ..about.tell(object, window)

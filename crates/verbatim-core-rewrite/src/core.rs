@@ -4,6 +4,7 @@
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
+use verbatim_model::ReaderSettings;
 use verbatim_model::peer::{RequestNumber, Time};
 
 use crate::features::Features;
@@ -12,6 +13,7 @@ use crate::machinery::focus::Focus;
 use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
+use crate::machinery::settings::{MultiPressTimeout, Settings};
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
@@ -29,6 +31,8 @@ pub struct Core {
     pub(crate) focus: Focus,
     /// The press count, the machinery's own.
     pub(crate) presses: Presses,
+    /// The settings and profiles, read through the stack.
+    pub(crate) settings: Settings,
     // The driver's own.
     pub(crate) queue: Queue,
     pub(crate) keys: KeyLine,
@@ -41,12 +45,13 @@ pub struct Core {
 }
 
 impl Core {
-    pub(crate) fn new(now: Time, timers: Timers) -> Self {
+    pub(crate) fn new(now: Time, timers: Timers, file: &ReaderSettings) -> Self {
         Self {
             peers: Peers::default(),
             features: Features::default(),
             focus: Focus::default(),
             presses: Presses::default(),
+            settings: Settings::new(file),
             queue: Queue::default(),
             keys: KeyLine::default(),
             links: Links::default(),
@@ -82,6 +87,15 @@ impl Core {
     #[must_use]
     pub const fn presses(&self) -> &Presses {
         &self.presses
+    }
+
+    /// How many times the command running was run again before it, each
+    /// within the multi-press timeout read now: NVDA's
+    /// `getLastScriptRepeatCount` (`scriptHandler.py` 304 to 311).
+    #[must_use]
+    pub fn press_count(&self) -> u32 {
+        let timeout = self.setting::<MultiPressTimeout>();
+        self.presses.count(self.now, timeout)
     }
 
     /// Whether a command waits, NVDA's `isScriptWaiting`.

@@ -16,7 +16,7 @@ use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
     Answer, Item, Outcome, Part, PeerGeneration, RequestNumber, Role, Time,
 };
-use verbatim_model::{KeySeq, Pid, UtteranceId, WindowHandle};
+use verbatim_model::{KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
 
 use crate::Process;
 use crate::check::{Broken, Report, Reports, Rule, Wrong};
@@ -320,7 +320,7 @@ fn said(panic: &(dyn Any + Send)) -> &str {
 
 impl Sim {
     pub(crate) fn new(profile: Profile, chooser: Chooser) -> Self {
-        let core = Driver::new(Time(0)).disturbing();
+        let core = Driver::new(Time(0), &ReaderSettings::default()).disturbing();
         let own = |peer| core.serving(peer).expect("it runs as long as Core");
         let (supervisor, speech) = (own(Peer::Supervisor), own(Peer::Speech));
         let (found, reports) = channel();

@@ -14,6 +14,7 @@ fn read(node: u64, values: Vec<(PropertyId, PropertyValue)>) -> NodeRead {
             top_level: WindowHandle(5),
             root_owner: WindowHandle(5),
             process: Some(Pid(9)),
+            program: None,
             thread: 1,
             desktop: false,
         },
