@@ -5,7 +5,7 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
-- [The state plan](../porting/state.md): the planned records this phase builds (the committed focus and its `FocusKind` variants, the navigator, the start marker, say-all, menus, the typed word, `Application` with its hung windows, terminals and progress bars, `Foreground`, `Keys`' strokes, the speech process and the settings); a record the plan lacks is shaped there first.
+- [The state plan](../porting/state.md): the planned records this phase builds (the committed focus with each line entry's behaviours and their facts, the navigator, the start marker, say-all, menus, the typed word, `Application` with its hung windows, terminals and progress bars, `Foreground`, `Keys`' strokes, the speech process and the settings); a record the plan lacks is shaped there first.
 - [The rewrite's design](../design/rewrite/design.md), above all "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions" and "Source organization".
 - [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where state lives", "Input handled out of turn", "The speech process", "How the source is organized" and "Verification".
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md): Core stays the one judge of keys and focus.
@@ -535,7 +535,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 ### Terminals
 
 - [ ] Terminal reading in Core's `features/terminal/` on NVDA's loop (`nvda/source/NVDAObjects/behaviors.py:372` to 636, with `diffHandler.py` and `NVDAObjects/UIA/winConsoleUIA.py`): wait for a change, read, compare with the one previous text, queue the inserted lines' speech. Core keeps the one previous text, at most one read out and whether a change was told since it began; the outpost reads at Core's request and keeps nothing; the inserted lines join the event queue with the queue's own fence.
-- [ ] The rebuild's structural rules: the reading lives in the committed focus's `FocusKind`, so no second reset path exists; the terminal stores no fence, cut time, spoken flag or follow token and asks the queue at its entry's turn; every answer and queue policy names the terminal's case with no catch-all; reading never waits on speech, nor speech on reading.
+- [ ] The rebuild's structural rules: the reading lives in the facts of the committed focus's `Terminal` behaviour, so no second reset path exists; the terminal stores no fence, cut time, spoken flag or follow token and asks the queue at its entry's turn; every answer and queue policy names the terminal's case with no catch-all; reading never waits on speech, nor speech on reading.
 - [ ] Before the build: a recording confirming the screen ends at the document's end in both terminals, and NVDA captures for every expectation that moves to NVDA's speech.
 - [ ] The skip count exact where that is easy and cheap, otherwise an estimate (Dickson, 2026-11-20).
 - [ ] The comparison of an old and a new screen bounded below quadratic time (U5), with generated invariant tests: it gives back the new screen exactly.
