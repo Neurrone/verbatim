@@ -186,7 +186,8 @@ processes, every exception attributed.
 - The reducer parses every outpost frame on its own thread, whatever its
   size, with no wake-up of its own: a few microseconds for the common
   messages. A terminal read's answer carries its text and colours in the
-  frame's raw section (`docs/design/communication.md`, section 4.2), so a
+  frame's raw section ([verbatim-process](crates/verbatim-process.md),
+  "Why the transport is built this way"), so a
   whole-document read of 9,031 rows takes 0.07 to 0.09 ms for 0.29 MB of
   Latin text and 0.09 to 0.13 ms for 0.36 MB of Cyrillic, and an ordinary
   read with its screen's 30 rows of 120 colour runs 0.03 to 0.04 ms
@@ -1063,29 +1064,6 @@ the entries run on the dumping thread after the lock is released. Each
 recorded input allocates one link, where the window's list grew in place
 before.
 
-### Threads after the output build
-
-Debug builds, 2026-10-31, after the output ownership build
-(`books/dev/src/explanation/design/ownership.md`), wakes and processor time per trace.
-
-- `measure_speech_real` with audible output, traced over 60 s: the audio
-  thread 12,467 wakes and 805 ms; the synth thread 1,346 and 1,400 ms; the
-  reducer 2,615 and 591 ms; the speech queue thread 1,524 and 136 ms; the
-  audio events thread 1,155 and 130 ms.
-- `measure_keys_notepad`, traced over 80 s: the audio thread 11,995 and
-  1,034 ms; the reducer 4,760 and 1,106 ms; the synth thread 1,967 and
-  1,980 ms; the audio events thread 1,317 and 198 ms.
-- Every push of a synth chunk wakes the audio thread, against the rule
-  not to raise wake-ups on the speech path, roughly twice the wake-ups of
-  a mixer woken only when the device waits for audio ([the product phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/product.md), "Speech and audio").
-  These traces ran in test audio mode, whose silent device wakes the
-  audio thread every 10 ms while playing.
-- Warnings "the device ran dry" per scenario run, three runs:
-  `settings_dialog_keys` 0, 0, 0; `theme_panel` 1, 1, 1;
-  `switch_to_onecore` 0, 0, 0; `menu_and_settings_dialog` 0, 0, 0;
-  `terminal_settings_page` 0, 0, 2; `crash_recovery`'s synthesizer host
-  step 0, 0, 0; `notepad_say_all` 1, 0, 2.
-
 ### A caret move, UIA
 
 A caret key the application has already handled (Right Arrow), answered
@@ -1807,8 +1785,8 @@ machine, three runs, medians in µs over both terminals:
   lines: the read, 2,061 to 2,279 bytes, 42 to 44, then the count read of
   as many bytes, 57 to 64 (one run, 2026-11-27).
 
-Every case is within the reducer's budget of 2 ms a step
-(`docs/design/communication.md`, decision 9) at the median; the
+Every case is within the reducer's budget of 2 ms a step (verbatim.exe's
+relay, above) at the median; the
 full-screen program's exit, its read the whole document, comes nearest
 (1,838 to 1,855 µs on 2026-11-27, its slowest runs 2.2 to 2.3 ms).
 The alignment of a whole document stays on the reducer (Dickson,
