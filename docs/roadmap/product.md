@@ -600,7 +600,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 ### Outpost retirement
 
-- [ ] At most one outpost serves an application at any time (Dickson, 2026-10-29): the replacement starts only once the old process has exited, the old one killed 1 second after its shutdown message (Dickson, 2026-11-06); a simulator invariant checks it.
+- [ ] At most one outpost serves an application at any time (Dickson, 2026-10-29): the replacement starts only once the old process has exited, the old one killed 1 second after its shutdown message (Dickson, 2026-11-06); a unit test checks it.
 - [ ] An outpost ends only when its application exits, when it fails or stops answering, or when Verbatim exits, never for being idle (Dickson, 2026-11-10); outposts' memory is bounded without idle retirement.
 - [ ] The supervisor learns an application's exit once.
 - [ ] Retirement only on evidence that the fault is Verbatim's (Dickson, 2026-11-05): an outpost that looks stuck checks itself with a fresh worker making one cheap call; only if that sticks does a one-shot check process make the same call; the check answering while the outpost is stuck means retire, the check stuck too means the application is at fault, and the outpost's threads are capped while it waits. Both observations are taken at the same time, so an application that recovers between them never gets a healthy outpost retired.

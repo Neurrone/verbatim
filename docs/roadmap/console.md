@@ -52,7 +52,7 @@ Every row of the port list in this phase (14 rows), one item per behaviour, with
 
 ## Verification
 
-- The console's own tests: evaluate, inspect, speak and bind a gesture against the simulator.
+- The console's own tests: evaluate, inspect, speak and bind a gesture over a replayed recording.
 - Live end-to-end: from the console, inspect the focused object, walk its tree, speak and bind a gesture against a live Verbatim, without restarting anything.
 - Matrix cells: none of its own; it calls the same steps as every extension.
 

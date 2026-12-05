@@ -292,7 +292,7 @@ enum Ducking { Off, Ducking, Ducked, Releasing { due: Due } }
 
 ## Invariants no type holds
 
-Each is kept by an owner's end, an id checked on arrival, one in-turn transition, or a simulator invariant, never by a lookup that can silently miss. Each stays for the reason given; the lifecycle-outermost rule and queue first removed the rest.
+Each is kept by an owner's end, an id checked on arrival, or one in-turn transition, never by a lookup that can silently miss. Each stays for the reason given; the lifecycle-outermost rule and queue first removed the rest.
 
 - A request in flight names a live peer generation: the peer's end consumes its `Generation` and answers each ticket `ReaderEnded`. It stays because a request has two owners, the asker and the peer, in two records.
 - Every id a record names belongs to its peer's current generation; an ask naming an ended one is answered "not there" by Core. It stays because records outlive the peer generations whose ids they name.

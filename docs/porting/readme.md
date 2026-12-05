@@ -34,7 +34,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 - [Text](text.md): how NVDA's `TextInfo` code is ported over [the text interface](../design/rewrite/text-interface.md).
 - [Speech and phrases](speech.md): composing speech in Core, `msg!`, and what the speech process owns.
 - [Extensions and built-ins](extensions.md): what is an extension, how a built-in module is laid out and written.
-- [Tests, scenarios and recordings](verification.md): what a ported behaviour carries to prove it.
+- [Tests, scenarios and recordings](verification.md): what a ported behaviour carries to prove it, and how to replay a recording.
 - [Don't translate](dont-translate.md): NVDA mechanisms replaced rather than ported.
 - [The port list](port-list/readme.md): every script, event handler, application module, class, key binding, setting, dialog and menu item in NVDA's source, with its phase and ruling.
 - [Markers and the per-item record](markers.md): `TODO(port)`, `PERF(port)`, and what each finished item records for the measures.

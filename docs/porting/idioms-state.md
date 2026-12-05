@@ -55,7 +55,7 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 ### Process-wide mode flag or guard repeated at every site
 
 - NVDA: reads `globalVars.appArgs.secure` or checks `objectBelowLockScreenAndWindowsIsLocked` at each use, about 30 and 60 sites. `utils/security.py:155`; `addonHandler/packaging.py:49`.
-- Verbatim: the instance's mode is parsed once at start into a type that decides which roots, commands and menu entries exist, held by an allowlist test; the lock-screen guard is one filter at Core's send and arrival boundary, with a simulator invariant.
+- Verbatim: the instance's mode is parsed once at start into a type that decides which roots, commands and menu entries exist, held by an allowlist test; the lock-screen guard is one filter at Core's send and arrival boundary, with a record test.
 - Trap: a flag read in every process is a copy per process, and a guard missed at one of sixty sites leaks content.
 
 ```rust

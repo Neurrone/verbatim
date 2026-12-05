@@ -4,7 +4,7 @@ Part of [the porting guide](../readme.md). Every test of today's Core, readers, 
 
 `rulings.tsv` has one row per test: its file, its name, the behaviour it protects, the ruling (`scenario`, `record-test`, `simulator`, `matrix`, `kept` or `obsolete`), the phase that needs it (`slice` or `later`) and, where one is needed, the reason.
 
-- A ruling is a proposal, most of them made from the test's name and its assertions' first lines. Read the test's body before deleting it, and correct its row.
+- A ruling is a proposal, most of them made from the test's name and its assertions' first lines. Read the test's body before deleting it, and correct its row. A `simulator` row becomes `scenario` or `record-test`.
 - `python -I docs/porting/regressions/list.py . <tests.jsonl>` lists the tests as they stand, and `python -I docs/porting/regressions/check.py <tests.jsonl> docs/porting/regressions/rulings.tsv` fails on a test with no row or a row with no test. A carried test's row is deleted with the test.
 
 ## Who carries the slice's rows

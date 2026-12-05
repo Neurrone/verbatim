@@ -30,4 +30,4 @@ Part of [the porting guide](readme.md). How to decide that an NVDA behaviour is 
 
 ## Verifying a built-in
 
-As Core's features are ([Tests, scenarios and recordings](verification.md)): scenarios, recordings and a snapshot in the module's folder, the real module run in the simulator, NVDA's own app module or `globalCommands` script as the reference, live end-to-end scenarios for its application, and the guest test helper for unit tests. A synthesizer passes the synthesizer contract suite.
+As Core's features are ([Tests, scenarios and recordings](verification.md)): scenarios, recordings and a snapshot in the module's folder, replayed with the real module, NVDA's own app module or `globalCommands` script as the reference, live end-to-end scenarios for its application, and the guest test helper for unit tests. A synthesizer passes the synthesizer contract suite.
