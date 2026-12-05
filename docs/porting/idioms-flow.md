@@ -7,7 +7,7 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 ### Send a key, then poll until the value changes
 
 - NVDA: passes the key, then polls a value with short sleeps until it changes, a time limit passes, a script waits, or a focus is pending. `editableText.py:181` (`_caretMovementScriptHelper`, the wait at 70 to 163); `NVDAObjects/window/winword.py:1746`; `NVDAObjects/window/excel.py:1205`; `JABHandler.py:1166`; `NVDAObjects/UIA/wordDocument.py:973`.
-- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer arrives it sends the key and asks the watch in one call, `cx.send_key_then_ask`, with an `AfterKey` that begins with `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. A waiting command or focus ends the watch, as NVDA's `isScriptWaiting` and pending-focus checks do, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a caret watch is then never asked (`NoAnswer::KeySent`), so the job says nothing. For any value but the caret, the job sends the key with `cx.send_key()?`; how it waits for the value is undecided (index, "Undecided").
+- Verbatim: Core's process is the one sender of every key (Dickson, 2026-12-04; the design's "What Core may ask"). The key's job decides the key's fate in Core's order and asks its starting read, which mints the starting point; in the step that answer arrives it sends the key and asks the watch in one call, `cx.send_key_then_ask`, with an `AfterKey` that begins with `WaitForCaret` from that point, in which the outpost polls every 10 ms until the effect shows or the bound passes, does the after-read the job asked for, and answers once. The shell applies a step's effects in the order emitted, so the stroke goes before the watch's `Ask` is written. A waiting command or focus ends the watch, as NVDA's `isScriptWaiting` and pending-focus checks do, judged in Core. The held key's 150 ms release, a `Due` in the key line from its press, sends the stroke whatever the queue's front, and a caret watch is then never asked (`KeyEffect::KeySent`), so the job says nothing. For any value but the caret, the job sends the key with `cx.send_key()?`; how it waits for the value is undecided (index, "Undecided").
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 The code is the caret example in `crates/verbatim-core-rewrite/src/lib.rs`, which is compiled.
@@ -111,12 +111,12 @@ let moved = match cx.ask(node, by_text_pattern).await {
     Ok(moved) => moved,
     Err(_) => match cx.ask(node, by_object_model).await {
         Ok(moved) => moved,
-        Err(NoAnswer::Unsupported) => {
+        Err(NotRead::Step(StepFailed::Refused(StepRefusal::Unsupported))) => {
             cx.say(msg!("no-sentences", "Navigating by sentence not supported in this document"));
             cx.send_key()?;
             return Ok(());
         }
-        Err(why) => return Err(why),
+        Err(why) => return Err(why.into()),
     },
 };
 ```

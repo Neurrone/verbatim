@@ -6,8 +6,8 @@ use super::super::batch::{
     CompareSelection, Condition, Descendants, EffectTest, FindText, Holds, IsOneOf, Locate,
     MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS,
     MAX_WHOLE_UNITS, MIN_POLL_US, Malformed, Move, MoveBySentence, Op, Point, PointOf, Read,
-    ReadColours, ReadRange, ReadText, Related, Select, StepPlace, Subject, Test, Through, View,
-    Visible, WaitForCaret, Walk,
+    ReadColours, ReadRange, ReadText, Related, Sealed, Select, StepPlace, Subject, Test, Through,
+    View, Visible, WaitForCaret, Walk,
 };
 use super::super::fixtures::sent;
 use super::super::{Anchor, Baseline, IdRef};
@@ -111,7 +111,7 @@ fn find(subject: Subject, at: Point, read: u8, limit: u8, calls: u8) -> FindText
 /// One step of each kind that answers something a later step may name, and
 /// a barrier, which answers nothing one may.
 fn earlier() -> Vec<Op> {
-    let focus = || Subject::Focus;
+    let focus = || Subject::Focus(Sealed::fixture());
     vec![
         Read {
             subject: focus(),
@@ -290,7 +290,7 @@ fn each_point_comes_from_one_kind_of_step() {
     ] {
         for place in [CARET, VISIBLE, TEXT, MOVE] {
             let locate = Locate {
-                subject: Subject::Focus,
+                subject: Subject::Focus(Sealed::fixture()),
                 at: Point::Of(place, point),
             };
             let made = after_them(locate.into(), None).is_ok();
@@ -303,7 +303,7 @@ fn each_point_comes_from_one_kind_of_step() {
 fn a_comparison_and_a_colour_read_name_the_steps_they_need() {
     let compare = |before, after| {
         let op = CompareSelection {
-            subject: Subject::Focus,
+            subject: Subject::Focus(Sealed::fixture()),
             before,
             after,
         };
@@ -311,7 +311,7 @@ fn a_comparison_and_a_colour_read_name_the_steps_they_need() {
     };
     let colours = |screen, top| {
         let op = ReadColours {
-            subject: Subject::Focus,
+            subject: Subject::Focus(Sealed::fixture()),
             screen,
             top,
         };
@@ -362,7 +362,7 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
 /// Each step at a bound is taken, and past it refused.
 #[test]
 fn a_step_past_a_bound_is_refused() {
-    let focus = || Subject::Focus;
+    let focus = || Subject::Focus(Sealed::fixture());
     let ancestors = |depth| {
         Op::from(Ancestors {
             subject: focus(),

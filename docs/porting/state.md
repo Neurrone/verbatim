@@ -75,7 +75,7 @@ struct TreeFacts { announced: LastReported<TreeStates> }
 
 The last queued focus is the queue's arrival bookkeeping ("Core: the queue"), written by the driver as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject` at queueing. It is a fact apart from the committed focus, as NVDA keeps the two apart: they can differ, each rule names which one it judges ([the focus idioms](idioms-focus.md)), and the committed focus keeps no copy of it.
 
-The last focus accepted is a third fact, in the focus feature's record: both tests for a repeated focus judge it. [The focus idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed) say what it holds and when it is written and emptied. Its token keeps a UI Automation focus's element at the listener until then, after the focus's job has ended. Its shape is decided with the focus feature (Claude, 2026-12-05).
+The last focus accepted is a third fact, in Core's focus record, `core.focus`, beside the committed focus (Claude, 2026-12-05): both tests for a repeated focus judge it. [The focus idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed) say what it holds and when it is written and emptied. Its token keeps a UI Automation focus's element at the listener until then, after the focus's job has ended. Its shape is decided with the focus feature (Claude, 2026-12-05).
 
 Focus speech: each focus utterance's subject, its had-focus mark and its ancestors, which the job adds at its `Say`. Its one effect is named `Cull`. How a `Cull` names speech, and what removes an entry, is decided with the focus feature's design, since plain speech has no ticket.
 

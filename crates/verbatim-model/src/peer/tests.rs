@@ -3,11 +3,11 @@
 mod steps;
 
 use super::batch::{
-    self, Ancestry, BatchStep, Check, Condition, Done, Holds, Malformed, Point, PointOf,
-    StepOutcome, StepPlace, StepRefusal, Subject, Vitals, WalkEnd,
+    self, Ancestry, BatchStep, Check, Condition, Done, Holds, Malformed, Point, PointOf, Sealed,
+    StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
 };
 use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
-use super::plan::{Asks, NoAnswer, Plan};
+use super::plan::{Asks, Plan};
 use super::set::{PropertySet, property_set, props};
 use super::*;
 use crate::batch::Relation;
@@ -39,7 +39,10 @@ fn encoded(message: &impl serde::Serialize) -> String {
 }
 
 /// A request's answer, as its parse gives it.
-fn answer_to<A: Asks>(asked: A, answer: Answer) -> Result<Result<A::Answer, NoAnswer>, Malformed> {
+fn answer_to<A: Asks>(
+    asked: A,
+    answer: Answer,
+) -> Result<Result<A::Answer, A::Failure>, Malformed> {
     answer_telling(asked, answer, Box::new(|| panic!("a misread")))
 }
 
@@ -48,7 +51,7 @@ fn answer_telling<A: Asks>(
     asked: A,
     answer: Answer,
     misread: Misread,
-) -> Result<Result<A::Answer, NoAnswer>, Malformed> {
+) -> Result<Result<A::Answer, A::Failure>, Malformed> {
     let prepared = asked.prepare();
     let Part::Final(Outcome::Result(results)) = answer.part else {
         panic!("a result");
@@ -131,7 +134,7 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let copy = token.clone();
     drop(event);
     assert_eq!(object.strong_count(), 1);
-    let read = step::Read::<Named>::of(Subject::Token(copy));
+    let read = step::Read::<Named>::of(Subject::Token(copy, Sealed::fixture()));
     let mut steps = read.prepare().steps;
     let mut names = Vec::new();
     steps.names_ids(&mut |named| names.extend(named.release()));
@@ -198,13 +201,16 @@ fn a_lone_step_answers_its_own_type_or_its_miss() {
     assert_eq!(found.name().map(String::as_str), Some("Save"));
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
     let refused = answer_to(ask(), result(number, refused));
-    assert_eq!(refused.unwrap().unwrap_err(), NoAnswer::Unsupported);
+    assert_eq!(
+        refused.unwrap().unwrap_err(),
+        NotRead::Step(StepFailed::Refused(StepRefusal::Unsupported))
+    );
 }
 
 #[test]
 fn a_plan_keeps_every_other_answer_when_one_step_misses() {
     let mut plan = Plan::new();
-    let first = plan.add(step::Read::<Named>::of(Subject::Focus).with_node());
+    let first = plan.add(step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node());
     let parent = plan.add(step::Related::<Named> {
         subject: plan.result(&first),
         relation: Relation::Parent,
@@ -215,7 +221,7 @@ fn a_plan_keeps_every_other_answer_when_one_step_misses() {
         steps: vec![read(), StepOutcome::Failed],
     });
     let mut got = answer_to(plan, ended(number, results)).unwrap().unwrap();
-    assert_eq!(got.get(parent).unwrap_err(), NoAnswer::Failed);
+    assert_eq!(got.get(parent).unwrap_err(), StepFailed::Failed);
     assert_eq!(got.get(first).unwrap().node.id(), sent::<Node>(7, 1).id());
 }
 
@@ -232,26 +238,30 @@ fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
         ([read(), read(), read()], Ok(true), Ok(true)),
         ([read(), skipped(), skipped()], none, none),
         ([read(), read(), skipped()], Ok(true), none),
-        ([read(), failed(), read()], Err(NoAnswer::Failed), Ok(true)),
+        (
+            [read(), failed(), read()],
+            Err(StepFailed::Failed),
+            Ok(true),
+        ),
         (
             [read(), failed(), skipped()],
-            Err(NoAnswer::Failed),
-            Err(NoAnswer::Failed),
+            Err(StepFailed::Failed),
+            Err(StepFailed::Failed),
         ),
         (
             [gone(), skipped(), skipped()],
-            Err(NoAnswer::NotThere),
-            Err(NoAnswer::NotThere),
+            Err(StepFailed::NotThere),
+            Err(StepFailed::NotThere),
         ),
         (
             [failed(), skipped(), skipped()],
-            Err(NoAnswer::Failed),
-            Err(NoAnswer::Failed),
+            Err(StepFailed::Failed),
+            Err(StepFailed::Failed),
         ),
     ] {
         let label = format!("{outcomes:?}");
         let mut plan = Plan::new();
-        let ask = || step::Read::<Named>::of(Subject::Focus);
+        let ask = || step::Read::<Named>::of(Subject::Focus(Sealed::fixture()));
         let found = |on| Condition {
             test: Holds::Step {
                 on,
@@ -277,38 +287,36 @@ fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
 #[test]
 fn a_step_with_no_condition_is_never_taken_for_a_false_one() {
     let mut plan = Plan::new();
-    let read = plan.add(step::Read::<Named>::of(Subject::Focus));
+    let read = plan.add(step::Read::<Named>::of(Subject::Focus(Sealed::fixture())));
     let answer = result(request(3), StepOutcome::Skipped);
     let mut got = answer_to(plan, answer).unwrap().unwrap();
-    assert_eq!(got.get(read).unwrap_err(), NoAnswer::NotThere);
+    assert_eq!(got.get(read).unwrap_err(), StepFailed::NotThere);
 }
 
 #[test]
 fn a_handle_of_another_plan_names_and_reads_nothing() {
     let mut mine = Plan::new();
-    let own = mine.add(step::Ping {});
-    let other = Plan::new().add(step::Ping {});
+    let ask = || step::Read::<Named>::of(&sent::<Node>(7, 1));
+    let own = mine.add(ask());
+    let other = Plan::new().add(ask());
     assert_eq!(mine.place(&own), StepPlace(0));
     assert_eq!(mine.place(&other), StepPlace(u8::MAX));
-    let vitals = Vitals {
-        stalled: false,
-        abandoned: 0,
-    };
-    let number = request(3);
-    let done = StepOutcome::Done(Done::Ping(vitals));
-    let answer = result(number, done);
+    let answer = result(request(3), read());
     let (misread, misreads) = std::sync::mpsc::channel();
     let misread = Box::new(move || misread.send(()).unwrap());
     let mut got = answer_telling(mine, answer, misread).unwrap().unwrap();
-    assert_eq!(got.get(other).unwrap_err(), NoAnswer::Malformed);
+    assert_eq!(got.get(other).unwrap_err(), StepFailed::NotThere);
     assert_eq!(misreads.try_iter().count(), 1);
-    assert_eq!(got.get(own).unwrap(), vitals);
+    assert_eq!(
+        got.get(own).unwrap().name().map(String::as_str),
+        Some("Save")
+    );
 }
 
 #[test]
 fn an_answer_that_is_not_its_requests_is_malformed() {
     let number = request(3);
-    let ask = || step::Read::<Named>::of(Subject::Focus);
+    let ask = || step::Read::<Named>::of(Subject::Focus(Sealed::fixture()));
     let malformed = |answer| answer_to(ask(), answer).unwrap_err();
     // Of another kind of step.
     let other = StepOutcome::Done(Done::Follow(()));
@@ -346,7 +354,7 @@ fn a_follow_is_alone_in_its_batch() {
     ];
     for of in follows {
         let follow = || batch::Op::from(batch::Follow { of: of() });
-        let ping = || batch::Op::from(step::Ping {});
+        let ping = || batch::Op::from(batch::Ping {});
         assert!(batch::Batch::new(ops(vec![follow()])).is_ok());
         for both in [vec![follow(), ping()], vec![ping(), follow()]] {
             assert_eq!(refused(ops(both)), Malformed::StepCount);
@@ -365,14 +373,14 @@ fn ops(ops: Vec<batch::Op>) -> Vec<BatchStep> {
 
 #[test]
 fn a_batch_that_breaks_a_rule_is_never_made() {
-    let barrier = || batch::Op::from(step::Barrier {});
+    let barrier = || batch::Op::from(batch::Barrier {});
     assert_eq!(refused(Vec::new()), Malformed::StepCount);
     assert_eq!(
         refused(ops((0..17).map(|_| barrier()).collect())),
         Malformed::StepCount
     );
     let depth = batch::Ancestors {
-        subject: Subject::Focus,
+        subject: Subject::Focus(Sealed::fixture()),
         until: Vec::new(),
         depth: 65,
         set: Vec::new(),
@@ -394,7 +402,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
         Malformed::StepNamed
     );
     let locate = batch::Locate {
-        subject: Subject::Focus,
+        subject: Subject::Focus(Sealed::fixture()),
         at: Point::Of(StepPlace(0), PointOf::ChunkEnd),
     };
     assert_eq!(
@@ -433,7 +441,7 @@ fn a_chunk_cut_inside_a_character_does_not_decode() {
 #[test]
 fn a_walks_ancestors_are_parsed_with_their_set() {
     let ask = step::Ancestors::<Named> {
-        subject: Subject::Focus,
+        subject: Subject::Focus(Sealed::fixture()),
         until: Vec::new(),
         depth: 8,
         set: std::marker::PhantomData,
@@ -483,7 +491,7 @@ fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> 
             _ => {}
         }
     }
-    let ask = step::Read::<Named>::of(Subject::Focus).with_node();
+    let ask = step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node();
     let answer = result(request(3), StepOutcome::Done(Done::Read(node)));
     answer_to(ask, answer).unwrap().unwrap().identity
 }
@@ -543,7 +551,7 @@ fn a_node_read_has_the_identity_of_its_objects_events() {
 #[test]
 fn a_node_read_without_its_identity_is_malformed() {
     for id in [PropertyId::RuntimeId, PropertyId::MsaaAddress] {
-        let ask = || step::Read::<Named>::of(Subject::Focus).with_node();
+        let ask = || step::Read::<Named>::of(Subject::Focus(Sealed::fixture())).with_node();
         let malformed = |node| {
             let answer = result(request(3), StepOutcome::Done(Done::Read(node)));
             answer_to(ask(), answer).unwrap_err()
@@ -604,4 +612,54 @@ fn a_reader_releases_only_what_core_had_stepped_and_names_nowhere() {
     assert!(view.keeps(left_out, position(3)));
     view.handled = Handled::NoneYet;
     assert!(view.keeps(left_out, position(1)));
+}
+
+/// The proof travels as nothing, and comes back as itself.
+#[test]
+fn a_sealed_subject_travels_and_returns_the_same() {
+    for subject in [
+        Subject::Focus(Sealed::fixture()),
+        Subject::Token(sent(7, 1), Sealed::fixture()),
+    ] {
+        let sent = encoded(&subject);
+        let back: Subject = serde_json::from_str(&sent).unwrap();
+        assert_eq!(encoded(&back), sent);
+        assert_eq!(format!("{back:?}"), format!("{subject:?}"));
+    }
+}
+
+/// The watch is written at place 0, about the subject given as the question is
+/// sent, and the steps behind it name their places counting it.
+#[test]
+fn a_question_after_a_key_begins_with_its_watch_about_the_subject_given() {
+    let wait = batch::CaretWait {
+        from: sent(2, 1),
+        line: String::new(),
+        offset: 0,
+        word: None,
+        effect: batch::EffectTest {
+            unit: false,
+            line: false,
+        },
+        poll_us: batch::MIN_POLL_US,
+        bound_us: 0,
+        events: true,
+    };
+    let (mut question, watch) = AfterKey::new(wait);
+    let node = sent::<Node>(7, 1);
+    let caret = question.add(step::Caret {
+        subject: (&node).into(),
+        adopt: None,
+        char_offset: false,
+    });
+    assert_eq!(question.place(&watch), StepPlace(0));
+    assert_eq!(question.place(&caret), StepPlace(1));
+    let prepared = question.prepare((&node).into());
+    let kinds: Vec<_> = prepared.steps.iter().map(|step| step.op.kind()).collect();
+    assert_eq!(format!("{kinds:?}"), "[WaitForCaret, Caret]");
+    let watched = match &prepared.steps[0].op {
+        batch::Op::WaitForCaret(watch) => encoded(&watch.subject),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(watched, encoded(&Subject::from(&node)));
 }

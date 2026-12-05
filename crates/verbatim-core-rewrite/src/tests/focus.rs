@@ -1,0 +1,653 @@
+//! The focus job and the focus's record, one test per row of the core surface
+//! design's "Rules per input" and per cell where the states differ
+//! (`books/dev/src/reference/crates/verbatim-core-rewrite.md`, "The focus").
+
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::Checked;
+use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
+use verbatim_model::peer::{Id, Item, Outcome, RequestNumber, Tell, Told, fixtures, step};
+use verbatim_model::property::{
+    PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
+};
+use verbatim_model::tell::Read;
+
+use super::{APP, OTHER, Rig, ids};
+use crate::features::FocusSlot;
+use crate::probe::{self, Focused};
+use crate::{Decision, Input, Peer};
+
+/// The application's control `number`, named after it, in window `window`,
+/// with the runtime id `[42, number]`, as a reader sends its read of
+/// [`FocusRead`](crate::features::FocusRead).
+fn control(number: u64, window: u64) -> NodeRead {
+    let name = PropertyAnswer {
+        id: PropertyId::Name,
+        value: Some(PropertyValue::Text(format!("c{number}"))),
+    };
+    let role = PropertyAnswer {
+        id: PropertyId::Role,
+        value: None,
+    };
+    identified(number, window, PropertyValues(vec![name, role]))
+}
+
+/// The read of control `number`, its `values` then its identity.
+fn identified(number: u64, window: u64, values: PropertyValues) -> NodeRead {
+    let mut read = fixtures::node_read(number, window, values);
+    let runtime_id = RuntimeId(vec![42, runtime(number)]);
+    for answer in &mut read.values.0 {
+        if answer.id == PropertyId::RuntimeId {
+            answer.value = Some(PropertyValue::RuntimeId(runtime_id.clone()));
+        }
+    }
+    read
+}
+
+/// The second part of control `number`'s runtime id.
+fn runtime(number: u64) -> i32 {
+    i32::try_from(number).expect("a small number")
+}
+
+/// The tell of a UI Automation focus on control `number` of the application,
+/// in window `window`, with what the listener `checked`.
+fn focus_tell(number: u64, window: u64, checked: Option<Checked>) -> Tell {
+    Tell {
+        object: Told::Element {
+            token: fixtures::sent(number, window),
+            runtime_id: RuntimeId(vec![42, runtime(number)]),
+        },
+        checked,
+        ..fixtures::tell(EventKind::UiaFocus, number)
+    }
+}
+
+/// The listener tells of a focus on control `number` in window `window`.
+fn focuses(rig: &mut Rig, follow: RequestNumber, number: u64, window: u64) {
+    let tell = focus_tell(number, window, None);
+    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+}
+
+/// The listener answers the focus job's read: the element `number` and the
+/// ancestors walked, nearest first, to `end`.
+fn hears(rig: &mut Rig, number: u64, window: u64, ancestors: &[u64], end: WalkEnd) {
+    let ancestors = ancestors.iter().map(|each| control(*each, window));
+    let ancestry = Ancestry {
+        ancestors: ancestors.collect(),
+        end,
+    };
+    let steps = vec![
+        StepOutcome::Done(Done::Read(control(number, window))),
+        StepOutcome::Done(Done::Ancestors(ancestry)),
+    ];
+    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+}
+
+/// The application answers the find: its focused element is control `number`,
+/// its node numbered 100 more.
+fn finds(rig: &mut Rig, number: u64, window: u64) {
+    let mut read = identified(number, window, PropertyValues::default());
+    read.node = fixtures::sent(number + 100, window);
+    let steps = vec![StepOutcome::Done(Done::Read(read))];
+    rig.answer(APP, Outcome::Result(Results { steps }));
+}
+
+/// A focus on control `number` in window 1, its walk given `ancestors` up to
+/// `end`, and the application reporting control `focused`: what Core did.
+fn gains(
+    rig: &mut Rig,
+    follow: RequestNumber,
+    number: u64,
+    (ancestors, end): (&[u64], WalkEnd),
+    focused: u64,
+) -> Vec<String> {
+    rig.took();
+    focuses(rig, follow, number, 1);
+    let mut did = rig.took();
+    hears(rig, number, 1, ancestors, end);
+    did.extend(rig.took());
+    finds(rig, focused, 1);
+    did.extend(rig.took());
+    did
+}
+
+/// A rig with the listener and the application up, and nothing focused.
+fn rig() -> (Rig, RequestNumber) {
+    let mut rig = Rig::new();
+    let follow = rig.listening();
+    rig.up(APP);
+    rig.took();
+    (rig, follow)
+}
+
+/// The record, whole, as a test compares it.
+#[derive(Debug, PartialEq, Eq)]
+struct Held {
+    generation: Option<String>,
+    detached: bool,
+    node: Option<Id>,
+    window: Option<u64>,
+    /// The process of the program whose reader told it.
+    program: Option<u32>,
+    /// The names of the focus, then of its ancestors.
+    line: Vec<Option<String>>,
+    late: Vec<FocusSlot>,
+}
+
+fn held(rig: &mut Rig) -> Held {
+    rig.change(|core| {
+        let focus = core.focus();
+        let reads = focus.reads().into_iter();
+        Held {
+            generation: focus.generation().map(|it| format!("{it:?}")),
+            detached: focus.detached(),
+            node: focus.node().map(|node| node.test_node().id()),
+            window: focus.window().map(|window| window.handle.0),
+            program: focus.program().map(|program| program.process().0),
+            line: reads.map(|read| read.name().cloned()).collect(),
+            late: focus.late(),
+        }
+    })
+}
+
+/// The record after one commit numbered `generation`, of the line `names`,
+/// found as control `found` or not.
+fn live(generation: u64, found: Option<u64>, names: &[u64]) -> Held {
+    let found = found.map(|number| ids(&[number + 100])[0]);
+    Held {
+        generation: Some(format!("FocusGeneration({generation})")),
+        detached: false,
+        node: found,
+        window: Some(1),
+        program: Some(40),
+        line: names.iter().map(|it| Some(format!("c{it}"))).collect(),
+        late: Vec::new(),
+    }
+}
+
+/// What the probe's reactions saw, since this was last asked.
+fn reacted(rig: &mut Rig) -> Vec<Focused> {
+    rig.change(|core| core.features.probe.take_focused())
+}
+
+fn entered(number: u64) -> Focused {
+    Focused::Entered(Some(format!("c{number}")))
+}
+
+fn gained(number: u64, found: bool) -> Focused {
+    Focused::Gained(Some(format!("c{number}")), found)
+}
+
+/// The walk stops at these controls' runtime ids, in order.
+fn stops_at(numbers: &[u64]) -> String {
+    let known = numbers.iter().map(|number| {
+        verbatim_model::peer::batch::Known::Runtime(RuntimeId(vec![42, runtime(*number)]))
+    });
+    format!("{:?}", known.collect::<Vec<_>>())
+}
+
+const FOUND: [&str; 4] = [
+    "ask Listener Read Ancestors",
+    "ask 40 Read",
+    "ask 40 Follow",
+    "cut",
+];
+
+/// A later focus that meets the line: no cut, and the old watch dropped.
+const JOINED: [&str; 4] = [
+    "ask Listener Read Ancestors",
+    "ask 40 Read",
+    "ask 40 Follow",
+    "cancel 40 Withdrawn",
+];
+
+/// A focus on control 1 in a window with ancestors 2 and 3, found.
+fn first(rig: &mut Rig, follow: RequestNumber) {
+    let did = gains(rig, follow, 1, (&[2, 3], WalkEnd::Top), 1);
+    assert_eq!(did, FOUND);
+    reacted(rig);
+}
+
+#[test]
+fn a_first_focus_found_is_watched_cuts_and_enters_every_ancestor() {
+    let (mut rig, follow) = rig();
+    assert_eq!(
+        held(&mut rig),
+        Held {
+            generation: None,
+            detached: false,
+            node: None,
+            window: None,
+            program: None,
+            line: Vec::new(),
+            late: Vec::new(),
+        }
+    );
+    let did = gains(&mut rig, follow, 1, (&[2, 3], WalkEnd::Top), 1);
+    assert_eq!(did, FOUND);
+    assert_eq!(rig.until, Some(stops_at(&[])));
+    assert_eq!(held(&mut rig), live(1, Some(1), &[1, 2, 3]));
+    let outermost_first = [entered(3), entered(2), gained(1, true)];
+    assert_eq!(reacted(&mut rig), outermost_first);
+}
+
+#[test]
+fn a_focus_that_meets_the_line_joins_it_drops_the_old_watch_and_enters_only_what_it_walked() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    let did = gains(&mut rig, follow, 4, (&[5], WalkEnd::Met(1)), 4);
+    assert_eq!(did, JOINED);
+    assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
+    // Met at place 1, control 2: the new line is 4, 5, then 2 and 3.
+    assert_eq!(held(&mut rig), live(2, Some(4), &[4, 5, 2, 3]));
+    assert_eq!(reacted(&mut rig), [entered(5), gained(4, true)]);
+}
+
+#[test]
+fn a_focus_inside_the_committed_focus_enters_nothing() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(0)), 4);
+    assert_eq!(did, JOINED);
+    assert_eq!(held(&mut rig), live(2, Some(4), &[4, 1, 2, 3]));
+    assert_eq!(reacted(&mut rig), [gained(4, true)]);
+}
+
+#[test]
+fn a_focus_whose_node_is_not_found_is_committed_unfound() {
+    let (mut rig, follow) = rig();
+    let did = gains(&mut rig, follow, 1, (&[2], WalkEnd::Top), 1);
+    assert_eq!(did, FOUND);
+    assert_eq!(reacted(&mut rig), [entered(2), gained(1, true)]);
+    // The application reports another element focused, as Start's search
+    // results do.
+    let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Top), 9);
+    let unfound = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "cut",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(did, unfound);
+    assert_eq!(held(&mut rig), live(2, None, &[4]));
+    assert_eq!(reacted(&mut rig), [gained(4, false)]);
+}
+
+#[test]
+fn a_first_focus_not_found_is_committed_unfound() {
+    let (mut rig, follow) = rig();
+    let did = gains(&mut rig, follow, 1, (&[2], WalkEnd::Top), 9);
+    let unfound = ["ask Listener Read Ancestors", "ask 40 Read", "cut"];
+    assert_eq!(did, unfound);
+    assert_eq!(held(&mut rig), live(1, None, &[1, 2]));
+    assert_eq!(reacted(&mut rig), [entered(2), gained(1, false)]);
+}
+
+/// The request unanswered, the element's read failed, or the element read and
+/// its walk failed. The last focus accepted is unchanged too, so the same
+/// element is read again, and the listener keeps nothing the job read.
+#[test]
+fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
+    let failures: [fn(&mut Rig); 3] = [
+        |rig| rig.answer(Peer::Listener, Outcome::NotThere),
+        |rig| {
+            let steps = vec![StepOutcome::Failed, StepOutcome::Failed];
+            rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+        },
+        |rig| {
+            let element = StepOutcome::Done(Done::Read(control(4, 1)));
+            let steps = vec![element, StepOutcome::Failed];
+            rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+        },
+    ];
+    for fails in failures {
+        let (mut rig, follow) = rig();
+        first(&mut rig, follow);
+        let before = held(&mut rig);
+        focuses(&mut rig, follow, 4, 1);
+        fails(&mut rig);
+        assert_eq!(rig.took(), ["ask Listener Read Ancestors"]);
+        assert_eq!(held(&mut rig), before);
+        assert_eq!(reacted(&mut rig), []);
+        // The ping that `kept` sends to learn what the listener keeps.
+        assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
+        assert_eq!(rig.took(), ["ask Listener Ping"]);
+        focuses(&mut rig, follow, 4, 1);
+        assert_eq!(rig.took(), ["ask Listener Read Ancestors"]);
+        assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
+    }
+}
+
+#[test]
+fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    let before = held(&mut rig);
+    focuses(&mut rig, follow, 4, 1);
+    hears(&mut rig, 4, 1, &[], WalkEnd::Met(1));
+    assert_eq!(rig.took(), ["ask Listener Read Ancestors", "ask 40 Read"]);
+    rig.answer(APP, Outcome::NotResponding);
+    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(held(&mut rig), before);
+    assert_eq!(reacted(&mut rig), []);
+}
+
+/// It never has its focus, or is a repeat of the last focus accepted.
+#[test]
+fn a_focus_that_is_not_accepted_is_dropped_unread() {
+    let unfocused = Checked {
+        probe: None,
+        keyboard_focus: Some(Read::Answered(false)),
+        kept: std::iter::empty().collect(),
+        previous_sibling: None,
+    };
+    let repeated = Checked {
+        probe: None,
+        keyboard_focus: None,
+        kept: [(fixtures::sent(1, 1), Read::Answered(true))]
+            .into_iter()
+            .collect(),
+        previous_sibling: None,
+    };
+    for (number, checked) in [(4, unfocused), (1, repeated)] {
+        let (mut rig, follow) = rig();
+        first(&mut rig, follow);
+        let before = held(&mut rig);
+        let tell = focus_tell(number, 1, Some(checked));
+        rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+        assert_eq!(rig.took(), [""; 0], "{number}");
+        assert_eq!(held(&mut rig), before);
+        assert_eq!(reacted(&mut rig), []);
+    }
+}
+
+#[test]
+fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    keeps_a_call(&mut rig);
+    rig.took();
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(rig.took(), [""; 0]);
+    let detached = Held {
+        detached: true,
+        node: None,
+        program: None,
+        ..live(1, None, &[1, 2, 3])
+    };
+    assert_eq!(held(&mut rig), detached);
+    // The focus's watch and the late call were the application's.
+    assert_eq!(rig.woke(), [probe::Woke::Unanswered(ended())]);
+}
+
+#[test]
+fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    rig.pass(std::time::Duration::ZERO);
+    rig.ready(APP);
+    rig.took();
+    let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
+    assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
+    assert_eq!(
+        did,
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow"
+        ]
+    );
+    assert_eq!(held(&mut rig), live(2, Some(4), &[4, 2, 3]));
+    assert_eq!(reacted(&mut rig), [gained(4, true)]);
+}
+
+#[test]
+fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
+    for ends in [Peer::Listener, OTHER] {
+        let (mut rig, follow) = rig();
+        rig.up(OTHER);
+        first(&mut rig, follow);
+        let before = held(&mut rig);
+        rig.took();
+        rig.step(Input::PipeEnded(rig.generation(ends)));
+        assert_eq!(rig.took(), [""; 0], "{ends:?}");
+        assert_eq!(held(&mut rig), before, "{ends:?}");
+    }
+}
+
+#[test]
+fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
+    let (mut rig, follow) = rig();
+    let did = gains(&mut rig, follow, 1, (&[2], WalkEnd::Top), 9);
+    assert_eq!(did, ["ask Listener Read Ancestors", "ask 40 Read", "cut"]);
+    let before = held(&mut rig);
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(held(&mut rig), before);
+}
+
+/// Has the probe call the focus, and keep the call for it.
+fn keeps_a_call(rig: &mut Rig) {
+    rig.does(|cx| {
+        let focus = cx.read(|core| core.focus().node()).expect("a focus");
+        let mut asked = focus.plan();
+        asked.about(|subject| step::Activate { subject });
+        cx.call_focus(asked, probe::answered)
+            .keep_for(FocusSlot::Probe);
+    });
+}
+
+fn ended() -> verbatim_model::peer::NotRead {
+    verbatim_model::peer::NotRead::Unanswered(verbatim_model::peer::Unanswered::ReaderEnded)
+}
+
+#[test]
+fn a_late_result_for_the_focus_is_kept_until_another_object_is_committed() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    keeps_a_call(&mut rig);
+    assert_eq!(rig.took(), ["ask 40 Activate"]);
+    let kept = Held {
+        late: vec![FocusSlot::Probe],
+        ..live(1, Some(1), &[1, 2, 3])
+    };
+    assert_eq!(held(&mut rig), kept);
+    // The same object again keeps it.
+    let did = gains(&mut rig, follow, 1, (&[], WalkEnd::Met(1)), 1);
+    assert_eq!(did, JOINED);
+    let again = Held {
+        late: vec![FocusSlot::Probe],
+        ..live(2, Some(1), &[1, 2, 3])
+    };
+    assert_eq!(held(&mut rig), again);
+    let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
+    let dropped = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Follow",
+        "cancel 40 Withdrawn Withdrawn",
+    ];
+    assert_eq!(did, dropped);
+    assert_eq!(held(&mut rig), live(3, Some(4), &[4, 2, 3]));
+    assert_eq!(rig.woke(), []);
+}
+
+#[test]
+fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    rig.does(|cx| {
+        let older = cx.read(|core| core.focus().node()).expect("a focus");
+        cx.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
+        let mut asked = older.plan();
+        asked.about(|subject| step::Activate { subject });
+        cx.call_focus(asked, probe::answered)
+            .keep_for(FocusSlot::Probe);
+    });
+    // The old watch and the late call, cancelled together.
+    assert_eq!(
+        rig.took(),
+        ["ask 40 Activate", "cancel 40 Withdrawn Withdrawn"]
+    );
+    assert_eq!(not_focused(&rig), [Decision::NotFocused(FocusSlot::Probe)]);
+    let fixture = Held {
+        node: None,
+        line: vec![None],
+        ..live(2, None, &[])
+    };
+    assert_eq!(held(&mut rig), fixture);
+}
+
+/// The late results dropped because the focus had moved.
+fn not_focused(rig: &Rig) -> Vec<Decision> {
+    let decisions = rig.decisions.iter();
+    let dropped = decisions.filter(|it| matches!(it, Decision::NotFocused(_)));
+    dropped.copied().collect()
+}
+
+/// The detach is the peers' job, behind the job that asked, so the handle is
+/// carried out of it, as no feature may.
+#[test]
+fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    let focus = rig.does(|cx| cx.read(|core| core.focus().node()));
+    let focus = focus.expect("a focus");
+    rig.took();
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(rig.took(), [""; 0]);
+    let detached = Held {
+        detached: true,
+        node: None,
+        program: None,
+        ..live(1, None, &[1, 2, 3])
+    };
+    assert_eq!(held(&mut rig), detached);
+    rig.does(move |cx| {
+        let mut asked = focus.plan();
+        asked.about(|subject| step::Activate { subject });
+        cx.call_focus(asked, probe::answered)
+            .keep_for(FocusSlot::Probe);
+    });
+    // The question runs the application's reader again, and waits for it.
+    let serves = ["ask Supervisor Serve Outpost(Pid(40))"];
+    assert_eq!(rig.took(), serves);
+    assert_eq!(not_focused(&rig), [Decision::NotFocused(FocusSlot::Probe)]);
+    assert_eq!(held(&mut rig), detached);
+}
+
+#[test]
+fn an_item_of_the_focuss_watch_is_its_features_job() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    let watch = rig.last(APP);
+    let tell = fixtures::tell(EventKind::ValueChange, 7);
+    rig.item(APP, watch, Item::Event(Box::new(tell)));
+    let watched = rig.change(|core| {
+        let watched = core.features.probe.watched().iter();
+        let watched = watched.map(|item| (item.at(), item.kind(), item.payload().clone()));
+        watched.collect::<Vec<_>>()
+    });
+    let item = (
+        verbatim_model::peer::Time(0),
+        EventKind::ValueChange,
+        verbatim_model::tell::Payload::None,
+    );
+    assert_eq!(watched, [item]);
+}
+
+/// A fixture commit leaves the last focus accepted empty, so the walk stops
+/// nowhere, and a return to the committed focus's window cuts and enters it.
+#[test]
+fn after_a_fixture_commit_the_walk_is_given_no_stops() {
+    let (mut rig, follow) = rig();
+    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
+    let fixture = Held {
+        node: None,
+        line: vec![None],
+        ..live(1, None, &[])
+    };
+    assert_eq!(held(&mut rig), fixture);
+    let did = gains(&mut rig, follow, 1, (&[2], WalkEnd::Top), 1);
+    assert_eq!(did, FOUND);
+    assert_eq!(rig.until, Some(stops_at(&[])));
+    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2]));
+    assert_eq!(reacted(&mut rig), [entered(2), gained(1, true)]);
+}
+
+/// So a fixture's handle is refused once a real commit follows it.
+#[test]
+fn each_commit_is_numbered_one_more_than_the_last() {
+    let (mut rig, follow) = rig();
+    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
+    first(&mut rig, follow);
+    assert_eq!(held(&mut rig), live(2, Some(1), &[1, 2, 3]));
+    rig.took();
+    rig.step(Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(rig.took(), [""; 0]);
+    let detached = Held {
+        detached: true,
+        node: None,
+        program: None,
+        ..live(2, None, &[1, 2, 3])
+    };
+    assert_eq!(held(&mut rig), detached);
+    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
+    let fixture = Held {
+        node: None,
+        line: vec![None],
+        ..live(3, None, &[])
+    };
+    assert_eq!(held(&mut rig), fixture);
+}
+
+/// The listener keeps the last focus accepted's element, and nothing it read
+/// for the job.
+#[test]
+fn the_listener_keeps_the_last_focus_accepteds_element_alone() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
+    gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
+    assert_eq!(rig.kept(Peer::Listener), ids(&[4]));
+}
+
+/// Its node is the program's focus only when both have an identity and they
+/// are the same object.
+#[test]
+fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
+    let unnamed = |number| fixtures::node_read(number, 1, PropertyValues::default());
+    let found = |number| identified(number, 1, PropertyValues::default());
+    let cases = [
+        (true, Some(found(1)), true),
+        (true, Some(found(2)), false),
+        (true, Some(unnamed(1)), false),
+        (false, Some(found(1)), false),
+        (false, Some(unnamed(1)), false),
+    ];
+    for (identified_read, focused, has_node) in cases {
+        let (mut rig, follow) = rig();
+        focuses(&mut rig, follow, 1, 1);
+        let mut element = control(1, 1);
+        if !identified_read {
+            let id = PropertyId::RuntimeId;
+            let each = element.values.0.iter_mut().filter(|answer| answer.id == id);
+            each.for_each(|answer| answer.value = None);
+        }
+        let steps = vec![
+            StepOutcome::Done(Done::Read(element)),
+            StepOutcome::Done(Done::Ancestors(Ancestry {
+                ancestors: Vec::new(),
+                end: WalkEnd::Top,
+            })),
+        ];
+        rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+        let mut read = focused.expect("a read");
+        read.node = fixtures::sent(101, 1);
+        let steps = vec![StepOutcome::Done(Done::Read(read))];
+        rig.answer(APP, Outcome::Result(Results { steps }));
+        let label = format!("{identified_read} {has_node}");
+        let found = has_node.then_some(1);
+        assert_eq!(held(&mut rig), live(1, found, &[1]), "{label}");
+    }
+}

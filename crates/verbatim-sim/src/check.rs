@@ -39,9 +39,6 @@ pub enum Rule {
     /// With no faults, a read for a live window is sent and answered, unless a
     /// cause or a check ends it.
     Sent,
-    /// A read ends by the causes its owner declares, as soon as one holds,
-    /// and by no other.
-    Aborts,
     /// Core ends no process that works, and once all is quiet only those it
     /// uses run.
     Processes,

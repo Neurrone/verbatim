@@ -52,6 +52,7 @@ SilentDevice.refused: bool -- known-copy a flag beside the device's open state (
 NotSend.0: PhantomData<*const ()> -- handle
 Core.peers: Peers -- owner
 Core.features: Features -- owner
+Core.focus: Focus -- owner the focus's record
 Core.queue: Queue -- owner
 Core.keys: KeyLine -- owner
 Core.links: Links -- owner
@@ -62,7 +63,10 @@ Core.last_request: NonZeroU64 -- owner
 Core._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/features.rs
+FocusRead.name: props::Name -- cache-of-application-data the control's name, as its program said it when the focus entered it
+FocusRead.role: props::Role -- cache-of-application-data the control's role, as its program said it when the focus entered it
 Job::Peers.0: peers::Job -- owner
+Job::Focus.0: focus::Job -- owner a queued focus job
 Job::Probe.0: probe::Job -- owner
 Features.probe: probe::Probe -- owner
 
@@ -71,15 +75,20 @@ Job.name: &'static str -- owner
 Job.script: Script -- handle
 Happened.kind: EventKind -- owner
 Happened.to: Option<String> -- owner
-Woke::Unanswered.0: NoAnswer -- owner
+Focused::Entered.0: Option<String> -- owner the name the probe's `entered` reaction was lent
+Focused::Gained.0: Option<String> -- owner the name the probe's `gained` reaction was lent
+Focused::Gained.1: bool -- owner whether the probe's `gained` reaction was lent a node
+Watched.at: Time -- owner when an item of the focus's watch that the probe took came
+Watched.kind: EventKind -- owner the kind of an item of the focus's watch that the probe took
+Watched.payload: Payload -- owner what an item of the focus's watch that the probe took brought
+Woke::Unanswered.0: NotRead -- owner
 Woke::Spoken.0: u64 -- owner
-Focus.node: IdRef<Node> -- owner
-Focus._watch: Option<Ticket> -- handle
 Probe.filters: Filters -- owner
 Probe.told: Vec<Happened> -- owner
 Probe.woke: Vec<Woke> -- owner
 Probe.elements: Vec<Element> -- owner
-Probe.focus: Option<Focus> -- owner
+Probe.focused: Vec<Focused> -- owner what Core's focus job lent the probe's reactions, in order
+Probe.watched: Vec<Watched> -- owner the items of the focus's watch the probe took, in order
 Probe.call: Option<Ticket> -- handle
 Probe.read: Option<Ticket> -- handle
 Probe.follow: Option<Ticket> -- handle
@@ -112,19 +121,21 @@ Decision::Malformed.1: Option<Malformed> -- owner
 Decision::Untaken.0: RequestNumber -- owner
 Decision::Replaced.0: RequestNumber -- owner
 Decision::WatchEnded.0: RequestNumber -- owner
-Decision::WatchEnded.1: NoAnswer -- owner
+Decision::WatchEnded.1: WatchEnd -- owner
 Decision::Aborted.0: RequestNumber -- owner
 Decision::Aborted.1: AbortedBy -- owner
 Decision::Left.0: RequestNumber -- owner
 Decision::GaveUp.0: &'static str -- owner
 Decision::GaveUp.1: Option<WaitPoint> -- owner
-Decision::GaveUp.2: NoAnswer -- owner
+Decision::GaveUp.2: GaveUp -- owner
+Decision::NotFocused.0: FocusSlot -- owner the slot of a late result refused because the focus was no longer the handle's
 Decision::Ended.0: Peer -- owner
 Decision::Ended.1: PeerGeneration -- owner
 Decision::ServeEnded.0: PeerGeneration -- owner
 Decision::ManyHeld.0: PeerGeneration -- owner
 Decision::ManyHeld.1: usize -- owner
 Decision::Defect.0: Defect -- owner
+WatchEnd::Unanswered.0: Unanswered -- owner why a watch ended unanswered
 Defect::Plan.0: RequestNumber -- owner
 Defect::Misread.0: RequestNumber -- owner
 Defect::Carried.0: &'static std::panic::Location<'static> -- owner
@@ -145,6 +156,49 @@ Next::Due._timer: Due -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/driver/runner.rs
 Next::Start.0: Job -- owner
+
+## crates/verbatim-core-rewrite/src/machinery/event.rs
+Event.kind: EventKind -- owner an event as told: what happened
+Event.program: Program -- owner an event as told: the program whose object it names
+Event.window: TellWindow -- owner an event as told: the window it is judged by
+Event.at: Time -- owner an event as told: when its reader received it
+Event.cached: PropertyValues -- owner an event as told: the values cached with it
+Event.payload: Payload -- owner an event as told: what its kind brings
+Event.object: O -- owner an event as told: its object
+Event.checked: Option<Checked> -- owner an event as told: what the listener found at delivery
+
+## crates/verbatim-core-rewrite/src/machinery/failure.rs
+KeyEffect::Unanswered.0: Unanswered -- owner why a key's request went unanswered
+KeyEffect::Ended.0: AbortedBy -- owner what aborted a key's request
+GaveUp.0: Why -- owner why a job gave up
+Why::Unanswered.0: Unanswered -- owner the unanswered request a job gave up for
+Why::Step.0: StepFailed -- owner the failed step a job gave up for
+Why::Key.0: KeyEffect -- owner the key's effect a job gave up for
+Why::Work.0: WorkFailed -- owner the failed work a job gave up for
+
+## crates/verbatim-core-rewrite/src/machinery/focus.rs
+Focus.now: Now -- owner the committed focus's lifecycle: none yet, committed, or its node's reader ended
+Focus.accepted: LastAccepted -- owner the last focus accepted: the newest focus a reader read that Core executed
+Focus._not_send: NotSend -- handle
+Now::Live.0: Box<Live> -- owner the committed focus while its node's reader runs
+Now::Detached.0: Detached -- owner the committed focus after its node's reader ended
+Live.generation: FocusGeneration -- owner the number of the committed focus's commit
+Live.program: Program -- owner the program whose reader told the committed focus
+Live.line: Line -- owner the committed focus and its ancestors as read
+Live.reach: Reach -- owner whether the program's node of the focus was found, and if so the node and its watch
+Live.late: BTreeMap<FocusSlot, Ticket> -- request-table the late results begun for this focus
+Detached.generation: FocusGeneration -- owner the number of the commit whose reader ended
+Detached.line: Line -- owner what Core knew of the focus and its ancestors after its node's reader ended
+Line.focus: LineEntry -- owner the focus: one line entry
+Line.ancestors: Vec<LineEntry> -- owner its ancestors, nearest first
+LineEntry.identity: Option<Identity> -- owner which object the control is
+LineEntry.window: NodeWindow -- owner the control's nearest window
+LineEntry.read: FocusRead -- owner what was read of the control as the focus entered it
+Reach::Watched._watch: Ticket -- handle the focus's watch, as a ticket
+Reach::Watched.node: IdRef<Node> -- owner the program's node of the focus
+LastAccepted::Element.token: IdRef<Token> -- owner the listener's reference to the last accepted element
+FocusGeneration.0: NonZeroU64 -- owner the value of a commit's number
+Job.0: Box<Event> -- owner the UI Automation focus event a focus job runs for
 
 ## crates/verbatim-core-rewrite/src/machinery/keys.rs
 HeldKey.key: KeySeq -- owner
@@ -212,6 +266,7 @@ Peers._not_send: NotSend -- handle
 ## crates/verbatim-core-rewrite/src/machinery/peers.rs
 Job.0: Became -- owner
 Became::Ended.0: Peer -- owner
+Became::Ended.1: PeerGeneration -- owner the generation of the reader that ended
 Became::Gone.0: Pid -- owner
 Became::WaitedOut.0: Peer -- owner
 
@@ -1029,6 +1084,27 @@ Readers.shared: Arc<Shared<R>> -- owner
 
 ## crates/verbatim-model/src/peer/batch.rs
 StepPlace.0: u8 -- owner
+Subject::Node.0: IdRef<Node> -- owner the node a step is about
+Subject::Token.0: IdRef<Token> -- owner the event's element a step is about
+Subject::Token.1: Sealed -- handle
+Subject::Msaa.ids: MsaaIds -- owner the MSAA object a step is about
+Subject::Msaa.redirect: bool -- owner whether the focus redirect applies to a step's MSAA object
+Subject::Route.0: Box<Route> -- owner the route to the element a step is about
+Subject::Window.which: WindowOf -- owner the window a step is about
+Subject::Window.backend: Backend -- owner the backend a step's window is read through
+Subject::Window.visible: bool -- owner whether a hidden window is not there for a step
+Subject::Focus.0: Sealed -- handle
+Subject::Result.0: StepPlace -- owner the earlier step whose result a step is about
+Subject::Item.of: StepPlace -- owner the earlier step whose items a step picks from
+Subject::Item.index: u32 -- owner which of those items a step is about
+Sealed.0: () -- handle
+Route.window: WindowHandle -- owner a route's element's nearest window
+Route.steps: Vec<RouteStep> -- owner a route's element, then its ancestors
+Route.read: Vec<PropertyValues> -- owner what the listener read of each step of a route
+Route.end: WalkEnd -- owner where a route's chain goes on above its steps
+WalkEnd::Met.0: u32 -- owner the place in the request's list of the known ancestor a walk met
+WalkEnd::ContinueFrom.0: WindowHandle -- owner the window whose object a chain goes on from after a failed step
+WalkEnd::PlainFrom.0: WindowHandle -- owner the window a chain goes on from by plain windows at its depth
 Point::Held.anchor: IdRef<Anchor> -- owner
 Point::Held.offset: u32 -- owner
 Point::Of.0: StepPlace -- owner
@@ -1044,6 +1120,17 @@ Condition.negated: bool -- owner
 BatchStep.op: Op -- owner
 BatchStep.when: Option<Condition> -- owner
 Batch.steps: Vec<BatchStep> -- owner
+
+## crates/verbatim-model/src/peer/failure.rs
+StepFailed::Refused.0: StepRefusal -- owner why a reader refused a step
+NotRead::Unanswered.0: Unanswered -- owner why a read's request went unanswered
+NotRead::Step.0: StepFailed -- owner how a read's step failed
+
+## crates/verbatim-model/src/peer/identity.rs
+Identity.0: Which -- owner which object something is
+Which::Element.0: RuntimeId -- owner a UI Automation element's runtime id
+Which::Object.ids: MsaaIds -- owner an MSAA object's ids
+Which::Object.held_child: Option<i32> -- owner the child id an MSAA object's reader holds it by
 
 ## crates/verbatim-model/src/peer/ids.rs
 Keeper::Worker.0: u64 -- owner
@@ -1089,6 +1176,10 @@ ProcessKey.created: Option<u64> -- owner
 Position.0: NonZeroU64 -- owner
 Counted.0: Handled -- owner
 
+## crates/verbatim-model/src/peer/step.rs
+Read.subject: batch::Subject -- owner what a read is about
+Read.set: PhantomData<fn() -> S> -- handle
+
 ## crates/verbatim-model/src/peer/tell.rs
 MergeKey.kind: EventKind -- owner
 MergeKey.property: Option<PropertyId> -- owner
@@ -1096,6 +1187,11 @@ MergeKey.of: Merged -- owner
 Merged::Element.0: RuntimeId -- owner
 Merged::Object.0: MsaaIds -- owner
 Merged::Window.0: WindowHandle -- owner
+Checked.probe: Option<Probe> -- owner the provider probe of a told element's nearest window
+Checked.keyboard_focus: Option<Read<bool>> -- owner whether a told element had the keyboard focus at delivery
+Checked.kept: Kept -- owner the elements the listener keeps with a told element's runtime id
+Checked.previous_sibling: Option<Read<bool>> -- owner whether a told element had a previous sibling at delivery
+Kept.0: Vec<(IdRef<Token>, Read<bool>)> -- owner each kept element with whether it still had the keyboard focus
 
 ## crates/verbatim-outpost-logic-rewrite/src/lib.rs
 Request::Waiting.0: Watch -- owner

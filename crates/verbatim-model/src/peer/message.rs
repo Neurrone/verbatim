@@ -98,6 +98,14 @@ impl Role {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Program(pub(super) Pid);
 
+impl Program {
+    /// The process whose reader reads it, which a question asks.
+    #[must_use]
+    pub const fn process(self) -> Pid {
+        self.0
+    }
+}
+
 /// Requests Core no longer awaits, a batch's naming every standing request
 /// opened inside it.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

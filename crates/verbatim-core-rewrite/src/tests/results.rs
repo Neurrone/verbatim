@@ -4,14 +4,14 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::Subject;
-use verbatim_model::peer::{Item, RequestNumber, fixtures, step};
+use verbatim_model::peer::batch::{Sealed, Subject};
+use verbatim_model::peer::{Item, Outcome, RequestNumber, fixtures, step};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State, UtteranceId};
 
 use super::front::focus;
 use super::requests::found;
-use super::{APP, OTHER, Rig, activated, at, plan, says, unheld};
+use super::{APP, OTHER, Rig, activated, at, commit, plan, says, unheld};
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, Ticket, Unkept};
 
@@ -43,8 +43,8 @@ fn unkept(cx: &mut Cx, of: Of, then: fn() -> Job) -> Unkept<'_> {
     match of {
         Of::Call => cx.call(&at(APP, 1), plan().0, move |_outcome| then()),
         Of::Watch => {
-            let node = cx.read(|core| core.features.probe.node().cloned());
-            let node = node.expect("a focus");
+            let focus = cx.read(|core| core.focus().node());
+            let node = focus.expect("a focus").test_node().clone();
             cx.watch(&node, FollowGroup::Base, move |_tell| then())
         }
         Of::Time => cx.due_in(DELAY, then),
@@ -232,10 +232,17 @@ fn results_keep_their_order_and_survive_newer_jobs() {
             tells(&mut rig, older, EventKind::ValueChange);
         }
         let mut said = vec!["say first", "say second", "say command"];
+        assert_eq!(frees(&mut rig), said, "{of:?}");
+        // The focus job reads the focus's element, which is gone.
+        assert_eq!(rig.took(), [""; 0]);
+        rig.answer(Peer::Listener, Outcome::NotThere);
+        said.clear();
         if of == Of::Watch {
             said.push("say first");
         }
-        assert_eq!(frees(&mut rig), said, "{of:?}");
+        let mut did = rig.took();
+        did.retain(|did| did.starts_with("say"));
+        assert_eq!(did, said, "{of:?}");
     }
 }
 
@@ -416,16 +423,13 @@ fn two_utterances_each_get_their_own_marks() {
 #[test]
 fn another_node_in_the_records_place_ends_the_watch_of_the_last() {
     let (mut rig, _) = rig();
-    rig.does(|cx| {
-        let node = cx.read(|core| core.features.probe.node().cloned());
-        let node = node.expect("a focus");
-        cx.watch(&node, FollowGroup::Base, probe::told)
-            .keep(move |core, watch| core.features.probe.commit(Some(node), watch));
-        let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
-        cx.call(&at(APP, 1), read, probe::found)
-            .keep(|core, read| core.features.probe.keep_read(read));
+    rig.probe(|mut cx: Cx| async move {
+        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
+        let found = cx.ask(&at(APP, 1), read).await?;
+        commit(&mut cx, found.node);
+        Ok(())
     });
     rig.took();
     rig.answer(APP, found(2));
-    assert_eq!(rig.took(), ["cancel 40 Withdrawn"]);
+    assert_eq!(rig.took(), ["ask 40 Follow", "cancel 40 Withdrawn"]);
 }

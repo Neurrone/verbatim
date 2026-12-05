@@ -4,11 +4,12 @@
 //! job waits for, and which calls are in the way of a newer one
 //! (`docs/design/rewrite/design.md`, "The front window").
 
-use verbatim_model::peer::{CancelReason, IdRef, NoAnswer, RequestNumber, Time};
+use verbatim_model::peer::{CancelReason, RequestNumber, Time, Unanswered};
 use verbatim_model::request::NodeWindow;
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 
 use super::{CHECK, Decision, Effect, Shared};
+use crate::machinery::failure::WorkFailed;
 use crate::machinery::links::{About, Generation};
 use crate::machinery::queue::Waits;
 use crate::machinery::tickets::{Due, Timed, after};
@@ -109,17 +110,17 @@ impl Shared {
     pub(super) fn checked(&mut self, hung: Vec<RequestNumber>, in_use: Option<InUse>) {
         self.check = Next::None;
         for number in hung {
-            self.withdraw(number, CancelReason::Withdrawn, NoAnswer::NotResponding);
+            let why = Unanswered::NotResponding.into();
+            self.withdraw(number, CancelReason::Withdrawn, why);
         }
-        let focus = self.core.features.focus().and_then(IdRef::object);
-        let focus = focus.and_then(|focus| Some((focus.of(), focus.window()?)));
-        self.give_up(in_use, focus.map(|(_, window)| window));
+        let focus = self.core.focus.window().copied();
+        self.give_up(in_use, focus);
         let Some(in_use) = in_use else {
             return;
         };
         // Stopping a call loses the objects its worker has, the focus's too.
-        let spared = focus.filter(|(_, window)| in_use.holds(window));
-        let spared = spared.map(|(reader, _)| reader);
+        let spared = focus.filter(|window| in_use.holds(window));
+        let spared = spared.and_then(|_| self.core.focus.reader());
         let now = self.core.now;
         let mut stopped = Vec::new();
         for (reader, up) in self.core.links.all_up() {
@@ -129,7 +130,8 @@ impl Shared {
         }
         for number in stopped {
             self.log(Decision::Left(number));
-            self.withdraw(number, CancelReason::ForegroundStop, NoAnswer::Left);
+            let why = Unanswered::Left.into();
+            self.withdraw(number, CancelReason::ForegroundStop, why);
         }
     }
 
@@ -152,7 +154,8 @@ impl Shared {
                     && focus.is_none_or(|focus| left(&focus));
                 if left && lasted(CHECK) {
                     self.log(Decision::Left(number));
-                    self.withdraw(number, CancelReason::Withdrawn, NoAnswer::Left);
+                    let why = Unanswered::Left.into();
+                    self.withdraw(number, CancelReason::Withdrawn, why);
                 }
             }
             Waits::Work(number, _) => {
@@ -163,7 +166,7 @@ impl Shared {
                 if over {
                     self.log(Decision::Left(number));
                     self.effects.push(Effect::AbandonWork(number));
-                    self.work_ended(Err(NoAnswer::Left));
+                    self.work_ended(Err(WorkFailed::Left));
                 }
             }
         }

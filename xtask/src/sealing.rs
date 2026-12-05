@@ -6,7 +6,8 @@
 //!   their records, which features name ([`ROOTS`]), and the driver is one
 //!   module in several files, so a field may be `pub(super)` in
 //!   [`MACHINERY`]. So no struct literal of a record compiles outside its
-//!   module, and no flag is set from outside.
+//!   module, and no flag is set from outside. A property set's macro seals
+//!   the fields it declares.
 //! - An enum that carries data is private to its module, or in
 //!   [`MACHINERY`] to the driver, unless it is one [`OPEN`] lists.
 //! - Each record of the roots carries the `NotSend` marker.
@@ -14,8 +15,9 @@
 //! - Core mints no id and makes no reference.
 //! - A feature reads no runtime id and no reference's id: it compares objects
 //!   with `Identity::is`, since an MSAA object has no runtime id.
-//! - A feature names no event's element in a question: only the reader that
-//!   told the event keeps it, and `Cx::read_event` asks that reader.
+//! - A feature makes no sealed subject, opens no watch and commits no focus.
+//!   The compiler refuses each where the `fixtures` and `sim` features are
+//!   off, but a workspace build turns them on, so these name them instead.
 //!
 //! The model's messages are exempt: each is parsed into a record at the
 //! boundary.
@@ -40,8 +42,13 @@ const ROOTS: &[&str] = &["Core", "Features"];
 /// that pass between Core, its shell and its features.
 const OPEN: &[(&str, &[&str])] = &[
     ("features.rs", &["Job"]),
-    ("probe.rs", &["Woke"]),
-    ("driver.rs", &["Input", "Effect", "Decision", "Defect"]),
+    ("probe.rs", &["Woke", "Focused"]),
+    (
+        "driver.rs",
+        &["Input", "Effect", "Decision", "Defect", "WatchEnd"],
+    ),
+    ("event.rs", &["EventObject"]),
+    ("failure.rs", &["KeyEffect"]),
     ("links.rs", &["Peer"]),
     ("peers.rs", &["Job"]),
     ("work.rs", &["ShellWork", "WorkDone"]),
@@ -77,14 +84,18 @@ fn visibility(line: &str) -> (&str, &str) {
 }
 
 /// The finding of a feature's line that reads what an object's identity is
-/// made of, or names an event's element in a question.
+/// made of, makes a sealed subject, watches or commits the focus.
 fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
     let features = path.contains("/src/features/") || path.ends_with("/src/features.rs");
     let ids = words(text).any(|word| ["RuntimeId", "runtime_id"].contains(&word));
     let instead = if ids || text.contains(".id()") {
         "compare objects with `Identity::is`"
-    } else if text.contains("Subject::Token") {
-        "read an event's element with `cx.read_event`"
+    } else if text.contains("Sealed::fixture") {
+        "name the focus through `FocusPlan::about`, and an event's element through `cx.read_event`"
+    } else if text.contains(".watch(") {
+        "only Core watches: take the focus's items in `features::focus_told`"
+    } else if text.contains("commit_focus_fixture") {
+        "only Core commits the focus"
     } else {
         return None;
     };
@@ -135,6 +146,10 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
                         item.name
                     ));
                 }
+                continue;
+            }
+            // A property set's macro seals the fields it declares.
+            if code[line].contains(&format!("struct {},", item.name)) {
                 continue;
             }
             for field in &item.fields {
@@ -286,9 +301,21 @@ mod tests {
             ),
             (
                 "enum Stage",
-                "fn of(token: IdRef<Token>) -> Subject {\n    Subject::Token(token)\n}\nenum Stage",
+                "fn of(token: IdRef<Token>) -> Subject {\n    Subject::Token(token, Sealed::fixture())\n}\nenum Stage",
                 6,
-                "read an event's element with `cx.read_event`",
+                "name the focus through `FocusPlan::about`",
+            ),
+            (
+                "enum Stage",
+                "fn of(cx: &mut Cx, node: &IdRef<Node>) {\n    cx.watch(node, FollowGroup::Base, told);\n}\nenum Stage",
+                6,
+                "only Core watches",
+            ),
+            (
+                "enum Stage",
+                "fn of(core: &mut Core, window: NodeWindow) {\n    core.commit_focus_fixture(None, window);\n}\nenum Stage",
+                6,
+                "only Core commits the focus",
             ),
         ] {
             let found = found(&FOCUS.replacen(from, to, 1));
@@ -310,6 +337,16 @@ mod tests {
 }
 enum Stage",
         ));
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_property_sets_fields_are_its_macros() {
+        let set = "property_set! {
+    pub struct Read, ReadFields { name: props::Name }
+}
+";
+        let found = found(&FOCUS.replace("enum Stage", &format!("{set}enum Stage")));
         assert_eq!(found, Vec::<String>::new());
     }
 

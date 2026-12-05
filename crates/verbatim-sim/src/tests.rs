@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use verbatim_core_rewrite::probe::Job;
 use verbatim_core_rewrite::{Core, Cx, KeyState, Peer};
-use verbatim_model::peer::batch::Subject;
-use verbatim_model::peer::{NoAnswer, step};
+use verbatim_model::peer::batch::{Sealed, Subject};
+use verbatim_model::peer::{StepFailed, Unanswered, step};
 use verbatim_model::{KeySeq, Pid};
 
 use crate::jobs::{Read, Then};
@@ -117,7 +117,7 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
         (Wrong::AnswersTwice, Rule::OneEnding),
         (Wrong::LosesUtterances, Rule::Utterances),
         (Wrong::EndsUtterancesTwice, Rule::Utterances),
-        (Wrong::SaysAborted, Rule::Aborts),
+        (Wrong::SaysAborted, Rule::Defects),
         (Wrong::ReleasesAll, Rule::Protocol),
         (Wrong::ReleasesNothing, Rule::Leaks),
         (Wrong::KeepsUnsent, Rule::Leaks),
@@ -148,7 +148,7 @@ fn each_mistake_of_a_peer_or_the_shell_breaks_its_rule() {
 fn carries_across_ask(_key: KeySeq, _found: Reports) -> Job {
     Job::new("carries", |mut cx: Cx| async move {
         let state = cx.read(Core::key_state);
-        let subject = Subject::Focus;
+        let subject = Subject::Focus(Sealed::fixture());
         let (asked, _) = jobs::plan(step::Activate { subject });
         let window = jobs::at(Peer::Outpost(APPS[0]), 1);
         let _ = cx.ask(&window, asked).await;
@@ -179,11 +179,14 @@ fn asks_another_peer(_key: KeySeq, found: Reports) -> Job {
             then: Then::Activate,
         };
         if let Some(node) = jobs::node(&mut cx, read(one), &found).await {
-            let subject = (&node).into();
+            let subject = (&node.node).into();
             let (asked, step) = jobs::plan(step::Activate { subject });
             let got = cx.ask(&jobs::at(other, 1), asked).await;
-            let got = got.and_then(|mut got| got.get(step));
-            if matches!(got, Err(NoAnswer::NotThere)) {
+            let not_there = match got {
+                Ok(mut got) => got.get(step).err() == Some(StepFailed::NotThere),
+                Err(why) => why == Unanswered::NotThere,
+            };
+            if not_there {
                 found.broke(Rule::Named, "another peer's node");
             }
         }

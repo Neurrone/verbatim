@@ -94,14 +94,14 @@ GPL-tier feature code keeps NVDA's names, order and control flow: each `TextInfo
 ```rust
 /// Asks what a review command reads from `api.getReviewPosition()`, which `reads` adds to a plan.
 /// review.py 19 to 38, getObjectPosition: the caret, or the text's start with no caret
-async fn ask_at_review<R>(cx: &mut Cx, held: &Review, reads: impl Fn(&mut Plan, TextInfo) -> R) -> Result<(R, Answers), NoAnswer> {
+async fn ask_at_review<R>(cx: &mut Cx, held: &Review, reads: impl Fn(&mut Plan, TextInfo) -> R) -> Result<(R, Answers), NotRead> {
     let mut t = Plan::new();
     let (info, from_caret) = held.review_position(&mut t);                // the kept range, or the node's caret, and which it is
     let asked = reads(&mut t, info.copy());
     let got = cx.ask(held.node(), t).await?;
     match got.held(&info) {                                              // uses no answer up, so a command can still keep the position itself
-        Err(NoAnswer::NotThere | NoAnswer::Failed) if from_caret => {}    // no caret: what `reads` asked from it has no answer either
-        Err(why) if from_caret => return Err(why),
+        Err(StepFailed::NotThere | StepFailed::Failed) if from_caret => {}    // no caret: what `reads` asked from it has no answer either
+        Err(why) if from_caret => return Err(why.into()),
         _ => return Ok((asked, got)),                                    // a kept range that is lost is the command's to judge
     }
     let mut t = Plan::new();
@@ -110,7 +110,7 @@ async fn ask_at_review<R>(cx: &mut Cx, held: &Review, reads: impl Fn(&mut Plan, 
     Ok((asked, cx.ask(held.node(), t).await?))
 }
 
-pub async fn script_review_next_line(mut cx: Cx) -> Result<(), NoAnswer> {
+pub async fn script_review_next_line(mut cx: Cx) -> Result<(), GaveUp> {
     let held = cx.read(|core| core.features.navigator.review_position());   // the navigator's node, and its range and column if it holds one
     let asked = ask_at_review(&mut cx, &held, |t, info| {
         let mut orig_info = info.copy();
@@ -125,11 +125,11 @@ pub async fn script_review_next_line(mut cx: Cx) -> Result<(), NoAnswer> {
         (column, res, new_line_text, line_at, back)
     });
     let ((column, res, new_line_text, line_at, back), mut got) = match asked.await {
-        Err(NoAnswer::NotThere) => return review_missed(cx, held).await,   // an ended generation, answered unsent: rebuilt below
+        Err(NotRead::Unanswered(Unanswered::NotThere)) => return review_missed(cx, held).await,   // an ended generation, answered unsent: rebuilt below
         asked => asked?,                                                     // no answer: the job says nothing
     };
     let (res, back) = match got.get(res).and_then(|res| Ok((res, got.get(back)?))) {
-        Err(NoAnswer::NotThere) => return review_missed(cx, held).await,   // a lost anchor, or a text whose start is not there either
+        Err(StepFailed::NotThere) => return review_missed(cx, held).await,   // a lost anchor, or a text whose start is not there either
         moved => moved?,
     };
     if res == 0 || back != Order::After {
@@ -148,7 +148,7 @@ pub async fn script_review_next_line(mut cx: Cx) -> Result<(), NoAnswer> {
 
 The review cursor's column. The ruled difference (Dickson, 2026-10-06; [review parity](../../parity/review.md), "Review cursor columns") needs a column the range cannot carry, so the navigator's text point keeps it beside the range: `Column::Kept(n)`, the goal column a line or page move keeps, counted in grapheme clusters, or in cells in a terminal; `Column::OfRange`, the range start's own column, which every other move sets. `held.column` answers a kept column from the record with no step, and for `OfRange` adds one `ReadText` of the original position's line to the same batch, its column the graphemes or cells before the position. A line move lands at the kept column in the new line's chunk, or on its last character when the line is shorter, and keeps the column, so the next longer line returns to it. In a terminal the column is exact: a kept column past a row's text is the blank cell there, the range resting at the row's end, and the character keys read it "blank".
 
-When a review press misses (`review_missed`), the review position is rebuilt and read from its old place, as NVDA's range, still live, reads from there (Dickson, 2026-12-04). Two misses take this path: a held anchor the outpost no longer has, lost with an abandoned worker, whose step answers `NoAnswer::NotThere`, and a node of an ended outpost generation, whose request Core answers `NoAnswer::NotThere` unsent. A text with no caret is neither, since the job first asks for its start. The navigator's text point keeps, beside its range, `Rebuild { route, chars }`: the node's route (its window and runtime ids, as the batch's `Subject::Route` names an element) and the range start's character offset from the start of the node's text, both answered with the range in the request that set it ("The types"). The press runs once more, in one more ask: the element found again by its route in the application's current outpost, its position by a `Move` of `chars` characters from the text's start, and from there the reads NVDA's script makes, with the column the point keeps. Only when the route finds no element does the navigator's transition drop the range (`Point::Object`) and the press speak as a dead object, its text empty ([review parity](../../parity/review.md), "Dead objects": "blank", and "Bottom", "blank" for next line). A navigator that follows the focus is on the new generation's node already, by the re-take.
+When a review press misses (`review_missed`), the review position is rebuilt and read from its old place, as NVDA's range, still live, reads from there (Dickson, 2026-12-04). Two misses take this path: a held anchor the outpost no longer has, lost with an abandoned worker, whose step answers `StepFailed::NotThere`, and a node of an ended outpost generation, whose request Core answers `Unanswered::NotThere` unsent. A text with no caret is neither, since the job first asks for its start. The navigator's text point keeps, beside its range, `Rebuild { route, chars }`: the node's route (its window and runtime ids, as the batch's `Subject::Route` names an element) and the range start's character offset from the start of the node's text, both answered with the range in the request that set it ("The types"). The press runs once more, in one more ask: the element found again by its route in the application's current outpost, its position by a `Move` of `chars` characters from the text's start, and from there the reads NVDA's script makes, with the column the point keeps. Only when the route finds no element does the navigator's transition drop the range (`Point::Object`) and the press speak as a dead object, its text empty ([review parity](../../parity/review.md), "Dead objects": "blank", and "Bottom", "blank" for next line). A navigator that follows the focus is on the new generation's node already, by the re-take.
 
 The caret key, NVDA's `_caretMovementScriptHelper`, `_hasCaretMoved` and `_caretScriptPostMovedHelper` (`editableText.py` 70 to 192), is two requests with the key sent between them, since Core's process sends every key (Dickson, 2026-12-04; design.md, "What Core may ask"): the starting read, `make_text_info(Position::Caret)` and, for Delete, its word expanded; then, in the step that read is applied, the key passed to Core's key line, which sends it, and the watch asked, `WaitForCaret` from the starting point with `make_text_info(Position::Caret)` after it, expanded to the key's unit and spoken. A key behind it in the queue, NVDA's `isScriptWaiting` (166), ends the watch silently. A focus pending, where NVDA's wait answers `(True, None)` (99 to 101), also ends it silently, since the helper of NVDA's editable text objects returns before any read while a focus is pending (`NVDAObjects/behaviors.py` 255 to 257); Backspace's own speech then is [text parity](../../parity/text.md)'s. The answer's one transition clears the typed word (`clearTypedWordBuffer`, 174) and moves the review position to the caret (`review.handleCaretMove`, 175), as below.
 

@@ -2,6 +2,7 @@
 //! with its program.
 
 use verbatim_model::Pid;
+use verbatim_model::peer::PeerGeneration;
 
 use super::cx::Cx;
 use super::driver::Shared;
@@ -15,8 +16,8 @@ pub struct Job(pub(super) Became);
 /// The same, as the driver writes it.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Became {
-    /// It ended.
-    Ended(Peer),
+    /// This run of it ended.
+    Ended(Peer, PeerGeneration),
     /// The outpost of this program was not run, since the program is gone or
     /// cannot be opened.
     Gone(Pid),
@@ -39,7 +40,10 @@ impl Entry for Job {
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
             cx.with(true, |shared| match self.0 {
-                Became::Ended(peer) => shared.peer_ended(peer),
+                Became::Ended(peer, run) => {
+                    shared.core.focus.ended(run);
+                    shared.peer_ended(peer);
+                }
                 Became::Gone(program) => shared.core.peers.gone(program),
                 Became::WaitedOut(peer) => shared.run_anew(peer),
             });

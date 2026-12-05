@@ -1,0 +1,145 @@
+//! An event as Core's jobs see it: a tell parsed once, as it becomes an
+//! entry, so that its element is a value only [`Cx::read_event`] takes
+//! (`docs/design/rewrite/design.md`, "Parsing at the boundary").
+//!
+//! [`Cx::read_event`]: crate::Cx::read_event
+
+use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::{Checked, IdRef, Identity, Program, Tell, Time, Token, Told};
+use verbatim_model::property::PropertyValues;
+use verbatim_model::request::MsaaIds;
+use verbatim_model::tell::{Payload, TellWindow};
+
+/// An event as told, about its object `O`.
+#[derive(Debug)]
+pub struct Event<O = EventObject> {
+    kind: EventKind,
+    program: Program,
+    window: TellWindow,
+    at: Time,
+    cached: PropertyValues,
+    payload: Payload,
+    object: O,
+    /// What the listener found at delivery, which Core's acceptance judges.
+    checked: Option<Checked>,
+}
+
+/// The object an event of the desktop's follow names.
+#[derive(Debug)]
+pub enum EventObject {
+    /// An element the reader that told the event keeps.
+    Element(EventElement),
+    /// An element the reader keeps nothing for, `None` when nothing tells it
+    /// from another (Claude, 2026-12-05: a runtime id may be empty, as for an
+    /// [`EventElement`]).
+    Followed(Option<Identity>),
+    /// An MSAA object.
+    Msaa(MsaaIds),
+}
+
+/// An event's element, which the reader that told the event keeps. Only
+/// [`Cx::read_event`](crate::Cx::read_event) reads it.
+#[derive(Debug)]
+pub struct EventElement {
+    token: IdRef<Token>,
+    identity: Option<Identity>,
+}
+
+impl EventElement {
+    /// Which object it is, `None` when nothing tells it from another.
+    #[must_use]
+    pub const fn identity(&self) -> Option<&Identity> {
+        self.identity.as_ref()
+    }
+
+    /// The reader's reference to it.
+    pub(crate) const fn token(&self) -> &IdRef<Token> {
+        &self.token
+    }
+}
+
+impl<O> Event<O> {
+    /// What happened.
+    #[must_use]
+    pub const fn kind(&self) -> EventKind {
+        self.kind
+    }
+
+    /// The program whose object it names.
+    #[must_use]
+    pub const fn program(&self) -> Program {
+        self.program
+    }
+
+    /// The window it is judged by, with the facts it is judged on.
+    #[must_use]
+    pub const fn window(&self) -> &TellWindow {
+        &self.window
+    }
+
+    /// When the reader received it.
+    #[must_use]
+    pub const fn at(&self) -> Time {
+        self.at
+    }
+
+    /// The values cached with it.
+    #[must_use]
+    pub const fn cached(&self) -> &PropertyValues {
+        &self.cached
+    }
+
+    /// What its kind brings beyond them.
+    #[must_use]
+    pub const fn payload(&self) -> &Payload {
+        &self.payload
+    }
+
+    /// Its object.
+    #[must_use]
+    pub const fn object(&self) -> &O {
+        &self.object
+    }
+
+    /// What the listener found at delivery: Core's acceptance alone judges it.
+    pub(crate) const fn checked(&self) -> Option<&Checked> {
+        self.checked.as_ref()
+    }
+
+    /// The event `tell` about `object`.
+    fn of(tell: Tell, object: O) -> Self {
+        Self {
+            kind: tell.kind,
+            program: tell.program(),
+            window: tell.window,
+            at: tell.at,
+            cached: tell.cached,
+            payload: tell.payload,
+            object,
+            checked: tell.checked,
+        }
+    }
+
+    /// The same event, about `object`, as a watch's item is about its node.
+    pub(crate) fn about(tell: Tell, object: O) -> Self {
+        Self::of(tell, object)
+    }
+}
+
+impl Event {
+    /// Parses an event of the desktop's follow; `None` for one that names a
+    /// node, which only an object's follow tells.
+    pub(crate) fn parse(tell: Tell) -> Option<Self> {
+        let identity = tell.identity();
+        let object = match &tell.object {
+            Told::Element { token, .. } => EventObject::Element(EventElement {
+                token: token.clone(),
+                identity,
+            }),
+            Told::Followed { .. } => EventObject::Followed(identity),
+            Told::Msaa(ids) => EventObject::Msaa(*ids),
+            Told::Node(_) => return None,
+        };
+        Some(Self::of(tell, object))
+    }
+}

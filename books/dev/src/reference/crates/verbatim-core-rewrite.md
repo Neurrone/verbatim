@@ -2,8 +2,9 @@
 
 The rewrite's Core, built beside [verbatim-core](verbatim-core.md), whose
 name it takes when that one is deleted (Claude, 2026-12-04). It holds the
-machinery every feature stands on, and no feature yet: `features/probe.rs`
-holds the job and the record the tests use, and goes with the first feature.
+machinery every feature stands on, the committed focus included, and no
+feature yet: `features/probe.rs` holds the job and the record the tests use,
+and goes with the first feature.
 The rules and their reasons are in
 [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
 "Core's state" and "Core's queue and its async rules"; this guide says where
@@ -24,8 +25,9 @@ in order. It does four things:
    the requests Core stopped awaiting, and an `Ack` where the peer's window is
    full, and says when Core must be woken.
 
-A job is an async function that holds a `Cx`. Only `Cx::ask`,
-`Cx::send_key_then_ask`, `Cx::run_pending` and `Cx::blocking` are awaited, and
+A job is an async function that holds a `Cx`. Only `Cx::ask`, `Cx::ask_focus`,
+`Cx::read_event`, `Cx::send_key_then_ask`, `Cx::run_pending` and
+`Cx::blocking` are awaited, and
 anything may happen meanwhile. Every other call acts at once, in the order it is written.
 `Cx::change` only changes records. Speaking, asking for a late result and queueing
 are calls of their own.
@@ -41,9 +43,15 @@ until it has let go of all it holds.
 A wait leaves the function pending and says in the queue what it waits for. A
 job that is pending and waits for nothing there is ended as a defect.
 
-Every call that can fail does so with the one type `NoAnswer`. A job that gives
-up with `?` says nothing and its key goes, as at any job's end. The driver logs
-`Decision::GaveUp` with the job's name, where it last waited and the reason.
+Each call that can fail has its own failure type, holding only what that call
+can produce (`machinery/failure.rs`): the model's `Unanswered` for a request
+with no result, `StepFailed` for one step of a plan, and `NotRead` for a lone
+step or an event's element, which can fail either way; Core's `NeverSent` for
+`Cx::send_key`, `KeyEffect` for `Cx::send_key_then_ask` and `WorkFailed` for
+`Cx::blocking`. Each converts into `GaveUp`, which only `From` builds and
+every job returns. A job that gives up with `?` says nothing and its key
+goes, as at any job's end. The driver logs `Decision::GaveUp` with the job's
+name, where it last waited and the reason.
 
 ## The queue
 
@@ -71,10 +79,13 @@ a command or focus that ends a caret watch, a check, its owner dropping it or it
 ending, and each of those hands its owner the one ending, the driver
 itself included for the requests it asks.
 
-A late result is asked for with `Cx::call`, `Cx::watch`, `Cx::due_in` or
+A late result is asked for with `Cx::call`, `Cx::due_in` or
 `Cx::say_marked`, each given the job it becomes. Each returns an `Unkept`, whose
 `keep` puts the `Ticket` in a record, as the examples in the crate's own
-documentation show.
+documentation show. A late result about the focus is asked with
+`Cx::call_focus`, whose `UnkeptFocus` only `keep_for` keeps ("The focus").
+`Cx::watch` exists only for the crate's tests and the simulator: the
+machinery's focus job opens the one watch a feature has.
 
 An `Unkept` borrows the job's `Cx` until it is dropped, so the job can't wait
 before `keep`. Without `keep`, the result is cancelled.
@@ -93,18 +104,73 @@ The driver's own timers have a private ticket, `Due`.
 
 The driver owns the listener's follow of the desktop, through which every event
 is heard. `Shared::tell_filters` ends each step: it opens the follow for a new
-listener, and sends it the filters when `Features::filters`, with the desktop switches the
-driver itself needs, gives others. If the
+listener, and sends it the filters when `Features::filters`, with the desktop
+switches and the UI Automation focus the driver itself needs, gives others.
+Each event becomes an `Event` as it is queued (`machinery/event.rs`): a UI
+Automation focus the focus job's, any other `features::told`'s. If the
 follow ends, or a change of filters fails, `Shared::watch_failed` ends the
 listener, which is then run again. A feature changes what is told by its own
 record alone, and may get an event that only another wanted.
 `Shared.programs` keeps the programs the listener told of, so that the next one
 tells which have closed.
 
+## The focus
+
+`core.focus` is the one record of the committed focus (`machinery/focus.rs`),
+and only the machinery writes it. Its lifecycle is one value: `Starting`, with
+no focus yet; `Live`, with the commit's number, the program whose reader told
+it, its line (the focus and its ancestors, nearest first, each with its
+identity, nearest window and `features::FocusRead`), whether the program's
+node of it was found, with that node and its watch, and the late results
+begun for it; and `Detached` once its node's reader ended, keeping the number
+and the line and no reference. Beside it is the last focus accepted, the
+listener's token of the newest focus Core executed. `core.focus()` reads it:
+`node()`, `window()` and `program()`.
+
+A UI Automation focus becomes the focus job, `focus::Job`, which runs NVDA's
+order: it judges the event against the last focus accepted, writing nothing;
+reads the element with `Cx::read_event`, its walk stopping at the line held;
+asks the program for its focus, which is the node only when it is the element
+read; commits, in one transition that replaces the old `Live` (dropping the old
+watch and, for another object, the late results) and writes the last focus
+accepted; cuts speech when the walk met nothing; then calls
+`features::entered` for each ancestor entered, outermost first, and
+`features::gained`. A failure before the commit ends the job unspoken. Each
+item of the committed focus's watch becomes `features::focus_told`'s job, as a
+`FocusEvent` about the commit's `FocusNode`. The `PeerEnded` entry detaches
+the focus when its node's reader ends.
+
+A feature reaches the focus only through the `FocusNode` that `node()` and
+`Gained` lend, which names its commit's number. `FocusNode::plan` makes a
+`FocusPlan`, asked with `Cx::ask_focus` or `Cx::call_focus`;
+`FocusNode::after_key` makes a `FocusAfterKey`, asked with
+`Cx::send_key_then_ask`. Each step about the focus is added with `about`,
+which gives the step a subject naming the node, a new one each time, since
+`Subject` is not `Clone`. A subject for the focus or an event's element is
+sealed: only the machinery makes one, and `xtask`'s sealing check refuses
+`Sealed::fixture`, `.watch(` and `commit_focus_fixture` in features. The
+model's `Prepared` keeps its steps private and gives them up only as a
+`Batch`, which lends no subject, so the program's focus that `focus_of` asks
+cannot be taken out of it and asked by hand. Moving
+the subject `about` lends out of its function and into another question still
+compiles; it is deliberate work against the API, and no review allows it.
+
+`UnkeptFocus::keep_for(slot)` keeps a late result about the focus in its
+`FocusSlot` of the committed focus, when the handle's commit is the one
+committed; otherwise it drops it and logs `Decision::NotFocused`. The commit
+of the same object again keeps every slot, as the `fake_focus` ruling has it
+(Claude, 2026-12-05), and the commit of another drops them.
+
+Tests and the simulator commit a focus with `Core::commit_focus_fixture`,
+which runs the commit's own transition. The simulator's disturbance commits
+one, not found, in the committed focus's window, so a `FocusNode` carried
+across a pump names an older commit.
+
 ## Speech
 
 `Cx::say` takes a `Speech`, made from text or from `Span`s, and sends none that
-has only empty text. A `Span` is one
+has only empty text. `Effect::Cut` cuts all speech, as the focus job does when
+its walk meets nothing of the line held. A `Span` is one
 part, such as a name, a state or a position, which the speech process puts into
 words. A feature that needs another kind adds its constructor to
 `machinery/speech.rs`. Only `Speech::at_mark` and `Marked::then_mark` make a
@@ -135,8 +201,8 @@ its first failure, then after a wait that doubles from 1 second to 30.
 A job asks about a `Thing` (`machinery/thing.rs`): a node, an event or a
 window. `Shared::run_of` finds the reader's run, and starts a
 program's reader that Core does not want yet. Only `Cx::read_event` asks the
-listener, for an event's element, and its answer has no node. `Cx::find_focus`
-gives the program's own. Asking about a program whose reader is
+listener, for an event's element, and its answer has no node. Asking about a
+program whose reader is
 already wanted neither starts a second process nor cuts the wait short. The
 listener is run as Core starts.
 
@@ -151,7 +217,9 @@ the shell say which of the requests' windows are hung, and which windows are in
 use (`InUse`). One check is out at a time. By its answer alone Core gives up the
 running job's wait (`Driver::give_up`) and stops the requests in a newer one's
 way (`Generation::free`); the rules are the design's "The front window". Both
-tell the owner `NoAnswer::Left`.
+tell the owner `Unanswered::Left`. The focus's window is the committed focus's
+(`core.focus().window()`), and its node's reader is spared at a foreground
+stop.
 
 A withdrawn request may still be in a call, so its `Generation` keeps it in
 `withdrawn` until the call is known to have returned (`Generation::returned`)

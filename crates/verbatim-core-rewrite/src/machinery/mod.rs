@@ -3,6 +3,9 @@
 
 pub(crate) mod cx;
 pub(crate) mod driver;
+pub(crate) mod event;
+pub(crate) mod failure;
+pub(crate) mod focus;
 pub(crate) mod keys;
 pub(crate) mod kinds;
 pub(crate) mod links;

@@ -37,8 +37,9 @@ pub struct StepPlace(pub u8);
 pub enum Subject {
     /// A node.
     Node(IdRef<Node>),
-    /// An element the reader kept for a tell.
-    Token(IdRef<Token>),
+    /// An element the reader kept for a tell. Only the read of an event's
+    /// element writes one ([`of_event`](super::plan::of_event)).
+    Token(IdRef<Token>, #[serde(skip, default = "Sealed::new")] Sealed),
     /// An MSAA object, with or without NVDA's focus redirect.
     Msaa {
         /// Its ids.
@@ -58,9 +59,9 @@ pub enum Subject {
         /// Whether a hidden one is not there.
         visible: bool,
     },
-    /// The program's focused object, which may not be the one an event names
-    /// (`Cx::find_focus`).
-    Focus,
+    /// The program's focused object, which may not be the one an event names.
+    /// Only the read of it writes one ([`focus_of`](super::plan::focus_of)).
+    Focus(#[serde(skip, default = "Sealed::new")] Sealed),
     /// What an earlier step answered: one node, or every node of a list.
     Result(StepPlace),
     /// One node of an earlier step's list.
@@ -71,6 +72,58 @@ pub enum Subject {
         index: u32,
     },
 }
+
+/// The proof that a [`Subject::Focus`] or [`Subject::Token`] was written by
+/// one of the model's own reads, which name the program's focus or an
+/// event's element for Core alone. Nothing else makes one:
+///
+/// ```compile_fail
+/// use verbatim_model::peer::batch::{Sealed, Subject};
+///
+/// let _ = Subject::Focus(Sealed(()));
+/// ```
+///
+/// ```compile_fail
+/// use verbatim_model::peer::batch::Subject;
+/// use verbatim_model::peer::step::Read;
+///
+/// let _ = Read::<()>::of(Subject::Focus);
+/// ```
+///
+/// ```compile_fail
+/// use verbatim_model::peer::batch::Sealed;
+///
+/// let _: Sealed = Default::default();
+/// ```
+///
+/// A node is named by its reference:
+///
+/// ```
+/// use verbatim_model::peer::{IdRef, Node, step::Read};
+///
+/// fn read(node: &IdRef<Node>) -> Read<()> {
+///     Read::of(node)
+/// }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sealed(());
+
+impl Sealed {
+    /// Made only by the model's reads, and by serde, which never sends it.
+    pub(super) const fn new() -> Self {
+        Self(())
+    }
+
+    /// One for a test or the simulator. A feature's file that names it fails
+    /// the sealing check (`xtask/src/sealing.rs`).
+    #[cfg(any(test, feature = "fixtures"))]
+    #[must_use]
+    pub const fn fixture() -> Self {
+        Self(())
+    }
+}
+
+names_no_ids!(Sealed);
 
 impl From<&IdRef<Node>> for Subject {
     fn from(node: &IdRef<Node>) -> Self {

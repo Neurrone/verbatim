@@ -8,12 +8,18 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    Answers, IdRef, Identity, NoAnswer, Node, PropertySet, Tell, Token, Told,
+    Answers, IdRef, Identity, NotRead, PropertySet, Time, Token, Unanswered,
 };
+#[cfg(any(test, feature = "sim"))]
+use verbatim_model::peer::{Tell, Told};
 use verbatim_model::property::{PropertyId, PropertyValues, SetMismatch};
+use verbatim_model::tell::Payload;
 
 use crate::core::NotSend;
 use crate::machinery::cx::Cx;
+use crate::machinery::event::{Event, EventObject};
+use crate::machinery::failure::GaveUp;
+use crate::machinery::focus::{Entered, FocusEvent, Gained};
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::tickets::Ticket;
 
@@ -40,7 +46,7 @@ impl From<Job> for crate::features::Job {
 
 impl Job {
     /// The probe `name`, which runs `script`.
-    pub fn new<F: Future<Output = Result<(), NoAnswer>> + 'static>(
+    pub fn new<F: Future<Output = Result<(), GaveUp>> + 'static>(
         name: &'static str,
         script: impl FnOnce(Cx) -> F + Send + 'static,
     ) -> Self {
@@ -63,8 +69,26 @@ impl Entry for Job {
 
 /// The probe of an event: its record keeps the event's kind and element.
 #[must_use]
-pub fn told(tell: Tell) -> Job {
+pub fn told(event: Event) -> Job {
     Job::new("tell", move |mut cx: Cx| async move {
+        let element = match event.object() {
+            EventObject::Element(element) => element
+                .identity()
+                .map(|identity| (element.token().clone(), identity.clone())),
+            EventObject::Followed(_) | EventObject::Msaa(_) => None,
+        };
+        let kind = event.kind();
+        cx.change(move |core| core.features.probe.tell(kind, element));
+        Ok(())
+    })
+}
+
+/// The probe of an item of a watch a test or the simulator opened: its record
+/// keeps the item's kind and element, as [`told`] does.
+#[cfg(any(test, feature = "sim"))]
+#[must_use]
+pub fn watched(tell: Tell) -> Job {
+    Job::new("watched", move |mut cx: Cx| async move {
         let identity = tell.identity();
         let element = match tell.object {
             Told::Element { token, .. } => identity.map(|identity| (token, identity)),
@@ -73,6 +97,41 @@ pub fn told(tell: Tell) -> Job {
         cx.change(move |core| core.features.probe.tell(tell.kind, element));
         Ok(())
     })
+}
+
+/// The probe of an item of the focus's watch: its record keeps when it came,
+/// its kind and what it brought.
+#[must_use]
+pub fn focus_told(event: FocusEvent) -> Job {
+    Job::new("focus told", move |mut cx: Cx| async move {
+        let watched = Watched {
+            at: event.at(),
+            kind: event.kind(),
+            payload: event.payload().clone(),
+        };
+        cx.change(move |core| core.features.probe.watched.push(watched));
+        Ok(())
+    })
+}
+
+/// The probe's reaction to an ancestor the focus entered: its record keeps
+/// the ancestor's name.
+pub(crate) fn entered(cx: &mut Cx, ancestor: &Entered) {
+    let name = ancestor.read().name().cloned();
+    cx.change(move |core| core.features.probe.focused.push(Focused::Entered(name)));
+}
+
+/// The probe's reaction to the focus committed: its record keeps the focus's
+/// name, and whether its node was found.
+pub(crate) fn gained(cx: &mut Cx, focus: &Gained) {
+    let name = focus.read().name().cloned();
+    let found = focus.node().is_some();
+    cx.change(move |core| {
+        core.features
+            .probe
+            .focused
+            .push(Focused::Gained(name, found));
+    });
 }
 
 /// The probe named `name` that records `woke`, and then lets go as `lets_go`
@@ -89,25 +148,19 @@ fn woken(name: &'static str, woke: Woke, lets_go: impl FnOnce(&mut Probe) + Send
 
 /// The probe of the outcome of the request that [`Probe::keep_call`] keeps.
 #[must_use]
-pub fn answered(outcome: Result<Answers, NoAnswer>) -> Job {
-    let woke = outcome.map_or_else(Woke::Unanswered, |_answers| Woke::Answered);
+pub fn answered(outcome: Result<Answers, Unanswered>) -> Job {
+    let woke = outcome.map_or_else(
+        |why| Woke::Unanswered(why.into()),
+        |_answers| Woke::Answered,
+    );
     woken("answered", woke, |probe| probe.call = None)
 }
 
-/// The probe of the outcome of the read that [`Probe::keep_read`] keeps, whose
-/// node the record then keeps.
+/// The probe of the outcome of the read that [`Probe::keep_read`] keeps.
 #[must_use]
-pub fn found(outcome: Result<Found<Nothing>, NoAnswer>) -> Job {
-    let (woke, node) = match outcome {
-        Ok(found) => (Woke::Answered, Some(found.node)),
-        Err(why) => (Woke::Unanswered(why), None),
-    };
-    woken("found", woke, |probe| {
-        probe.read = None;
-        if node.is_some() {
-            probe.keep_node(node);
-        }
-    })
+pub fn found(outcome: Result<Found<Nothing>, NotRead>) -> Job {
+    let woke = outcome.map_or_else(Woke::Unanswered, |_found| Woke::Answered);
+    woken("found", woke, |probe| probe.read = None)
 }
 
 /// The probe of the time that [`Probe::keep_due`] keeps.
@@ -132,7 +185,6 @@ pub(crate) fn disturbance() -> Job {
         cx.change(|core| {
             core.features.probe.tell(EventKind::Foreground, None);
             core.features.probe.elements.clear();
-            core.features.probe.keep_node(None);
         });
         Ok(())
     })
@@ -174,24 +226,54 @@ impl Happened {
 /// An event's element, with its identity.
 pub type Element = (IdRef<Token>, Identity);
 
+/// What the probe's focus reactions saw, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Focused {
+    /// An ancestor entered, by its name.
+    Entered(Option<String>),
+    /// The focus committed, by its name, and whether its node was found.
+    Gained(Option<String>, bool),
+}
+
+/// An item of the focus's watch: when, its kind and what it brought.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Watched {
+    at: Time,
+    kind: EventKind,
+    payload: Payload,
+}
+
+impl Watched {
+    /// When its reader received it.
+    #[must_use]
+    pub const fn at(&self) -> Time {
+        self.at
+    }
+
+    /// What happened.
+    #[must_use]
+    pub const fn kind(&self) -> EventKind {
+        self.kind
+    }
+
+    /// What its kind brings.
+    #[must_use]
+    pub const fn payload(&self) -> &Payload {
+        &self.payload
+    }
+}
+
 /// Which result's job ran.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Woke {
     /// Its request answered.
     Answered,
-    /// Its request ended with no answer.
-    Unanswered(NoAnswer),
+    /// Its request, or its one step, ended with no answer.
+    Unanswered(NotRead),
     /// Its time came.
     Fired,
     /// Speech reached the mark of this number.
     Spoken(u64),
-}
-
-/// The node the record keeps, with its watch if it has one.
-#[derive(Debug)]
-struct Focus {
-    node: IdRef<Node>,
-    _watch: Option<Ticket>,
 }
 
 /// The probe's record.
@@ -205,8 +287,10 @@ pub struct Probe {
     woke: Vec<Woke>,
     /// The elements of the last two events, in order.
     elements: Vec<Element>,
-    /// A node it keeps, which stands for the announced focus.
-    focus: Option<Focus>,
+    /// What its focus reactions saw, in order.
+    focused: Vec<Focused>,
+    /// The items of the focus's watch, in order.
+    watched: Vec<Watched>,
     /// A request it awaits.
     call: Option<Ticket>,
     /// A node it reads.
@@ -224,13 +308,14 @@ impl Default for Probe {
     fn default() -> Self {
         Self {
             filters: Filters {
-                kinds: BTreeSet::from([EventKind::UiaFocus]),
+                kinds: BTreeSet::new(),
                 ignored: BTreeSet::new(),
             },
             told: Vec::new(),
             woke: Vec::new(),
             elements: Vec::new(),
-            focus: None,
+            focused: Vec::new(),
+            watched: Vec::new(),
             call: None,
             read: None,
             follow: None,
@@ -265,10 +350,21 @@ impl Probe {
         &self.elements
     }
 
-    /// The node it keeps.
+    /// What its focus reactions saw, in order.
     #[must_use]
-    pub fn node(&self) -> Option<&IdRef<Node>> {
-        self.focus.as_ref().map(|focus| &focus.node)
+    pub fn focused(&self) -> &[Focused] {
+        &self.focused
+    }
+
+    /// What its focus reactions saw since this was last asked, in order.
+    pub fn take_focused(&mut self) -> Vec<Focused> {
+        std::mem::take(&mut self.focused)
+    }
+
+    /// The items of the focus's watch, in order.
+    #[must_use]
+    pub fn watched(&self) -> &[Watched] {
+        &self.watched
     }
 
     /// The results whose jobs ran since [`Probe::take_woke`], in order.
@@ -281,11 +377,6 @@ impl Probe {
     #[must_use]
     pub fn take_woke(&mut self) -> Vec<Woke> {
         std::mem::take(&mut self.woke)
-    }
-
-    /// Keeps this node in place of the last, whose watch ends.
-    pub fn keep_node(&mut self, node: Option<IdRef<Node>>) {
-        self.focus = node.map(|node| Focus { node, _watch: None });
     }
 
     /// Awaits this request in place of the last.
@@ -318,14 +409,6 @@ impl Probe {
     /// Keeps this watch in place of the last.
     pub fn keep_follow(&mut self, follow: Option<Ticket>) {
         self.follow = follow;
-    }
-
-    /// Keeps this node and its watch in place of the last.
-    pub fn commit(&mut self, node: Option<IdRef<Node>>, follow: Ticket) {
-        self.focus = node.map(|node| Focus {
-            node,
-            _watch: Some(follow),
-        });
     }
 
     /// Awaits this time in place of the last.

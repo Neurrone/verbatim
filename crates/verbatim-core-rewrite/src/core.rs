@@ -7,6 +7,7 @@ use std::num::NonZeroU64;
 use verbatim_model::peer::{RequestNumber, Time};
 
 use crate::features::Features;
+use crate::machinery::focus::Focus;
 use crate::machinery::keys::KeyLine;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
@@ -23,6 +24,8 @@ pub struct Core {
     pub(crate) peers: Peers,
     /// The features' records.
     pub features: Features,
+    /// The focus's record, the machinery's own.
+    pub(crate) focus: Focus,
     // The driver's own.
     pub(crate) queue: Queue,
     pub(crate) keys: KeyLine,
@@ -39,6 +42,7 @@ impl Core {
         Self {
             peers: Peers::default(),
             features: Features::default(),
+            focus: Focus::default(),
             queue: Queue::default(),
             keys: KeyLine::default(),
             links: Links::default(),

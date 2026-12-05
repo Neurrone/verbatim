@@ -2,9 +2,11 @@
 //! window (`docs/design/rewrite/design.md`, "Core").
 
 use verbatim_model::Pid;
-use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Tell, Token, Told};
+use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
 use verbatim_model::request::NodeWindow;
 use verbatim_model::tell::TellWindow;
+
+use super::event::{Event, EventObject};
 
 /// What a question is about: a node, an event or a window, each of a program.
 #[derive(Clone, Copy, Debug)]
@@ -84,22 +86,22 @@ impl Thing {
 }
 
 /// An event is about its object in the program, never about the element that
-/// the listener keeps of it.
-impl From<&Tell> for Thing {
-    fn from(tell: &Tell) -> Self {
+/// the reader keeps of it. A watch's item, which is about the focus, is asked
+/// about through its handle's question.
+impl From<&Event> for Thing {
+    fn from(event: &Event) -> Self {
         let program = Self {
-            reader: Reader::Program(tell.process),
+            reader: Reader::Program(event.program().process()),
             window: None,
         };
-        let mut thing = match &tell.object {
-            Told::Element { token, .. } => {
-                let window = token.object().and_then(Object::window);
+        let mut thing = match event.object() {
+            EventObject::Element(element) => {
+                let window = element.token().object().and_then(Object::window);
                 window.map_or(program, |window| Self::from(&window))
             }
-            Told::Node(node) => Self::from(node),
-            Told::Msaa(_) | Told::Followed { .. } => program,
+            EventObject::Msaa(_) | EventObject::Followed(_) => program,
         };
-        thing.window = thing.window.or_else(|| window_of(&tell.window));
+        thing.window = thing.window.or_else(|| window_of(event.window()));
         thing
     }
 }

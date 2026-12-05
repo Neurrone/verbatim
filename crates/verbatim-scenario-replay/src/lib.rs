@@ -92,6 +92,8 @@ pub struct Replay {
     heard: u32,
     /// When each key that cancelled speech did, with its number.
     pub cancels: Vec<(SimTime, KeySeq)>,
+    /// When Core cut all speech, and at which step.
+    pub cuts: Vec<(SimTime, Option<u32>)>,
     /// What the hook asks of Core.
     pub keyboard: Keyboard,
     machine: DecisionMachine,
@@ -149,6 +151,7 @@ impl Replay {
             speaker: Speaker::new(),
             heard: 0,
             cancels: Vec::new(),
+            cuts: Vec::new(),
             keyboard: Keyboard::default(),
             machine: keys::machine(),
             last_key: KeySeq::NONE_YET,
@@ -164,6 +167,12 @@ impl Replay {
         };
         replay.send(now, Coming::Core(Input::Time));
         Ok(replay)
+    }
+
+    /// Core's records, as they stand.
+    #[must_use]
+    pub fn records(&self) -> std::cell::Ref<'_, verbatim_core_rewrite::Core> {
+        self.driver.core()
     }
 
     /// Has Core run a probe at `at`.
@@ -423,6 +432,7 @@ impl Replay {
                 return;
             }
             Effect::AbandonWork(_) => return,
+            Effect::Cut => return self.cut(),
             Effect::SendKeys(keys) => return self.send_keys(keys),
             Effect::ClosePipe(_) => self.stop(effect),
             Effect::Log(decision) => match decision {
@@ -437,6 +447,7 @@ impl Replay {
                 | Decision::Ended(..)
                 | Decision::ServeEnded(_)
                 | Decision::WatchEnded(..)
+                | Decision::NotFocused(_)
                 | Decision::ManyHeld(..) => return,
             },
         };
@@ -446,7 +457,20 @@ impl Replay {
     /// A key cancels speech.
     fn cancel(&mut self, key: KeySeq) {
         self.cancels.push((self.now, key));
-        for utterance in self.speaker.cancel(key) {
+        let ended = self.speaker.cancel(key);
+        self.ended(ended);
+    }
+
+    /// Core cuts all speech.
+    fn cut(&mut self) {
+        self.cuts.push((self.now, self.step));
+        let ended = self.speaker.cut();
+        self.ended(ended);
+    }
+
+    /// The utterances cut short end.
+    fn ended(&mut self, ended: Vec<UtteranceId>) {
+        for utterance in ended {
             let mut said = self.said.iter_mut();
             let said = said.find(|said| said.utterance == utterance);
             said.expect("it was said").cut = true;

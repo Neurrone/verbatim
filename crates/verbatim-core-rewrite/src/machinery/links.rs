@@ -12,8 +12,8 @@ use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Batch, Filters, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, NoAnswer, Object, PeerGeneration,
-    Program, RequestNumber, Role, Tell, Time,
+    AbortedBy, Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, Object, PeerGeneration,
+    Program, RequestNumber, Role, Tell, Time, Unanswered,
 };
 use verbatim_model::request::NodeWindow;
 
@@ -46,8 +46,27 @@ impl Peer {
     }
 }
 
+/// How a request ended without a result, as the driver alone knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Halt {
+    /// It had none, for this reason.
+    Unanswered(Unanswered),
+    /// Its peer refused it, as malformed or unsupported.
+    Refused,
+    /// Its peer ended it as a follow.
+    FollowEnded,
+    /// A waiting command or focus ended its caret watch.
+    Aborted(AbortedBy),
+}
+
+impl From<Unanswered> for Halt {
+    fn from(why: Unanswered) -> Self {
+        Self::Unanswered(why)
+    }
+}
+
 /// How a request ended, with its result not yet parsed.
-pub(crate) type Ending = Result<Results, NoAnswer>;
+pub(crate) type Ending = Result<Results, Halt>;
 
 /// What a request's ending gave.
 pub(crate) struct Delivered<T> {
@@ -61,8 +80,8 @@ pub(crate) struct Delivered<T> {
 /// Parses a request's result and hands its outcome on.
 pub(crate) type Deliver<T> = Box<dyn FnOnce(Ending) -> Delivered<T> + Send>;
 
-/// Makes the job of each event of a watch.
-pub(crate) type Each = Box<dyn Fn(Tell) -> Job + Send>;
+/// Makes the job of each event of a watch; `None` for one no feature takes.
+pub(crate) type Each = Box<dyn Fn(Tell) -> Option<Job> + Send>;
 
 /// The objects a request's steps name; `None` for a reference that is not
 /// Core's own, which only a defect could give a job.
@@ -84,36 +103,44 @@ pub(crate) struct Posed<T> {
 
 impl<T> Posed<Deliver<T>> {
     /// The request `number` that asks `asked` about a thing in `window`, whose
-    /// outcome `deliver` hands on.
-    pub(super) fn new<A: 'static>(
-        asked: Prepared<A>,
+    /// outcome `deliver` hands on. A caret watch's ending by a waiting job is
+    /// what `aborted` gives; for any other request, which none ends so, it
+    /// breaks the protocol.
+    pub(super) fn new<A: 'static, F: From<Unanswered> + 'static>(
+        asked: Prepared<A, F>,
         window: Option<NodeWindow>,
         number: RequestNumber,
         notices: Sender<Notice>,
-        deliver: impl FnOnce(Result<A, NoAnswer>) -> T + Send + 'static,
+        aborted: fn(AbortedBy) -> Option<F>,
+        deliver: impl FnOnce(Result<A, F>) -> T + Send + 'static,
     ) -> Self {
-        let Prepared { mut steps, parse } = asked;
+        let (mut asked, parse) = asked.into_batch();
         let deliver: Deliver<T> = Box::new(move |ending| {
             let mut malformed = None;
             let misread = Box::new(move || {
                 // With the driver gone there is no one to notice.
                 let _ = notices.send(Notice::Misread(number));
             });
-            let outcome = ending.and_then(|results| {
-                parse(results, misread).unwrap_or_else(|why| {
-                    malformed = Some(why);
-                    Err(NoAnswer::Malformed)
-                })
-            });
+            let mut broke = |why| {
+                malformed = Some(why);
+                Err(Unanswered::Malformed.into())
+            };
+            let outcome = match ending {
+                Ok(results) => parse(results, misread).unwrap_or_else(&mut broke),
+                Err(Halt::Unanswered(why)) => Err(why.into()),
+                Err(Halt::Aborted(by)) => aborted(by).map_or_else(|| broke(Malformed::Kind), Err),
+                Err(Halt::Refused | Halt::FollowEnded) => broke(Malformed::Kind),
+            };
             Delivered {
                 outcome: deliver(outcome),
                 malformed,
             }
         });
-        let names = released(&mut steps);
+        // A batch refused unsent names nothing that travels.
+        let names = asked.as_mut().map_or_else(|_| Names::new(), released);
         Self {
             number,
-            asked: Batch::new(steps),
+            asked,
             names,
             window,
             deliver,
@@ -157,8 +184,8 @@ pub(super) fn batch(
     asked: Result<Batch, Malformed>,
     names: &Names,
     generation: PeerGeneration,
-) -> Result<Batch, NoAnswer> {
-    let mut batch = asked.map_err(|_malformed| NoAnswer::Malformed)?;
+) -> Result<Batch, Unanswered> {
+    let mut batch = asked.map_err(|_malformed| Unanswered::Malformed)?;
     // The batch gives its references in the order their objects were taken.
     let mut objects = names.iter();
     batch.names_ids(&mut |named| {

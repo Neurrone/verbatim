@@ -8,78 +8,21 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    BatchStep, Condition, Holds, Known, Malformed, Point, PointOf, Results, StepOutcome, StepPlace,
-    StepRefusal, Subject,
+    Batch, BatchStep, CaretWait, Condition, Holds, Known, Malformed, Point, PointOf, Results,
+    Sealed, StepOutcome, StepPlace, Subject,
 };
+use super::failure::{NotRead, StepFailed, Unanswered};
 use super::ids::{IdRef, Token};
-use super::message::AbortedBy;
 use super::set::PropertySet;
-use super::step::sealed::Sealed;
-use super::step::{Ancestors, CaretWatch, Heard, If, Read, Step, WaitForCaret};
-
-/// Why a question, a step of one, or anything else a job waits for or sends
-/// has no answer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoAnswer {
-    /// What it names is gone, or names the answer of a step that was not run.
-    NotThere,
-    /// The application did not respond.
-    NotResponding,
-    /// A call or the work failed.
-    Failed,
-    /// The user left what it was about, and it held up something newer.
-    Left,
-    /// What was asked cannot do it.
-    Unsupported,
-    /// Its subject has no text.
-    NoText,
-    /// The text has no such unit.
-    NoSuchUnit,
-    /// A point lies outside the text.
-    OutsideText,
-    /// The question or its answer broke the protocol, or a job read it through
-    /// another plan's handle.
-    Malformed,
-    /// Its reader ended.
-    ReaderEnded,
-    /// What a record watched is gone, or could not be watched.
-    WatchEnded,
-    /// A command that waits ended its caret watch.
-    CommandWaiting,
-    /// A focus that waits ended its caret watch.
-    FocusWaiting,
-    /// The job's key was sent before it could ask what the key does.
-    KeySent,
-    /// The job's key will never be sent.
-    KeyNeverSent,
-}
-
-impl From<AbortedBy> for NoAnswer {
-    fn from(by: AbortedBy) -> Self {
-        match by {
-            AbortedBy::Command => Self::CommandWaiting,
-            AbortedBy::Focus => Self::FocusWaiting,
-        }
-    }
-}
-
-impl From<StepRefusal> for NoAnswer {
-    fn from(refusal: StepRefusal) -> Self {
-        match refusal {
-            StepRefusal::NoText => Self::NoText,
-            StepRefusal::NoSuchUnit => Self::NoSuchUnit,
-            StepRefusal::Unsupported => Self::Unsupported,
-            StepRefusal::OutsideText => Self::OutsideText,
-        }
-    }
-}
+use super::step::sealed::Sealed as Closed;
+use super::step::{Ancestors, CaretWatch, Found, Heard, If, Read, Step, WaitForCaret};
 
 /// A step's answer, of its own type, or why it has none.
-type Parsed = Result<Box<dyn Any + Send>, NoAnswer>;
+type Parsed = Result<Box<dyn Any + Send>, StepFailed>;
 
 /// Parses one step's outcome, given why the step its condition tests has no
 /// answer, if it has none.
-type ParseStep = fn(StepOutcome, Option<NoAnswer>) -> Result<Parsed, Malformed>;
+type ParseStep = fn(StepOutcome, Option<StepFailed>) -> Result<Parsed, Malformed>;
 
 /// What tells one plan from another.
 type PlanMark = Arc<()>;
@@ -107,7 +50,10 @@ impl<S> fmt::Debug for Handle<S> {
     }
 }
 
-fn parse_boxed<S: Step>(step: StepOutcome, tested: Option<NoAnswer>) -> Result<Parsed, Malformed> {
+fn parse_boxed<S: Step>(
+    step: StepOutcome,
+    tested: Option<StepFailed>,
+) -> Result<Parsed, Malformed> {
     let answer = outcome::<S>(step, tested)?;
     Ok(answer.map(|answer| -> Box<dyn Any + Send> { Box::new(answer) }))
 }
@@ -153,7 +99,8 @@ impl Plan {
     }
 
     fn add_when<S: Step>(&mut self, step: S, when: Option<Condition>) -> Handle<S> {
-        let place = self.steps.len();
+        // A place kept for a step written later is counted.
+        let place = self.parse.len();
         let tested = when.as_ref().and_then(|when| match when.test {
             Holds::Step { on, .. } => Some(on),
             // One that compares points is refused with its own step.
@@ -174,39 +121,67 @@ impl Plan {
 
 /// A question about what the job's key does: a watch for the key's effect on
 /// the caret, and the reads that follow it. Only the call that sends the key
-/// takes one.
+/// takes one, and Core writes the watch's step at place 0, about the node it
+/// watches, so the question names no subject for it.
 #[derive(Debug)]
-pub struct AfterKey(Plan);
+pub struct AfterKey {
+    wait: CaretWait,
+    /// The steps behind the watch, with place 0 kept for it.
+    plan: Plan,
+}
 
 impl AfterKey {
-    /// The question that begins with `watch`.
+    /// The question that begins with a watch that waits as `wait` says.
     #[must_use]
-    pub fn new(watch: WaitForCaret) -> (Self, Handle<CaretWatch>) {
+    pub fn new(wait: CaretWait) -> (Self, Handle<CaretWatch>) {
         let mut plan = Plan::new();
-        let watch = plan.add(CaretWatch(watch));
-        (Self(plan), watch)
+        plan.parse.push((parse_boxed::<CaretWatch>, None));
+        let watch = Handle {
+            mark: Arc::clone(&plan.mark),
+            place: 0,
+            step: PhantomData,
+        };
+        (Self { wait, plan }, watch)
     }
 
     /// Adds `step` behind the watch, as [`Plan::add`] does.
     pub fn add<S: Step>(&mut self, step: S) -> Handle<S> {
-        self.0.add(step)
+        self.plan.add(step)
     }
 
     /// Adds `step` behind the watch, as [`Plan::add_if`] does.
     pub fn add_if<S: Step>(&mut self, step: S, condition: Condition) -> Handle<If<S>> {
-        self.0.add_if(step, condition)
+        self.plan.add_if(step, condition)
     }
 
     /// How a later step names the step of `handle`.
     #[must_use]
     pub fn place<S>(&self, handle: &Handle<S>) -> StepPlace {
-        self.0.place(handle)
+        self.plan.place(handle)
     }
 
-    /// The request.
+    /// What the step of `handle` answers, as a later step's subject.
     #[must_use]
-    pub fn prepare(self) -> Prepared<Answers> {
-        self.0.prepare()
+    pub fn result<S>(&self, handle: &Handle<S>) -> Subject {
+        self.plan.result(handle)
+    }
+
+    /// A point of what the step of `handle` answers.
+    #[must_use]
+    pub fn point<S>(&self, handle: &Handle<S>, of: PointOf) -> Point {
+        self.plan.point(handle, of)
+    }
+
+    /// The request, its watch about `subject`.
+    #[must_use]
+    pub fn prepare(self, subject: Subject) -> Prepared<Answers> {
+        let Self { wait, mut plan } = self;
+        let watch = BatchStep {
+            op: CaretWatch(WaitForCaret { subject, wait }).op(),
+            when: None,
+        };
+        plan.steps.insert(0, watch);
+        plan.prepare()
     }
 }
 
@@ -233,7 +208,7 @@ impl Answers {
     /// # Errors
     ///
     /// Why it has none.
-    pub fn get<S: Step>(&mut self, handle: Handle<S>) -> Result<S::Answer, NoAnswer> {
+    pub fn get<S: Step>(&mut self, handle: Handle<S>) -> Result<S::Answer, StepFailed> {
         let Handle { mark, place, .. } = handle;
         let own = Arc::ptr_eq(&self.mark, &mark);
         // A plan's handle names one step of it, of its own type, and is
@@ -245,24 +220,52 @@ impl Answers {
         };
         answer.map(|answer| *answer).ok_or_else(|| {
             (self.misread)();
-            NoAnswer::Malformed
+            StepFailed::NotThere
         })
     }
 }
 
-/// Parses a request's result into its answer.
-pub type Parse<A> =
-    Box<dyn FnOnce(Results, Misread) -> Result<Result<A, NoAnswer>, Malformed> + Send>;
+/// Parses a request's result into its answer, or why it has none.
+pub type Parse<A, F> = Box<dyn FnOnce(Results, Misread) -> Result<Result<A, F>, Malformed> + Send>;
 
-/// What a request asks, ready to be sent.
-pub struct Prepared<A> {
-    /// The steps.
-    pub steps: Vec<BatchStep>,
-    /// The parse of its result.
-    pub parse: Parse<A>,
+/// What a request asks, ready to be sent, with its answer and why it may have
+/// none. Its steps are private and leave it only as a [`Batch`], whose steps
+/// lend no subject, so that a sealed subject it names stays in it: a feature
+/// cannot take the focus's subject out of [`focus_of`] and ask it by hand.
+///
+/// ```compile_fail,E0451
+/// use verbatim_model::peer::plan::{Prepared, focus_of};
+///
+/// let Prepared { steps, .. } = focus_of::<()>();
+/// ```
+pub struct Prepared<A, F = Unanswered> {
+    pub(super) steps: Vec<BatchStep>,
+    pub(super) parse: Parse<A, F>,
 }
 
-impl<A> fmt::Debug for Prepared<A> {
+impl<A: 'static, F: 'static> Prepared<A, F> {
+    /// The batch to send, refused if it breaks a rule of the protocol, and
+    /// the parse of its result.
+    ///
+    /// # Errors
+    ///
+    /// The batch's own, as [`Batch::new`] gives it.
+    pub fn into_batch(self) -> (Result<Batch, Malformed>, Parse<A, F>) {
+        (Batch::new(self.steps), self.parse)
+    }
+
+    /// The same request, its failure given as `G`.
+    #[must_use]
+    pub fn map_failure<G: From<F> + 'static>(self) -> Prepared<A, G> {
+        let parse = self.parse;
+        Prepared {
+            steps: self.steps,
+            parse: Box::new(move |results, misread| Ok(parse(results, misread)?.map_err(G::from))),
+        }
+    }
+}
+
+impl<A, F> fmt::Debug for Prepared<A, F> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.steps.fmt(formatter)
     }
@@ -279,42 +282,48 @@ impl<A> fmt::Debug for Prepared<A> {
 ///
 /// impl Asks for Mine {
 ///     type Answer = ();
+///     type Failure = verbatim_model::peer::Unanswered;
 ///
 ///     fn prepare(self) -> Prepared<()> {
 ///         self.0
 ///     }
 /// }
 /// ```
-pub trait Asks: Sized + Sealed {
+pub trait Asks: Sized + Closed {
     /// Its answer.
     type Answer: Send + 'static;
 
+    /// Why it may have none: [`Unanswered`] for a plan, whose steps each have
+    /// their own, and [`NotRead`] for a lone step.
+    type Failure: From<Unanswered> + Send + 'static;
+
     /// The request.
-    fn prepare(self) -> Prepared<Self::Answer>;
+    fn prepare(self) -> Prepared<Self::Answer, Self::Failure>;
 }
 
 /// A step's outcome as its answer or why it has none, which is that of the
 /// step its condition tests, `tested`, when that is why it was not run.
 fn outcome<S: Step>(
     outcome: StepOutcome,
-    tested: Option<NoAnswer>,
-) -> Result<Result<S::Answer, NoAnswer>, Malformed> {
+    tested: Option<StepFailed>,
+) -> Result<Result<S::Answer, StepFailed>, Malformed> {
     Ok(match outcome {
         StepOutcome::Done(done) => Ok(S::parse(done)?),
-        StepOutcome::Refused(refusal) => Err(refusal.into()),
-        StepOutcome::NotThere(_missing) => Err(NoAnswer::NotThere),
-        StepOutcome::Failed => Err(NoAnswer::Failed),
+        StepOutcome::Refused(refusal) => Err(StepFailed::Refused(refusal)),
+        StepOutcome::NotThere(_missing) => Err(StepFailed::NotThere),
+        StepOutcome::Failed => Err(StepFailed::Failed),
         StepOutcome::Skipped => match tested {
             Some(why) => Err(why),
-            None => S::skipped().ok_or(NoAnswer::NotThere),
+            None => S::skipped().ok_or(StepFailed::NotThere),
         },
     })
 }
 
-impl Sealed for Plan {}
+impl Closed for Plan {}
 
 impl Asks for Plan {
     type Answer = Answers;
+    type Failure = Unanswered;
 
     fn prepare(self) -> Prepared<Answers> {
         let Self { mark, steps, parse } = self;
@@ -341,15 +350,15 @@ impl Asks for Plan {
 }
 
 /// The read of an event's element, which the reader that told the event keeps
-/// as `token`, and of
-/// its ancestors up to one of `until`, at most `depth` of them.
+/// as `token`, and of its ancestors up to one of `until`, at most `depth` of
+/// them. It fails as the element's read does: the walk's failure is its own.
 #[must_use]
 pub fn of_event<S: PropertySet>(
     token: &IdRef<Token>,
     until: Vec<Known>,
     depth: u32,
-) -> Prepared<Heard<S>> {
-    let subject = || Subject::Token(token.clone());
+) -> Prepared<Heard<S>, NotRead> {
+    let subject = || Subject::Token(token.clone(), Sealed::new());
     let mut plan = Plan::new();
     let element = plan.add(Read::<S>::of(subject()).with_node());
     let line = plan.add(Ancestors::<S> {
@@ -363,9 +372,20 @@ pub fn of_event<S: PropertySet>(
         steps,
         parse: Box::new(move |results, misread| {
             let got = parse(results, misread)?;
-            Ok(got.and_then(|mut got| Ok(Heard::of(got.get(element)?, got.get(line)))))
+            Ok(got
+                .map_err(NotRead::from)
+                .and_then(|mut got| Ok(Heard::of(got.get(element)?, got.get(line)))))
         }),
     }
+}
+
+/// The read of the program's focused object, with its node, which may not be
+/// the one a focus event names.
+#[must_use]
+pub fn focus_of<S: PropertySet>() -> Prepared<Found<S>, NotRead> {
+    Read::<S>::of(Subject::Focus(Sealed::new()))
+        .with_node()
+        .prepare()
 }
 
 /// The one step of a lone step's result.
@@ -378,14 +398,18 @@ fn lone(results: Results) -> Result<StepOutcome, Malformed> {
 
 impl<S: Step> Asks for S {
     type Answer = S::Answer;
+    type Failure = NotRead;
 
-    fn prepare(self) -> Prepared<Self::Answer> {
+    fn prepare(self) -> Prepared<Self::Answer, NotRead> {
         Prepared {
             steps: vec![BatchStep {
                 op: self.op(),
                 when: None,
             }],
-            parse: Box::new(|results, _misread| outcome::<S>(lone(results)?, None)),
+            parse: Box::new(|results, _misread| {
+                let answer = outcome::<S>(lone(results)?, None)?;
+                Ok(answer.map_err(NotRead::Step))
+            }),
         }
     }
 }

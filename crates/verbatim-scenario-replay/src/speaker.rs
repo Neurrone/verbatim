@@ -92,6 +92,12 @@ impl Speaker {
     /// older fence.
     pub(crate) fn cancel(&mut self, key: KeySeq) -> Vec<UtteranceId> {
         self.cancelled = key;
+        self.cut()
+    }
+
+    /// Core cuts all speech, as NVDA's `speech.cancelSpeech` does: what is
+    /// due ends now, and what comes after is said.
+    pub(crate) fn cut(&mut self) -> Vec<UtteranceId> {
         let due = self.due.drain(..);
         let ended = due.filter_map(|(_, item)| match item {
             Item::Ended { utterance } => Some(utterance),
@@ -196,6 +202,27 @@ mod tests {
         let heard = reached(&mut speaker, 1_000_000);
         assert_eq!(heard.last(), Some(&ended(320_000, 5)));
         assert_eq!(heard.len(), 3);
+    }
+
+    /// Unlike a key, a cut is no fence: what comes after it is said, whatever
+    /// its fence.
+    #[test]
+    fn a_cut_ends_what_is_due_and_nothing_after() {
+        let mut speaker = Speaker::new();
+        say(&mut speaker, 0, 1, OLD);
+        say(&mut speaker, 0, 2, OLD);
+        let heard = reached(&mut speaker, 60_000);
+        assert_eq!(heard, [at_mark(60_000, 1, 1)]);
+        assert_eq!(speaker.cut(), [UtteranceId(1), UtteranceId(2)]);
+        assert_eq!(speaker.next_due(), None);
+        assert!(!say(&mut speaker, 70_000, 3, OLD), "no fence");
+        let heard = reached(&mut speaker, 1_000_000);
+        let expected = [
+            at_mark(130_000, 3, 1),
+            at_mark(190_000, 3, 2),
+            ended(190_000, 3),
+        ];
+        assert_eq!(heard, expected);
     }
 
     #[test]

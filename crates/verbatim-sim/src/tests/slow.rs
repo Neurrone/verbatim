@@ -1,6 +1,6 @@
 use verbatim_core_rewrite::probe::{self, Job, Nothing, Woke};
 use verbatim_core_rewrite::{Cx, Peer};
-use verbatim_model::peer::batch::Subject;
+use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step;
 
 use super::{APPS, PLAIN};
@@ -77,7 +77,7 @@ fn a_slow_background_read_costs_the_focus_no_object() {
     passes(&mut sim, SECOND);
     stalls(&mut sim, 2, 3 * SECOND);
     sim.queue(Job::new("slow call", |mut cx: Cx| async move {
-        let subject = Subject::Focus;
+        let subject = Subject::Focus(Sealed::fixture());
         let (asked, _) = jobs::plan(step::Activate { subject });
         let window = jobs::at(Peer::Outpost(APPS[0]), 2);
         cx.call(&window, asked, probe::answered)
@@ -105,7 +105,7 @@ fn a_slow_read_in_the_listener_stops_no_other_programs() {
     sim.queue(Job::new("slow reads", |mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let reads = |at: usize| {
-            let subject = Subject::Token(elements[at].0.clone());
+            let subject = Subject::Token(elements[at].0.clone(), Sealed::fixture());
             step::Read::<Nothing>::of(subject)
         };
         let older = reads(0).with_node();

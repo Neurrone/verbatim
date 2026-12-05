@@ -67,7 +67,7 @@ macro_rules! peer_property_set {
         }
     ) => {
         #[doc = ::core::concat!("The fields of a [`", ::core::stringify!($set), "`], by name.")]
-        #[derive(Debug)]
+        #[derive(Clone, Debug)]
         $vis struct $fields {
             $(
                 $(#[$field_doc])*
@@ -79,7 +79,10 @@ macro_rules! peer_property_set {
         }
 
         $(#[$doc])*
-        #[derive(Debug)]
+        // Clone, so that Core's focus job can lend reactions a copy of what
+        // its focus line holds (`docs/design/rewrite/design.md`, "Core's
+        // queue and its async rules", rule 3).
+        #[derive(Clone, Debug)]
         $vis struct $set {
             fields: $fields,
         }

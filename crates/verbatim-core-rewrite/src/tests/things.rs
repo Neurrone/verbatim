@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::{
     Id, IdRef, Item, Keeper, Node, Outcome, Part, PeerGeneration, Tell, Told, fixtures, step,
 };
@@ -12,6 +13,7 @@ use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 
 use super::{APP, OTHER, Rig, activated, ask, at, just_under, plan};
 use crate::machinery::driver::CHECK;
+use crate::machinery::event::Event;
 use crate::probe::Nothing;
 use crate::{Cx, Desktop, Input, Peer, Thing};
 
@@ -27,8 +29,14 @@ fn asks(rig: &mut Rig, about: Thing) {
 }
 
 /// An event of the other application's, in window 7, whose top-level window
-/// is 8 and root owner 9. It names `object`, which `reader` sent.
-fn event(reader: PeerGeneration, object: Told) -> Tell {
+/// is 8 and root owner 9, as Core's jobs see it. It names `object`, which
+/// `reader` sent.
+fn event(reader: PeerGeneration, object: Told) -> Event {
+    Event::parse(told(reader, object)).expect("an event of the desktop's follow")
+}
+
+/// The same, as told.
+fn told(reader: PeerGeneration, object: Told) -> Tell {
     let mut tell = fixtures::foreground(7);
     if let TellWindow::Found(facts) = &mut tell.window {
         facts.root.handle = WindowHandle(8);
@@ -63,9 +71,9 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
         let runtime_id = runtime_id();
         Thing::from(&event(listener, Told::Element { token, runtime_id }))
     };
-    let held = event(app, Told::Node(fixtures::sent(1, 2)));
-    let Told::Node(node) = &held.object else {
-        panic!("{held:?}");
+    // A node as the application's outpost sends it.
+    let Told::Node(node) = told(app, Told::Node(fixtures::sent(1, 2))).object else {
+        panic!("a node");
     };
     let msaa = Told::Msaa(MsaaIds {
         window: WindowHandle(6),
@@ -74,16 +82,16 @@ fn a_thing_says_which_reader_is_asked_and_in_which_window() {
     });
     let runtime_id = runtime_id();
     let followed = Told::Followed { runtime_id };
-    let mut nowhere = event(
+    let mut nowhere = told(
         listener,
         Told::Followed {
             runtime_id: RuntimeId(Vec::new()),
         },
     );
     nowhere.window = TellWindow::NoWindow;
+    let nowhere = Event::parse(nowhere).expect("an event of the desktop's follow");
     for (about, peer, window) in [
-        (Thing::from(node), APP, Some(2)),
-        (Thing::from(&held), APP, Some(2)),
+        (Thing::from(&node), APP, Some(2)),
         (element(Some(3)), APP, Some(3)),
         (element(None), OTHER, Some(7)),
         (Thing::from(&event(listener, msaa)), OTHER, Some(7)),
@@ -129,7 +137,6 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
     let mut rig = Rig::new();
     rig.up(APP);
     let app = rig.generation(APP);
-    let held = event(app, Told::Node(fixtures::sent(1, 1)));
     rig.step(Input::PipeEnded(app));
     rig.pass(Duration::ZERO);
     rig.ready(APP);
@@ -139,7 +146,6 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
         ..fixtures::window(1)
     };
     for about in [
-        Thing::from(&held),
         Thing::from(&fixtures::sent::<Node>(1, 1)),
         Thing::from(&unserved),
     ] {
@@ -166,7 +172,8 @@ fn a_question_about_a_window_that_hangs_ends() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.probe(|mut cx: Cx| async move {
-        let read = step::Read::<Nothing>::of(verbatim_model::peer::batch::Subject::Focus);
+        let subject = verbatim_model::peer::batch::Subject::Focus(Sealed::fixture());
+        let read = step::Read::<Nothing>::of(subject);
         let got = cx.ask(&at(APP, 1), read).await;
         cx.say(format!("{:?}", got.map(|_read| ())));
         Ok(())
@@ -174,7 +181,7 @@ fn a_question_about_a_window_that_hangs_ends() {
     rig.took();
     rig.hung.push(WindowHandle(1));
     rig.pass(CHECK);
-    let did = ["say Err(NotResponding)", "cancel 40 Withdrawn"];
+    let did = ["say Err(Unanswered(NotResponding))", "cancel 40 Withdrawn"];
     assert_eq!(rig.took(), did);
 }
 

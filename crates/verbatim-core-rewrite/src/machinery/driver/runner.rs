@@ -8,17 +8,16 @@ use std::task::{Context, Poll, Waker};
 
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::peer::plan::Prepared;
-use verbatim_model::peer::{
-    AbortedBy, AfterKey, Answers, CancelReason, NoAnswer, RequestNumber, Time,
-};
+use verbatim_model::peer::{AbortedBy, Answers, CancelReason, RequestNumber, Time, Unanswered};
 
 use super::{Decision, Defect, Driver, Effect, Shared};
 #[cfg(feature = "sim")]
 use crate::features;
 use crate::features::Job;
 use crate::machinery::cx::{Cx, Worked};
+use crate::machinery::failure::{GaveUp, KeyEffect, WorkFailed};
 use crate::machinery::keys::KeyState;
-use crate::machinery::links::{Deliver, Owner, Posed};
+use crate::machinery::links::{Deliver, Halt, Owner, Posed};
 use crate::machinery::queue::{Entry, Front, Resume, Run, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::{Read, Reads};
@@ -30,6 +29,11 @@ use crate::machinery::work::{ShellWork, WorkDone};
 /// endless.
 #[cfg(feature = "sim")]
 const MOST_CALLS: u32 = 10_000;
+
+/// What a question waits as, by its number, and what an abort of it answers;
+/// `None` for a question no abort ends.
+pub(in crate::machinery) type WaitsFor<F> =
+    (fn(RequestNumber) -> Waits, fn(AbortedBy) -> Option<F>);
 
 /// What the driver does next.
 enum Next {
@@ -146,7 +150,7 @@ impl Shared {
     }
 
     /// The front job gave up, for this reason.
-    fn gave_up(&mut self, why: NoAnswer) {
+    pub(in crate::machinery) fn gave_up(&mut self, why: GaveUp) {
         if let Some(front) = self.core.queue.front() {
             self.log(Decision::GaveUp(front.job, front.point(), why));
         }
@@ -156,19 +160,29 @@ impl Shared {
 
     /// Asks about `about` for the front job, which waits at `at` for `answer`, as
     /// `waits` has it.
-    pub(in crate::machinery) fn ask_front<A: Send + 'static>(
+    pub(in crate::machinery) fn ask_front<
+        A: Send + 'static,
+        F: From<Unanswered> + Send + 'static,
+    >(
         &mut self,
         at: &'static Location<'static>,
         about: Thing,
-        asked: Prepared<A>,
-        answer: Sender<Result<A, NoAnswer>>,
-        waits: fn(RequestNumber) -> Waits,
+        asked: Prepared<A, F>,
+        answer: Sender<Result<A, F>>,
+        (waits, aborted): WaitsFor<F>,
     ) {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let posed = Posed::new(asked, about.window, number, drops, move |outcome| {
-            let _ = answer.send(outcome);
-        });
+        let posed = Posed::new(
+            asked,
+            about.window,
+            number,
+            drops,
+            aborted,
+            move |outcome| {
+                let _ = answer.send(outcome);
+            },
+        );
         let Some(front) = self.core.queue.front_mut() else {
             return;
         };
@@ -178,21 +192,24 @@ impl Shared {
         self.ask_at(about.reader, posed, after(began, HANDLING_DEADLINE));
     }
 
-    /// Sends the front job's key, and asks what it did to `about`, unless the
-    /// program had it already or never will.
+    /// Sends the front job's key, and asks `question` about `about`, unless
+    /// the program had the key already or never will.
     pub(in crate::machinery) fn send_key_then_ask(
         &mut self,
         at: &'static Location<'static>,
         about: Thing,
-        question: AfterKey,
-        answer: Sender<Result<Answers, NoAnswer>>,
+        question: Prepared<Answers>,
+        answer: Sender<Result<Answers, KeyEffect>>,
     ) {
         let why = match self.pass_key() {
             Some(KeyState::Held) => {
-                return self.ask_front(at, about, question.prepare(), answer, Waits::CaretWatch);
+                let question = question.map_failure::<KeyEffect>();
+                let waits: WaitsFor<KeyEffect> =
+                    (Waits::CaretWatch, |by| Some(KeyEffect::Ended(by)));
+                return self.ask_front(at, about, question, answer, waits);
             }
-            Some(KeyState::Sent) | None => NoAnswer::KeySent,
-            Some(KeyState::Dropped) => NoAnswer::KeyNeverSent,
+            Some(KeyState::Sent) | None => KeyEffect::KeySent,
+            Some(KeyState::Dropped) => KeyEffect::NeverSent,
         };
         if let Some(front) = self.core.queue.front_mut() {
             front.at = Some(at);
@@ -239,9 +256,9 @@ impl Shared {
     fn ask_at(&mut self, reader: Reader, posed: Posed<Deliver<()>>, due: Time) {
         let why = if let Some((number, by)) = self.ends_watch() {
             self.log(Decision::Aborted(number, by));
-            by.into()
+            Halt::Aborted(by)
         } else if due <= self.core.now {
-            NoAnswer::NotResponding
+            Unanswered::NotResponding.into()
         } else {
             self.ask(reader, posed, Some(due), Owner::Front);
             return;
@@ -267,7 +284,7 @@ impl Shared {
             return false;
         };
         self.log(Decision::Aborted(number, by));
-        self.withdraw(number, CancelReason::Withdrawn, by.into());
+        self.withdraw(number, CancelReason::Withdrawn, Halt::Aborted(by));
         true
     }
 
@@ -275,13 +292,13 @@ impl Shared {
         let front = self.core.queue.front();
         match front.map(|front| &front.run.waits) {
             Some(Waits::Work(awaited, ..)) if *awaited == number => {
-                self.work_ended(done.ok_or(NoAnswer::NotResponding));
+                self.work_ended(done.ok_or(WorkFailed::NotStarted));
             }
             _ => self.log(Decision::Late(number)),
         }
     }
 
-    pub(super) fn work_ended(&mut self, ending: Result<WorkDone, NoAnswer>) {
+    pub(super) fn work_ended(&mut self, ending: Result<WorkDone, WorkFailed>) {
         if let Some(front) = self.core.queue.front_mut()
             && let Waits::Work(_, deliver) = std::mem::replace(&mut front.run.waits, Waits::Nothing)
         {
@@ -316,6 +333,7 @@ impl Shared {
             for job in features::disturbances() {
                 self.queue(job);
             }
+            self.queue(crate::machinery::focus::disturbance());
         }
     }
 

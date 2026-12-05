@@ -4,10 +4,11 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, channel};
 
+use verbatim_core_rewrite::probe::Focused;
 use verbatim_core_rewrite::{Clipboard, Cx, Speech, probe};
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::{Filters, MAX_DEPTH, Subject, WindowOf};
-use verbatim_model::peer::{NoAnswer, Tell, property_set, props, step};
+use verbatim_model::peer::batch::{Filters, Sealed, Subject, WindowOf};
+use verbatim_model::peer::{NotRead, Tell, property_set, props, step};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::tell::Payload;
@@ -83,10 +84,10 @@ fn until(replay: &mut Replay, at: u64) {
 
 /// Has Core ask Notepad's reader, at `at`, which element has the focus. Gives
 /// the element's name.
-fn ask_focus(replay: &mut Replay, at: u64) -> Receiver<Result<Option<String>, NoAnswer>> {
+fn ask_focus(replay: &mut Replay, at: u64) -> Receiver<Result<Option<String>, NotRead>> {
     let (tell, told) = channel();
     let job = probe::Job::new("asks", move |mut cx: Cx| async move {
-        let read = step::Read::<Named>::of(Subject::Focus);
+        let read = step::Read::<Named>::of(Subject::Focus(Sealed::fixture()));
         let read = cx.ask(&notepad(), read).await;
         let name = read.map(|read| read.name().cloned());
         tell.send(name).expect("the test waits for it");
@@ -100,7 +101,8 @@ fn ask_focus(replay: &mut Replay, at: u64) -> Receiver<Result<Option<String>, No
 type Watched = (u64, EventKind, Payload);
 
 /// Has Core watch `subject`, of `window`'s program, from `at` on. The record
-/// keeps the watch.
+/// keeps the watch. Only the machinery watches in the product, through the
+/// `sim` feature here.
 fn watch(replay: &mut Replay, at: u64, window: NodeWindow, subject: Subject) -> Receiver<Watched> {
     let (tell, told) = channel();
     let job = probe::Job::new("watches", move |mut cx: Cx| async move {
@@ -109,7 +111,7 @@ fn watch(replay: &mut Replay, at: u64, window: NodeWindow, subject: Subject) -> 
         let each = move |event: Tell| {
             let watched = (event.at.0, event.kind, event.payload.clone());
             tell.send(watched).expect("the test waits for it");
-            probe::told(event)
+            probe::watched(event)
         };
         cx.watch(&found.node, FollowGroup::Base, each)
             .keep(|core, watch| core.features.probe.keep_follow(Some(watch)));
@@ -178,9 +180,9 @@ fn every_step_of_notepad_caret_replays() {
 }
 
 /// Where the caret is.
-async fn caret(cx: &mut Cx) -> Result<u32, NoAnswer> {
+async fn caret(cx: &mut Cx) -> Result<u32, NotRead> {
     let caret = step::Caret {
-        subject: Subject::Focus,
+        subject: Subject::Focus(Sealed::fixture()),
         adopt: None,
         char_offset: true,
     };
@@ -287,7 +289,6 @@ fn what_a_focus_is_told_by_replays() {
                 EventKind::SwitchEnd,
                 EventKind::Show,
                 EventKind::Destroy,
-                EventKind::UiaFocus,
                 EventKind::UiaMenuOpened,
             ];
             cx.change(move |core| {
@@ -563,17 +564,26 @@ fn letting_go_of_an_answers_objects_takes_no_time() {
     assert_eq!(answered, [5_000, 10_000, 15_000].map(|after| ASKED + after));
 }
 
-/// Each caret's event comes 8 to 19 ms after its key. The clock's name changes
-/// meanwhile too, which is not the text's.
+/// The items of the committed focus's watch from `from` on: when, its kind
+/// and what it brought.
+fn focus_watched(replay: &Replay, from: u64) -> Vec<Watched> {
+    let core = replay.records();
+    let watched = core.features.probe.watched().iter();
+    let watched = watched.map(|item| (item.at().0, item.kind(), item.payload().clone()));
+    watched.filter(|(at, ..)| *at >= from).collect()
+}
+
+/// Each caret's event comes 8 to 19 ms after its key, through the watch of
+/// the focus Core committed. The clock's name changes meanwhile too, which is
+/// not the text's.
 #[test]
 fn a_watched_text_tells_each_move_of_its_caret_and_nothing_else() {
     for world in [CARET, CARET_AGAIN] {
         let mut replay = replay(world);
-        let watched = watch(&mut replay, 25_000_000, notepad(), Subject::Focus);
         every_step_replays(&mut replay, 4);
         let pressed = "extended: true, released: false }: Ok(())";
         let keys = when(&replay, 25_000_000, pressed);
-        let events = Vec::from_iter(watched.try_iter());
+        let events = focus_watched(&replay, 25_000_000);
         assert_eq!((keys.len(), events.len()), (4, 4), "{events:?}");
         for (key, (at, kind, payload)) in keys.into_iter().zip(events) {
             assert!((8_000..=19_000).contains(&(at - key)), "{key} {at}");
@@ -583,32 +593,42 @@ fn a_watched_text_tells_each_move_of_its_caret_and_nothing_else() {
     }
 }
 
-/// The caret moves twice before the watch ends, and twice after.
+/// The caret moves twice before the focus moves, and twice after, when a
+/// commit no reader read replaces it.
 #[test]
 fn a_dropped_watch_tells_nothing_more() {
     const ENDS: u64 = 50_000_000;
     let mut replay = replay(CARET);
-    let watched = watch(&mut replay, 25_000_000, notepad(), Subject::Focus);
     let ends = probe::Job::new("ends", |mut cx: Cx| async move {
-        cx.change(|core| core.features.probe.keep_follow(None));
+        cx.change(|core| core.commit_focus_fixture(None, notepad()));
         Ok(())
     });
     replay.probe(SimTime(ENDS), ends);
     every_step_replays(&mut replay, 4);
-    let events = Vec::from_iter(watched.try_iter());
+    let events = focus_watched(&replay, 25_000_000);
     assert!(events.iter().all(|(at, ..)| *at < ENDS));
     assert_eq!(events.len(), 2, "{events:?}");
 }
 
+/// Core commits File Explorer's item in the first step, found, and watches it
+/// through the rest.
 #[test]
 fn a_watch_on_file_explorers_item_replays() {
-    const OPENED: u64 = 62_100_000;
     for world in [SWITCHING, SWITCHING_AGAIN] {
         let mut replay = replay(world);
-        let explorer = in_front(&replay, OPENED);
-        assert_ne!(explorer, notepad());
-        let _watched = watch(&mut replay, OPENED, explorer, Subject::Focus);
-        every_step_replays(&mut replay, 3);
+        while let Some(due) = replay.release()
+            && !matches!(due.what, What::End(_))
+        {}
+        {
+            let core = replay.records();
+            let focus = core.focus();
+            assert!(focus.node().is_some());
+            let reads = focus.reads();
+            let name = reads.first().and_then(|read| read.name());
+            assert_eq!(name.map(String::as_str), Some("Inner"));
+        }
+        while replay.release().is_some() {}
+        assert_eq!(missed(&replay), []);
     }
 }
 
@@ -635,32 +655,83 @@ fn a_changed_property_is_told_with_its_value() {
     assert_eq!(Vec::from_iter(watched.try_iter()), told);
 }
 
-/// As Down Arrow is held in File Explorer, "gamma" has the focus while the last
-/// event is of "alpha".
+/// What Core's focus job lent the reactions.
+fn focused(replay: &Replay) -> Vec<Focused> {
+    replay.records().features.probe.focused().to_vec()
+}
+
+fn entered(name: &str) -> Focused {
+    Focused::Entered(Some(name.to_owned()))
+}
+
+fn gained(name: &str, found: bool) -> Focused {
+    Focused::Gained(Some(name.to_owned()), found)
+}
+
+/// The steps of the cuts Core made.
+fn cuts(replay: &Replay) -> Vec<Option<u32>> {
+    replay.cuts.iter().map(|(_, step)| *step).collect()
+}
+
+/// NVDA says the presentable part of what is entered and gained (`nvda.txt`):
+/// the walk meets nothing below the desktop as File Explorer comes forward, so
+/// Core cuts and enters its window; holding Down Arrow enters nothing; Notepad
+/// in front is cut and entered again.
 #[test]
-fn a_focuss_node_is_found_if_the_program_has_its_focus_there() {
-    const NOT_THERE: Result<(), NoAnswer> = Err(NoAnswer::NotThere);
-    for (world, at, name, found) in [
-        (CARET, 17_000_000, "Text editor", Ok(())),
-        (SWITCHING, 62_500_000, "Inner", Ok(())),
-        (SWITCHING, 79_500_000, "alpha", NOT_THERE),
-    ] {
+fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
+    for world in [SWITCHING, SWITCHING_AGAIN] {
         let mut replay = replay(world);
-        let (tell, told) = channel();
-        let job = probe::Job::new("finds", move |mut cx: Cx| async move {
-            let elements = cx.read(|core| core.features.probe.elements().to_vec());
-            let (token, _) = elements.last().expect("an event was told");
-            let heard = cx.read_event::<Named>(token, Vec::new(), MAX_DEPTH);
-            let heard = heard.await?;
-            let node = cx.find_focus(&heard).await;
-            let name = heard.element.read.name().cloned();
-            let told = (name, node.map(|_node| ()));
-            tell.send(told).expect("the test waits for it");
-            Ok(())
-        });
-        replay.probe(SimTime(at), job);
-        until(&mut replay, at + 1_000_000);
-        assert_eq!(told.try_recv(), Ok((Some(name.to_owned()), found)));
+        every_step_replays(&mut replay, 3);
+        let run = token(world, "switching_windows").expect("a token");
+        let notepad = format!("verbatim-e2e-switching_windows-{run}.txt - Notepad");
+        let folder = format!("verbatim-e2e-switching_windows-explorer-folder-{run}");
+        let explorer = [
+            entered(&format!("{folder} - File Explorer")),
+            entered(&folder),
+            Focused::Entered(None),
+            entered("Explorer Pane"),
+            entered("Folder Layout Pane"),
+            entered("Shell Folder View"),
+            entered("Items View"),
+            gained("Inner", true),
+        ];
+        let text_box = format!("verbatim-e2e-switching_windows-text-box-{run}");
+        let in_notepad = [
+            entered(&notepad),
+            Focused::Entered(None),
+            gained("Text editor", true),
+        ];
+        let setup = [
+            in_notepad.to_vec(),
+            explorer.to_vec(),
+            vec![entered(&text_box), gained("Text", false)],
+        ];
+        let steps = [
+            explorer.to_vec(),
+            vec![gained("alpha", true), gained("gamma", true)],
+            in_notepad.to_vec(),
+        ];
+        let all = setup.into_iter().chain(steps).flatten();
+        assert_eq!(focused(&replay), Vec::from_iter(all));
+        assert_eq!(cuts(&replay), [None, None, None, Some(1), Some(3)]);
+    }
+}
+
+/// Notepad's text is committed in the setup, and its caret keys move no focus.
+#[test]
+fn notepad_caret_commits_notepads_text_once() {
+    for world in [CARET, CARET_AGAIN] {
+        let mut replay = replay(world);
+        every_step_replays(&mut replay, 4);
+        let run = token(world, "notepad_caret").expect("a token");
+        let notepad = format!("verbatim-e2e-notepad_caret-{run}.txt - Notepad");
+        let committed = [
+            entered(&notepad),
+            Focused::Entered(None),
+            gained("Text editor", true),
+        ];
+        assert_eq!(focused(&replay), committed);
+        assert_eq!(cuts(&replay), [None]);
     }
 }
 

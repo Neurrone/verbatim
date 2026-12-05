@@ -7,19 +7,19 @@ use std::marker::PhantomData;
 
 use super::batch::{
     self, Ancestry, CaretAt, Chunks, Descended, Done, Malformed, Moved, NodeRead, Op, Order,
-    SentenceMoved, Tested, VisibleText, Vitals, Walk, WalkEnd,
+    SentenceMoved, Tested, VisibleText, Walk, WalkEnd,
 };
+use super::failure::StepFailed;
 use super::identity::Identity;
 use super::ids::{IdRef, Node};
-use super::plan::NoAnswer;
 use super::set::PropertySet;
 use crate::ActionName;
 use crate::property::PropertyId;
 use crate::request::NodeWindow;
 
 pub use super::batch::{
-    Activate, Barrier, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
-    MoveBySentence, Ping, ReadColours, ReadRange, ReadText, Select, Test, Visible, WaitForCaret,
+    Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
+    MoveBySentence, ReadColours, ReadRange, ReadText, Select, Test, Visible, WaitForCaret,
 };
 
 /// Keeps [`Step`] and [`Asks`](super::plan::Asks) to the types declared here.
@@ -156,8 +156,6 @@ plain! {
     FindText => Vec<batch::FoundText>,
     ReadColours => Vec<Vec<crate::TerminalColourRun>>,
     ComparePoints => Order,
-    Ping => Vitals,
-    Barrier => (),
 }
 
 /// The object whose properties the set `S` reads.
@@ -344,12 +342,12 @@ pub struct Heard<S> {
     /// The element.
     pub element: Found<S, ()>,
     /// Its ancestors, or why they could not be read.
-    pub line: Result<Line<S, ()>, NoAnswer>,
+    pub line: Result<Line<S, ()>, StepFailed>,
 }
 
 impl<S> Heard<S> {
     /// What was read, without the nodes.
-    pub(super) fn of(element: Found<S>, line: Result<Line<S>, NoAnswer>) -> Self {
+    pub(super) fn of(element: Found<S>, line: Result<Line<S>, StepFailed>) -> Self {
         let without_nodes = |line: Line<S>| {
             let ancestors = line.ancestors.into_iter();
             Line {

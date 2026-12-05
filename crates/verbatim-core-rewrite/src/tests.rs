@@ -3,6 +3,7 @@
 //! request or a cancel that breaks it fails whichever test sent it.
 
 mod cx;
+mod focus;
 mod front;
 mod gives_up;
 mod keys;
@@ -19,22 +20,26 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Activate, CaretAt, CaretWait, Done, EffectTest, Followed, MIN_POLL_US, Op, Results,
+    Activate, CaretAt, CaretWait, Done, EffectTest, Followed, MIN_POLL_US, Op, Results, Sealed,
     StepOutcome, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::Side;
+use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    AfterKey, Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, NoAnswer, Node,
-    Outcome, PeerGeneration, Plan, RequestNumber, Time, ToPeer, fixtures, step,
+    Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, Node, Outcome, PeerGeneration,
+    Plan, RequestNumber, Time, ToPeer, fixtures, step,
 };
-use verbatim_model::request::NodeWindow;
+use verbatim_model::property::PropertyValues;
+use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, SegmentContent, WindowHandle};
 
 use crate::machinery::driver::SILENT_FOR;
 use crate::machinery::tickets::after;
-use crate::probe::Job;
-use crate::{Core, Cx, Decision, Defect, Driver, Effect, InUse, Input, Peer, Press, Speech};
+use crate::probe::{Job, Nothing};
+use crate::{
+    Core, Cx, Decision, Defect, Driver, Effect, GaveUp, InUse, Input, Peer, Press, Speech, probe,
+};
 
 /// The application the tests read, and another.
 const APP: Peer = Peer::Outpost(Pid(40));
@@ -68,6 +73,8 @@ struct Rig {
     judged: Option<WindowHandle>,
     /// How long Core awaits the last request sent.
     bound: Option<Bound>,
+    /// Where the last walk up the tree asked for stops.
+    until: Option<String>,
     /// The requests each check asked about.
     checked: Vec<Vec<RequestNumber>>,
     /// The check the shell has yet to answer.
@@ -102,6 +109,7 @@ impl Rig {
             named: Vec::new(),
             judged: None,
             bound: None,
+            until: None,
             checked: Vec::new(),
             asked_of: None,
             hung: Vec::new(),
@@ -190,6 +198,11 @@ impl Rig {
                         }
                         let what = of.map_or_else(|| kind(&ask.ask), |of| format!("{of:?}"));
                         if let Asked::Batch(batch) = &mut ask.ask {
+                            for step in batch.steps() {
+                                if let Op::Ancestors(walk) = &step.op {
+                                    self.until = Some(format!("{:?}", walk.until));
+                                }
+                            }
                             self.named.clear();
                             batch.names_ids(&mut |named| self.named.push(named.id()));
                         }
@@ -212,6 +225,7 @@ impl Rig {
                 }
             }
             Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
+            Effect::Cut => "cut".to_owned(),
             Effect::Say(_, fence, speech) => {
                 self.fence = fence;
                 format!("say {}", text(&speech))
@@ -269,7 +283,7 @@ impl Rig {
     }
 
     /// Queues a probe that runs `script`.
-    fn probe<F: Future<Output = Result<(), NoAnswer>> + 'static>(
+    fn probe<F: Future<Output = Result<(), GaveUp>> + 'static>(
         &mut self,
         script: impl FnOnce(Cx) -> F + Send + 'static,
     ) {
@@ -387,6 +401,21 @@ impl Rig {
         self.change(|core| core.features.probe.take_woke())
     }
 
+    /// Commits a focus on node 9 of the application, in window 1, found and
+    /// watched, through the fixture writer: the focus a caret key acts on.
+    fn focus_app(&mut self) {
+        self.probe(|mut cx| async move {
+            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+            let found = cx.ask(&at(APP, 1), read.with_node()).await?;
+            let Found { node, window, .. } = found;
+            cx.watch(&node, FollowGroup::Base, probe::watched)
+                .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
+            Ok(())
+        });
+        self.answer(APP, node_found(9));
+        assert_eq!(self.took(), ["ask 40 Read", "ask 40 Follow"]);
+    }
+
     /// Whether no job runs or waits.
     fn idle(&self) -> bool {
         let dump = self.driver.dump();
@@ -421,13 +450,30 @@ fn at(peer: Peer, handle: u64) -> NodeWindow {
     }
 }
 
+/// Watches `node`, of window 1, and commits it as the focus through the
+/// fixture writer, as the focus job would.
+fn commit(cx: &mut Cx, node: IdRef<Node>) {
+    cx.watch(&node, FollowGroup::Base, probe::watched)
+        .keep(move |core, watch| {
+            core.commit_focus_fixture(Some((node, watch)), fixtures::window(1));
+        });
+}
+
 /// A batch of one step.
 fn plan() -> (Plan, verbatim_model::peer::Handle<Activate>) {
     let mut plan = Plan::new();
     let activate = plan.add(Activate {
-        subject: Subject::Focus,
+        subject: Subject::Focus(Sealed::fixture()),
     });
     (plan, activate)
+}
+
+/// The read of node `number` in window 1, with no identity.
+fn node_found(number: u64) -> Outcome {
+    let read = fixtures::node_read(number, 1, PropertyValues::default());
+    Outcome::Result(Results {
+        steps: vec![StepOutcome::Done(Done::Read(read))],
+    })
 }
 
 /// Its answer.
@@ -453,7 +499,7 @@ fn vitals(stalled: bool, abandoned: u32) -> Outcome {
 }
 
 /// Asks `peer` about window `handle`, and says how that ended.
-async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Result<(), NoAnswer> {
+async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Result<(), GaveUp> {
     let (plan, activate) = plan();
     let said = match cx.ask(&at(peer, handle), plan).await {
         Ok(mut got) => format!("{:?}", got.get(activate)),
@@ -463,15 +509,20 @@ async fn ask(mut cx: Cx, peer: Peer, handle: u64) -> Result<(), NoAnswer> {
     Ok(())
 }
 
-/// Has the application read where its caret is.
+/// Has the application read where the caret of the focus is, which
+/// [`Rig::focus_app`] committed.
 async fn baseline(cx: &mut Cx) -> IdRef<Baseline> {
-    let caret = step::Caret {
-        subject: Subject::Focus,
+    let focus = cx
+        .read(|core| core.focus().node())
+        .expect("a focus is committed");
+    let mut question = focus.plan();
+    let caret = question.about(|subject| step::Caret {
+        subject,
         adopt: None,
         char_offset: false,
-    };
-    let found = cx.ask(&at(APP, 1), caret).await;
-    found.expect("read").held
+    });
+    let mut found = cx.ask_focus(question).await.expect("answered");
+    found.get(caret).expect("read").held
 }
 
 /// Its answer.
@@ -489,8 +540,8 @@ fn caret_read() -> Outcome {
 }
 
 /// The watch of the application's caret as it moves from `from`.
-fn caret_watch(from: IdRef<Baseline>) -> step::WaitForCaret {
-    let wait = CaretWait {
+fn caret_watch(from: IdRef<Baseline>) -> CaretWait {
+    CaretWait {
         from,
         line: String::new(),
         offset: 0,
@@ -502,17 +553,17 @@ fn caret_watch(from: IdRef<Baseline>) -> step::WaitForCaret {
         poll_us: MIN_POLL_US,
         bound_us: 0,
         events: false,
-    };
-    let subject = Subject::Focus;
-    step::WaitForCaret { subject, wait }
+    }
 }
 
-/// Sends its key, watches the application's caret move from `from`, and says
+/// Sends its key, watches the caret of the focus move from `from`, and says
 /// how that ended.
 async fn watch(cx: &mut Cx, from: IdRef<Baseline>) {
-    let (question, watched) = AfterKey::new(caret_watch(from));
-    let window = at(APP, 1);
-    let said = match cx.send_key_then_ask(&window, question).await {
+    let focus = cx
+        .read(|core| core.focus().node())
+        .expect("a focus is committed");
+    let (question, watched) = focus.after_key(caret_watch(from));
+    let said = match cx.send_key_then_ask(question).await {
         Ok(mut got) => format!("{:?}", got.get(watched)),
         Err(why) => format!("{why:?}"),
     };
@@ -520,14 +571,14 @@ async fn watch(cx: &mut Cx, from: IdRef<Baseline>) {
 }
 
 /// Reads where the caret is, and then watches it.
-async fn watches(mut cx: Cx) -> Result<(), NoAnswer> {
+async fn watches(mut cx: Cx) -> Result<(), GaveUp> {
     let from = baseline(&mut cx).await;
     watch(&mut cx, from).await;
     Ok(())
 }
 
 /// A caret key that the hook holds for `script`.
-fn caret_key<F: Future<Output = Result<(), NoAnswer>> + 'static>(
+fn caret_key<F: Future<Output = Result<(), GaveUp>> + 'static>(
     rig: &mut Rig,
     script: impl FnOnce(Cx) -> F + Send + 'static,
 ) {

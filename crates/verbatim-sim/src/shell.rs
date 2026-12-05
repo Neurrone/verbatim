@@ -107,7 +107,9 @@ impl Sim {
             ) => {
                 self.broke(Rule::Defects, format!("{decision:?}"));
             }
-            Effect::AbandonWork(_) | Effect::Log(_) => {}
+            // The simulator's speech process is not cut: it ends each
+            // utterance as it was told.
+            Effect::Cut | Effect::AbandonWork(_) | Effect::Log(_) => {}
         }
         None
     }
@@ -173,8 +175,7 @@ impl Sim {
     /// The window of the focus Core has announced.
     fn focus(&self) -> Option<u64> {
         let core = self.core.core();
-        let node = core.features.probe.node()?;
-        Some(node.object()?.window()?.handle.0)
+        Some(core.focus().window()?.handle.0)
     }
 
     /// Core gave up a wait about `window`, 0 for blocking work.

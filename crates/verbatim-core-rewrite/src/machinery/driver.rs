@@ -13,8 +13,8 @@ use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, Result
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
-    HeldView, IdRef, Item, NoAnswer, Node, Outcome, Part, PeerGeneration, ProcessKey, Refusal,
-    RequestNumber, Role, Time, ToPeer, WINDOW,
+    HeldView, IdRef, Item, Node, Outcome, Part, PeerGeneration, ProcessKey, RequestNumber, Role,
+    Time, ToPeer, Unanswered, WINDOW,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -22,11 +22,14 @@ use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, UtteranceId, WindowHandle};
 
 use super::cx::Cx;
+use super::event::Event;
+use super::failure::{GaveUp, NeverSent};
+use super::focus;
 use super::keys::{HeldKey, KeyState, Press, RELEASE_AFTER};
 use super::kinds::Kind;
 use super::links::{
-    self, Delivered, Each, Ending, Generation, Life, Link, MOST_HELD, Names, Out, Owner, Peer,
-    Posed, State, Unsent,
+    self, Delivered, Each, Ending, Generation, Halt, Life, Link, MOST_HELD, Names, Out, Owner,
+    Peer, Posed, State, Unsent,
 };
 use super::peers::{self, Became};
 use super::queue::{Front, Running, WaitPoint, Waits};
@@ -35,10 +38,10 @@ use super::thing::{Reader, Thing};
 use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after};
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
-use crate::features::{self, Job, probe};
+use crate::features::{self, FocusSlot, Job, probe};
 
 mod check;
-mod runner;
+pub(super) mod runner;
 
 pub use self::check::InUse;
 
@@ -96,6 +99,10 @@ pub enum Effect {
     ClosePipe(PeerGeneration),
     /// Speak.
     Say(UtteranceId, KeySeq, Speech),
+    /// Cut all speech, as NVDA's `speech.cancelSpeech` does.
+    // TODO(port): a cut also drops the tickets of its utterances' marks
+    // (`docs/design/rewrite/design.md`, "Items").
+    Cut,
     /// Send the program these keys.
     SendKeys(Vec<SentTransition>),
     /// Find which of these requests' windows are hung, and what is in use.
@@ -121,14 +128,17 @@ pub enum Decision {
     Untaken(RequestNumber),
     /// A newer event of this watch replaced a waiting one.
     Replaced(RequestNumber),
-    /// This watch of a record's ended, or could not be opened.
-    WatchEnded(RequestNumber, NoAnswer),
+    /// This watch ended, or could not be opened, in this way.
+    WatchEnded(RequestNumber, WatchEnd),
     /// This caret watch was ended, by this.
     Aborted(RequestNumber, AbortedBy),
     /// The user had left what this request or blocking work was about.
     Left(RequestNumber),
     /// This job gave up, having last waited here, for this reason.
-    GaveUp(&'static str, Option<WaitPoint>, NoAnswer),
+    GaveUp(&'static str, Option<WaitPoint>, GaveUp),
+    /// A late result about the focus, kept for this slot, was dropped, since
+    /// its focus is not the one committed.
+    NotFocused(FocusSlot),
     /// A peer's generation ended.
     Ended(Peer, PeerGeneration),
     /// A served process ended, for this reason.
@@ -139,6 +149,17 @@ pub enum Decision {
     ManyHeld(PeerGeneration, usize),
     /// A defect of Core's own.
     Defect(Defect),
+}
+
+/// How a watch ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WatchEnd {
+    /// Its peer ended it as a follow: what it watched is gone.
+    Followed,
+    /// Its peer refused it.
+    Refused,
+    /// It had no result, for this reason.
+    Unanswered(Unanswered),
 }
 
 /// A defect of Core's own, on which the simulator fails a run.
@@ -370,7 +391,7 @@ impl Shared {
         }
     }
 
-    fn log(&mut self, decision: Decision) {
+    pub(in crate::machinery) fn log(&mut self, decision: Decision) {
         self.effects.push(Effect::Log(decision));
     }
 
@@ -384,7 +405,7 @@ impl Shared {
         match input {
             Input::Answer(from, answer) => self.answered(from, answer),
             Input::Undecoded(from) => self.log(Decision::Malformed(from, None)),
-            Input::PipeEnded(from) => self.end_generation(from, NoAnswer::ReaderEnded),
+            Input::PipeEnded(from) => self.end_generation(from, Unanswered::ReaderEnded),
             Input::Pressed(press, job) => self.pressed(press, job),
             Input::Deferred { stroke, pressed } => {
                 let sent = self.core.keys.defer(stroke, pressed);
@@ -393,7 +414,8 @@ impl Shared {
             Input::KeysReset => self.core.keys.reset(),
             // It was never sent, so there is nothing to cancel.
             Input::RefusedHung(number) => {
-                self.settle(number, EndedBy::Shell, Err(NoAnswer::NotResponding));
+                let why = Unanswered::NotResponding.into();
+                self.settle(number, EndedBy::Shell, Err(why));
             }
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(number, done) => self.worked(number, done),
@@ -548,9 +570,17 @@ impl Shared {
                 let owner = up.and_then(|up| Some(&up.out.get(&number)?.owner));
                 let (job, of) = match (owner, item) {
                     (Some(Owner::Watch(each)), Item::Event(tell)) => {
-                        (Some(each(*tell)), Some(Awaited::Request(number)))
+                        (each(*tell), Some(Awaited::Request(number)))
                     }
-                    (_, item) => (features::told(item), None),
+                    (_, Item::Event(tell)) => {
+                        let Some(event) = Event::parse(*tell) else {
+                            // The desktop's follow names no node.
+                            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+                            return;
+                        };
+                        (desktop(&kind, event), None)
+                    }
+                    (_, _) => (None, None),
                 };
                 match job {
                     Some(job) => self.arrive(kind, job, None, of),
@@ -587,7 +617,8 @@ impl Shared {
         match timed {
             Timed::Job(job) => self.result(Awaited::Timer(by), job),
             Timed::Request(number) => {
-                self.withdraw(number, CancelReason::Withdrawn, NoAnswer::NotResponding);
+                let why = Unanswered::NotResponding.into();
+                self.withdraw(number, CancelReason::Withdrawn, why);
             }
             Timed::Silent(generation) => {
                 let at = after(self.core.now, PROBED_FOR);
@@ -639,7 +670,7 @@ impl Shared {
     // Requests.
 
     /// Ends the request `number` from Core's side.
-    fn withdraw(&mut self, number: RequestNumber, reason: CancelReason, why: NoAnswer) {
+    fn withdraw(&mut self, number: RequestNumber, reason: CancelReason, why: Halt) {
         self.settle(number, EndedBy::Core(reason), Err(why));
     }
 
@@ -709,22 +740,24 @@ impl Shared {
                 self.result(Awaited::Request(number), outcome);
             }
             Owner::Watch(_) => {
-                let why = match ending {
-                    Ok(_results) => {
+                let how = match ending {
+                    Err(Halt::FollowEnded) => WatchEnd::Followed,
+                    Err(Halt::Refused) => WatchEnd::Refused,
+                    Err(Halt::Unanswered(why)) => WatchEnd::Unanswered(why),
+                    Ok(_) | Err(Halt::Aborted(_)) => {
                         self.refused(from, Some(Malformed::Kind));
-                        NoAnswer::Malformed
+                        WatchEnd::Unanswered(Unanswered::Malformed)
                     }
-                    Err(why) => why,
                 };
-                self.log(Decision::WatchEnded(number, why));
+                self.log(Decision::WatchEnded(number, how));
             }
             Owner::Serve(generation) => {
                 self.log(Decision::ServeEnded(generation));
                 // Once it is up, its pipe's end is what ends it.
                 if self.core.links.up(generation).is_none() {
                     let why = match ending {
-                        Err(NoAnswer::NotThere) => NoAnswer::NotThere,
-                        _ => NoAnswer::ReaderEnded,
+                        Err(Halt::Unanswered(Unanswered::NotThere)) => Unanswered::NotThere,
+                        _ => Unanswered::ReaderEnded,
                     };
                     self.end_generation(generation, why);
                 }
@@ -746,19 +779,19 @@ impl Shared {
 
     /// The run of `reader` to ask, which is started if it is a program's that
     /// is not run.
-    fn run_of(&mut self, reader: Reader) -> Result<PeerGeneration, NoAnswer> {
+    fn run_of(&mut self, reader: Reader) -> Result<PeerGeneration, Unanswered> {
         let peer = match reader {
-            Reader::None => return Err(NoAnswer::NotThere),
+            Reader::None => return Err(Unanswered::NotThere),
             Reader::Run(run) => {
                 let link = self.core.links.get(run);
-                return link.map(|_link| run).ok_or(NoAnswer::NotThere);
+                return link.map(|_link| run).ok_or(Unanswered::NotThere);
             }
             Reader::Program(pid) => Peer::Outpost(pid),
             #[cfg(test)]
             Reader::Listener => Peer::Listener,
         };
         self.run_peer(peer);
-        self.core.links.serving(peer).ok_or(NoAnswer::ReaderEnded)
+        self.core.links.serving(peer).ok_or(Unanswered::ReaderEnded)
     }
 
     /// Asks `reader` what the running job posed, whose results `owner` takes.
@@ -801,10 +834,10 @@ impl Shared {
                 self.post(generation, unsent);
             }
             Err(why) => {
-                if why == NoAnswer::Malformed {
+                if why == Unanswered::Malformed {
                     self.log(Decision::Defect(Defect::Plan(posed.number)));
                 }
-                self.deliver(out, posed.number, None, Err(why));
+                self.deliver(out, posed.number, None, Err(why.into()));
             }
         }
     }
@@ -865,7 +898,7 @@ impl Shared {
             None => self.tell_held(generation),
         };
         let Some(up) = self.core.links.up(generation) else {
-            let ended = NoAnswer::ReaderEnded;
+            let ended = Unanswered::ReaderEnded.into();
             self.deliver(out, number, None, Err(ended));
             return;
         };
@@ -961,7 +994,7 @@ impl Shared {
     /// Ends what a `Serve` runs: its pipe's end then ends its generation,
     /// unless it was never up.
     pub(super) fn unserve(&mut self, generation: PeerGeneration) {
-        let why = NoAnswer::ReaderEnded;
+        let why = Unanswered::ReaderEnded.into();
         self.withdraw(generation.0, CancelReason::Withdrawn, why);
     }
 
@@ -987,13 +1020,13 @@ impl Shared {
     /// Ends a peer judged dead.
     fn kill(&mut self, generation: PeerGeneration) {
         self.effects.push(Effect::ClosePipe(generation));
-        self.end_generation(generation, NoAnswer::ReaderEnded);
+        self.end_generation(generation, Unanswered::ReaderEnded);
         self.unserve(generation);
     }
 
     /// A peer's generation ended: each request out to it is answered `why`. A
     /// job that names one of its objects runs, and what it asks is not sent.
-    fn end_generation(&mut self, generation: PeerGeneration, why: NoAnswer) {
+    fn end_generation(&mut self, generation: PeerGeneration, why: Unanswered) {
         let Some(Link { peer, state }) = self.core.links.close(generation) else {
             return;
         };
@@ -1006,11 +1039,11 @@ impl Shared {
             }
         };
         for (number, out) in out {
-            self.deliver(out, number, None, Err(why));
+            self.deliver(out, number, None, Err(why.into()));
         }
         let became = match (peer, why) {
-            (Peer::Outpost(program), NoAnswer::NotThere) => Became::Gone(program),
-            _ => Became::Ended(peer),
+            (Peer::Outpost(program), Unanswered::NotThere) => Became::Gone(program),
+            _ => Became::Ended(peer, generation),
         };
         self.queue(peers::Job(became).into());
     }
@@ -1034,6 +1067,11 @@ impl Shared {
         self.ticket(Awaited::Utterance(utterance))
     }
 
+    /// Cuts all speech.
+    pub(in crate::machinery) fn cut(&mut self) {
+        self.effects.push(Effect::Cut);
+    }
+
     pub(super) fn queue(&mut self, job: Job) {
         self.arrive(Kind::Other, job, None, None);
     }
@@ -1046,9 +1084,9 @@ impl Shared {
     }
 
     /// Sends the running job's key.
-    pub(super) fn send_key(&mut self) -> Result<(), NoAnswer> {
+    pub(super) fn send_key(&mut self) -> Result<(), NeverSent> {
         match self.pass_key() {
-            Some(KeyState::Dropped) => Err(NoAnswer::KeyNeverSent),
+            Some(KeyState::Dropped) => Err(NeverSent),
             Some(KeyState::Held | KeyState::Sent) | None => Ok(()),
         }
     }
@@ -1064,15 +1102,15 @@ impl Shared {
     }
 
     /// Asks `asked` about `about`, whose outcome becomes the job `then` gives.
-    pub(super) fn call<A: 'static>(
+    pub(super) fn call<A: 'static, F: From<Unanswered> + 'static>(
         &mut self,
         about: Thing,
-        asked: Prepared<A>,
-        then: impl FnOnce(Result<A, NoAnswer>) -> Job + Send + 'static,
+        asked: Prepared<A, F>,
+        then: impl FnOnce(Result<A, F>) -> Job + Send + 'static,
     ) -> Ticket {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let posed = Posed::new(asked, about.window, number, drops, then);
+        let posed = Posed::new(asked, about.window, number, drops, |_by| None, then);
         let due = after(self.core.now, HANDLING_DEADLINE);
         self.ask(about.reader, posed, Some(due), Owner::Call);
         self.ticket(Awaited::Request(number))
@@ -1095,6 +1133,8 @@ impl Shared {
         let mut filters = self.core.features.filters();
         // The driver drops the held keys at one.
         filters.kinds.insert(EventKind::DesktopSwitch);
+        // The focus job is Core's own.
+        filters.kinds.insert(EventKind::UiaFocus);
         let Some(listener) = self.core.links.serving(Peer::Listener) else {
             return;
         };
@@ -1163,12 +1203,23 @@ fn changed(ending: &Ending) -> bool {
 fn ending(outcome: Outcome) -> Ending {
     Err(match outcome {
         Outcome::Result(results) => return Ok(results),
-        Outcome::Refused(Refusal::Unsupported) => NoAnswer::Unsupported,
-        Outcome::Refused(Refusal::Malformed) => NoAnswer::Malformed,
-        Outcome::NotThere => NoAnswer::NotThere,
-        Outcome::NotResponding => NoAnswer::NotResponding,
-        Outcome::Ended(EndReason::PeerEnded | EndReason::ProcessExited) => NoAnswer::ReaderEnded,
-        Outcome::Ended(EndReason::FollowEnded) => NoAnswer::WatchEnded,
-        Outcome::Ended(EndReason::Aborted(by)) => by.into(),
+        Outcome::Refused(_) => Halt::Refused,
+        Outcome::NotThere => Unanswered::NotThere.into(),
+        Outcome::NotResponding => Unanswered::NotResponding.into(),
+        Outcome::Ended(EndReason::PeerEnded | EndReason::ProcessExited) => {
+            Unanswered::ReaderEnded.into()
+        }
+        Outcome::Ended(EndReason::FollowEnded) => Halt::FollowEnded,
+        Outcome::Ended(EndReason::Aborted(by)) => Halt::Aborted(by),
     })
+}
+
+/// The job of an event of the desktop's follow: Core's own focus job for a
+/// UI Automation focus, a feature's for any other; `None` for one no feature
+/// takes.
+fn desktop(kind: &Kind, event: Event) -> Option<Job> {
+    match kind {
+        Kind::Focus => Some(focus::Job::new(event).into()),
+        Kind::Command | Kind::Event(..) | Kind::Other => features::told(event),
+    }
 }

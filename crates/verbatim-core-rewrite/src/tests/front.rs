@@ -4,9 +4,11 @@
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::Subject;
+use verbatim_model::peer::batch::{Sealed, Subject};
+use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    Bound, EndReason, Item, NoAnswer, Outcome, Plan, RequestNumber, Tell, Told, fixtures, step,
+    Bound, EndReason, Item, NotRead, Outcome, Plan, RequestNumber, Tell, Told, Unanswered,
+    fixtures, step,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
@@ -17,7 +19,7 @@ use super::{
 };
 use crate::machinery::driver::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{Clipboard, Cx, Decision, Desktop, Input, Peer, WorkDone};
+use crate::{Clipboard, Cx, Decision, Desktop, GaveUp, Input, Peer, WatchEnd, WorkDone};
 
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
@@ -45,7 +47,7 @@ fn reads(window: u64) -> Job {
 }
 
 /// Copies, and says how that went if it ended by itself.
-async fn copy(mut cx: Cx) -> Result<(), NoAnswer> {
+async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
     let copying = Clipboard::write("text".to_owned());
     if let Ok(copied) = cx.blocking(copying).await {
         cx.say(format!("{copied:?}"));
@@ -53,26 +55,29 @@ async fn copy(mut cx: Cx) -> Result<(), NoAnswer> {
     Ok(())
 }
 
-/// Has Core keep a focus in window `window`, read by `peer`.
-fn focus_of(rig: &mut Rig, peer: Peer, window: u64) {
+/// Has Core commit a focus in window `window`, read by `peer` and watched,
+/// through the fixture writer; gives what was asked once it was read.
+fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Vec<String> {
     rig.probe(move |mut cx: Cx| async move {
-        let read = step::Read::<Nothing>::of(Subject::Focus).with_node();
+        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
         let found = cx.ask(&at(peer, window), read).await;
-        let node = found.expect("read").node;
-        cx.change(move |core| core.features.probe.keep_node(Some(node)));
+        let Found { node, window, .. } = found.expect("read");
+        cx.watch(&node, FollowGroup::Base, probe::watched)
+            .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
         Ok(())
     });
+    rig.took();
     let read = fixtures::node_read(1, window, PropertyValues::default());
     let done = verbatim_model::peer::batch::Done::Read(read);
     let number = rig.last(peer);
     let step = verbatim_model::peer::batch::StepOutcome::Done(done);
     rig.send(rig.generation(peer), fixtures::result(number, step));
-    rig.took();
+    rig.took()
 }
 
 /// The same, read by the application's outpost.
-pub(super) fn focus(rig: &mut Rig, window: u64) {
-    focus_of(rig, APP, window);
+pub(super) fn focus(rig: &mut Rig, window: u64) -> Vec<String> {
+    focus_of(rig, APP, window)
 }
 
 /// Has the probe's record ask about window `window`.
@@ -109,6 +114,7 @@ fn a_stuck_read_ends_after_the_user_leaves() {
 #[test]
 fn a_stuck_caret_watch_ends_after_the_user_leaves() {
     let mut rig = in_window(1);
+    focus(&mut rig, 1);
     caret_key(&mut rig, watches);
     rig.answer(APP, caret_read());
     did(&mut rig);
@@ -116,7 +122,7 @@ fn a_stuck_caret_watch_ends_after_the_user_leaves() {
     assert_eq!(did(&mut rig), [""; 0]);
     rig.goes_to(&[3]);
     rig.pass(CHECK);
-    assert_eq!(did(&mut rig), ["say Left"]);
+    assert_eq!(did(&mut rig), ["say Unanswered(Left)"]);
 }
 
 #[test]
@@ -195,7 +201,7 @@ fn each_way_blocking_work_fails_reaches_its_job() {
         ),
         (
             |rig, work| rig.step(Input::Worked(work, None)),
-            "say Err(NotResponding)",
+            "say Err(NotStarted)",
         ),
         (
             |rig, _work| {
@@ -362,6 +368,38 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
     }
 }
 
+/// The focus's window keeps a wait going whether its node was found or its
+/// reader has ended: the check judges the committed focus's window, kept in
+/// its line in every state. Here the focus is in window 3, the read in 1.
+#[test]
+fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
+    let left = ["say Left", "cancel 40 Withdrawn"];
+    let unfound: fn(&mut Rig) = |rig| {
+        rig.change(|core| core.commit_focus_fixture(None, fixtures::window(3)));
+    };
+    let detached: fn(&mut Rig) = |rig| {
+        focus_of(rig, OTHER, 3);
+        rig.step(Input::PipeEnded(rig.generation(OTHER)));
+        assert!(rig.change(|core| core.focus().detached()));
+    };
+    for (commits, state) in [(unfound, "unfound"), (detached, "detached")] {
+        for (front, ends) in [(3, false), (4, true)] {
+            let mut rig = in_window(1);
+            commits(&mut rig);
+            let window = rig.change(|core| core.focus().window().map(|it| it.handle.0));
+            assert_eq!(window, Some(3), "{state}");
+            rig.probe(|cx| ask(cx, APP, 1));
+            rig.took();
+            rig.goes_to(&[front]);
+            rig.pass(just_under(CHECK));
+            assert_eq!(rig.took(), [""; 0], "{state} {front}");
+            rig.pass(Duration::from_micros(1));
+            let ended: &[&str] = if ends { &left } else { &[] };
+            assert_eq!(rig.took(), ended, "{state} {front}");
+        }
+    }
+}
+
 /// As a toast does, which is spoken though the user has left.
 #[test]
 fn a_job_waiting_in_line_behind_a_slow_read_still_reads() {
@@ -412,7 +450,7 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     let mut rig = in_window(3);
     rig.listening();
     rig.probe(|mut cx: Cx| async move {
-        let read = step::Read::<Nothing>::of(Subject::Focus);
+        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
         let _ = cx.ask(Desktop, read).await;
         Ok(())
     });
@@ -537,7 +575,7 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
         assert_eq!(rig.took(), [""; 0], "{case}");
         rig.answer(APP, activated());
         let woke: &[Woke] = if stops {
-            &[Woke::Unanswered(NoAnswer::Left)]
+            &[Woke::Unanswered(NotRead::Unanswered(Unanswered::Left))]
         } else {
             &[]
         };
@@ -642,7 +680,7 @@ fn hears(rig: &mut Rig, follow: RequestNumber, program: u32, window: u64) {
             token: fixtures::sent(window, window),
             runtime_id: RuntimeId(vec![42]),
         },
-        ..fixtures::tell(EventKind::UiaFocus, window)
+        ..fixtures::tell(EventKind::Selection, window)
     };
     rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
 }
@@ -652,7 +690,7 @@ fn asks_of(rig: &mut Rig, which: usize) {
     rig.probe(move |mut cx: Cx| async move {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let element = &elements[which].0;
-        let subject = Subject::Token(element.clone());
+        let subject = Subject::Token(element.clone(), Sealed::fixture());
         let _ = cx.ask(element, step::Activate { subject }).await;
         Ok(())
     });
@@ -663,7 +701,7 @@ fn calls_of(rig: &mut Rig) {
     rig.does(|cx| {
         let elements = cx.read(|core| core.features.probe.elements().to_vec());
         let element = &elements[0].0;
-        let subject = Subject::Token(element.clone());
+        let subject = Subject::Token(element.clone(), Sealed::fixture());
         let mut plan = Plan::new();
         plan.add(step::Activate { subject });
         cx.call(element, plan, probe::answered)
@@ -731,21 +769,10 @@ fn an_older_result_forgets_no_newer_withdrawn_request() {
     assert_eq!(did(&mut rig), ["stop"]);
 }
 
-/// Has the probe's record watch the focus.
-fn watch_focus(rig: &mut Rig) {
-    rig.does(|cx| {
-        let node = cx.read(|core| core.features.probe.node().cloned());
-        let node = node.expect("a focus");
-        cx.watch(&node, FollowGroup::Base, probe::told)
-            .keep(|core, watch| core.features.probe.keep_follow(Some(watch)));
-    });
-}
-
 #[test]
 fn a_watch_is_never_checked() {
     let mut rig = in_window(1);
     focus(&mut rig, 1);
-    watch_focus(&mut rig);
     rig.pass(CHECK * 2);
     assert_eq!(rig.checked, [[]; 0]);
 }
@@ -755,9 +782,7 @@ fn a_watch_is_never_checked() {
 #[test]
 fn a_watch_has_no_due_time_and_no_window_to_refuse_it_for() {
     let mut rig = in_window(1);
-    focus(&mut rig, 1);
-    watch_focus(&mut rig);
-    assert_eq!(rig.took(), ["ask 40 Follow"]);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     assert_eq!((rig.judged, rig.bound), (None, Some(Bound::Open)));
 }
 
@@ -765,11 +790,9 @@ fn a_watch_has_no_due_time_and_no_window_to_refuse_it_for() {
 fn an_outpost_that_ends_a_watch_is_kept() {
     let mut rig = in_window(1);
     focus(&mut rig, 1);
-    watch_focus(&mut rig);
-    rig.took();
     rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
     assert_eq!(rig.took(), [""; 0]);
-    let ended = Decision::WatchEnded(rig.last(APP), NoAnswer::WatchEnded);
+    let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
     assert_eq!(rig.decisions, [ended]);
     assert_eq!(rig.woke(), []);
 }
@@ -778,11 +801,8 @@ fn an_outpost_that_ends_a_watch_is_kept() {
 fn a_withdrawn_watch_in_the_way_is_stopped_once() {
     let mut rig = in_window(1);
     focus(&mut rig, 1);
-    watch_focus(&mut rig);
-    rig.change(|core| {
-        core.features.probe.keep_follow(None);
-        core.features.probe.keep_node(None);
-    });
+    // The user goes to window 3, where the focus is not found.
+    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(3)));
     did(&mut rig);
     rig.goes_to(&[3]);
     rig.step(Input::Probe(reads(3)));

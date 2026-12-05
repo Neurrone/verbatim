@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use served::{Served, focus, read_text};
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
     Barrier, BatchStep, Descendants, Done, Missing, Op, Ping, Point, Read, Results, StepOutcome,
     StepPlace, Subject, View, Walk, WindowOf,
@@ -235,8 +236,15 @@ fn a_reference_to_what_another_reader_keeps_is_not_there() {
         anchor: IdRef::sent(id, None),
         offset: 0,
     };
-    let about_place = step(read_text(Subject::Focus, place));
-    served.send(1, vec![read(&node), about_place, read(Subject::Focus)]);
+    let about_place = step(read_text(Subject::Focus(Sealed::fixture()), place));
+    served.send(
+        1,
+        vec![
+            read(&node),
+            about_place,
+            read(Subject::Focus(Sealed::fixture())),
+        ],
+    );
     served.work();
     let steps = outcomes(&mut served);
     let [by_node, by_place, StepOutcome::Done(_)] = steps.as_slice() else {

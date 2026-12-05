@@ -3,7 +3,9 @@
 use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, StepRefusal, Waited};
-use verbatim_model::peer::{AfterKey, EndReason, NoAnswer, Outcome, Refusal, RequestNumber};
+use verbatim_model::peer::{
+    AbortedBy, EndReason, Outcome, Refusal, RequestNumber, StepFailed, Unanswered,
+};
 
 use super::{
     APP, OTHER, Rig, activated, ask, at, baseline, caret_key, caret_read, caret_watch, plan, says,
@@ -12,17 +14,23 @@ use super::{
 use crate::machinery::driver::CHECK;
 use crate::machinery::keys::RELEASE_AFTER;
 use crate::probe::Job;
-use crate::{Clipboard, Cx, Decision, Defect, Input, WaitPoint, WorkDone};
+use crate::{
+    Clipboard, Cx, Decision, Defect, GaveUp, Input, KeyEffect, Peer, WaitPoint, WorkDone,
+    WorkFailed,
+};
 
 /// Waits in every way there is, and gives up if any wait has no answer.
-async fn waits(mut cx: Cx) -> Result<(), NoAnswer> {
+async fn waits(mut cx: Cx) -> Result<(), GaveUp> {
     cx.run_pending().await;
     let (plan, activate) = plan();
     let window = at(APP, 1);
     cx.ask(&window, plan).await?.get(activate)?;
     let from = baseline(&mut cx).await;
-    let (question, watched) = AfterKey::new(caret_watch(from));
-    let mut got = cx.send_key_then_ask(&window, question).await?;
+    let focus = cx
+        .read(|core| core.focus().node())
+        .expect("a focus is committed");
+    let (question, watched) = focus.after_key(caret_watch(from));
+    let mut got = cx.send_key_then_ask(question).await?;
     got.get(watched)?;
     cx.blocking(Clipboard::read()).await?;
     cx.say("went on");
@@ -44,6 +52,7 @@ fn waiting(on: On) -> (Rig, RequestNumber) {
     let follow = rig.listening();
     rig.up(APP);
     rig.goes_to(&[1]);
+    rig.focus_app();
     caret_key(&mut rig, waits);
     if on > On::Question {
         rig.answer(APP, activated());
@@ -71,93 +80,116 @@ fn refuse(rig: &mut Rig, refusal: StepRefusal) {
 /// Ends a wait, with the listener's follow given.
 type End = fn(&mut Rig, RequestNumber);
 
+/// Why a question to a reader has no answer: its request, or its step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fails {
+    Request(Unanswered),
+    Step(StepFailed),
+}
+
 /// Each way a question to a reader ends with no answer.
-const UNANSWERED: [(NoAnswer, End); 15] = [
-    (NoAnswer::NotThere, |rig, _| {
+const UNANSWERED: [(Fails, End); 15] = [
+    (Fails::Request(Unanswered::NotThere), |rig, _| {
         rig.answer(APP, Outcome::NotThere);
     }),
-    (NoAnswer::NotThere, |rig, _| {
+    (Fails::Step(StepFailed::NotThere), |rig, _| {
         step(rig, StepOutcome::NotThere(Missing::Object));
     }),
-    (NoAnswer::NotResponding, |rig, _| {
+    (Fails::Request(Unanswered::NotResponding), |rig, _| {
         rig.answer(APP, Outcome::NotResponding);
     }),
-    (NoAnswer::NotResponding, |rig, _| {
+    (Fails::Request(Unanswered::NotResponding), |rig, _| {
         rig.pass(HANDLING_DEADLINE);
     }),
-    (NoAnswer::Failed, |rig, _| step(rig, StepOutcome::Failed)),
-    (NoAnswer::Left, |rig, _| {
+    (Fails::Step(StepFailed::Failed), |rig, _| {
+        step(rig, StepOutcome::Failed);
+    }),
+    (Fails::Request(Unanswered::Left), |rig, _| {
         rig.goes_to(&[3]);
         rig.pass(CHECK * 2);
     }),
-    (NoAnswer::Unsupported, |rig, _| {
+    (Fails::Request(Unanswered::Malformed), |rig, _| {
         rig.answer(APP, Outcome::Refused(Refusal::Unsupported));
     }),
-    (NoAnswer::Unsupported, |rig, _| {
-        refuse(rig, StepRefusal::Unsupported);
-    }),
-    (NoAnswer::NoText, |rig, _| refuse(rig, StepRefusal::NoText)),
-    (NoAnswer::NoSuchUnit, |rig, _| {
-        refuse(rig, StepRefusal::NoSuchUnit);
-    }),
-    (NoAnswer::OutsideText, |rig, _| {
-        refuse(rig, StepRefusal::OutsideText);
-    }),
-    (NoAnswer::Malformed, |rig, _| {
+    (
+        Fails::Step(StepFailed::Refused(StepRefusal::Unsupported)),
+        |rig, _| {
+            refuse(rig, StepRefusal::Unsupported);
+        },
+    ),
+    (
+        Fails::Step(StepFailed::Refused(StepRefusal::NoText)),
+        |rig, _| refuse(rig, StepRefusal::NoText),
+    ),
+    (
+        Fails::Step(StepFailed::Refused(StepRefusal::NoSuchUnit)),
+        |rig, _| {
+            refuse(rig, StepRefusal::NoSuchUnit);
+        },
+    ),
+    (
+        Fails::Step(StepFailed::Refused(StepRefusal::OutsideText)),
+        |rig, _| {
+            refuse(rig, StepRefusal::OutsideText);
+        },
+    ),
+    (Fails::Request(Unanswered::Malformed), |rig, _| {
         rig.answer(APP, Outcome::Refused(Refusal::Malformed));
     }),
-    (NoAnswer::Malformed, |rig, _| {
+    (Fails::Request(Unanswered::Malformed), |rig, _| {
         let steps = Vec::new();
         rig.answer(APP, Outcome::Result(Results { steps }));
     }),
-    (NoAnswer::ReaderEnded, |rig, _| {
+    (Fails::Request(Unanswered::ReaderEnded), |rig, _| {
         rig.step(Input::PipeEnded(rig.generation(APP)));
     }),
-    (NoAnswer::WatchEnded, |rig, _| {
+    (Fails::Request(Unanswered::Malformed), |rig, _| {
         rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
     }),
 ];
 
 /// The other ways a caret watch does, while it is out.
-const WATCH_ENDS: [(NoAnswer, End); 2] = [
-    (NoAnswer::CommandWaiting, |rig, _| {
+const WATCH_ENDS: [(KeyEffect, End); 2] = [
+    (KeyEffect::Ended(AbortedBy::Command), |rig, _| {
         unheld(rig, says("command"));
     }),
-    (NoAnswer::FocusWaiting, |rig, follow| {
+    (KeyEffect::Ended(AbortedBy::Focus), |rig, follow| {
         rig.tell(follow, EventKind::UiaFocus, 1);
+        focus_gone(rig);
     }),
 ];
 
 /// And the ways it does unasked, from the read before it.
-const NEVER_ASKED: [(NoAnswer, End); 4] = [
-    (NoAnswer::CommandWaiting, |rig, _| {
+const NEVER_ASKED: [(KeyEffect, End); 4] = [
+    (KeyEffect::Ended(AbortedBy::Command), |rig, _| {
         unheld(rig, says("command"));
         rig.answer(APP, caret_read());
     }),
-    (NoAnswer::FocusWaiting, |rig, follow| {
+    (KeyEffect::Ended(AbortedBy::Focus), |rig, follow| {
         rig.tell(follow, EventKind::UiaFocus, 1);
         rig.answer(APP, caret_read());
+        focus_gone(rig);
     }),
-    (NoAnswer::KeySent, |rig, _| {
+    (KeyEffect::KeySent, |rig, _| {
         rig.pass(RELEASE_AFTER);
         rig.answer(APP, caret_read());
     }),
-    (NoAnswer::KeyNeverSent, |rig, _| {
+    (KeyEffect::NeverSent, |rig, _| {
         rig.step(Input::KeysReset);
         rig.answer(APP, caret_read());
     }),
 ];
 
 /// Each way blocking work ends with no answer.
-const WORK_ENDS: [(NoAnswer, End); 4] = [
-    (NoAnswer::Failed, |rig, _| {
+const WORK_ENDS: [(WorkFailed, End); 4] = [
+    (WorkFailed::Failed, |rig, _| {
         worked(rig, Some(WorkDone::Failed));
     }),
-    (NoAnswer::Malformed, |rig, _| {
+    (WorkFailed::Malformed, |rig, _| {
         worked(rig, Some(WorkDone::Written(())));
     }),
-    (NoAnswer::NotResponding, |rig, _| worked(rig, None)),
-    (NoAnswer::Left, |rig, _| {
+    (WorkFailed::NotStarted, |rig, _| worked(rig, None)),
+    (WorkFailed::Left, |rig, _| {
         rig.goes_to(&[3]);
         rig.pass(HANDLING_DEADLINE + CHECK);
     }),
@@ -168,26 +200,53 @@ fn worked(rig: &mut Rig, done: Option<WorkDone>) {
     rig.step(Input::Worked(work, done));
 }
 
-/// Why each job gave up, and where it last waited.
-fn gave_up(rig: &Rig) -> Vec<(&'static str, Option<WaitPoint>, NoAnswer)> {
+/// The focus job that ended the caret watch reads the focus's element,
+/// which is gone, and gives up.
+fn focus_gone(rig: &mut Rig) {
+    rig.answer(Peer::Listener, Outcome::NotThere);
+}
+
+/// Why each job but the focus job gave up, and where it last waited.
+fn gave_up(rig: &Rig) -> Vec<(&'static str, Option<WaitPoint>, GaveUp)> {
     let decisions = rig.decisions.iter();
     let gave_up = decisions.filter_map(|decision| match decision {
-        Decision::GaveUp(job, at, why) => Some((*job, *at, *why)),
+        Decision::GaveUp(job, at, why) if *job != "focus" => Some((*job, *at, *why)),
         _ => None,
     });
     gave_up.collect()
 }
 
+/// A call's endings, each with what the job gives up for.
+type Endings = Vec<(GaveUp, End)>;
+
+/// Each call's endings, as the job gives up for them.
+fn endings() -> [(On, On, Endings); 5] {
+    let asked = UNANSWERED.map(|(fails, end)| match fails {
+        Fails::Request(why) => (GaveUp::from(why), end),
+        Fails::Step(why) => (GaveUp::from(why), end),
+    });
+    let after_key = UNANSWERED.map(|(fails, end)| match fails {
+        Fails::Request(why) => (GaveUp::from(KeyEffect::Unanswered(why)), end),
+        Fails::Step(why) => (GaveUp::from(why), end),
+    });
+    let effects = |ends: &[(KeyEffect, End)]| {
+        let ends = ends.iter().map(|(why, end)| (GaveUp::from(*why), *end));
+        ends.collect()
+    };
+    let work = WORK_ENDS.map(|(why, end)| (GaveUp::from(why), end));
+    // A wait refused at once waited at the call after the read that led to it.
+    [
+        (On::Question, On::Question, asked.to_vec()),
+        (On::Watch, On::Watch, after_key.to_vec()),
+        (On::Watch, On::Watch, effects(&WATCH_ENDS)),
+        (On::Baseline, On::Watch, effects(&NEVER_ASKED)),
+        (On::Work, On::Work, work.to_vec()),
+    ]
+}
+
 #[test]
 fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
-    // A wait refused at once waited at the call after the read that led to it.
-    for (from, at, endings) in [
-        (On::Question, On::Question, &UNANSWERED[..]),
-        (On::Watch, On::Watch, &UNANSWERED),
-        (On::Watch, On::Watch, &WATCH_ENDS),
-        (On::Baseline, On::Watch, &NEVER_ASKED),
-        (On::Work, On::Work, &WORK_ENDS),
-    ] {
+    for (from, at, endings) in endings() {
         let at = waiting(at).0.driver.dump().front();
         for (place, (why, end)) in endings.iter().enumerate() {
             let label = format!("{from:?}, ending {place}, {why:?}");
@@ -198,7 +257,7 @@ fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
             rig.pass(RELEASE_AFTER);
             let took = rig.took();
             let keys = took.iter().filter(|did| did.starts_with("keys"));
-            let sent = usize::from(*why != NoAnswer::KeyNeverSent);
+            let sent = usize::from(*why != GaveUp::from(KeyEffect::NeverSent));
             assert_eq!(keys.count(), sent, "{label}: {took:?}");
             let said = took.iter().filter(|did| did.starts_with("say"));
             let said: Vec<_> = said.filter(|did| *did != "say command").collect();
@@ -220,8 +279,9 @@ fn a_job_whose_waits_are_all_answered_goes_on() {
 #[test]
 fn a_job_that_never_waited_gives_up_at_no_place() {
     let mut rig = Rig::new();
-    rig.probe(|_cx| async { Err(NoAnswer::Failed) });
-    assert_eq!(gave_up(&rig), [("probe", None, NoAnswer::Failed)]);
+    let failed = GaveUp::from(StepFailed::Failed);
+    rig.probe(move |_cx| async move { Err(failed) });
+    assert_eq!(gave_up(&rig), [("probe", None, failed)]);
 }
 
 /// What becomes of the key before its job sends it.
@@ -236,7 +296,7 @@ enum Key {
 const KEYS: [Key; 4] = [Key::Held, Key::Late, Key::NeverHeld, Key::Dropped];
 
 /// Presses a key whose job runs `script`, or queues it for no key.
-fn pressed<F: Future<Output = Result<(), NoAnswer>> + 'static>(
+fn pressed<F: Future<Output = Result<(), GaveUp>> + 'static>(
     rig: &mut Rig,
     key: Key,
     script: impl FnOnce(Cx) -> F + Send + 'static,
@@ -258,7 +318,7 @@ fn becomes(rig: &mut Rig, key: Key) {
 }
 
 /// Sends its key, and again, and then reads and speaks.
-async fn sends(mut cx: Cx) -> Result<(), NoAnswer> {
+async fn sends(mut cx: Cx) -> Result<(), GaveUp> {
     cx.send_key()?;
     cx.send_key()?;
     ask(cx, APP, 1).await
@@ -286,7 +346,7 @@ fn sending_a_key_fails_only_when_it_will_never_be_sent() {
         };
         assert_eq!(rig.took(), did, "{key:?}");
         if key == Key::Dropped {
-            let why = NoAnswer::KeyNeverSent;
+            let why = GaveUp::from(crate::NeverSent);
             assert_eq!(gave_up(&rig), [("probe", None, why)]);
         } else {
             rig.answer(APP, activated());
@@ -306,6 +366,7 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             let mut rig = Rig::new();
             let follow = rig.listening();
             rig.up(APP);
+            rig.focus_app();
             pressed(&mut rig, key, watches);
             if focus {
                 rig.tell(follow, EventKind::UiaFocus, 1);
@@ -318,15 +379,23 @@ fn a_keys_effect_is_asked_only_of_a_key_sent_in_time_with_nothing_waiting() {
             rig.answer(APP, caret_read());
             let mut did = match (key, command, focus) {
                 (Key::Held, false, false) => vec!["keys held 1", "ask 40 WaitForCaret"],
-                (Key::Held, true, _) => vec!["keys held 1", "say CommandWaiting"],
-                (Key::Held, false, true) => vec!["keys held 1", "say FocusWaiting"],
+                (Key::Held, true, _) => vec!["keys held 1", "say Ended(Command)"],
+                (Key::Held, false, true) => vec!["keys held 1", "say Ended(Focus)"],
                 (Key::Late | Key::NeverHeld, ..) => vec!["say KeySent"],
-                (Key::Dropped, ..) => vec!["say KeyNeverSent"],
+                (Key::Dropped, ..) => vec!["say NeverSent"],
             };
+            let mut took = rig.took();
+            if focus {
+                // The focus job, which came first, reads the focus's element,
+                // which is gone.
+                did.push("ask Listener Read Ancestors");
+                focus_gone(&mut rig);
+                took.extend(rig.took());
+            }
             if command {
                 did.push("say command");
             }
-            assert_eq!(rig.took(), did, "{label}");
+            assert_eq!(took, did, "{label}");
         }
     }
 }

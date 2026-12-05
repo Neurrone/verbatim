@@ -3,6 +3,7 @@
 #![allow(dead_code, reason = "each test file uses its part")]
 
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
     BatchStep, Done, Follow, Followed, Op, Point, Read, ReadText, Subject,
 };
@@ -43,7 +44,7 @@ pub fn read_text(subject: Subject, at: Point) -> Op {
 /// Reads the focus for a reference to it alone.
 pub fn focus() -> Op {
     Op::Read(Box::new(Read {
-        subject: Subject::Focus,
+        subject: Subject::Focus(Sealed::fixture()),
         set: Vec::new(),
     }))
 }

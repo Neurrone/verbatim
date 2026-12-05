@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use verbatim_model::KeySeq;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::Subject;
+use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::{Item, Time, fixtures, step};
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::tell::Payload;
@@ -277,12 +277,12 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
     let follow = rig.listening();
     rig.up(APP);
     rig.up(OTHER);
-    rig.tell(follow, EventKind::UiaFocus, 7);
+    rig.tell(follow, EventKind::Selection, 7);
     rig.probe(|cx| ask(cx, OTHER, 1));
     let named = Job::new("caret", |mut cx: Cx| async move {
         let token = cx.read(|core| core.features.probe.elements().to_vec());
         let activate = step::Activate {
-            subject: Subject::Token(token[0].0.clone()),
+            subject: Subject::Token(token[0].0.clone(), Sealed::fixture()),
         };
         let got = cx.ask(&token[0].0, activate).await;
         if got.is_ok() {

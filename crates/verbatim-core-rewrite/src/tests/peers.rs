@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Filters, Followed, MOST_ABANDONED, Malformed, Missing, Results, StepOutcome, Subject,
+    Filters, Followed, MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
-    Bound, EndReason, Id, Item, Keeper, NoAnswer, Outcome, ProcessKey, Refusal, RequestNumber,
+    Bound, EndReason, Id, Item, Keeper, Outcome, ProcessKey, Refusal, RequestNumber, Unanswered,
     fixtures,
 };
 use verbatim_model::{HANDLING_DEADLINE, Pid};
@@ -19,7 +19,7 @@ use super::{APP, OTHER, Rig, activated, ask, at, changed, just_under, plan, says
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::tickets::after;
 use crate::probe;
-use crate::{Decision, Desktop, Effect, Input, Peer};
+use crate::{Decision, Desktop, Effect, Input, Peer, WatchEnd};
 
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
@@ -171,11 +171,11 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
 fn a_new_generation_starts_afresh() {
     let mut rig = Rig::new();
     let follow = rig.listening();
-    rig.tell(follow, EventKind::UiaFocus, 7);
+    rig.tell(follow, EventKind::Selection, 7);
     let old = rig.generation(Peer::Listener);
     rig.step(Input::PipeEnded(old));
     rig.pass(Duration::ZERO);
-    let late = fixtures::tell(EventKind::UiaFocus, 8);
+    let late = fixtures::tell(EventKind::Selection, 8);
     let late = fixtures::item(follow, 2, Item::Event(Box::new(late)));
     rig.step(Input::Answer(old, late));
     // It sends nothing.
@@ -200,7 +200,7 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let follow = rig.listening();
     let watch = watch_node(&mut rig);
     rig.probe(|cx| ask(cx, APP, 1));
-    rig.tell(follow, EventKind::UiaFocus, 7);
+    rig.tell(follow, EventKind::Selection, 7);
     rig.step(Input::Probe(says("naming none")));
     rig.took();
     let listener = rig.generation(Peer::Listener);
@@ -209,11 +209,14 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     rig.step(Input::PipeEnded(outpost));
     assert_eq!(rig.took(), ["say ReaderEnded", "say naming none"]);
     assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
-    assert_eq!(watches_ended(&rig), [(watch, NoAnswer::ReaderEnded)]);
+    assert_eq!(
+        watches_ended(&rig),
+        [(watch, WatchEnd::Unanswered(Unanswered::ReaderEnded))]
+    );
 }
 
 /// The watches of records that ended, as logged.
-fn watches_ended(rig: &Rig) -> Vec<(RequestNumber, NoAnswer)> {
+fn watches_ended(rig: &Rig) -> Vec<(RequestNumber, WatchEnd)> {
     let decisions = rig.decisions.iter();
     let ended = decisions.filter_map(|decision| match decision {
         Decision::WatchEnded(watch, why) => Some((*watch, *why)),
@@ -236,7 +239,10 @@ fn a_readers_end_ends_its_follow_once() {
         rig.step(Input::PipeEnded(outpost));
         let late = Outcome::Ended(EndReason::FollowEnded);
         rig.step(Input::Answer(outpost, fixtures::ended(follow, late)));
-        assert_eq!(watches_ended(&rig), [(follow, NoAnswer::ReaderEnded)]);
+        assert_eq!(
+            watches_ended(&rig),
+            [(follow, WatchEnd::Unanswered(Unanswered::ReaderEnded))]
+        );
     }
 }
 
@@ -262,7 +268,7 @@ fn a_listener_that_ends_the_desktops_follow_is_ended_and_run_again() {
 fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     let mut rig = Rig::new();
     let follow = rig.listening();
-    rig.tell(follow, EventKind::UiaFocus, 7);
+    rig.tell(follow, EventKind::Selection, 7);
     let listener = rig.generation(Peer::Listener);
     rig.step(Input::PipeEnded(listener));
     rig.pass(Duration::ZERO);
@@ -271,12 +277,18 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     rig.took();
     // The listener ends a question that names nothing of its own.
     let steps = vec![StepOutcome::NotThere(Missing::Id)];
-    for outcome in [Outcome::Result(Results { steps }), Outcome::NotThere] {
+    for (outcome, said) in [
+        (
+            Outcome::Result(Results { steps }),
+            "say Err(Step(NotThere))",
+        ),
+        (Outcome::NotThere, "say Err(Unanswered(NotThere))"),
+    ] {
         rig.probe(|mut cx| async move {
             let token = cx.read(|core| core.features.probe.elements().to_vec());
             let token = token[0].0.clone();
             let activate = verbatim_model::peer::step::Activate {
-                subject: Subject::Token(token),
+                subject: Subject::Token(token, Sealed::fixture()),
             };
             let got = cx.ask(Desktop, activate).await;
             cx.say(format!("{got:?}"));
@@ -285,7 +297,7 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
         assert_eq!(rig.took(), ["ask Listener Activate"]);
         assert_eq!(rig.named, [Id::mint(Keeper::Elsewhere, 0)]);
         rig.answer(Peer::Listener, outcome);
-        assert_eq!(rig.took(), ["say Err(NotThere)"]);
+        assert_eq!(rig.took(), [said]);
     }
 }
 
@@ -349,7 +361,7 @@ fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
     let listener = rig.generation(Peer::Listener);
     rig.silent.insert(listener);
     rig.pass(just_under(SILENT_FOR + PROBED_FOR));
-    rig.tell(follow, EventKind::UiaFocus, 7);
+    rig.tell(follow, EventKind::Selection, 7);
     rig.pass(just_under(PROBED_FOR));
     assert_eq!(rig.generation(Peer::Listener), listener);
     rig.took();
@@ -463,10 +475,7 @@ fn filters(kinds: &[EventKind], ignored: u32) -> Filters {
 
 /// The filters of a feature that has yet to change them.
 fn first() -> Filters {
-    Filters {
-        kinds: BTreeSet::from([EventKind::UiaFocus]),
-        ignored: BTreeSet::new(),
-    }
+    Filters::default()
 }
 
 fn set(rig: &mut Rig, filters: Filters) {
@@ -477,6 +486,7 @@ fn set(rig: &mut Rig, filters: Filters) {
 /// of desktop switches whatever they want.
 fn sent(mut filters: Filters) -> Filters {
     filters.kinds.insert(EventKind::DesktopSwitch);
+    filters.kinds.insert(EventKind::UiaFocus);
     filters
 }
 
@@ -494,12 +504,13 @@ fn opening(filters: Filters, known: &[ProcessKey]) -> [String; 2] {
     [format!("ask Listener {watch:?}"), change(filters)]
 }
 
+/// And so are UI Automation focuses, which the focus job, Core's own, takes.
 #[test]
-fn desktop_switches_are_told_though_no_feature_wants_them() {
+fn desktop_switches_and_focuses_are_told_though_no_feature_wants_them() {
     let mut rig = Rig::new();
     set(&mut rig, Filters::default());
     let filters = Filters {
-        kinds: BTreeSet::from([EventKind::DesktopSwitch]),
+        kinds: BTreeSet::from([EventKind::DesktopSwitch, EventKind::UiaFocus]),
         ignored: BTreeSet::new(),
     };
     let change = Followed::Filters(filters);

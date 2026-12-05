@@ -4,6 +4,7 @@
 
 use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener};
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
     Barrier, BatchStep, Done, Filters, Follow, Followed, Missing, Op, Ping, Read, StepOutcome,
     Subject, Vitals,
@@ -242,7 +243,7 @@ fn token(tell: &Tell) -> IdRef<Token> {
 
 fn read(token: &IdRef<Token>) -> BatchStep {
     step(Op::Read(Box::new(Read {
-        subject: Subject::Token(token.clone()),
+        subject: Subject::Token(token.clone(), Sealed::fixture()),
         set: Vec::new(),
     })))
 }
@@ -719,7 +720,7 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
 fn it_reads_only_what_it_heard() {
     let mut served = Served::following(&[]);
     let focus = step(Op::Read(Box::new(Read {
-        subject: Subject::Focus,
+        subject: Subject::Focus(Sealed::fixture()),
         set: Vec::new(),
     })));
     served.send(2, vec![focus]);

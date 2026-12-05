@@ -8,9 +8,9 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 
 - NVDA: keeps the last focus queued apart from the focus executed; some rules judge one, some the other. `eventHandler.py:40` and 183; `UIAHandler/__init__.py:902`.
 - Verbatim: three named facts, and each rule says which it judges.
-  - The committed focus is in `Versions`, written by the commit in turn. uTorrent's acceptance judges it (`appModules/utorrent.py:26`).
+  - The committed focus is in `Versions`, built as `core.focus`, written by the machinery's focus job's commit in turn. A feature reads it through `core.focus()` and reacts to it in `features::entered` and `features::gained`, which the focus job calls after the commit, outermost ancestor first, as NVDA's `event_focusEntered` and `event_gainFocus`; the items of its watch come to `features::focus_told`. A late result about the focus is asked with `cx.call_focus` and kept with `keep_for(slot)`, so the commit of another control drops it. uTorrent's acceptance judges it (`appModules/utorrent.py:26`).
   - The last queued focus is the queue's arrival bookkeeping, written by the driver as each focus tell arrives (Dickson, 2026-12-04). The event limit's exemption judges it (`IAccessibleHandler/__init__.py:1025`).
-  - The last focus accepted is what both tests for a repeated focus judge. One value serves MSAA and UI Automation: the focus's identity as read, with its token for a UI Automation focus. The focus's job writes it whole once the focus is accepted, even when it has no identity, with no `run_pending` between the test and the write. A change of the foreground to a window unrelated to the committed focus empties it, so a return to a program is always spoken (Dickson, 2026-11-02). The focus feature builds it (Claude, 2026-12-05).
+  - The last focus accepted is what both tests for a repeated focus judge. It is held beside the committed focus in `core.focus` (Claude, 2026-12-05): the listener's token for a UI Automation focus. The focus job's commit writes it whole, with no `run_pending` between the test and the write, so a focus refused at any stage, or whose read failed, never becomes it. A change of the foreground to a window unrelated to the committed focus empties it, so a return to a program is always spoken (Dickson, 2026-11-02).
 - Why the last two are apart: NVDA queues a focus only once it is accepted (`IAccessibleHandler/__init__.py` 772 to 782), so its `lastQueuedFocusObject` is both. Core queues a focus before judging it.
 - Trap: remembering the last focus read, or queued, for the test. A control whose event comes before it has the focus is refused, and its next event is then taken for a repeat, so nothing is said.
 - Trap: a reader holding any of the three is guessing.
@@ -85,7 +85,7 @@ cx.queue(FocusJob::retake());
 let mut p = Plan::new();
 let line = p.add(step::Ancestors { .. });
 let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
-let mut got = cx.ask(&tell, p).await?;   // an MSAA focus's event, which has no node yet
+let mut got = cx.ask(&event, p).await?;   // an MSAA focus's event, which has no node yet
 let (line, check) = (got.get(line)?, got.get(check));
 ```
 

@@ -10,15 +10,20 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{Known, Subject};
+use verbatim_model::peer::batch::Known;
 use verbatim_model::peer::plan::{Prepared, of_event};
-use verbatim_model::peer::step::{Heard, Read};
-use verbatim_model::peer::{
-    AfterKey, Answers, Asks, IdRef, NoAnswer, Node, PropertySet, Tell, Token,
-};
+use verbatim_model::peer::step::Heard;
+use verbatim_model::peer::{Answers, Asks, NotRead, PropertySet, Unanswered};
+#[cfg(any(test, feature = "sim"))]
+use verbatim_model::peer::{IdRef, Node, Tell};
+#[cfg(any(test, feature = "sim"))]
 use verbatim_model::request::FollowGroup;
 
 use super::driver::Shared;
+use super::driver::runner::WaitsFor;
+use super::event::EventElement;
+use super::failure::{KeyEffect, NeverSent, WorkFailed};
+use super::focus::{FocusAfterKey, FocusGeneration, FocusPlan};
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::Waits;
@@ -27,10 +32,10 @@ use super::thing::Thing;
 use super::tickets::Ticket;
 use super::work::{Blocking, WorkDone};
 use crate::core::Core;
-use crate::features::Job;
+use crate::features::{FocusSlot, Job};
 
 /// Hands blocking work's ending to the job.
-pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, NoAnswer>)>;
+pub(crate) type Worked = Box<dyn FnOnce(Result<WorkDone, WorkFailed>)>;
 
 /// What a job may read from Core's records.
 #[cfg(not(feature = "sim"))]
@@ -99,6 +104,33 @@ impl Unkept<'_> {
 }
 
 impl fmt::Debug for Unkept<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.ticket.fmt(formatter)
+    }
+}
+
+/// A result about the focus that is to come, whose ticket only the focus's
+/// record can take, before the job waits.
+#[must_use = "dropping it cancels the result"]
+pub struct UnkeptFocus<'a> {
+    cx: Lent<'a>,
+    ticket: Ticket,
+    of: FocusGeneration,
+}
+
+impl UnkeptFocus<'_> {
+    /// Puts the ticket in `slot` of the committed focus, in place of any
+    /// there, if the focus asked about is still the one committed. Otherwise
+    /// the result is cancelled, and that is logged: the user has left the
+    /// control it was about, as NVDA's `_fakeFocus` finds
+    /// (`IAccessibleHandler/__init__.py` 988 to 994).
+    pub fn keep_for(self, slot: FocusSlot) {
+        let Self { cx, ticket, of } = self;
+        cx.0.with(true, |shared| shared.keep_for(of, slot, ticket));
+    }
+}
+
+impl fmt::Debug for UnkeptFocus<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.ticket.fmt(formatter)
     }
@@ -200,22 +232,24 @@ impl Cx {
     ///
     /// Only when the key will never reach the program. One already sent, late
     /// or by this job, and one never held are no failure.
-    pub fn send_key(&mut self) -> Result<(), NoAnswer> {
+    pub fn send_key(&mut self) -> Result<(), NeverSent> {
         self.with(true, Shared::send_key)
     }
 
-    /// Sends the job's key as [`Cx::send_key`] does, and asks what it did to
-    /// `about`. An error says why there is no answer: nothing is asked of a key
+    /// Sends the job's key as [`Cx::send_key`] does, and asks `question` of
+    /// the focus it was made from, whose watch Core writes about the focus's
+    /// node. An error says why there is no answer: nothing is asked of a key
     /// that was already sent or never held, since the question's starting point
-    /// was then read too late.
+    /// was then read too late. A question made from an older commit than the
+    /// one committed watches a node no longer followed, so it detects the
+    /// key's effect by polling alone.
     #[track_caller]
     pub fn send_key_then_ask(
         &mut self,
-        about: impl Into<Thing>,
-        question: AfterKey,
-    ) -> impl Future<Output = Result<Answers, NoAnswer>> {
+        question: FocusAfterKey,
+    ) -> impl Future<Output = Result<Answers, KeyEffect>> {
         let at = Location::caller();
-        let about = about.into();
+        let (about, question) = question.prepare();
         self.wait(true, move |shared, answer| {
             shared.send_key_then_ask(at, about, question, answer);
         })
@@ -235,7 +269,7 @@ impl Cx {
         &mut self,
         about: impl Into<Thing>,
         asked: B,
-        then: impl FnOnce(Result<B::Answer, NoAnswer>) -> J + Send + 'static,
+        then: impl FnOnce(Result<B::Answer, B::Failure>) -> J + Send + 'static,
     ) -> Unkept<'_>
     where
         B: Asks + Send + 'static,
@@ -248,17 +282,35 @@ impl Cx {
         Unkept { cx, ticket }
     }
 
+    /// Asks the focus `asked` is about, and goes on. The outcome becomes the
+    /// job that `then` gives, whose ticket only
+    /// [`UnkeptFocus::keep_for`] keeps, so that the next commit of another
+    /// control drops it and its job.
+    pub fn call_focus<J: Into<Job>>(
+        &mut self,
+        asked: FocusPlan,
+        then: impl FnOnce(Result<Answers, Unanswered>) -> J + Send + 'static,
+    ) -> UnkeptFocus<'_> {
+        let (about, of, asked) = asked.prepare();
+        let then = move |outcome| then(outcome).into();
+        let ticket = self.with(true, |shared| shared.call(about, asked, then));
+        let cx = Lent(self);
+        UnkeptFocus { cx, ticket, of }
+    }
+
     /// Watches `node` for the events of `group`, each of which becomes the job
     /// that `each` gives. The watch lasts until its ticket is dropped. When it
     /// ends before, as when the node is gone, that is logged, and nothing more
-    /// comes.
+    /// comes. Only the focus's commit watches in the product: a test or the
+    /// simulator watches with this.
+    #[cfg(any(test, feature = "sim"))]
     pub fn watch<J: Into<Job>>(
         &mut self,
         node: &IdRef<Node>,
         group: FollowGroup,
         each: impl Fn(Tell) -> J + Send + 'static,
     ) -> Unkept<'_> {
-        let each = Box::new(move |tell| each(tell).into());
+        let each = Box::new(move |tell| Some(each(tell).into()));
         let ticket = self.with(true, |shared| shared.watch(node, group, each));
         let cx = Lent(self);
         Unkept { cx, ticket }
@@ -280,67 +332,59 @@ impl Cx {
         &mut self,
         about: impl Into<Thing>,
         asked: B,
-    ) -> impl Future<Output = Result<B::Answer, NoAnswer>> {
+    ) -> impl Future<Output = Result<B::Answer, B::Failure>> {
         self.pose(Location::caller(), about.into(), asked.prepare())
     }
 
+    /// Asks the focus `asked` is about, and waits for the answer: an error
+    /// says why there is none.
+    #[track_caller]
+    pub fn ask_focus(
+        &mut self,
+        asked: FocusPlan,
+    ) -> impl Future<Output = Result<Answers, Unanswered>> {
+        let (about, _of, asked) = asked.prepare();
+        self.pose(Location::caller(), about, asked)
+    }
+
+    /// Asks the machinery's own request about `about`.
+    #[track_caller]
+    pub(in crate::machinery) fn ask_prepared<A: Send + 'static, F>(
+        &mut self,
+        about: Thing,
+        asked: Prepared<A, F>,
+    ) -> impl Future<Output = Result<A, F>>
+    where
+        F: From<Unanswered> + Send + 'static,
+    {
+        self.pose(Location::caller(), about, asked)
+    }
+
     /// Asks `asked` about `about` at the line of code `at`.
-    fn pose<A: Send + 'static>(
+    fn pose<A: Send + 'static, F: From<Unanswered> + Send + 'static>(
         &mut self,
         at: &'static Location<'static>,
         about: Thing,
-        asked: Prepared<A>,
-    ) -> impl Future<Output = Result<A, NoAnswer>> {
+        asked: Prepared<A, F>,
+    ) -> impl Future<Output = Result<A, F>> {
         self.wait(true, move |shared, answer| {
-            shared.ask_front(at, about, asked, answer, Waits::Answer);
+            let waits: WaitsFor<F> = (Waits::Answer, |_by| None);
+            shared.ask_front(at, about, asked, answer, waits);
         })
     }
 
-    /// Reads an event's element, which the reader that told the event keeps as
-    /// `token`, and its
-    /// ancestors up to one of `until`, at most `depth` of them. Anything more is
-    /// asked of the program's own node of it, which [`Cx::find_focus`] gives.
+    /// Reads an event's element, and its ancestors up to one of `until`, at
+    /// most `depth` of them. It is the one call that takes an element.
     #[track_caller]
     pub fn read_event<S: PropertySet>(
         &mut self,
-        token: &IdRef<Token>,
+        element: &EventElement,
         until: Vec<Known>,
         depth: u32,
-    ) -> impl Future<Output = Result<Heard<S>, NoAnswer>> {
+    ) -> impl Future<Output = Result<Heard<S>, NotRead>> {
+        let token = element.token();
         let asked = of_event(token, until, depth);
         self.pose(Location::caller(), Thing::element(token), asked)
-    }
-
-    /// The program's node of a focus event's element, if its program reports that
-    /// element as focused.
-    ///
-    /// # Errors
-    ///
-    /// A job that has not yet said the focus ends for `Left` and `NotResponding`.
-    /// For any other failure it says it without a node.
-    // TODO(port): find the element by its path first, and its nearest ancestor
-    // found when it is not there, where review and navigation then start (ADR
-    // 0001, "The outpost's own element"). Until then a focus has no node when its
-    // program reports another element as focused, as Start's search results do, or
-    // when the focus has moved on. It is said, but a text's line is not. Nor does
-    // the reader check that the focused element is its own program's before it
-    // reads more of it (ADR 0005, "Checking where a call landed"); the runtime id
-    // of another's differs, so nothing is taken from it.
-    #[track_caller]
-    pub fn find_focus<H>(
-        &mut self,
-        heard: &Heard<H>,
-    ) -> impl Future<Output = Result<IdRef<Node>, NoAnswer>> {
-        let element = &heard.element;
-        let read = Read::<()>::of(Subject::Focus).with_node();
-        let focus = self.ask(&element.window, read);
-        async move {
-            let focus = focus.await?;
-            match (&element.identity, &focus.identity) {
-                (Some(event), Some(focused)) if event.is(focused) => Ok(focus.node),
-                _ => Err(NoAnswer::NotThere),
-            }
-        }
     }
 
     /// Runs what waits in the queue, as NVDA's event pump does, before
@@ -358,14 +402,14 @@ impl Cx {
     pub fn blocking<W: Blocking>(
         &mut self,
         work: W,
-    ) -> impl Future<Output = Result<W::Done, NoAnswer>> {
+    ) -> impl Future<Output = Result<W::Done, WorkFailed>> {
         let at = Location::caller();
         let work = work.work();
         self.wait(true, move |shared, answer| {
             let deliver: Worked = Box::new(move |outcome| {
                 let outcome = outcome.and_then(|done| match done {
-                    WorkDone::Failed => Err(NoAnswer::Failed),
-                    done => W::done(done).ok_or(NoAnswer::Malformed),
+                    WorkDone::Failed => Err(WorkFailed::Failed),
+                    done => W::done(done).ok_or(WorkFailed::Malformed),
                 });
                 let _ = answer.send(outcome);
             });

@@ -132,20 +132,21 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 ### Registration or monitor bound to the focus
 
 - NVDA: starts a registration or monitor on gain focus and stops it on lose focus, often with a side list of registered objects. `appModules/mirc.py:15`; `NVDAObjects/UIA/__init__.py:1623`; `UIAHandler/__init__.py:697`; `displayModel.py:199` and 296; `winConsoleHandler.py:83`.
-- Verbatim: a watch whose ticket sits in the committed focus's record, put there by the commit's transition, which replaces the old value and so drops the old ticket, whose `Cancel` goes in the same step ([the design](../design/rewrite/design.md#what-each-ask-means), Dickson, 2026-12-04); the registration's state lives only in the outpost's `Request::Following`. A module never holds a follow.
+- Verbatim: the focus's watch is the machinery's: the focus job's commit opens it and puts its ticket in the committed focus's record, `core.focus`, replacing the old value and so dropping the old ticket, whose `Cancel` goes in the same step ([the design](../design/rewrite/design.md#what-each-ask-means), Dickson, 2026-12-04); the registration's state lives only in the outpost's `Request::Following`. Its group is `FollowGroup::Base`. A feature takes the watch's items in `features::focus_told`, and never opens a watch: `cx.watch` exists only for the machinery's tests and the simulator.
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-cx.watch(target, FollowGroup::Base, Job::Told)
-    .keep(move |core, follow| core.versions.commit(focus, follow));   // the old committed value, and its follow's ticket, dropped here
+// The machinery's commit, one transition of the focus job's step:
+let watch = shared.watch(&node, FollowGroup::Base, each);   // each item becomes `features::focus_told`'s job
+core.focus.commit(generation, commit, Reach::Watched { node, _watch: watch });   // the old committed value, and its follow's ticket, dropped here
 ```
 
 ### Liveness polled at every focus
 
 - NVDA: checks tree interceptors' and objects' liveness by COM calls at each focus. `api.py:155`; `virtualBuffers/gecko_ia2.py:316`.
-- Verbatim: the owner's record ends by tells (destroy, defunct, the peer's end, the process's exit); a check that must poll is a `Test` step in the question asked of the program's node, which `cx.find_focus` gives, since `cx.read_event` carries no `Test`.
+- Verbatim: the owner's record ends by tells (destroy, defunct, the peer's end, the process's exit); a check that must poll is a `Test` step in the focus job's question for the program's node, since `cx.read_event` carries no `Test`.
 - Trap: a liveness poll from Core is a call per focus on the event path.
-- Example: ["Focus acceptance override and duplicate test"](idioms-focus.md#focus-acceptance-override-and-duplicate-test). The check's answer is `NoAnswer::NotThere` once the object has gone.
+- Example: ["Focus acceptance override and duplicate test"](idioms-focus.md#focus-acceptance-override-and-duplicate-test). The check's answer is `StepFailed::NotThere` once the object has gone.
 
 ### Liveness override
 

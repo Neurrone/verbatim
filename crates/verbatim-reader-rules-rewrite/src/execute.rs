@@ -277,7 +277,7 @@ impl<P: Platform> Segment<'_, P> {
     fn subjects(&mut self, platform: &mut P, subject: &Subject) -> Answered<Vec<Node<P>>> {
         let found = match subject {
             Subject::Node(name) => return Ok(vec![self.by_id(platform, name)?]),
-            Subject::Token(name) => return Ok(vec![self.by_id(platform, name)?]),
+            Subject::Token(name, _) => return Ok(vec![self.by_id(platform, name)?]),
             Subject::Result(of) => {
                 let nodes = self.earlier(*of)?.nodes.iter();
                 return nodes.map(|id| self.kept(*id)).collect();
@@ -297,7 +297,7 @@ impl<P: Platform> Segment<'_, P> {
                 let found = self.finder(platform).window(which, *backend, *visible);
                 found.ok_or(UNSUPPORTED)?
             }
-            Subject::Focus => self.finder(platform).focus(),
+            Subject::Focus(_) => self.finder(platform).focus(),
         };
         Ok(vec![found?])
     }

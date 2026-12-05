@@ -138,7 +138,7 @@ fn names(op: &Op) -> Option<Id> {
 fn about(subject: &Subject) -> Option<Id> {
     match subject {
         Subject::Node(node) => Some(node.id()),
-        Subject::Token(token) => Some(token.id()),
+        Subject::Token(token, _) => Some(token.id()),
         _ => None,
     }
 }
@@ -582,7 +582,11 @@ impl Fake {
             }
             Happened::Focus => {
                 for follow in desktop {
-                    self.event(of, fixtures::tell(EventKind::UiaFocus, 0), follow);
+                    // A UI Automation focus is Core's own job, whose reads
+                    // this fake does not answer; a selection stands for an
+                    // element's event of the desktop's follow, which the probe
+                    // takes in order.
+                    self.event(of, fixtures::tell(EventKind::Selection, 0), follow);
                 }
             }
             Happened::Foreground => {

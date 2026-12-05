@@ -7,6 +7,7 @@ mod served;
 use served::{Served, focus, read_text};
 use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
     Ancestors, Barrier, BatchStep, Caret, CaretWait, Check, Chunks, Condition as When, Done, Holds,
     IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Related, Relation, Select,
@@ -53,7 +54,7 @@ fn a_focus_is_read_with_its_ancestors() {
     let set = vec![PropertyId::Name, PropertyId::Role];
     let steps = vec![
         step(Op::Read(Box::new(Read {
-            subject: Subject::Focus,
+            subject: Subject::Focus(Sealed::fixture()),
             set: set.clone(),
         }))),
         step(Op::Ancestors(Box::new(Ancestors {
@@ -237,7 +238,7 @@ const NO_SELECTION: &str = r#"{"text":{"t0":2500000,"t1":2500000,"element":"docu
 #[test]
 fn a_text_with_no_selection_has_no_caret() {
     let mut served = Served::over(NO_SELECTION, 2_500_000);
-    served.send(1, vec![step(caret(Subject::Focus))]);
+    served.send(1, vec![step(caret(Subject::Focus(Sealed::fixture())))]);
     served.work();
     let sent = served.bench.sent().pop().expect("an answer");
     let Part::Final(Outcome::Result(results)) = sent.part else {
@@ -252,7 +253,7 @@ fn a_text_with_no_selection_has_no_caret() {
 fn a_text_with_no_selection_is_summed_up_by_its_first_line() {
     let mut served = Served::over(NO_SELECTION, 2_500_000);
     let read = Op::Read(Box::new(Read {
-        subject: Subject::Focus,
+        subject: Subject::Focus(Sealed::fixture()),
         set: vec![PropertyId::TextSummary],
     }));
     let done = served.ask(1, vec![step(read)]);
@@ -386,7 +387,7 @@ fn an_act_past_its_due_time_fails() {
     let mut served = Served::new(3_100_000);
     let select = || {
         step(Op::Select(Box::new(Select {
-            subject: Subject::Focus,
+            subject: Subject::Focus(Sealed::fixture()),
             start: Point::End,
             end: Point::End,
             through: None,
@@ -444,7 +445,7 @@ fn a_step_is_skipped_for_its_condition_alone() {
         index: 9,
     };
     let mut served = Served::new(0);
-    let done = served.ask(1, vec![step(caret(Subject::Focus))]);
+    let done = served.ask(1, vec![step(caret(Subject::Focus(Sealed::fixture())))]);
     let [Done::Caret(start)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -464,8 +465,11 @@ fn a_step_is_skipped_for_its_condition_alone() {
             when(read(Subject::Result(StepPlace(2))), found(0), false),
             "NotThere",
         ),
-        (step(caret(Subject::Focus)), "Done"),
-        (when(caret(Subject::Focus), found(1), false), "Skipped"),
+        (step(caret(Subject::Focus(Sealed::fixture()))), "Done"),
+        (
+            when(caret(Subject::Focus(Sealed::fixture())), found(1), false),
+            "Skipped",
+        ),
         (
             when(focus(), order(caret_of(7), Point::End), false),
             "NotThere",
