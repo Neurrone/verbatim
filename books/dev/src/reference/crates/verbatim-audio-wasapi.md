@@ -17,7 +17,7 @@ further conversion. The requested buffer is about 40 ms; the mixer
 counts underruns to check it is not too small. COM is initialized on the
 audio thread as MTA, tolerating `RPC_E_CHANGED_MODE`, and the audio
 thread is registered with the Multimedia Class Scheduler Service as a
-"Pro Audio" task (decision D15), so it is scheduled ahead of ordinary
+"Pro Audio" task (the scheduling policy, `verbatim_process::scheduling`), so it is scheduled ahead of ordinary
 work while Verbatim or the system is busy.
 
 `queued_frames` is the stream's current padding, `write` copies into the
@@ -72,8 +72,7 @@ audio service not running, or a resource the engine lacked. It covers
 `AUDCLNT_E_DEVICE_INVALIDATED` too, which reports a device reconfigured
 in place as well as one that went away: changing the default device's
 format failed an open made while the engine reconfigured, and Windows
-raised only property changes, none after that open returned
-(`docs/design/communication.md`, section 16). A device
+raised only property changes, none after that open returned. A device
 removed during an open that fails with it costs one more open a second
 later, which asks for the default device afresh: it reaches the new
 default, or gets `E_NOTFOUND` and then waits for a notification with no

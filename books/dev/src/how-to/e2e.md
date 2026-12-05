@@ -815,9 +815,8 @@ dump worth keeping becomes a regression test as
 ## The measure set
 
 The registry's `measure` group holds the measure set, the measurement
-workloads that `docs/design/communication.md` section 11 runs at every
-migration step: its first step records the baseline, and later steps
-compare their figures with it. They are measurement, not tests
+workloads, whose figures are compared run against run
+([measuring.md](measuring.md)). They are measurement, not tests
 (`books/dev/src/reference/testing.md`): they assert Verbatim's startup speech and the
 desktop's, then collect every utterance without asserting it, and pass by
 completing. The figures come from Verbatim's latency ledger, the
@@ -891,7 +890,7 @@ The scenarios, all named `measure_`:
   reaches the application ([holding caret keys](../explanation/design/key-holding.md),
   "A key held with auto-repeat"), is not in the default set, and is named
   with `--scenario`.
-- `measure_speech_real` (`docs/design/communication.md`, section 10.3):
+- `measure_speech_real`:
   the speech path through the real synthesizer host and audio device, so
   the ledger's host and device clock stages have figures: two Windows
   Forms text boxes brought forward 20 times by turns, three rounds of
@@ -901,7 +900,8 @@ The scenarios, all named `measure_`:
   needs an audible run, `$env:VERBATIM_E2E_AUDIBLE = '1'`, and fails at
   once without it, so a silent run of the whole set passes
   `--skip measure_speech_real`. It runs where a real audio device exists:
-  this machine and bare metal, not GitHub's runners.
+  this machine and bare metal, not GitHub's runners. It reports
+  distributions per stage, never a pass or fail.
 
 The agent paces the typing and Backspace with a high-resolution waitable
 timer (`SendKeysPaced` and `TypeTextPaced`); the pace is the workload, not
@@ -923,8 +923,7 @@ not need and whose encoding adds load. Run the whole set silently with
 `cargo test -p verbatim-e2e --test e2e -- --ignored measure_ --skip measure_speech_real --test-threads=1`,
 and `measure_speech_real` on its own in an audible run.
 
-`docs/design/communication.md` section 11 compares debug and release, so
-measure both. Debug is what a
+Debug and release differ in where the time goes, so measure both. Debug is what a
 run stages by default: it builds the debug binaries and stages them from
 `target\debug`. For release, build every binary the run stages, then name
 the release `verbatim.exe` with `VERBATIM_E2E_VERBATIM_EXE`: the run then

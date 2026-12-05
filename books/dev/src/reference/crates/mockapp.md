@@ -454,7 +454,7 @@ a walk of the window's whole tree would wait on its
   (`observed_now`), with which the facts handed over are stamped, and
   which the test moves on itself (`pass_time`), so a window's verdict in
   Core's cache runs out only where the test says. Each test chooses that clock once, as it makes the
-  outpost, so none switches partway through (Fable, 2026-10-30):
+  outpost, so none switches partway through (Claude, 2026-10-30):
   - `OutpostUnderTest::on_frozen_time` (or
     `on_frozen_time_with_options`) gives the frozen clock: the run's clock
     when the outpost was made, moved on only by the time passed and by a
@@ -672,7 +672,7 @@ Each file's module comment says exactly what it asserts; in outline:
   before it checks that the held call keeps it there, so the binary
   requires the `faults` feature and runs in `cargo xtask faults`.
 - `idle_barrier.rs`: the outpost's part of the harness's idle barrier
-  (`docs/design/communication.md`, section 6.7): the answer to an idle
+  ([verbatim-outpost](verbatim-outpost.md), "The idle barrier"): the answer to an idle
   query goes behind every message the outpost sent before it.
 - `caret_watch.rs`, over `caret_watch.json` (a UIA document and a
   button), `reuse_text.json` and `text.json`'s classic edit control, with

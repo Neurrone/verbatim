@@ -44,8 +44,7 @@ input's effects (`follow_ups`), so one input is reduced at a time;
 `Effect::Show` posts the menu or a shell list to the GUI, dropped with a
 warning before the GUI is up. The reducer thread
 waits only on its own I/O completion port
-(`verbatim_process::port_queue`; `docs/design/communication.md`, section
-6.2) and takes everything posted to it, one packet per input, in the
+(`verbatim_process::port_queue`) and takes everything posted to it, one packet per input, in the
 order it arrived: the supervisor's messages, each outpost's frames among
 them, posted by the relay as it reads them (through an `EventSink` that
 wraps each in `ShellCommand::Outpost`), the keyboard hook's keys,
@@ -53,7 +52,8 @@ gestures and typing, speech marks, GUI events and
 control-plane commands, so a key is reduced before an application's
 reaction that reached Core after it, and after one that reached Core
 before it, however busy the reducer was, as NVDA queues keys with events
-(`docs/design/communication.md`, section 4.5), and a review or
+([verbatim-process](verbatim-process.md), "Why the transport is built
+this way"), and a review or
 object-navigation gesture is reduced and its effects executed by the same
 path as an accessibility event; `Effect::Speak` is executed there, and so are
 `Effect::StopSpeech` and `Effect::DropExpiredSpeech`, through the speech
@@ -140,8 +140,7 @@ The end-to-end harness's hooks (private `harness` module):
   waiter, by `harness::IdleLine::wait`); every harness input is a
   numbered key, so on the reducer thread it waits until the input it
   names has been handled, then
-  runs a round through every child (`idle.rs`, `IdleBarrier`;
-  `docs/design/communication.md`, section 6.7). The supervisor's relay
+  runs a round through every child (`idle.rs`, `IdleBarrier`). The supervisor's relay
   asks the listener, then every outpost, whether anything that came before
   the question is still in progress, and tells the reducer which outposts
   it asked (`OutpostMessage::IdleQueried`). Each child answers behind
@@ -156,10 +155,13 @@ The end-to-end harness's hooks (private `harness` module):
   for it is spoken when it ends. If they hold, the waiters are answered once
   everything queued so far has reached the speech manager; if not, the
   round runs again once they clear. A wait that runs out answers with
-  what was still outstanding.
+  what was still outstanding. The round covers Verbatim's own queues,
+  not the application: an event raised after the query is not waited
+  for, and a key that opens a caret watch and moves nothing holds the
+  round until the watch's bound.
 - `DumpFocus` answers with `SrState::focus_report`, within five seconds.
 
-Milestone M4's text protocol is wired here (`books/dev/src/reference/crates/verbatim-model.md`,
+The text protocol is wired here (`books/dev/src/reference/crates/verbatim-model.md`,
 "The text protocol"):
 
 - The reader settings (`settings.toml`'s `[reader]` section) are the
@@ -284,8 +286,8 @@ Milestone M4's text protocol is wired here (`books/dev/src/reference/crates/verb
   position of the outpost's last message handled alone) is left in that
   outpost's writer (`Supervisor::leave_nodes_held`), and the next command
   written there, a request or the relay's ping within three seconds,
-  carries it in the same write, after its own frame
-  (`docs/design/communication.md`, step 11): the caret's anchor changes
+  carries it in the same write, after its own frame, so a list costs
+  no write of its own: the caret's anchor changes
   with every key, and a terminal's output changes the position with every
   message (`books/dev/src/explanation/design/wake-ups.md`, item 4).
 - The listener's told elements Core holds (`SrState::held_tokens`) go to

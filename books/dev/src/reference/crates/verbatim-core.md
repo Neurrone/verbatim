@@ -1769,7 +1769,7 @@ console's caret event is its caret.
   and its growth (`TerminalItem::Growth`) are one unit, counted and
   dropped together.
 - Reading on demand (`docs/parity/terminals.md`, "Reading a terminal on
-  demand"; `docs/design/readers-tell-core-asks-build3.md`). The outpost
+  demand"; ADR 0003's terminal rulings). The outpost
   tells Core of every change signal; Core alone keeps "told, not yet
   read" and sends the output read (`terminal/reading.rs`, "Core's
   terminal model" below). Once a group's worth of lines waits, the
@@ -1862,7 +1862,15 @@ held at the next read's start) and the answers to the requests they make;
   reads, and its speech joins the event queue as a `SpeechEntry`, judged
   at its turn (a cut that came after the read began, a changed focus or
   model generation, and its reader's end silence it). A late answer is
-  dropped by its number.
+  dropped by its number. The look at the backlog after a release waits
+  for the release read's answer and its own last line heard
+  (`Pacing::Deciding`), and, with an owed whole read after the release,
+  for that too, so the group decided includes the lost read's count
+  (Claude, 2026-11-27; `conhost_scrollback_overflow_during_group`).
+  Limits: output written just before Control+C during a command mark's
+  search can be spoken, since the read waits for the search (Dickson,
+  2026-11-16); and more than about a screen of output during a search
+  or history read ends the move silently.
 - `SrState::terminals` (`Terminals`) holds a model per terminal node
   read, at most 16, least recently read forgotten first and an ended
   outpost's dropped, each only through `SrState::drop_models`: the rules

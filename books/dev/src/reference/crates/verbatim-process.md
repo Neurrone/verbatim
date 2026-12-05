@@ -70,7 +70,7 @@ Public API:
   creates, can hold Core's pipes open after the child exits. The outpost
   binary, as an outpost and as the listener, and the synthesizer host use
   it.
-- `clock` (`docs/design/communication.md`, section 3.3) — the clock every
+- `clock` — the clock every
   process of a run stamps the times it compares across processes with:
   `now_us()`, the performance counter in microseconds plus one offset to
   the Unix epoch. `offset()` is the offset the launching process handed on
@@ -82,7 +82,7 @@ Public API:
   the system's clock is set meanwhile. `Clock` and `ObservationClock`
   are the clocks a test may replace: `Instant::now`, and the shared
   clock's `now_us`, as `Arc`'d closures.
-- `overlapped` (`docs/design/communication.md`, sections 4 and 6) —
+- `overlapped` —
   `pipe(flow, buffer, other)` makes a pipe with no name, as the standard
   library makes its child pipes (`NtCreateNamedPipeFile` on the named
   pipe file system's root with an empty name, the other end opened
@@ -109,7 +109,7 @@ Public API:
   finished, `wait` waits for it, and `cancel_read` cancels a read in
   flight and waits for it to end (only a read is ever cancelled).
   `transport` uses it.
-- `event` (`docs/design/communication.md`, sections 7.3 and 7.4) —
+- `event` —
   `Event`, an unnamed manual-reset event (`new`, `set`, `reset`,
   `is_set`), and `wait_any(events, timeout)`, which waits until any of
   up to 64 events is set and returns the lowest one's index, or `None`
@@ -118,7 +118,7 @@ Public API:
   deadline and a caller looping to one never spins: what the synth thread waits on for its host's
   next frame and its utterance's cancel together, and a synthesizer host
   for its write to Core and Core's next command.
-- `port_queue` (`docs/design/communication.md`, sections 4.5 and 6.2) —
+- `port_queue` —
   how verbatim.exe's reducer takes its inputs: `port_queue()` gives a
   `Poster<T>`, cloned for every thread that posts, and a `PortQueue<T>`,
   the one taker, on a completion port of their own. `Poster::send(item)`
@@ -136,7 +136,7 @@ Public API:
   its own never takes a wait that ran out for the queue's end.
   Items still on the port when everything is dropped are
   dropped with it.
-- `scheduling` (`docs/design/communication.md`, section 6.1) —
+- `scheduling` (the policy is under "Why the transport is built this way") —
   `prioritize_current_thread(priority)` runs the calling thread at a
   `ThreadPriority` (`Normal`, `AboveNormal`, `Highest`, `TimeCritical`);
   `prioritize_role(role, priority)` does the same and logs a refusal as
@@ -146,14 +146,13 @@ Public API:
   outpost's I/O thread (and, for an outpost made in a test's process, its
   sender's finishing thread), and the `WinEvent` threads. Each caller
   names its level once per role in a constant of its own. Every other thread keeps
-  normal priority: raising the threads that compute did not pay when
-  measured (`docs/design/communication.md`, section 11, step 3).
+  normal priority: raising the threads that compute made typed echoes
+  slower when measured.
   Power throttling is left to Windows, since the same measurement found
   no gain from opting out that would pay for the energy. Timer resolution
   is not raised.
 - `transport` — the frames and senders of the pipes between verbatim.exe
-  and its outposts, listener and synthesizer hosts (`docs/design/communication.md`, section
-  4). A frame is `Content-Length: ` and the body's length in ten digits;
+  and its outposts, listener and synthesizer hosts. A frame is `Content-Length: ` and the body's length in ten digits;
   for a frame with a raw section, a line break and `Raw-Length: ` with
   the raw section's length in ten digits; a blank line; then the body, a
   JSON message, and after it the raw section, bytes whose places the
@@ -239,8 +238,7 @@ Public API:
   end. A failed write closes the sender (`SendError::Closed`); a backlog's
   refusal is `SendError::Refused`. A started frame is always finished:
   nothing cancels a write.
-  `ChildIo` is a child's side of its two pipes (sections 4.6 and 6.3 to
-  6.4). `ChildIo::new(commands, messages, backlog)` takes the child's two
+  `ChildIo` is a child's side of its two pipes. `ChildIo::new(commands, messages, backlog)` takes the child's two
   inherited overlapped ends and gives the I/O side and the `Sender` every
   thread of the child writes its messages through. `serve(sender,
   command)`, on the child's I/O thread, waits only on the port, hands
@@ -273,8 +271,7 @@ Public API:
   `encode_message` gives the bytes, `put_message` appends them to a
   sender's buffer, and `decode_message` parses a frame's `Parts`. An
   answer that carries large texts or colour runs has a raw section (the
-  private `message::raw` module; `docs/design/communication.md`, section
-  4.2, which gives the body's forms): a batch's answer when a step
+  private `message::raw` module): a batch's answer when a step
   answered a trimmed `ReadRange`, a `Visible`, a `FindText` or a
   `ReadColours`. Each text is
   UTF-8 there and a range in the JSON, and colour runs are 16-byte
@@ -344,6 +341,22 @@ Public API:
   start processes in) can never be a working screen reader; Verbatim exits
   with a diagnosis then, and the agent refuses to bind its socket. A locked
   or secure input desktop is not refused.
+
+## Why the transport is built this way
+
+The transport and the thread model it serves were decided by Dickson between 2026-10-11 and 2026-10-15, with the raw section on 2026-10-28. The rewrite replaces them (`docs/roadmap/skeleton.md`); until then, these are the reasons the code keeps.
+
+- Pipes have no name. A named pipe would need a DACL, a mandatory label, the first-instance flag and a rule for the moment between creating it and opening the child's end, in which another process of the same user could connect first. With no name there is no such moment and no access-control surface, so internal channels keep "no named endpoint". `NtCreateNamedPipeFile` is not in the `windows` crate, so it is declared against ntdll, as the standard library declares it.
+- Both ends are overlapped, and no end in any process is wrapped in a `std::fs::File`, which aborts on an overlapped handle.
+- A named pipe with a zero buffer makes every write wait for its reader, so a buffer is always asked for: 64 KiB on the event pipes, 4 KiB on the host's PCM pipe, whose small buffer is the backpressure that paces synthesis.
+- On every end served by a completion port, an operation that completes at once is handled where it was issued (`FILE_SKIP_COMPLETION_PORT_ON_SUCCESS`, `FILE_SKIP_SET_EVENT_ON_HANDLE`), so it costs no wake.
+- Frames are JSON behind a text length header, as the Language Server Protocol's. Measured in a release build (2026-10-13), parsing and re-serializing a relayed focus read with 12 ancestors costs about 15 microseconds, too little to justify a second, binary encoding. The two kinds of message that carry far more data than anything else, a terminal's text and colours and a host's samples, put that bulk in the raw section, because as JSON strings it multiplied their size and the reducer's parse time (Dickson, 2026-10-28). In a batch's answer, a raw step is in the body as `{"ReadRange":{"text":[start,length],...}}`, `{"Visible":{...,"text":[start,length],...}}`, `{"FindText":[{"to_end":n,"text":[start,length]}]}` or `{"ReadColours":{"raw":[start,length],"rows":[...]}}`, every other step as `{"Body":...}`; a PCM frame's body is `{"Pcm":{"utterance":7,"sample_rate":22050,"channels":1,"samples":[0,2646]}}`. The ranges must tile the raw section in order.
+- One write per frame, so a frame never costs its reader a second wake; at most one write in flight per pipe, so frames never interleave; and the thread that produces a message writes it itself when no write is in flight, so in the common case no writer thread wakes. Producers writing inline has no precedent among the 21 Rust projects with multi-process communication surveyed; it is kept because it removes a wake on every message.
+- A started frame is never cancelled, and a child never exits with a write in flight, since exit cancels outstanding I/O. A frame cut part-way would make every later frame on a byte-mode pipe misread, and for a synthesizer host would look like a misbehaving host and cost a restart. A frame cut by the pipe's end is the pipe's end with a fault logged, never a message.
+- The order across processes is one arrival order: verbatim.exe's relay thread reads every outpost's pipe and posts each whole frame to the reducer's completion port, where keys, speech marks and commands are posted too. So an outpost's frame written before a key is reduced before that key however busy the reducer is, as NVDA queues UIA events as they come; and the pipes drain continuously, so the outposts' merge rules act only when the relay itself falls behind. The reducer reading the pipes itself would save one wake per outpost message, and was rejected for the order it would lose under load, the merging a busy reducer would cause, and pongs that would wait on the reducer. The cost is that a flood's backlog waits in verbatim.exe's memory, unbounded, in front of the reducer, which every backlog in this design does, the keyboard hook's included.
+- The scheduling policy (`scheduling`): a thread that only moves messages, microseconds per wake, runs at `Highest`, because a thread made ready at normal priority waits out a running normal-priority thread's quantum, about 31 ms on client Windows, which matched the measured tails of 2 to 30 ms. Measured on 2026-10-13, raising them took verbatim.exe's own stage's maximum from about 4 ms to under half a millisecond, with no change in wake-ups or processor time per key. Starvation is not a risk, since only threads that run for microseconds per wake are raised. Threads Verbatim does not own, such as UIA's callback threads, keep their priority and do no lasting work. The audio thread keeps MMCSS "Pro Audio". NVDA sets no thread priority, process priority, power-throttling state or timer resolution.
+- Every child is pinged every 3 seconds, idle or not; its I/O thread answers, and the relay reads the pong itself, so a stalled reducer never makes a healthy child look wedged.
+- The control plane keeps its own overlapped pipe code, off the path.
 
 Implementation notes, launching. `launch_with_ends` creates the job,
 then asks `arguments` for the command line with the child ends' handle

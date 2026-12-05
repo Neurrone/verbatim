@@ -72,11 +72,9 @@ changed crate's own guide leaves those claims stale.
   Windows and the applications at each event, and the recorder.
 - [verbatim-scenario](verbatim-scenario.md) — the scenario file, the speech
   files beside it, and their checks.
-- [verbatim-scenario-replay](verbatim-scenario-replay.md) — a recording
-  replayed to the rewrite's Core, listener and outposts, with no desktop.
 - [verbatim-reader-rules](verbatim-reader-rules.md) — what both readers
-  apply before reading: NVDA's class verdict and acceptance test, and the
-  waits they share.
+  apply before reading: NVDA's class verdict, a dialog's own text, the
+  numbering of their messages, and the text protocol's reader side.
 - [verbatim-reader-rules-rewrite](verbatim-reader-rules-rewrite.md) — what
   the rewrite's readers share: the calls they make, the step executor, and the
   objects and messages of a root.
@@ -84,6 +82,8 @@ changed crate's own guide leaves those claims stale.
   rewrite's reader of one application.
 - [verbatim-listener-logic-rewrite](verbatim-listener-logic-rewrite.md) — the
   rewrite's reader of every application's events.
+- [verbatim-scenario-replay](verbatim-scenario-replay.md) — a recording
+  replayed to the rewrite's Core, listener and outposts, with no desktop.
 - [verbatim-outpost-logic](verbatim-outpost-logic.md) — the outpost's
   reducer, a pure state machine.
 - [verbatim-listener-logic](verbatim-listener-logic.md) — the focus

@@ -2,11 +2,8 @@
 
 How long threads waited to run, read from a Windows Performance Recorder
 trace of the CPU's scheduling, a binary run by `cargo xtask trace waits
-<trace.etl> [process.exe ...]` (`books/dev/src/how-to/measuring.md`, "Measuring performance", where `cargo xtask trace scenario` runs it for a window inside one scenario). `docs/design/communication.md` uses it to attribute a slow
-hand-off to a thread that was ready and not run, and to check that raised
-thread priorities never keep Verbatim's GUI thread, or the foreground
-application's, waiting (section 6.1, and section 11 step 3's starvation
-check).
+<trace.etl> [process.exe ...]` (`books/dev/src/how-to/measuring.md`, "Measuring performance", where `cargo xtask trace scenario` runs it for a window inside one scenario). It attributes a slow hand-off to a thread that was ready and not run, and
+shows whether raised thread priorities keep another thread waiting.
 
 It has no library API. It reads the trace with Windows' event consumer
 (`OpenTraceW` and `ProcessTrace`), which needs no elevation for a trace

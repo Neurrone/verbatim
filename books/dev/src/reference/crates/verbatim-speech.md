@@ -33,8 +33,8 @@ Public API:
   or at once if it is, for a driver that waits for its synthesizer and so
   has no push at which to see a cancel (the speech manager cancels the
   mixer first, then the job, whose waker it calls).
-- `CancelToken` — an utterance's cancellation
-  (`docs/design/communication.md`, section 7.3): a flag and the one waker
+- `CancelToken` — an utterance's cancellation, signalled rather than
+  polled ([verbatim-synth-host](verbatim-synth-host.md), "The protocol"): a flag and the one waker
   a driver registered, under one lock, so `on_cancel` decides whether to
   wake at once by reading the flag in the hold that registers the waker.
   `cancel()` sets the flag and calls the waker once, after unlocking;
@@ -467,8 +467,7 @@ around the capital. A driver with neither has the pitch changes removed.
 
 Host message frames (`hosting.rs`). Each message is one frame of the
 transport, whose header, raw section and 32 MB limit are
-`verbatim_process::transport`'s (`docs/design/communication.md`, section
-4.2). Every body is JSON, serde's encoding of the message. A PCM frame's
+`verbatim_process::transport`'s ([verbatim-process](verbatim-process.md)). Every body is JSON, serde's encoding of the message. A PCM frame's
 body is `{"Pcm":{"utterance":7,"sample_rate":22050,"channels":1,"samples":[0,2646]}}`,
 the last its samples' place in the frame's raw section, which they fill,
 as little-endian `i16`s, since a synthesizer streams far more audio than
@@ -476,8 +475,7 @@ anything else and JSON would multiply its size; no other message has a
 raw section. A body that is not a message, a PCM frame with no raw
 section, with samples that are not its whole raw section or that end
 inside a sample, and any other message with a raw section, are
-`InvalidData`. Decoding a chunk of 1,323 samples (60 ms at 22,050 Hz)
-takes about 0.2 microseconds in a release build, its encoding about 0.6.
+`InvalidData`.
 `Cancel` names the utterance it cancels, so a cancel that crosses that
 utterance's `Done` on the pipe cannot cancel the next utterance. Unit
 tests encode and decode every message of both directions, check a PCM

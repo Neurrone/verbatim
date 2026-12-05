@@ -149,7 +149,7 @@ focus is part of the focus's own trace. For the synthesizer host's own split bet
 synthesis, set `RUST_LOG=info,verbatim::stage=trace`: the host then logs
 `host request` and `host audio` with each trace id. The same setting logs
 the hops outside the ledger: "verbatim.exe to the listener" for each
-ping and hand-over command the listener reads, "listener's pipe to
+command the listener reads, "listener's pipe to
 verbatim.exe" (or "outpost's pipe to verbatim.exe") for each pong, and a
 menu's or switcher's end with its listener handling, listener queue and
 pipe, each in microseconds.

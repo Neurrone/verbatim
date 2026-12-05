@@ -320,8 +320,7 @@ framing, the shared clock and `peek` are `verbatim_process::message`'s
 
 ## Inside an outpost
 
-(`docs/design/communication.md`, section 6.4;
-`books/dev/src/explanation/design/ownership.md`.)
+(`books/dev/src/explanation/design/ownership.md`.)
 
 - The mailbox (`outpost::shell::Mailbox`): the console host's hook
   callbacks (`CONSOLE_SUBSCRIPTIONS`), the subscription's callbacks,
@@ -1245,8 +1244,7 @@ every node it found, one program where the window allows.
 ## Messages to Core
 
 The thread that sends a message writes it itself (`outpost::outbound`,
-through the transport's `Sender`; `docs/design/communication.md`, section
-4.3): at once with one `WriteFile` when no write is in flight, otherwise
+through the transport's `Sender`, [verbatim-process](verbatim-process.md)): at once with one `WriteFile` when no write is in flight, otherwise
 into the sender's backlog, which the I/O thread writes as writes complete.
 Nothing that sends ever waits, so the reducer can always abandon a worker.
 
@@ -1270,8 +1268,7 @@ The supervisor and the listener never wait to send either.
 
 ## The idle barrier
 
-The harness's `AwaitIdle` (`verbatim-app`'s `idle` module;
-`docs/design/communication.md`, section 6.7) is answered after a round in
+The harness's `AwaitIdle` (`verbatim-app`'s `idle` module) is answered after a round in
 which every child said nothing that came before the question was in
 progress. The round is in band, so it covers pipes and backlogs.
 
@@ -1329,7 +1326,7 @@ The outpost's side (`Outpost::shutdown`), in order:
    a terminal's kept start (`Store::release_everything`).
 6. What waits is written, every write in flight completes
    (`ChildIo::finish`), and the pipe closes, since an exit would cancel a
-   write (`docs/design/communication.md`, section 4.6).
+   write.
 7. The thread leaves COM's apartment. `run_pipe`, the process's exit
    path, then gives back the process's hold
    (`verbatim_uia::release_mta_usage`), ending the registering thread with
