@@ -72,9 +72,17 @@ fn named(all: &'static [(i32, &str)], id: i32) -> Option<String> {
     all.find_map(|(number, name)| (*number == id).then(|| (*name).to_owned()))
 }
 
-/// The name of a property a read asks for.
-fn property(id: i32) -> Call<String> {
-    named(PROPERTIES, id).ok_or(CallError::Failed)
+/// The text attributes the readers read, by UI Automation's names for them.
+const ATTRIBUTES: &[(i32, &str)] = &[(uia::CULTURE, "Culture")];
+
+/// What a read asks for by name. One that `all` lacks is asked for by its
+/// number, which no world has, so that the server logs a miss.
+fn asked(all: &'static [(i32, &str)], id: i32) -> String {
+    named(all, id).unwrap_or_else(|| id.to_string())
+}
+
+fn property(id: i32) -> String {
+    asked(PROPERTIES, id)
 }
 
 thread_local! {
@@ -151,14 +159,15 @@ fn value(value: Recorded) -> Call<Value> {
         Recorded::Empty | Recorded::NotSupported => Value::Absent,
         Recorded::Bool(value) => Value::Bool(value),
         Recorded::I4(value) => Value::I4(value),
-        Recorded::R8(value) => Value::R8(value),
+        Recorded::R8(value) => Value::R8(value.0),
         Recorded::Text(value) => Value::Text(value),
         Recorded::I4s(values) => Value::I4s(values),
-        Recorded::R8s(values) => Value::R8s(values),
+        Recorded::R8s(values) => Value::R8s(values.into_iter().map(|value| value.0).collect()),
         Recorded::Mixed => Value::Mixed,
-        Recorded::Element(_) | Recorded::Elements(_) | Recorded::Failed(_) | Recorded::Other(_) => {
+        Recorded::Element(_) | Recorded::Elements(_) | Recorded::Failed(_) => {
             return Err(CallError::Failed);
         }
+        Recorded::Other(kind) => panic!("a value of VARTYPE {kind} was read, and is not recorded"),
     })
 }
 
@@ -169,26 +178,31 @@ const fn access(access: Access) -> Reading {
     }
 }
 
-fn view(condition: &Condition) -> Call<View> {
-    Ok(match condition {
+fn view(condition: &Condition) -> View {
+    match condition {
         Condition::Raw => View::All,
         Condition::Control => View::Control,
         Condition::Property(id, Value::I4(value)) => View::Property {
-            name: property(*id)?,
+            name: property(*id),
             value: Recorded::I4(*value),
         },
-        // No reader's condition is on another type of value.
-        Condition::Property(..) => return Err(CallError::Failed),
-        Condition::Not(not) => View::Not(Box::new(view(not)?)),
-    })
+        Condition::Property(..) => panic!("no reader's condition is {condition:?}"),
+        Condition::Not(not) => View::Not(Box::new(view(not))),
+    }
 }
 
 /// What an element is cached with.
 fn request(cache: &[i32]) -> CacheRequest {
-    let all = |names| cache.iter().filter_map(move |id| named(names, *id));
+    let (mut properties, mut patterns) = (BTreeSet::new(), BTreeSet::new());
+    for id in cache {
+        match named(PATTERNS, *id) {
+            Some(pattern) => patterns.insert(pattern),
+            None => properties.insert(property(*id)),
+        };
+    }
     CacheRequest {
-        properties: all(PROPERTIES).collect(),
-        patterns: all(PATTERNS).collect::<BTreeSet<_>>(),
+        properties,
+        patterns,
     }
 }
 
@@ -247,6 +261,22 @@ impl WorldPlatform {
         read(&mut self.server.borrow_mut(), self.now).map_err(|refusal| refused(&refusal))
     }
 
+    /// The sender of an event [`Server::next`] released, with `cache` as it
+    /// arrived.
+    ///
+    /// # Errors
+    ///
+    /// When the event has none.
+    pub fn event_sender(&self, event: usize, cache: &[i32]) -> Call<Element> {
+        let request = request(cache);
+        let cache = self.read(|server, now| server.event_sender(now, event, request))?;
+        Ok(Element {
+            id: cache.element.clone(),
+            cache,
+            _shared: Rc::new(Reference),
+        })
+    }
+
     fn hold(&self, id: ElementId, cache: &[i32]) -> Call<Element> {
         let request = request(cache);
         let cache = self.read(|server, now| server.build_cache(now, id.clone(), request))?;
@@ -291,7 +321,7 @@ impl Platform for WorldPlatform {
             let has = self.read(|server, now| server.cached_pattern(now, cache, name))?;
             return Ok(Value::Bool(has));
         }
-        let name = property(id)?;
+        let name = property(id);
         value(self.read(|server, now| server.cached_property(now, cache, name, access(reading)))?)
     }
 
@@ -301,18 +331,18 @@ impl Platform for WorldPlatform {
             let has = self.read(|server, now| server.pattern(now, element, name))?;
             return Ok(Value::Bool(has));
         }
-        let name = property(id)?;
+        let name = property(id);
         value(self.read(|server, now| server.property(now, element, name, access(reading)))?)
     }
 
     fn elements(&mut self, element: &Element, id: i32) -> Call<Vec<Element>> {
-        let (element, name) = (element.id.clone(), property(id)?);
+        let (element, name) = (element.id.clone(), property(id));
         let plain = Reading::Plain;
         let named = match self.read(|server, now| server.property(now, element, name, plain))? {
             Recorded::Empty | Recorded::NotSupported => Vec::new(),
             Recorded::Element(id) => vec![id],
             Recorded::Elements(ids) => ids,
-            _ => return Err(CallError::Failed),
+            other => return value(other).and(Err(CallError::Failed)),
         };
         let named = named.into_iter();
         named
@@ -346,7 +376,7 @@ impl Platform for WorldPlatform {
             Walk::Previous => Step::Previous,
             Walk::Normalize => Step::Normalize,
         };
-        let (from, view) = (from.id.clone(), view(condition)?);
+        let (from, view) = (from.id.clone(), view(condition));
         let found = self.read(|server, now| server.walk(now, from, to, view))?;
         found.map(|id| self.hold(id, cache)).transpose()
     }
@@ -405,17 +435,16 @@ impl Platform for WorldPlatform {
     }
 
     fn attribute(&mut self, range: &Range, attribute: i32) -> Call<Value> {
-        if attribute != uia::CULTURE {
-            return Err(CallError::Failed);
-        }
-        let (range, name) = (range.clone(), "Culture".to_owned());
+        let (range, name) = (range.clone(), asked(ATTRIBUTES, attribute));
         value(self.read(|server, now| server.attribute(now, range, name))?)
     }
 
     fn locale(&mut self, id: i32) -> Option<String> {
         // The languages of the worlds recorded so far.
         const LOCALES: &[(i32, &str)] = &[(0x407, "de-DE"), (0x409, "en-US"), (0x809, "en-GB")];
-        named(LOCALES, id)
+        let locale = named(LOCALES, id);
+        assert!(locale.is_some(), "locale {id} has no language tag here");
+        locale
     }
 
     fn select(&mut self, range: &Range) -> Call<()> {

@@ -3,7 +3,7 @@
 
 use std::mem::ManuallyDrop;
 
-use verbatim_world::format::{ElementId, Value};
+use verbatim_world::format::{Double, ElementId, Value};
 use windows::Win32::System::Com::{CoTaskMemFree, SAFEARRAY};
 use windows::Win32::System::Ole::{SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound};
 use windows::Win32::System::Variant::{
@@ -22,7 +22,10 @@ pub fn value(variant: &VARIANT, names: &mut Vec<(ElementId, IUIAutomationElement
         VT_EMPTY => Some(Value::Empty),
         VT_BOOL => bool::try_from(variant).ok().map(Value::Bool),
         VT_I4 => i32::try_from(variant).ok().map(Value::I4),
-        VT_R8 => f64::try_from(variant).ok().map(Value::R8),
+        VT_R8 => {
+            let number = f64::try_from(variant).ok();
+            number.map(|number| Value::R8(Double(number)))
+        }
         // A null string in a variant of this type is the empty one.
         VT_BSTR => {
             let text = BSTR::try_from(variant).ok();
@@ -33,7 +36,10 @@ pub fn value(variant: &VARIANT, names: &mut Vec<(ElementId, IUIAutomationElement
             Err(_) => Some(Value::Empty),
         },
         VARENUM(vt) if vt == VT_ARRAY.0 | VT_I4.0 => integers(variant).map(Value::I4s),
-        VARENUM(vt) if vt == VT_ARRAY.0 | VT_R8.0 => doubles(variant).map(Value::R8s),
+        VARENUM(vt) if vt == VT_ARRAY.0 | VT_R8.0 => {
+            let numbers = doubles(variant);
+            numbers.map(|numbers| Value::R8s(numbers.into_iter().map(Double).collect()))
+        }
         _ => None,
     };
     read.unwrap_or(Value::Other(variant.vt().0))
@@ -168,14 +174,14 @@ mod tests {
             (VARIANT::default(), Value::Empty),
             (VARIANT::from(false), Value::Bool(false)),
             (VARIANT::from(3), Value::I4(3)),
-            (VARIANT::from(0.25), Value::R8(0.25)),
+            (VARIANT::from(0.25), Value::R8(Double(0.25))),
             (
                 VARIANT::from("a\u{1F600}"),
                 Value::Text("a\u{1F600}".to_owned()),
             ),
             (VARIANT::from(""), Value::Text(String::new())),
             (integers, Value::I4s(vec![42, -7])),
-            (doubles, Value::R8s(vec![0.5])),
+            (doubles, Value::R8s(vec![Double(0.5)])),
             (VARIANT::from(unsupported), Value::NotSupported),
             // A type no reader has met is named rather than guessed at.
             (VARIANT::from(7_i64), Value::Other(20)),
@@ -184,5 +190,21 @@ mod tests {
             assert_eq!(value(&variant, &mut names), expected);
         }
         assert_eq!(names, []);
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_number_is_read_back_as_it_was_written() {
+        // SAFETY: a local call that copies the items.
+        let array = unsafe { InitVariantFromDoubleArray(&[f64::NAN, 0.5]) }.expect("an array");
+        let each = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY].map(VARIANT::from);
+        for variant in each.into_iter().chain([array]) {
+            let value = value(&variant, &mut Vec::new());
+            let written = serde_json::to_string(&value).expect("a value is JSON");
+            let read = serde_json::from_str(&written);
+            assert_eq!(
+                read.map_err(|error| format!("{written}: {error}")),
+                Ok(value)
+            );
+        }
     }
 }

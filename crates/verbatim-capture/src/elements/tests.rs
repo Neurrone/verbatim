@@ -17,6 +17,8 @@ pub(crate) struct Fake {
     /// Each element's parent and name, in order.
     pub tree: Vec<(&'static str, &'static str, &'static str)>,
     labelled: BTreeMap<&'static str, &'static str>,
+    /// Which elements have the runtime id of one that went.
+    reused: BTreeMap<&'static str, &'static str>,
     /// What each element with text says.
     pub texts: BTreeMap<&'static str, text::Fake>,
     pub focus: &'static str,
@@ -39,6 +41,7 @@ pub(crate) fn desktop() -> Fake {
             ("icon", "b", "icon"),
         ],
         labelled: BTreeMap::from([("b", "status")]),
+        reused: BTreeMap::new(),
         texts: BTreeMap::new(),
         focus: "b",
         window: "folder",
@@ -47,6 +50,10 @@ pub(crate) fn desktop() -> Fake {
 }
 
 impl Fake {
+    fn by_runtime_id(&self, id: &'static str) -> ElementId {
+        named(self.reused.get(id).unwrap_or(&id))
+    }
+
     pub fn found(&mut self, id: &str, children: bool) -> Found<&'static str> {
         self.time.tick();
         let place = self.tree.iter().position(|one| one.0 == id);
@@ -75,18 +82,20 @@ impl Fake {
             ),
             (
                 "LabeledBy".to_owned(),
-                both(label.map_or(Value::Empty, |label| Value::Element(named(label)))),
+                both(label.map_or(Value::Empty, |label| {
+                    Value::Element(self.by_runtime_id(label))
+                })),
             ),
         ]);
         let inside: Vec<_> = self.tree.iter().filter(|one| one.1 == id).collect();
         let inside: Vec<_> = inside.into_iter().map(|one| one.0).collect();
         Found {
             node: id,
-            id: named(id),
+            id: self.by_runtime_id(id),
             runtime_id: vec![i32::try_from(place).expect("a small tree")],
             props,
             named: label
-                .map(|label| (named(label), *label))
+                .map(|label| (self.by_runtime_id(label), *label))
                 .into_iter()
                 .collect(),
             began: self.time.now(),
@@ -204,6 +213,49 @@ fn only_what_changed_is_written_again() {
     assert_eq!((&item.id, item.t0), (&named("c"), WorldTime(300)));
 }
 
+/// File Explorer gives a new item the runtime id of one it destroyed.
+#[test]
+fn a_new_element_is_told_from_the_one_whose_runtime_id_it_took() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let mut lines = elements.read(&mut fake, &cause(50, &["c"])).lines;
+    let mut opened = |t, place: usize, id, name| {
+        fake.reused.insert(id, "c");
+        fake.tree[place] = (id, "list", name);
+        fake.focus = id;
+        fake.labelled.insert("a", id);
+        fake.time.0.set(t);
+        let mut sender = fake.found(id, false);
+        elements.sender(&mut fake, WorldTime(t), &mut sender);
+        let cause = Cause {
+            senders: BTreeMap::from([(sender.id, (WorldTime(t), id))]),
+            turned: WorldTime(t),
+            front: None,
+        };
+        lines.extend(elements.read(&mut fake, &cause).lines);
+    };
+    opened(300, 7, "d", "d.txt");
+    opened(500, 7, "e", "e.txt");
+    let mut server = Server::new(world(elements.defaults(), &lines));
+    let mut read = |t, id: &str, name: &str| {
+        server.property(SimTime(t), named(id), name.to_owned(), Access::Plain)
+    };
+    let text = |text: &str| Ok(Value::Text(text.to_owned()));
+    assert_eq!(read(250, "c", "Name"), text("c.txt"));
+    assert_eq!(read(300, "c", "Name"), Err(Refusal::Gone));
+    assert_eq!(read(300, "c 2", "Name"), text("d.txt"));
+    assert_eq!(read(500, "c 2", "Name"), Err(Refusal::Gone));
+    assert_eq!(read(500, "c 3", "Name"), text("e.txt"));
+    let label = read(500, "a", "LabeledBy");
+    assert_eq!(label, Ok(Value::Element(named("c 3"))));
+    assert_eq!(server.focused(SimTime(500)), Ok(named("c 3")));
+    let next = server.walk(SimTime(500), named("b"), Walk::Next, Condition::All);
+    assert_eq!(next, Ok(Some(named("c 3"))));
+    // UI Automation compares their runtime ids, which it still has.
+    let same = server.same_element(SimTime(500), named("c"), named("c 3"));
+    assert_eq!(same, Ok(true));
+}
+
 #[test]
 fn an_ancestor_that_changed_keeps_its_children() {
     let mut fake = desktop();
@@ -232,8 +284,8 @@ fn a_sender_that_went_is_written_once_as_gone() {
     let again = elements.read(&mut fake, &cause(at + 100, &["c"])).lines;
     assert!(again.is_empty(), "{again:?}");
     let mut server = Server::new(world(elements.defaults(), &lines));
-    let runtime_id = server.runtime_id(SimTime(at), named("c"));
-    assert_eq!(runtime_id, Err(Refusal::Gone));
+    let name = server.property(SimTime(at), named("c"), "Name".to_owned(), Access::Plain);
+    assert_eq!(name, Err(Refusal::Gone));
     let next = server.walk(SimTime(at), named("b"), Walk::Next, Condition::All);
     assert_eq!(next, Ok(None));
 }
@@ -281,7 +333,7 @@ fn an_element_is_told_from_its_window_with_the_same_runtime_id() {
             remote: None,
         };
         sender.props.insert("ClassName".to_owned(), class);
-        elements.sender(&mut sender);
+        elements.sender(&mut fake, WorldTime(50), &mut sender);
         sender.id.0
     };
     assert_eq!(arrived("InputSite", &[42, 9]), "42.9");

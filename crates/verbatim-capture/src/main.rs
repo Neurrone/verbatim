@@ -47,6 +47,10 @@ struct Cli {
     /// The recorder's commit, for the world's header.
     #[arg(long)]
     commit: String,
+    /// Record nothing, so that what a reader says beside a recording can be
+    /// compared with what it says alone.
+    #[arg(long)]
+    nothing: bool,
     /// Record for this long with no driver, sampling throughout.
     #[arg(long)]
     seconds: Option<u64>,
@@ -64,6 +68,11 @@ enum Message {
 
 fn main() {
     let cli = Cli::parse();
+    if cli.nothing {
+        println!("{}", serde_json::json!({"ready": Clock::start()}));
+        std::io::stdin().lock().lines().for_each(drop);
+        return;
+    }
     let recorded = record(&cli.output, cli.commit, cli.seconds);
     if let Err(error) = &recorded {
         verbatim_process::report_error!("{error}");

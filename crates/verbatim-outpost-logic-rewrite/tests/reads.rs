@@ -10,18 +10,22 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
     Ancestors, Barrier, BatchStep, Caret, CaretWait, Check, Chunks, Condition as When, Done, Holds,
     IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Related, Relation, Select,
-    StepOutcome, StepPlace, Subject, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
+    StepOutcome, StepPlace, StepRefusal, Subject, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{Bound, CancelReason, Item, Outcome, Part, Time, ToPeer, Told};
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSummary};
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
-use verbatim_outpost_logic_rewrite::Input;
-use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
+use verbatim_outpost_logic_rewrite::{Input, Outpost};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
 use verbatim_world::format::{Action, ElementId, Span};
 use verbatim_world::{Deed, SimTime};
+
+const SWITCHING_WINDOWS: &str = include_str!(
+    "../../verbatim-core-rewrite/src/features/focus/scenarios/switching_windows/world-1.jsonl"
+);
 
 fn texts(chunks: &Chunks) -> Vec<&str> {
     chunks
@@ -571,6 +575,39 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
         let expected = [Done::IsOneOf(which), Done::IsOneOf(which)];
         assert_eq!(text(&done), text(&expected));
     }
+    served.bench.no_misses();
+}
+
+/// `NOT_BUILT` in `crates/verbatim-scenario/src/files.rs` has an entry that
+/// waits for this.
+#[test]
+fn an_edit_controls_text_is_not_built_yet() {
+    let mut served = Served {
+        outpost: Outpost::default(),
+        bench: Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
+        now: 55_000_000,
+    };
+    served.input(Input::Due);
+    let edit = Subject::Msaa {
+        ids: MsaaIds {
+            window: WindowHandle(96_732_510),
+            object: -4,
+            child: 0,
+        },
+        redirect: false,
+    };
+    served.send(1, vec![step(caret(edit))]);
+    served.work();
+    let sent = served.bench.sent().pop().expect("an answer");
+    let Part::Final(Outcome::Result(results)) = sent.part else {
+        panic!("{sent:?}");
+    };
+    let refused = StepOutcome::Refused(StepRefusal::NoText);
+    assert_eq!(
+        text(&results.steps),
+        text(&[refused]),
+        "edit control text is built: remove its entry from NOT_BUILT, and record switching_windows again"
+    );
     served.bench.no_misses();
 }
 

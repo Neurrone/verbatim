@@ -10,8 +10,10 @@ use verbatim_model::peer::batch::{Batch, BatchStep, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
     Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, Outcome as Ending,
-    Part, Position, ProcessKey, ToPeer,
+    Part, Position, ProcessKey, RequestNumber, ToPeer,
 };
+use verbatim_model::request::FollowGroup;
+use verbatim_world::format::ElementId;
 use verbatim_world::{LoadError, Server, SimTime, World};
 
 use crate::arena::Names;
@@ -102,8 +104,15 @@ impl Bench {
     ///
     /// When the world does not load.
     pub fn new(world: &str) -> Result<Self, LoadError> {
-        Ok(Self {
-            server: Rc::new(RefCell::new(Server::new(World::load(world)?))),
+        let server = Server::new(World::load(world)?);
+        Ok(Self::over(Rc::new(RefCell::new(server))))
+    }
+
+    /// A bench over a world that others are over too.
+    #[must_use]
+    pub const fn over(server: Rc<RefCell<Server>>) -> Self {
+        Self {
+            server,
             held: HeldView {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
@@ -111,7 +120,7 @@ impl Bench {
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
             did: Vec::new(),
-        })
+        }
     }
 
     /// A platform over the world, making its calls at `now`.
@@ -158,6 +167,16 @@ impl Bench {
         let worker = self.workers.get_mut(&id)?;
         worker.platform.now = SimTime(now);
         Some((id, worker.run(job, names)))
+    }
+
+    /// Each element its workers are registered on, with its watch and group.
+    pub fn registered(&self) -> impl Iterator<Item = (&ElementId, RequestNumber, FollowGroup)> {
+        let workers = self.workers.values();
+        let watches = workers.flat_map(|worker| &worker.platform.registered);
+        watches.flat_map(|(watch, on)| {
+            let elements = on.iter().flatten();
+            elements.map(|(element, group)| (element, *watch, *group))
+        })
     }
 
     /// How many objects a worker keeps.

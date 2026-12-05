@@ -1851,7 +1851,12 @@ impl Scenario {
     /// in NVDA as in Verbatim (measured 2026-10-09;
     /// `books/dev/src/how-to/troubleshooting.md`). The window is closed at cleanup by
     /// its handle, recorded as it opened, since File Explorer retitles it
-    /// as it navigates; `explorer.exe` is the shell, so its process stays.
+    /// as it navigates.
+    ///
+    /// The folder is opened as a user opens one, so that the running shell
+    /// shows it. `explorer.exe <folder>` starts a process for each window,
+    /// which answers no call for about a second as it starts; NVDA cancels
+    /// a call after half a second and then never says the focused item.
     /// Returns the folder's name, which is the window's title.
     ///
     /// # Errors
@@ -1868,9 +1873,10 @@ impl Scenario {
             "open a folder in File Explorer, brought forward",
             &format!("{marker:?}"),
         );
+        let open = ["url.dll,FileProtocolHandler".to_owned(), folder];
         let launch = self
             .agent
-            .launch_without_foreground_right("explorer.exe", std::slice::from_ref(&folder))?;
+            .launch_without_foreground_right("rundll32.exe", &open)?;
         self.bring_forward(launch, &marker, Closing::ByHandle, None)?;
         Ok(marker)
     }

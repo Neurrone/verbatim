@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock::{Deed, Gate};
 use crate::format::{
-    Clipboard, Desktop, Element, ElementId, Event, FORMAT, Foreground, Header, Hwnd, Line,
-    MessageLine, Msaa, ObjectId, Process, Step, Subject, Thread, Window, WorldTime,
+    Clipboard, Desktop, Element, ElementId, Event, EventKind, FORMAT, Foreground, Header, Hwnd,
+    Line, MessageLine, Msaa, ObjectId, Process, Step, Subject, Thread, Window, WorldTime,
 };
-use crate::reads::Why;
+use crate::reads::{DESTROYED, Why, by_element, happened, is_called};
 use crate::server::What;
 use crate::text::Text;
 
@@ -30,18 +30,19 @@ impl<T> Timeline<T> {
 
     /// What held at `at`, of something that no read found.
     pub(crate) fn at(&self, at: WorldTime) -> Result<&T, Why> {
-        self.read(at, None, |_| false)
+        self.read(at, None, |_, _| false)
     }
 
     /// Of the reads begun by `at`, the one that ended last. A read that
     /// spans `untaken`, when the recorded reader did what this one has still
     /// to do, does not count yet; the answer before it is stale when the
-    /// thing `raised` an event after that read began.
+    /// thing `raised` an event after that read, given its start and what it
+    /// found, began.
     pub(crate) fn read(
         &self,
         at: WorldTime,
         untaken: Option<WorldTime>,
-        raised: impl Fn(WorldTime) -> bool,
+        raised: impl Fn(WorldTime, &T) -> bool,
     ) -> Result<&T, Why> {
         if self.0.is_empty() {
             return Err(Why::NeverRecorded);
@@ -51,7 +52,7 @@ impl<T> Timeline<T> {
         let counted = begun.iter().filter(|entry| counts(entry.0));
         let last = counted.max_by_key(|entry| entry.0.1);
         let (times, fact) = last.ok_or(Why::NotYetRecorded)?;
-        if begun.iter().any(|entry| !counts(entry.0)) && raised(times.0) {
+        if begun.iter().any(|entry| !counts(entry.0)) && raised(times.0, fact) {
             return Err(Why::Stale);
         }
         Ok(fact)
@@ -82,7 +83,7 @@ impl<K: Ord, T> Timelines<K, T> {
         key: &K,
         at: WorldTime,
         untaken: Option<WorldTime>,
-        raised: impl Fn(WorldTime) -> bool,
+        raised: impl Fn(WorldTime, &T) -> bool,
     ) -> Result<&T, Why> {
         self.of(key)?.read(at, untaken, raised)
     }
@@ -102,7 +103,16 @@ impl<K: Ord, T> Timelines<K, T> {
         untaken: Option<WorldTime>,
     ) -> impl Iterator<Item = &T> {
         let lines = self.0.values();
-        lines.filter_map(move |line| line.read(at, untaken, |_| false).ok())
+        lines.filter_map(move |line| line.read(at, untaken, |_, _| false).ok())
+    }
+}
+
+impl<K: Ord, T> Timelines<K, Option<T>> {
+    /// What something that is gone at `at` was.
+    pub(crate) fn before(&self, key: &K, at: WorldTime) -> Option<&T> {
+        let entries = self.0.get(key)?.0.iter().rev();
+        let mut begun = entries.filter(|entry| entry.0.0 <= at);
+        begun.find_map(|entry| entry.1.as_ref())
     }
 }
 
@@ -207,15 +217,27 @@ impl World {
             script: Vec::new(),
             gates: Vec::new(),
         };
-        for (i, line) in lines {
+        let lines = lines.map(|(i, line)| Ok((i + 1, parse(i, line)?)));
+        let mut lines = lines.collect::<Result<Vec<_>, _>>()?;
+        // The events first, which say when what was read came to be.
+        lines.sort_by_key(|(_, line)| !matches!(line, Line::Event(_)));
+        for (number, line) in lines {
             world
-                .add(parse(i, line)?)
-                .map_err(|why| LoadError::Line(i + 1, why))?;
+                .add(line)
+                .map_err(|why| LoadError::Line(number, why))?;
         }
         world.events.sort_by_key(|event| event.t);
         world.script.sort_by_key(|entry| entry.0);
         world.gates.sort_by_key(|gate| gate.at);
         Ok(world)
+    }
+
+    /// The first event from a source that came during a read.
+    fn during(&self, read: ReadTimes, source: impl Fn(&EventKind) -> bool) -> Option<&Event> {
+        let events = self.events.iter();
+        let events = events.filter(|event| read.0 <= event.t && event.t <= read.1);
+        let events = events.filter(|event| source(&event.kind));
+        events.min_by_key(|event| event.t)
     }
 
     fn add(&mut self, line: Line) -> Result<(), String> {
@@ -239,11 +261,21 @@ impl World {
             }
             Line::Focus(line) => self.focus.put(found(line.t, line.ended)?, line.id),
             Line::Gone(line) => {
-                let times = found(line.t, line.ended)?;
+                let mut times = found(line.t, line.ended)?;
                 match line.what {
                     Subject::Element(id) => self.elements.put(id, times, None),
                     Subject::Object(id) => self.objects.put(id, times, None),
-                    Subject::Window(id) => self.windows.put(id, times, None),
+                    Subject::Window(id) => {
+                        // One read before exists until it is destroyed, not only
+                        // until it hides.
+                        let destroyed = self.during(times, |kind| happened(kind, id, DESTROYED));
+                        if let Some(destroyed) = destroyed
+                            && self.windows.before(&id, times.0).is_some()
+                        {
+                            times.0 = destroyed.t;
+                        }
+                        self.windows.put(id, times, None);
+                    }
                 }
             }
             Line::Msaa(line) => {
@@ -252,8 +284,14 @@ impl World {
                 self.objects
                     .put(line.id, ReadTimes(line.t0, line.t1), Some(*line));
             }
-            Line::Text(line) => {
+            Line::Text(mut line) => {
                 read_in_order(line.t0, line.t1)?;
+                let times = ReadTimes(line.t0, line.t1);
+                // A caret that moved is found once the program tells it, which
+                // is the latest that it can have moved.
+                let told = self.during(times, |kind| by_element(kind, &line.element));
+                let moved = told.filter(|told| is_called(&told.kind, "Text_TextSelectionChanged"));
+                line.t0 = moved.map_or(line.t0, |moved| moved.t);
                 let (element, times) = (line.element.clone(), ReadTimes(line.t0, line.t1));
                 self.texts.put(element, times, Text::parse(*line)?);
             }

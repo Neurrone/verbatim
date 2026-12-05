@@ -29,7 +29,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The format version this code reads; no other is accepted.
 pub const FORMAT: u32 = 1;
@@ -350,13 +350,13 @@ pub enum Value {
     /// A 32-bit integer.
     I4(i32),
     /// A double.
-    R8(f64),
+    R8(Double),
     /// A string.
     Text(String),
     /// An array of integers.
     I4s(Vec<i32>),
     /// An array of doubles.
-    R8s(Vec<f64>),
+    R8s(Vec<Double>),
     /// An element.
     Element(ElementId),
     /// An array of elements.
@@ -369,6 +369,54 @@ pub enum Value {
     Failed(i32),
     /// A variant of another type, by its `VARTYPE`, its contents not kept.
     Other(u16),
+}
+
+/// A double. One that is not finite, which JSON has no number for, is written
+/// as a string: `"NaN"`, `"inf"` or `"-inf"`. Each equals itself, so that what
+/// did not change is not written again.
+#[derive(Clone, Copy, Debug)]
+pub struct Double(pub f64);
+
+impl PartialEq for Double {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0 || (self.0.is_nan() && other.0.is_nan())
+    }
+}
+
+impl Serialize for Double {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        if self.0.is_finite() {
+            to.serialize_f64(self.0)
+        } else {
+            to.collect_str(&self.0)
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Double {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        enum Infinite {
+            #[serde(rename = "NaN")]
+            NotANumber,
+            #[serde(rename = "inf")]
+            Positive,
+            #[serde(rename = "-inf")]
+            Negative,
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Written {
+            Finite(f64),
+            Infinite(Infinite),
+        }
+        Ok(Self(match Written::deserialize(from)? {
+            Written::Finite(number) => number,
+            Written::Infinite(Infinite::NotANumber) => f64::NAN,
+            Written::Infinite(Infinite::Positive) => f64::INFINITY,
+            Written::Infinite(Infinite::Negative) => f64::NEG_INFINITY,
+        }))
+    }
 }
 
 /// A property's value on each access path.

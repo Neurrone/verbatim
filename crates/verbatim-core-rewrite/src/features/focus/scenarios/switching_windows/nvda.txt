@@ -1,0 +1,15 @@
+# NVDA's speech for switching_windows.
+
+step 1: press downarrow, then close
+cut This line goes on for long enough to be playing when another window comes forward
+say verbatim-e2e-switching_windows-explorer-folder-{run} - File Explorer
+say Items View list
+say Inner not selected 1 of 4
+
+step 2: hold downarrow 3
+cut alpha 2 of 4
+say gamma 4 of 4
+
+step 3: front notepad
+say verbatim-e2e-switching_windows-{run}.txt - Notepad
+say Text editor document alpha beta

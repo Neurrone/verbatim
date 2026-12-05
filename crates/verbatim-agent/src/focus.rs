@@ -18,9 +18,9 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Variant::{VARIANT, VT_EMPTY, VT_I4};
 use windows::Win32::UI::Accessibility::{
     AccessibleObjectFromWindow, CUIAutomation, IAccessible, IUIAutomation, IUIAutomationElement,
-    IUIAutomationFocusChangedEventHandler, IUIAutomationTreeWalker, TreeScope_Children,
-    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_SizeOfSetPropertyId,
-    WindowFromAccessibleObject,
+    IUIAutomationFocusChangedEventHandler, IUIAutomationTextPattern, IUIAutomationTreeWalker,
+    TreeScope_Children, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_SizeOfSetPropertyId,
+    UIA_TextPatternId, WindowFromAccessibleObject,
 };
 use windows::Win32::UI::Controls::{LVM_GETITEMCOUNT, LVM_GETNEXTITEM, LVNI_FOCUSED};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -553,8 +553,8 @@ fn uia_position_through_uia(line: u32, column: u32) -> io::Result<(i32, i32)> {
         SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetUBound, SafeArrayUnaccessData,
     };
     use windows::Win32::UI::Accessibility::{
-        IUIAutomationTextPattern, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
-        TextUnit_Character, TextUnit_Line, UIA_TextPatternId,
+        TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
+        TextUnit_Line,
     };
 
     // SAFETY: as in `focused_element`.
@@ -665,22 +665,13 @@ fn last_shown_line<S: AsRef<str>>(texts: &[S]) -> String {
 
 /// [`wait_for_last_shown_line`]'s UI Automation calls.
 fn last_shown_line_through_uia(line: &str, timeout: Duration) -> io::Result<(bool, String)> {
-    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
-
     // SAFETY: as in `focused_element`.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     // SAFETY: as in `focused_element`.
     let automation: IUIAutomation =
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
             .map_err(io::Error::other)?;
-    // SAFETY: plain COM calls on live interfaces.
-    let focus = unsafe { automation.GetFocusedElement() }.map_err(io::Error::other)?;
-    // SAFETY: as above.
-    let pattern: IUIAutomationTextPattern = found(
-        unsafe { focus.GetCurrentPatternAs(UIA_TextPatternId) },
-        "GetCurrentPatternAs for the text pattern",
-        || "the focused element has no text pattern".to_owned(),
-    )?;
+    let (focus, pattern) = focused_text(&automation, timeout)?;
     let (registered, wakes) = text_handlers(&automation, &focus)?;
     let mut last = String::new();
     let shown = until_found(
@@ -708,6 +699,39 @@ fn last_shown_line_through_uia(line: &str, timeout: Duration) -> io::Result<(boo
     );
     drop(registered);
     Ok((shown?.is_some(), last))
+}
+
+/// Waits up to `timeout` for the focus to be in a text, since a window just
+/// brought forward has the focus before its text does, and returns both.
+pub(crate) fn focused_text(
+    automation: &IUIAutomation,
+    timeout: Duration,
+) -> io::Result<(IUIAutomationElement, IUIAutomationTextPattern)> {
+    let (sender, wakes) = mpsc::channel();
+    let handler = focus_wake::new(sender);
+    // SAFETY: plain COM calls on live interfaces, here and below.
+    unsafe { automation.AddFocusChangedEventHandler(None, &handler) }.map_err(io::Error::other)?;
+    let _registered = FocusHandler {
+        automation,
+        handler,
+    };
+    let text = until_found(
+        || {
+            // SAFETY: as above.
+            let focus = unsafe { automation.GetFocusedElement() }.map_err(io::Error::other)?;
+            // SAFETY: as above.
+            let pattern = unsafe { focus.GetCurrentPatternAs(UIA_TextPatternId) };
+            let pattern = present(pattern, "GetCurrentPatternAs for the text pattern")?;
+            Ok(pattern.map(|pattern| (focus, pattern)))
+        },
+        &wakes,
+        timeout,
+    )?;
+    text.ok_or_else(|| {
+        io::Error::other(format!(
+            "the focused element has had no text pattern for {timeout:?}"
+        ))
+    })
 }
 
 /// Handlers for `element`'s text-changed and text-selection-changed events,
@@ -1136,6 +1160,14 @@ mod tests {
             focus_answer(Ok(VARIANT::from(3_i32))),
             Ok(FocusAnswer::Child(3))
         ));
+    }
+
+    #[test]
+    fn a_focus_with_no_text_is_waited_past_and_a_failed_read_is_not() {
+        let none = windows::core::Error::empty();
+        assert_eq!(present::<u32>(Err(none), "a read").expect("read"), None);
+        let failed = windows::Win32::Foundation::E_FAIL.into();
+        assert!(present::<u32>(Err(failed), "a read").is_err());
     }
 
     #[test]

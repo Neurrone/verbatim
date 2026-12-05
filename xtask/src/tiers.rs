@@ -130,6 +130,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-inspect",
             "verbatim-replay",
             "verbatim-scenario",
+            "verbatim-scenario-replay",
             "verbatim-sim",
             "verbatim-term-sim",
             "verbatim-test-console",

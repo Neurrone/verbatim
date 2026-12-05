@@ -46,7 +46,7 @@ pub struct Capture<T: Tree, O, W> {
     pub tree: T,
     msaa: O,
     api: W,
-    elements: Elements,
+    elements: Elements<T::Node>,
     objects: Written,
     facts: Facts,
     controls: Controls,
@@ -107,7 +107,7 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
                     signal,
                     mut sender,
                 } => {
-                    self.elements.sender(&mut sender);
+                    self.elements.sender(&mut self.tree, t, &mut sender);
                     lines.push(round.uia(t, signal, &sender, &self.elements));
                 }
                 Arrival::Win(t, raw) => {
@@ -348,7 +348,7 @@ impl<N: Clone> Round<N> {
         t: WorldTime,
         signal: Signal,
         sender: &Found<N>,
-        elements: &Elements,
+        elements: &Elements<N>,
     ) -> Line {
         let is = |event: &str| matches!(&signal, Signal::Event(name) if name == event);
         self.reads(t, is("AutomationFocusChanged"));

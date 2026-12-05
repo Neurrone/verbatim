@@ -708,7 +708,7 @@ The pipeline under them has six stages:
 1. A world is recorded by the recorder beside NVDA in each of NVDA's two live runs, or in Verbatim's live run where an NVDA world cannot serve, or generated from a model of application behaviour.
 2. The world server serves the world to both screen readers.
 3. NVDA runs over it: live when the world is recorded; headless with a simulated clock when a recording or the harness changes, and for generated worlds, timing outcomes and settings sweeps. On a world from NVDA's own run, headless NVDA must give that run's speech exactly (the copy check).
-4. Verbatim runs over it under the seeded simulator, over both of a scenario's NVDA worlds.
+4. Verbatim runs over it in the replay's own loop ([verbatim-scenario-replay](../../../books/dev/src/reference/crates/verbatim-scenario-replay.md)), over both of a scenario's NVDA worlds.
 5. Verbatim's speech is checked exactly against its snapshot; each difference between the snapshot and NVDA's speech cites a parity ledger entry.
 6. NVDA's line coverage over the corpus is the gap list. Every live run's honesty check keeps the replay honest.
 
@@ -891,9 +891,9 @@ Outside the oracle:
 
 NVDA takes MathML from the object (Chromium's IA2 `math` attribute or `ISimpleDOMNode`'s data, Word over UI Automation's `word_mathml` property, classic Word through MathType's own DLL) and hands it to MathCAT, a native library whose output depends only on the MathML and its preferences. So the recorder captures the MathML, and for classic Word the MathType equation data or its converted MathML. MathCAT runs as it is in the oracle, math navigation included, and Verbatim's math is compared against it on the same recorded MathML (Dickson, 2026-11-28).
 
-### Verbatim under the simulator
+### Verbatim over a world
 
-The same world, served through `Platform` to the listener's and the outposts' executors. Every process's reducer runs in one thread, and Core's `Say` effects and decision log are collected. Invariant runs use any fault profile. Comparison runs use faults that both screen readers can meet in the same way, as world changes rather than process faults: event delays, elements gone between calls, hangs, and floods. Each read takes the latency the world recorded for it, on both sides, so the two read the snapshot of the same time. Limit: a defect that exists only because Verbatim reads later than NVDA would is judged only by the invariants and the desktop suite, since the world holds one snapshot per sampling.
+The same world, served through `Platform` to the listener's and the outposts' executors. Every process's reducer runs in one thread, in the replay's own loop, and Core's `Say` effects and decision log are collected. Invariant runs use any fault profile. Comparison runs use faults that both screen readers can meet in the same way, as world changes rather than process faults: event delays, elements gone between calls, hangs, and floods. A reader's calls take 5 ms (Claude, 2026-12-05). Limit: a defect that exists only because Verbatim reads later than NVDA would is judged only by the invariants and the desktop suite, since the world holds one snapshot per sampling.
 
 ### Comparison
 

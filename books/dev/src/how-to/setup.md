@@ -96,12 +96,12 @@ the end-to-end suite's own build relinks. On Linux, where the `ci-linux` job run
 documentation check, then Clippy and unit tests only for the crates in
 `LINUX_CRATES` (`xtask/src/main.rs`): the platform-neutral tier, the
 logic crates (`verbatim-core`, `verbatim-core-rewrite`, `verbatim-reader-rules`, `verbatim-outpost-logic` and
-`verbatim-listener-logic`), the simulator (`verbatim-sim`), the scenario files (`verbatim-scenario`) and xtask, the tests instrumented as the
+`verbatim-listener-logic`), the simulator (`verbatim-sim`), the scenario files (`verbatim-scenario`), their replay (`verbatim-scenario-replay`) and xtask, the tests instrumented as the
 unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level's
 gate"), so the Linux job also installs cargo-llvm-cov.
 rustfmt and the workspace-hack checks run only on Windows, since they read
 source and metadata the same way on every host. On Linux xtask builds only
-its portable part, so `ci`, `docs`, `replay`, `e2e-plan` and `coverage`
+its portable part, so `ci`, `docs`, `replay`, `scenario replay`, `e2e-plan` and `coverage`
 are its only commands there (`replay` runs the `verbatim-replay` binary, so xtask itself builds
 no Core); the
 documentation-only `docs` job runs on Linux for that reason, as it builds
