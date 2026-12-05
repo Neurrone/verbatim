@@ -3,7 +3,7 @@
 
 use verbatim_model::Pid;
 use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
-use verbatim_model::request::NodeWindow;
+use verbatim_model::request::{NodeWindow, ProgramOf};
 use verbatim_model::tell::TellWindow;
 
 use super::event::{Event, EventObject};
@@ -116,7 +116,7 @@ fn window_of(window: &TellWindow) -> Option<NodeWindow> {
             process: facts.window.process,
             // A tell's window facts name no program; this window only
             // routes a request, by its serving process.
-            program: None,
+            program: ProgramOf::NotRead,
             thread: facts.window.thread,
             desktop: facts.desktop,
         }),

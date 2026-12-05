@@ -60,7 +60,7 @@ pub fn no_window() -> NodeWindow {
         top_level: WindowHandle(0),
         root_owner: WindowHandle(0),
         process: None,
-        program: None,
+        program: verbatim_model::request::ProgramOf::NotRead,
         thread: 0,
         desktop: false,
     }

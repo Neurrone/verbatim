@@ -5,7 +5,7 @@ mod served;
 
 use std::collections::BTreeSet;
 
-use served::{Served, focus, read_text};
+use served::{Served, focus, read_text, shape};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
@@ -96,15 +96,20 @@ fn what_an_answer_does_not_name_is_released_with_it() {
     let mut served = Served::new(0);
     served.send(1, vec![step(focus()), line()]);
     served.work();
-    let given = |did: &Did| matches!(did, Did::Gave(_, Given::Release(..)));
-    assert!(!served.bench.did().iter().any(given));
+    let did = ["Gave(0, Steps(1))", "sent 1 final"];
+    assert_eq!(shape(&served.bench.did()), did);
     // The node, and where its line starts; not the ends of what was read.
     assert_eq!((held(&served).len(), served.bench.kept(READING)), (2, 2));
 
     // The root gives it the release when it answers the last step itself.
     served.send(2, vec![step(focus()), line(), step(Ping {}.into())]);
     served.work();
-    assert!(served.bench.did().iter().any(given));
+    let did = [
+        "Gave(0, Steps(2))",
+        "sent 2 final",
+        "Gave(0, Release(2, 0))",
+    ];
+    assert_eq!(shape(&served.bench.did()), did);
     assert_eq!((held(&served).len(), served.bench.kept(READING)), (4, 4));
 }
 

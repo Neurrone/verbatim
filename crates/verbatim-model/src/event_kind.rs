@@ -549,7 +549,14 @@ const UIA_PROPERTY_CHANGED: EventKindEntry = kind(
     "UI Automation property changed",
     Teller::OutpostFollowGroup,
     Source::Uia(uia_event::PROPERTY_CHANGED),
-    &[PropertyId::HasTextPattern, PropertyId::Role],
+    // The Value pattern's presence decides whether a told range value is the
+    // control's value: only a control with no Value pattern has its range
+    // value as its value (`docs/parity/focus-announcement.md`, "UIA").
+    &[
+        PropertyId::HasTextPattern,
+        PropertyId::Role,
+        PropertyId::HasValuePattern,
+    ],
 );
 
 const UIA_TEXT_CHANGED: EventKindEntry = kind(

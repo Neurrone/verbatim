@@ -38,7 +38,7 @@ pub fn window(handle: u64) -> NodeWindow {
         top_level: WindowHandle(handle),
         root_owner: WindowHandle(handle),
         process: Some(Pid(40)),
-        program: Some(Pid(40)),
+        program: crate::request::ProgramOf::Owner(Pid(40)),
         thread: u32::try_from(handle).unwrap_or(u32::MAX),
         desktop: false,
     }
@@ -96,7 +96,7 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
     Tell {
         kind,
         process: Pid(40),
-        thread: 41,
+        thread: NonZeroU32::new(41),
         at: Time(0),
         object: Told::Element {
             token: sent(token, 1),

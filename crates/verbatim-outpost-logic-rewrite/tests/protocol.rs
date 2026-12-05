@@ -2,7 +2,7 @@
 
 mod served;
 
-use served::{Served, focus, follow};
+use served::{Served, focus, follow, shape};
 use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
@@ -90,11 +90,9 @@ fn a_cancelled_batch_that_waits_is_dropped() {
     let cancel = served.bench.cancel(2, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     served.work();
-    let did = served.bench.did();
-    let gave = |did: &Did| matches!(did, Did::Gave(_, Given::Steps(2)));
-    assert!(!did.iter().any(gave), "{did:?}");
-    let sent = did.iter().filter(|did| matches!(did, Did::Sent(_)));
-    assert_eq!(sent.count(), 1);
+    // Only the first batch is given to a worker and answered.
+    let did = ["Gave(0, Steps(1))", "sent 1 final"];
+    assert_eq!(shape(&served.bench.did()), did);
 }
 
 #[test]

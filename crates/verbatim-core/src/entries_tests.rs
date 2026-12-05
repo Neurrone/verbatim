@@ -138,7 +138,7 @@ pub(crate) fn win(handle: u64) -> verbatim_model::request::NodeWindow {
         top_level: WindowHandle(4),
         root_owner: WindowHandle(4),
         process: Some(APP),
-        program: None,
+        program: verbatim_model::request::ProgramOf::NotRead,
         thread: 41,
         desktop: false,
     }
@@ -1794,7 +1794,7 @@ fn taskbar() -> verbatim_model::request::NodeWindow {
         top_level: WindowHandle(90),
         root_owner: WindowHandle(90),
         process: Some(Pid(41)),
-        program: None,
+        program: verbatim_model::request::ProgramOf::NotRead,
         thread: 7,
         desktop: false,
     }

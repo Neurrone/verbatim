@@ -106,8 +106,8 @@ impl<O> Event<O> {
         self.checked.as_ref()
     }
 
-    /// The event `tell` about `object`.
-    fn of(tell: Tell, object: O) -> Self {
+    /// The event `tell` about `object`, as a watch's item is about its node.
+    pub(crate) fn about(tell: Tell, object: O) -> Self {
         Self {
             kind: tell.kind,
             program: tell.program(),
@@ -118,11 +118,6 @@ impl<O> Event<O> {
             object,
             checked: tell.checked,
         }
-    }
-
-    /// The same event, about `object`, as a watch's item is about its node.
-    pub(crate) fn about(tell: Tell, object: O) -> Self {
-        Self::of(tell, object)
     }
 
     /// The same event, about what `about` makes of its object.
@@ -141,6 +136,26 @@ impl<O> Event<O> {
 }
 
 impl Event {
+    /// Whether `tell`'s payload is the one its kind brings: a broken message
+    /// otherwise, refused as it arrives.
+    pub(crate) const fn agrees(tell: &Tell) -> bool {
+        matches!(
+            (tell.kind, &tell.payload),
+            (
+                EventKind::UiaPropertyChanged,
+                Payload::PropertyChanged { .. }
+            ) | (EventKind::UiaNotification, Payload::Notification { .. })
+                | (EventKind::UiaProgress, Payload::Progress { .. })
+                | (EventKind::DesktopSwitch, Payload::DesktopSwitch { .. })
+        ) || (!matches!(
+            tell.kind,
+            EventKind::UiaPropertyChanged
+                | EventKind::UiaNotification
+                | EventKind::UiaProgress
+                | EventKind::DesktopSwitch
+        ) && matches!(tell.payload, Payload::None))
+    }
+
     /// Parses an event of the desktop's follow; `None` for one that names a
     /// node, which only an object's follow tells.
     pub(crate) fn parse(tell: Tell) -> Option<Self> {
@@ -154,6 +169,6 @@ impl Event {
             Told::Msaa(ids) => EventObject::Msaa(*ids),
             Told::Node(_) => return None,
         };
-        Some(Self::of(tell, object))
+        Some(Self::about(tell, object))
     }
 }

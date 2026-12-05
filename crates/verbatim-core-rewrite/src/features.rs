@@ -1,11 +1,13 @@
 //! The one list of what features add to Core
-//! (`docs/design/rewrite/design.md`, "The features list"). No feature is
-//! built yet: [`probe`] stands in their place.
+//! (`docs/design/rewrite/design.md`, "The features list"). The probe,
+//! compiled only for the tests and the simulator, is their stand-in for a
+//! feature beside the built ones.
 
 pub mod announcement;
 pub mod behaviours;
 pub mod editable_text;
 pub mod events;
+#[cfg(any(test, feature = "sim"))]
 pub mod probe;
 pub mod tree_view;
 
@@ -74,6 +76,7 @@ impl ControlRead {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FocusSlot {
     /// The probe's.
+    #[cfg(any(test, feature = "sim"))]
     Probe,
 }
 
@@ -88,6 +91,7 @@ pub enum Job {
     /// What any other event a reader tells becomes.
     Event(handling::Job),
     /// A probe's.
+    #[cfg(any(test, feature = "sim"))]
     Probe(probe::Job),
     /// What a press comes to that runs no feature's command.
     Commands(commands::Job),
@@ -101,6 +105,7 @@ impl Job {
     pub(crate) const fn command(&self) -> Option<CommandName> {
         match self {
             Self::EditableText(job) => Some(job.pressed().command()),
+            #[cfg(any(test, feature = "sim"))]
             Self::Probe(job) => match job.pressed() {
                 Some(pressed) => Some(pressed.command()),
                 None => None,
@@ -129,16 +134,31 @@ pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS];
 #[derive(Debug, Default)]
 pub struct Features {
     /// The probe's record.
+    #[cfg(any(test, feature = "sim"))]
     pub probe: probe::Probe,
 }
 
 impl Features {
-    /// What the listener tells Core of: each kind of event a feature wants,
-    /// but for the processes the settings ignore, whose place the probe's take.
-    /// It names every record, so that a new one is not forgotten here.
+    /// What the listener tells Core of: the probe's filters, in the tests
+    /// and the simulator; nothing else yet.
+    // TODO(port): each kind of event a list has a handler for, but for the
+    // processes the settings ignore. Deriving the kinds from the lists makes
+    // the listener hear changes across the desktop whose reads the
+    // recordings do not hold yet, so it waits for new recordings, which are
+    // paused until replay is exact.
+    #[cfg_attr(
+        not(any(test, feature = "sim")),
+        expect(clippy::unused_self, reason = "the probe's record is the only one yet")
+    )]
     pub(crate) fn filters(&self) -> Filters {
-        let Self { probe } = self;
-        probe.filters().clone()
+        #[cfg(any(test, feature = "sim"))]
+        {
+            self.probe.filters().clone()
+        }
+        #[cfg(not(any(test, feature = "sim")))]
+        {
+            Filters::default()
+        }
     }
 }
 
@@ -155,20 +175,28 @@ pub fn focus_text(core: &Core) -> FocusTextKind {
 
 /// Implements [`Entry`] for [`Job`] by each variant's own.
 macro_rules! entries {
-    ($($feature:ident),+ $(,)?) => {
+    ($($(#[$attr:meta])* $feature:ident),+ $(,)?) => {
         impl Entry for Job {
             fn name(&self) -> &'static str {
-                match self { $( Self::$feature(job) => job.name(), )+ }
+                match self { $( $(#[$attr])* Self::$feature(job) => job.name(), )+ }
             }
 
             fn run(self, cx: Cx) -> Running {
-                match self { $( Self::$feature(job) => job.run(cx), )+ }
+                match self { $( $(#[$attr])* Self::$feature(job) => job.run(cx), )+ }
             }
         }
     };
 }
 
-entries!(Peers, Focus, Event, Probe, Commands, EditableText);
+entries!(
+    Peers,
+    Focus,
+    Event,
+    #[cfg(any(test, feature = "sim"))]
+    Probe,
+    Commands,
+    EditableText
+);
 
 /// The jobs that change each fact of each feature's record, by which the
 /// simulator finds a value carried across a pump.

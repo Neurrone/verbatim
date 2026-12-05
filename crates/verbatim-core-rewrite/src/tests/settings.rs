@@ -9,7 +9,8 @@ use std::time::Duration;
 use verbatim_model::peer::batch::{
     Ancestry, CaretAt, Chunk, Chunks, Done, NodeRead, Results, StepOutcome, Waited, WalkEnd,
 };
-use verbatim_model::peer::{Item, Outcome, ProcessKey, RequestNumber, fixtures};
+use verbatim_model::peer::{Item, Outcome, RequestNumber, Running, fixtures};
+use verbatim_model::request::ProgramOf;
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 
 use super::focus::{control, finds, focuses, rig};
@@ -31,7 +32,15 @@ fn app(name: &str) -> Trigger {
 }
 
 fn told(name: &str) -> AppName {
-    AppName::parse(name)
+    AppName::of(&opened(name, 1))
+}
+
+/// A process that opened, created at `created`, named `identity`.
+fn opened(identity: &str, created: u64) -> Running {
+    Running::Opened {
+        created,
+        identity: identity.to_owned(),
+    }
 }
 
 fn stack(names: &[&str]) -> Stack {
@@ -45,12 +54,9 @@ fn words(echo: TypingEcho) -> Profile {
 
 /// The listener tells of process `pid`, named `identity`.
 fn process(rig: &mut Rig, follow: RequestNumber, pid: u32, identity: &str) {
-    let process = ProcessKey {
-        pid: Pid(pid),
-        created: Some(u64::from(pid)),
-    };
-    let identity = identity.to_owned();
-    rig.item(Peer::Listener, follow, Item::Process { process, identity });
+    let running = opened(identity, u64::from(pid));
+    let pid = Pid(pid);
+    rig.item(Peer::Listener, follow, Item::Process { pid, running });
 }
 
 /// The listener tells that process `pid` exited.
@@ -66,7 +72,7 @@ fn exited(rig: &mut Rig, follow: RequestNumber, pid: u32) {
 fn in_process(number: u64, pid: u32) -> NodeRead {
     let mut read = control(number, 1);
     read.window.process = Some(Pid(pid));
-    read.window.program = Some(Pid(pid));
+    read.window.program = ProgramOf::Owner(Pid(pid));
     read
 }
 
@@ -285,7 +291,7 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
     rig.took();
     focuses(&mut rig, follow, 1, 1);
     let mut read = in_process(1, 70);
-    read.window.program = Some(Pid(71));
+    read.window.program = ProgramOf::Owner(Pid(71));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(Done::Ancestors(Ancestry {
@@ -359,7 +365,7 @@ fn a_fixture_commit_names_no_program() {
     // A window of WordPad's, whose name only the program record holds.
     let wordpad = verbatim_model::request::NodeWindow {
         process: Some(Pid(53)),
-        program: Some(Pid(53)),
+        program: ProgramOf::Owner(Pid(53)),
         ..verbatim_model::peer::fixtures::window(2)
     };
     rig.change(move |core| core.commit_focus_fixture(None, wordpad));
@@ -477,7 +483,7 @@ fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_profile() {
 }
 
 /// A line of text at the caret.
-fn line(text: &str) -> StepOutcome {
+pub(super) fn line(text: &str) -> StepOutcome {
     let chunk = Chunk {
         unit: TextUnit::Line,
         text: text.to_owned(),
@@ -498,7 +504,7 @@ fn line(text: &str) -> StepOutcome {
 }
 
 /// Where the caret is.
-fn caret() -> StepOutcome {
+pub(super) fn caret() -> StepOutcome {
     StepOutcome::Done(Done::Caret(CaretAt {
         caret: fixtures::sent(1, 1),
         selection: None,

@@ -27,7 +27,8 @@ pub use ids::{
 };
 pub use message::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, EndReason, Handled, HeldView, Item,
-    ItemSeq, Outcome, Part, ProcessKey, Program, Refusal, RequestNumber, Role, Time, ToPeer,
+    ItemSeq, Outcome, Part, ProcessKey, Program, Refusal, RequestNumber, Role, Running, Time,
+    ToPeer,
 };
 pub use plan::{AfterKey, Answers, Asks, Handle, Misread, Plan};
 pub use position::{Counted, Fate, Position, WINDOW};

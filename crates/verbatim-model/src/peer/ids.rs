@@ -331,6 +331,7 @@ names_no_ids!(
     u8,
     u16,
     u32,
+    std::num::NonZeroU32,
     i32,
     String,
     RequestNumber,

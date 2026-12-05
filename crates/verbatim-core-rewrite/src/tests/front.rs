@@ -25,20 +25,6 @@ use crate::{Clipboard, Cx, Decision, Desktop, GaveUp, Input, Peer, WatchEnd, Wor
 /// How long the rules have to act after the user goes to another window.
 const SWITCHED: Duration = Duration::from_millis(1_500);
 
-/// What was said, asked of the application, stopped and abandoned.
-fn did(rig: &mut Rig) -> Vec<String> {
-    let mut did = Vec::new();
-    for line in rig.took() {
-        let stops = line.matches("ForegroundStop").count();
-        did.extend(std::iter::repeat_n("stop".to_owned(), stops));
-        let seen = ["say", "ask 40", "abandon"];
-        if seen.iter().any(|seen| line.starts_with(seen)) {
-            did.push(line);
-        }
-    }
-    did
-}
-
 /// Reads window `window`, and says nothing of it.
 fn reads(window: u64) -> Job {
     Job::new("reads", move |mut cx: Cx| async move {
@@ -106,10 +92,10 @@ fn a_stuck_read_ends_after_the_user_leaves() {
     rig.step(Input::Probe(reads(1)));
     rig.step(Input::Probe(says("next")));
     rig.pass(SWITCHED);
-    assert_eq!(did(&mut rig), ["ask 40 Activate"]);
+    assert_eq!(rig.took(), ["ask 40 Activate"]);
     rig.goes_to(&[3]);
     rig.pass(SWITCHED);
-    assert!(did(&mut rig).contains(&"say next".to_owned()));
+    assert_eq!(rig.took(), ["say next", "cancel 40 Withdrawn"]);
 }
 
 #[test]
@@ -118,12 +104,12 @@ fn a_stuck_caret_watch_ends_after_the_user_leaves() {
     focus(&mut rig, 1);
     caret_key(&mut rig, watches);
     rig.answer(APP, caret_read());
-    did(&mut rig);
+    rig.took();
     rig.pass(CHECK * 2);
-    assert_eq!(did(&mut rig), [""; 0]);
+    assert_eq!(rig.took(), [""; 0]);
     rig.goes_to(&[3]);
     rig.pass(CHECK);
-    assert_eq!(did(&mut rig), ["say Unanswered(Left)"]);
+    assert_eq!(rig.took(), ["say Unanswered(Left)", "cancel 40 Withdrawn"]);
 }
 
 #[test]
@@ -135,9 +121,12 @@ fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front()
     rig.step(Input::Probe(says("next")));
     rig.goes_to(&[3]);
     rig.pass(SWITCHED);
-    assert_eq!(did(&mut rig), ["say next"]);
+    assert_eq!(
+        rig.took(),
+        ["ask Supervisor Serve Outpost(Pid(40))", "say next"]
+    );
     rig.ready(APP);
-    assert_eq!(did(&mut rig), [""; 0]);
+    assert_eq!(rig.took(), [""; 0]);
 }
 
 /// The user was in its window, and goes to another, whose read waits.
@@ -148,17 +137,16 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
     rig.goes_to(&[1]);
     rig.step(Input::Probe(reads(1)));
     rig.pass(HANDLING_DEADLINE);
-    assert_eq!(did(&mut rig), ["ask 40 Activate"]);
+    assert_eq!(rig.took(), ["ask 40 Activate", "cancel 40 Withdrawn"]);
     rig.goes_to(&[3]);
     rig.step(Input::Probe(reads(3)));
     rig.pass(SWITCHED);
-    let mut first = did(&mut rig);
-    first.sort();
-    assert_eq!(first, ["ask 40 Activate", "stop"]);
+    let first = ["ask 40 Activate", "cancel 40 ForegroundStop"];
+    assert_eq!(rig.took(), first);
     rig.answer(APP, activated());
     rig.step(Input::Probe(reads(3)));
     rig.pass(SWITCHED);
-    assert_eq!(did(&mut rig), ["ask 40 Activate"]);
+    assert_eq!(rig.took(), ["ask 40 Activate"]);
 }
 
 #[test]
@@ -170,11 +158,11 @@ fn a_withdrawn_call_that_has_returned_is_not_stopped() {
     rig.pass(HANDLING_DEADLINE);
     rig.step(Input::Probe(reads(1)));
     rig.answer(APP, activated());
-    did(&mut rig);
+    rig.took();
     rig.goes_to(&[3]);
     rig.step(Input::Probe(reads(3)));
     rig.pass(SWITCHED);
-    assert_eq!(did(&mut rig), ["ask 40 Activate"]);
+    assert_eq!(rig.took(), ["ask 40 Activate"]);
 }
 
 #[test]
@@ -187,7 +175,10 @@ fn stuck_work_ends_after_the_user_leaves() {
     rig.step(Input::Probe(says("next")));
     rig.goes_to(&[3]);
     rig.pass(SWITCHED);
-    assert_eq!(did(&mut rig), ["abandon work", "say next"]);
+    assert_eq!(
+        rig.took(),
+        [r#"work WriteClipboard("text")"#, "abandon work", "say next"]
+    );
 }
 
 /// Work that failed is told from work given up, and that from work the user
@@ -195,21 +186,22 @@ fn stuck_work_ends_after_the_user_leaves() {
 #[test]
 fn each_way_blocking_work_fails_reaches_its_job() {
     type Ends = fn(&mut Rig, RequestNumber);
-    let endings: [(Ends, &str); 3] = [
+    let began = r#"work WriteClipboard("text")"#;
+    let endings: [(Ends, &[&str]); 3] = [
         (
             |rig, work| rig.step(Input::Worked(work, Some(WorkDone::Failed))),
-            "say Err(Failed)",
+            &[began, "say Err(Failed)"],
         ),
         (
             |rig, work| rig.step(Input::Worked(work, None)),
-            "say Err(NotStarted)",
+            &[began, "say Err(NotStarted)"],
         ),
         (
             |rig, _work| {
                 rig.goes_to(&[3]);
                 rig.pass(SWITCHED);
             },
-            "say Err(Left)",
+            &[began, "abandon work", "say Err(Left)"],
         ),
     ];
     for (ends, said) in endings {
@@ -222,7 +214,7 @@ fn each_way_blocking_work_fails_reaches_its_job() {
         });
         let work = rig.work.expect("work began");
         ends(&mut rig, work);
-        assert!(rig.took().contains(&said.to_owned()), "{said}");
+        assert_eq!(rig.took(), said, "{said:?}");
     }
 }
 
@@ -238,12 +230,12 @@ fn late_blocking_work_is_not_the_next_works_answer() {
     rig.goes_to(&[3]);
     rig.pass(SWITCHED);
     rig.probe(copy);
-    did(&mut rig);
+    rig.took();
     rig.step(Input::Worked(stuck, Some(WorkDone::Failed)));
-    assert_eq!(did(&mut rig), [""; 0]);
+    assert_eq!(rig.took(), [""; 0]);
     let work = rig.work.expect("work began");
     rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
-    assert_eq!(did(&mut rig), ["say ()"]);
+    assert_eq!(rig.took(), ["say ()"]);
 }
 
 #[test]
@@ -254,10 +246,10 @@ fn work_goes_on_while_the_user_stays() {
     focus(&mut rig, 1);
     rig.probe(copy);
     rig.pass(HANDLING_DEADLINE * 2);
-    assert_eq!(did(&mut rig), [""; 0]);
+    assert_eq!(rig.took(), [r#"work WriteClipboard("text")"#]);
     let work = rig.work.expect("work began");
     rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
-    assert_eq!(did(&mut rig), ["say ()"]);
+    assert_eq!(rig.took(), ["say ()"]);
 }
 
 /// Running what is pending, or blocking work, starts a chain's time again.
@@ -285,11 +277,11 @@ fn another_kind_of_wait_starts_the_time_again() {
             rig.pass(Duration::from_secs(2));
             rig.step(Input::Worked(work, Some(WorkDone::Read(None))));
         }
-        did(&mut rig);
+        rig.took();
         rig.pass(just_under(HANDLING_DEADLINE));
-        assert_eq!(did(&mut rig), [""; 0]);
+        assert_eq!(rig.took(), [""; 0]);
         rig.pass(Duration::from_micros(1));
-        assert_eq!(did(&mut rig), ["say over"]);
+        assert_eq!(rig.took(), ["say over", "cancel 40 Withdrawn"]);
     }
 }
 
@@ -302,10 +294,10 @@ fn a_read_goes_on_under_a_pop_up_its_window_owns() {
         rig.goes_to(&[1]);
         rig.step(Input::Probe(reads(window)));
         rig.step(Input::Probe(says("next")));
-        did(&mut rig);
+        rig.took();
         rig.goes_to(&[2, 1]);
         rig.pass(SWITCHED);
-        assert_eq!(did(&mut rig), [""; 0]);
+        assert_eq!(rig.took(), [""; 0]);
     }
 }
 
@@ -318,7 +310,7 @@ fn a_read_is_sent_whatever_window_an_event_says_is_in_front() {
     rig.item(Peer::Listener, follow, front);
     rig.step(Input::Probe(reads(1)));
     rig.pass(CHECK * 2);
-    assert_eq!(did(&mut rig), ["ask 40 Activate"]);
+    assert_eq!(rig.took(), ["ask 40 Activate"]);
 }
 
 #[test]
@@ -327,10 +319,10 @@ fn a_switch_alone_stops_no_records_request() {
     rig.up(APP);
     rig.goes_to(&[1]);
     call(&mut rig, 1);
-    did(&mut rig);
+    rig.took();
     rig.goes_to(&[3]);
     rig.pass(SWITCHED);
-    assert_eq!(did(&mut rig), [""; 0]);
+    assert_eq!(rig.took(), [""; 0]);
     rig.answer(APP, activated());
     assert_eq!(rig.woke(), [Woke::Answered]);
 }
@@ -364,7 +356,8 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
         assert_eq!(rig.took(), ended, "{read} {focused:?} {front:?}");
         if !ends {
             rig.pass(HANDLING_DEADLINE);
-            assert!(rig.took().contains(&"say NotResponding".to_owned()));
+            let late = ["say NotResponding", "cancel 40 Withdrawn"];
+            assert_eq!(rig.took(), late, "{read} {focused:?} {front:?}");
         }
     }
 }
@@ -475,12 +468,12 @@ fn a_switch_ends_no_healthy_copy() {
     rig.pass(CHECK * 3 + CHECK / 2);
     rig.answer(APP, activated());
     rig.goes_to(&[3]);
-    did(&mut rig);
+    rig.took();
     rig.pass(just_under(CHECK));
-    assert_eq!(did(&mut rig), [""; 0]);
+    assert_eq!(rig.took(), [""; 0]);
     let work = rig.work.expect("work began");
     rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
-    assert_eq!(did(&mut rig), ["say ()"]);
+    assert_eq!(rig.took(), ["say ()"]);
 }
 
 /// Ending it by time needs no window in front, and a focus has no limit.
@@ -494,10 +487,10 @@ fn work_with_no_focus_ends_at_the_deadline() {
         rig.front = None;
         rig.probe(copy);
         rig.pass(just_under(HANDLING_DEADLINE));
-        assert_eq!(did(&mut rig), [""; 0]);
+        assert_eq!(rig.took(), [r#"work WriteClipboard("text")"#]);
         rig.pass(Duration::from_micros(1));
         let ended: &[&str] = if focused { &[] } else { &["abandon work"] };
-        assert_eq!(did(&mut rig), ended);
+        assert_eq!(rig.took(), ended);
     }
 }
 
@@ -594,12 +587,12 @@ fn a_request_frees_its_reader_half_a_second_after_it_was_sent() {
     rig.step(Input::Probe(reads(3)));
     rig.pass(CHECK + CHECK / 2);
     rig.ready(APP);
-    did(&mut rig);
+    rig.took();
     rig.pass(CHECK / 2);
     assert_eq!(rig.checked.len(), 2);
-    assert_eq!(did(&mut rig), [""; 0]);
+    assert_eq!(rig.took(), [""; 0]);
     rig.pass(CHECK);
-    assert_eq!(did(&mut rig), ["stop"]);
+    assert_eq!(rig.took(), ["cancel 40 ForegroundStop"]);
 }
 
 /// What withdraws a request about window 1.
@@ -629,12 +622,11 @@ fn a_withdrawn_request_in_the_way_is_stopped_whatever_withdrew_it() {
     for (name, withdraws) in withdrawals {
         let mut rig = in_window(3);
         withdraws(&mut rig);
-        did(&mut rig);
+        rig.took();
         rig.step(Input::Probe(reads(3)));
         rig.pass(SWITCHED);
-        let mut stopped = did(&mut rig);
-        stopped.sort();
-        assert_eq!(stopped, ["ask 40 Activate", "stop"], "{name}");
+        let stopped = ["ask 40 Activate", "cancel 40 ForegroundStop"];
+        assert_eq!(rig.took(), stopped, "{name}");
     }
 }
 
@@ -666,10 +658,14 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
         rig.step(Input::Probe(reads(3)));
         shows(&mut rig);
         rig.step(Input::Probe(reads(3)));
-        did(&mut rig);
+        rig.took();
         rig.pass(SWITCHED);
-        let stopped: &[&str] = if forgotten { &[] } else { &["stop"] };
-        assert_eq!(did(&mut rig), stopped, "{name}");
+        let stopped: &[&str] = if forgotten {
+            &[]
+        } else {
+            &["cancel 40 ForegroundStop"]
+        };
+        assert_eq!(rig.took(), stopped, "{name}");
     }
 }
 
@@ -748,10 +744,14 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
             rig.item(Peer::Listener, follow, gone);
         }
         asks_of(&mut rig, 0);
-        did(&mut rig);
+        rig.took();
         rig.pass(CHECK);
-        let stopped: &[&str] = if exits { &[] } else { &["stop"] };
-        assert_eq!(did(&mut rig), stopped);
+        let stopped: &[&str] = if exits {
+            &[]
+        } else {
+            &["cancel Listener ForegroundStop"]
+        };
+        assert_eq!(rig.took(), stopped);
     }
 }
 
@@ -765,9 +765,9 @@ fn an_older_result_forgets_no_newer_withdrawn_request() {
     rig.pass(CHECK);
     rig.send(rig.generation(APP), fixtures::ended(older, activated()));
     rig.step(Input::Probe(reads(3)));
-    did(&mut rig);
+    rig.took();
     rig.pass(CHECK);
-    assert_eq!(did(&mut rig), ["stop"]);
+    assert_eq!(rig.took(), ["cancel 40 ForegroundStop"]);
 }
 
 #[test]
@@ -804,9 +804,9 @@ fn a_withdrawn_watch_in_the_way_is_stopped_once() {
     focus(&mut rig, 1);
     // The user goes to window 3, where the focus is not found.
     rig.change(|core| core.commit_focus_fixture(None, fixtures::window(3)));
-    did(&mut rig);
+    rig.took();
     rig.goes_to(&[3]);
     rig.step(Input::Probe(reads(3)));
     rig.pass(SWITCHED);
-    assert_eq!(did(&mut rig), ["ask 40 Activate", "stop"]);
+    assert_eq!(rig.took(), ["ask 40 Activate", "cancel 40 ForegroundStop"]);
 }

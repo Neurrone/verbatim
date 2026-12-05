@@ -862,7 +862,7 @@ fn a_request_from_outside_the_queue_on_the_plain_node_is_answered_with_nothing_s
                         top_level: GHOST,
                         root_owner: GHOST,
                         process: Some(APP),
-                        program: None,
+                        program: verbatim_model::request::ProgramOf::NotRead,
                         thread: 41,
                         desktop: false,
                     },
@@ -1149,7 +1149,7 @@ fn the_plain_reader_answers_each_operation_from_the_ghosts_facts() {
         top_level: GHOST,
         root_owner: GHOST,
         process: Some(APP),
-        program: None,
+        program: verbatim_model::request::ProgramOf::NotRead,
         thread: 41,
         desktop: false,
     };

@@ -2,25 +2,27 @@
 //! (`verbatim-reader-rules-rewrite`'s `tests/worlds/readers.jsonl`), each
 //! effect asserted.
 
+use std::num::NonZeroU32;
+
 use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    Barrier, BatchStep, Done, Filters, Follow, Followed, Missing, Op, Ping, Read, StepOutcome,
-    Subject, Vitals,
+    Barrier, BatchStep, Done, Filters, Follow, Followed, Missing, NodeRead, Op, Ping, Read,
+    StepOutcome, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{ended, request, result, text};
 use verbatim_model::peer::{
     Answer, CancelReason, EndReason, Id, IdRef, Item, Keeper, Outcome, Part, ProcessKey, Refusal,
-    Tell, Time, Token, Told,
+    Running, Tell, Time, Token, Told,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
-use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
+use verbatim_model::request::{FollowGroup, MsaaIds, NodeWindow, Probe, ProgramOf};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
 use verbatim_reader_rules_rewrite::event::{
-    About, Front, Heard, Msaa, Object, Running, acceptance, named_window,
+    About, Front, Heard, Msaa, Object, acceptance, named_window,
 };
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
 use verbatim_reader_rules_rewrite::values::uia;
@@ -65,8 +67,8 @@ struct Served {
 }
 
 fn running(created: u64) -> Running {
-    Running {
-        created: Some(created),
+    Running::Opened {
+        created,
         identity: "notepad".to_owned(),
     }
 }
@@ -128,7 +130,7 @@ impl Served {
             kind,
             process: self.process.0,
             running: self.process.1.clone(),
-            thread: 8124,
+            thread: NonZeroU32::new(8124),
             at: Time(self.now),
             hung: None,
             cached: PropertyValues::default(),
@@ -328,10 +330,17 @@ fn a_second_follow_of_the_desktop_is_refused_and_the_first_goes_on() {
     let refused = Outcome::Refused(Refusal::Unsupported);
     assert_eq!(served.bench.did(), [Did::Sent(ended(request(11), refused))]);
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
-    let sent = served.bench.sent();
-    assert!(sent.iter().all(|answer| answer.number == request(10)));
-    let told: Vec<_> = sent.into_iter().filter_map(event).collect();
-    assert_eq!(told.len(), 1);
+    let did = served.bench.did();
+    let numbers = did.iter().map(|did| match did {
+        Did::Sent(answer) => Some(answer.number),
+        _ => None,
+    });
+    assert_eq!(
+        numbers.collect::<Vec<_>>(),
+        [None, Some(request(10)), Some(request(10))]
+    );
+    let awaits = format!("{:?}", Did::Awaits(KEY));
+    assert_eq!(summary(did), [&awaits, "told 8120 notepad", "told Alert"]);
 }
 
 #[test]
@@ -352,8 +361,8 @@ fn a_process_is_told_before_its_first_event() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     let process = Item::Process {
-        process: KEY,
-        identity: "notepad".to_owned(),
+        pid: PROCESS,
+        running: running(1),
     };
     assert_eq!(
         served.bench.did(),
@@ -370,11 +379,8 @@ fn a_process_is_told_before_its_first_event() {
         ]
     );
     served.input(Input::Exited(KEY));
-    let gone = Item::ProcessExited { pid: PROCESS };
-    let Some(Did::Sent(told)) = served.bench.did().into_iter().next() else {
-        panic!("nothing was told");
-    };
-    assert!(matches!(told.part, Part::Item { item, .. } if text(&item) == text(&gone)));
+    // The reading worker, whose application it was, ends with it.
+    assert_eq!(summary(served.bench.did()), ["exited 8120", "Ended(2)"]);
 }
 
 /// What was done, with each process and event told named by its pid or kind.
@@ -382,13 +388,20 @@ fn summary(did: Vec<Did>) -> Vec<String> {
     let did = did.into_iter().map(|did| match did {
         Did::Sent(answer) => match answer.part {
             Part::Item {
-                item: Item::Process { process, identity },
+                item: Item::Process { pid, running },
                 ..
-            } => format!("told {} {identity}", process.pid.0),
+            } => match running {
+                Running::Opened { identity, .. } => format!("told {} {identity}", pid.0),
+                Running::Unopenable => format!("told {} unopenable", pid.0),
+            },
             Part::Item {
                 item: Item::Event(tell),
                 ..
             } => format!("told {:?}", tell.kind),
+            Part::Item {
+                item: Item::ProcessExited { pid },
+                ..
+            } => format!("exited {}", pid.0),
             Part::Final(_) => format!("answered {}", answer.number.0),
             part @ Part::Item { .. } => format!("{part:?}"),
         },
@@ -397,10 +410,31 @@ fn summary(did: Vec<Did>) -> Vec<String> {
     did.collect()
 }
 
+/// What a worker numbered `worker` answers a read of the document focused
+/// in the world, which reads no property.
+fn edit_read(worker: u64) -> String {
+    let window = NodeWindow {
+        handle: WindowHandle(31),
+        top_level: NOTEPAD,
+        root_owner: NOTEPAD,
+        process: Some(PROCESS),
+        program: ProgramOf::Owner(PROCESS),
+        thread: 8124,
+        desktop: false,
+    };
+    let node = IdRef::sent(Id::mint(Keeper::Worker(worker), 0), Some(window));
+    let values = PropertyValues::default();
+    text(&[Done::Read(NodeRead {
+        node,
+        window,
+        values,
+    })])
+}
+
 /// A console's host, whose events name its client's windows.
 fn conhost() -> (Pid, Option<Running>) {
-    let running = Running {
-        created: Some(1),
+    let running = Running::Opened {
+        created: 1,
         identity: "conhost".to_owned(),
     };
     (Pid(9000), Some(running))
@@ -485,6 +519,35 @@ fn an_owners_read_replaces_no_process_known_by_its_id() {
     );
 }
 
+/// A worker's read of an owner created after the one its root knows by that
+/// id says the known one has exited, as Windows gives an ended process's id
+/// to a later one: the root drops the known one and tells it exited, then
+/// tells the new one, before the event that names its window.
+#[test]
+fn an_owners_read_of_a_later_process_replaces_the_one_known_by_its_id() {
+    let mut served = Served::following(&[]);
+    served.process = (PROCESS, Some(running(0)));
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    served.process = conhost();
+    served.bench.did();
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    assert_eq!(
+        summary(served.bench.did()),
+        [
+            format!("{:?}", Did::Awaits(HOST)),
+            format!("{:?}", Did::Started(CHECK)),
+            format!("{:?}", Did::Started(READING)),
+            "told 9000 conhost".to_owned(),
+            format!("{:?}", Did::Gave(CHECK, Given::Check)),
+            format!("{:?}", Did::Awaits(KEY)),
+            "exited 8120".to_owned(),
+            "told 8120 notepad".to_owned(),
+            "told UiaFocus".to_owned(),
+        ]
+    );
+}
+
 #[test]
 fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
     let mut served = Served::following(&[]);
@@ -496,7 +559,10 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
         panic!("{told:?}");
     };
     assert_eq!(facts.window.handle, WindowHandle(31));
-    assert_eq!((told.thread, &told.cached.0), (8124, &Vec::new()));
+    assert_eq!(
+        (told.thread, &told.cached.0),
+        (NonZeroU32::new(8124), &Vec::new())
+    );
     let checked = told.checked.expect("its calls");
     let probe = Probe {
         window: WindowHandle(31),
@@ -522,7 +588,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(2))]);
     served.work();
     let done = served.bench.result(2);
-    assert!(matches!(done.as_slice(), [Done::Read(_)]), "{done:?}");
+    assert_eq!(text(&done), edit_read(READING));
     served.bench.no_misses();
 }
 
@@ -608,7 +674,7 @@ fn a_foreground_stop_loses_no_element_the_root_keeps() {
     assert_eq!(served.bench.did(), [Did::Gave(NEXT, Given::Steps(3))]);
     served.work();
     let done = served.bench.result(3);
-    assert!(matches!(done.as_slice(), [Done::Read(_)]), "{done:?}");
+    assert_eq!(text(&done), edit_read(NEXT));
     served.input(Input::Completed(late.0, late.1));
     assert_eq!(
         served.bench.did(),
@@ -629,16 +695,14 @@ fn a_request_ends_when_its_process_does() {
     let late = served.bench.run(0).expect("a job");
     served.bench.did();
     served.input(Input::Exited(KEY));
+    // The request is answered not there, and the busy worker releases its
+    // element, and what it read, and ends once its call returns.
     let did = served.bench.did();
-    let [Did::Sent(answer), Did::Sent(exited), rest @ ..] = did.as_slice() else {
-        panic!("{did:?}");
-    };
-    assert_eq!(text(answer), text(&ended(request(2), Outcome::NotThere)));
-    let gone = Item::ProcessExited { pid: PROCESS };
-    assert!(matches!(&exited.part, Part::Item { item, .. } if text(item) == text(&gone)));
-    // The busy worker releases its element, and what it read, and ends once
-    // its call returns.
-    assert_eq!(rest, [Did::Ended(CHECK)]);
+    assert_eq!(
+        text(&did[0]),
+        text(&Did::Sent(ended(request(2), Outcome::NotThere)))
+    );
+    assert_eq!(summary(did), ["answered 2", "exited 8120", "Ended(1)"]);
     served.input(Input::Completed(late.0, late.1));
     served.work();
     assert_eq!(
@@ -703,11 +767,8 @@ fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
     served.bench.did();
     both(&mut served, 4);
     let did = served.bench.did();
-    let [Did::Sent(told), barrier] = did.as_slice() else {
-        panic!("{did:?}");
-    };
-    assert!(matches!(told.part, Part::Item { .. }), "{told:?}");
-    assert_eq!(*barrier, answered(4, Done::Barrier(())));
+    assert_eq!(did.get(1), Some(&answered(4, Done::Barrier(()))));
+    assert_eq!(summary(did), ["told UiaFocus", "answered 4"]);
 }
 
 #[test]
@@ -726,9 +787,12 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
         served.send(number + 1, vec![step(Barrier {}.into())]);
         assert_eq!(served.bench.did(), []);
         served.cancel(number, reason);
-        let did = served.bench.did();
+        // A foreground stop also starts the worker that replaces the one
+        // stopped.
+        let started = (reason == CancelReason::ForegroundStop).then_some(Did::Started(NEXT));
         let barrier = answered(number + 1, Done::Barrier(()));
-        assert!(did.contains(&barrier), "{did:?}");
+        let did: Vec<_> = started.into_iter().chain([barrier]).collect();
+        assert_eq!(served.bench.did(), did);
         served.input(Input::Completed(worker, late));
         served.work();
     }
@@ -954,21 +1018,17 @@ fn a_process_with_a_reused_id_ends_the_one_before() {
     let mut served = Served::following(&[]);
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     served.bench.did();
-    let process = ProcessKey {
-        created: Some(2),
-        ..KEY
-    };
     served.process.1 = Some(running(2));
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     let told = items(served.bench.sent());
     let [exited, known, Item::Event(_)] = told.as_slice() else {
         panic!("{told:?}");
     };
-    let identity = "notepad".to_owned();
-    assert_eq!(
-        text(&[exited, known]),
-        text(&[gone(), Item::Process { process, identity }])
-    );
+    let process = Item::Process {
+        pid: PROCESS,
+        running: running(2),
+    };
+    assert_eq!(text(&[exited, known]), text(&[gone(), process]));
     // The old one's exit, told late, is not the new one's.
     served.input(Input::Exited(KEY));
     assert_eq!(served.bench.did(), []);

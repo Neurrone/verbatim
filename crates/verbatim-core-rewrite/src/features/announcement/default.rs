@@ -21,7 +21,13 @@ pub async fn gain_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<Verdict,
 }
 
 /// `event_focusEntered`, 1358 to 1363.
-// TODO(port): the cut for a menu, and the presentable ancestor spoken.
+// TODO(port): the cut for a menu, and the presentable ancestor spoken for
+// `FOCUSENTERED`, which also caches its name, role, states and description
+// (`speech/speech.py` 969 to 970); until then a later change of an ancestor
+// is diffed against nothing cached. It needs `isPresentableFocusAncestor`
+// and `presentationType` (`NVDAObjects/__init__.py` 1164 to 1178 and 910 to
+// 979, with the UIA and MSAA overrides), which read more than a line entry
+// keeps.
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
 pub async fn focus_entered(_cx: &mut Cx, _on: &On, _ancestor: &Entered) -> Result<Verdict, Ended> {
     Ok(Verdict::Pass)

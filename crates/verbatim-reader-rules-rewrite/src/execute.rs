@@ -18,7 +18,7 @@ use crate::arena::{Arena, Held, Names, Node};
 use crate::event::read_program;
 use crate::node::Finder;
 use crate::platform::{self, CallError, Platform, Transit};
-use crate::run::{Found, Opened, Run};
+use crate::run::{Found, Opened, Owners, Run};
 use crate::text::Miss;
 use crate::values::{self, Object, cache_for};
 
@@ -120,12 +120,13 @@ impl<P: Platform> Segment<'_, P> {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unanswered) => unanswered.into(),
             };
-            let programs = &mut self.run.programs;
-            outcome.names_ids(&mut |named| {
-                if let Some(window) = named.window() {
-                    read_program(platform, programs, &window);
-                }
-            });
+            if let Owners::Read(programs) = &mut self.run.owners {
+                outcome.names_ids(&mut |named| {
+                    if let Some(window) = named.window() {
+                        read_program(platform, programs, &window);
+                    }
+                });
+            }
             self.run.answer_with(outcome, found);
         }
     }

@@ -148,7 +148,7 @@ pub(crate) fn took(cx: &mut Cx, event: &Event<On>) {
             };
             cx.change(move |core| core.features.probe.tell(kind, element));
         }
-        On::Ancestor(_) | On::Node(_) => {}
+        On::Ancestor(_) => {}
     }
 }
 

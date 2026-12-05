@@ -17,12 +17,12 @@ use verbatim_world::{
     Range, Refusal, Server, SimTime, Walk as Step,
 };
 
-use crate::event::Running;
 use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
     ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::values::uia;
+use verbatim_model::peer::Running;
 
 /// The properties the readers read, by UI Automation's names for them.
 const PROPERTIES: &[(i32, &str)] = &[
@@ -511,13 +511,7 @@ impl Platform for WorldPlatform {
     fn running(&mut self, process: Pid) -> Option<Running> {
         let Pid(pid) = process;
         let process = self.read(|server, now| server.process(now, pid)).ok()?;
-        (process.event == ProcessEvent::Start).then(|| Running {
-            created: process.created,
-            identity: match process.refused {
-                Some(_) => String::new(),
-                None => process.identity,
-            },
-        })
+        (process.event == ProcessEvent::Start).then(|| running(process))
     }
 
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
@@ -617,5 +611,69 @@ impl Platform for WorldPlatform {
         let id = object.id;
         let focus = self.read(|server, now| server.object_focus(now, id))?;
         Ok(focus.map(reached))
+    }
+}
+
+/// What Windows says of a recorded process: one the recorder could open, with
+/// its creation time, or one it refused, of which Windows says only the
+/// name, which Verbatim does not read.
+///
+/// # Panics
+///
+/// If the record is broken: neither refused nor given its creation time,
+/// which the recorder writes only of a process it was refused.
+#[must_use]
+pub fn running(process: verbatim_world::format::Process) -> Running {
+    match (process.refused, process.created) {
+        (None, Some(created)) => Running::Opened {
+            created,
+            identity: process.identity,
+        },
+        (Some(_), _) => Running::Unopenable,
+        (None, None) => {
+            panic!(
+                "the recorded process {process:?} was neither refused nor given its creation time"
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_world::format::{Helper, Process, ProcessEvent, WorldTime};
+
+    use super::*;
+
+    fn process(refused: Option<i32>, created: Option<u64>) -> Process {
+        Process {
+            t: WorldTime(5),
+            ended: None,
+            pid: 7,
+            refused,
+            created,
+            image: "app.exe".to_owned(),
+            identity: "app".to_owned(),
+            event: ProcessEvent::Start,
+            helper: Helper::Absent,
+            product: None,
+            version: None,
+            architecture: None,
+        }
+    }
+
+    #[test]
+    fn a_process_opened_or_refused_is_running_as_recorded() {
+        let opened = Running::Opened {
+            created: 9,
+            identity: "app".to_owned(),
+        };
+        assert_eq!(running(process(None, Some(9))), opened);
+        assert_eq!(running(process(Some(-5), None)), Running::Unopenable);
+    }
+
+    #[test]
+    #[should_panic(expected = "pid: 7")]
+    fn a_process_neither_refused_nor_given_its_creation_time_is_a_broken_record() {
+        let _ = running(process(None, None));
     }
 }

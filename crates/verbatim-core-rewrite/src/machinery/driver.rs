@@ -15,10 +15,10 @@ use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
     HeldView, IdRef, Item, Node, Outcome, Part, PeerGeneration, ProcessKey, RequestNumber, Role,
-    Time, ToPeer, Unanswered, WINDOW,
+    Tell, Time, ToPeer, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
-use verbatim_model::request::FollowGroup;
+use verbatim_model::request::{FollowGroup, ProgramOf};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
@@ -44,7 +44,9 @@ use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after}
 use super::what::On;
 use super::work::{ShellWork, WorkDone};
 use crate::core::Core;
-use crate::features::{FocusSlot, Job, probe};
+#[cfg(any(test, feature = "sim"))]
+use crate::features::probe;
+use crate::features::{FocusSlot, Job};
 
 mod check;
 pub(super) mod runner;
@@ -94,6 +96,7 @@ pub enum Input {
     /// The time of the last [`Effect::WakeAt`] came.
     Time,
     /// A probe to queue.
+    #[cfg(any(test, feature = "sim"))]
     Probe(probe::Job),
 }
 
@@ -267,15 +270,49 @@ struct Told {
     name: AppName,
 }
 
+/// Which kind of request carries an item: what decides which items it may
+/// carry.
+#[derive(Clone, Copy)]
+enum Carrier {
+    /// A watch on an object.
+    Watch,
+    /// The listener's watch on the desktop.
+    Desktop,
+    /// A `Serve` of a process.
+    Serve,
+    /// The speech process's `Listen`.
+    Listen,
+    /// Any other, which carries no item.
+    Other,
+}
+
+impl Carrier {
+    const fn of(owner: &Owner) -> Self {
+        match owner {
+            Owner::Watch(_) => Self::Watch,
+            Owner::Desktop(_) => Self::Desktop,
+            Owner::Serve(_) => Self::Serve,
+            Owner::Listen(_) => Self::Listen,
+            Owner::Front(_) | Owner::Call(_) | Owner::Ping(_) | Owner::Filters(_) => Self::Other,
+        }
+    }
+}
+
 impl Shared {
     /// Tells the speech process the profile stack, in order with speech.
     pub(super) fn tell_profiles(&mut self, stack: Stack) {
         self.effects.push(Effect::Profiles(stack));
     }
 
-    /// The name of the program serving a window of `process`.
-    pub(super) fn app_name(&self, process: Option<Pid>) -> AppName {
-        let told = process.and_then(|pid| self.programs.get(&pid));
+    /// The name of the program a window is of. A window whose program was
+    /// not read, or whose program no listener told, names none.
+    // TODO(port): a line an outpost read names the programs the listener
+    // told of, and the others as none, until the listener is asked for them.
+    pub(super) fn app_name(&self, program: ProgramOf) -> AppName {
+        let told = match program {
+            ProgramOf::Owner(pid) => self.programs.get(&pid),
+            ProgramOf::Unreadable | ProgramOf::NotRead => None,
+        };
         told.map_or(AppName::NotTold, |told| told.name.clone())
     }
 }
@@ -494,6 +531,7 @@ impl Shared {
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(number, done) => self.worked(number, done),
             Input::Time => {}
+            #[cfg(any(test, feature = "sim"))]
             Input::Probe(job) => self.queue(job.into()),
         }
     }
@@ -534,7 +572,14 @@ impl Shared {
     /// as a script NVDA found consumes its gesture (`inputCore.py` 646 to
     /// 648); the chord takes its place in the line.
     pub(super) fn emulate(&mut self, emulated: &Emulated) -> Result<(), NeverSent> {
-        let consumed = self.core.queue.key().map(|key| self.core.keys.consume(key));
+        let key = self.core.queue.key();
+        // Its chord goes in the key line, as a job's own key does: after the
+        // keys held ahead of it.
+        if let Some(key) = key {
+            let ahead = self.core.keys.ahead_of(key);
+            self.send_keys(ahead);
+        }
+        let consumed = key.map(|key| self.core.keys.consume(key));
         if consumed == Some(KeyState::Dropped) {
             return Err(NeverSent);
         }
@@ -542,7 +587,7 @@ impl Shared {
         if self.comes_to(resolved, None) == KeyGoes::Yes {
             self.effects.push(Effect::Press(emulated.chord().clone()));
         }
-        let sent = self.core.keys.flush();
+        let sent = self.core.keys.ready();
         self.send_keys(sent);
         Ok(())
     }
@@ -633,10 +678,15 @@ impl Shared {
         self.kill(listener);
     }
 
+    /// Takes an item of the request `number`, by the request that carries it:
+    /// each kind of item belongs to one kind of request, and any other pair
+    /// is a broken message.
     fn item(&mut self, from: PeerGeneration, number: RequestNumber, item: Item) {
-        match item {
+        let up = self.core.links.up(from);
+        let carrier = up.and_then(|up| Some(Carrier::of(&up.out.get(&number)?.owner)));
+        match (carrier, item) {
             // What it is asked waits for its `Ready`.
-            Item::Started { .. } => {
+            (Some(Carrier::Serve), Item::Started { .. }) => {
                 let at = after(self.core.now, HANDLING_DEADLINE);
                 if let Some(Link {
                     state: State::Starting { due, .. },
@@ -646,20 +696,22 @@ impl Shared {
                     *due = Some(self.core.timers.at(at, Timed::Request(number)));
                 }
             }
-            Item::Ready => self.ready(PeerGeneration(number)),
-            Item::Mark { utterance, mark } => {
+            (Some(Carrier::Serve), Item::Ready) => self.ready(PeerGeneration(number)),
+            (Some(Carrier::Listen), Item::Mark { utterance, mark }) => {
                 while let Some(job) = self.core.utterances.reached(utterance, mark) {
                     self.result(Awaited::Utterance(utterance), job);
                 }
             }
             // The jobs of the marks it reached stay in the line.
-            Item::Ended { utterance } => self.core.utterances.forget(utterance),
-            Item::Process { process, identity } => {
-                let name = AppName::parse(&identity);
-                self.programs
-                    .insert(process.pid, Told { key: process, name });
+            (Some(Carrier::Listen), Item::Ended { utterance }) => {
+                self.core.utterances.forget(utterance);
             }
-            Item::ProcessExited { pid } => {
+            (Some(Carrier::Desktop), Item::Process { pid, running }) => {
+                let key = ProcessKey::of(pid, &running);
+                let name = AppName::of(&running);
+                self.programs.insert(pid, Told { key, name });
+            }
+            (Some(Carrier::Desktop), Item::ProcessExited { pid }) => {
                 self.programs.remove(&pid);
                 let gone = Role::Outpost(pid).program();
                 for (_, up) in self.core.links.all_up() {
@@ -667,37 +719,55 @@ impl Shared {
                         .retain(|(_, about)| Some(about.program) != gone);
                 }
             }
-            Item::Event(_) => {
-                if let Item::Event(tell) = &item
-                    && let Payload::DesktopSwitch {
-                        input_desktop_open: false,
-                    } = tell.payload
-                {
-                    // The keys held were not for the desktop in front.
-                    self.core.keys.reset();
-                }
-                let kind = Kind::told(number, &item);
+            (Some(carrier @ (Carrier::Desktop | Carrier::Watch)), Item::Event(tell)) => {
+                self.event(from, number, carrier, tell);
+            }
+            (_, _) => self.log(Decision::Malformed(from, Some(Malformed::Kind))),
+        }
+    }
+
+    /// Queues the job of an event that the follow `number` carries.
+    fn event(
+        &mut self,
+        from: PeerGeneration,
+        number: RequestNumber,
+        carrier: Carrier,
+        tell: Box<Tell>,
+    ) {
+        if !Event::agrees(&tell) {
+            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+            return;
+        }
+        if let Payload::DesktopSwitch {
+            input_desktop_open: false,
+        } = tell.payload
+        {
+            // The keys held were not for the desktop in front.
+            self.core.keys.reset();
+        }
+        let dropped = super::focus::unfocused(tell.checked.as_ref());
+        let kind = Kind::of_event(number, &tell, dropped);
+        let (job, of) = match carrier {
+            Carrier::Watch => {
                 let up = self.core.links.up(from);
                 let owner = up.and_then(|up| Some(&up.out.get(&number)?.owner));
-                let (job, of) = match (owner, item) {
-                    (Some(Owner::Watch(each)), Item::Event(tell)) => {
-                        (each(*tell), Some(Awaited::Request(number)))
-                    }
-                    (_, Item::Event(tell)) => {
-                        let Some(event) = Event::parse(*tell) else {
-                            // The desktop's follow names no node.
-                            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
-                            return;
-                        };
-                        (Some(desktop(&kind, event)), None)
-                    }
-                    (_, _) => (None, None),
+                let Some(Owner::Watch(each)) = owner else {
+                    return;
                 };
-                match job {
-                    Some(job) => self.arrive(kind, job, None, of),
-                    None => self.log(Decision::Untaken(number)),
-                }
+                (each(*tell), Some(Awaited::Request(number)))
             }
+            Carrier::Desktop | Carrier::Serve | Carrier::Listen | Carrier::Other => {
+                let Some(event) = Event::parse(*tell) else {
+                    // The desktop's follow names no node.
+                    self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+                    return;
+                };
+                (Some(desktop(&kind, event)), None)
+            }
+        };
+        match job {
+            Some(job) => self.arrive(kind, job, None, of),
+            None => self.log(Decision::Untaken(number)),
         }
     }
 

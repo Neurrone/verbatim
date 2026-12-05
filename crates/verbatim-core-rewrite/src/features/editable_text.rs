@@ -11,11 +11,13 @@ use super::behaviours::Is;
 use crate::core::Core;
 use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, Scope};
 use crate::machinery::cx::Cx;
+use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::{Fault, GaveUp};
 use crate::machinery::focus::FocusNode;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::settings::AllowSkimReadingInSayAll;
 use crate::machinery::speech::Span;
+use crate::machinery::what::{On, ValueChange};
 
 /// An edit field's scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,11 +108,9 @@ impl Entry for Job {
 
 /// The job of a caret key moving by `unit` in the focus, which can be asked
 /// only while its node is found; otherwise the key is not the edit field's.
-fn caret_job(focus: &OnFocus<'_>, press: Pressed, unit: TextUnit) -> Result<super::Job, Pressed> {
-    let Some(on) = focus.focus().node() else {
-        return Err(press);
-    };
-    Ok(Job { on, unit, press }.into())
+fn caret_job(focus: &OnFocus<'_>, press: Pressed, unit: TextUnit) -> Option<super::Job> {
+    let on = focus.focus().node()?;
+    Some(Job { on, unit, press }.into())
 }
 
 /// `_caretMovementScriptHelper` (181 to 192): reads the caret, sends the key
@@ -142,6 +142,8 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
             line: false,
         },
         poll_us: 10_000,
+        // TODO(port): the setting `caretMoveTimeoutMs`, whose default this
+        // is (`editableText.py` 87, `config/configSpec.py` 364).
         bound_us: 100_000,
         events: true,
     };
@@ -151,7 +153,9 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     let text = question.about(|subject| read(subject, at, unit));
     let mut got = cx.send_key_then_ask(question).await?;
     got.get(now)?;
-    // TODO(port): `caretMovementFailed` (189), which no control built fires.
+    // TODO(port): `caretMovementFailed` (`editableText.py` 190 to 191), which
+    // every edit field fires (`NVDAObjects/behaviors.py` 245) and only
+    // browse mode handles (`browseMode.py` 2017), not built.
     if cx.read(Core::command_waits) {
         return Ok(());
     }
@@ -166,6 +170,19 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     };
     cx.say([spoken(&chunk.text, unit)]);
     Ok(())
+}
+
+/// `event_valueChange`: an edit field's value change says nothing, the
+/// default after it skipped, as NVDA's UIA control with a text pattern
+/// ignores it (`NVDAObjects/UIA/__init__.py` 2511 to 2514) and its MSAA
+/// `EditableTextWithAutoSelectDetection` does (`NVDAObjects/IAccessible/__init__.py`
+/// 2019 to 2023).
+// TODO(port): MSAA's `hasContentChangedSinceLastSelection` (2021), which
+// the selection's detection reads, and a UI Automation control with a text
+// pattern whose text is not navigable, which is not an edit field.
+#[expect(clippy::missing_errors_doc, reason = "it never fails")]
+pub async fn value_change(_cx: &mut Cx, _on: &On, _change: &ValueChange) -> Result<Verdict, Ended> {
+    Ok(Verdict::stop(Because::Overridden(Is::EditableText)))
 }
 
 /// The caret of `subject`.

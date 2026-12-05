@@ -430,14 +430,35 @@ fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_defaul
 }
 
 /// The application tells, on the focus's watch `watch`, that `property`
-/// became `value`.
-fn property_now(rig: &mut Rig, watch: RequestNumber, property: PropertyId, value: PropertyValue) {
+/// became `value`, of a control that the tell says has a Value pattern or
+/// not, by `has_value`.
+fn told_now(
+    rig: &mut Rig,
+    watch: RequestNumber,
+    has_value: Option<bool>,
+    (property, value): (PropertyId, PropertyValue),
+) {
     let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 7);
+    tell.cached = PropertyValues(vec![PropertyAnswer {
+        id: PropertyId::HasValuePattern,
+        value: has_value.map(PropertyValue::Flag),
+    }]);
     tell.payload = Payload::PropertyChanged {
         property,
         value: Some(value),
     };
     rig.item(super::APP, watch, Item::Event(Box::new(tell)));
+}
+
+/// The application tells, on the focus's watch `watch`, that `property`
+/// became `value`, of a control with no Value pattern.
+pub(super) fn property_now(
+    rig: &mut Rig,
+    watch: RequestNumber,
+    property: PropertyId,
+    value: PropertyValue,
+) {
+    told_now(rig, watch, Some(false), (property, value));
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -472,24 +493,26 @@ fn a_range_value_told_is_the_value_now_rounded_half_to_even() {
     assert_eq!(rig.took(), said);
 }
 
+/// NVDA's UIA `_get_value` gives the Value pattern's value whenever the
+/// control has one, and a range value only when it does not
+/// (`NVDAObjects/UIA/__init__.py` 2370 to 2375); its `valueChange` for either
+/// property reads that value (`UIAHandler/__init__.py` 227 to 239). So a
+/// slider whose Value says "medium" stays "medium" when its range moves, and
+/// so does a control not told to lack the pattern.
 #[test]
-fn a_value_told_wins_over_a_range_value_told_with_it() {
+fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
     let (mut rig, follow) = super::focus::rig();
     super::focus::first(&mut rig, follow);
     let watch = rig.last(super::APP);
     let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
-    probe::script([says]);
-    let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 7);
-    tell.cached = PropertyValues(vec![PropertyAnswer {
-        id: PropertyId::Value,
-        value: Some(PropertyValue::Text("half".to_owned())),
-    }]);
-    tell.payload = Payload::PropertyChanged {
-        property: PropertyId::RangeValue,
-        value: Some(PropertyValue::Number(Number(50.0))),
-    };
-    rig.item(super::APP, watch, Item::Event(Box::new(tell)));
-    assert_eq!(rig.took(), [r#"say value Some("half")"#]);
+    probe::script([says; 3]);
+    let medium = PropertyValue::Text("medium".to_owned());
+    told_now(&mut rig, watch, Some(true), (PropertyId::Value, medium));
+    let range = || (PropertyId::RangeValue, PropertyValue::Number(Number(51.0)));
+    told_now(&mut rig, watch, Some(true), range());
+    told_now(&mut rig, watch, None, range());
+    let said = [r#"say value Some("medium")"#; 3];
+    assert_eq!(rig.took(), said);
 }
 
 #[test]

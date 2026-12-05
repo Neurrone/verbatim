@@ -11,7 +11,7 @@
 #[cfg(test)]
 use super::probe;
 use crate::features::announcement::default;
-use crate::features::tree_view;
+use crate::features::{editable_text, tree_view};
 use crate::machinery::events::{Entry, entry};
 use crate::machinery::what::{
     Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
@@ -62,7 +62,8 @@ pub const NAME_CHANGE: &[Entry<NameChange>] = &[
 pub const VALUE_CHANGE: &[Entry<ValueChange>] = &[
     Entry::RULES,
     Entry::HOOKS,
-    entry!(default::value_change), // NVDAObjects/__init__.py 1403 to 1407
+    entry!(EditableText => editable_text::value_change), // UIA/__init__.py 2511 to 2514
+    entry!(default::value_change),                       // NVDAObjects/__init__.py 1403 to 1407
     #[cfg(test)]
     entry!(probe::scripted),
 ];

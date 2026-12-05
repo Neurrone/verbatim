@@ -200,7 +200,7 @@ fn window_of(handle: u64, top_level: u64, owner: u64) -> NodeWindow {
         top_level: WindowHandle(top_level),
         root_owner: WindowHandle(owner),
         process: Some(APP),
-        program: None,
+        program: verbatim_model::request::ProgramOf::NotRead,
         thread: 41,
         desktop: false,
     }

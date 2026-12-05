@@ -126,6 +126,10 @@ impl Shared {
         let next = self.core.queue.next()?;
         // NVDA counts a press as its script starts (`scriptHandler.py` 283
         // to 291).
+        // TODO(port): a command pressed again while its own job is paused in
+        // a pump passes its key and runs nothing, uncounted, as NVDA does not
+        // run a script from within itself (`scriptHandler.py` 275 to 278);
+        // built with the first command that pumps.
         if next.kind == Kind::Command {
             let timeout = self.core.setting::<MultiPressTimeout>();
             self.core

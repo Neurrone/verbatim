@@ -936,7 +936,7 @@ fn window(handle: u64) -> NodeWindow {
         top_level: WindowHandle(4),
         root_owner: WindowHandle(4),
         process: Some(APP),
-        program: Some(APP),
+        program: verbatim_model::request::ProgramOf::Owner(APP),
         thread: 41,
         desktop: false,
     }

@@ -37,14 +37,14 @@ static LAYERS: &[Command] = &[
     // Never applies, so the next one does.
     Command::new(
         CommandName::Probe(1),
-        Scope::Focus(Is::EditableText, |_focus, press| Err(press)),
+        Scope::Focus(Is::EditableText, |_focus, _press| None),
         &["kb:a"],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(2),
         Scope::Focus(Is::EditableText, |_focus, press| {
-            Ok(job("edit field", press))
+            Some(job("edit field", press))
         }),
         &["kb:a", "kb:e"],
         Flags::DEFAULT,
@@ -57,7 +57,7 @@ static LAYERS: &[Command] = &[
                 LineNode::Ancestor(ancestor) if ancestor.place() == 1 => "tree item ancestor 1",
                 LineNode::Ancestor(_) => "tree item ancestor further",
             };
-            Ok(job(name, press))
+            Some(job(name, press))
         }),
         &["kb:a", "kb:b"],
         Flags::DEFAULT,
@@ -81,7 +81,7 @@ static LAYERS: &[Command] = &[
                 LineNode::Focus(_) => "edit line focus",
                 LineNode::Ancestor(_) => "edit line ancestor",
             };
-            Ok(job(name, press))
+            Some(job(name, press))
         }),
         &["kb:y"],
         Flags::DEFAULT,

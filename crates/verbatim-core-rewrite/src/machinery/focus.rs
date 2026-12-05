@@ -13,7 +13,6 @@ use std::iter;
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
-use verbatim_model::Pid;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::peer::PropertySet;
 use verbatim_model::peer::batch::{CaretWait, Point, PointOf, StepPlace};
@@ -22,12 +21,12 @@ use verbatim_model::peer::plan::{Prepared, focus_of};
 use verbatim_model::peer::step::CaretWatch;
 use verbatim_model::peer::step::{Ancestors, Found, Line as Walked, Read as ReadStep, Step};
 use verbatim_model::peer::{
-    AfterKey, Answers, Asks, Handle, IdRef, Identity, Node, NotRead, PeerGeneration, Plan, Program,
-    Role, Token, Unanswered,
+    AfterKey, Answers, Asks, Checked, Handle, IdRef, Identity, Node, NotRead, PeerGeneration, Plan,
+    Token, Unanswered,
 };
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::property::{PropertyAnswer, PropertyValues};
-use verbatim_model::request::{FollowGroup, NodeWindow};
+use verbatim_model::request::{FollowGroup, NodeWindow, ProgramOf};
 use verbatim_model::tell::Read;
 
 use super::commands::LineNode;
@@ -74,8 +73,6 @@ enum Now {
 struct Live {
     /// This commit's number, minted by the commit, never sent.
     generation: FocusGeneration,
-    /// The program whose reader told the focus.
-    program: Program,
     /// The focus, then its ancestors.
     line: Line,
     reach: Reach,
@@ -220,16 +217,6 @@ impl Focus {
         self.line().map(|line| &line.focus.window)
     }
 
-    /// The program whose reader told the committed focus, while that reader
-    /// runs.
-    #[must_use]
-    pub fn program(&self) -> Option<Program> {
-        match &self.now {
-            Now::Live(live) => Some(live.program),
-            Now::Starting | Now::Detached(_) => None,
-        }
-    }
-
     /// The committed focus as an event's control.
     pub(in crate::machinery) fn handle(&self) -> Option<FocusHandle> {
         let (of, node) = match &self.now {
@@ -353,6 +340,34 @@ impl Focus {
             .collect()
     }
 
+    /// Each line entry's every field, focus first, as the tests compare the
+    /// record whole: its identity, window, program, read, behaviours and what
+    /// was said of it, the last three as their `Debug` text.
+    #[cfg(test)]
+    pub(crate) fn line_fields(&self) -> Vec<EntryFields> {
+        let line = self.line().into_iter();
+        let entries = line.flat_map(|line| iter::once(&line.focus).chain(&line.ancestors));
+        entries
+            .map(|entry| EntryFields {
+                identity: entry.identity.as_ref().map(|it| format!("{it:?}")),
+                window: entry.window.handle.0,
+                app: format!("{:?}", entry.app),
+                read: format!("{:?}", entry.read),
+                composed: format!("{:?}", entry.composed),
+                reported: format!("{:?}", entry.reported),
+            })
+            .collect()
+    }
+
+    /// The last focus accepted's element, by the listener's id for it.
+    #[cfg(test)]
+    pub(crate) fn accepted_id(&self) -> Option<verbatim_model::peer::Id> {
+        match &self.accepted {
+            LastAccepted::Element { token } => Some(token.id()),
+            LastAccepted::None => None,
+        }
+    }
+
     /// The number of the commit held, live or detached.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
@@ -409,10 +424,13 @@ impl Focus {
     }
 
     /// What the focus job judges a new focus by: the last focus accepted, and
-    /// the stopping points of the line held, while one was accepted.
+    /// the stopping points of the line held, however it was committed, as
+    /// NVDA compares a new focus with whatever ancestors it holds (`api.py`
+    /// 98 to 147).
     fn held(&self) -> Held {
-        let LastAccepted::Element { token } = &self.accepted else {
-            return Held::default();
+        let accepted = match &self.accepted {
+            LastAccepted::Element { token } => Some(token.clone()),
+            LastAccepted::None => None,
         };
         let entries = self.line().into_iter();
         let entries = entries.flat_map(|line| iter::once(&line.focus).chain(&line.ancestors));
@@ -422,7 +440,7 @@ impl Focus {
         });
         let (known, places) = known.unzip();
         Held {
-            accepted: Some(token.clone()),
+            accepted,
             known,
             places,
         }
@@ -434,7 +452,6 @@ impl Focus {
     /// and every commit drops the old watch.
     fn commit(&mut self, generation: FocusGeneration, commit: Commit, reach: Reach) -> Lent {
         let Commit {
-            program,
             focus,
             walked,
             met,
@@ -485,7 +502,6 @@ impl Focus {
         }
         self.now = Now::Live(Box::new(Live {
             generation,
-            program,
             line: Line { focus, ancestors },
             reach,
             late,
@@ -577,6 +593,18 @@ impl LineEntry {
     }
 }
 
+/// A line entry's fields, as [`Focus::line_fields`] gives them.
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct EntryFields {
+    pub(crate) identity: Option<String>,
+    pub(crate) window: u64,
+    pub(crate) app: String,
+    pub(crate) read: String,
+    pub(crate) composed: String,
+    pub(crate) reported: String,
+}
+
 /// What the focus job judges a focus by, read once.
 #[derive(Debug, Default)]
 struct Held {
@@ -586,6 +614,23 @@ struct Held {
     known: Vec<Known>,
     /// The place in the line of the entry each names.
     places: Vec<usize>,
+}
+
+/// Whether a UI Automation focus told with `checked` names an element with
+/// no keyboard focus: NVDA drops one as it arrives, before it is queued
+/// (`NVDAObjects/UIA/__init__.py` 1632 to 1636, judged at
+/// `UIAHandler/__init__.py` 947), so that `isPendingEvents("gainFocus")`
+/// never counts it (`eventHandler.py` 90 to 106). It needs no fact of Core's,
+/// so the queue judges it at arrival.
+pub(in crate::machinery) fn unfocused(checked: Option<&Checked>) -> bool {
+    checked.and_then(|checked| checked.keyboard_focus) == Some(Read::Answered(false))
+}
+
+/// Whether a focus told with `checked` is dropped: its element has no
+/// keyboard focus, or it is the last focus accepted, `accepted`, again.
+fn drops(accepted: Option<&IdRef<Token>>, checked: Option<&Checked>) -> bool {
+    let repeated = accepted.and_then(|token| checked?.kept.of(token));
+    unfocused(checked) || repeated == Some(Read::Answered(true))
 }
 
 /// A control of the line as read, before the commit names its program.
@@ -598,7 +643,6 @@ struct Unnamed {
 /// What a commit writes, besides its node: its entries `Unnamed` as read,
 /// then `LineEntry`s once the commit has named each one's program.
 struct Commit<E = LineEntry> {
-    program: Program,
     focus: E,
     /// The ancestors walked, nearest first.
     walked: Vec<E>,
@@ -610,9 +654,8 @@ struct Commit<E = LineEntry> {
 
 impl Commit<Unnamed> {
     /// Names each entry's program by `name`, from its window's process.
-    fn named(self, name: impl Fn(Option<Pid>) -> AppName) -> Commit {
+    fn named(self, name: impl Fn(ProgramOf) -> AppName) -> Commit {
         let Self {
-            program,
             focus,
             walked,
             met,
@@ -625,7 +668,6 @@ impl Commit<Unnamed> {
             LineEntry::new(unnamed, app)
         };
         Commit {
-            program,
             focus: entry(focus),
             walked: walked.into_iter().map(entry).collect(),
             met,
@@ -710,21 +752,19 @@ impl crate::Core {
 
     /// Commits a focus no reader read, for a test or the simulator: a line of
     /// one entry in `window`, with no identity and nothing read, found as the
-    /// node with its watch's ticket or not found. Its program is its window's
-    /// process. The last focus accepted is left as it was.
+    /// node with its watch's ticket or not found. The last focus accepted is
+    /// left as it was.
     ///
     /// # Panics
     ///
-    /// If `window` names no program's process.
+    /// Never: every property is answered.
     #[cfg(any(test, feature = "sim"))]
-    #[expect(clippy::expect_used, reason = "a fixture's window names its program")]
+    #[expect(clippy::expect_used, reason = "every property is answered")]
     pub fn commit_focus_fixture(
         &mut self,
         reach: Option<(IdRef<Node>, Ticket)>,
         window: NodeWindow,
     ) {
-        let process = window.process.expect("the window of a program");
-        let program = Role::Outpost(process).program().expect("an outpost's");
         let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyAnswer {
             id: *id,
             value: None,
@@ -740,7 +780,6 @@ impl crate::Core {
             read,
         };
         let commit = Commit {
-            program,
             focus: LineEntry::new(unnamed, app),
             walked: Vec::new(),
             met: None,
@@ -916,14 +955,16 @@ async fn gain(mut cx: Cx, event: Event) -> Result<(), GaveUp> {
     loop {
         // Acceptance and the repeat test, judged together, writing nothing.
         // TODO(port): acceptance, docs/parity/focus-events.md "Event acceptance".
+        // TODO(port): NVDA judges the repeat as the focus arrives, against
+        // the last focus queued, `eventHandler.lastQueuedFocusObject`
+        // (`UIAHandler/__init__.py` 902 to 917, `eventHandler.py` 177 to
+        // 183), so a repeat never counts as a focus pending. Core holds no
+        // last focus queued, only the last accepted, so the repeat is judged
+        // here at the job's turn, and a waiting repeat ends a caret watch.
+        // The queue judges only the keyboard focus as the tell arrives
+        // (`unfocused`).
         let held = cx.read(|core| core.focus.held());
-        let checked = event.checked();
-        let unfocused = checked.and_then(|checked| checked.keyboard_focus);
-        let repeated = held
-            .accepted
-            .as_ref()
-            .and_then(|token| checked?.kept.of(token));
-        if unfocused == Some(Read::Answered(false)) || repeated == Some(Read::Answered(true)) {
+        if drops(held.accepted.as_ref(), event.checked()) {
             return Ok(());
         }
         // The read, its walk stopping at the line held.
@@ -970,7 +1011,6 @@ async fn gain(mut cx: Cx, event: Event) -> Result<(), GaveUp> {
         // window").
         let walked = line.ancestors.into_iter().map(Unnamed::of).collect();
         let commit = Commit {
-            program: event.program(),
             focus: Unnamed::of(heard.element),
             walked,
             met,
@@ -1018,6 +1058,13 @@ async fn commit_and_run(cx: &mut Cx, node: Option<IdRef<Node>>, commit: Commit<U
     if cuts {
         cx.with(true, Shared::cut);
     }
+    // TODO(port): the culling of speech for a focus no longer current, which
+    // NVDA does at every commit by default (`eventHandler.py` 388 to 400,
+    // `speech/manager.py` 34 to 36 and 565 to 580): focus speech carries no
+    // subject yet, so each focus's announcement queued is spoken in full.
+    // Its effect is the state plan's `Cull` (`docs/porting/state.md`), owed to
+    // `docs/parity/focus-events.md`, "When speech is cut off, and cancellation
+    // of expired focus speech", built with the focus's speech.
     let (focus, gained, behaviours) = gained;
     let entered = entered
         .into_iter()
@@ -1072,11 +1119,8 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
     // the focus job's should.
     let line = got.get(line)?;
     let met = met(&line, &held.places)?;
-    let program = found.window.process.map(|pid| Role::Outpost(pid).program());
-    let program = program.flatten().ok_or(Unanswered::NotThere)?;
     let walked = line.ancestors.into_iter().map(Unnamed::of).collect();
     let commit = Commit {
-        program,
         focus: Unnamed::of(found),
         walked,
         met,

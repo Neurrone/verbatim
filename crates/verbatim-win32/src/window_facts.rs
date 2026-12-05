@@ -10,7 +10,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use verbatim_model::request::NodeWindow;
+use verbatim_model::request::{NodeWindow, ProgramOf};
 use verbatim_model::tell::{AcceptanceFacts, Hung, Relation, WindowFacet};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules::CONSOLE_WINDOW_CLASS;
@@ -250,7 +250,11 @@ pub fn node_window(reads: &impl WindowReads, window: isize) -> NodeWindow {
         top_level: WindowHandle::from(reads.root(window)),
         root_owner: WindowHandle::from(reads.root_owner(window)),
         process: owner.serving_process(&reads.class(window), reads, None),
-        program: (owner.thread() != 0).then(|| Pid(owner.process())),
+        program: if owner.thread() == 0 {
+            ProgramOf::Unreadable
+        } else {
+            ProgramOf::Owner(Pid(owner.process()))
+        },
         thread: owner.thread(),
         desktop: window == reads.desktop(),
     }
@@ -908,7 +912,7 @@ mod tests {
                 top_level: WindowHandle(1),
                 root_owner: WindowHandle(1),
                 process: Some(Pid(200)),
-                program: Some(Pid(200)),
+                program: ProgramOf::Owner(Pid(200)),
                 thread: 100,
                 desktop: false,
             }

@@ -4,13 +4,14 @@
 //! find.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Id, MergeKey, Merged, Tell, Time, Told};
+use verbatim_model::peer::{Id, MergeKey, Merged, Running, Tell, Time, Told};
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
-use verbatim_model::request::{MsaaIds, NodeWindow, Probe, probe_stands};
+use verbatim_model::request::{MsaaIds, NodeWindow, Probe, ProgramOf, probe_stands};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read, Relation, TellWindow, WindowFacet};
 use verbatim_model::{Pid, Role, WindowHandle};
 
@@ -39,8 +40,8 @@ pub struct About {
     /// What Windows says of that process, `None` once it has ended.
     // PERF(port): read again for each event, as the callback keeps nothing.
     pub running: Option<Running>,
-    /// The thread that raised it, 0 when none is known.
-    pub thread: u32,
+    /// The thread that raised it, when one is known.
+    pub thread: Option<NonZeroU32>,
     /// When it arrived.
     pub at: Time,
     /// Its window, if that was hung then.
@@ -49,15 +50,6 @@ pub struct About {
     pub cached: PropertyValues,
     /// What its kind brings beyond them.
     pub payload: Payload,
-}
-
-/// A process that had not ended as an event arrived.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Running {
-    /// When it was created ([`verbatim_model::peer::ProcessKey`]).
-    pub created: Option<u64>,
-    /// Its executable's name, empty for one that Windows lets no one open.
-    pub identity: String,
 }
 
 /// The processes windows name as their owners
@@ -69,7 +61,7 @@ pub type Programs = BTreeMap<Pid, Running>;
 
 /// Reads the process a window names as its owner into `programs`.
 pub fn read_program<P: Platform>(platform: &mut P, programs: &mut Programs, window: &NodeWindow) {
-    let Some(pid) = window.program else {
+    let ProgramOf::Owner(pid) = window.program else {
         return;
     };
     if let std::collections::btree_map::Entry::Vacant(entry) = programs.entry(pid)
@@ -227,7 +219,7 @@ pub struct CheckedEvent<E> {
 impl<E> EventCheck<E> {
     /// What a newer event replaces it by.
     pub(crate) fn merge_key(&self) -> Option<MergeKey> {
-        let element = Merged::Element(self.runtime_id.clone());
+        let element = Merged::element(self.runtime_id.clone())?;
         self.about.kind.merge_key(&self.about.payload, element)
     }
 }

@@ -3,7 +3,7 @@
 //! rule 7). The driver gives a job its kind by how it arrived.
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{AbortedBy, Item, MergeKey, RequestNumber};
+use verbatim_model::peer::{AbortedBy, MergeKey, RequestNumber, Tell};
 
 /// What a job is to the jobs around it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,12 +19,14 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// The kind of the job of `item`, which `watch` told.
-    pub(crate) fn told(watch: RequestNumber, item: &Item) -> Self {
-        match item {
-            Item::Event(tell) if tell.kind == EventKind::UiaFocus => Self::Focus,
-            Item::Event(tell) => Self::Event(watch, tell.merge_key()),
-            _ => Self::Other,
+    /// The kind of the job of `tell`, which `watch` told: a UI Automation
+    /// focus dropped as it arrives, as `dropped` says, is no focus waiting,
+    /// as NVDA never queues it.
+    pub(crate) fn of_event(watch: RequestNumber, tell: &Tell, dropped: bool) -> Self {
+        match tell.kind {
+            EventKind::UiaFocus if dropped => Self::Other,
+            EventKind::UiaFocus => Self::Focus,
+            _ => Self::Event(watch, tell.merge_key()),
         }
     }
 

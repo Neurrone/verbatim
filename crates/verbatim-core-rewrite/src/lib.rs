@@ -113,10 +113,11 @@
 //! }
 //! ```
 //!
-//! A command that does not apply to the control gives its press back, so
-//! resolution goes on with it to the next layer, never `None`:
+//! A command that does not apply to the control answers `None`, and
+//! resolution goes on to the next layer with a press of its own, since a
+//! press names its command:
 //!
-//! ```compile_fail,E0308
+//! ```
 //! use verbatim_core_rewrite::commands::{Command, Flags, Scope};
 //! use verbatim_core_rewrite::features::{CommandName, behaviours::Is, editable_text::Script};
 //!
@@ -525,6 +526,8 @@
 //! control drops it:
 //!
 //! ```
+//! # #[cfg(feature = "sim")]
+//! # mod example {
 //! use verbatim_core_rewrite::features::FocusSlot;
 //! use verbatim_core_rewrite::{Cx, FocusNode, probe};
 //! use verbatim_model::peer::step::Activate;
@@ -534,6 +537,7 @@
 //!     asked.about(|subject| Activate { subject });
 //!     cx.call_focus(asked, probe::answered).keep_for(FocusSlot::Probe);
 //! }
+//! # }
 //! ```
 //!
 //! Each step of a question has its own answer, so a job gives up only for one
@@ -770,6 +774,7 @@ mod tests;
 
 pub use core::{Core, NotSend};
 pub use features::announcement::{Change, Rewrite};
+#[cfg(any(test, feature = "sim"))]
 pub use features::probe;
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};

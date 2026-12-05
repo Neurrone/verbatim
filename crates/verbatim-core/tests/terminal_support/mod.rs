@@ -72,7 +72,7 @@ pub fn window() -> NodeWindow {
         top_level: WindowHandle(4),
         root_owner: WindowHandle(4),
         process: Some(APP),
-        program: None,
+        program: verbatim_model::request::ProgramOf::NotRead,
         thread: 41,
         desktop: false,
     }

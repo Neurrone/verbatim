@@ -6,6 +6,7 @@
 mod foreground;
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
@@ -13,7 +14,7 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::{
     Ask, Asked, CancelReason, Checked, EndReason, Item, Outcome as Ending, ProcessKey, Refusal,
-    RequestNumber, Tell, Time, ToPeer, Told,
+    RequestNumber, Running, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
@@ -22,7 +23,7 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
-    About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs, Running,
+    About, CheckedEvent, EventCheck, Front, Heard, Msaa, Object, Programs,
 };
 use verbatim_reader_rules_rewrite::execute::of_worker;
 use verbatim_reader_rules_rewrite::platform::Transit;
@@ -138,7 +139,28 @@ fn takes(kind: EventKind, msaa: &mut Msaa) -> bool {
     if of_window {
         ids.object = CLIENT;
     }
-    taken && facts.window.class != "MSNHiddenWindowClass"
+    taken && takes_of_class(kind, ids.object, &facts.window.class)
+}
+
+/// Whether NVDA takes an event of `kind` about `object` in a window of
+/// `class`, by the drops it makes by its window's class
+/// (`IAccessibleHandler/internalWinEventHandler.py` 137 to 170).
+fn takes_of_class(kind: EventKind, object: i32, class: &str) -> bool {
+    let menu = matches!(
+        kind,
+        EventKind::MenuStart | EventKind::MenuEnd | EventKind::PopupStart | EventKind::PopupEnd
+    );
+    let foreground = matches!(kind, EventKind::Foreground | EventKind::ShellForeground);
+    match class {
+        "MSNHiddenWindowClass" => false,
+        // Excel's UI Automation events, proxied into `WinEvent`s, 145 to 150.
+        "EXCEL7" => object <= 0,
+        // The IME candidate window's menu events, 156 to 162.
+        "Microsoft.IME.UIManager.CandidateWindow.Host" => !menu,
+        // Program Manager's and the taskbar's foreground, 163 to 170.
+        "Progman" | "Shell_TrayWnd" => !foreground,
+        _ => true,
+    }
 }
 
 /// Whether an event of this kind is dropped when its window is hung.
@@ -209,7 +231,10 @@ impl<E: Clone> Listener<E> {
                                 .end(number, Ending::Refused(Refusal::Unsupported));
                         }
                         // Nothing is kept for a batch no worker has run.
-                        None => self.advance(self.registering, Run::new(number, due, batch)),
+                        None => {
+                            let run = Run::reading_owners(number, due, batch);
+                            self.advance(self.registering, run);
+                        }
                     },
                     Asked::Serve(_) | Asked::Listen => {
                         self.reader
@@ -350,10 +375,11 @@ impl<E: Clone> Listener<E> {
     /// Knows the processes that windows about to be sent name as their
     /// owners, as it knows an event's: a console window's is its client,
     /// which may never be an event's process. A worker read them before
-    /// what this root has taken since, so one whose id it knows is judged
-    /// by its events and exits alone, and none replaces it. One that has
-    /// exited since it was read is known again, and its wait reports the
-    /// exit at once ([`Effect::Await`]).
+    /// what this root has taken since, so of one whose id it knows, only a
+    /// read of a process created later replaces it, the one it knew having
+    /// exited, as Windows gives an ended process's id to a later one. One
+    /// that has exited since it was read is known again, and its wait
+    /// reports the exit at once ([`Effect::Await`]).
     fn know_programs(&mut self, programs: Programs) {
         let Some(desktop) = &self.desktop else {
             return;
@@ -362,8 +388,15 @@ impl<E: Clone> Listener<E> {
         let ignored = &desktop.filters.ignored;
         let apps = &self.apps;
         let new = programs.into_iter();
+        let newer = |pid: &Pid, running: &Running| match (apps.get(pid), running) {
+            (None, _) => true,
+            (Some(known), Running::Opened { created, .. }) => {
+                known.created.is_some_and(|known| *created > known)
+            }
+            (Some(_), Running::Unopenable) => false,
+        };
         let new: Vec<_> = new
-            .filter(|(pid, _)| !ignored.contains(pid) && !apps.contains_key(pid))
+            .filter(|(pid, running)| !ignored.contains(pid) && newer(pid, running))
             .collect();
         for (pid, running) in new {
             self.tell_process(number, pid, &running);
@@ -372,14 +405,9 @@ impl<E: Clone> Listener<E> {
 
     /// Tells Core of a process it does not know, before what names it.
     fn tell_process(&mut self, number: RequestNumber, pid: Pid, running: &Running) {
-        let process = ProcessKey {
-            pid,
-            created: running.created,
-        };
-        if self.know(process) {
-            let identity = running.identity.clone();
-            let item = Item::Process { process, identity };
-            self.reader.tell(number, item);
+        if self.know(ProcessKey::of(pid, running)) {
+            let running = running.clone();
+            self.reader.tell(number, Item::Process { pid, running });
         }
     }
 
@@ -495,7 +523,7 @@ impl<E: Clone> Listener<E> {
         let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
         let kept = kept.collect();
         if let TellWindow::Found(facts) = &window {
-            about.thread = facts.window.thread;
+            about.thread = NonZeroU32::new(facts.window.thread);
         }
         let checked = Checked {
             probe,
@@ -548,6 +576,54 @@ impl<E: Clone> Listener<E> {
         if let Some(desktop) = &self.desktop {
             let gone = Item::ProcessExited { pid };
             self.reader.tell(desktop.number, gone);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::event_kind::EventKind;
+
+    use super::takes_of_class;
+
+    /// NVDA's drops by the window's class
+    /// (`IAccessibleHandler/internalWinEventHandler.py` 145 to 170), each
+    /// with an event it keeps beside it.
+    #[test]
+    fn events_are_dropped_by_their_windows_class_as_nvda_drops_them() {
+        let cases = [
+            ("EXCEL7", EventKind::NameChange, 3, false),
+            ("EXCEL7", EventKind::NameChange, -4, true),
+            (
+                "Microsoft.IME.UIManager.CandidateWindow.Host",
+                EventKind::PopupStart,
+                -4,
+                false,
+            ),
+            (
+                "Microsoft.IME.UIManager.CandidateWindow.Host",
+                EventKind::MenuEnd,
+                -4,
+                false,
+            ),
+            (
+                "Microsoft.IME.UIManager.CandidateWindow.Host",
+                EventKind::NameChange,
+                -4,
+                true,
+            ),
+            ("Progman", EventKind::Foreground, -4, false),
+            ("Shell_TrayWnd", EventKind::ShellForeground, -4, false),
+            ("Shell_TrayWnd", EventKind::NameChange, -4, true),
+            ("MSNHiddenWindowClass", EventKind::NameChange, -4, false),
+            ("Notepad", EventKind::Foreground, 3, true),
+        ];
+        for (class, kind, object, taken) in cases {
+            assert_eq!(
+                takes_of_class(kind, object, class),
+                taken,
+                "{class} {kind:?} {object}"
+            );
         }
     }
 }

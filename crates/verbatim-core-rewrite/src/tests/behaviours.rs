@@ -16,6 +16,7 @@ use super::focus::{finds, focuses, identified, rig};
 use super::{APP, Rig};
 use crate::features::behaviours::{Behaviours, Is, Judged, Rules};
 use crate::features::focus_text;
+use crate::machinery::events::Because;
 use crate::machinery::events::Outcome as Ran;
 use crate::machinery::what::chosen_told;
 use crate::{Decision, Peer, Verdict};
@@ -109,6 +110,11 @@ const WITH_COUNT: [&str; 5] = [
     "probe::scripted",
 ];
 
+/// NVDA's `TreeViewItem.event_stateChange` calls the default, which says
+/// "expanded", then says the count (`NVDAObjects/IAccessible/sysTreeView32.py`
+/// 216 to 226, `NVDAObjects/__init__.py` 1341 to 1356). The default's
+/// "expanded" is owed until `announcement::speak` speaks (its `TODO(port)`),
+/// so only the count is said here.
 #[test]
 fn a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default() {
     let (mut rig, watch) = commits(control(1, Role::TreeItem, "SysTreeView32", None));
@@ -227,4 +233,46 @@ fn a_progress_bar_outside_the_line_runs_its_entries() {
         let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
         assert_eq!(entries(&mut rig), ran);
     }
+}
+
+/// NVDA's UIA control with a text pattern returns from `event_valueChange`
+/// with no call to the default (`NVDAObjects/UIA/__init__.py` 2511 to 2514),
+/// so an edit field's value change says nothing; any other control's runs
+/// the default.
+#[test]
+fn a_focused_edit_fields_value_change_skips_the_default() {
+    let field = control(1, Role::Document, "RichEditD2DPT", Some(true));
+    let (mut rig, watch) = commits(field);
+    super::events::property_now(
+        &mut rig,
+        watch,
+        PropertyId::Value,
+        PropertyValue::Text("typed".to_owned()),
+    );
+    assert_eq!(rig.took(), Vec::<String>::new());
+    let ran = std::mem::take(&mut rig.ran);
+    let overridden = Ran::Verdict(Verdict::stop(Because::Overridden(Is::EditableText)));
+    let ran: Vec<_> = ran
+        .into_iter()
+        .map(|decision| match decision {
+            Decision::Entry { entry, outcome, .. } => (entry, outcome),
+            other => panic!("only entries: {other:?}"),
+        })
+        .collect();
+    let pass = || Ran::Verdict(Verdict::Pass);
+    let stopped = [
+        ("rules", pass()),
+        ("hooks", pass()),
+        ("editable_text::value_change", overridden),
+    ];
+    assert_eq!(ran, stopped);
+    let (mut rig, watch) = commits(control(1, Role::Button, "Button", Some(false)));
+    super::events::property_now(
+        &mut rig,
+        watch,
+        PropertyId::Value,
+        PropertyValue::Text("on".to_owned()),
+    );
+    let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
+    assert_eq!(entries(&mut rig), ran);
 }

@@ -8,13 +8,13 @@ use verbatim_model::peer::batch::{
     BatchStep, Done, Follow, Followed, Op, Point, Read, ReadText, Subject,
 };
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{IdRef, Time};
+use verbatim_model::peer::{IdRef, Part, Time};
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::tell::{AcceptanceFacts, Payload, TellWindow};
 use verbatim_model::{Pid, TextDetails, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
-use verbatim_reader_rules_rewrite::bench::{Bench, step};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, step};
 use verbatim_reader_rules_rewrite::event::{About, Heard, Object};
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
@@ -22,6 +22,22 @@ use verbatim_world::{Deed, SimTime};
 
 pub const WORLD: &str =
     include_str!("../../../verbatim-reader-rules-rewrite/tests/worlds/readers.jsonl");
+
+/// Each effect, an answer sent by its request's number and whether it is an
+/// item or the request's ending, and any other as its `Debug` text.
+pub fn shape(did: &[Did]) -> Vec<String> {
+    let did = did.iter().map(|did| match did {
+        Did::Sent(answer) => {
+            let part = match answer.part {
+                Part::Item { .. } => "item",
+                Part::Final(_) => "final",
+            };
+            format!("sent {} {part}", answer.number.0)
+        }
+        did => format!("{did:?}"),
+    });
+    did.collect()
+}
 
 /// More jobs than any test gives at one time.
 const MOST_JOBS: usize = 1_000;
@@ -159,7 +175,7 @@ impl Served {
                     kind,
                     process: Pid(8120),
                     running: None,
-                    thread: 8124,
+                    thread: std::num::NonZeroU32::new(8124),
                     at: Time(self.now),
                     hung,
                     cached: PropertyValues::default(),

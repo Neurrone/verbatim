@@ -197,6 +197,9 @@ pub enum Because {
         /// What cancelled it.
         cause: Cause,
     },
+    /// A behaviour's handler replaces those after it, as an NVDA overlay's
+    /// handler that does not call `super()` (Claude, 2026-12-06).
+    Overridden(Is),
     /// The test probe's reason.
     #[cfg(any(test, feature = "sim"))]
     Probe(features::probe::Why),

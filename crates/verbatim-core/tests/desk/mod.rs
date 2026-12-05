@@ -92,7 +92,7 @@ impl App {
             top_level: self.top_level(),
             root_owner: self.top_level(),
             process: Some(self.pid),
-            program: None,
+            program: verbatim_model::request::ProgramOf::NotRead,
             thread: 41,
             desktop: false,
         }

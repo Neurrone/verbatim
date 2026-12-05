@@ -13,6 +13,7 @@ use verbatim_model::tell::Read;
 
 use super::{APP, OTHER, Rig, ids};
 use crate::features::FocusSlot;
+use crate::machinery::focus::EntryFields;
 use crate::probe::{self, Focused};
 use crate::{Decision, Input, Peer};
 
@@ -125,48 +126,101 @@ pub(super) fn rig() -> (Rig, RequestNumber) {
     (rig, follow)
 }
 
-/// The record, whole, as a test compares it.
+/// The record, whole, as a test compares it: each field of the commit held,
+/// every field of each line entry, and the last focus accepted.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Held {
     pub(super) generation: Option<String>,
     pub(super) detached: bool,
     pub(super) node: Option<Id>,
-    pub(super) window: Option<u64>,
-    /// The process of the program whose reader told it.
-    pub(super) program: Option<u32>,
-    /// The names of the focus, then of its ancestors.
-    pub(super) line: Vec<Option<String>>,
+    /// The focus, then its ancestors.
+    pub(super) line: Vec<EntryFields>,
     pub(super) late: Vec<FocusSlot>,
+    pub(super) accepted: Option<Id>,
 }
 
 pub(super) fn held(rig: &mut Rig) -> Held {
     rig.change(|core| {
         let focus = core.focus();
-        let reads = focus.reads().into_iter();
         Held {
             generation: focus.generation().map(|it| format!("{it:?}")),
             detached: focus.detached(),
             node: focus.node().map(|node| node.test_node().id()),
-            window: focus.window().map(|window| window.handle.0),
-            program: focus.program().map(|program| program.process().0),
-            line: reads.map(|read| read.name().cloned()).collect(),
+            line: focus.line_fields(),
             late: focus.late(),
+            accepted: focus.accepted_id(),
         }
     })
 }
 
+/// Nothing was said of a control.
+const NEVER_SAID: &str =
+    "Reported { name: Never, value: Never, states: Never, description: Never }";
+
+/// Control `number` of window 1, as [`control`] reads it, of a program the
+/// listener has not told, with no behaviour; `said` when its focus was
+/// announced, which remembers what was read.
+pub(super) fn entry(number: u64, said: bool) -> EntryFields {
+    let name = format!("Some(\"c{number}\")");
+    let reported = if said {
+        let was = "value: Was(None), states: Was(StateSet(0)), description: Was(None)";
+        format!("Reported {{ name: Was({name}), {was} }}")
+    } else {
+        NEVER_SAID.to_owned()
+    };
+    let unread = "role: None, value: None, states: None, description: None";
+    EntryFields {
+        identity: Some(format!("Identity(Element(RuntimeId([42, {number}])))")),
+        window: 1,
+        app: "NotTold".to_owned(),
+        read: format!("FocusRead {{ fields: FocusReadFields {{ name: {name}, {unread} }} }}"),
+        composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
+        reported,
+    }
+}
+
+/// What a fixture commit holds of its focus, which nothing was read of.
+pub(super) fn fixture_entry() -> EntryFields {
+    let unread = "name: None, role: None, value: None, states: None, description: None";
+    EntryFields {
+        identity: None,
+        window: 1,
+        app: "NotTold".to_owned(),
+        read: format!("FocusRead {{ fields: FocusReadFields {{ {unread} }} }}"),
+        composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
+        reported: NEVER_SAID.to_owned(),
+    }
+}
+
 /// The record after one commit numbered `generation`, of the line `names`,
-/// found as control `found` or not.
+/// whose focus was announced and accepted as a UI Automation focus, found
+/// as control `found` or not.
 pub(super) fn live(generation: u64, found: Option<u64>, names: &[u64]) -> Held {
+    let focus = &names[..names.len().min(1)];
+    live_said(generation, found, names, focus, focus.first().copied())
+}
+
+/// The same, where the controls `said` were announced as the focus, by
+/// this commit or an earlier one whose line it kept, and the last focus
+/// accepted is control `accepted`.
+pub(super) fn live_said(
+    generation: u64,
+    found: Option<u64>,
+    names: &[u64],
+    said: &[u64],
+    accepted: Option<u64>,
+) -> Held {
     let found = found.map(|number| ids(&[number + 100])[0]);
+    let line = names
+        .iter()
+        .map(|number| entry(*number, said.contains(number)));
     Held {
         generation: Some(format!("FocusGeneration({generation})")),
         detached: false,
         node: found,
-        window: Some(1),
-        program: Some(40),
-        line: names.iter().map(|it| Some(format!("c{it}"))).collect(),
+        line: line.collect(),
         late: Vec::new(),
+        accepted: accepted.map(|number| ids(&[number])[0]),
     }
 }
 
@@ -184,7 +238,7 @@ pub(super) fn gained(number: u64, found: bool) -> Focused {
 }
 
 /// The walk stops at these controls' runtime ids, in order.
-fn stops_at(numbers: &[u64]) -> String {
+pub(super) fn stops_at(numbers: &[u64]) -> String {
     let known = numbers.iter().map(|number| {
         verbatim_model::peer::batch::Known::Runtime(RuntimeId(vec![42, runtime(*number)]))
     });
@@ -222,10 +276,9 @@ fn a_first_focus_found_is_watched_cuts_and_enters_every_ancestor() {
             generation: None,
             detached: false,
             node: None,
-            window: None,
-            program: None,
             line: Vec::new(),
             late: Vec::new(),
+            accepted: None,
         }
     );
     let did = gains(&mut rig, follow, 1, (&[2, 3], WalkEnd::Top), 1);
@@ -254,7 +307,9 @@ fn a_focus_inside_the_committed_focus_enters_nothing() {
     first(&mut rig, follow);
     let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(0)), 4);
     assert_eq!(did, JOINED);
-    assert_eq!(held(&mut rig), live(2, Some(4), &[4, 1, 2, 3]));
+    // The old focus, now an ancestor, keeps what was said of it.
+    let kept = live_said(2, Some(4), &[4, 1, 2, 3], &[4, 1], Some(4));
+    assert_eq!(held(&mut rig), kept);
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
 }
 
@@ -366,6 +421,45 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
     }
 }
 
+/// Tab, then a quick Shift+Tab: the focus returns to the last focus accepted
+/// while the newer one is still read. NVDA judges the repeat against the
+/// last focus queued, the newer one (`UIAHandler/__init__.py` 902 to 917), so
+/// it queues the return and says it; the focus job judges it at its turn,
+/// when the newer one is accepted, and reads it.
+#[test]
+fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
+    let (mut rig, follow) = rig();
+    first(&mut rig, follow);
+    focuses(&mut rig, follow, 4, 1);
+    assert_eq!(rig.took(), ["ask Listener Read Ancestors"]);
+    let still = Checked {
+        probe: None,
+        keyboard_focus: None,
+        kept: [(fixtures::sent(1, 1), Read::Answered(true))]
+            .into_iter()
+            .collect(),
+        previous_sibling: None,
+    };
+    let back = focus_tell(1, 1, Some(still));
+    rig.item(Peer::Listener, follow, Item::Event(Box::new(back)));
+    assert_eq!(rig.took(), [""; 0]);
+    hears(&mut rig, 4, 1, &[], WalkEnd::Met(1));
+    assert_eq!(rig.took(), ["ask 40 Read"]);
+    finds(&mut rig, 4, 1);
+    let next = [
+        "ask 40 Follow",
+        "ask Listener Read Ancestors",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(rig.took(), next);
+    hears(&mut rig, 1, 1, &[], WalkEnd::Met(1));
+    assert_eq!(rig.took(), ["ask 40 Read"]);
+    finds(&mut rig, 1, 1);
+    assert_eq!(rig.took(), JOINED[2..]);
+    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
+    assert_eq!(reacted(&mut rig), [gained(4, true), gained(1, true)]);
+}
+
 #[test]
 fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
     let (mut rig, follow) = rig();
@@ -377,7 +471,6 @@ fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
     let detached = Held {
         detached: true,
         node: None,
-        program: None,
         ..live(1, None, &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), detached);
@@ -496,9 +589,11 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
         ["ask 40 Activate", "cancel 40 Withdrawn Withdrawn"]
     );
     assert_eq!(not_focused(&rig), [Decision::NotFocused(FocusSlot::Probe)]);
+    // A fixture commit leaves the last focus accepted as it was.
     let fixture = Held {
         node: None,
-        line: vec![None],
+        line: vec![fixture_entry()],
+        accepted: ids(&[1]).first().copied(),
         ..live(2, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
@@ -525,7 +620,6 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     let detached = Held {
         detached: true,
         node: None,
-        program: None,
         ..live(1, None, &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), detached);
@@ -570,7 +664,7 @@ fn after_a_fixture_commit_the_walk_is_given_no_stops() {
     rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
     let fixture = Held {
         node: None,
-        line: vec![None],
+        line: vec![fixture_entry()],
         ..live(1, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
@@ -594,14 +688,14 @@ fn each_commit_is_numbered_one_more_than_the_last() {
     let detached = Held {
         detached: true,
         node: None,
-        program: None,
         ..live(2, None, &[1, 2, 3])
     };
     assert_eq!(held(&mut rig), detached);
     rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
     let fixture = Held {
         node: None,
-        line: vec![None],
+        line: vec![fixture_entry()],
+        accepted: ids(&[1]).first().copied(),
         ..live(3, None, &[])
     };
     assert_eq!(held(&mut rig), fixture);
@@ -654,6 +748,10 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         rig.answer(APP, Outcome::Result(Results { steps }));
         let label = format!("{identified_read} {has_node}");
         let found = has_node.then_some(1);
-        assert_eq!(held(&mut rig), live(1, found, &[1]), "{label}");
+        let mut expected = live(1, found, &[1]);
+        if !identified_read {
+            expected.line[0].identity = None;
+        }
+        assert_eq!(held(&mut rig), expected, "{label}");
     }
 }

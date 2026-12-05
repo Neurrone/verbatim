@@ -792,7 +792,7 @@ fn read_of(msaa: Option<HeldIds>, runtime_id: Option<RuntimeId>) -> FocusRead {
                     top_level: WindowHandle(4),
                     root_owner: WindowHandle(4),
                     process: Some(Pid(40)),
-                    program: None,
+                    program: verbatim_model::request::ProgramOf::NotRead,
                     thread: 41,
                     desktop: false,
                 },

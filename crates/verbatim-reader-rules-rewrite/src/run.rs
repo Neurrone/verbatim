@@ -50,8 +50,18 @@ pub struct Run<E> {
     pub(crate) kept: Vec<Id>,
     /// What it found, if it opens a follow.
     pub opened: Option<Opened<E>>,
-    /// The owners of the windows its outcomes name.
-    pub(crate) programs: Programs,
+    /// The owners of the windows its outcomes name, read only by the
+    /// listener, which alone tells Core of programs.
+    pub(crate) owners: Owners,
+}
+
+/// Whether a run reads the owners of the windows its outcomes name.
+#[derive(Debug)]
+pub(crate) enum Owners {
+    /// It does, into these.
+    Read(Programs),
+    /// It does not: an outpost's, which tells Core of no program.
+    Unread,
 }
 
 impl<E> Run<E> {
@@ -69,14 +79,28 @@ impl<E> Run<E> {
             found: Vec::new(),
             kept: Vec::new(),
             opened: None,
-            programs: Programs::new(),
+            owners: Owners::Unread,
+        }
+    }
+
+    /// The same, reading the owners of the windows its outcomes name: the
+    /// listener's, which tells Core of each before the answer that names it.
+    #[must_use]
+    pub fn reading_owners(number: RequestNumber, due: Bound, batch: Batch) -> Self {
+        Self {
+            owners: Owners::Read(Programs::new()),
+            ..Self::new(number, due, batch)
         }
     }
 
     /// Takes the processes the windows its outcomes name have as their
-    /// owners, which its root knows before it is answered.
+    /// owners, which its root knows before it is answered; none for a run
+    /// that reads none.
     pub fn take_programs(&mut self) -> Programs {
-        std::mem::take(&mut self.programs)
+        match &mut self.owners {
+            Owners::Read(programs) => std::mem::take(programs),
+            Owners::Unread => Programs::new(),
+        }
     }
 
     /// What it follows, if it opens a follow.

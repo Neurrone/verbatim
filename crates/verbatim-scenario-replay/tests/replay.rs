@@ -69,7 +69,7 @@ fn in_front(replay: &Replay, at: u64) -> NodeWindow {
         top_level: handle,
         root_owner: handle,
         process: Some(Pid(facts.pid)),
-        program: Some(Pid(facts.pid)),
+        program: verbatim_model::request::ProgramOf::Owner(Pid(facts.pid)),
         thread: facts.tid,
         desktop: false,
     }

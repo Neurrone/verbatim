@@ -178,7 +178,7 @@ fn node_window(app: App, win: Win) -> NodeWindow {
         top_level: WindowHandle(win.top),
         root_owner: WindowHandle(win.owner),
         process: Some(app.pid),
-        program: None,
+        program: verbatim_model::request::ProgramOf::NotRead,
         thread: 41,
         desktop: false,
     }

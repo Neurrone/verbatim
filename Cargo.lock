@@ -2000,6 +2000,7 @@ dependencies = [
 name = "verbatim-core-rewrite"
 version = "0.1.0"
 dependencies = [
+ "verbatim-core-rewrite",
  "verbatim-model",
  "workspace-hack",
 ]

@@ -2,8 +2,8 @@
 
 use crate::commands::Pressed;
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{AbortedBy, Item, Outcome, RequestNumber, Tell, fixtures, step};
-use verbatim_model::property::PropertyId;
+use verbatim_model::peer::{AbortedBy, Outcome, RequestNumber, Tell, Told, fixtures, step};
+use verbatim_model::property::{PropertyId, RuntimeId};
 use verbatim_model::tell::Payload;
 
 use super::{
@@ -16,11 +16,11 @@ use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer};
 
 /// One of each kind, the events of the watch `follow`.
 fn kinds(follow: RequestNumber) -> [Kind; 4] {
-    let name = Item::Event(Box::new(fixtures::tell(EventKind::NameChange, 1)));
+    let name = fixtures::tell(EventKind::NameChange, 1);
     [
         Kind::Command,
         Kind::Focus,
-        Kind::told(follow, &name),
+        Kind::of_event(follow, &name, false),
         Kind::Other,
     ]
 }
@@ -107,7 +107,16 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             if let Some(by) = by.filter(|_| name == "caret watch") {
                 let ended = before.awaited().expect("it awaits the watch");
                 assert_eq!(rig.decisions, [Decision::Aborted(ended, by)]);
-                assert_eq!(rig.took()[0], format!("say Ended({by:?})"));
+                let then = match by {
+                    AbortedBy::Command => "say command",
+                    AbortedBy::Focus => "ask Listener Read Ancestors",
+                };
+                let did = [
+                    format!("say Ended({by:?})"),
+                    then.to_owned(),
+                    "cancel 40 Withdrawn".to_owned(),
+                ];
+                assert_eq!(rig.took(), did);
                 if by == AbortedBy::Focus {
                     // The focus job reads the focus's element, which is gone.
                     rig.answer(Peer::Listener, Outcome::NotThere);
@@ -144,7 +153,12 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
     let did = ["ask 40 Caret", "keys held 1", "ask 40 WaitForCaret Visible"];
     assert_eq!(rig.took(), did);
     unheld(&mut rig, says("command"));
-    assert_eq!(rig.took()[0], "say Err(Ended(Command))");
+    let did = [
+        "say Err(Ended(Command))",
+        "say command",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(rig.took(), did);
 }
 
 /// As NVDA does, it names the command, whichever came first.
@@ -159,7 +173,12 @@ fn a_command_is_named_before_a_focus() {
     arrives(&mut rig, follow, &Kind::Command);
     rig.took();
     rig.answer(APP, caret_read());
-    assert_eq!(rig.took()[..2], ["keys held 1", "say Ended(Command)"]);
+    let did = [
+        "keys held 1",
+        "say Ended(Command)",
+        "ask Listener Read Ancestors",
+    ];
+    assert_eq!(rig.took(), did);
 }
 
 #[test]
@@ -189,7 +208,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
 
 #[test]
 fn an_event_replaces_only_one_of_its_watch_and_key() {
-    let told = |watch, tell: Tell| Kind::told(watch, &Item::Event(Box::new(tell)));
+    let told = |watch, tell: Tell| Kind::of_event(watch, &tell, false);
     let changed = |property| {
         let payload = Payload::PropertyChanged {
             property,
@@ -210,4 +229,25 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
     assert!(others.iter().all(|other| !name.replaces(other)));
     let foreground = told(watch, fixtures::foreground(1));
     assert!(!foreground.replaces(&foreground.clone()));
+}
+
+/// An element with an empty runtime id is told from no other
+/// (`Identity::element`), so two of its events never merge: NVDA's queue
+/// merges nothing (`docs/parity/alerts.md`).
+#[test]
+fn an_event_of_an_element_with_an_empty_runtime_id_replaces_none() {
+    let told = |tell: Tell| Kind::of_event(fixtures::request(1), &tell, false);
+    let nameless = || {
+        let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 1);
+        tell.payload = Payload::PropertyChanged {
+            property: PropertyId::Name,
+            value: None,
+        };
+        tell.object = Told::Element {
+            token: fixtures::sent(1, 1),
+            runtime_id: RuntimeId(Vec::new()),
+        };
+        tell
+    };
+    assert!(!told(nameless()).replaces(&told(nameless())));
 }

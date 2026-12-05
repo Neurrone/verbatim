@@ -1352,6 +1352,12 @@ pub mod props {
         Flag
     );
     marker!(
+        /// [`PropertyId::HasValuePattern`].
+        HasValuePattern,
+        bool,
+        Flag
+    );
+    marker!(
         /// [`PropertyId::RangeValue`].
         RangeValue,
         Number,

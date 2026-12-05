@@ -205,11 +205,10 @@ pub struct NodeWindow {
     /// owner (`GetWindowThreadProcessId`), which for a console window is
     /// its client, such as `cmd`, not its console host, as NVDA names a
     /// console window's program (`NVDAObjects/UIA/__init__.py` 2335 to
-    /// 2344). Core names a program's profiles by it, never a reader. `None`
-    /// for no window, and where it was not read: a tell's window facts
-    /// carry none (Claude, 2026-12-05).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program: Option<Pid>,
+    /// 2344). Core names a program's profiles by it, never a reader
+    /// (Claude, 2026-12-05). The old Core's readers read none: `NotRead`.
+    /// A message or file without it fails to parse.
+    pub program: ProgramOf,
     /// The thread Windows names as its owner, which keys its backend
     /// verdict.
     pub thread: u32,
@@ -220,6 +219,19 @@ pub struct NodeWindow {
     /// out of the message when `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub desktop: bool,
+}
+
+/// The program a window is of, as its reader read it
+/// ([`NodeWindow::program`]) (Claude, 2026-12-06).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ProgramOf {
+    /// The process Windows names as the window's owner.
+    Owner(Pid),
+    /// Windows names none, as for a window that has gone.
+    Unreadable,
+    /// It was not read: a window Core makes from a tell's facts, which only
+    /// routes a request, or one read by a reader that reads no program.
+    NotRead,
 }
 
 /// A node's nearest window whose serving process is known, as Core names
@@ -1250,7 +1262,7 @@ mod tests {
                 top_level: WindowHandle(5),
                 root_owner: WindowHandle(5),
                 process: Some(Pid(9)),
-                program: Some(Pid(9)),
+                program: ProgramOf::Owner(Pid(9)),
                 thread: 2,
                 desktop: false,
             },
@@ -1293,6 +1305,22 @@ mod tests {
             answer.named().0,
             [1, 2, 3].map(|number| NodeId::in_outpost(crate::OutpostId(4), number))
         );
+    }
+
+    /// A window's program has no default: a message or file without it is
+    /// broken, never a window whose program was not read.
+    #[test]
+    fn a_window_without_its_program_fails_to_parse() {
+        let window = node_read(1).window;
+        let mut json = serde_json::to_value(window).expect("a window serialises");
+        let parsed: NodeWindow = serde_json::from_value(json.clone()).expect("it parses");
+        assert_eq!(parsed, window);
+        json.as_object_mut()
+            .expect("an object")
+            .remove("program")
+            .expect("it has a program");
+        let error = serde_json::from_value::<NodeWindow>(json).expect_err("no program");
+        assert_eq!(error.to_string(), "missing field `program`");
     }
 
     #[test]

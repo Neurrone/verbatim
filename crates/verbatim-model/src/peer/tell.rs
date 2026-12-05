@@ -1,6 +1,8 @@
 //! The tell: an event a reader heard, as an item of the follow it was heard
 //! under (`docs/design/rewrite/design.md`, "Items").
 
+use std::num::NonZeroU32;
+
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
@@ -20,8 +22,8 @@ pub struct Tell {
     pub kind: EventKind,
     /// The process that serves the object.
     pub process: Pid,
-    /// The thread that raised it, 0 when none is known.
-    pub thread: u32,
+    /// The thread that raised it, when one is known.
+    pub thread: Option<NonZeroU32>,
     /// When the reader received it.
     pub at: Time,
     /// The object it names.
@@ -69,14 +71,28 @@ pub struct MergeKey {
 /// What events are merged by.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Merged {
-    /// An element.
-    Element(RuntimeId),
+    /// An element, made only by [`Merged::element`].
+    Element(ElementKey),
     /// An MSAA object.
     Object(MsaaIds),
     /// The one node of their follow.
     Node,
     /// A window.
     Window(WindowHandle),
+}
+
+/// An element's runtime id, never empty: an element with an empty one is
+/// told from no other, so its events are never merged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElementKey(RuntimeId);
+
+impl Merged {
+    /// The element with `runtime_id`, `None` for an empty one, which nothing
+    /// merges by.
+    #[must_use]
+    pub fn element(runtime_id: RuntimeId) -> Option<Self> {
+        (!runtime_id.0.is_empty()).then_some(Self::Element(ElementKey(runtime_id)))
+    }
 }
 
 impl EventKind {
@@ -120,12 +136,13 @@ impl Tell {
         }
     }
 
-    /// The event's key, `None` for one never merged.
+    /// The event's key, `None` for one never merged, and for an element
+    /// with an empty runtime id.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey> {
         let of = match &self.object {
             Told::Element { runtime_id, .. } | Told::Followed { runtime_id } => {
-                Merged::Element(runtime_id.clone())
+                Merged::element(runtime_id.clone())?
             }
             Told::Msaa(ids) => Merged::Object(*ids),
             Told::Node(_) => Merged::Node,

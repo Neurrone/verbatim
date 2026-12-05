@@ -67,7 +67,8 @@ With the feature `world`, `WorldPlatform` answers the same calls from
 [verbatim-world](verbatim-world.md), and `Bench` runs a root's workers for a
 test and lists every effect. `tests/conformance.rs` holds `WorldPlatform` to a
 recorded world. An element of the world released while its root steps
-(`world::stepping`) panics.
+(`world::stepping`) panics, as does a recorded process neither refused nor
+given its creation time (`world::running`), a broken record.
 
 ## Limits
 

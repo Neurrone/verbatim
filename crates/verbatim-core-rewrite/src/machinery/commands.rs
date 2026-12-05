@@ -61,9 +61,9 @@ impl Command {
     }
 }
 
-/// Where a command applies, and the job it makes there. `Err(press)` says
-/// "not here": the press comes back, since it is not `Clone`, and resolution
-/// goes on to the next layer with it.
+/// Where a command applies, and the job it makes there. `None` says "not
+/// here", and resolution goes on to the command's next binding or the next
+/// layer, each with a press of its own, since a press names its command.
 // TODO(port): the focus's document (`Document`, `scriptHandler.py` 129 to
 // 144) with browse mode, and the modules' layers with the extension host.
 #[derive(Debug)]
@@ -71,16 +71,10 @@ pub enum Scope {
     /// Everywhere: `globalCommands.py`'s.
     Global(fn(Pressed) -> features::Job),
     /// The focus, when it has this behaviour.
-    Focus(
-        Is,
-        fn(&OnFocus<'_>, Pressed) -> Result<features::Job, Pressed>,
-    ),
+    Focus(Is, fn(&OnFocus<'_>, Pressed) -> Option<features::Job>),
     /// The focus or, failing that, its nearest ancestor with this behaviour:
     /// NVDA's `canPropagate` (`scriptHandler.py` 147 to 158).
-    FocusOrAncestor(
-        Is,
-        fn(&OnLine<'_>, Pressed) -> Result<features::Job, Pressed>,
-    ),
+    FocusOrAncestor(Is, fn(&OnLine<'_>, Pressed) -> Option<features::Job>),
     /// A profile's activation (`globalCommands.py` 5652).
     Profiles(fn(Pressed) -> features::Job),
 }
@@ -845,17 +839,17 @@ fn bind(at: At<'_>, command: &'static Command, say_all: SayAllAtPress) -> Option
                 focus: focus.clone(),
                 composed,
             };
-            make(&on, press).ok()?
+            make(&on, press)?
         }
         (Scope::FocusOrAncestor(is, make), At::Focus(focus, composed)) if composed.has(*is) => {
             let at = LineNode::Focus(focus.clone());
-            make(&OnLine { at, composed }, press).ok()?
+            make(&OnLine { at, composed }, press)?
         }
         (Scope::FocusOrAncestor(is, make), At::Ancestor(ancestor, composed))
             if composed.has(*is) =>
         {
             let at = LineNode::Ancestor(ancestor);
-            make(&OnLine { at, composed }, press).ok()?
+            make(&OnLine { at, composed }, press)?
         }
         _ => return None,
     };

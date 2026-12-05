@@ -81,6 +81,16 @@ fn refuse(rig: &mut Rig, refusal: StepRefusal) {
 /// Ends a wait, with the listener's follow given.
 type End = fn(&mut Rig, RequestNumber);
 
+/// What an ending and the job queued after it do, but for the key the job
+/// releases as it gives up.
+type Did = &'static [&'static str];
+
+/// The job queued after the ending speaks, and nothing else is done.
+const NEXT: Did = &["say next"];
+
+/// A request given up for its time or its window is cancelled first.
+const WITHDRAWN: Did = &["cancel 40 Withdrawn", "say next"];
+
 /// Why a question to a reader has no answer: its request, or its step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fails {
@@ -89,111 +99,171 @@ enum Fails {
 }
 
 /// Each way a question to a reader ends with no answer.
-const UNANSWERED: [(Fails, End); 15] = [
-    (Fails::Request(Unanswered::NotThere), |rig, _| {
-        rig.answer(APP, Outcome::NotThere);
-    }),
-    (Fails::Step(StepFailed::NotThere), |rig, _| {
-        step(rig, StepOutcome::NotThere(Missing::Object));
-    }),
-    (Fails::Request(Unanswered::NotResponding), |rig, _| {
-        rig.answer(APP, Outcome::NotResponding);
-    }),
-    (Fails::Request(Unanswered::NotResponding), |rig, _| {
-        rig.pass(HANDLING_DEADLINE);
-    }),
-    (Fails::Step(StepFailed::Failed), |rig, _| {
-        step(rig, StepOutcome::Failed);
-    }),
-    (Fails::Request(Unanswered::Left), |rig, _| {
-        rig.goes_to(&[3]);
-        rig.pass(CHECK * 2);
-    }),
-    (Fails::Request(Unanswered::Malformed), |rig, _| {
-        rig.answer(APP, Outcome::Refused(Refusal::Unsupported));
-    }),
+const UNANSWERED: [(Fails, End, Did); 15] = [
+    (
+        Fails::Request(Unanswered::NotThere),
+        |rig, _| rig.answer(APP, Outcome::NotThere),
+        NEXT,
+    ),
+    (
+        Fails::Step(StepFailed::NotThere),
+        |rig, _| step(rig, StepOutcome::NotThere(Missing::Object)),
+        NEXT,
+    ),
+    (
+        Fails::Request(Unanswered::NotResponding),
+        |rig, _| rig.answer(APP, Outcome::NotResponding),
+        NEXT,
+    ),
+    (
+        Fails::Request(Unanswered::NotResponding),
+        |rig, _| rig.pass(HANDLING_DEADLINE),
+        WITHDRAWN,
+    ),
+    (
+        Fails::Step(StepFailed::Failed),
+        |rig, _| step(rig, StepOutcome::Failed),
+        NEXT,
+    ),
+    (
+        Fails::Request(Unanswered::Left),
+        |rig, _| {
+            rig.goes_to(&[3]);
+            rig.pass(CHECK * 2);
+        },
+        WITHDRAWN,
+    ),
+    (
+        Fails::Request(Unanswered::Malformed),
+        |rig, _| rig.answer(APP, Outcome::Refused(Refusal::Unsupported)),
+        NEXT,
+    ),
     (
         Fails::Step(StepFailed::Refused(StepRefusal::Unsupported)),
-        |rig, _| {
-            refuse(rig, StepRefusal::Unsupported);
-        },
+        |rig, _| refuse(rig, StepRefusal::Unsupported),
+        NEXT,
     ),
     (
         Fails::Step(StepFailed::Refused(StepRefusal::NoText)),
         |rig, _| refuse(rig, StepRefusal::NoText),
+        NEXT,
     ),
     (
         Fails::Step(StepFailed::Refused(StepRefusal::NoSuchUnit)),
-        |rig, _| {
-            refuse(rig, StepRefusal::NoSuchUnit);
-        },
+        |rig, _| refuse(rig, StepRefusal::NoSuchUnit),
+        NEXT,
     ),
     (
         Fails::Step(StepFailed::Refused(StepRefusal::OutsideText)),
-        |rig, _| {
-            refuse(rig, StepRefusal::OutsideText);
-        },
+        |rig, _| refuse(rig, StepRefusal::OutsideText),
+        NEXT,
     ),
-    (Fails::Request(Unanswered::Malformed), |rig, _| {
-        rig.answer(APP, Outcome::Refused(Refusal::Malformed));
-    }),
-    (Fails::Request(Unanswered::Malformed), |rig, _| {
-        let steps = Vec::new();
-        rig.answer(APP, Outcome::Result(Results { steps }));
-    }),
-    (Fails::Request(Unanswered::ReaderEnded), |rig, _| {
-        rig.step(Input::PipeEnded(rig.generation(APP)));
-    }),
-    (Fails::Request(Unanswered::Malformed), |rig, _| {
-        rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
-    }),
+    (
+        Fails::Request(Unanswered::Malformed),
+        |rig, _| rig.answer(APP, Outcome::Refused(Refusal::Malformed)),
+        NEXT,
+    ),
+    (
+        Fails::Request(Unanswered::Malformed),
+        |rig, _| {
+            let steps = Vec::new();
+            rig.answer(APP, Outcome::Result(Results { steps }));
+        },
+        NEXT,
+    ),
+    (
+        Fails::Request(Unanswered::ReaderEnded),
+        |rig, _| rig.step(Input::PipeEnded(rig.generation(APP))),
+        // The ended outpost's replacement is asked for at the next wake.
+        &["say next", "ask Supervisor Serve Outpost(Pid(40))"],
+    ),
+    (
+        Fails::Request(Unanswered::Malformed),
+        |rig, _| rig.answer(APP, Outcome::Ended(EndReason::FollowEnded)),
+        NEXT,
+    ),
 ];
 
 /// The other ways a caret watch does, while it is out.
-const WATCH_ENDS: [(KeyEffect, End); 2] = [
-    (KeyEffect::Ended(AbortedBy::Command), |rig, _| {
-        unheld(rig, says("command"));
-    }),
-    (KeyEffect::Ended(AbortedBy::Focus), |rig, follow| {
-        rig.tell(follow, EventKind::UiaFocus, 1);
-        focus_gone(rig);
-    }),
+const WATCH_ENDS: [(KeyEffect, End, Did); 2] = [
+    (
+        KeyEffect::Ended(AbortedBy::Command),
+        |rig, _| unheld(rig, says("command")),
+        &["say command", "cancel 40 Withdrawn", "say next"],
+    ),
+    (
+        KeyEffect::Ended(AbortedBy::Focus),
+        |rig, follow| {
+            rig.tell(follow, EventKind::UiaFocus, 1);
+            focus_gone(rig);
+        },
+        &[
+            "ask Listener Read Ancestors",
+            "cancel 40 Withdrawn",
+            "say next",
+        ],
+    ),
 ];
 
-/// And the ways it does unasked, from the read before it.
-const NEVER_ASKED: [(KeyEffect, End); 4] = [
-    (KeyEffect::Ended(AbortedBy::Command), |rig, _| {
-        unheld(rig, says("command"));
-        rig.answer(APP, caret_read());
-    }),
-    (KeyEffect::Ended(AbortedBy::Focus), |rig, follow| {
-        rig.tell(follow, EventKind::UiaFocus, 1);
-        rig.answer(APP, caret_read());
-        focus_gone(rig);
-    }),
-    (KeyEffect::KeySent, |rig, _| {
-        rig.pass(RELEASE_AFTER);
-        rig.answer(APP, caret_read());
-    }),
-    (KeyEffect::NeverSent, |rig, _| {
-        rig.step(Input::KeysReset);
-        rig.answer(APP, caret_read());
-    }),
+/// And the ways it does unasked, from the read before it, whose key is
+/// released by the ending.
+const NEVER_ASKED: [(KeyEffect, End, Did); 4] = [
+    (
+        KeyEffect::Ended(AbortedBy::Command),
+        |rig, _| {
+            unheld(rig, says("command"));
+            rig.answer(APP, caret_read());
+        },
+        &["keys held 1", "say command", "say next"],
+    ),
+    (
+        KeyEffect::Ended(AbortedBy::Focus),
+        |rig, follow| {
+            rig.tell(follow, EventKind::UiaFocus, 1);
+            rig.answer(APP, caret_read());
+            focus_gone(rig);
+        },
+        &["keys held 1", "ask Listener Read Ancestors", "say next"],
+    ),
+    (
+        KeyEffect::KeySent,
+        |rig, _| {
+            rig.pass(RELEASE_AFTER);
+            rig.answer(APP, caret_read());
+        },
+        &["keys held 1", "say next"],
+    ),
+    (
+        KeyEffect::NeverSent,
+        |rig, _| {
+            rig.step(Input::KeysReset);
+            rig.answer(APP, caret_read());
+        },
+        NEXT,
+    ),
 ];
 
 /// Each way blocking work ends with no answer.
-const WORK_ENDS: [(WorkFailed, End); 4] = [
-    (WorkFailed::Failed, |rig, _| {
-        worked(rig, Some(WorkDone::Failed));
-    }),
-    (WorkFailed::Malformed, |rig, _| {
-        worked(rig, Some(WorkDone::Written(())));
-    }),
-    (WorkFailed::NotStarted, |rig, _| worked(rig, None)),
-    (WorkFailed::Left, |rig, _| {
-        rig.goes_to(&[3]);
-        rig.pass(HANDLING_DEADLINE + CHECK);
-    }),
+const WORK_ENDS: [(WorkFailed, End, Did); 4] = [
+    (
+        WorkFailed::Failed,
+        |rig, _| worked(rig, Some(WorkDone::Failed)),
+        NEXT,
+    ),
+    (
+        WorkFailed::Malformed,
+        |rig, _| worked(rig, Some(WorkDone::Written(()))),
+        NEXT,
+    ),
+    (WorkFailed::NotStarted, |rig, _| worked(rig, None), NEXT),
+    (
+        WorkFailed::Left,
+        |rig, _| {
+            rig.goes_to(&[3]);
+            rig.pass(HANDLING_DEADLINE + CHECK);
+        },
+        &["abandon work", "say next"],
+    ),
 ];
 
 fn worked(rig: &mut Rig, done: Option<WorkDone>) {
@@ -218,23 +288,37 @@ fn gave_up(rig: &Rig) -> Vec<(&'static str, Option<WaitPoint>, GaveUp)> {
 }
 
 /// A call's endings, each with what the job gives up for.
-type Endings = Vec<(GaveUp, End)>;
+type Endings = Vec<(GaveUp, End, Did)>;
+
+/// What [`waiting`] has done by its wait for `on`.
+fn waited(on: On) -> Vec<&'static str> {
+    let asked = ["ask 40 Activate", "ask 40 Caret"];
+    let watched = ["keys held 1", "ask 40 WaitForCaret"];
+    let did: &[&[&str]] = match on {
+        On::Question => &[&asked[..1]],
+        On::Baseline => &[&asked],
+        On::Watch => &[&asked, &watched],
+        On::Work => &[&asked, &watched, &["work ReadClipboard"]],
+    };
+    did.concat()
+}
 
 /// Each call's endings, as the job gives up for them.
 fn endings() -> [(On, On, Endings); 5] {
-    let asked = UNANSWERED.map(|(fails, end)| match fails {
-        Fails::Request(why) => (GaveUp::from(why), end),
-        Fails::Step(why) => (GaveUp::from(why), end),
+    let asked = UNANSWERED.map(|(fails, end, did)| match fails {
+        Fails::Request(why) => (GaveUp::from(why), end, did),
+        Fails::Step(why) => (GaveUp::from(why), end, did),
     });
-    let after_key = UNANSWERED.map(|(fails, end)| match fails {
-        Fails::Request(why) => (GaveUp::from(KeyEffect::Unanswered(why)), end),
-        Fails::Step(why) => (GaveUp::from(why), end),
+    let after_key = UNANSWERED.map(|(fails, end, did)| match fails {
+        Fails::Request(why) => (GaveUp::from(KeyEffect::Unanswered(why)), end, did),
+        Fails::Step(why) => (GaveUp::from(why), end, did),
     });
-    let effects = |ends: &[(KeyEffect, End)]| {
-        let ends = ends.iter().map(|(why, end)| (GaveUp::from(*why), *end));
-        ends.collect()
+    let effects = |ends: &[(KeyEffect, End, Did)]| {
+        let ends = ends.iter();
+        ends.map(|(why, end, did)| (GaveUp::from(*why), *end, *did))
+            .collect()
     };
-    let work = WORK_ENDS.map(|(why, end)| (GaveUp::from(why), end));
+    let work = WORK_ENDS.map(|(why, end, did)| (GaveUp::from(why), end, did));
     // A wait refused at once waited at the call after the read that led to it.
     [
         (On::Question, On::Question, asked.to_vec()),
@@ -245,24 +329,23 @@ fn endings() -> [(On, On, Endings); 5] {
     ]
 }
 
+/// A question's job releases its key as it gives up; the others sent it
+/// before their wait, or their ending releases it.
 #[test]
 fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
     for (from, at, endings) in endings() {
         let at = waiting(at).0.driver.dump().front();
-        for (place, (why, end)) in endings.iter().enumerate() {
+        for (place, (why, end, did)) in endings.iter().enumerate() {
             let label = format!("{from:?}, ending {place}, {why:?}");
             let (mut rig, follow) = waiting(from);
+            assert_eq!(rig.took(), waited(from), "{label}");
             end(&mut rig, follow);
             rig.step(Input::Probe(says("next")));
             assert_eq!(gave_up(&rig), [("probe", at, *why)], "{label}");
             rig.pass(RELEASE_AFTER);
-            let took = rig.took();
-            let keys = took.iter().filter(|did| did.starts_with("keys"));
-            let sent = usize::from(*why != GaveUp::from(KeyEffect::NeverSent));
-            assert_eq!(keys.count(), sent, "{label}: {took:?}");
-            let said = took.iter().filter(|did| did.starts_with("say"));
-            let said: Vec<_> = said.filter(|did| *did != "say command").collect();
-            assert_eq!(said, ["say next"], "{label}");
+            let released = (from == On::Question).then_some("keys held 1");
+            let did: Vec<_> = released.into_iter().chain(did.iter().copied()).collect();
+            assert_eq!(rig.took(), did, "{label}");
             assert!(rig.idle(), "{label}");
         }
     }
@@ -271,7 +354,7 @@ fn a_job_that_gives_up_at_any_wait_sends_its_key_once_and_says_nothing() {
 #[test]
 fn a_job_whose_waits_are_all_answered_goes_on() {
     let (mut rig, _) = waiting(On::Work);
-    rig.took();
+    assert_eq!(rig.took(), waited(On::Work));
     worked(&mut rig, Some(WorkDone::Read(None)));
     assert_eq!(rig.took(), ["say went on"]);
     assert_eq!(gave_up(&rig), []);

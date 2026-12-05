@@ -2,9 +2,11 @@
 
 The rewrite's Core, built beside [verbatim-core](verbatim-core.md), whose
 name it takes when that one is deleted (Claude, 2026-12-04). It holds the
-machinery every feature stands on, the committed focus included, and no
-feature yet: `features/probe.rs` holds the job and the record the tests use,
-and goes with the first feature.
+machinery every feature stands on, the committed focus included, and the
+features built so far: the default event handlers, edit fields and tree
+views. `features/probe.rs`, compiled only for the tests and the simulator
+(the `sim` feature), holds the job and the record that stand in for a
+feature there.
 The rules and their reasons are in
 [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
 "Core's state" and "Core's queue and its async rules"; this guide says where
@@ -112,8 +114,18 @@ The driver owns the listener's follow of the desktop, through which every event
 is heard. `Shared::tell_filters` ends each step: it opens the follow for a new
 listener, and sends it the filters when `Features::filters`, with the desktop
 switches and the UI Automation focus the driver itself needs, gives others.
-Each event becomes an `Event` as it is queued (`machinery/event.rs`): a UI
-Automation focus the focus job's, any other an event job's ("Handling an event"). If the
+Each item is taken by the kind of request that carries it (`Shared::item`): an
+event only from the desktop's follow or a watch, a process only from the
+desktop's, and any other pair is logged as malformed and dropped, as is an
+event whose payload is not its kind's (`Event::agrees`). Each event becomes an
+`Event` as it is queued (`machinery/event.rs`): a UI Automation focus the
+focus job's, any other an event job's ("Handling an event"). A UI Automation focus
+whose element has no keyboard focus (`focus::unfocused`) is queued as no
+focus, so it ends no caret watch, as NVDA drops it before its queue. A repeat
+of the last focus accepted is queued as a focus and dropped at its turn:
+NVDA judges a repeat at arrival against the last focus queued, a fact Core
+does not hold, so a return to the last focus accepted while a newer focus
+waits is read and said, and a waiting repeat ends a caret watch. If the
 follow ends, or a change of filters fails, `Shared::watch_failed` ends the
 listener, which is then run again. A feature changes what is told by its own
 record alone, and may get an event that only another wanted.
@@ -126,18 +138,19 @@ entry's program ("Settings").
 
 `core.focus` is the one record of the committed focus (`machinery/focus.rs`),
 and only the machinery writes it. Its lifecycle is one value: `Starting`, with
-no focus yet; `Live`, with the commit's number, the program whose reader told
-it, its line (the focus and its ancestors, nearest first, each with its
+no focus yet; `Live`, with the commit's number, its line (the focus and its ancestors, nearest first, each with its
 identity, nearest window, its program's name and `features::FocusRead`), whether the program's
 node of it was found, with that node and its watch, and the late results
 begun for it; and `Detached` once its node's reader ended, keeping the number
 and the line and no reference. Beside it is the last focus accepted, the
 listener's token of the newest focus Core executed. `core.focus()` reads it:
-`node()`, `window()` and `program()`.
+`node()` and `window()`.
 
 A UI Automation focus becomes the focus job, `focus::Job`, which runs NVDA's
 order: it judges the event against the last focus accepted, writing nothing;
-reads the element with `Cx::read_event`, its walk stopping at the line held;
+reads the element with `Cx::read_event`, its walk stopping at the line held,
+however that line was committed, as NVDA compares with whatever ancestors it
+holds;
 asks the program for its focus, which is the node only when it is the element
 read; commits, in one transition that replaces the old `Live` (dropping the old
 watch and, for another object, the late results) and writes the last focus
@@ -191,8 +204,8 @@ across a pump names an older commit.
 
 Each tell a reader sends that is not a focus becomes an event job
 (`machinery/events.rs`), about the control `On` names: the committed focus
-(`On::Focus`, an item of its watch), an ancestor (`On::Ancestor`), an element
-of the desktop (`On::Element`) or a node a reader keeps (`On::Node`). At its
+(`On::Focus`, an item of its watch), an ancestor (`On::Ancestor`) or an element
+of the desktop (`On::Element`). At its
 turn the job makes the event's data, a `What`, from the tell and the line's
 read, with no read of its own, and runs its kind's list from the top. A kind
 with no list, such as a focus or the machinery's own, runs nothing.
@@ -228,8 +241,9 @@ change's `gained` and `lost`, or whether a name, value or description was
 already heard. A control never reported counts as changed. The diff is made
 before the list runs and stays fixed while the default writes `Reported`.
 A told change is made from the values its tell carries, with no read. A told
-range value is the value when no value is told with it, rounded half to even
-as NVDA's UIA `_get_value` writes it; a carried value of the wrong type is
+range value is the value only when no value is told with it and the tell
+says the control has no Value pattern, rounded half to even as NVDA's UIA
+`_get_value` writes it, and otherwise leaves what was known of the value; a carried value of the wrong type is
 logged as `Decision::Unusable` and leaves what was known of the property.
 The default handlers (`features/announcement/default.rs`) are ordinary
 entries that answer `Pass`.
@@ -369,9 +383,9 @@ order (Dickson, 2026-12-05). An entry may bind the gesture to a command, unbind
 it there, so resolution goes on to the next layer, or emulate a chord, which an
 ancestor does not, as NVDA's emulation does not propagate. The user's map is
 empty until the settings file holds one. A scope's function takes the press
-and gives it back with `Err` when its control does not serve it, such as an
-edit field whose node was never found; the press is not `Clone`, so resolution
-goes on with the one press.
+and answers `None` when its control does not serve it, such as an edit field
+whose node was never found; resolution goes on with a press of its own for
+each command it tries, since a press names its command.
 
 The found command then meets `may_run`, in NVDA's order: the lock screen
 refuses all but the safe commands, sleep mode passes the key, and input help
@@ -425,9 +439,10 @@ from those inputs and is held by no record. A feature reads a setting where
 it uses it and never keeps it.
 
 A program's name is an `AppName`: `Told` with its executable's name
-lower-cased, or `NotTold` for a process not told or told with no name (the
-listener tells each window's owner before the window, so that is an ended
-process or a reader that tells none),
+lower-cased, or `NotTold` for a process not told or one Windows lets no one
+open (the listener tells each owner of a window it reads before the window,
+so that is an ended process, or a window only an outpost read, since only the
+listener reads programs),
 which enters no trigger. The focus commit copies each entry's name from
 `Shared.programs` by its window's `program`, the process Windows names as
 the window's owner, which for a console window is its client, such as
@@ -456,10 +471,18 @@ one with `Core::choose_profile`.
 `src/tests.rs` stands in for the shell and for every peer, each test naming
 every step. The probe's entry `probe::scripted`, last in each list under
 `cfg(test)`, runs a test's script, so a test drives a list's handlers without
-a list of its own. [verbatim-sim](verbatim-sim.md) runs the same driver from a seed.
+a list of its own. A built feature's job is driven whole, as `tests/caret.rs`
+drives the caret job through each way it ends. The focus record is compared
+whole: `Focus::line_fields` gives every field of each line entry, and the
+tests compare those with the last focus accepted.
+[verbatim-sim](verbatim-sim.md) runs the same driver from a seed.
 Both keep each peer's side of the protocol in `verbatim-model`'s
 `fixtures::Side`, so a batch naming an id the peer has released fails
 whichever test sent it.
+
+The doctests in `lib.rs` keep their tickets in the probe's record, so the
+crate is its own dev-dependency with the `sim` feature, and
+`cargo test -p verbatim-core-rewrite --doc` builds the probe on its own.
 
 ## Values carried across a wait
 

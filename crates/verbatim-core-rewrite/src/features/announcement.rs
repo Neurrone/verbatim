@@ -8,31 +8,19 @@ pub mod default;
 use verbatim_model::{Role, StateSet};
 
 use crate::features::FocusRead;
-use crate::features::behaviours::{self, Judged, PRESENT, Rules};
+use crate::features::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 use crate::machinery::cx::Cx;
 use crate::machinery::what::On;
 
-/// Why an object is spoken, which picks the properties said (NVDA's
-/// `OutputReason`, `controlTypes/outputReason.py` 9 to 31, but `MESSAGE`,
-/// which speaks text, and `ONLYCACHE`, which is [`remember`]).
+/// Why an object is spoken, which picks the properties said and cached
+/// (NVDA's `OutputReason`, `controlTypes/outputReason.py` 9 to 31). A reason
+/// joins with its first caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     /// The focus moved to it.
     Focus,
-    /// The focus entered it, an ancestor.
-    FocusEntered,
-    /// The mouse moved to it.
-    Mouse,
-    /// The user asked.
-    Query,
     /// A property of it changed.
     Change,
-    /// Say-all reads it.
-    SayAll,
-    /// The caret moved into it.
-    Caret,
-    /// Quick navigation moved to it.
-    QuickNav,
 }
 
 /// What an event presents a control as: what was read of it, with what
@@ -271,26 +259,78 @@ pub enum Said {
 // each reason allows (`speech/speech.py` 937 to 1022); until then it remembers
 // what it would say and says nothing.
 pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: Said) {
-    let _ = reason;
-    remember(cx, on, presented, said);
+    cache(cx, on, presented, reason, said);
 }
 
 /// Remembers `said` of `presented` as said of the control `on`, with nothing
-/// spoken: NVDA's `ONLYCACHE`. A control outside the focus line keeps nothing.
+/// spoken: NVDA's `ONLYCACHE`, which allows the properties a focus does
+/// (`speech/speech.py` 937 to 1022 and 750 to 757). A control outside the
+/// focus line keeps nothing.
 pub fn remember(cx: &mut Cx, on: &On, presented: &Presented, said: Said) {
+    cache(cx, on, presented, Reason::Focus, said);
+}
+
+/// Writes what `speak` or `remember` says of `on` into its `Reported`.
+fn cache(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: Said) {
     let Some(entry) = on.line_entry() else {
         return;
     };
     let presented = presented.clone();
     cx.change(move |core| {
+        let Some(behaviours) = core.focus.behaviours_at(entry) else {
+            return;
+        };
+        let text = TextContent::of(behaviours);
         if let Some(reported) = core.focus.reported_mut(entry) {
-            reported.remember(&presented, said);
+            reported.remember(&presented, (reason, said), text);
         }
     });
 }
 
+/// Whether a control's announcement reads its text in place of its value,
+/// NVDA's `shouldReportTextContent` (`speech/speech.py` 876 to 888), which
+/// leaves its value out of what is said and cached (1020 to 1021).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TextContent {
+    /// Its text is read: NVDA's `_hasNavigableText`.
+    Read,
+    /// Its value is.
+    NotRead,
+}
+
+impl TextContent {
+    /// Of a control with `behaviours`. NVDA's `_hasNavigableText`
+    /// (`NVDAObjects/__init__.py` 1589 to 1603) is a text of the control's own
+    /// API with a navigable role; of the predicates ported, that is exactly
+    /// what chooses editable text.
+    // TODO(port): browse mode's document root (`speech/speech.py` 881 to 886),
+    // and the editable state and the other APIs' text, as `behaviours::choose`
+    // ports them.
+    fn of(behaviours: Behaviours) -> Self {
+        if behaviours.has(Is::EditableText) {
+            Self::Read
+        } else {
+            Self::NotRead
+        }
+    }
+}
+
 impl Reported {
-    fn remember(&mut self, presented: &Presented, said: Said) {
+    /// Caches what an announcement for `reason` saying `said` speaks of
+    /// `presented`, as `getObjectPropertiesSpeech` caches only the
+    /// properties it fetched (`speech/speech.py` 703 to 773): a whole object's
+    /// value is left out when its text is read, and its description when it
+    /// is the name, which a change alone reports (752 to 757). A property
+    /// left out keeps what was cached of it, as NVDA's cache is updated
+    /// with only the values fetched.
+    // TODO(port): `reportObjectDescriptions` off, which allows no
+    // description (983 to 984), once the setting is in Verbatim's settings.
+    fn remember(
+        &mut self,
+        presented: &Presented,
+        (reason, said): (Reason, Said),
+        text: TextContent,
+    ) {
         let Presented {
             name,
             value,
@@ -302,13 +342,16 @@ impl Reported {
         if all || said == Said::Name {
             self.name = LastReported::Was(name.clone());
         }
-        if all || said == Said::Value {
+        if (all && text == TextContent::NotRead) || said == Said::Value {
             self.value = LastReported::Was(value.clone());
         }
         if all || said == Said::States {
             self.states = LastReported::Was(*states);
         }
-        if all || said == Said::Description {
+        let named_alike = description.as_deref().is_some_and(|said| !said.is_empty())
+            && description == name
+            && reason != Reason::Change;
+        if (all && !named_alike) || said == Said::Description {
             self.description = LastReported::Was(description.clone());
         }
     }
@@ -318,7 +361,10 @@ impl Reported {
 mod tests {
     use verbatim_model::{State, StateSet};
 
-    use super::{Heard, LastReported, Presented, Reported, name_heard, states_changed};
+    use super::{
+        Heard, LastReported, Presented, Reason, Reported, Said, TextContent, description_heard,
+        name_heard, states_changed, value_heard,
+    };
 
     fn set(states: &[State]) -> StateSet {
         states.iter().copied().collect()
@@ -354,5 +400,52 @@ mod tests {
         };
         assert_eq!(name_heard(Some(&heard), &save), Heard::Already);
         assert_eq!(name_heard(Some(&heard), &Presented::default()), Heard::New);
+    }
+
+    /// A button named and described "Save", with the value "on".
+    fn save() -> Presented {
+        Presented {
+            name: Some("Save".to_owned()),
+            value: Some("on".to_owned()),
+            description: Some("Save".to_owned()),
+            ..Presented::default()
+        }
+    }
+
+    /// NVDA's `getObjectPropertiesSpeech` drops a description equal to the
+    /// name for any reason but a change, before it updates its cache, so the
+    /// cache keeps what it held (`speech/speech.py` 752 to 757 and 770 to
+    /// 773); a change caches it.
+    #[test]
+    fn a_focus_caches_no_description_that_is_its_name_and_a_change_does() {
+        let mut reported = Reported::default();
+        reported.remember(&save(), (Reason::Focus, Said::Object), TextContent::NotRead);
+        assert_eq!(description_heard(Some(&reported), &save()), Heard::New);
+        assert_eq!(name_heard(Some(&reported), &save()), Heard::Already);
+        let other = Presented {
+            description: Some("Keep".to_owned()),
+            ..save()
+        };
+        reported.remember(&other, (Reason::Focus, Said::Object), TextContent::NotRead);
+        reported.remember(&save(), (Reason::Focus, Said::Object), TextContent::NotRead);
+        assert_eq!(description_heard(Some(&reported), &other), Heard::Already);
+        let change = (Reason::Change, Said::Description);
+        reported.remember(&save(), change, TextContent::NotRead);
+        assert_eq!(description_heard(Some(&reported), &save()), Heard::Already);
+    }
+
+    /// NVDA allows no value for a control whose text is read
+    /// (`speech/speech.py` 1020 to 1021), so its focus caches none; a value
+    /// change caches it.
+    #[test]
+    fn a_focus_whose_text_is_read_caches_no_value_and_a_change_does() {
+        let mut reported = Reported::default();
+        reported.remember(&save(), (Reason::Focus, Said::Object), TextContent::Read);
+        assert_eq!(value_heard(Some(&reported), &save()), Heard::New);
+        reported.remember(&save(), (Reason::Change, Said::Value), TextContent::Read);
+        assert_eq!(value_heard(Some(&reported), &save()), Heard::Already);
+        let mut plain = Reported::default();
+        plain.remember(&save(), (Reason::Focus, Said::Object), TextContent::NotRead);
+        assert_eq!(value_heard(Some(&plain), &save()), Heard::Already);
     }
 }

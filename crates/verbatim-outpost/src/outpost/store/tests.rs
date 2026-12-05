@@ -32,7 +32,7 @@ fn focus(nodes: &[NodeId]) -> OutpostToCore {
             top_level: window,
             root_owner: window,
             process: None,
-            program: None,
+            program: verbatim_model::request::ProgramOf::NotRead,
             thread: 0,
             desktop: false,
         },

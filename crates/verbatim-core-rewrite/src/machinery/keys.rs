@@ -135,6 +135,14 @@ impl KeyLine {
         self.ready()
     }
 
+    /// Every held key ahead of the running job's `key`, each a paused job's,
+    /// goes, so that what the job sends in its key's place follows them; what
+    /// may go now, up to `key`.
+    pub(super) fn ahead_of(&mut self, key: KeySeq) -> Vec<SentTransition> {
+        self.release(|held| held < key);
+        self.ready()
+    }
+
     /// The job of `key` ended, or its time ran out; what may go now.
     pub(super) fn let_go(&mut self, key: KeySeq) -> Vec<SentTransition> {
         self.line
@@ -145,7 +153,7 @@ impl KeyLine {
 
     /// The running job consumes its held key `key`, which is never sent;
     /// what became of it before. The keys behind it go at the next
-    /// [`KeyLine::flush`].
+    /// [`KeyLine::ready`].
     pub(super) fn consume(&mut self, key: KeySeq) -> KeyState {
         let state = self.state(key);
         for place in &mut self.line {
@@ -154,11 +162,6 @@ impl KeyLine {
             }
         }
         state
-    }
-
-    /// What may go now.
-    pub(super) fn flush(&mut self) -> Vec<SentTransition> {
-        self.ready()
     }
 
     /// Lets the held keys that `which` names be sent.
@@ -182,8 +185,8 @@ impl KeyLine {
         });
     }
 
-    /// Takes what no held key is ahead of.
-    fn ready(&mut self) -> Vec<SentTransition> {
+    /// Takes what no held key is ahead of: what may go now.
+    pub(super) fn ready(&mut self) -> Vec<SentTransition> {
         let mut sent = Vec::new();
         let mut held = false;
         for place in std::mem::take(&mut self.line) {

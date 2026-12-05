@@ -133,9 +133,9 @@ Command.gestures: &'static [&'static str] -- configuration
 Command.flags: Flags -- configuration
 Scope::Global.0: fn(Pressed) -> features::Job -- configuration
 Scope::Focus.0: Is -- configuration
-Scope::Focus.1: fn(&OnFocus<'_>, Pressed) -> Result<features::Job, Pressed> -- configuration
+Scope::Focus.1: fn(&OnFocus<'_>, Pressed) -> Option<features::Job> -- configuration
 Scope::FocusOrAncestor.0: Is -- configuration
-Scope::FocusOrAncestor.1: fn(&OnLine<'_>, Pressed) -> Result<features::Job, Pressed> -- configuration
+Scope::FocusOrAncestor.1: fn(&OnLine<'_>, Pressed) -> Option<features::Job> -- configuration
 Scope::Profiles.0: fn(Pressed) -> features::Job -- configuration
 OnFocus.focus: FocusHandle -- handle the committed focus a command is bound to as the key is pressed
 OnFocus.composed: &'a Composed -- handle a borrow of the focus's line entry's behaviours while the press is resolved
@@ -282,7 +282,6 @@ Focus._not_send: NotSend -- handle
 Now::Live.0: Box<Live> -- owner the committed focus while its node's reader runs
 Now::Detached.0: Box<Detached> -- owner the committed focus after its node's reader ended
 Live.generation: FocusGeneration -- owner the number of the committed focus's commit
-Live.program: Program -- owner the program whose reader told the committed focus
 Live.line: Line -- owner the committed focus and its ancestors as read
 Live.reach: Reach -- owner whether the program's node of the focus was found, and if so the node and its watch
 Live.late: BTreeMap<FocusSlot, Ticket> -- request-table the late results begun for this focus
@@ -471,7 +470,6 @@ Timers._not_send: NotSend -- handle
 On::Focus.0: FocusHandle -- handle the committed focus an event is about
 On::Ancestor.0: AncestorNode -- handle the ancestor an event is about
 On::Element.0: EventObject -- owner an event as told: the object of the desktop it names
-On::Node.0: IdRef<Node> -- handle the reader's node an event is about
 
 ## crates/verbatim-core-rewrite/src/machinery/work.rs
 ShellWork::WriteClipboard.0: String -- owner
@@ -1292,6 +1290,8 @@ IdRef.reference: Reference -- owner
 IdRef.kind: PhantomData<fn() -> K> -- handle
 
 ## crates/verbatim-model/src/peer/message.rs
+Running::Opened.created: u64 -- cache-of-application-data
+Running::Opened.identity: String -- cache-of-application-data
 Time.0: u64 -- owner
 RequestNumber.0: NonZeroU64 -- owner
 ToPeer::Ask.0: Ask -- owner
@@ -1326,7 +1326,8 @@ Read.set: PhantomData<fn() -> S> -- handle
 MergeKey.kind: EventKind -- owner
 MergeKey.property: Option<PropertyId> -- owner
 MergeKey.of: Merged -- owner
-Merged::Element.0: RuntimeId -- owner
+Merged::Element.0: ElementKey -- owner
+ElementKey.0: RuntimeId -- owner
 Merged::Object.0: MsaaIds -- owner
 Merged::Window.0: WindowHandle -- owner
 Checked.probe: Option<Probe> -- owner the provider probe of a told element's nearest window
@@ -1564,13 +1565,11 @@ Crew.effects: Vec<Effect<E>> -- owner
 About.kind: EventKind -- owner
 About.process: Pid -- owner
 About.running: Option<Running> -- cache-of-application-data
-About.thread: u32 -- owner
+About.thread: Option<NonZeroU32> -- owner
 About.at: Time -- owner
 About.hung: Option<Box<AcceptanceFacts>> -- cache-of-application-data
 About.cached: PropertyValues -- cache-of-application-data
 About.payload: Payload -- owner
-Running.created: Option<u64> -- cache-of-application-data
-Running.identity: String -- cache-of-application-data
 EventCheck.about: About -- owner
 EventCheck.element: Transit<E> -- handle
 EventCheck.runtime_id: RuntimeId -- owner
@@ -1639,7 +1638,8 @@ Run.outcomes: Vec<StepOutcome> -- owner
 Run.found: Vec<Found> -- owner
 Run.kept: Vec<Id> -- owner
 Run.opened: Option<Opened<E>> -- owner
-Run.programs: Programs -- cache-of-application-data
+Run.owners: Owners -- owner
+Owners::Read.0: Programs -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/worker.rs
 Job::Steps.0: Run<E> -- owner

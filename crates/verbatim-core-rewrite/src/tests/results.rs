@@ -110,13 +110,32 @@ fn holds(rig: &mut Rig) {
     });
 }
 
-/// Ends what [`holds`] began. What was said then.
+/// Ends what [`holds`] began, which is all that was done while it held.
+/// What was done then.
+#[track_caller]
 fn frees(rig: &mut Rig) -> Vec<String> {
-    rig.took();
+    assert_eq!(rig.took(), ["ask 50 Activate"], "only the hold's read");
     rig.answer(OTHER, activated());
-    let mut did = rig.took();
-    did.retain(|did| did.starts_with("say"));
-    did
+    rig.took()
+}
+
+/// `did`, and then the cancel of a watch, which outlives the job a result
+/// of `of` becomes, where the result is a watch's.
+fn and_unwatched(of: Of, did: &[&str]) -> Vec<String> {
+    let cancel = (of == Of::Watch).then_some("cancel 40 Withdrawn");
+    let did = did.iter().copied().chain(cancel);
+    did.map(str::to_owned).collect()
+}
+
+/// What asking for a result of `of` sends: an ask for a request, the
+/// speech for speech, and nothing for a time.
+fn asked(of: Of) -> &'static [&'static str] {
+    match of {
+        Of::Call => &["ask 40 Activate"],
+        Of::Watch => &["ask 40 Follow"],
+        Of::Time => &[],
+        Of::Speech => &["say text"],
+    }
 }
 
 /// Queues a job that drops the ticket in place `place`.
@@ -158,12 +177,13 @@ fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
         holds(&mut rig);
         drops(&mut rig, 0);
         comes(&mut rig, of, asked, 2);
-        assert_eq!(frees(&mut rig), [""; 0], "{of:?}, with its job in the line");
+        let did = and_unwatched(of, &[]);
+        assert_eq!(frees(&mut rig), did, "{of:?}, with its job in the line");
 
         let asked = awaits(&mut rig, of, 0, lets_go);
         comes(&mut rig, of, asked, 3);
-        let did = rig.took();
-        assert_eq!(did[0], "say let go", "{of:?}, as its job runs");
+        let did = and_unwatched(of, &["say let go"]);
+        assert_eq!(rig.took(), did, "{of:?}, as its job runs");
     }
 }
 
@@ -178,12 +198,12 @@ fn a_ticket_put_in_anothers_place_cancels_the_older_result() {
             Ok(())
         });
         comes(&mut rig, of, older, 1);
-        let mut said = frees(&mut rig);
+        // The newer is asked for once the front is free, and the older's
+        // watch is cancelled.
+        assert_eq!(frees(&mut rig), and_unwatched(of, asked(of)), "{of:?}");
         let newer = rig.last(APP);
         comes(&mut rig, of, newer, 2);
-        said.extend(rig.took());
-        said.retain(|did| !did.starts_with("say text") && did.starts_with("say"));
-        assert_eq!(said, ["say second"], "{of:?}");
+        assert_eq!(rig.took(), ["say second"], "{of:?}");
     }
 }
 
@@ -192,8 +212,9 @@ fn a_result_that_no_record_keeps_is_cancelled() {
     for of in EACH {
         let (mut rig, _) = rig();
         rig.does(move |cx| drop(unkept(cx, of, first)));
-        let cancelled = rig.took().contains(&"cancel 40 Withdrawn".to_owned());
-        assert_eq!(cancelled, matches!(of, Of::Call | Of::Watch), "{of:?}");
+        let cancelled = matches!(of, Of::Call | Of::Watch).then_some("cancel 40 Withdrawn");
+        let did: Vec<_> = asked(of).iter().copied().chain(cancelled).collect();
+        assert_eq!(rig.took(), did, "{of:?}");
         let asked = rig.last(APP);
         comes(&mut rig, of, asked, 1);
         assert_eq!(rig.took(), [""; 0], "{of:?}");
@@ -211,7 +232,8 @@ fn dropping_one_ticket_leaves_anothers_job_in_the_line() {
             drops(&mut rig, dropped);
             comes(&mut rig, of, older, 1);
             comes(&mut rig, of, newer, 2);
-            assert_eq!(frees(&mut rig), [left], "{of:?}, {dropped} dropped");
+            let did = and_unwatched(of, &[left]);
+            assert_eq!(frees(&mut rig), did, "{of:?}, {dropped} dropped");
         }
     }
 }
@@ -233,7 +255,8 @@ fn results_keep_their_order_and_survive_newer_jobs() {
             tells(&mut rig, older, EventKind::ValueChange);
         }
         let mut said = vec!["say first", "say second", "say command"];
-        assert_eq!(frees(&mut rig), said, "{of:?}");
+        let read = "ask Listener Read Ancestors";
+        assert_eq!(frees(&mut rig), [&said[..], &[read]].concat(), "{of:?}");
         // The focus job reads the focus's element, which is gone.
         assert_eq!(rig.took(), [""; 0]);
         rig.answer(Peer::Listener, Outcome::NotThere);
@@ -241,9 +264,7 @@ fn results_keep_their_order_and_survive_newer_jobs() {
         if of == Of::Watch {
             said.push("say first");
         }
-        let mut did = rig.took();
-        did.retain(|did| did.starts_with("say"));
-        assert_eq!(did, said, "{of:?}");
+        assert_eq!(rig.took(), said, "{of:?}");
     }
 }
 
@@ -323,12 +344,11 @@ fn speech_in_parts_comes_after_its_mark() {
             .keep(|core, speech| core.features.probe.keep_speech(5, speech));
         Ok(())
     });
-    let effects = rig.driver.step(Input::Probe(says), rig.now).into_iter();
-    let mut said = effects.filter_map(|effect| match effect {
-        Effect::Say(_, _, speech) => Some(speech),
-        _ => None,
-    });
-    let said = said.next().expect("it speaks");
+    // The speech is the step's one effect.
+    let effects = rig.driver.step(Input::Probe(says), rig.now);
+    let [Effect::Say(_, _, said)] = <[Effect; 1]>::try_from(effects).expect("one effect") else {
+        panic!("it speaks");
+    };
     let parts = said.segments().iter().map(|part| part.content.clone());
     let expected = [
         SegmentContent::Mark(SpeechMark(0)),
@@ -372,10 +392,11 @@ fn speech_cut_off_drops_the_marks_it_did_not_reach() {
 fn a_marks_job_in_the_line_runs_though_its_speech_ends() {
     let (mut rig, _) = rig();
     says_marks(&mut rig, 10);
+    assert_eq!(rig.took(), ["say onetwo"]);
     holds(&mut rig);
     marks(&mut rig, 1, 2);
     ends(&mut rig, 1);
-    frees(&mut rig);
+    assert_eq!(frees(&mut rig), [""; 0]);
     assert_eq!(rig.woke(), [10, 11, 12].map(Woke::Spoken));
 }
 
@@ -406,7 +427,7 @@ fn a_ticket_dropped_by_one_of_its_jobs_removes_the_others() {
     ] {
         tells(&mut rig, watch, kind);
     }
-    assert_eq!(frees(&mut rig), ["say let go"]);
+    assert_eq!(frees(&mut rig), ["say let go", "cancel 40 Withdrawn"]);
 }
 
 #[test]

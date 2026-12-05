@@ -238,6 +238,33 @@ pub struct ProcessKey {
     pub created: Option<u64>,
 }
 
+impl ProcessKey {
+    /// The process `pid`, as Windows says of it.
+    #[must_use]
+    pub const fn of(pid: Pid, running: &Running) -> Self {
+        let created = match running {
+            Running::Opened { created, .. } => Some(*created),
+            Running::Unopenable => None,
+        };
+        Self { pid, created }
+    }
+}
+
+/// What Windows says of a process that had not ended as a reader met it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Running {
+    /// It opened.
+    Opened {
+        /// When Windows says it was created, in Windows' own count.
+        created: u64,
+        /// Its executable's name, such as `explorer`.
+        identity: String,
+    },
+    /// Windows lets no one open it, so its exit is never told and its name
+    /// is not read.
+    Unopenable,
+}
+
 /// An item of a standing request.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Item {
@@ -247,9 +274,9 @@ pub enum Item {
     /// it.
     Process {
         /// The process.
-        process: ProcessKey,
-        /// Its executable's name, such as `explorer`.
-        identity: String,
+        pid: Pid,
+        /// What Windows says of it.
+        running: Running,
     },
     /// Of the desktop's follow: a process exited, told before any item of a
     /// later one with its id.
@@ -303,4 +330,11 @@ impl Answer {
     }
 }
 
-names_no_ids!(EndReason, ItemSeq, ProcessKey, Refusal, UtteranceId);
+names_no_ids!(
+    EndReason,
+    ItemSeq,
+    ProcessKey,
+    Refusal,
+    Running,
+    UtteranceId
+);

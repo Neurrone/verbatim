@@ -9,8 +9,8 @@ use verbatim_model::peer::batch::{
     Filters, Followed, MOST_ABANDONED, Malformed, Missing, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
-    Bound, EndReason, Id, Item, Keeper, Outcome, ProcessKey, Refusal, RequestNumber, Unanswered,
-    fixtures,
+    Bound, EndReason, Id, Item, Keeper, Outcome, PeerGeneration, ProcessKey, Refusal,
+    RequestNumber, Running, Unanswered, fixtures,
 };
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
@@ -71,10 +71,7 @@ fn a_request_unsent_at_its_due_time_is_never_sent() {
     rig.probe(|cx| ask(cx, APP, 1));
     rig.took();
     rig.pass(verbatim_model::HANDLING_DEADLINE);
-    assert_eq!(
-        rig.took().last().map(String::as_str),
-        Some("say NotResponding")
-    );
+    assert_eq!(rig.took(), ["say NotResponding"]);
     rig.ready(APP);
     assert_eq!(rig.took(), [""; 0]);
 }
@@ -349,7 +346,7 @@ fn a_probed_peer_whose_answer_is_malformed_is_ended() {
         rig.pass(SILENT_FOR);
         rig.took();
         rig.answer(APP, outcome);
-        assert_eq!(rig.took()[0], "close gone");
+        assert_eq!(rig.took(), ["close gone", "cancel Supervisor Withdrawn"]);
     }
 }
 
@@ -366,7 +363,12 @@ fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
     assert_eq!(rig.generation(Peer::Listener), listener);
     rig.took();
     rig.pass(Duration::from_micros(1));
-    assert!(rig.took().contains(&"close gone".to_owned()));
+    let did = [
+        "close gone",
+        "cancel Supervisor Withdrawn",
+        "ask Supervisor Serve Listener",
+    ];
+    assert_eq!(rig.took(), did);
 }
 
 #[test]
@@ -384,8 +386,12 @@ fn a_peer_is_ended_for_its_vitals() {
         rig.took();
         let label = format!("{outcome:?}");
         rig.answer(APP, outcome);
-        let closed = rig.took().contains(&"close gone".to_owned());
-        assert_eq!(closed, ended, "{label}");
+        let closed: &[&str] = if ended {
+            &["close gone", "cancel Supervisor Withdrawn"]
+        } else {
+            &[]
+        };
+        assert_eq!(rig.took(), closed, "{label}");
     }
 }
 
@@ -432,7 +438,10 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     rig.does(|cx| cx.serve(APP));
     let serve = rig.generation(APP);
     rig.answer(Peer::Supervisor, activated());
-    assert!(rig.decisions.contains(&Decision::Ended(APP, serve)));
+    assert_eq!(
+        rig.decisions,
+        [Decision::ServeEnded(serve), Decision::Ended(APP, serve)]
+    );
     rig.took();
     rig.pass(Duration::ZERO);
     assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
@@ -461,8 +470,22 @@ fn a_time_that_has_come_is_asked_for_again() {
     let due = after(rig.now, PROBED_FOR);
     rig.pass(just_under(PROBED_FOR));
     assert_eq!(rig.wake_at, Some(due));
-    let mut effects = rig.driver.step(Input::Time, due).into_iter();
-    assert!(effects.any(|it| matches!(it, Effect::WakeAt(Some(at)) if at == due)));
+    rig.now = due;
+    let outpost = rig.generation(APP);
+    let effects = rig.driver.step(Input::Time, due);
+    let did: Vec<_> = effects
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::WakeAt(at) => Some(format!("wake {at:?}")),
+            effect => rig.effect(effect),
+        })
+        .collect();
+    let wake = format!("wake {:?}", Some(due));
+    assert_eq!(did, ["close gone", "cancel Supervisor Withdrawn", &wake]);
+    assert_eq!(
+        rig.decisions,
+        [Decision::Ended(APP, outpost), Decision::ServeEnded(outpost)]
+    );
 }
 
 /// Filters that let events of these kinds through, but not process `ignored`'s.
@@ -513,8 +536,13 @@ fn desktop_switches_and_focuses_are_told_though_no_feature_wants_them() {
         kinds: BTreeSet::from([EventKind::DesktopSwitch, EventKind::UiaFocus]),
         ignored: BTreeSet::new(),
     };
+    let watch = Followed::Desktop {
+        filters: filters.clone(),
+        known: Vec::new(),
+    };
     let change = Followed::Filters(filters);
-    assert_eq!(starts(&mut rig)[1], format!("ask Listener {change:?}"));
+    let opening = [watch, change].map(|it| format!("ask Listener {it:?}"));
+    assert_eq!(starts(&mut rig), opening);
 }
 
 /// The listener that is starting becomes ready. What it is sent, which is left
@@ -548,6 +576,21 @@ fn each_listener_is_sent_the_desktops_watch_and_then_one_change() {
     assert_eq!(rig.took(), [""; 0]);
 }
 
+/// What the driver logs as it ends the listener `listener` to run it again:
+/// first that its answer was `malformed`, when it was.
+fn run_again(listener: PeerGeneration, malformed: bool) -> Vec<Decision> {
+    let logged = Decision::Malformed(listener, Some(Malformed::Kind));
+    let ended = [
+        Decision::Ended(Peer::Listener, listener),
+        Decision::ServeEnded(listener),
+    ];
+    malformed
+        .then_some(logged)
+        .into_iter()
+        .chain(ended)
+        .collect()
+}
+
 /// Each way that a request ends without a result.
 fn endings() -> [Outcome; 4] {
     [
@@ -569,8 +612,7 @@ fn a_listener_whose_watch_on_the_desktop_ends_is_run_again_once() {
         let watch = rig.asked[rig.asked.len() - 2].1;
         let wrong = matches!(outcome, Outcome::Result(_));
         rig.send(listener, fixtures::ended(watch, outcome));
-        let logged = Decision::Malformed(listener, Some(Malformed::Kind));
-        assert_eq!(rig.decisions.contains(&logged), wrong, "{label}");
+        assert_eq!(rig.decisions, run_again(listener, wrong), "{label}");
         rig.pass(Duration::ZERO);
         assert_eq!(rig.took(), RESTARTS, "{label}");
         assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
@@ -596,9 +638,8 @@ fn a_listener_that_does_not_take_a_change_of_filters_is_run_again_once() {
             Some(outcome) => rig.answer(Peer::Listener, outcome),
             None => rig.pass(just_under(HANDLING_DEADLINE)),
         }
-        let logged = Decision::Malformed(listener, Some(Malformed::Kind));
-        assert_eq!(rig.decisions.contains(&logged), wrong, "{label}");
         rig.pass(Duration::from_micros(1));
+        assert_eq!(rig.decisions, run_again(listener, wrong), "{label}");
         assert_eq!(rig.took(), RESTARTS, "{label}");
         assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
         rig.answer(Peer::Listener, changed());
@@ -665,9 +706,14 @@ fn program(pid: u32) -> ProcessKey {
 
 /// The listener tells of it, before its first event.
 fn tells_of(rig: &mut Rig, watch: RequestNumber, pid: u32) {
-    let process = program(pid);
-    let identity = "notepad".to_owned();
-    let item = Item::Process { process, identity };
+    let running = Running::Opened {
+        created: 1,
+        identity: "notepad".to_owned(),
+    };
+    let item = Item::Process {
+        pid: Pid(pid),
+        running,
+    };
     rig.item(Peer::Listener, watch, item);
 }
 
@@ -682,16 +728,21 @@ fn a_new_listener_is_told_which_programs_core_knows() {
     tells_of(&mut rig, watch, 60);
     tells_of(&mut rig, watch, 70);
     exits(&mut rig, watch, 60);
-    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    let first_listener = rig.generation(Peer::Listener);
+    rig.step(Input::PipeEnded(first_listener));
     rig.pass(Duration::ZERO);
     assert_eq!(starts(&mut rig), opening(first(), &[program(70)]));
     let watch = rig.asked[rig.asked.len() - 2].1;
     exits(&mut rig, watch, 70);
-    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    let second_listener = rig.generation(Peer::Listener);
+    rig.step(Input::PipeEnded(second_listener));
     rig.pass(Duration::from_secs(1));
     assert_eq!(starts(&mut rig), opening(first(), &[]));
-    let untaken = |it: &Decision| matches!(it, Decision::Untaken(_));
-    assert!(!rig.decisions.iter().any(untaken));
+    let ended = |listener| Decision::Ended(Peer::Listener, listener);
+    assert_eq!(
+        rig.decisions,
+        [ended(first_listener), ended(second_listener)]
+    );
 }
 
 #[test]
@@ -707,10 +758,47 @@ fn a_program_told_of_as_its_listener_ends_is_known_whatever_job_runs() {
     assert_eq!(starts(&mut rig), opening(first(), &[program(60)]));
 }
 
+/// Each kind of item belongs to one kind of request: an outpost's watch
+/// carries events only, so its `Process` or `Ready` is a broken message,
+/// logged and taken by nothing.
 #[test]
-fn the_filters_are_the_probes_while_it_is_the_one_feature() {
-    let mut rig = Rig::new();
-    let set_to = || filters(&[EventKind::Alert], 60);
-    set(&mut rig, set_to());
-    assert_eq!(rig.driver.core().features.filters(), set_to());
+fn an_item_its_request_does_not_carry_is_refused() {
+    let (mut rig, follow) = super::focus::rig();
+    super::focus::first(&mut rig, follow);
+    let watch = rig.last(super::APP);
+    rig.decisions.clear();
+    let outpost = rig.generation(super::APP);
+    let process = Item::Process {
+        pid: Pid(77),
+        running: Running::Opened {
+            created: 1,
+            identity: "notepad".to_owned(),
+        },
+    };
+    rig.item(super::APP, watch, process);
+    rig.item(super::APP, watch, Item::Ready);
+    let malformed = Decision::Malformed(outpost, Some(Malformed::Kind));
+    assert_eq!(
+        std::mem::take(&mut rig.decisions),
+        [malformed.clone(), malformed]
+    );
+    assert_eq!(rig.took(), [""; 0]);
+}
+
+/// An event whose payload is not the one its kind brings is a broken
+/// message, refused as it arrives, whichever follow carries it.
+#[test]
+fn an_event_whose_payload_disagrees_with_its_kind_is_refused() {
+    let (mut rig, follow) = super::focus::rig();
+    super::focus::first(&mut rig, follow);
+    rig.took();
+    rig.decisions.clear();
+    let listener = rig.generation(Peer::Listener);
+    let bare = fixtures::tell(EventKind::UiaNotification, 9);
+    rig.item(Peer::Listener, follow, Item::Event(Box::new(bare)));
+    assert_eq!(
+        std::mem::take(&mut rig.decisions),
+        [Decision::Malformed(listener, Some(Malformed::Kind))]
+    );
+    assert_eq!(rig.took(), [""; 0]);
 }

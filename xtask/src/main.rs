@@ -19,7 +19,9 @@
 //! denied) and unit tests for the whole workspace; on any other host,
 //! clippy for [`LINUX_CRATES`] alone, then their unit tests instrumented
 //! as the coverage gate (`coverage gate`), which GitHub Actions runs as
-//! the `ci-linux` job. Everything builds for the host's own
+//! the `ci-linux` job. On both, clippy of the rewrite's Core's library
+//! alone builds it without the simulator's `sim` feature, which every
+//! other step turns on. Everything builds for the host's own
 //! architecture.
 //!
 //! On Windows `ci` ends with the fault step, [`faults`]. Every step runs
@@ -750,20 +752,7 @@ fn windows_steps() -> Vec<Step> {
                 "warnings",
             ]),
         ),
-        // The workspace's build turns `sim` on for it, and the product's
-        // does not.
-        (
-            "clippy without the simulator",
-            args(&[
-                "clippy",
-                "-p",
-                "verbatim-core-rewrite",
-                "--lib",
-                "--",
-                "-D",
-                "warnings",
-            ]),
-        ),
+        without_the_simulator(),
         nextest_step(
             "unit tests",
             &["nextest", "run"],
@@ -793,7 +782,27 @@ fn other_host_steps() -> Vec<Step> {
     let mut clippy = args(&["clippy", "--all-targets"]);
     clippy.extend(packages);
     clippy.extend(args(&["--", "-D", "warnings"]));
-    vec![("clippy", clippy)]
+    vec![("clippy", clippy), without_the_simulator()]
+}
+
+/// Clippy of the rewrite's Core alone, its library only: the workspace's
+/// build turns `sim` on for it, through the simulator, the replay and its own
+/// dev-dependency, and the product's does not. In an invocation of its own,
+/// with no test target, no other package's features join it and no
+/// `cfg(test)` code compiles.
+fn without_the_simulator() -> Step {
+    (
+        "clippy without the simulator",
+        args(&[
+            "clippy",
+            "-p",
+            "verbatim-core-rewrite",
+            "--lib",
+            "--",
+            "-D",
+            "warnings",
+        ]),
+    )
 }
 
 #[cfg(test)]
@@ -819,5 +828,15 @@ mod tests {
         });
         assert_eq!(ran, ["fmt", "clippy", "nextest"]);
         assert_eq!(failed, ["rustfmt", "clippy"]);
+    }
+
+    /// Both hosts lint the rewrite's Core with `sim` off, which no other
+    /// step builds.
+    #[test]
+    fn both_hosts_lint_the_core_without_the_simulator() {
+        for steps in [windows_steps(), other_host_steps()] {
+            let names: Vec<&str> = steps.iter().map(|(name, _)| *name).collect();
+            assert!(names.contains(&"clippy without the simulator"), "{names:?}");
+        }
     }
 }

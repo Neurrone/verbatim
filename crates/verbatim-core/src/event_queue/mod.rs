@@ -105,7 +105,7 @@ impl RequestWindow {
             root_owner: self.root_owner,
             process: Some(self.process),
             // The old Core names no program by its window.
-            program: None,
+            program: verbatim_model::request::ProgramOf::NotRead,
             thread: self.thread,
             desktop: false,
         }

@@ -3,6 +3,7 @@
 //! request or a cancel that breaks it fails whichever test sent it.
 
 mod behaviours;
+mod caret;
 mod commands;
 mod cx;
 mod events;
@@ -469,7 +470,7 @@ fn at(peer: Peer, handle: u64) -> NodeWindow {
     };
     NodeWindow {
         process: Some(pid),
-        program: Some(pid),
+        program: verbatim_model::request::ProgramOf::Owner(pid),
         ..fixtures::window(handle)
     }
 }

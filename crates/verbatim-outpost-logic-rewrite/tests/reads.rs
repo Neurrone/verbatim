@@ -4,7 +4,7 @@
 
 mod served;
 
-use served::{Served, focus, read_text};
+use served::{Served, focus, read_text, shape};
 use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
@@ -19,7 +19,7 @@ use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSu
 use verbatim_model::request::MsaaIds;
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
+use verbatim_reader_rules_rewrite::bench::{Bench, step};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
 use verbatim_world::format::{Action, ElementId, Span};
 use verbatim_world::{Deed, SimTime};
@@ -327,8 +327,8 @@ fn a_watched_node_that_is_read_again_still_brings_its_looks_forward() {
         served.now = now;
         served.heard(20, EventKind::UiaTextSelectionChanged);
         served.work();
-        let jobs = served.bench.did();
-        assert!(jobs.contains(&Did::Gave(0, Given::Look(3))), "{jobs:?}");
+        let jobs = ["sent 20 item", "Gave(0, Look(3))"];
+        assert_eq!(shape(&served.bench.did()), jobs);
         assert_eq!(served.outpost.next_due(), Some(Time(now + 10_000)));
     }
 }

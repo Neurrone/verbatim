@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_model::event_kind::{EVENT_KINDS, EventKind, EventKindEntry, Source, Teller};
@@ -13,10 +14,10 @@ use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::{Payload, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::event::{
-    About, Front, Heard, Msaa, Object, Running, acceptance, named_window,
+    About, Front, Heard, Msaa, Object, acceptance, named_window,
 };
 use verbatim_reader_rules_rewrite::platform::{Access, Platform, Transit, Value};
-use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform};
+use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform, running};
 use verbatim_reader_rules_rewrite::{nearest_window, values};
 use verbatim_world::format::{
     Event, EventKind as Recorded, Hwnd, ProcessEvent, Signal, Value as Changed,
@@ -153,7 +154,7 @@ pub(crate) fn heard(
                 element,
                 runtime_id,
             };
-            (object, window, process, 0, (cached, payload))
+            (object, window, process, None, (cached, payload))
         }
         Recorded::Win { object, thread, .. } => {
             let named = Some(WindowHandle(object.hwnd.0)).filter(|window| window.0 != 0);
@@ -166,20 +167,21 @@ pub(crate) fn heard(
             let front = Front::read(platform);
             let object = Object::Msaa(Box::new(Msaa { ids, window, front }));
             let cached = PropertyValues::default();
-            (object, Some(handle), None, *thread, (cached, None))
+            let thread = NonZeroU32::new(*thread);
+            (object, Some(handle), None, thread, (cached, None))
         }
     };
-    let process = process.or_else(|| platform.window(window?)?.process);
-    let running = process.and_then(|Pid(pid)| {
-        let process = server.borrow_mut().process(now, pid).ok()?;
-        (process.event == ProcessEvent::Start).then(|| Running {
-            created: process.created,
-            identity: match process.refused {
-                Some(_) => String::new(),
-                None => process.identity,
-            },
-        })
-    });
+    // An event whose process Windows does not name, as for a window that
+    // has gone, is not heard: nothing tells Core of an event of a process it
+    // was not told of.
+    let process = process.or_else(|| platform.window(window?)?.process)?;
+    let running = {
+        let Pid(pid) = process;
+        let recorded = server.borrow_mut().process(now, pid).ok();
+        recorded
+            .filter(|recorded| recorded.event == ProcessEvent::Start)
+            .map(running)
+    };
     let hung = window.filter(|window| is_hung(server, now, *window));
     let hung = hung.and_then(|window| match acceptance(platform, window) {
         TellWindow::Found(facts) => Some(facts),
@@ -187,8 +189,7 @@ pub(crate) fn heard(
     });
     let about = About {
         kind,
-        // Windows' own answer for a window that has gone.
-        process: process.unwrap_or(Pid(0)),
+        process,
         running,
         thread,
         at: Time(now.0),

@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
+use verbatim_model::peer::Running;
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 
 use super::commands::{Pressed, SayAllAtPress, SkimReading, say_all_reads};
@@ -166,8 +167,8 @@ impl ProfileName {
 pub(crate) enum AppName {
     /// The listener told it.
     Told(Executable),
-    /// It was never told, or told empty, for a process Windows lets no
-    /// one open: it enters no trigger.
+    /// It was never told, or its process is one Windows lets no one open:
+    /// it enters no trigger.
     NotTold,
 }
 
@@ -182,9 +183,14 @@ pub(crate) struct Executable(String);
 const VERBATIM: &str = "verbatim";
 
 impl AppName {
-    /// The name the listener's `Process` item tells, its `identity`.
-    pub(crate) fn parse(identity: &str) -> Self {
-        Executable::new(identity).map_or(Self::NotTold, Self::Told)
+    /// The name the listener's `Process` item tells of `running`.
+    pub(crate) fn of(running: &Running) -> Self {
+        match running {
+            Running::Opened { identity, .. } => {
+                Executable::new(identity).map_or(Self::NotTold, Self::Told)
+            }
+            Running::Unopenable => Self::NotTold,
+        }
     }
 
     /// Whether it is Verbatim's own program.

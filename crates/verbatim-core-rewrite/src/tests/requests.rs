@@ -10,11 +10,12 @@ use verbatim_model::peer::batch::{
     Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
-    AbortedBy, EndReason, Id, IdRef, Item, Keeper, NotRead, Outcome, Plan, Refusal, RequestNumber,
-    ToPeer, Unanswered, WINDOW, fixtures, step,
+    AbortedBy, Checked, EndReason, Id, IdRef, Item, Keeper, NotRead, Outcome, Plan, Refusal,
+    RequestNumber, ToPeer, Unanswered, WINDOW, fixtures, step,
 };
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::FollowGroup;
+use verbatim_model::tell::Read;
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 
 use super::{
@@ -226,10 +227,13 @@ fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
 fn a_command_or_focus_ends_a_caret_watch_alone() {
     type Arrives = fn(&mut Rig, RequestNumber);
     let arrivals: [(Arrives, _); 3] = [
-        (|rig, _| unheld(rig, says("later")), Some("Command")),
+        (
+            |rig, _| unheld(rig, says("later")),
+            Some(("Command", "say later")),
+        ),
         (
             |rig, follow| rig.tell(follow, EventKind::UiaFocus, 1),
-            Some("Focus"),
+            Some(("Focus", "ask Listener Read Ancestors")),
         ),
         (
             |rig, follow| rig.tell(follow, EventKind::NameChange, 1),
@@ -248,13 +252,34 @@ fn a_command_or_focus_ends_a_caret_watch_alone() {
         arrives(&mut rig, follow);
         let took = rig.took();
         match by {
-            Some(by) => {
-                assert_eq!(took[0], format!("say Ended({by})"));
-                assert_eq!(took[took.len() - 1], "cancel 40 Withdrawn");
+            Some((by, then)) => {
+                let ended = format!("say Ended({by})");
+                assert_eq!(took, [ended.as_str(), then, "cancel 40 Withdrawn"]);
             }
             None => assert_eq!(took, [""; 0]),
         }
     }
+}
+
+/// NVDA drops a UI Automation focus whose element has no keyboard focus as
+/// it arrives, before it is queued (`UIAHandler/__init__.py` 902 to 917), so
+/// `isPendingEvents("gainFocus")`, which ends a caret wait
+/// (`editableText.py` 97), never counts it: the caret watch goes on.
+#[test]
+fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
+    let (mut rig, follow) = reading(watches);
+    rig.answer(APP, caret_read());
+    let did = ["ask 40 Caret", "keys held 1", "ask 40 WaitForCaret"];
+    assert_eq!(rig.took(), did);
+    let mut tell = fixtures::tell(EventKind::UiaFocus, 1);
+    tell.checked = Some(Checked {
+        probe: None,
+        keyboard_focus: Some(Read::Answered(false)),
+        kept: std::iter::empty().collect(),
+        previous_sibling: None,
+    });
+    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+    assert_eq!(rig.took(), [""; 0]);
 }
 
 #[test]
@@ -265,8 +290,8 @@ fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     rig.answer(APP, caret_read());
     let did = ["keys held 1", "say Ended(Command)", "say later"];
     assert_eq!(rig.took(), did);
-    let ended = |it: &Decision| matches!(it, Decision::Aborted(_, AbortedBy::Command));
-    assert!(rig.decisions.iter().any(ended));
+    let aborted = Decision::Aborted(fixtures::request(12), AbortedBy::Command);
+    assert_eq!(rig.decisions, [aborted]);
 }
 
 /// The question is no watch, so the waiting command does not end it.
@@ -665,7 +690,8 @@ fn a_question_can_mention_another_readers_object() {
     });
     rig.answer(APP, found(1));
     rig.answer(OTHER, found(1));
-    assert_eq!(rig.took().last().unwrap(), "ask 50 IsOneOf");
+    let asked = ["ask 40 Read", "ask 50 Read", "ask 50 IsOneOf"];
+    assert_eq!(rig.took(), asked);
     assert_eq!(rig.named, [vec![elsewhere()], ids(&[1])].concat());
 }
 

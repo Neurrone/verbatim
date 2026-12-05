@@ -7,9 +7,8 @@ use std::future::Future;
 use std::pin::Pin;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::batch::Subject;
+use verbatim_model::peer::Unanswered;
 use verbatim_model::peer::step::Read;
-use verbatim_model::peer::{IdRef, Node, Unanswered};
 use verbatim_model::property::{Property, PropertyAnswer, PropertyId, PropertyValues, props};
 use verbatim_model::tell::{Payload, TellWindow};
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
@@ -33,8 +32,6 @@ pub enum On {
     Ancestor(AncestorNode),
     /// The object an event of the desktop names.
     Element(EventObject),
-    /// A node a reader keeps.
-    Node(IdRef<Node>),
 }
 
 impl On {
@@ -43,7 +40,7 @@ impl On {
         match self {
             Self::Focus(focus) => Some(focus.at()),
             Self::Ancestor(ancestor) => Some(ancestor.at()),
-            Self::Element(_) | Self::Node(_) => None,
+            Self::Element(_) => None,
         }
     }
 }
@@ -602,10 +599,6 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
         On::Element(EventObject::Followed(_) | EventObject::Msaa(_)) => {
             return Err(Unanswered::NotThere.into());
         }
-        On::Node(node) => {
-            let read = Read::<ControlRead>::of(Subject::from(node));
-            Some(cx.ask(node, read).await?)
-        }
     };
     let rules = Rules::loaded();
     let at = on.line_entry();
@@ -758,6 +751,8 @@ impl What {
             Becomes::Change(change) => change,
             Becomes::Bare(what) => return Some((told_behaviours(cx, event), what(made))),
             Becomes::Notification => {
+                // The driver refuses a notification with no payload as it
+                // arrives (`Event::agrees`).
                 let data = notification(event.payload())?;
                 return Some((told_behaviours(cx, event), Self::Notification(data)));
             }
@@ -986,15 +981,20 @@ impl Carries {
     /// What `told` carries, logging each value Core cannot use, which keeps
     /// what was known of it.
     fn of(cx: &Cx, told: &PropertyValues) -> Self {
-        // A range value stands for the value when no value is told, as
-        // NVDA's UIA `_get_value` rounds it when the control has no Value
-        // (`NVDAObjects/UIA/__init__.py` 2370 to 2375).
+        // A range value is the value only of a control with no Value
+        // pattern, as NVDA's UIA `_get_value` rounds it only when `UIAValue`
+        // is not supported (`NVDAObjects/UIA/__init__.py` 2370 to 2375). A
+        // control with one, or not known to lack one, keeps what was known:
+        // its Value's own change tells the value.
         let now = match usable(cx, value::<props::Value>(told)) {
-            announcement::Change::Keep => match usable(cx, range_value(told)) {
-                announcement::Change::To(Some(range)) => announcement::Change::To(Some(range)),
-                announcement::Change::To(None) | announcement::Change::Keep => {
-                    announcement::Change::Keep
-                }
+            announcement::Change::Keep => match cached::<props::HasValuePattern>(told) {
+                Ok(Some(false)) => match usable(cx, range_value(told)) {
+                    announcement::Change::To(Some(range)) => announcement::Change::To(Some(range)),
+                    announcement::Change::To(None) | announcement::Change::Keep => {
+                        announcement::Change::Keep
+                    }
+                },
+                Ok(Some(true) | None) | Err(Uncached) => announcement::Change::Keep,
             },
             carried @ announcement::Change::To(_) => carried,
         };

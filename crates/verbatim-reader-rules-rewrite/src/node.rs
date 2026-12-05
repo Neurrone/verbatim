@@ -3,7 +3,7 @@
 
 use verbatim_model::peer::batch::{Known, Relation, Route, WalkEnd, WindowOf};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{HeldIds, MsaaIds, NodeWindow, RouteStep};
+use verbatim_model::request::{HeldIds, MsaaIds, NodeWindow, ProgramOf, RouteStep};
 use verbatim_model::{Backend, WindowHandle};
 
 use crate::arena::{Arena, Held, Names, Node};
@@ -44,7 +44,9 @@ pub fn place<P: Platform>(platform: &mut P, handle: WindowHandle) -> Call<(NodeW
         root_owner: above(Ancestor::RootOwner)?,
         desktop: platform.desktop() == Some(handle),
         process: facts.process,
-        program: facts.program,
+        program: facts
+            .program
+            .map_or(ProgramOf::Unreadable, ProgramOf::Owner),
         thread: facts.thread,
     };
     Ok((window, facts.class))
@@ -409,12 +411,7 @@ impl<P: Platform> Finder<'_, P> {
         if self.platform.same_object(one, other) {
             return true;
         }
-        let child = |ids: HeldIds| ids.event.map_or(ids.held_child, |event| event.child);
-        let objects = ids.event.zip(others.event);
-        child(ids) == child(others)
-            && objects.is_none_or(|(one, other)| {
-                (one.window, one.object) == (other.window, other.object)
-            })
+        events_agree(ids, others)
             && self.platform.object_window(one) == self.platform.object_window(other)
             && self.platform.object_identity(one) == self.platform.object_identity(other)
             // A field that cannot be read is one NVDA's object lacks.
@@ -423,5 +420,42 @@ impl<P: Platform> Finder<'_, P> {
                 .all(|field| {
                     self.platform.field(one, field).ok() == self.platform.field(other, field).ok()
                 })
+    }
+}
+
+/// Whether two MSAA objects' event ids allow them to be one: each of the
+/// window, object and child ids is compared only when both objects came
+/// with an event (`NVDAObjects/IAccessible/__init__.py` 929 to 946), as an
+/// object reached by a walk has none.
+fn events_agree(ids: HeldIds, others: HeldIds) -> bool {
+    ids.event.zip(others.event).is_none_or(|(one, other)| {
+        (one.window, one.object, one.child) == (other.window, other.object, other.child)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::WindowHandle;
+    use verbatim_model::request::{HeldIds, MsaaIds};
+
+    use super::events_agree;
+
+    /// An event's child id is not compared with an object that came with no
+    /// event, whose own child id it may differ from once normalised.
+    #[test]
+    fn event_ids_are_compared_only_when_both_objects_have_them() {
+        let event = |child| MsaaIds {
+            window: WindowHandle(5),
+            object: -4,
+            child,
+        };
+        let held = |event| HeldIds {
+            event,
+            held_child: 0,
+        };
+        assert!(events_agree(held(Some(event(3))), held(None)));
+        assert!(events_agree(held(None), held(Some(event(3)))));
+        assert!(events_agree(held(Some(event(3))), held(Some(event(3)))));
+        assert!(!events_agree(held(Some(event(3))), held(Some(event(4)))));
     }
 }

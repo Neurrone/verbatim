@@ -1,15 +1,15 @@
 //! The key line: held strokes, what is deferred behind them, and the
 //! release.
 
-use crate::commands::{Pressed, Refused, Resolved};
+use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use std::time::Duration;
 
-use verbatim_model::KeySeq;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::{Item, Time, fixtures, step};
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::tell::Payload;
+use verbatim_model::{GestureId, KeySeq};
 
 use super::{APP, OTHER, Rig, activated, ask, at, says};
 use crate::probe::{self, Job};
@@ -88,10 +88,21 @@ fn a_passed_key_goes_with_what_is_deferred_behind_it_up_to_the_next() {
     rig.answer(APP, activated());
     rig.took();
     rig.answer(APP, activated());
-    let sent = ["keys held 1, up 1, down 65", "ask 50 Activate"];
-    assert_eq!(rig.took()[..2], sent, "the key goes before the watch");
+    let sent = [
+        "keys held 1, up 1, down 65",
+        "ask 50 Activate",
+        "say Held",
+        "ask 40 Activate",
+    ];
+    assert_eq!(rig.took(), sent, "the key goes before the watch");
     rig.answer(APP, activated());
-    assert!(rig.took().contains(&"keys held 2, up 2".to_owned()));
+    let did = [
+        "keys held 2, up 2",
+        "ask 50 Activate",
+        "say Held",
+        "cancel 50 Withdrawn",
+    ];
+    assert_eq!(rig.took(), did);
 }
 
 /// A key pressed while it waits silences what it says then.
@@ -395,4 +406,33 @@ fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
         };
         assert_eq!(state(&rig, 1), dropped);
     }
+}
+
+/// An emulated key run inside a paused job's pump sends its chord in the key
+/// line: every held key ahead of it, a paused job's, goes first, as a job
+/// that sends its own key sends them (`KeyLine::pass`).
+#[test]
+fn an_emulated_chord_never_overtakes_a_key_held_ahead_of_it() {
+    let mut rig = busy();
+    let pumps = Job::new("pumps", |mut cx: Cx| async move {
+        cx.run_pending(&Pressed::fixture()).await;
+        let state = cx.read(Core::key_state);
+        cx.say(format!("{state:?}"));
+        Ok(())
+    });
+    press(&mut rig, 1, pumps);
+    let chord = Chord::new(Vec::new(), 0x46, 0x21, false);
+    let gesture = GestureId::parse("kb:control+f").expect("a gesture");
+    let emulated = Emulated::new(gesture, chord.clone());
+    let key = held(2, rig.now);
+    let job = crate::machinery::commands::Job::Emulate(emulated);
+    rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
+    rig.answer(APP, activated());
+    let did = [
+        "say Ok(None)".to_owned(),
+        "keys held 1".to_owned(),
+        format!("press {chord:?}"),
+        "say Some(Sent)".to_owned(),
+    ];
+    assert_eq!(rig.took(), did);
 }

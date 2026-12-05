@@ -10,8 +10,8 @@ use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 
-use crate::event::Running;
 use crate::execute::Segment;
+use verbatim_model::peer::Running;
 
 /// Why a call has no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

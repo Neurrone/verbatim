@@ -85,7 +85,10 @@ pub(crate) fn at(peer: Peer, window: u64) -> NodeWindow {
     };
     NodeWindow {
         process,
-        program: process,
+        program: process.map_or(
+            verbatim_model::request::ProgramOf::NotRead,
+            verbatim_model::request::ProgramOf::Owner,
+        ),
         ..fixtures::window(window)
     }
 }
