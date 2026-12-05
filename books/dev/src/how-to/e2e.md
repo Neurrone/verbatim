@@ -76,7 +76,7 @@ Verbatim and the programs it launched; nothing is left for the next run.
 It refuses to start while something already listens on the agent's port.
 Scripts and builders use this command rather than starting an agent by
 hand, because an agent started in the background outlives the script
-that started it (2026-11-04).
+that started it.
 
 To run the whole suite against an agent of your own:
 
@@ -349,12 +349,9 @@ Windows Terminal its image ships.
 
 ## Local-only scenarios
 
-Some scenarios are local-only, marked `.local_only("reason")` in the registry, because
-they cannot hold on GitHub's Windows Server runner: the `notepad_`
-scenarios, `settings_search_suggestions_reentered`, `settings_combo_box_expanded`,
-`explorer_folder_window`,
-`windows_terminal_two_windows`, `windows_terminal_long_lines`,
-`text_box_caret_keys` and `toast`. Each entry gives its reason
+Some scenarios are local-only, marked `.local_only("reason")` in the registry
+(`crates/verbatim-e2e/src/registry.rs`), because they cannot hold on
+GitHub's Windows Server runner. Each entry gives its reason
 in the method, with what would let it run there again, and
 [the known failures](https://github.com/Neurrone/verbatim/blob/main/docs/flaky-tests.md)
 say the same for each.
@@ -408,17 +405,10 @@ budget and gets more groups instead of longer ones: its plan,
 `cargo xtask e2e-plan --coverage`, multiplies every estimate by 1.25
 (`COVERAGE_SLOWDOWN` in `xtask/src/plan.rs`) before holding it against
 the budget, and splits the scenarios as an ordinary plan of that count
-would, so `cargo xtask e2e-group` is unchanged. Decided on 2026-11-04,
+would, so `cargo xtask e2e-group` is unchanged (Claude, 2026-11-04),
 because one limit for every kind of run stops a hung group at the same
 point, and more groups cost runners rather than the run's length. The
-factor is the
-instrumented build's measured slowdown with a margin: on the development
-machine the instrumented unit and mockapp tests took 1.08 times as long
-in all (83.8 seconds against 77.6 over the five nextest runs) and 1.17
-times at most (the concurrent unit-test run, 27.5 seconds against 23.6),
-and the outpost's text conversion test, bound by the processor, 1.08
-times (7.8 seconds against 7.2). With the table of 2026-11-04 the suite
-runs in 5 groups, and a coverage run in 7.
+factor is the instrumented build's measured slowdown with a margin.
 
 The estimates come from `xtask/e2e-durations.txt`, the median seconds of
 each scenario on GitHub's runner. A scenario the table lacks counts as 60
@@ -1065,15 +1055,10 @@ breaks the run itself before it matters for the video (see
 ## Comparing a scenario with NVDA
 
 A scenario can also run against NVDA instead of Verbatim, asserting
-nothing, to see what it expects beside what NVDA says, step by step.
-This is for exploration only, never run in CI and its reports never
-committed or checked, as the NVDA transcript guide says. Run it with
-`cargo xtask nvda compare <scenario>`, or `VERBATIM_E2E_COMPARE` set to
-the scenario's name with the usual `cargo test` command. Left set, the
-variable fails every other scenario at once as a harness error, so unset
-it before any other run. [The NVDA transcript
-guide](nvda.md), "Comparing a scenario", says how, and
-which scenarios cannot be compared.
+nothing, to see what it expects beside what NVDA says, step by step, as
+an exploration tool: [the NVDA transcript guide](nvda.md), "Comparing a
+scenario", gives its rules, how to run it, and which scenarios cannot be
+compared.
 
 ## Running against another machine
 

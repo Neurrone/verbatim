@@ -51,7 +51,8 @@ field, a slider, a spin button, a tab control, a link, a toolbar, a status
 bar, and a menu, which doubles as the reference for every role and state
 name the fixture format accepts.
 
-Stdin commands, one per line, once `ready` has printed. The window thread
+Stdin commands, one per line, once `ready` has printed; the list below is a
+selection, and `crates/mockapp/src/stdin.rs` parses the full set. The window thread
 acknowledges each on stdout once it has taken effect, events included:
 `applied`, or `rejected: <reason>` for a command naming a node the fixture
 lacks, one the backend does not support, or a line that is no command;

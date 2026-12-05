@@ -56,8 +56,7 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   `Scenario::launch` (mockapp, the Windows Forms text box, the console
   host, Windows Terminal) opens the window
   minimized and inactive (`SW_SHOWMINNOACTIVE`) and then restores it and
-
-  set it as the foreground, which works whatever input came last.
+  sets it as the foreground, which works whatever input came last.
 - The console host is launched without the right (the launch's
   `withhold_foreground`), because with it the window took the foreground
   by itself before its shell had started, and the harness's own
@@ -83,8 +82,8 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   it as the foreground, since a window restored from minimized takes the
   foreground at once. The minimize and restore are posted to the window's
   thread, so a hung window cannot block the agent, because synchronous
-  `ShowWindow` calls failed `windows_terminal_up_typing` in four of six
-  runs; `SetForeground` then waits for the window to be in front.
+  `ShowWindow` calls blocked on a hung terminal window and failed its
+  scenario in four of six runs; `SetForeground` then waits for the window to be in front.
 - Every `SetForeground` logs a "bring forward steps" line at info, with
   the window's title and when each step finished, so a slow switch can be
   explained. A switch takes about 150 to 300 ms and has taken 1.4 s, so a
@@ -289,11 +288,11 @@ script is run by its author before it is handed over:
   writer without one.
 - A browser profile or an NVDA configuration copy can pass 260 characters
   in its paths; keep such folders short, under `%TEMP%\vbcap`, and delete
-  them with `cmd /c rd /s /q "\?\<path>"`.
+  them with `cmd /c rd /s /q "\\?\<path>"`.
 - A shell whose working directory is inside an output folder locks it
   against deletion.
 - A full disk shows as a Windows "Low disk space" window, which the
-  harness refuses to start beside; keep the C: drive above 15 GB free.
+  harness refuses to start beside; keep the drives as free as `CLAUDE.md` asks.
 
 **A subagent keeps waiting after its command has finished.** Waiting with a
 command that polls a log, or with several waits queued in one message, runs
