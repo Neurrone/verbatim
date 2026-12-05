@@ -22,6 +22,9 @@ use verbatim_world::{Deed, SimTime};
 pub const WORLD: &str =
     include_str!("../../../verbatim-reader-rules-rewrite/tests/worlds/readers.jsonl");
 
+/// More jobs than any test gives at one time.
+const MOST_JOBS: usize = 1_000;
+
 /// Reads the line at a point.
 pub fn read_text(subject: Subject, at: Point) -> Op {
     Op::ReadText(Box::new(ReadText {
@@ -83,11 +86,16 @@ impl Served {
         self.bench.take(effects);
     }
 
-    /// Runs the jobs given until none is.
+    /// Runs the jobs given until none is. One that always gives another, as
+    /// a watch that never ends does, fails its test.
     pub fn work(&mut self) {
-        while let Some((worker, outcome)) = self.bench.run(self.now) {
+        for _ in 0..MOST_JOBS {
+            let Some((worker, outcome)) = self.bench.run(self.now) else {
+                return;
+            };
             self.input(Input::Completed(worker, outcome));
         }
+        panic!("still working after {MOST_JOBS} jobs");
     }
 
     pub fn due(&mut self) {

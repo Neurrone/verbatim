@@ -275,6 +275,7 @@ fn another_kind_of_wait_starts_the_time_again() {
         rig.answer(APP, activated());
         if !pumps {
             let work = rig.work.expect("work began");
+            rig.pass(Duration::from_secs(2));
             rig.step(Input::Worked(work, Some(WorkDone::Read(None))));
         }
         did(&mut rig);

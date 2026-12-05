@@ -1,6 +1,6 @@
 # Idioms: state, caches, lifecycles and reads
 
-Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression with a sketch, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason. The records named are [the state plan](state.md)'s; the sketch conventions are in [the guide's index](readme.md#sketch-conventions).
+Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression, with a sketch where no other example shows it, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason. The records named are [the state plan](state.md)'s; the sketch conventions are in [the guide's index](readme.md#sketch-conventions).
 
 ## Caches and memos
 
@@ -9,11 +9,6 @@ Part of [the porting guide](readme.md). 34 of NVDA's recurring patterns, each as
 - NVDA: caches a property for one core cycle (`AutoPropertyObject`, cleared by the pump) or for the object's life by assignment. `api.py:394`; `NVDAObjects/IAccessible/__init__.py:2399` to 2403; `NVDAObjects/window/winword.py:1707` to 1723; `NVDAObjects/UIA/__init__.py:1148`; `UIAHandler/__init__.py:1459` and 1488; `browseMode.py:2445`; `NVDAObjects/behaviors.py:198`; `eventHandler.py:204`; `NVDAObjects/__init__.py:1134`.
 - Verbatim: read it again in the job's batch, whose per-read type holds what that batch asked. A value used beyond one job lives in the record of the owner it describes, usually the committed focus's `FocusKind`. A memo on the outpost's element only where it saves calls, cannot change speech and a measurement shows a missed budget, marked `PERF(port)` and as a guess (Claude, 2026-12-03: whether the memo can change speech decides).
 - Trap: a memo on a reader's element that changes speech is a copy Core cannot see expire; a memo in Core keyed by an object's identity outlives the object.
-
-```rust
-/// NVDAObjects/__init__.py 1134: the protected latch lives with the focus it describes
-struct EditFacts { selection: Selection, ime: Ime, protection: Protection }
-```
 
 ### Time-bounded cache
 
@@ -31,19 +26,11 @@ struct EditFacts { selection: Selection, ime: Ime, protection: Protection }
 - Verbatim: the outpost's elements keyed by node; held views decide each element's life, not a garbage collector.
 - Trap: lifetime by garbage collection across processes cannot be known, and the release runs on whatever thread drops the last reference.
 
-```rust
-enum Element { Live { node: NodeId, runtime_id: RuntimeId, window: WindowHandle, route: Route, backing: Backing, sent: Sent, text: Text }, Lost { node: NodeId } }
-```
-
 ### Fallback recorded by mutating an attribute
 
 - NVDA: after a failure, swaps the object's text class or caches an API level on the instance. `NVDAObjects/window/edit.py:1095` to 1100; `NVDAObjects/UIA/winConsoleUIA.py:371`.
 - Verbatim: a probe verdict in the `Application`'s backends, one value per window, dying with its owner.
 - Trap: a verdict kept in the outpost and in Core diverges after either restarts.
-
-```rust
-enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }
-```
 
 ## Global, module and class state
 
@@ -53,30 +40,17 @@ enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error
 - Verbatim: no statics. A field of the record that owns the fact (`Versions`, `Features`, `Application`, the last where NVDA's slot is process-wide in effect). In an extension, the instance's memory, one per process, which loses sharing across an application's processes: a difference the parity ledger states.
 - Trap: a static in a process that serves several applications or generations shares state across owners.
 
-```rust
-/// speech/speech.py 85, curWordChars
-enum TypedWord { Empty, Word(NonEmptyString) }
-```
-
 ### Global map keyed by an owner, or state per application
 
 - NVDA: a global dictionary keyed by a window, process or virtual machine id, never pruned, or state on the app module. `IAccessibleHandler/internalWinEventHandler.py:273`; `JABHandler.py:546`; `browseMode.py:1839`; `globalCommands.py:283` (sleep mode on the app module).
 - Verbatim: a field of the owner's record (`ListenedApp`, `Application`, the outpost's root), dropped with the owner.
 - Trap: a global map outlives its owner, and its stale key matches a reused id.
 
-```rust
-struct Application { sleep: Sleep, /* .. */ }   // sleep mode, a field of the application
-```
-
 ### Global written by one module and read by another
 
 - NVDA: the GUI writes a global (a three-state sentinel, the settings dialog's profile and window) that an app module reads. `gui/__init__.py:768`; `gui/settingsDialogs.py:6662` and 6714.
 - Verbatim: the GUI tells Core the fact as an input, and Core's record owns it as one enum.
 - Trap: the GUI and Core each holding the fact are two writers.
-
-```rust
-enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }
-```
 
 ### Process-wide mode flag or guard repeated at every site
 
@@ -94,19 +68,11 @@ enum Instance { Normal, SecureDesktop }   // parsed once; decides what exists
 - Verbatim: one record holds the one instance, and no other code calls it.
 - Trap: two callers on different threads interleave set-preference and render.
 
-```rust
-enum Maths { Inactive, Interacting { source: Source, document: MathDocument } }
-```
-
 ### Process identity read lazily
 
 - NVDA: reads the product version, the host application or the platform version when first needed and gates behaviour on it. `appModules/excel.py:112`; `appModules/msedgewebview2.py:12`; `appModules/javaw.py:35`; `UIAHandler/__init__.py:298`; `NVDAObjects/UIA/wordDocument.py:912`.
 - Verbatim: the listener resolves the identity once per process and sends `Process { process, identity }` before the first item naming it; Core's rules and matchers read it, and a recording keeps it in its header.
 - Trap: each process resolving the identity itself can reach different answers during an update.
-
-```rust
-struct Application { process: ProcessKey, sleep: Sleep, /* .. */ }   // created with its process
-```
 
 ## State encoding
 
@@ -149,29 +115,17 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 - Verbatim: a record with explicit variants; its end is a transition, never a collection.
 - Trap: an end that depends on references dropping in another process arrives at an unknown time, or never.
 
-```rust
-enum SayAll { Never, Idle(LastRun), Running { mode: Mode, node: IdRef, reader: HeldRange, caret: Follows, trigger: Trigger, held: Held, spoken: BTreeMap<u64, Ticket> }, Finishing { last_run: LastRun, node: IdRef, spoken: BTreeMap<u64, Ticket> } }
-```
-
 ### Reference count with a lock and an event wait
 
 - NVDA: counts ducking holders under a lock and waits on events. `audioDucking.py:64`, 115 and 141.
 - Verbatim: one state value in the audio root naming its holders; delays as `Due`s; no blocked thread.
 - Trap: a count across processes loses a decrement when a holder ends without releasing.
 
-```rust
-enum Ducking { Off, Ducking, Ducked, Releasing { due: Due } }
-```
-
 ### Speech priority queues and priority chosen by event data
 
 - NVDA: queues per priority with preempt and resume; the priority chosen from a notification's processing or a live region's politeness. `speech/manager.py:115`; `NVDAObjects/UIA/__init__.py:2544`; `NVDAObjects/__init__.py:1244`.
 - Verbatim: the speech process's one `Output` value with `preempted` resume points; the job chooses the `Say`'s priority from a parsed enum.
 - Trap: Core tracking which priority is preempted copies the speech process's state.
-
-```rust
-enum Output { Silent, Speaking { current: Current, preempted: BTreeMap<Priority, Resume> }, /* .. */ }
-```
 
 ## Lifecycles bound to an owner
 
@@ -191,13 +145,7 @@ cx.watch(target, FollowGroup::Base, Job::Told)
 - NVDA: checks tree interceptors' and objects' liveness by COM calls at each focus. `api.py:155`; `virtualBuffers/gecko_ia2.py:316`.
 - Verbatim: the owner's record ends by tells (destroy, defunct, the peer's end, the process's exit); a check that must poll rides as a `Test` step in the focus walk's batch.
 - Trap: a liveness poll from Core is a call per focus on the event path.
-
-```rust
-let mut p = Plan::new();
-let (line, live) = (p.add(step::Ancestors { .. }), p.add(step::Test { .. }));
-let mut got = cx.ask(node, p).await?;
-let (line, live) = (got.get(line)?, got.get(live));   // `live` is `NoAnswer::NotThere` once the object has gone
-```
+- Example: ["Focus acceptance override and duplicate test"](idioms-focus.md#focus-acceptance-override-and-duplicate-test). The check's answer is `NoAnswer::NotThere` once the object has gone.
 
 ### Liveness override
 
@@ -205,29 +153,17 @@ let (line, live) = (got.get(line)?, got.get(live));   // `live` is `NoAnswer::No
 - Verbatim: the listener's `Unwaitable { created }` target, ended by its identity; an addition the extensions phase decides.
 - Trap: an owner that never ends keeps its records for ever.
 
-```rust
-enum Target { Waitable(ProcessHandle), Unwaitable { created: Instant } }
-```
-
 ### Object reference held across events
 
 - NVDA: keeps an object (the focus at a popup, a status bar, a navigation origin) and reads it later. `gui/__init__.py:154` and 184 (`prevFocus`); `appModules/code.py:84`; `appModules/eclipse.py:143`; `globalCommands.py:2880` (`_annotationNav`).
 - Verbatim: a record that reads the object later keeps an `IdRef`, which the held view keeps, and a read of a gone object answers "not there". One that only compares it keeps an `Identity`, which the held view does not keep (Claude, 2026-12-03: whether a later read needs the object decides).
 - Trap: a copy of the object's values taken once and read later is stale; a handle held outside every record leaks the element.
 
-```rust
-enum Menus { None, Noted { prev_focus: IdRef }, FakeFocusDue { due: Ticket } }
-```
-
 ### Changes applied at restart
 
 - NVDA: records add-on changes as pending and completes them at the next start. `addonHandler/__init__.py:391`.
 - Verbatim: applied at once through the `Extension` record's transitions, a call in flight finished or cancelled on its one ending.
 - Trap: pending state persisted outside the record is a second owner of the instance's state.
-
-```rust
-enum Reload { None, HaveRules(Rules), HaveCode(Code) }
-```
 
 ## One-shot expectations and multi-press
 
@@ -236,10 +172,6 @@ enum Reload { None, HaveRules(Rules), HaveCode(Code) }
 - NVDA: sets a flag or saved value before an action and reads it in the next event's handler. `browseMode.py:761`, 2060 and 2182; `NVDAObjects/IAccessible/winword.py:53`; `NVDAObjects/behaviors.py:352`, 774 and 786 (`_savedColumnNumber`).
 - Verbatim: one `Expecting` variant in the owner's record, set by the transition that acts, consumed by the matching event's job, and ended by any other commit or a due. Where a second step must follow in another record, the first returns an obligation token. Never a separate intent record (Claude, 2026-12-03: the expectation is a state of its owner).
 - Trap: a flag set in one process and consumed in another has no single owner; without an ending it survives to an unrelated event.
-
-```rust
-enum Expecting { Nothing, TableMove { from: Cell, due: Ticket } }
-```
 
 ### Multi-press command
 
@@ -250,7 +182,7 @@ enum Expecting { Nothing, TableMove { from: Cell, due: Ticket } }
 ```rust
 /// globalCommands.py 3210 to 3230, script_title
 cx.change(|core| core.tally.script_started(Script::Title, core.now()));
-let count = cx.read(|core| core.tally.count());
+let count = cx.read(|core| core.tally.count());   // NVDA's getLastScriptRepeatCount: 0 on the first press
 ```
 
 ## Modes, profiles, settings and gating
@@ -282,9 +214,10 @@ fn may_run(command: &Command, core: &Core) -> bool { /* the lock screen and moda
 - Trap: a process that keeps its own copy and toggles it locally disagrees with Core.
 
 ```rust
-cx.change(|core| core.settings.toggle(Setting::ReportLinkType));
-let on = cx.read(|core| core.settings.get(Setting::ReportLinkType));
-cx.say(if on { msg!("link-type-on", "Report link type on") } else { msg!("link-type-off", "Report link type off") });
+/// globalCommands.py 3166, script_toggleMouseAudioCoordinates
+cx.change(|core| core.settings.toggle(Setting::MouseAudioCoordinates));
+let on = cx.read(|core| core.settings.get(Setting::MouseAudioCoordinates));
+cx.say(if on { msg!("mouse-audio-on", "Mouse audio coordinates on") } else { msg!("mouse-audio-off", "Mouse audio coordinates off") });
 ```
 
 ### Setting-gated behaviour
@@ -314,13 +247,7 @@ let found = cx.ask(node, step::Descendants { .. }).await?;
 - NVDA: prefetches many properties or text attributes in one cache request. `NVDAObjects/UIA/__init__.py:1186`; `UIAHandler/utils.py:259`.
 - Verbatim: one batch step whose answer is the feature's per-read type, generated from the property table.
 - Trap: a request per property costs a crossing each.
-
-```rust
-property_set! {
-    pub struct FocusRead { name: props::Name, role: props::Role, states: props::States, value: props::Value }
-}
-let read: FocusRead = cx.ask(node, step::Read::of(node)).await?;   // a lone step's own answer
-```
+- Example: the set is declared as in `crates/verbatim-model/src/peer/set.rs`, and `cx.ask(&node, step::Read::<Button>::of(&node)).await?` answers it.
 
 ### Remote program that resumes after the instruction limit
 
@@ -337,11 +264,7 @@ let read: FocusRead = cx.ask(node, step::Read::of(node)).await?;   // a lone ste
 - NVDA: compares objects by a call (the Java bridge's `isSameObject`, Excel's address, IAccessible reads). `JABHandler.py:637`; `NVDAObjects/window/excel.py:1773`; `NVDAObjects/IAccessible/__init__.py:906`.
 - Verbatim: an identity key minted by the reader and parsed into the identity type; where none exists, as in the Java bridge, a compare step asked at the decision.
 - Trap: comparing by a call per comparison puts crossings in every duplicate test.
-
-```rust
-let same = identity.is(focus)
-    || cx.ask(node, step::IsOneOf { subject, equal: Some(focus_node), at_address: Vec::new() }).await?.is_some();   // asked for an MSAA object only
-```
+- Example: ["Redirect an event to the existing focus object"](idioms-focus.md#redirect-an-event-to-the-existing-focus-object).
 
 ### One object read through two APIs
 

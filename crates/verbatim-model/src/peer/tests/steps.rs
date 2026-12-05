@@ -10,7 +10,7 @@ use super::super::batch::{
     Visible, WaitForCaret, Walk,
 };
 use super::super::fixtures::sent;
-use super::super::{Anchor, Baseline, IdRef, Time};
+use super::super::{Anchor, Baseline, IdRef};
 use crate::batch::Relation;
 use crate::matcher::Matcher;
 use crate::{TextDetails, TextMovement, TextUnit};
@@ -89,7 +89,6 @@ fn wait(poll_us: u32, bound_us: u32) -> CaretWait {
             unit: true,
             line: true,
         },
-        passed_at: Time(0),
         poll_us,
         bound_us,
         events: false,

@@ -15,9 +15,10 @@ use verbatim_model::peer::{
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
 use super::requests::watch_node;
-use super::{APP, OTHER, Rig, activated, ask, changed, just_under, plan, says, vitals};
+use super::{APP, OTHER, Rig, activated, ask, at, changed, just_under, plan, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::tickets::after;
+use crate::probe;
 use crate::{Decision, Desktop, Effect, Input, Peer};
 
 #[test]
@@ -29,6 +30,23 @@ fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
     assert_eq!(rig.took(), ["ask 40 Activate"]);
     rig.answer(APP, activated());
     assert_eq!(rig.took(), ["say Ok(None)"]);
+}
+
+#[test]
+fn what_waited_for_a_starting_peer_is_sent_in_the_order_it_was_asked() {
+    let mut rig = Rig::new();
+    rig.does(|cx| {
+        cx.call(&at(APP, 1), plan().0, probe::answered)
+            .keep(|core, call| core.features.probe.keep_call(Some(call)));
+        cx.call(&at(APP, 1), plan().0, probe::answered)
+            .keep(|core, call| core.features.probe.keep_read(call));
+    });
+    rig.ready(APP);
+    let to = rig.generation(APP);
+    let sent = rig.asked.iter().filter(|(peer, _)| *peer == to);
+    let sent: Vec<_> = sent.map(|(_, number)| *number).collect();
+    assert_eq!(sent.len(), 2);
+    assert!(sent.is_sorted(), "{sent:?}");
 }
 
 #[test]

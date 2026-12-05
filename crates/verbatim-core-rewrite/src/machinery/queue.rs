@@ -178,11 +178,6 @@ impl Queue {
         self.waiting.retain(|entry| entry.of != Some(of));
     }
 
-    /// Whether a result of `of` waits.
-    pub(crate) fn holds(&self, of: Awaited) -> bool {
-        self.waiting.iter().any(|entry| entry.of == Some(of))
-    }
-
     /// Drops the waiting jobs that one of kind `newer` replaces, none of them
     /// of the current round; how many there were.
     pub(super) fn replace(&mut self, newer: &Kind) -> usize {

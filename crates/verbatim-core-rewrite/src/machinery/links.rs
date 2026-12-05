@@ -410,12 +410,6 @@ impl Links {
             .collect()
     }
 
-    /// Whether the request `number` is out or waits to be sent.
-    pub(crate) fn awaits(&self, number: RequestNumber) -> bool {
-        let mut requests = self.requests().into_iter();
-        requests.any(|(each, _)| each == number)
-    }
-
     /// Takes the request `number` out of its table, with the generation it
     /// was sent to, `None` for one never sent.
     pub(super) fn take(&mut self, number: RequestNumber) -> Option<(Out, Option<PeerGeneration>)> {

@@ -45,9 +45,6 @@ pub struct Selected<R> {
     pub caret: R,
     /// Whether the selection is empty.
     pub empty: bool,
-    /// Whether the provider reported one; when not, this is the text's
-    /// start.
-    pub reported: bool,
 }
 
 /// A unit of text.
@@ -136,24 +133,22 @@ impl<P: Platform> Text<'_, P> {
     }
 
     /// The caret and the selection, as `UIATextInfo` takes them
-    /// (`NVDAObjects/UIA/__init__.py` 488 to 498).
-    pub fn selected(&mut self) -> Call<Selected<P::Range>> {
-        let first = self.platform.selection(self.element)?.into_iter().next();
-        let reported = first.is_some();
-        let range = match first {
-            Some(range) => range,
-            None => self.edge(End::Start)?,
+    /// (`NVDAObjects/UIA/__init__.py` 488 to 498): `None` when the provider
+    /// gives no selection, so the text has no caret.
+    pub fn selected(&mut self) -> Call<Option<Selected<P::Range>>> {
+        let selection = self.platform.selection(self.element)?;
+        let Some(range) = selection.into_iter().next() else {
+            return Ok(None);
         };
         let past = self
             .platform
             .compare(&range, End::Finish, &range, End::Start)?;
         let caret = self.at(&range, End::Start)?;
-        Ok(Selected {
+        Ok(Some(Selected {
             range,
             caret,
             empty: past == 0,
-            reported,
-        })
+        }))
     }
 
     /// A point moved by units, with how many it went.
@@ -301,18 +296,22 @@ impl<P: Platform> Text<'_, P> {
 }
 
 /// What an element's text says of it, as NVDA's object speech reads it: its
-/// selected text, or else the line at its caret.
+/// selected text, or else the line at its caret, or its first with no caret
+/// (`getObjectSpeech`, `speech/speech.py` 914).
 pub(crate) fn summary<P: Platform>(
     platform: &mut P,
     element: &P::Element,
 ) -> Call<Option<TextSummary>> {
     let mut text = Text { platform, element };
-    let selected = text.selected()?;
-    if !selected.empty {
-        let (selection, _) = text.range(&selected.range)?;
-        return Ok(Some(TextSummary::Selected(selection)));
-    }
-    match text.unit_at(&selected.caret, TextUnit::Line) {
+    let at = match text.selected()? {
+        Some(selected) if selected.empty => selected.caret,
+        Some(selected) => {
+            let (selection, _) = text.range(&selected.range)?;
+            return Ok(Some(TextSummary::Selected(selection)));
+        }
+        None => text.edge(End::Start)?,
+    };
+    match text.unit_at(&at, TextUnit::Line) {
         Ok(line) => Ok(Some(TextSummary::Line(line.text))),
         Err(Miss::NoSuchUnit) => Ok(None),
         Err(Miss::Call(error)) => Err(error),

@@ -211,7 +211,7 @@ fn a_wake_waits_its_turn() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.does(|cx| {
-        cx.due_in(Duration::from_millis(10), probe::fired())
+        cx.due_in(Duration::from_millis(10), probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));
     });
     rig.step(Input::Probe(holding()));
@@ -225,7 +225,7 @@ fn a_wake_waits_its_turn() {
 fn a_dropped_time_wakes_nothing() {
     let mut rig = Rig::new();
     rig.does(|cx| {
-        cx.due_in(Duration::from_millis(10), probe::fired())
+        cx.due_in(Duration::from_millis(10), probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));
     });
     rig.change(|core| core.features.probe.keep_due(None));

@@ -105,7 +105,7 @@ pub fn found(outcome: Result<Found<Nothing>, NoAnswer>) -> Job {
     woken("found", woke, |probe| {
         probe.read = None;
         if node.is_some() {
-            probe.node = node;
+            probe.keep_node(node);
         }
     })
 }
@@ -187,6 +187,13 @@ pub enum Woke {
     Spoken(u64),
 }
 
+/// The node the record keeps, with its watch if it has one.
+#[derive(Debug)]
+struct Focus {
+    node: IdRef<Node>,
+    _watch: Option<Ticket>,
+}
+
 /// The probe's record.
 #[derive(Debug)]
 pub struct Probe {
@@ -199,15 +206,13 @@ pub struct Probe {
     /// The elements of the last two events, in order.
     elements: Vec<Element>,
     /// A node it keeps, which stands for the announced focus.
-    node: Option<IdRef<Node>>,
+    focus: Option<Focus>,
     /// A request it awaits.
     call: Option<Ticket>,
     /// A node it reads.
     read: Option<Ticket>,
     /// A watch it keeps.
     follow: Option<Ticket>,
-    /// A watch of the node it keeps.
-    node_follow: Option<Ticket>,
     /// A time it awaits.
     due: Option<Ticket>,
     /// The speech it awaits, each by the number of its last mark.
@@ -225,11 +230,10 @@ impl Default for Probe {
             told: Vec::new(),
             woke: Vec::new(),
             elements: Vec::new(),
-            node: None,
+            focus: None,
             call: None,
             read: None,
             follow: None,
-            node_follow: None,
             due: None,
             speech: BTreeMap::new(),
             _not_send: NotSend::default(),
@@ -263,8 +267,8 @@ impl Probe {
 
     /// The node it keeps.
     #[must_use]
-    pub const fn node(&self) -> Option<&IdRef<Node>> {
-        self.node.as_ref()
+    pub fn node(&self) -> Option<&IdRef<Node>> {
+        self.focus.as_ref().map(|focus| &focus.node)
     }
 
     /// The results whose jobs ran since [`Probe::take_woke`], in order.
@@ -279,9 +283,9 @@ impl Probe {
         std::mem::take(&mut self.woke)
     }
 
-    /// Keeps this node in place of the last.
+    /// Keeps this node in place of the last, whose watch ends.
     pub fn keep_node(&mut self, node: Option<IdRef<Node>>) {
-        self.node = node;
+        self.focus = node.map(|node| Focus { node, _watch: None });
     }
 
     /// Awaits this request in place of the last.
@@ -318,8 +322,10 @@ impl Probe {
 
     /// Keeps this node and its watch in place of the last.
     pub fn commit(&mut self, node: Option<IdRef<Node>>, follow: Ticket) {
-        self.node = node;
-        self.node_follow = Some(follow);
+        self.focus = node.map(|node| Focus {
+            node,
+            _watch: Some(follow),
+        });
     }
 
     /// Awaits this time in place of the last.

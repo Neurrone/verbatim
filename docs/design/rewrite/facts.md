@@ -34,8 +34,8 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|---|
 | Requests out, with each ticket's `Out` half and owner | the generation's `Out` in `Links` | the driver: asks, answers, cancels, drops, the peer's end | the driver; dumps | "Core", `Links` |
 | Timers | the timer table | `due_in` (in turn or in a handler) enters; the driver fires and removes; its ticket's drop cancels | the driver; `WakeAt` | "Core's state" |
-| A late result whose job has not run | the waiting entry, with what it came from (`Waiting.of`) | the driver queues it; its ticket's drop removes it | the job; `core.is_waiting` | "Core's state" |
-| The jobs of an utterance's marks not yet reached | the driver's `Utterances` | `say_marked` enters; a `Mark` queues those up to it; `Ended` or the ticket's drop removes the rest | the driver; `core.is_waiting` | "Items" |
+| A late result whose job has not run | the waiting entry, with what it came from (`Waiting.of`) | the driver queues it; its ticket's drop removes it | the job | "Core's state" |
+| The jobs of an utterance's marks not yet reached | the driver's `Utterances` | `say_marked` enters; a `Mark` queues those up to it; `Ended` or the ticket's drop removes the rest | the driver | "Items" |
 | Peer links: starting, requests waiting for `Ready`, the generation | `Links` | `Ready`, a `Serve`'s `Final` while starting, the pipe's end of file, the liveness judge | the driver; `cx.ask` for "not there" unsent | "Core", `Links` |
 | Withdrawn requests whose calls may still run | the generation's `withdrawn` in `Links` | the driver: a withdrawal enters; a later result about the program, the program's exit or a stop removes | the driver, to send the foreground stop | "The front window" |
 | A peer's "heard from" due | its `Generation` | every message the peer sends moves it | the liveness judge | "Liveness" |
@@ -136,7 +136,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Report every event dropped for a hung window (listener) or heard from one (outpost) | listener; outpost | the window's hang state, read as the event arrives | yes: each for its own event; neither keeps a mark, and Core's `Hung` alone judges the stall |
 | Skip blocking work past its `not_after` | Core's shell worker | the time Core set, carried with the work; the machine's clock | yes: the worker is its one judge, and Core never ends the work by its own clock |
 | An application's exit | listener | its waiter on the process handle; for a process Core knew before the listener started, its id and creation time, from the follow's opening | yes |
-| A watch's check counts as the key's effect | outpost | the starting point; caret reads; UI Automation caret and text events of the followed node within 60 ms; the bound from the time Core sent the key, which the watch carries | yes: the watch is asked after Core has sent the key |
+| A watch's check counts as the key's effect | outpost | the starting point; caret reads; UI Automation caret and text events of the followed node within 60 ms; the bound from the watch's start | yes: the watch is asked after Core has sent the key |
 | Skip an act after a `Cancel`; stop at `not_after` | outpost | Core's `Cancel` and due | yes |
 | Mark elements `Lost`; abandon a worker | outpost | Core's foreground-stop `Cancel`; its own destroy hook on the application | yes |
 | End an outpost as its target exits; refuse a relaunch for a gone target; launch only after the old one is reaped | supervisor | its own process handles | yes |

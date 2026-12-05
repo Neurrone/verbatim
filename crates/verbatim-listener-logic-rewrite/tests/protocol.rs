@@ -418,6 +418,32 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
 }
 
 #[test]
+fn a_probe_of_one_window_decides_no_others() {
+    let mut served = Served::following(&[]);
+    let mut platform = served.bench.platform(0);
+    let pane = platform.window_element(WindowHandle(34), &[uia::NATIVE_WINDOW]);
+    served.uia_of(EventKind::UiaFocus, pane.expect("a pane"));
+    served.work();
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let probed = served.told().into_iter().map(|tell| {
+        let probe = tell.checked.and_then(|checked| checked.probe);
+        probe.map(|probe| probe.window.0)
+    });
+    assert_eq!(probed.collect::<Vec<_>>(), [Some(34), Some(31)]);
+}
+
+#[test]
+fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
+    let mut served = Served::following(&[]);
+    served.uia(EventKind::UiaFocus);
+    served.process.1 = Some(running(2));
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    assert_eq!(served.told().len(), 1);
+}
+
+#[test]
 fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);

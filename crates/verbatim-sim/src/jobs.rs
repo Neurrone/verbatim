@@ -218,7 +218,7 @@ pub(crate) fn calls(peer: Peer, window: u64, awaits: Awaits) -> Job {
 /// Has the record woken in `delay`.
 pub(crate) fn waits(delay: Duration) -> Job {
     Job::new("due", move |mut cx: Cx| async move {
-        cx.due_in(delay, probe::fired())
+        cx.due_in(delay, probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));
         Ok(())
     })

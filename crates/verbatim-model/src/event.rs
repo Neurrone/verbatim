@@ -31,7 +31,7 @@ impl std::fmt::Display for Pid {
 /// Window handles are the one identity that means the same thing in every
 /// process, so they are how windows are compared across outposts (node ids
 /// are per outpost).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct WindowHandle(pub u64);
 
 /// A window as Windows names it, its handle's bits kept whole.

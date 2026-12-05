@@ -14,6 +14,7 @@ Every fact's one owner, its writers and readers, in every process, and the decis
 - A due's `Ticket` lives inside the variant that waits for it. In Core it is made by `cx.due_in(delay, job)` from the step's `now()`, and dropping it cancels its timer. The driver alone judges that it fired.
 - One fact, one version. A fact that is both committed and in flight keeps its in-flight version in the queue, read by predicate, as NVDA's `isPendingEvents` reads its queue; a record never keeps a second, observed copy beside the committed one.
 - A fact about the focused control is a field of that control's `FocusKind` variant, replaced whole at the next commit. The test for a new field there: it is true of the focused control only; otherwise it belongs to another record.
+- The ticket of a late result about the focused control is in the committed focus too, so the next focus cancels it. The next focus is another node, or the sleeping focus of the secure desktop, whose `restore` keeps no such ticket. The same node committed again keeps `fake_focus` (["Who owns a request"](../design/rewrite/design.md#who-owns-a-request)).
 - One owner and one representation per fact. Before adding a field, find the record that owns the fact; read it there or pass it in. A field that would copy a fact another record owns is not written. The state ledger (`xtask/src/ledger.rs`, its baseline in `xtask/ownership-baseline/state-ledger.txt`) lists every field of every root with its category, and a new root's fields admit no `known-copy`; classify each new field there when you add it.
 - A lifecycle is one enum whose variants carry the data valid in them, never flags, optional fields or stamps beside it. `Option<T>` stays only where `None` is a genuine value that is neither a lifecycle stage nor a miss; a `bool` stays only where it is orthogonal to every enum beside it, and even then a two-variant enum with names reads better.
 - No valid-looking value stands for "missing", "failed" or "not supported". A miss gets a named variant at the boundary where it is parsed.
@@ -48,7 +49,7 @@ enum Committed {
     Detached { copied: CopiedLine, kind: FocusKind },   // after the outpost's generation ended: no ids
     Sleeping { restore: Box<Committed> },               // on the secure desktop; takes Live or Detached only
 }
-struct Focus { node: IdRef, line: Line, ids: FocusIds, kind: FocusKind }
+struct Focus { node: IdRef, line: Line, ids: FocusIds, kind: FocusKind, fake_focus: Option<Ticket> }
 enum FocusKind {
     Edit(EditFacts),
     Document(DocumentFacts),       // classic Word, the office phase
@@ -106,7 +107,7 @@ Focus speech: each focus utterance's subject, its had-focus mark and its ancesto
   enum Trigger { NotEntered, Entered(ProfileId) }
   ```
   Each mark's job has its own unit's range, and moves the caret, or the review position, to it, so an utterance that failed misplaces no later one. A ticket covers a whole utterance, so only the job of its last mark lets go of it, with those of any earlier utterance, which failed: dropped at an earlier mark, it would cancel the rest. Leaving the variant drops the tickets, so a mark from a stopped run cannot move a new run's caret. The read is the `SayAllRead` job's (stage `say_all.read`), whose request its running entry owns: a key's cut, a queued job, stops say-all, and a read answered after the run left `Running` changes nothing.
-- Menus: `None | Noted { prev_focus } | FakeFocusDue { due: Ticket }`.
+- Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
 - Profiles: `Manual: None | Named` and a trigger's `Active | Suspended`; the active stack is derived, never stored. Per-profile speech values are the speech process's.

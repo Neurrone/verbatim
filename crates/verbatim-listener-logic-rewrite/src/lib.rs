@@ -7,7 +7,6 @@ mod foreground;
 
 use std::collections::BTreeMap;
 
-use verbatim_model::Pid;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
     Done, Filters, Follow, Followed, Missing, Op, StepOutcome, StepRefusal,
@@ -19,6 +18,7 @@ use verbatim_model::peer::{
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
 use verbatim_model::tell::TellWindow;
+use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::arena::Lent;
 use verbatim_reader_rules_rewrite::crew::{Slot, WorkerId};
 use verbatim_reader_rules_rewrite::event::{
@@ -70,8 +70,8 @@ struct Workers {
     check: Slot,
     /// Where its elements are read for Core, and released.
     reading: Slot,
-    /// The probes of the last half second.
-    probes: Vec<Probe>,
+    /// The probes of the last half second, by window.
+    probes: BTreeMap<WindowHandle, Probe>,
 }
 
 /// An application Core knows.
@@ -411,7 +411,7 @@ impl<E: Clone> Listener<E> {
         let workers = app.workers.get_or_insert_with(|| Workers {
             check: crew.open(),
             reading: crew.open(),
-            probes: Vec::new(),
+            probes: BTreeMap::new(),
         });
         let check = EventCheck {
             probes: workers.probes.clone(),
@@ -445,8 +445,9 @@ impl<E: Clone> Listener<E> {
         };
         workers
             .probes
-            .retain(|old| probe_stands(old.began_us, now.0) && Some(*old) != probe);
-        workers.probes.extend(probe);
+            .retain(|_, old| probe_stands(old.began_us, now.0));
+        let probed = probe.map(|probe| (probe.window, probe));
+        workers.probes.extend(probed);
         // A progress bar's change is spoken from what came with it.
         let of = of.filter(|_| about.kind != EventKind::UiaProgress);
         let object = if let Some(window) = of {

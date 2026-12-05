@@ -94,16 +94,17 @@ impl<E> Run<E> {
         !self.outcomes.is_empty()
     }
 
-    /// How an earlier step holds for a later one, `None` when it was
+    /// How an earlier step holds for a later one: what is not there does not,
+    /// and `None` when nothing is known, since it was refused, failed or was
     /// skipped.
     pub(crate) fn holds(&self, on: StepPlace) -> Option<bool> {
-        match self.outcome(on) {
-            Some(StepOutcome::Skipped) => None,
-            Some(StepOutcome::Done(_)) => {
+        match self.outcome(on)? {
+            StepOutcome::Done(_) => {
                 let found = self.found.get(usize::from(on.0));
                 Some(found.is_some_and(|found| found.holds))
             }
-            _ => Some(false),
+            StepOutcome::NotThere(_) => Some(false),
+            StepOutcome::Refused(_) | StepOutcome::Failed | StepOutcome::Skipped => None,
         }
     }
 

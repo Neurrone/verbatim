@@ -518,8 +518,8 @@ pub struct Walk {
     pub nodes: u32,
 }
 
-/// How a [`WaitForCaret`] compares the caret with its starting point, from
-/// the moment the key was sent.
+/// How a [`WaitForCaret`] compares the caret with its starting point. Its time
+/// begins as the reader does, which is asked after the key was sent.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct CaretWait {
     /// The selection as it was.
@@ -532,13 +532,11 @@ pub struct CaretWait {
     pub word: Option<String>,
     /// The other parts of the effect test.
     pub effect: EffectTest,
-    /// When Core sent the key.
-    pub passed_at: Time,
     /// How often it checks, at least [`MIN_POLL_US`].
     pub poll_us: u32,
     /// How long it looks, at most [`MAX_BOUND_US`].
     pub bound_us: u32,
-    /// Whether an event heard soon after the pass is the key's effect.
+    /// Whether an event heard soon after it begins brings a look forward.
     pub events: bool,
 }
 
@@ -613,9 +611,6 @@ pub struct CaretAt {
     pub held: IdRef<Baseline>,
     /// The selection's character offsets, where the text counts by them.
     pub offsets: Option<EditSelection>,
-    /// Whether the provider reported a selection; when not, the caret is
-    /// the text's start.
-    pub reported: bool,
     /// The caret's character offset, when asked.
     pub char_offset: Option<u32>,
 }
@@ -1098,7 +1093,8 @@ pub enum Missing {
     /// An object named by a reference, that the reader does not have or that
     /// is of another sort.
     Id,
-    /// The object its subject names by no id.
+    /// The object its subject names by no id, or the caret of a text that has
+    /// none.
     Object,
 }
 

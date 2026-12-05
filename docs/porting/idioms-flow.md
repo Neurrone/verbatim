@@ -1,6 +1,6 @@
 # Idioms: waiting, timers, threads and events
 
-Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression with a sketch, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason; the other is not written. The sketch conventions and stand-ins are in [the guide's index](readme.md#sketch-conventions).
+Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as NVDA's shape with its pinned citation, Verbatim's one expression, with a sketch where no other example shows it, and the trap a literal translation falls into. Where the area audits proposed two expressions, the one chosen is marked "(Claude, 2026-12-03)" with its reason; the other is not written. The sketch conventions and stand-ins are in [the guide's index](readme.md#sketch-conventions), and the records' shapes are in [the state plan](state.md).
 
 ## Waiting for the application's reaction to an act
 
@@ -11,15 +11,18 @@ Part of [the porting guide](readme.md). 33 of NVDA's recurring patterns, each as
 - Trap: a poll loop in a job holds the queue and wakes Core per poll; a poll in the outpost that itself asks "is a key waiting" needs a copy of Core's queue.
 
 ```rust
-/// editableText.py 181 to 192, _caretMovementScriptHelper
-let start = cx.ask(node, step::Read::<CaretStart>::of(node)).await?;   // no answer: the job ends, which lets the key go
-let (mut question, _) = AfterKey::new(step::WaitForCaret { .. });   // from the starting point
-let line = question.add(step::ReadText { .. });                           // the read that follows it
+/// editableText.py 164 to 192, _caretMovementScriptHelper and _caretScriptPostMovedHelper
+let start = cx.ask(node, step::Caret { .. }).await?;   // no caret, or no answer: the job ends, which lets the key go
+let (mut question, _) = AfterKey::new(step::WaitForCaret { .. });   // from the starting point; its own answer is not needed, since NVDA speaks even when the caret did not move
+let caret = question.add(step::Caret { .. });                             // the reads that follow it
+let line = question.add(step::ReadText { .. });                           // at that caret
 let mut got = cx.send_key_then_ask(node, question).await?;                // the stroke goes before the watch's Ask
-let found = got.get(line)?;   // said even if the watch itself failed, as NVDA does
-cx.change(move |core| core.review.caret_moved(found.caret));
-cx.say(found.text);
+got.get(caret)?;                                                          // no caret: nothing changes and nothing is said
+cx.change(|core| core.features.navigator.caret_moved());                  // review.handleCaretMove, before the line's answer is looked at
+speak_text_info(&mut cx, got.get(line)?, TextUnit::Line, Reason::Caret).await   // "blank" for an empty line, which cx.say(text) would not say
 ```
+
+The navigator and `speak_text_info` are not built yet.
 
 ### Send a key, then read at once
 
@@ -42,7 +45,7 @@ let day = cx.ask(node, step::Read::<DayRead>::of(node)).await?;
 ```toml
 [[commands]]
 id = "digit"
-gestures = ["kb:0", "kb:1"]
+gestures = ["0", "1"]   # and 2 to 9, and the number pad's
 pass-through = true   # the call is due before the key's events
 ```
 
@@ -53,9 +56,9 @@ pass-through = true   # the call is due before the key's events
 - Trap: an act sent after speech as its own request runs after a later key cancelled the intent; a read and an act in two requests let the application change between them.
 
 ```rust
-/// globalCommands.py 333, script_leftMouseClick: speak, then act
-cx.say(msg!("left-click", "Left click"));
-cx.ask(node, step::Activate { .. }).await?;
+/// cursorManager.py 285 to 294: speak the unit, then select it
+speak_text_info(&mut cx, unit, TextUnit::Line, Reason::Caret).await?;
+cx.ask(node, step::Select { .. }).await?;
 ```
 
 ### Synchronous action, then speech by its result
@@ -65,10 +68,13 @@ cx.ask(node, step::Activate { .. }).await?;
 - Trap: a blocking call on Core's thread stalls the queue behind the clipboard's owner.
 
 ```rust
-/// api.py 399, copyToClip
-let copied = cx.blocking(Clipboard::write(text)).await;
+/// api.py 392 to 420, copyToClip, and ui.py 219 to 241
+if text.is_empty() {
+    return Ok(());   // nothing is copied or said
+}
+let copied = cx.blocking(Clipboard::write(text.clone())).await;
 cx.say(match copied {
-    Ok(()) => msg!("copied", "Copied to clipboard"),
+    Ok(()) => msg!("copied", "Copied to clipboard: {text}", text),   // "{n} characters" in place of a text of 1,024 or more
     Err(_) => msg!("copy-failed", "Unable to copy"),   // the clipboard refused, the work had not started by its not_after, or the user left the focus's window
 });
 ```
@@ -85,7 +91,7 @@ id = "excel-msaa-focus-waits-for-uia"
 subject = "node"
 backend = "msaa"
 match = { window-class = "EXCEL6", role = "unknown" }
-action = "veto-focus"
+action = { veto-focus = true }
 ```
 
 ### Unbounded wait ended only by a pending focus
@@ -105,10 +111,6 @@ cx.ask(window, [/* probe: step undecided */]).await?;
 - Verbatim: the listener's `PendingForeground::Holding { until: Due, .. }`; each event is told with what is in front as it is released.
 - Trap: pump cycles mean nothing across processes; a listener deciding by its own cycle count drops or admits what Core would judge otherwise.
 
-```rust
-enum PendingForeground { Idle, Holding { window: WindowHandle, until: Due, held: NonEmpty<Tell> } }
-```
-
 ### Fallback chain tried in order
 
 - NVDA: tries one method or driver and, on failure, the next. `NVDAObjects/UIA/wordDocument.py:1100` (remote operations, then the object model, then the key passed on); `synthDriverHandler.py:504` and 562 (`findAndSetNextSynth`).
@@ -116,10 +118,18 @@ enum PendingForeground { Idle, Holding { window: WindowHandle, until: Due, held:
 - Trap: a recursive chain across processes leaves the remaining candidates on the stack of whoever started it; if that caller is cancelled, no one owns the rest.
 
 ```rust
-/// wordDocument.py 1100: one job, one stage per try, each failure a typed outcome
-let moved = match cx.ask(node, [/* remote program */]).await {
-    Ok(m) => m,
-    Err(_) => cx.ask(node, [/* object model */]).await?,
+/// wordDocument.py 1100 to 1127: one job, one stage per try, each failure a typed outcome
+let moved = match cx.ask(node, by_text_pattern).await {
+    Ok(moved) => moved,
+    Err(_) => match cx.ask(node, by_object_model).await {
+        Ok(moved) => moved,
+        Err(NoAnswer::Unsupported) => {
+            cx.say(msg!("no-sentences", "Navigating by sentence not supported in this document"));
+            cx.send_key()?;
+            return Ok(());
+        }
+        Err(why) => return Err(why),
+    },
 };
 ```
 
@@ -136,7 +146,9 @@ let moved = match cx.ask(node, [/* remote program */]).await {
 if cx.read(|core| core.queue.pending_focus()) {
     cx.run_pending().await;
 }
-if cx.read_for(|core, node| core.versions.line_has(node), self.node) {
+let ancestors = cx.read(|core| core.versions.ancestors());   // the focus's, read after the wait
+let place = cx.ask(&self.node, step::IsOneOf { subject, equal: None, at_address: ancestors }).await?;   // references are never compared in Core
+if place.is_some() {
     return Ok(());
 }
 ```
@@ -148,8 +160,8 @@ if cx.read_for(|core, node| core.versions.line_has(node), self.node) {
 - Trap: a counter or flag beside the queue is a second representation of it and drifts; a reader that answers "is a focus pending" needs Core's queue copied to it.
 
 ```rust
-/// cursorManager.py 253: drop a backed-up move
-if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)) {
+/// cursorManager.py 253, isScriptWaiting: any command that waits, not only another move
+if cx.read(|core| core.queue.command_waiting()) {
     return Ok(());
 }
 ```
@@ -163,11 +175,11 @@ if cx.read(|core| core.queue.pending_same_kind(JobKind::CaretMove)) {
 - Trap: a timer in a reader or host that speaks on firing is a second speaker outside Core's order; a sleep in a job holds the queue.
 
 ```rust
-/// browseMode.py 1806: activate the chosen element 100 ms after the list closes
-enum ElementsList { Closed, Open { dialog: DialogId }, Activating { item: IdRef, due: Ticket } }
-// the dialog's answer, in turn: Open -> Activating { item, due }
-cx.due_in(Duration::from_millis(100), Job::Activate).keep(move |core, due| core.elements_list.activating(item, due));
-// Job::Activate, at its turn: Activating -> Closed, then report and move to the item
+/// browseMode.py 1777 to 1806: report the chosen element and move to it, 100 ms after the list closes
+enum ElementsList { Closed, Open { dialog: DialogId }, Moving { item: IdRef, due: Ticket } }
+// the dialog's answer, in turn, takes Open to Moving { item, due }
+cx.due_in(Duration::from_millis(100), || Job::Move).keep(move |core, due| core.features.elements_list.moving(item, due));
+// Job::Move, at its turn, takes Moving to Closed, then reports the item and moves to it
 ```
 
 ### Restartable or cancellable one-shot timer
@@ -176,30 +188,17 @@ cx.due_in(Duration::from_millis(100), Job::Activate).keep(move |core, due| core.
 - Verbatim: a due's `Ticket` inside the waiting variant; replacing it restarts it, and leaving the variant drops it, so it cannot fire late.
 - Trap: a timer held apart from its state fires after the state moved on.
 
-```rust
-enum Progress { Quiet { due: Ticket }, Announced }   // the document load's "Loading document" after 1 s
-```
-
 ### Repeating poll while a state holds
 
 - NVDA: re-runs work on a timer or at each pump while a state holds. `contentRecog/recogUi.py:228`; `_magnifier/magnifier.py:217`; `winAPI/sessionTracking.py:123` and 69.
 - Verbatim: a periodic read of the application is allowed only when all three hold, with the reasons in the parity entry: NVDA polls that fact at that rate; no event or tell reports the change; and a state that ends it bounds the poll, a repeating due in a record's variant or an outpost watch's bound. Core's own facts are never polled. Each periodic read is listed in the performance ledger with its calls per second (Claude, 2026-12-03, the rule the audits lacked). The magnifier's caret follows existing tells and answers; the session's lock state is a system notification arriving as a shell input.
 - Trap: a polling thread keeping "the previous value" holds a second copy of a fact; a 12 ms poll into the application costs calls and wakes on the event path.
 
-```rust
-/// recogUi.py 228: refresh while the result is shown
-enum Recognition { Idle, Recognizing { call: Ticket }, Showing { result: RecogResult, refresh: Ticket } }
-```
-
 ### Debounce or stabilise delay
 
 - NVDA: batches change notifications behind a short timer, or waits for text to stop changing. `nvdaHelper/vbufBase/backend.cpp:85`; `NVDAObjects/behaviors.py:381` and 479 (`LiveText.STABILIZE_DELAY`).
 - Verbatim: the process that receives the raw changes first and in order keeps the debounce: the injection helper keeps its own; Core keeps LiveText's stabilise delay as a due in the terminal's reading state, because Core orders the change signals (Claude, 2026-12-03).
 - Trap: a debounce in two places doubles the delay; one in a process that sees the changes after a crossing loses their order.
-
-```rust
-enum Reading { /* .. */ Holding { group_last: Instant, told: Told, typing: Ticket }, /* .. */ }
-```
 
 ### Pending value with two consumers
 
@@ -217,19 +216,11 @@ enum DesktopName { Idle, Pending { name: String, due: Ticket } }
 - Verbatim: a variant recording the debt; Core's start transition queues the job that pays it.
 - Trap: a self-unregistering callback fires before Core can speak, or never.
 
-```rust
-enum Curtain { Off, AwaitingWarning { span: Span, dialog: DialogId }, On { span: Span }, Failed { told: Told } }
-```
-
 ### Connection retry and blocking wait for a connection
 
 - NVDA: a thread sleeps and retries; the secure-desktop instance blocks its main thread up to a second for the connection. `_remoteClient/transport.py:705` and 738; `_remoteClient/client.py:85` to 91.
 - Verbatim: `Link::Connecting { attempts, retry: Ticket }`; the start does not wait, and speech that needs the connection follows the link's transition.
 - Trap: a sleeping thread holds connection state no one can see or end; a blocking wait at start delays all speech.
-
-```rust
-enum Link { Off, Connecting { attempts: NonZeroU32, retry: Ticket }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
-```
 
 ## Threads, foreign callbacks and cross-thread reads
 
@@ -238,10 +229,6 @@ enum Link { Off, Connecting { attempts: NonZeroU32, retry: Ticket }, Connected {
 - NVDA: a thread does slow work and posts completion with `wx.CallAfter`, `callLater` or `queueFunction`. `updateCheck.py:377` and 428; `addonStore/network.py:118`; `virtualBuffers/__init__.py:556` and 590; `speech/manager.py:590`.
 - Verbatim: a job on a worker, or a request whose `Ticket` a record's variant holds; the completion is an input stamped with the worker's generation, with one ending, and it becomes a job, which advances the record in turn, as NVDA's posted completion runs on its main thread.
 - Trap: a worker writing into shared state or speaking runs outside Core's order; without a generation, a late completion is applied to its successor.
-
-```rust
-enum Updater { Waiting { next: Due }, Checking { job: JobId }, Downloading { job: JobId, version: Version }, Ready { file: PathBuf }, Failed { error: UpdateError, next: Due } }
-```
 
 ### Foreign-thread callback calling straight into an object
 
@@ -260,10 +247,6 @@ fn step(&mut self, input: Input) -> Effects { /* Callback(transit) -> coalesce, 
 - Verbatim: a read the terminal monitor owns, with "told, not yet read" as its variants and the stabilise delay a due. It is one of Core's two monitors: its handler takes the change tells, the answers and the due out of turn, as NVDA's monitor thread reads as changes come, and queues only the speech job. No thread holds state. A port never adds a monitor of its own.
 - Trap: the thread's last-read text is a copy of the record's; a flag with no owner is hand-written concurrency.
 
-```rust
-enum Reading { Idle { follow: Ticket }, Reading { read: Ticket, since: Instant, told: Told }, /* .. */ }
-```
-
 ### Hook-thread read of main-thread state at the press
 
 - NVDA: the keyboard hook or gesture executor reads the focus, sleep mode, say-all state or a sending flag on its thread. `inputCore.py:565` to 581; `_remoteClient/client.py:546` (set at 638); `browseMode.py:446`; `scriptHandler.py:129`.
@@ -271,7 +254,7 @@ enum Reading { Idle { follow: Ticket }, Reading { read: Ticket, since: Instant, 
 - Trap: the hook thread reading Core's live state is a race; a hook that resolves the script itself is a second judge.
 
 ```rust
-// the press carries the map version it was bound under; Core re-judges it at the key's turn
+// not built yet: the press carries the map version it was bound under; Core re-judges it at the key's turn
 struct Press { stroke: Stroke, bound_under: MapVersion, say_all: SayAllAtPress }
 enum SayAllAtPress { Running, NotRunning }   // inputCore.py 574 to 581, wasInSayAll
 ```
@@ -297,11 +280,7 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 - NVDA: queues a registration to the multithreaded apartment's thread, which re-checks that the element is still the focus. `UIAHandler/__init__.py:697` and 701 to 711.
 - Verbatim: a job to the outpost's registering worker; the re-check is replaced by Core's order: the follow is opened only by the commit's transition, so never for a focus already replaced.
 - Trap: the worker's "still the focus" check needs Core's focus copied to it.
-
-```rust
-// the commit's transition: the new follow's ticket replaces the old in the committed value, whose drop cancels the old follow
-cx.watch(target, FollowGroup::Base, Job::Told).keep(move |core, follow| core.versions.commit(focus, follow));
-```
+- Example: ["Registration or monitor bound to the focus"](idioms-state.md#registration-or-monitor-bound-to-the-focus).
 
 ### Bounded callback queue that drops the oldest
 
@@ -319,10 +298,6 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 - Verbatim: the values travel in the request; the protocol has no host-initiated query.
 - Trap: a call back into the asker is a re-entrant request it may be blocked on.
 
-```rust
-// the settings a read or a call needs ride in it, as the configurability phase's profiles do
-```
-
 ## Event acceptance, filtering and coalescing
 
 ### Callback-thread prefilter or veto hook
@@ -335,7 +310,7 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 [[rules]]
 id = "drop-1password-property-floods"   # appModules/1password.py 11 to 20, issue 10508
 subject = "event"
-match = { kind = ["name-change", "item-status"] }
+match = { kind = ["name-change", "item-status", "is-enabled"] }   # the last two kinds are the extensions phase's to add
 action = "drop"
 ```
 
@@ -359,10 +334,6 @@ action = "accept"
 - Verbatim: `Queue` placement with its caps and the menu slot; each focus is a job of its own, grouped in rounds ([the design](../design/rewrite/design.md#cores-queue-and-its-async-rules)).
 - Trap: limiting in the listener by its own cycle and again in Core gives two coalescers with different windows.
 
-```rust
-struct Queue { waiting: VecDeque<Waiting>, round: EntryId, front: Front, menu: MenuSlot, /* .. */ }
-```
-
 ### Coalesce to the newest and act at the next cycle
 
 - NVDA: a mouse hook records the newest position; the pump acts on it once. `mouseHandler.py:109` and 277.
@@ -375,16 +346,8 @@ struct Queue { waiting: VecDeque<Waiting>, round: EntryId, front: Front, menu: M
 - Verbatim: the driver host's reducer.
 - Trap: a lock and an APC across processes is hand-written concurrency.
 
-```rust
-enum Driver { Idle, Writing { job: JobId }, AwaitingAck { until: Due, next: Option<Cells> } }
-```
-
 ### In-process callback that filters and extracts at the event
 
 - NVDA: a helper inside the application filters live-region events and extracts text that exists only then. `nvdaHelper/remote/ia2LiveRegions.cpp:109`.
 - Verbatim: the injection helper applies Core-sent filters on the event's own facts, extracts what exists only then, stamps live window facts and tells; Core judges everything else.
 - Trap: a helper that also judges against the focus holds a copy of Core's state inside the application.
-
-```rust
-// the helper's tell carries the text and the politeness it extracted; Core's live-region feature judges it
-```

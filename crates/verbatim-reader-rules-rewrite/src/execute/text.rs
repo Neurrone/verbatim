@@ -3,8 +3,8 @@
 use std::cmp::Ordering;
 
 use verbatim_model::peer::batch::{
-    CaretAt, Chunk, Chunks, Done, HeldSelection, Moved, Op, Order, Point, PointOf, RangeText,
-    StepRefusal, Through, VisibleText,
+    CaretAt, Chunk, Chunks, Done, HeldSelection, Missing, Moved, Op, Order, Point, PointOf,
+    RangeText, StepRefusal, Through, VisibleText,
 };
 use verbatim_model::peer::{Id, IdRef};
 use verbatim_model::{TerminalText, TextUnit};
@@ -157,6 +157,7 @@ impl<P: Platform> Segment<'_, P> {
     ) -> Answered<CaretAt> {
         let mut text = text_of(platform, node)?;
         let selected = text.selected()?;
+        let selected = selected.ok_or(Unanswered::NotThere(Missing::Object))?;
         let char_offset = char_offset.then(|| text.char_offset(&selected.caret));
         let char_offset = char_offset.transpose()?;
         let mut ends = None;
@@ -191,7 +192,6 @@ impl<P: Platform> Segment<'_, P> {
             held,
             // UI Automation's text does not count by offsets.
             offsets: None,
-            reported: selected.reported,
             char_offset,
         })
     }

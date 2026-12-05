@@ -7,10 +7,10 @@ use verbatim_model::peer::{Id, Time};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::Look;
 
-/// How long after the key an event of the text is its effect.
+/// How long after a watch began an event of the text is the key's effect.
 const EVENT_US: u64 = 60_000;
 
-/// How long after the key the word at the caret is compared.
+/// How long after a watch began the word at the caret is compared.
 const WORD_US: u64 = 30_000;
 
 /// A watch for a key's effect.
@@ -18,7 +18,7 @@ const WORD_US: u64 = 30_000;
 pub(crate) struct Watch {
     /// The place of its step.
     pub(crate) step: usize,
-    passed_at: Time,
+    began: Time,
     poll_us: u64,
     ends: Time,
     /// The node whose events are the key's effect, if any are.
@@ -44,9 +44,9 @@ impl Watch {
         };
         Self {
             step: run.place(),
-            passed_at: wait.passed_at,
+            began: now,
             poll_us: u64::from(wait.poll_us),
-            ends: after(wait.passed_at, u64::from(wait.bound_us)),
+            ends: after(now, u64::from(wait.bound_us)),
             node,
             word: wait.effect.unit,
             next: now,
@@ -57,7 +57,7 @@ impl Watch {
     /// The look due now, after which the next is an interval on, or the
     /// last.
     pub(crate) fn look(&mut self, now: Time) -> Look {
-        let word = self.word && (self.brought || now >= after(self.passed_at, WORD_US));
+        let word = self.word && (self.brought || now >= after(self.began, WORD_US));
         let last = now >= self.ends;
         self.brought = false;
         self.next = after(now, self.poll_us).min(self.ends).max(now);
@@ -65,13 +65,13 @@ impl Watch {
     }
 
     /// Takes an event of a followed node: one of the text's caret or content
-    /// soon after the key brings the next look forward.
+    /// soon after it began brings the next look forward.
     pub(crate) fn heard(&mut self, kind: EventKind, node: Id, at: Time) {
         let of_text = matches!(
             kind,
             EventKind::UiaTextSelectionChanged | EventKind::UiaTextChanged
         );
-        let soon = at >= self.passed_at && at <= after(self.passed_at, EVENT_US);
+        let soon = at >= self.began && at <= after(self.began, EVENT_US);
         if of_text && soon && self.node == Some(node) {
             self.brought = true;
             self.next = at;

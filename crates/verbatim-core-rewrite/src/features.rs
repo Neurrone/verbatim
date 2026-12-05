@@ -6,7 +6,9 @@ pub mod probe;
 
 use verbatim_model::peer::batch::Filters;
 use verbatim_model::peer::{IdRef, Item, Node};
+use verbatim_model::{FocusTextKind, GestureId};
 
+use crate::core::Core;
 use crate::machinery::cx::Cx;
 use crate::machinery::peers;
 use crate::machinery::queue::{Entry, Running};
@@ -30,7 +32,7 @@ pub struct Features {
 
 impl Features {
     /// The announced focus.
-    pub(crate) const fn focus(&self) -> Option<&IdRef<Node>> {
+    pub(crate) fn focus(&self) -> Option<&IdRef<Node>> {
         self.probe.node()
     }
 
@@ -41,6 +43,25 @@ impl Features {
         let Self { probe } = self;
         probe.filters().clone()
     }
+}
+
+/// What text the focus has, by which the hook holds caret keys. A feature with
+/// such text adds its line here.
+#[must_use]
+pub fn focus_text(_core: &Core) -> FocusTextKind {
+    FocusTextKind::None
+}
+
+/// The job that `gesture` queues, pressed `repeat` times before. A feature
+/// with a command adds its line here.
+///
+/// It is called as the key is pressed. A caret key's job acts on the control
+/// that has the focus then, though the focus may have moved by its turn, so it
+/// takes that control from `core` (Dickson, 2026-11-13). A global command finds
+/// its object when it runs.
+#[must_use]
+pub fn command(_core: &Core, _gesture: &GestureId, _repeat: u8) -> Option<Job> {
+    None
 }
 
 /// Implements [`Entry`] for [`Job`] by each variant's own.

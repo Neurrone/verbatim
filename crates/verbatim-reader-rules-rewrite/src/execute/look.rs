@@ -43,7 +43,8 @@ impl<P: Platform> Segment<'_, P> {
     }
 }
 
-/// Whether the caret shows a key's effect, against the selection as it was.
+/// Whether the caret shows a key's effect, against the selection as it was. A
+/// text with no caret now may have one at the next look.
 fn effect<P: Platform>(
     text: &mut Text<'_, P>,
     start: &P::Range,
@@ -51,11 +52,15 @@ fn effect<P: Platform>(
     word: bool,
 ) -> Answered<bool> {
     for _ in 0..TORN_READS {
-        let now = text.selected()?;
+        let Some(now) = text.selected()? else {
+            return Ok(false);
+        };
         if !had_effect(compare(text, (&now, start), wait, word)?, wait.effect) {
             return Ok(false);
         }
-        let again = text.selected()?;
+        let Some(again) = text.selected()? else {
+            return Ok(false);
+        };
         if text.order(&again.caret, &now.caret)?.is_eq() && again.empty == now.empty {
             return Ok(true);
         }

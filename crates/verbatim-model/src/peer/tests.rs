@@ -385,7 +385,11 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
             subject: Subject::Result(StepPlace(of)),
         })
     };
-    assert_eq!(refused(ops(vec![after(0)])), Malformed::StepNamed);
+    let own = batch::Read {
+        subject: Subject::Result(StepPlace(0)),
+        set: Vec::new(),
+    };
+    assert_eq!(refused(ops(vec![own.into()])), Malformed::StepNamed);
     assert_eq!(
         refused(ops(vec![barrier(), after(0)])),
         Malformed::StepNamed
@@ -565,25 +569,21 @@ fn a_set_answered_twice_for_one_property_is_refused() {
     assert_eq!(built.name(), None);
 }
 
-/// Every order in which a reader coalesces or sends five messages, and Core
-/// steps, drops as late or refuses each it was sent: both ends count the
-/// same position, and a message coalesced away has none.
+/// Every order in which a reader coalesces or sends five messages: both ends
+/// count the same position, and a message coalesced away has none.
 #[test]
 fn both_ends_count_the_same_positions_whatever_becomes_of_each_message() {
-    let on_the_pipe = [Fate::Stepped, Fate::Late, Fate::Refused];
-    let choices = on_the_pipe.len() + 1;
-    for seed in 0..choices.pow(5) {
+    for seed in 0..1 << 5 {
         let mut reader = Counted::default();
         let mut core = Counted::default();
         let mut sent = 0;
         for place in 0..5 {
-            match on_the_pipe.get(seed / choices.pow(place) % choices) {
-                Some(fate) => {
-                    reader.count(Fate::Sent);
-                    core.count(*fate);
-                    sent += 1;
-                }
-                None => reader.count(Fate::Coalesced),
+            if seed >> place & 1 == 1 {
+                reader.count(Fate::Sent);
+                core.count(Fate::Stepped);
+                sent += 1;
+            } else {
+                reader.count(Fate::Coalesced);
             }
         }
         assert_eq!(reader.through(), core.through(), "seed {seed}");

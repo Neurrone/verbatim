@@ -33,7 +33,7 @@ fn read(node: u64) -> StepOutcome {
 }
 
 /// The answer of a read of one node, which it brings.
-fn found(node: u64) -> Outcome {
+pub(super) fn found(node: u64) -> Outcome {
     let steps = vec![read(node)];
     Outcome::Result(Results { steps })
 }
@@ -102,6 +102,28 @@ fn an_answer_that_does_not_fit_is_refused_and_its_reader_kept() {
     );
     rig.probe(|cx| ask(cx, APP, 1));
     assert_eq!(rig.took(), ["ask 40 Activate"]);
+}
+
+/// Each brings an object, which its reader lets go of only once Core has
+/// counted the message.
+#[test]
+fn a_message_that_is_late_or_does_not_decode_is_counted() {
+    let kept = [true, false].map(|late| {
+        let mut rig = Rig::new();
+        rig.up(APP);
+        rig.probe(|cx| ask(cx, APP, 1));
+        if late {
+            rig.pass(HANDLING_DEADLINE);
+            rig.answer(APP, found(1));
+        } else {
+            let from = rig.generation(APP);
+            let mut answer = fixtures::ended(rig.last(APP), found(1));
+            assert!(rig.peers.entry(from).or_default().send(&mut answer));
+            rig.step(Input::Undecoded(from));
+        }
+        rig.kept(APP)
+    });
+    assert_eq!(kept, [ids(&[]), ids(&[])]);
 }
 
 #[test]
