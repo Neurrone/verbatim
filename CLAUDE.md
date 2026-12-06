@@ -35,12 +35,13 @@ Agents:
 - A brief says how steps 1 to 4 apply to its task. It names the files and sections to read first rather than whole documents, names its output and limits, and asks for a short report; a builder of one part of a large design gets a file holding only that part, with its choices settled, because two builders filled their context reading whole documents (2026-12-05); a subagent whose brief cannot work stops and reports rather than improvising.
 - An agent starts a command longer than two minutes in the background and ends its turn until it is woken (`books/dev/src/how-to/troubleshooting.md`), because polling for a finished check cost a builder ten minutes (2026-12-05).
 - Reviewers always run on Opus; a porter may run on Sonnet only for a straight transcription of NVDA's source through the porting guide, and all other work, Verbatim's own code and the terminal included, runs on Opus. An item's third attempt starts a fresh agent with a note of the approaches that failed (Dickson, 2026-12-03).
-- One builder works in the main tree at a time, with incremental builds on; other agents only read, or work in their own worktree with `CARGO_INCREMENTAL=0` and delete its target directory when done. Keep the C: and F: drives above 15 GB free.
+- Each lane builds in its own copy of the project with incremental builds on and `CARGO_BUILD_JOBS=2`, at most two building lanes at once; a subagent inside a lane builds in its lane's tree, or in its own worktree with `CARGO_INCREMENTAL=0`, deleting that target directory when done. Keep the C: and F: drives above 15 GB free.
 - No git command may let parallel agents destroy each other's work: no `reset --hard`, `checkout --`, `clean` or `stash` in a tree another agent uses (Dickson, 2026-12-03).
+- Lanes are separate sessions Dickson starts, each in its own copy of the project, with no lead session; one session alone is always allowed. A lane starts by pulling `origin/main` and reading [`lanes.md`](lanes.md), claims the crates, folders and desktop time it needs by committing it, and releases a claim in the commit that lands the work; a rejected push means another lane claimed first. Every lane may write memory: one fact per file, and `MEMORY.md` re-read just before each edit, changing only the lane's own lines.
 
 The desktop:
 
-- The agent that writes a desktop script runs it; one agent at a time holds the desktop, named in its brief, until it reports.
+- The agent that writes a desktop script runs it; one agent at a time holds the desktop, claimed by its lane in `lanes.md` and named in its brief, until it reports and the claim is released.
 - Never touch the terminal running the session: send input only to a window you have verified by its title, never press Alt+F4, and never stop a `WindowsTerminal.exe` process, which hosts every terminal window, so stopping it closed the session's own terminal (2026-11-21). Close a window you opened by its own handle with `WM_CLOSE`.
 - Recurring traps of the desktop, PowerShell and the harness are written once in `books/dev/src/how-to/troubleshooting.md`, and briefs point there.
 - Clean up: stop the processes you started, remove merged worktrees, and release held keys.
@@ -172,4 +173,4 @@ The end-to-end suite runs against this machine, or another one through `--endpoi
 
 The `orchestrate` skill (`.claude/skills/orchestrate/`) holds the procedure for planning and delegating work; its `references/` folder holds the brief template every subagent brief is written from.
 
-Work on main, with no pull requests or feature branches unless asked, so that every session and subagent builds on the same history. When a scenario is added, removed or changes length, run `cargo xtask e2e-durations` once its GitHub run finishes and commit the table.
+Work lands on main with no pull requests unless asked: a lane in a worktree rebases onto `origin/main`, runs `cargo xtask ci`, and pushes with `git push origin HEAD:main`. When a scenario is added, removed or changes length, run `cargo xtask e2e-durations` once its GitHub run finishes and commit the table.
