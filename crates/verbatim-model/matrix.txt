@@ -88,7 +88,7 @@ step TakeFocus
 step Follow
   uia: supported uia::step_follow
   uia-remote: not applicable, an event registration, which no remote operation makes
-  msaa: planned skeleton
+  msaa: not applicable, the listener hears an MSAA object's events by its hook
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
