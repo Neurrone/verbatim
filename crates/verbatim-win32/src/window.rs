@@ -175,24 +175,26 @@ pub fn parent(handle: isize) -> isize {
     ancestor(handle, GA_PARENT)
 }
 
-/// The window's first child window in z-order (`GetTopWindow`), zero for
-/// none.
+/// The window's first child window in z-order (`GetTopWindow`), `None`
+/// for none.
 #[must_use]
-pub fn top_child(handle: isize) -> isize {
+pub fn top_child(handle: isize) -> Option<isize> {
     // SAFETY: GetTopWindow tolerates any handle.
     unsafe { GetTopWindow(Some(hwnd(handle))) }
-        .unwrap_or_default()
-        .0 as isize
+        .ok()
+        .map(|window| window.0 as isize)
+        .filter(|&window| window != 0)
 }
 
-/// The window related to `handle` by `command` (`GetWindow`), zero for
+/// The window related to `handle` by `command` (`GetWindow`), `None` for
 /// none.
 #[must_use]
-pub fn related(handle: isize, command: GET_WINDOW_CMD) -> isize {
+pub fn related(handle: isize, command: GET_WINDOW_CMD) -> Option<isize> {
     // SAFETY: GetWindow tolerates any handle, failing at an edge.
     unsafe { GetWindow(hwnd(handle), command) }
-        .unwrap_or_default()
-        .0 as isize
+        .ok()
+        .map(|window| window.0 as isize)
+        .filter(|&window| window != 0)
 }
 
 /// `handle`'s ancestor by `flags` (`GetAncestor`), 0 for none.

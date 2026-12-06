@@ -194,11 +194,7 @@ fn root_facts(window: isize) -> RootFacts {
     let root = top_level_of(window);
     let mut owners = Vec::new();
     let mut last = root;
-    loop {
-        let owner = related(last, GW_OWNER);
-        if owner == 0 {
-            break;
-        }
+    while let Some(owner) = related(last, GW_OWNER) {
         owners.push(owner);
         last = owner;
     }

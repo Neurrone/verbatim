@@ -274,13 +274,14 @@ fn find_window(
 /// Says on standard error which window of the target was not found, with
 /// what explains it: its class, owner, rectangle and whether it is cloaked.
 fn report_not_found(window: isize) {
-    let owner = related(window, GW_OWNER);
+    let owner =
+        related(window, GW_OWNER).map_or_else(|| "none".to_owned(), |owner| format!("{owner:#X}"));
     let rectangle = rect(window).map_or_else(
         || "none".to_owned(),
         |r| format!("{},{},{},{}", r.left, r.top, r.right, r.bottom),
     );
     report_error!(
-        "window {window:#X} of the target was not found: class {}, owner {owner:#X}, rectangle {rectangle}, cloaked {}",
+        "window {window:#X} of the target was not found: class {}, owner {owner}, rectangle {rectangle}, cloaked {}",
         window_class_name(window),
         is_cloaked(window),
     );

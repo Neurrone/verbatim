@@ -1176,8 +1176,8 @@ fn group_box_of(hwnd: isize) -> Option<(Accessible, isize)> {
     // this is NVDA's visibility check, which also asks of every parent.
     const WS_VISIBLE_STYLE: isize = 0x1000_0000;
     let inner = window::rect(hwnd)?;
-    let mut previous = window::related(hwnd, GW_HWNDPREV);
-    while previous != 0 {
+    let mut previous = window::related(hwnd, GW_HWNDPREV)?;
+    loop {
         if window::window_class_name(previous) == "Button"
             && window::style(previous) & BS_TYPEMASK == BS_GROUPBOX
             && window::style(previous) & WS_VISIBLE_STYLE != 0
@@ -1192,14 +1192,13 @@ fn group_box_of(hwnd: isize) -> Option<(Accessible, isize)> {
                 return Some((group, previous));
             }
         }
-        let next = window::related(previous, GW_HWNDPREV);
+        let next = window::related(previous, GW_HWNDPREV)?;
         // A window can be its own previous window (NVDA's guard).
         if next == previous {
-            break;
+            return None;
         }
         previous = next;
     }
-    None
 }
 
 /// Returns whether `hwnd` is a `SysTreeView32` common control (comctl32's
@@ -2136,16 +2135,18 @@ fn window_navigate(
         NavigateDirection::PreviousSibling => window_sibling(hwnd, GW_HWNDPREV, registry),
         NavigateDirection::FirstChild => {
             let mut child = window::top_child(hwnd);
-            while child != 0 && !is_usable_window(child) {
-                child = window::related(child, GW_HWNDNEXT);
+            while let Some(window) = child
+                && !is_usable_window(window)
+            {
+                child = window::related(window, GW_HWNDNEXT);
             }
-            if child == 0 {
+            let Some(child) = child else {
                 // A leaf control: its "child" is the content inside its own
                 // frame, the client object of the same window.
                 let acc = Accessible::from_event(hwnd, OBJID_CLIENT.0, CHILDID_SELF)?;
                 let key = (hwnd, OBJID_CLIENT.0, CHILDID_SELF);
                 return Some(read_snapshot(&acc, key, true, registry));
-            }
+            };
             window_object_snapshot(child, registry)
         }
     }
@@ -2160,10 +2161,7 @@ fn window_sibling(
 ) -> Option<NodeSnapshot> {
     let mut current = hwnd;
     loop {
-        current = window::related(current, direction);
-        if current == 0 {
-            return None;
-        }
+        current = window::related(current, direction)?;
         if is_usable_window(current) {
             return window_object_snapshot(current, registry);
         }
