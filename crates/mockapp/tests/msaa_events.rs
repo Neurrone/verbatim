@@ -234,13 +234,10 @@ fn disable_then_move((to_id, to_index): (&str, usize)) -> Vec<Said> {
     let (mut app, hwnd, mut core) =
         started_in_the_background("modal_owner.json", "mockapp-msaa-change-before-focus");
     on_remove(&mut app, hwnd, &mut core);
+    // Windows can raise state changes on the window too, which the hook
+    // names as its client area's, so their number is not known.
     let mut said = core
-        .raise(
-            &mut app,
-            &["disable-client"],
-            &[WinEventKind::StateChange],
-            1,
-        )
+        .raise_all(&mut app, &["disable-client"], &[WinEventKind::StateChange])
         .said;
     app.send(&format!("set-focus {to_id}"));
     said.extend(core.msaa_focus(hwnd, to_index).said);

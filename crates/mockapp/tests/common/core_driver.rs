@@ -464,6 +464,37 @@ impl CoreDriver {
         step
     }
 
+    /// Has mockapp run each of `lines`, and tells Core of every `WinEvent`
+    /// of `kinds` its process raised before they were all applied, in the
+    /// order a hook on this thread heard them, as the listener's hook hears
+    /// them: for a command that raises events Windows may raise more of
+    /// for the same window meanwhile, so that their number is not known.
+    pub fn raise_all(
+        &mut self,
+        app: &mut super::MockApp,
+        lines: &[&str],
+        kinds: &[WinEventKind],
+    ) -> Step {
+        let pid = app.pid();
+        let events = win_events_raised(
+            pid,
+            || {
+                for line in lines {
+                    app.send(line);
+                }
+            },
+            kinds,
+        );
+        let mut step = Step::default();
+        for event in events {
+            let told = self.win_event(&event);
+            step.said.extend(told.said);
+            step.calls += told.calls;
+            step.checked += told.checked;
+        }
+        step
+    }
+
     /// The listener tells Core of `event`, a `WinEvent` its hook heard.
     pub fn win_event(&mut self, event: &WinEvent) -> Step {
         let kind = verbatim_ia2::tell_kind(event).expect("a WinEvent the listener tells");
@@ -1219,6 +1250,41 @@ pub fn win_events(
     });
     drop(hook);
     assert_eq!(events.len(), count, "mockapp raised {events:?}");
+    events
+}
+
+/// The `WinEvent`s of `kinds` mockapp, process `pid`, raised while `cause`
+/// ran, in the order a hook on this thread heard them, as the listener's
+/// hook hears them. It waits for a sync marker raised once `cause` has
+/// returned, whose arrival is the evidence that every event raised before
+/// it was delivered (`verbatim_ia2::SyncMarker`), rather than for a number
+/// of events: Windows can raise events of the same kinds for mockapp's
+/// window meanwhile, which the hook names as mockapp's own.
+pub fn win_events_raised(pid: u32, cause: impl FnOnce(), kinds: &[WinEventKind]) -> Vec<WinEvent> {
+    let seen = Arc::new(Mutex::new(Vec::<WinEvent>::new()));
+    let sink = Arc::clone(&seen);
+    let delivered = Arc::new(Mutex::new(false));
+    let arrived = Arc::clone(&delivered);
+    let (hook, marker) = WinEventHook::install_with_sync_marker(
+        pid,
+        kinds,
+        Box::new(move |event: WinEvent, _class: Option<&str>| {
+            sink.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(event);
+        }),
+        Box::new(move |_ticket| {
+            *arrived.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        }),
+    )
+    .expect("a hook of mockapp's events");
+    cause();
+    marker.raise(1);
+    let events = super::pump_until(|| {
+        let all = *delivered.lock().unwrap_or_else(PoisonError::into_inner);
+        all.then(|| seen.lock().unwrap_or_else(PoisonError::into_inner).clone())
+    });
+    drop(hook);
     events
 }
 
