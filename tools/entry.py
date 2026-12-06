@@ -1,6 +1,6 @@
 """Print one section of a Markdown document by name.
 
-Usage: python -I entry.py <file> "<name>"
+Usage: python -I tools/entry.py <file> "<name>"
 
 A section is either a heading whose text starts with the name (printed up to
 the next heading of the same or a higher level) or a top-level list item
@@ -24,7 +24,7 @@ def key(text):
 
 def main():
     if len(sys.argv) != 3:
-        sys.exit('usage: python -I entry.py <file> "<name>"')
+        sys.exit('usage: python -I tools/entry.py <file> "<name>"')
     sys.stdout.reconfigure(encoding="utf-8")
     path, name = sys.argv[1], sys.argv[2].strip().lower()
     with open(path, encoding="utf-8") as f:

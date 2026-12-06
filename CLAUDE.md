@@ -170,6 +170,6 @@ Code reaches no fallback that could only be a logic bug: a miss is removed by co
 
 The end-to-end suite runs against this machine, or another one through `--endpoint` (`books/dev/src/how-to/e2e.md`, "Running against another machine"), by pointing it at a locally running `verbatim-agent`. It launches a real Verbatim and injects real keystrokes, so it takes over the desktop while it runs and does nothing useful on a locked one; `books/dev/src/how-to/e2e.md` has the details. Run scenarios locally with `cargo xtask e2e <scenario>... --runs <n>`, which builds and starts the agent, runs each scenario and ends the agent (`books/dev/src/how-to/e2e.md`); "How work is done" says which scenarios, and GitHub's run from the push is the wider check.
 
-The `port` skill (`/port <scope>`, in `.claude/skills/port/`) is the protocol for porting an NVDA behavior or subsystem; its `references/` folder holds the brief template every subagent brief is written from.
+The `orchestrate` skill (`.claude/skills/orchestrate/`) holds the procedure for planning and delegating work; its `references/` folder holds the brief template every subagent brief is written from.
 
 Work on main, with no pull requests or feature branches unless asked, so that every session and subagent builds on the same history. When a scenario is added, removed or changes length, run `cargo xtask e2e-durations` once its GitHub run finishes and commit the table.

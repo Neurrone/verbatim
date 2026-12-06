@@ -21,6 +21,21 @@ The reviewer gets the diff and the item it implements, not the author's reasonin
 - A default (`unwrap_or`, `unwrap_or_default`, 0, the first index, an empty string) on a value that can be missing for a reason outside Verbatim's code: another process, the system, a file or the user.
 - A rule that decides a fact another function already decides. The change calls that function or replaces both.
 
+In a port of NVDA behaviour, the reviewer treats the change as subtly wrong despite its passing tests, and also looks for:
+
+- A stage of NVDA's causal path ([the porting guide](docs/porting/research.md)) left out, an NVDA behaviour treated as an implementation detail, or an implementation detail treated as required behaviour.
+- A deliberate difference from NVDA with no parity entry.
+- Events stale, out of order, delivered twice or wrongly coalesced, and focus or foreground state read at the wrong time.
+- Cancellation or supersession that comes too late.
+- Identity confused across processes, a call made from a process that may not make it, or a blocking call on the wrong thread.
+- Failure isolation weakened, or a restart that loses state the behaviour needs.
+- A different choice of accessibility API than NVDA makes for the same window.
+- An expectation or a test weakened during implementation.
+- A call into the application that the design's costing did not predict, or made from a process other than the one it names.
+- UIA calls in sequence that one remote operation could make in one round trip, a property fetched that the event's cache request already held, or a cached read the request did not fill.
+- Work done, or a thread woken, on every occurrence of an event when it is only needed when the event is spoken, or per-event work that grows with the application (a document, a history, a tree) and could be done once.
+- A call-count test left unchanged by a change to the calls it counts.
+
 ## Reviewing a design
 
 A design carries three tables, and a design without them is returned unreviewed: every fact it adds or changes, in every process, with its one owner, its writers and its readers; every decision made outside Core's running job, with each fact it depends on and whether the deciding process sees that fact, in order; and every mechanism added to save calls, round trips, wake-ups or time, with the measurement that justifies it. The reviewer checks each row by grep against the design and the code, then looks for:

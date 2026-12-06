@@ -20,7 +20,7 @@ name, a heading in a `docs/nvda/` file, a numbered section of a design
 document. Not "read the roadmap", because an open-ended reading list fills
 the subagent's context with what it does not need. Read parity entries and
 NVDA or design sections with
-`python -I .claude/skills/port/scripts/entry.py <file> "<name>"`.
+`python -I tools/entry.py <file> "<name>"`.
 
 ## Steps 1 to 4
 

@@ -23,6 +23,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
 
 ## The parts
 
+- [Tracing NVDA and crossing a boundary](research.md): what research into an NVDA behaviour establishes and how it classes what carries over, and what a design states for work across a process or thread boundary.
 - [Where NVDA's code goes](map.md): the map from NVDA's modules to Verbatim's homes, the folder layout, and how names and order follow NVDA's.
 - [The state plan](state.md): every planned record, process by process, with its Rust shape, the shared shapes, and the invariants no type holds.
 - [Mappings](mappings.md): tables from NVDA's roles, states, events and API calls to Verbatim's.

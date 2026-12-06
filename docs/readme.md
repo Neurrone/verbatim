@@ -78,6 +78,7 @@ captures and troubleshooting.
   and [magnifier](roadmap/magnifier.md).
 - [The porting guide](porting/readme.md) — how each NVDA pattern is
   written in the rewrite, read before porting any NVDA behaviour; its parts:
+  [tracing NVDA and crossing a boundary](porting/research.md),
   [where NVDA's code goes](porting/map.md), [the state plan](porting/state.md),
   [mappings from NVDA's names](porting/mappings.md),
   the idioms for [waiting, timers, threads and events](porting/idioms-flow.md),
