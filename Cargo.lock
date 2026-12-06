@@ -1969,6 +1969,7 @@ dependencies = [
  "serde_json",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-win32",
  "verbatim-world",
  "windows",
  "windows-core",

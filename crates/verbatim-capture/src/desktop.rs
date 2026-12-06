@@ -362,7 +362,7 @@ fn refused(pid: u32, error: HRESULT) -> Option<Process> {
         pid,
         refused: Some(error.0),
         created: None,
-        identity: identity(&image),
+        identity: verbatim_win32::process::identity(&image),
         event: ProcessEvent::Start,
         helper: Helper::Absent,
         product: None,
@@ -370,12 +370,6 @@ fn refused(pid: u32, error: HRESULT) -> Option<Process> {
         architecture: None,
         image,
     })
-}
-
-/// What an application is called, by its executable.
-fn identity(image: &str) -> String {
-    let file = image.rsplit('\\').next().unwrap_or(image);
-    file.strip_suffix(".exe").unwrap_or(file).to_lowercase()
 }
 
 /// A process as it is now, with a handle that keeps its id its own.
@@ -421,7 +415,7 @@ fn process(pid: u32) -> Result<(Owned<HANDLE>, Process)> {
         pid,
         refused: None,
         created: Some(created),
-        identity: identity(&image),
+        identity: verbatim_win32::process::identity(&image),
         event: ProcessEvent::Start,
         helper: Helper::Absent,
         product: string("ProductName"),
