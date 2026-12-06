@@ -1,0 +1,129 @@
+use std::sync::Arc;
+
+use verbatim_model::request::MsaaIds;
+use verbatim_model::{Pid, WindowHandle};
+use verbatim_reader_rules_rewrite::platform::{Ancestor, CallError, Platform, Value};
+use verbatim_uia::{Mta, Variant};
+use verbatim_win32::calls;
+
+use super::{CallsOnly, WinPlatform, value_of};
+use crate::worker::Lease;
+
+/// The client object of the desktop's window, which every session has.
+fn desktop_client() -> MsaaIds {
+    const OBJID_CLIENT: i32 = -4;
+    MsaaIds {
+        window: WindowHandle::from(verbatim_win32::window::desktop_window()),
+        object: OBJID_CLIENT,
+        child: 0,
+    }
+}
+
+/// Runs `test` with a platform, on a thread of its own in the apartment.
+fn on_a_platform(test: impl FnOnce(&mut WinPlatform<CallsOnly>) + Send + 'static) {
+    std::thread::spawn(move || {
+        let mta = Mta::join().expect("the apartment");
+        let mut platform = WinPlatform::new(mta, CallsOnly).expect("a client");
+        test(&mut platform);
+        platform.end().leave();
+    })
+    .join()
+    .expect("the platform's thread");
+}
+
+/// Each `VARIANT` the readers read is the trait's value; the "not
+/// supported" sentinel is no value, and an object or another type fails the
+/// read rather than standing for one.
+#[test]
+fn a_variant_is_the_traits_value_or_a_failed_read() {
+    assert_eq!(value_of(Variant::Empty), Ok(Value::Absent));
+    assert_eq!(value_of(Variant::NotSupported), Ok(Value::Absent));
+    assert_eq!(value_of(Variant::Mixed), Ok(Value::Mixed));
+    assert_eq!(value_of(Variant::Bool(true)), Ok(Value::Bool(true)));
+    assert_eq!(value_of(Variant::I4(-4)), Ok(Value::I4(-4)));
+    assert_eq!(value_of(Variant::R8(0.5)), Ok(Value::R8(0.5)));
+    assert_eq!(
+        value_of(Variant::Text(String::new())),
+        Ok(Value::Text(String::new()))
+    );
+    assert_eq!(
+        value_of(Variant::I4s(vec![42, 7])),
+        Ok(Value::I4s(vec![42, 7]))
+    );
+    assert_eq!(value_of(Variant::R8s(vec![1.5])), Ok(Value::R8s(vec![1.5])));
+    // VT_DATE.
+    assert_eq!(value_of(Variant::Other(7)), Err(CallError::Failed));
+}
+
+/// Windows' 0 for no window, and a process no one has, are the trait's
+/// `None` (`docs/roadmap/skeleton.md`, the `verbatim-win32` entry).
+#[test]
+fn a_miss_of_windows_is_none() {
+    on_a_platform(|platform| {
+        let none = WindowHandle(0);
+        assert_eq!(platform.window(none), None);
+        for which in [Ancestor::Parent, Ancestor::Root, Ancestor::RootOwner] {
+            assert_eq!(platform.ancestor(none, which), None);
+        }
+        // Process ids are multiples of four.
+        assert_eq!(platform.running(Pid(3)), None);
+        assert!(!platform.hung(none));
+    });
+}
+
+/// This process runs, by the name of the test binary.
+#[test]
+fn a_running_process_is_told_by_its_executable() {
+    on_a_platform(|platform| {
+        let running = platform.running(Pid(std::process::id()));
+        let path = std::env::current_exe().expect("this executable");
+        let name = path
+            .file_stem()
+            .expect("a name")
+            .to_string_lossy()
+            .to_lowercase();
+        let Some(verbatim_model::peer::Running::Opened { identity, .. }) = running else {
+            panic!("{running:?}");
+        };
+        assert_eq!(identity, name);
+    });
+}
+
+/// A message that is not one of integers is never sent.
+#[test]
+fn a_message_that_is_not_of_integers_is_not_sent() {
+    const WM_GETTEXT: u32 = 0x000d;
+    on_a_platform(|platform| {
+        let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
+        assert_eq!(
+            platform.message(desktop, WM_GETTEXT, 0, 0),
+            Err(CallError::Failed)
+        );
+    });
+}
+
+/// Once the root lets go of a worker's lease, each call the worker would
+/// make is refused, not made, and the trait says so, never that the object
+/// is gone or failed.
+#[test]
+fn a_call_of_an_abandoned_worker_is_refused() {
+    on_a_platform(|platform| {
+        let (lease, leased) = Lease::new();
+        calls::install(Arc::new(leased));
+        drop(lease);
+        let _ = calls::take();
+        assert_eq!(
+            platform.object(desktop_client()).map(drop),
+            Err(CallError::Refused)
+        );
+        assert_eq!(platform.focused(&[]).map(drop), Err(CallError::Refused));
+        let desktop = WindowHandle::from(verbatim_win32::window::desktop_window());
+        assert_eq!(
+            platform.window_element(desktop, &[]).map(drop),
+            Err(CallError::Refused)
+        );
+        // None was counted: none was made.
+        assert!(calls::take().is_empty());
+        calls::uninstall();
+    });
+}

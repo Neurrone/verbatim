@@ -2305,6 +2305,14 @@ dependencies = [
 name = "verbatim-reader-windows"
 version = "0.1.0"
 dependencies = [
+ "tracing",
+ "verbatim-ia2",
+ "verbatim-model",
+ "verbatim-process",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-uia",
+ "verbatim-win32",
+ "windows",
  "workspace-hack",
 ]
 

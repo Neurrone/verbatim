@@ -1,0 +1,741 @@
+//! The Windows `Platform`: the calls of
+//! `verbatim_reader_rules_rewrite::platform::Platform`, each one call of UI
+//! Automation, MSAA or Windows, its error parsed once into the trait's
+//! `CallError` and its value into the trait's `Value`, and each Windows
+//! function's 0 or empty answer for "none" into the trait's `None`
+//! (`books/dev/src/reference/crates/verbatim-reader-windows.md`).
+
+use std::collections::BTreeMap;
+
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
+    IUIAutomationElementArray, IUIAutomationTextPattern, IUIAutomationTextRange,
+    IUIAutomationTreeWalker, TextUnit, TextUnit_Character, TextUnit_Document, TextUnit_Line,
+    TextUnit_Page, TextUnit_Paragraph, TextUnit_Word, UIA_PROPERTY_ID, UIA_TEXTATTRIBUTE_ID,
+};
+use windows::core::Interface;
+
+use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
+use verbatim_model::peer::{RequestNumber, Running, Time};
+use verbatim_model::property::RuntimeId;
+use verbatim_model::request::{HeldIds, MsaaIds, ProgramOf};
+use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_reader_rules_rewrite::execute::Segment;
+use verbatim_reader_rules_rewrite::platform::{
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
+    ThreadWindows, Value, Walk, WindowFacts,
+};
+use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
+use verbatim_uia::{ByIdExt, CallFailure, ElementExt as _, InMta, Mta, Uia, Variant, WalkerExt};
+use verbatim_win32::process::ProcessRead;
+use verbatim_win32::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
+
+/// UI Automation's runtime id property, which a world answers from the
+/// element and Windows from `GetRuntimeId`, cached or not.
+const RUNTIME_ID: i32 = 30000;
+
+/// The property a window's element is read with as a property names it.
+const NATIVE_WINDOW: i32 = 30020;
+
+/// How a platform answers the steps a remote program may run as one: the
+/// listener's by calls alone, an outpost's by programs.
+pub trait Programs: Sized {
+    /// Answers `segment`.
+    fn run_segment(platform: &mut WinPlatform<Self>, segment: Segment<'_, WinPlatform<Self>>);
+
+    /// Told that the executor makes a new connection to `window`'s
+    /// application (`ElementFromHandle`), as it does next.
+    fn connects(window: WindowHandle);
+}
+
+/// The listener's platform, and a callback's and a root's: every step by
+/// calls, with no program cache, so the listener cannot build a program.
+#[derive(Debug)]
+pub struct CallsOnly;
+
+impl Programs for CallsOnly {
+    fn run_segment(platform: &mut WinPlatform<Self>, segment: Segment<'_, WinPlatform<Self>>) {
+        segment.by_calls(platform);
+    }
+
+    /// Only an application's outpost connects to it anew, so the listener
+    /// reads every focus from elements it holds (`books/dev/src/reference/uia-bugs.md`,
+    /// "A new connection fails while another process's remote operation is
+    /// queued"): a step that connects is a defect, which an end-to-end run
+    /// fails on, and the call is still made.
+    fn connects(window: WindowHandle) {
+        tracing::error!(target: DEFECT_TARGET, window = window.0,
+            "the listener made a new connection to an application (ElementFromHandle)");
+    }
+}
+
+/// A UI Automation element, which crosses between the threads of the
+/// apartment.
+#[derive(Clone, Debug)]
+pub struct Element(InMta<IUIAutomationElement>);
+
+impl Element {
+    /// An element made on this thread, in the apartment.
+    #[must_use]
+    pub const fn new(mta: &Mta, element: IUIAutomationElement) -> Self {
+        Self(InMta::new(mta, element))
+    }
+}
+
+/// An MSAA object, with the event ids it was made by, if any.
+#[derive(Clone, Debug)]
+pub struct Object {
+    accessible: Accessible,
+    event: Option<MsaaIds>,
+}
+
+/// The calls a reader makes on Windows. One is made on the thread that
+/// makes its calls, in the apartment, with its own client and call caches.
+pub struct WinPlatform<M: Programs> {
+    mta: Mta,
+    uia: Uia,
+    /// The cache requests made, by the property ids they ask: a local
+    /// object each, kept so that a request is built once.
+    requests: BTreeMap<Vec<i32>, IUIAutomationCacheRequest>,
+    /// The walkers of the raw and control views, built at their first use.
+    raw: Option<IUIAutomationTreeWalker>,
+    control: Option<IUIAutomationTreeWalker>,
+    programs: M,
+}
+
+impl<M: Programs> std::fmt::Debug for WinPlatform<M> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WinPlatform")
+            .field("requests", &self.requests.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<M: Programs> WinPlatform<M> {
+    /// A platform on this thread, which `mta` says is in the apartment,
+    /// with a client of its own.
+    ///
+    /// # Errors
+    ///
+    /// The COM error when the client cannot be made.
+    pub fn new(mta: Mta, programs: M) -> windows::core::Result<Self> {
+        Ok(Self {
+            mta,
+            uia: Uia::new()?,
+            requests: BTreeMap::new(),
+            raw: None,
+            control: None,
+            programs,
+        })
+    }
+
+    /// Ends the platform, giving back its thread's proof of the apartment,
+    /// once it holds no object.
+    #[must_use]
+    pub fn end(self) -> Mta {
+        self.mta
+    }
+
+    /// The programs it runs.
+    pub const fn programs(&mut self) -> &mut M {
+        &mut self.programs
+    }
+
+    /// The cache request of `ids`, made once.
+    fn request(&mut self, ids: &[i32]) -> Call<IUIAutomationCacheRequest> {
+        if let Some(request) = self.requests.get(ids) {
+            return Ok(request.clone());
+        }
+        let request = self.uia.cache_request(ids).map_err(|error| uia(&error))?;
+        self.requests.insert(ids.to_vec(), request.clone());
+        Ok(request)
+    }
+
+    fn element(&self, element: IUIAutomationElement) -> Element {
+        Element::new(&self.mta, element)
+    }
+
+    fn open<'a>(&'a self, element: &'a Element) -> &'a IUIAutomationElement {
+        element.0.get(&self.mta)
+    }
+
+    /// The walker of `view`.
+    fn walker(&mut self, view: &Condition) -> Call<IUIAutomationTreeWalker> {
+        let made = match view {
+            Condition::Raw => {
+                if self.raw.is_none() {
+                    self.raw = Some(self.uia.raw_view_walker().map_err(|error| uia(&error))?);
+                }
+                return self.raw.clone().ok_or(CallError::Failed);
+            }
+            Condition::Control => {
+                if self.control.is_none() {
+                    let walker = self.uia.control_view_walker();
+                    self.control = Some(walker.map_err(|error| uia(&error))?);
+                }
+                return self.control.clone().ok_or(CallError::Failed);
+            }
+            condition => {
+                let condition = self.condition(condition)?;
+                self.uia.walker(&condition)
+            }
+        };
+        made.map_err(|error| uia(&error))
+    }
+
+    fn condition(&self, condition: &Condition) -> Call<IUIAutomationCondition> {
+        let made = match condition {
+            Condition::Raw => self.uia.raw_condition(),
+            Condition::Control => self.uia.control_condition(),
+            Condition::Property(id, value) => {
+                let value = variant(value)?;
+                self.uia.property_condition(UIA_PROPERTY_ID(*id), &value)
+            }
+            Condition::Not(inner) => {
+                let inner = self.condition(inner)?;
+                self.uia.not_condition(&inner)
+            }
+        };
+        made.map_err(|error| uia(&error))
+    }
+
+    fn text_pattern(&self, element: &Element) -> Call<IUIAutomationTextPattern> {
+        match verbatim_uia::text::text_pattern(self.open(element)) {
+            Ok(Some(pattern)) => Ok(pattern),
+            // An element with no text answers as a failed read.
+            Ok(None) => Err(CallError::Failed),
+            Err(failure) => Err(failed(failure)),
+        }
+    }
+
+    /// `range` changed by `change` on a copy, since no call changes a
+    /// `Platform::Range`.
+    fn changed(
+        range: &IUIAutomationTextRange,
+        change: impl FnOnce(&IUIAutomationTextRange) -> windows::core::Result<()>,
+    ) -> Call<IUIAutomationTextRange> {
+        let copy = range.clone_range().map_err(|error| uia(&error))?;
+        change(&copy).map_err(|error| uia(&error))?;
+        Ok(copy)
+    }
+
+    fn reached(object: &Object, reached: Reached) -> Option<Object> {
+        match reached {
+            Reached::Nothing | Reached::Other => None,
+            Reached::Child(child) => Some(Object {
+                accessible: object.accessible.with_child(child),
+                event: None,
+            }),
+            Reached::Object(accessible) => Some(Object {
+                accessible,
+                event: None,
+            }),
+        }
+    }
+}
+
+impl<M: Programs> Platform for WinPlatform<M> {
+    type Element = Element;
+    type Range = IUIAutomationTextRange;
+    type Object = Object;
+
+    fn now(&mut self) -> Time {
+        Time(verbatim_process::clock::now_us())
+    }
+
+    fn run_segment(&mut self, segment: Segment<'_, Self>) {
+        M::run_segment(self, segment);
+    }
+
+    fn focused(&mut self, cache: &[i32]) -> Call<Element> {
+        let request = self.request(cache)?;
+        let element = self.uia.focused_by(&request).map_err(|error| uia(&error))?;
+        Ok(self.element(element))
+    }
+
+    fn window_element(&mut self, window: WindowHandle, cache: &[i32]) -> Call<Element> {
+        M::connects(window);
+        let request = self.request(cache)?;
+        let element = self.uia.window_element_by(isize::from(window), &request);
+        Ok(self.element(element.map_err(|error| uia(&error))?))
+    }
+
+    fn refresh(&mut self, element: &Element, cache: &[i32]) -> Call<Element> {
+        let request = self.request(cache)?;
+        let built = self.open(element).build_updated_cache(&request);
+        Ok(self.element(built.map_err(|error| uia(&error))?))
+    }
+
+    fn cached(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
+        if property == RUNTIME_ID {
+            return Ok(Value::I4s(self.runtime_id(element)?.0));
+        }
+        let ignore = access == Access::IgnoreDefault;
+        let read = self.open(element).cached_value(property, ignore);
+        value(&read.map_err(|error| uia(&error))?)
+    }
+
+    fn current(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
+        let ignore = access == Access::IgnoreDefault;
+        let read = self.open(element).current_value(property, ignore);
+        value(&read.map_err(|error| uia(&error))?)
+    }
+
+    fn elements(&mut self, element: &Element, property: i32) -> Call<Vec<Element>> {
+        let read = self.open(element).current_value(property, false);
+        let named = match Variant::of(&read.map_err(|error| uia(&error))?) {
+            Variant::Empty | Variant::NotSupported => Vec::new(),
+            Variant::Unknown(unknown) => {
+                if let Ok(array) = unknown.cast::<IUIAutomationElementArray>() {
+                    verbatim_uia::elements_of(&array)
+                } else if let Ok(element) = unknown.cast::<IUIAutomationElement>() {
+                    vec![element]
+                } else {
+                    return Err(CallError::Failed);
+                }
+            }
+            _ => return Err(CallError::Failed),
+        };
+        // Each is read as a world holds it, with its own window cached.
+        let request = self.request(&[NATIVE_WINDOW])?;
+        named
+            .into_iter()
+            .map(|named| {
+                let built = named.build_updated_cache(&request);
+                Ok(self.element(built.map_err(|error| uia(&error))?))
+            })
+            .collect()
+    }
+
+    fn runtime_id(&mut self, element: &Element) -> Call<RuntimeId> {
+        let read = verbatim_uia::runtime_id(self.open(element));
+        Ok(RuntimeId(read.map_err(|error| uia(&error))?))
+    }
+
+    fn same(&mut self, one: &Element, other: &Element) -> Call<bool> {
+        let compared = self.uia.compare_elements(self.open(one), self.open(other));
+        compared.map_err(|error| uia(&error))
+    }
+
+    fn walk(
+        &mut self,
+        from: &Element,
+        to: Walk,
+        view: &Condition,
+        cache: &[i32],
+    ) -> Call<Option<Element>> {
+        let walker = self.walker(view)?;
+        let request = self.request(cache)?;
+        let from = self.open(from);
+        let stepped = match to {
+            Walk::Parent => walker.parent(from, &request),
+            Walk::FirstChild => walker.first_child(from, &request),
+            Walk::LastChild => walker.last_child(from, &request),
+            Walk::Next => walker.next_sibling(from, &request),
+            Walk::Previous => walker.previous_sibling(from, &request),
+            Walk::Normalize => walker.normalize(from, &request),
+        };
+        match stepped {
+            Ok(element) => Ok(Some(self.element(element))),
+            // A step that reaches nothing answers a null element, an error
+            // with no failure code.
+            Err(error) if error.code().is_ok() => Ok(None),
+            Err(error) => Err(uia(&error)),
+        }
+    }
+
+    fn document(&mut self, element: &Element) -> Call<IUIAutomationTextRange> {
+        let pattern = self.text_pattern(element)?;
+        pattern.document_range().map_err(|error| uia(&error))
+    }
+
+    fn selection(&mut self, element: &Element) -> Call<Vec<IUIAutomationTextRange>> {
+        let pattern = self.text_pattern(element)?;
+        pattern.selection().map_err(|error| uia(&error))
+    }
+
+    fn visible(&mut self, element: &Element) -> Call<Vec<IUIAutomationTextRange>> {
+        let pattern = self.text_pattern(element)?;
+        pattern.visible_ranges().map_err(|error| uia(&error))
+    }
+
+    fn text(&mut self, range: &IUIAutomationTextRange, most: usize) -> Call<Vec<u16>> {
+        // A length past the type's end is no limit, which UI Automation
+        // takes as -1.
+        let most = i32::try_from(most).unwrap_or(-1);
+        range.text(most).map_err(|error| uia(&error))
+    }
+
+    fn compare(
+        &mut self,
+        range: &IUIAutomationTextRange,
+        end: End,
+        other: &IUIAutomationTextRange,
+        other_end: End,
+    ) -> Call<i64> {
+        let compared = range.compare_endpoints(endpoint(end), other, endpoint(other_end));
+        compared.map(i64::from).map_err(|error| uia(&error))
+    }
+
+    fn expand(
+        &mut self,
+        range: &IUIAutomationTextRange,
+        to: RangeUnit,
+    ) -> Call<IUIAutomationTextRange> {
+        Self::changed(range, |copy| copy.expand(unit(to)))
+    }
+
+    fn move_by(
+        &mut self,
+        range: &IUIAutomationTextRange,
+        by: RangeUnit,
+        count: i32,
+    ) -> Call<(IUIAutomationTextRange, i32)> {
+        let mut moved = 0;
+        let copy = Self::changed(range, |copy| {
+            moved = copy.move_by(unit(by), count)?;
+            Ok(())
+        })?;
+        Ok((copy, moved))
+    }
+
+    fn extend(
+        &mut self,
+        range: &IUIAutomationTextRange,
+        characters: i32,
+    ) -> Call<IUIAutomationTextRange> {
+        Self::changed(range, |copy| {
+            copy.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, characters)
+                .map(drop)
+        })
+    }
+
+    fn set_end(
+        &mut self,
+        range: &IUIAutomationTextRange,
+        end: End,
+        other: &IUIAutomationTextRange,
+        other_end: End,
+    ) -> Call<IUIAutomationTextRange> {
+        Self::changed(range, |copy| {
+            copy.move_endpoint_to(endpoint(end), other, endpoint(other_end))
+        })
+    }
+
+    fn attribute(&mut self, range: &IUIAutomationTextRange, attribute: i32) -> Call<Value> {
+        let read = range.attribute(UIA_TEXTATTRIBUTE_ID(attribute));
+        value(&read.map_err(|error| uia(&error))?)
+    }
+
+    fn locale(&mut self, id: i32) -> Option<String> {
+        verbatim_uia::text::locale_name(u32::try_from(id).ok()?)
+    }
+
+    fn select(&mut self, range: &IUIAutomationTextRange) -> Call<()> {
+        range.select().map_err(|error| uia(&error))
+    }
+
+    fn set_focus(&mut self, element: &Element) -> Call<()> {
+        self.open(element).set_focus().map_err(|error| uia(&error))
+    }
+
+    fn take_focus(&mut self, object: &Object) -> Call<()> {
+        object.accessible.take_focus().map_err(|error| msaa(&error))
+    }
+
+    // TODO(port): registration through `verbatim-uia`'s registering thread
+    // by follow number (shells design 3.4, its build step 4).
+    fn register(&mut self, number: RequestNumber, _: Source<'_, Element>) -> Call<()> {
+        tracing::error!(target: DEFECT_TARGET, number = number.0,
+            "a registration was asked of a platform that makes none yet");
+        Err(CallError::Failed)
+    }
+
+    fn unregister(&mut self, number: RequestNumber) {
+        tracing::error!(target: DEFECT_TARGET, number = number.0,
+            "a registration's removal was asked of a platform that makes none yet");
+    }
+
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
+        let handle = isize::from(window);
+        if !verbatim_win32::window::window_exists(handle) {
+            return None;
+        }
+        let reads = ReadOnce::new(&SystemReads);
+        let node = node_window(&reads, handle);
+        let program = match node.program {
+            ProgramOf::Owner(pid) => Some(pid),
+            ProgramOf::Unreadable | ProgramOf::NotRead => None,
+        };
+        Some(WindowFacts {
+            class: reads.class(handle),
+            process: node.process,
+            program,
+            thread: node.thread,
+            visible: verbatim_win32::window::window_is_visible(handle),
+            topmost: reads.topmost(handle),
+            hidden_frame: reads.hidden_frame(handle),
+        })
+    }
+
+    fn running(&mut self, process: Pid) -> Option<Running> {
+        match verbatim_win32::process::read_process(process.0) {
+            ProcessRead::Running { created, image } => Some(Running::Opened {
+                created,
+                identity: verbatim_win32::process::identity(&image),
+            }),
+            ProcessRead::Refused => Some(Running::Unopenable),
+            ProcessRead::Ended => None,
+        }
+    }
+
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
+        let found = match which {
+            Ancestor::Parent => verbatim_win32::window::parent(isize::from(window)),
+            Ancestor::Root => verbatim_win32::window::top_level_of(isize::from(window)),
+            Ancestor::RootOwner => verbatim_win32::window::root_owner_of(isize::from(window)),
+        };
+        handle(found)
+    }
+
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        handle(verbatim_win32::window::desktop_window())
+    }
+
+    fn foreground(&mut self) -> Option<WindowHandle> {
+        handle(verbatim_win32::window::foreground_window_handle())
+    }
+
+    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
+        let thread = verbatim_win32::window::gui_thread(0)?;
+        Some(ThreadWindows {
+            active: thread.active.map(WindowHandle::from),
+            focus: thread.focus.map(WindowHandle::from),
+        })
+    }
+
+    fn has_provider(&mut self, window: WindowHandle) -> bool {
+        verbatim_uia::raw_probe(isize::from(window)).has_provider()
+    }
+
+    fn hung(&mut self, window: WindowHandle) -> bool {
+        verbatim_win32::window::hang_state(isize::from(window)).is_hung()
+    }
+
+    fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
+        let Some(sent) = IntegerMessage::of(message) else {
+            tracing::error!(target: DEFECT_TARGET, message,
+                "a window message that is not one of integers was asked for");
+            return Err(CallError::Failed);
+        };
+        let (Ok(w), Ok(l)) = (usize::try_from(w), isize::try_from(l)) else {
+            return Err(CallError::Failed);
+        };
+        match verbatim_ia2::send_integers(isize::from(window), sent, w, l) {
+            Ok(answer) => Ok(answer as i64),
+            Err(Unanswered::Gone) => Err(CallError::Gone),
+            Err(Unanswered::Failed) => Err(CallError::Failed),
+            Err(Unanswered::Abandoned) => Err(CallError::Refused),
+        }
+    }
+
+    fn object(&mut self, ids: MsaaIds) -> Call<Object> {
+        let made = Accessible::of_event(isize::from(ids.window), ids.object, ids.child);
+        Ok(Object {
+            accessible: made.map_err(|error| msaa(&error))?,
+            event: Some(ids),
+        })
+    }
+
+    fn object_window(&mut self, object: &Object) -> Call<WindowHandle> {
+        match object.accessible.window_read() {
+            Ok(Some(window)) => Ok(WindowHandle::from(window)),
+            Ok(None) => Err(CallError::Failed),
+            Err(error) => Err(msaa(&error)),
+        }
+    }
+
+    fn object_ids(&mut self, object: &Object) -> HeldIds {
+        HeldIds {
+            event: object.event,
+            held_child: object.accessible.child(),
+        }
+    }
+
+    fn object_identity(&mut self, object: &Object) -> Option<Vec<u8>> {
+        object.accessible.identity_string()
+    }
+
+    fn object_address(&mut self, object: &Object) -> Option<MsaaIds> {
+        let identity = object.accessible.identity_string()?;
+        let (window, object, child) = verbatim_ia2::address_of(&identity)?;
+        Some(MsaaIds {
+            window: WindowHandle::from(window),
+            object,
+            child,
+        })
+    }
+
+    fn same_object(&mut self, one: &Object, other: &Object) -> bool {
+        match (one.accessible.canonical(), other.accessible.canonical()) {
+            (Some(one), Some(other)) => one == other,
+            _ => false,
+        }
+    }
+
+    fn field(&mut self, object: &Object, field: Field) -> Call<Value> {
+        let accessible = &object.accessible;
+        let text = |field| {
+            let read = accessible.text_field(field);
+            Ok(Value::Text(read.map_err(|error| msaa(&error))?))
+        };
+        match field {
+            Field::Name => text(TextField::Name),
+            Field::Value => text(TextField::Value),
+            Field::Description => text(TextField::Description),
+            Field::Shortcut => text(TextField::Shortcut),
+            Field::Role => value(&accessible.role_value().map_err(|error| msaa(&error))?),
+            Field::State => value(&accessible.state_value().map_err(|error| msaa(&error))?),
+            Field::Location => {
+                let rect = accessible.location_read().map_err(|error| msaa(&error))?;
+                Ok(Value::I4s(vec![
+                    rect.left,
+                    rect.top,
+                    rect.width,
+                    rect.height,
+                ]))
+            }
+        }
+    }
+
+    fn object_parent(&mut self, object: &Object) -> Call<Option<Object>> {
+        let parent = object.accessible.parent().map_err(|error| msaa(&error))?;
+        Ok(parent.map(|accessible| Object {
+            accessible,
+            event: None,
+        }))
+    }
+
+    fn object_children(&mut self, object: &Object) -> Call<Vec<Object>> {
+        let children = object.accessible.children_reached();
+        let children = children.map_err(|error| msaa(&error))?;
+        Ok(children
+            .into_iter()
+            .filter_map(|child| Self::reached(object, child))
+            .collect())
+    }
+
+    fn object_focus(&mut self, object: &Object) -> Call<Option<Object>> {
+        let focus = object.accessible.focus_reached();
+        Ok(match focus.map_err(|error| msaa(&error))? {
+            // The object itself has the focus.
+            Reached::Child(verbatim_ia2::CHILDID_SELF) => Some(object.clone()),
+            reached => Self::reached(object, reached),
+        })
+    }
+
+    fn object_child(&mut self, object: &Object, child: i32) -> Object {
+        Object {
+            accessible: object.accessible.with_child(child),
+            event: object.event.map(|ids| MsaaIds { child, ..ids }),
+        }
+    }
+}
+
+/// A window handle, `None` for Windows' 0.
+fn handle(window: isize) -> Option<WindowHandle> {
+    (window != 0).then_some(WindowHandle::from(window))
+}
+
+/// What a failed UI Automation call says.
+fn uia(error: &windows::core::Error) -> CallError {
+    if verbatim_win32::calls::is_abandoned(error) {
+        CallError::Refused
+    } else if verbatim_uia::element_is_gone(error) {
+        CallError::Gone
+    } else {
+        CallError::Failed
+    }
+}
+
+/// What a failed pattern fetch says.
+fn failed(failure: CallFailure) -> CallError {
+    match failure {
+        CallFailure::Gone(_) => CallError::Gone,
+        CallFailure::TimedOut(error) | CallFailure::Other(error) => uia(&error),
+    }
+}
+
+/// What a failed MSAA call says.
+fn msaa(error: &windows::core::Error) -> CallError {
+    if verbatim_win32::calls::is_abandoned(error) {
+        CallError::Refused
+    } else if verbatim_ia2::is_gone(error) {
+        CallError::Gone
+    } else {
+        CallError::Failed
+    }
+}
+
+/// The trait's value of what a call answered.
+fn value(read: &VARIANT) -> Call<Value> {
+    value_of(Variant::of(read))
+}
+
+/// The trait's value of a parsed `VARIANT`: an object or another type is
+/// none of the trait's values, so the read fails.
+fn value_of(read: Variant) -> Call<Value> {
+    Ok(match read {
+        Variant::Empty | Variant::NotSupported => Value::Absent,
+        Variant::Mixed => Value::Mixed,
+        Variant::Bool(value) => Value::Bool(value),
+        Variant::I4(value) => Value::I4(value),
+        Variant::R8(value) => Value::R8(value),
+        Variant::Text(value) => Value::Text(value),
+        Variant::I4s(values) => Value::I4s(values),
+        Variant::R8s(values) => Value::R8s(values),
+        Variant::Unknown(_) => return Err(CallError::Failed),
+        Variant::Other(kind) => {
+            tracing::debug!(kind, "a value of a type the readers do not read");
+            return Err(CallError::Failed);
+        }
+    })
+}
+
+/// A condition's value as UI Automation takes it.
+fn variant(value: &Value) -> Call<VARIANT> {
+    Ok(match value {
+        Value::Bool(value) => VARIANT::from(*value),
+        Value::I4(value) => VARIANT::from(*value),
+        Value::R8(value) => VARIANT::from(*value),
+        Value::Text(value) => VARIANT::from(windows::core::BSTR::from(value.as_str())),
+        Value::Absent | Value::Mixed | Value::I4s(_) | Value::R8s(_) => {
+            tracing::error!(target: DEFECT_TARGET, ?value,
+                "a condition on a value UI Automation's conditions do not take");
+            return Err(CallError::Failed);
+        }
+    })
+}
+
+const fn endpoint(end: End) -> Endpoint {
+    match end {
+        End::Start => Endpoint::Start,
+        End::Finish => Endpoint::End,
+    }
+}
+
+const fn unit(unit: RangeUnit) -> TextUnit {
+    match unit {
+        RangeUnit::Character => TextUnit_Character,
+        RangeUnit::Word => TextUnit_Word,
+        RangeUnit::Line => TextUnit_Line,
+        RangeUnit::Paragraph => TextUnit_Paragraph,
+        RangeUnit::Page => TextUnit_Page,
+        RangeUnit::Document => TextUnit_Document,
+    }
+}
+
+#[cfg(test)]
+mod tests;

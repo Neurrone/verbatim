@@ -480,6 +480,34 @@ pub fn focus_window() -> Option<isize> {
     }
 }
 
+/// A GUI thread's active window and the window with its keyboard focus,
+/// each `None` for none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuiThread {
+    /// Its active window.
+    pub active: Option<isize>,
+    /// Its window with the keyboard focus.
+    pub focus: Option<isize>,
+}
+
+/// The windows of thread `thread`, 0 for the foreground's
+/// (`GetGUIThreadInfo`), read in one call; `None` when the thread cannot be
+/// read. A local call.
+#[must_use]
+pub fn gui_thread(thread: u32) -> Option<GuiThread> {
+    let mut info = GUITHREADINFO {
+        cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
+        ..Default::default()
+    };
+    // SAFETY: `info` has cbSize set before the call; the call fails safely.
+    unsafe { GetGUIThreadInfo(thread, &raw mut info) }.ok()?;
+    let window = |handle: HWND| (!handle.0.is_null()).then_some(handle.0 as isize);
+    Some(GuiThread {
+        active: window(info.hwndActive),
+        focus: window(info.hwndFocus),
+    })
+}
+
 /// The window with the keyboard focus on thread `thread`
 /// (`GetGUIThreadInfo`'s `hwndFocus`), `None` when it has none or the
 /// thread cannot be read. A local call.

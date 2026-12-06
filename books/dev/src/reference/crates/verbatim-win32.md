@@ -66,7 +66,9 @@ Public API:
   `foreground_window_handle`,
   `focus_window` (the window with the keyboard focus, else the active
   window), `thread_focus_window(thread)` (a thread's focus window alone,
-  as NVDA's reads of the focus take it). `window_classes(hwnd)` reads the
+  as NVDA's reads of the focus take it), `gui_thread(thread)` (a thread's
+  active and focus windows in one `GetGUIThreadInfo`, 0 for the
+  foreground's). `window_classes(hwnd)` reads the
   `WindowClasses` the class verdict judges
   ([verbatim-reader-rules](verbatim-reader-rules.md)).
   `window_is_hidden_frame` and `window_belongs_to_hidden_frame` recognize

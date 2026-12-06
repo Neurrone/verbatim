@@ -1,0 +1,113 @@
+//! A worker's thread: it runs the jobs the root gives it, one at a time,
+//! over its own `WinPlatform`, and makes no further call into an
+//! application once the root abandons it (shells design, 3.2).
+
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Weak};
+use std::thread::JoinHandle;
+
+use verbatim_reader_rules_rewrite::arena::Names;
+use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
+use verbatim_uia::Mta;
+use verbatim_win32::calls::{self, Charge};
+
+use crate::platform::{Element, Programs, WinPlatform};
+
+/// The root's hold on a worker: while the root keeps it, the worker's calls
+/// are made; once the root drops it, at the worker's abandonment or end,
+/// every call the worker would make is refused, and not made.
+#[derive(Debug)]
+pub struct Lease {
+    _held: Arc<()>,
+}
+
+impl Lease {
+    /// A new lease, and the worker's view of it.
+    #[must_use]
+    pub fn new() -> (Self, Leased) {
+        let lease = Arc::new(());
+        let leased = Leased(Arc::downgrade(&lease));
+        (Self { _held: lease }, leased)
+    }
+}
+
+/// A worker's view of its lease, which its thread's call gate consults
+/// before each call (`verbatim_win32::calls`).
+#[derive(Debug)]
+pub struct Leased(Weak<()>);
+
+impl Charge for Leased {
+    fn is_dead(&self) -> bool {
+        self.0.strong_count() == 0
+    }
+}
+
+/// What the root sends a worker.
+#[derive(Debug)]
+pub enum ToWorker {
+    /// A job, with the elements lent for it.
+    Job(Job<Element>, Names<Element>),
+    /// The end, with the outcome the root lets go of here.
+    End(Outcome<Element>),
+}
+
+/// Starts worker `id`'s thread, which runs each job it is sent and gives
+/// its outcome to `done`, until its end. It makes its calls only while
+/// `leased`'s lease is held.
+///
+/// # Errors
+///
+/// When the thread cannot be started.
+pub fn spawn<M: Programs + Send + 'static>(
+    id: WorkerId,
+    programs: M,
+    leased: Leased,
+    jobs: Receiver<ToWorker>,
+    done: impl Fn(WorkerId, Outcome<Element>) + Send + 'static,
+) -> std::io::Result<JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name(format!("verbatim-worker-{}", id.0))
+        .spawn(move || run(id, programs, leased, &jobs, &done))
+}
+
+/// The worker's thread.
+fn run<M: Programs>(
+    id: WorkerId,
+    programs: M,
+    leased: Leased,
+    jobs: &Receiver<ToWorker>,
+    done: &impl Fn(WorkerId, Outcome<Element>),
+) {
+    let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs));
+    let platform = match platform {
+        Ok(platform) => platform,
+        Err(error) => panic!("worker {} could not join UI Automation: {error}", id.0),
+    };
+    calls::install(Arc::new(leased));
+    let mut worker = Worker::new(id, platform);
+    while let Ok(message) = jobs.recv() {
+        match message {
+            ToWorker::Job(job, names) => {
+                let outcome = worker.run(job, names);
+                let counts = calls::take();
+                tracing::trace!(worker = id.0, ?counts, "a job ran");
+                done(id, outcome);
+            }
+            ToWorker::End(outcome) => {
+                drop(outcome);
+                break;
+            }
+        }
+    }
+    // Its objects are let go here, as the gate lets a release through, then
+    // the thread's own UI Automation objects, before it leaves the
+    // apartment.
+    let mta = worker.end().end();
+    calls::uninstall();
+    verbatim_uia::release_thread_state();
+    mta.leave();
+}
+
+#[cfg(test)]
+mod tests;

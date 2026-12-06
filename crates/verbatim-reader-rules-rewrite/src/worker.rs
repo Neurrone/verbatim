@@ -79,6 +79,14 @@ impl<P: Platform> Worker<P> {
         }
     }
 
+    /// Ends the worker: lets go of every object it keeps, here, and gives
+    /// back its platform, so the thread leaves its apartment only after.
+    pub fn end(self) -> P {
+        let Self { platform, arena } = self;
+        drop(arena);
+        platform
+    }
+
     /// How many objects it keeps.
     #[must_use]
     pub fn kept(&self) -> usize {
