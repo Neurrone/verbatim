@@ -1,7 +1,7 @@
 //! A test's side of a reader over the world server: its workers, run one
 //! job at a time when the test says, and the messages of its Core.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 use std::rc::Rc;
@@ -96,6 +96,9 @@ pub struct Bench {
     /// The windows whose provider probe times out in each platform made
     /// after it is set ([`WorldPlatform::busy`]).
     pub busy: BTreeSet<WindowHandle>,
+    /// The new connections every platform it made has made
+    /// ([`WorldPlatform::connections`]).
+    connections: Rc<Cell<u32>>,
     workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
     jobs: VecDeque<(WorkerId, Job<Element>, Names<Element>)>,
     did: Vec<Did>,
@@ -114,7 +117,7 @@ impl Bench {
 
     /// A bench over a world that others are over too.
     #[must_use]
-    pub const fn over(server: Rc<RefCell<Server>>) -> Self {
+    pub fn over(server: Rc<RefCell<Server>>) -> Self {
         Self {
             server,
             held: HeldView {
@@ -122,6 +125,7 @@ impl Bench {
                 ids: BTreeSet::new(),
             },
             busy: BTreeSet::new(),
+            connections: Rc::new(Cell::new(0)),
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
             did: Vec::new(),
@@ -134,7 +138,15 @@ impl Bench {
         let mut platform = WorldPlatform::new(Rc::clone(&self.server));
         platform.now = SimTime(now);
         platform.busy.clone_from(&self.busy);
+        platform.connections = Rc::clone(&self.connections);
         platform
+    }
+
+    /// How many new connections to an application the platforms it made
+    /// have made: calls of `window_element`.
+    #[must_use]
+    pub fn connections(&self) -> u32 {
+        self.connections.get()
     }
 
     /// Does what a root asked.

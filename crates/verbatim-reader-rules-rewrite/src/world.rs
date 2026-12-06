@@ -160,6 +160,10 @@ pub struct WorldPlatform {
     /// (`docs/parity/backends.md`). A recording holds no probe's time, so a
     /// test names the busy windows.
     pub busy: BTreeSet<WindowHandle>,
+    /// How many new connections to an application it and the platforms
+    /// that share this count have made: calls of `window_element`, UI
+    /// Automation's `ElementFromHandle`.
+    pub connections: Rc<Cell<u32>>,
 }
 
 fn refused(refusal: &Refusal) -> CallError {
@@ -270,6 +274,7 @@ impl WorldPlatform {
             now: SimTime(0),
             registered: BTreeMap::new(),
             busy: BTreeSet::new(),
+            connections: Rc::new(Cell::new(0)),
         }
     }
 
@@ -320,6 +325,7 @@ impl Platform for WorldPlatform {
     }
 
     fn window_element(&mut self, window: WindowHandle, cache: &[i32]) -> Call<Element> {
+        self.connections.set(self.connections.get() + 1);
         let id = self.read(|server, now| server.element_from_window(now, Hwnd(window.0)))?;
         self.hold(id, cache)
     }

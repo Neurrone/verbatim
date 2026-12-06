@@ -8,15 +8,15 @@ use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    Barrier, BatchStep, Done, Filters, Follow, Followed, Missing, NodeRead, Op, Ping, Read,
-    StepOutcome, Subject, Vitals,
+    Ancestors, Barrier, BatchStep, Done, Filters, Follow, Followed, Missing, NodeRead, Op, Ping,
+    Read, StepOutcome, Subject, Vitals, WalkEnd,
 };
 use verbatim_model::peer::fixtures::{ended, request, result, text};
 use verbatim_model::peer::{
     Answer, CancelReason, EndReason, Id, IdRef, Item, Keeper, Outcome, Part, ProcessKey, Refusal,
     Running, Tell, Time, Token, Told,
 };
-use verbatim_model::property::{PropertyValues, RuntimeId};
+use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId};
 use verbatim_model::request::{FollowGroup, MsaaIds, NodeWindow, Probe, ProgramOf};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
@@ -1161,4 +1161,37 @@ fn it_follows_no_object_and_drops_a_cancelled_barrier() {
         served.bench.did(),
         [Did::Gave(READING, Given::Release(1, 0))]
     );
+}
+
+/// The second half of uia-bugs' "A new connection fails while another
+/// process's remote operation is queued": only an application's outpost
+/// connects to it anew, so the listener's walk up from an element it heard
+/// makes no `ElementFromHandle`.
+#[test]
+fn the_focus_walk_from_a_token_makes_no_new_connection() {
+    let mut served = Served::following(&[]);
+    served.uia(EventKind::UiaFocus);
+    served.work();
+    let token = token(&served.told().pop().expect("a tell"));
+    let before = served.bench.connections();
+    let walk = Ancestors {
+        subject: Subject::Token(token, Sealed::fixture()),
+        until: Vec::new(),
+        depth: 20,
+        include_subject: true,
+        verdicts: Vec::new(),
+        set: vec![PropertyId::Name],
+    };
+    served.send(2, vec![step(walk.into())]);
+    served.work();
+    let done = served.bench.result(2);
+    let [Done::Ancestors(walked)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    // The document, then Notepad's window, which the walk reached through
+    // UI Automation from the element it heard.
+    let windows = walked.ancestors.iter().map(|read| read.window.handle.0);
+    assert_eq!(windows.collect::<Vec<_>>(), [31, 30]);
+    assert_eq!(walked.end, WalkEnd::Top);
+    assert_eq!(served.bench.connections(), before);
 }
