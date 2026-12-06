@@ -226,11 +226,12 @@ pub fn uia_heard<P: Platform>(
     let window = values::own_window(platform, &sender);
     let object = values::Object::Uia(sender.clone());
     let of = (&object, window.unwrap_or(WindowHandle(0)));
+    let source = values::Source::Object(&object, &cached);
     let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().map(Pid),
         _ => None,
     };
-    let cached = values::read(platform, of, &cached).expect("a cache is never gone");
+    let cached = values::read(platform, of.1, source).expect("a cache is never gone");
     let payload = change.map(|change| property_changed(platform, of, change));
     let object = Object::Uia {
         element: Transit::of(sender),
@@ -250,7 +251,7 @@ fn property_changed<P: Platform>(
 ) -> Payload {
     let value = match value {
         _ if property == PropertyId::States => {
-            let states = values::read(platform, of, &[property]);
+            let states = values::read(platform, of.1, values::Source::Object(of.0, &[property]));
             states.ok().and_then(|mut states| states.0.pop()?.value)
         }
         Value::Text(text) if !text.is_empty() => Some(PropertyValue::Text(text)),

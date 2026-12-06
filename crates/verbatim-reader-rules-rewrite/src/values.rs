@@ -4,7 +4,7 @@
 
 use verbatim_model::property::{
     MsaaRead, Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
-    UiaConversion,
+    UiaConversion, WindowRead,
 };
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
@@ -90,20 +90,36 @@ pub fn cache_for(set: &[PropertyId]) -> Vec<i32> {
     cache
 }
 
-/// The properties of `set` of an object in `window`, a UI Automation one's
-/// from its cache ([`cache_for`]). A property whose read fails has no value.
+/// What a read reads from: an object, or a window alone.
+pub enum Source<'a, P: Platform> {
+    /// `set` of an object, a UI Automation one's from its cache
+    /// ([`cache_for`]).
+    Object(&'a Object<P>, &'a [PropertyId]),
+    /// A set of a window's own facts, which needs no object.
+    Window(&'a WindowSet),
+}
+
+impl<P: Platform> Clone for Source<'_, P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<P: Platform> Copy for Source<'_, P> {}
+
+/// The properties of `source` in `window`. A property whose read fails has
+/// no value.
 ///
 /// # Errors
 ///
-/// [`CallError::Gone`] when the object is no longer there.
+/// [`CallError::Gone`] when the object or window is no longer there.
 pub fn read<P: Platform>(
     platform: &mut P,
-    (object, window): (&Object<P>, WindowHandle),
-    set: &[PropertyId],
+    window: WindowHandle,
+    source: Source<'_, P>,
 ) -> Call<PropertyValues> {
-    let mut values = Vec::with_capacity(set.len());
-    for &id in set {
-        let value = match object {
+    match source {
+        Source::Object(object, set) => answers(set.iter().map(|&id| (id, id)), |id| match object {
             Object::Uia(element) => Uia {
                 platform,
                 element,
@@ -116,8 +132,22 @@ pub fn read<P: Platform>(
                 window,
             }
             .read(id),
-        };
-        let value = match value {
+        }),
+        Source::Window(set) => answers(set.0.iter().copied(), |fact| {
+            fact.map_or(Ok(None), |fact| read_window(platform, window, fact))
+        }),
+    }
+}
+
+/// Each property's value by `value`: a read that fails has none, and one
+/// not made fails the whole.
+fn answers<T>(
+    items: impl IntoIterator<Item = (PropertyId, T)>,
+    mut value: impl FnMut(T) -> Call<Option<PropertyValue>>,
+) -> Call<PropertyValues> {
+    let mut values = Vec::new();
+    for (id, item) in items {
+        let value = match value(item) {
             Ok(value) => value,
             Err(CallError::Failed) => None,
             // A call not made says nothing of the value: the read fails.
@@ -126,6 +156,25 @@ pub fn read<P: Platform>(
         values.push(PropertyAnswer { id, value });
     }
     Ok(PropertyValues(values))
+}
+
+/// A set read through MSAA of a window's own object whose every property
+/// is a fact of the window or has no MSAA read, so that it needs no object.
+/// An empty set needs none.
+#[derive(Debug)]
+pub struct WindowSet(Vec<(PropertyId, Option<WindowRead>)>);
+
+impl WindowSet {
+    /// `set`'s facts, `None` when a property in it needs the object.
+    #[must_use]
+    pub fn of(set: &[PropertyId]) -> Option<Self> {
+        let facts = set.iter().map(|&id| match id.entry().msaa {
+            None => Some((id, None)),
+            Some(MsaaRead::OfWindow(fact)) => Some((id, Some(fact))),
+            Some(_) => None,
+        });
+        facts.collect::<Option<_>>().map(Self)
+    }
 }
 
 struct Uia<'a, P: Platform> {
@@ -437,96 +486,31 @@ struct Msaa<'a, P: Platform> {
     window: WindowHandle,
 }
 
-/// A property whose MSAA read is a fact of the object's window, which is
-/// read from the window alone, with no object.
-#[derive(Clone, Copy, Debug)]
-enum WindowFact {
-    Window,
-    Process,
-    Class,
-    Shown,
-    Provider,
-}
-
-impl WindowFact {
-    /// `read`'s fact, `None` for a read the object itself answers.
-    const fn of(read: MsaaRead) -> Option<Self> {
-        Some(match read {
-            MsaaRead::Window => Self::Window,
-            MsaaRead::WindowProcess => Self::Process,
-            MsaaRead::WindowClass => Self::Class,
-            MsaaRead::WindowShown => Self::Shown,
-            MsaaRead::UiaProvider => Self::Provider,
-            MsaaRead::Name
-            | MsaaRead::Role
-            | MsaaRead::Value
-            | MsaaRead::State
-            | MsaaRead::Description
-            | MsaaRead::KeyboardShortcut
-            | MsaaRead::Location
-            | MsaaRead::TextSummary
-            | MsaaRead::TreeViewChildCount
-            | MsaaRead::FocusedWithin
-            | MsaaRead::Address => return None,
-        })
-    }
-
-    fn read<P: Platform>(
-        self,
-        platform: &mut P,
-        window: WindowHandle,
-    ) -> Call<Option<PropertyValue>> {
-        Ok(match self {
-            Self::Window => Some(PropertyValue::Window(window)),
-            Self::Process => {
-                let facts = platform.window(window);
-                facts
-                    .and_then(|facts| facts.process)
-                    .map(PropertyValue::Process)
-            }
-            Self::Class => {
-                let facts = platform.window(window);
-                facts.map(|facts| PropertyValue::Text(facts.class))
-            }
-            Self::Shown => {
-                let facts = platform.window(window);
-                facts.map(|facts| PropertyValue::Flag(facts.visible))
-            }
-            // A window gone has no probe, and fails the read.
-            Self::Provider => Some(PropertyValue::Probe(crate::node::probe(platform, window)?)),
-        })
-    }
-}
-
-/// `set` read through MSAA of `window`'s own object with no object, when
-/// every property in it is a fact of the window or has no MSAA read; `None`
-/// when one needs the object. An empty set needs none.
-///
-/// # Errors
-///
-/// [`CallError::Gone`] when the window is no longer there.
-pub fn read_window<P: Platform>(
+/// `fact` of `window`, read from the window alone.
+fn read_window<P: Platform>(
     platform: &mut P,
     window: WindowHandle,
-    set: &[PropertyId],
-) -> Option<Call<PropertyValues>> {
-    let mut facts = Vec::with_capacity(set.len());
-    for &id in set {
-        match id.entry().msaa {
-            None => facts.push((id, None)),
-            Some(read) => facts.push((id, Some(WindowFact::of(read)?))),
+    fact: WindowRead,
+) -> Call<Option<PropertyValue>> {
+    Ok(match fact {
+        WindowRead::Handle => Some(PropertyValue::Window(window)),
+        WindowRead::Process => {
+            let facts = platform.window(window);
+            facts
+                .and_then(|facts| facts.process)
+                .map(PropertyValue::Process)
         }
-    }
-    let mut values = Vec::with_capacity(facts.len());
-    for (id, fact) in facts {
-        let value = match fact.map(|fact| fact.read(platform, window)) {
-            None | Some(Err(CallError::Failed)) => None,
-            Some(Ok(value)) => value,
-            Some(Err(error @ (CallError::Gone | CallError::Refused))) => return Some(Err(error)),
-        };
-        values.push(PropertyAnswer { id, value });
-    }
-    Some(Ok(PropertyValues(values)))
+        WindowRead::Class => {
+            let facts = platform.window(window);
+            facts.map(|facts| PropertyValue::Text(facts.class))
+        }
+        WindowRead::Shown => {
+            let facts = platform.window(window);
+            facts.map(|facts| PropertyValue::Flag(facts.visible))
+        }
+        // A window gone has no probe, and fails the read.
+        WindowRead::Provider => Some(PropertyValue::Probe(crate::node::probe(platform, window)?)),
+    })
 }
 
 impl<P: Platform> Msaa<'_, P> {
@@ -563,10 +547,8 @@ impl<P: Platform> Msaa<'_, P> {
         let Some(read) = id.entry().msaa else {
             return Ok(None);
         };
-        if let Some(fact) = WindowFact::of(read) {
-            return fact.read(self.platform, self.window);
-        }
         Ok(match read {
+            MsaaRead::OfWindow(fact) => read_window(self.platform, self.window, fact)?,
             MsaaRead::Name => self.text(Field::Name)?,
             MsaaRead::Value => self.text(Field::Value)?,
             MsaaRead::Description => self.text(Field::Description)?,
@@ -586,14 +568,8 @@ impl<P: Platform> Msaa<'_, P> {
                 let ids = self.platform.object_ids(self.object);
                 Some(PropertyValue::MsaaAddress(ids))
             }
-            // The window's facts are answered above.
             // TODO(port): an edit control's text (the editable text phase).
-            MsaaRead::TextSummary
-            | MsaaRead::Window
-            | MsaaRead::WindowProcess
-            | MsaaRead::WindowClass
-            | MsaaRead::WindowShown
-            | MsaaRead::UiaProvider => None,
+            MsaaRead::TextSummary => None,
         })
     }
 

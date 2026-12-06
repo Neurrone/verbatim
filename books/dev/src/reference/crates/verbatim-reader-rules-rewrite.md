@@ -75,14 +75,17 @@ Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects 
 A window subject read through MSAA names the window's client object, which
 is not fetched until a step needs it (`Reached::Window`, kept as
 `Held::Window`).
-- **`Read` and `Test`** read a set of the window's own facts with no call
-  into the application (`values::read_window`), as NVDA's `isUIAWindow`
-  probes the handle alone. Those facts are its window, process, class,
-  visibility and provider probe. An empty set needs no object either.
-- **Other steps** fetch the object through `Finder::client`, the one fetch.
-  A failed fetch is the call's own error, except where a kept window object
-  is compared: in `IsOneOf` and at a walk's end a gone one is "not that
-  one", as a released node is.
+- **`Read` and `Test`** read a set of the window's own facts with no MSAA
+  object (`values::Source::Window`, a `values::WindowSet`), as NVDA's
+  `isUIAWindow` probes the handle alone. Those facts are its window,
+  process, class, visibility and provider probe; the probe still sends the
+  window a message. An empty set needs no object either.
+- **Other steps** fetch the object through `Finder::client`, the one fetch,
+  which first checks that the window is still the one named, as Windows
+  gives a destroyed window's handle to a new one. A failed fetch is the
+  call's own error, except where a kept window object is compared: in
+  `IsOneOf` and at a walk's end a gone one is "not that one", as a
+  released node is. A walk fetches its `until` once, before it starts.
 
 `Finder::parent` is every parent step, NVDA's `parent` with
 `correctAPIForRelation`: from an element, the API changes only where the

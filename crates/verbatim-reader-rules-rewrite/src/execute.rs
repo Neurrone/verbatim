@@ -3,6 +3,8 @@
 
 mod look;
 mod text;
+#[cfg(test)]
+mod window_tests;
 
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
@@ -26,7 +28,7 @@ use crate::node::{Crossing, Finder, Reached};
 use crate::platform::{self, CallError, Platform, Transit};
 use crate::run::{Found, Opened, Owners, Run};
 use crate::text::Miss;
-use crate::values::{self, Object, cache_for};
+use crate::values::{self, Object, Source, WindowSet, cache_for};
 
 /// Whether a worker runs this step: the root answers the others itself, as
 /// it does a wait, whose checks are jobs of their own.
@@ -600,8 +602,10 @@ impl<P: Platform> Segment<'_, P> {
         let mut node = match reached {
             Reached::Node(node) => node,
             Reached::Window(window) => {
-                if let Some(values) = values::read_window(platform, window.window.handle, set) {
-                    return Ok(self.read_window(window, values?, found));
+                if let Some(facts) = WindowSet::of(set) {
+                    let source = Source::Window(&facts);
+                    let values = values::read(platform, window.window.handle, source)?;
+                    return Ok(self.read_window(window, values, found));
                 }
                 self.finder(platform).client(&window)?
             }
@@ -656,7 +660,8 @@ impl<P: Platform> Segment<'_, P> {
         set: &[PropertyId],
         found: &mut Found,
     ) -> Answered<NodeRead> {
-        let values = values::read(platform, (&node.object, node.window.handle), set)?;
+        let source = Source::Object(&node.object, set);
+        let values = values::read(platform, node.window.handle, source)?;
         let window = node.window;
         let id = self.keep(Held::Node(node));
         found.nodes.push(id);
@@ -711,7 +716,8 @@ impl<P: Platform> Segment<'_, P> {
         {
             node.object = Object::Uia(platform.refresh(element, &cache)?);
         }
-        let values = values::read(platform, (&node.object, node.window.handle), &wanted)?;
+        let source = Source::Object(&node.object, &wanted);
+        let values = values::read(platform, node.window.handle, source)?;
         if at.depth > 0
             && let Some(prune) = &walk.prune
             && matches(prune, &values)?

@@ -330,12 +330,9 @@ pub enum MsaaRead {
     KeyboardShortcut,
     /// `accLocation`.
     Location,
-    /// The window the object is in, from `WindowFromAccessibleObject`.
-    Window,
-    /// The process of the object's window.
-    WindowProcess,
-    /// The class name of the object's window.
-    WindowClass,
+    /// A fact of the window the object is in, read from the window alone,
+    /// so that it needs no object.
+    OfWindow(WindowRead),
     /// The text of an edit control's window, by its messages: the
     /// selection's text when it is not empty, else the line at the caret.
     TextSummary,
@@ -349,10 +346,21 @@ pub enum MsaaRead {
     /// The ids the object was reached at, with the child id it is held by:
     /// no call.
     Address,
-    /// Whether the object's window is visible, by `IsWindowVisible`.
-    WindowShown,
-    /// The provider probe of the object's window, with its start.
-    UiaProvider,
+}
+
+/// A fact of an object's window that MSAA reads ([`MsaaRead::OfWindow`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WindowRead {
+    /// The window the object is in, from `WindowFromAccessibleObject`.
+    Handle,
+    /// The window's process.
+    Process,
+    /// The window's class name.
+    Class,
+    /// Whether the window is visible, by `IsWindowVisible`.
+    Shown,
+    /// The window's provider probe, with its start.
+    Provider,
 }
 
 impl MsaaRead {
@@ -366,7 +374,8 @@ impl MsaaRead {
     pub const fn can_miss(self) -> bool {
         !matches!(
             self,
-            Self::Window | Self::WindowClass | Self::WindowShown | Self::Address
+            Self::OfWindow(WindowRead::Handle | WindowRead::Class | WindowRead::Shown)
+                | Self::Address
         )
     }
 }
@@ -697,7 +706,7 @@ const CLASS_NAME: PropertyEntry = PropertyEntry {
         cached: &[uia::CLASS_NAME],
         conversion: UiaConversion::Text,
     }),
-    msaa: Some(MsaaRead::WindowClass),
+    msaa: Some(MsaaRead::OfWindow(WindowRead::Class)),
     ia2: None,
     cost: Cost::Cheap,
     detail: None,
@@ -725,7 +734,7 @@ const NATIVE_WINDOW: PropertyEntry = PropertyEntry {
         cached: &[uia::NATIVE_WINDOW_HANDLE],
         conversion: UiaConversion::Window,
     }),
-    msaa: Some(MsaaRead::Window),
+    msaa: Some(MsaaRead::OfWindow(WindowRead::Handle)),
     ia2: None,
     cost: Cost::Cheap,
     detail: None,
@@ -739,7 +748,7 @@ const PROCESS: PropertyEntry = PropertyEntry {
         cached: &[uia::PROCESS_ID],
         conversion: UiaConversion::Process,
     }),
-    msaa: Some(MsaaRead::WindowProcess),
+    msaa: Some(MsaaRead::OfWindow(WindowRead::Process)),
     ia2: None,
     cost: Cost::Cheap,
     detail: None,
@@ -901,7 +910,7 @@ const WINDOW_CLASS: PropertyEntry = PropertyEntry {
         cached: &[uia::NATIVE_WINDOW_HANDLE],
         conversion: UiaConversion::NearestWindowClass,
     }),
-    msaa: Some(MsaaRead::WindowClass),
+    msaa: Some(MsaaRead::OfWindow(WindowRead::Class)),
     ia2: None,
     cost: Cost::Cheap,
     detail: None,
@@ -984,7 +993,7 @@ const WINDOW_SHOWN: PropertyEntry = PropertyEntry {
         cached: &[uia::NATIVE_WINDOW_HANDLE],
         conversion: UiaConversion::NearestWindowShown,
     }),
-    msaa: Some(MsaaRead::WindowShown),
+    msaa: Some(MsaaRead::OfWindow(WindowRead::Shown)),
     ia2: None,
     cost: Cost::Cheap,
     detail: None,
@@ -1009,7 +1018,7 @@ const UIA_PROVIDER: PropertyEntry = PropertyEntry {
     name: "uia provider",
     kind: ValueKind::Probe,
     uia: None,
-    msaa: Some(MsaaRead::UiaProvider),
+    msaa: Some(MsaaRead::OfWindow(WindowRead::Provider)),
     ia2: None,
     cost: Cost::Alone,
     detail: None,

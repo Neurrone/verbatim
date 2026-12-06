@@ -1,0 +1,449 @@
+//! A window subject read through MSAA, whose client object is fetched only
+//! by a step that needs it, over the readers' recorded world
+//! (`tests/worlds/readers.jsonl`) with a platform that makes the faults no
+//! recording holds: the fetch refused or gone, and the window's handle given
+//! to another window.
+#![cfg(feature = "world")]
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use verbatim_model::peer::batch::{
+    Ancestors, Batch, BatchStep, Done, IsOneOf, Known, Missing, Op, Read, Redirect, Related,
+    Relation, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
+};
+use verbatim_model::peer::fixtures::request;
+use verbatim_model::peer::{Bound, IdRef, Node as NodeKind, Running, Time};
+use verbatim_model::property::{PropertyId, RuntimeId};
+use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
+use verbatim_model::{Backend, Pid, WindowHandle};
+use verbatim_world::{Range, Server, SimTime, World};
+
+use crate::arena::Names;
+use crate::crew::WorkerId;
+use crate::platform::{
+    Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
+    ThreadWindows, Value, Walk, WindowFacts,
+};
+use crate::run::Run;
+use crate::worker::{Job, Outcome, Worker};
+use crate::world::{Element, Object, WorldPlatform};
+
+const READERS: &str = include_str!("../../tests/worlds/readers.jsonl");
+
+/// A `SysTreeView32` window whose client object, "Folders", has the items
+/// "Fruit" (child 5) and "Veg" (child 6).
+const TREE: WindowHandle = WindowHandle(33);
+
+const CLIENT: MsaaIds = MsaaIds {
+    window: TREE,
+    object: -4,
+    child: 0,
+};
+
+/// What the test makes go wrong, shared with the worker's platform.
+#[derive(Default)]
+struct Faults {
+    /// The error a fetch of the tree's client object meets.
+    fetch: Cell<Option<CallError>>,
+    /// Whether the tree's handle now names a window of another process.
+    reused: Cell<bool>,
+    /// The fetches of the tree's client object made.
+    fetches: Cell<u32>,
+}
+
+/// The world's platform with [`Faults`].
+struct Faulty {
+    world: WorldPlatform,
+    faults: Rc<Faults>,
+}
+
+struct Reader {
+    worker: Worker<Faulty>,
+    faults: Rc<Faults>,
+    asked: u64,
+}
+
+impl Reader {
+    fn new() -> Self {
+        let world = World::load(READERS).expect("the recording loads");
+        let mut world = WorldPlatform::new(Rc::new(RefCell::new(Server::new(world))));
+        world.now = SimTime(0);
+        let faults = Rc::new(Faults::default());
+        let platform = Faulty {
+            world,
+            faults: Rc::clone(&faults),
+        };
+        Self {
+            worker: Worker::new(WorkerId(1), platform),
+            faults,
+            asked: 0,
+        }
+    }
+
+    fn ask(&mut self, steps: Vec<BatchStep>) -> Vec<StepOutcome> {
+        self.asked += 1;
+        let batch = Batch::new(steps).expect("a well-formed batch");
+        let run = Run::new(request(self.asked), Bound::Open, batch);
+        let Outcome::Ran(run) = self.worker.run(Job::Steps(run), Names::new()) else {
+            panic!("the steps ran");
+        };
+        run.finish()
+    }
+
+    /// Keeps the tree's window, read with no property, and gives its name.
+    fn keep_tree(&mut self) -> IdRef<NodeKind> {
+        let outcomes = self.ask(vec![read(tree(), Vec::new())]);
+        let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        read.node.clone()
+    }
+}
+
+const fn step(op: Op) -> BatchStep {
+    BatchStep { op, when: None }
+}
+
+/// The tree's window read through MSAA.
+const fn tree() -> Subject {
+    Subject::Window {
+        which: WindowOf::Handle(TREE),
+        backend: Backend::Msaa,
+        visible: false,
+    }
+}
+
+const fn item(child: i32) -> Subject {
+    Subject::Msaa {
+        ids: MsaaIds {
+            window: TREE,
+            object: -4,
+            child,
+        },
+        redirect: Redirect::No,
+    }
+}
+
+fn read(subject: Subject, set: Vec<PropertyId>) -> BatchStep {
+    step(Op::Read(Box::new(Read { subject, set })))
+}
+
+fn is_one_of(subject: Subject, known: IdRef<NodeKind>) -> BatchStep {
+    step(Op::IsOneOf(Box::new(IsOneOf {
+        subject,
+        equal: Some(known),
+        at_address: Vec::new(),
+    })))
+}
+
+/// A walk up from "Fruit" until the kept node.
+fn up_to(known: IdRef<NodeKind>) -> BatchStep {
+    step(Op::Ancestors(Box::new(Ancestors {
+        subject: item(5),
+        set: Vec::new(),
+        until: vec![Known::Node(known)],
+        depth: 8,
+        include_subject: false,
+        verdicts: Vec::new(),
+    })))
+}
+
+fn first_child(subject: Subject) -> BatchStep {
+    step(Op::Related(Box::new(Related {
+        subject,
+        relation: Relation::FirstChild,
+        set: Vec::new(),
+    })))
+}
+
+fn walk_end(outcomes: &[StepOutcome]) -> &WalkEnd {
+    let [StepOutcome::Done(Done::Ancestors(above))] = outcomes else {
+        panic!("{outcomes:?}");
+    };
+    &above.end
+}
+
+/// An empty read keeps the window's object unfetched; a later step that
+/// compares it fetches it once.
+#[test]
+fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
+    let mut reader = Reader::new();
+    let tree = reader.keep_tree();
+    assert_eq!(reader.faults.fetches.get(), 0);
+    let outcomes = reader.ask(vec![is_one_of(item(5), tree.clone())]);
+    assert!(matches!(
+        outcomes.as_slice(),
+        [StepOutcome::Done(Done::IsOneOf(None))]
+    ));
+    assert_eq!(reader.faults.fetches.get(), 1);
+    // A walk compares each node it visits with the object fetched once.
+    let outcomes = reader.ask(vec![up_to(tree)]);
+    assert_eq!(walk_end(&outcomes), &WalkEnd::Met(0));
+    assert_eq!(reader.faults.fetches.get(), 2);
+}
+
+/// A window whose handle Windows gave to another window is not the kept
+/// one, though the client object at its handle compares equal.
+#[test]
+fn a_kept_window_whose_handle_was_reused_is_not_the_subject() {
+    let mut reader = Reader::new();
+    let tree = reader.keep_tree();
+    reader.faults.reused.set(true);
+    let outcomes = reader.ask(vec![is_one_of(item(0), tree.clone())]);
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [StepOutcome::Done(Done::IsOneOf(None))]
+        ),
+        "{outcomes:?}"
+    );
+    let outcomes = reader.ask(vec![up_to(tree)]);
+    assert_ne!(walk_end(&outcomes), &WalkEnd::Met(0));
+}
+
+/// A kept window's object that has gone is none the subject is, and meets
+/// no walk.
+#[test]
+fn a_kept_windows_object_gone_is_not_met() {
+    let mut reader = Reader::new();
+    let tree = reader.keep_tree();
+    reader.faults.fetch.set(Some(CallError::Gone));
+    let outcomes = reader.ask(vec![is_one_of(item(5), tree.clone())]);
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [StepOutcome::Done(Done::IsOneOf(None))]
+        ),
+        "{outcomes:?}"
+    );
+    let outcomes = reader.ask(vec![up_to(tree)]);
+    assert_ne!(walk_end(&outcomes), &WalkEnd::Met(0));
+}
+
+/// A fetch of a kept window's object that was refused or failed compared
+/// nothing, so it fails the step rather than answering "not that one".
+#[test]
+fn a_kept_windows_object_not_fetched_fails_the_step() {
+    for error in [CallError::Refused, CallError::Failed] {
+        let mut reader = Reader::new();
+        let tree = reader.keep_tree();
+        reader.faults.fetch.set(Some(error));
+        let outcomes = reader.ask(vec![is_one_of(item(5), tree.clone())]);
+        assert!(
+            matches!(outcomes.as_slice(), [StepOutcome::Failed]),
+            "{error:?}: {outcomes:?}"
+        );
+        let outcomes = reader.ask(vec![up_to(tree)]);
+        assert!(
+            matches!(outcomes.as_slice(), [StepOutcome::Failed]),
+            "{error:?}: {outcomes:?}"
+        );
+    }
+}
+
+/// A kept window named again whose handle now names another window is gone
+/// by its id, as a kept MSAA object's is, with no fetch.
+#[test]
+fn a_kept_window_named_after_its_handle_was_reused_is_gone() {
+    let mut reader = Reader::new();
+    let tree = reader.keep_tree();
+    reader.faults.reused.set(true);
+    let outcomes = reader.ask(vec![read(Subject::Node(tree), Vec::new())]);
+    assert!(
+        matches!(outcomes.as_slice(), [StepOutcome::NotThere(Missing::Id)]),
+        "{outcomes:?}"
+    );
+    assert_eq!(reader.faults.fetches.get(), 0);
+}
+
+/// A step on a window kept in its own batch fetches the object, and the
+/// fetch's error is the step's.
+#[test]
+fn a_fetch_for_a_step_on_a_kept_window_answers_its_error() {
+    let cases = [
+        (CallError::Gone, "NotThere(Object)"),
+        (CallError::Refused, "Failed"),
+        (CallError::Failed, "Failed"),
+    ];
+    for (error, answer) in cases {
+        let mut reader = Reader::new();
+        reader.faults.fetch.set(Some(error));
+        let steps = vec![
+            read(tree(), Vec::new()),
+            first_child(Subject::Result(StepPlace(0))),
+        ];
+        let outcomes = reader.ask(steps);
+        let [StepOutcome::Done(Done::Read(_)), child] = outcomes.as_slice() else {
+            panic!("{error:?}: {outcomes:?}");
+        };
+        assert_eq!(format!("{child:?}"), answer, "{error:?}");
+    }
+}
+
+impl Platform for Faulty {
+    type Element = Element;
+    type Range = Range;
+    type Object = Object;
+
+    fn now(&mut self) -> Time {
+        self.world.now()
+    }
+    fn focused(&mut self, cache: &[i32]) -> Call<Element> {
+        self.world.focused(cache)
+    }
+    fn window_element(&mut self, window: WindowHandle, cache: &[i32]) -> Call<Element> {
+        self.world.window_element(window, cache)
+    }
+    fn refresh(&mut self, element: &Element, cache: &[i32]) -> Call<Element> {
+        self.world.refresh(element, cache)
+    }
+    fn cached(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
+        self.world.cached(element, property, access)
+    }
+    fn current(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
+        self.world.current(element, property, access)
+    }
+    fn elements(&mut self, element: &Element, property: i32) -> Call<Vec<Element>> {
+        self.world.elements(element, property)
+    }
+    fn runtime_id(&mut self, element: &Element) -> Call<RuntimeId> {
+        self.world.runtime_id(element)
+    }
+    fn same(&mut self, one: &Element, other: &Element) -> Call<bool> {
+        self.world.same(one, other)
+    }
+    fn walk(
+        &mut self,
+        from: &Element,
+        to: Walk,
+        view: &Condition,
+        cache: &[i32],
+    ) -> Call<Option<Element>> {
+        self.world.walk(from, to, view, cache)
+    }
+    fn document(&mut self, element: &Element) -> Call<Range> {
+        self.world.document(element)
+    }
+    fn selection(&mut self, element: &Element) -> Call<Vec<Range>> {
+        self.world.selection(element)
+    }
+    fn visible(&mut self, element: &Element) -> Call<Vec<Range>> {
+        self.world.visible(element)
+    }
+    fn text(&mut self, range: &Range, most: usize) -> Call<Vec<u16>> {
+        self.world.text(range, most)
+    }
+    fn compare(&mut self, range: &Range, end: End, other: &Range, other_end: End) -> Call<i64> {
+        self.world.compare(range, end, other, other_end)
+    }
+    fn expand(&mut self, range: &Range, unit: RangeUnit) -> Call<Range> {
+        self.world.expand(range, unit)
+    }
+    fn move_by(&mut self, range: &Range, unit: RangeUnit, count: i32) -> Call<(Range, i32)> {
+        self.world.move_by(range, unit, count)
+    }
+    fn extend(&mut self, range: &Range, characters: i32) -> Call<Range> {
+        self.world.extend(range, characters)
+    }
+    fn set_end(&mut self, range: &Range, end: End, other: &Range, other_end: End) -> Call<Range> {
+        self.world.set_end(range, end, other, other_end)
+    }
+    fn attribute(&mut self, range: &Range, attribute: i32) -> Call<Value> {
+        self.world.attribute(range, attribute)
+    }
+    fn locale(&mut self, id: i32) -> Option<String> {
+        self.world.locale(id)
+    }
+    fn select(&mut self, range: &Range) -> Call<()> {
+        self.world.select(range)
+    }
+    fn set_focus(&mut self, element: &Element) -> Call<()> {
+        self.world.set_focus(element)
+    }
+    fn take_focus(&mut self, object: &Object) -> Call<()> {
+        self.world.take_focus(object)
+    }
+    fn register(
+        &mut self,
+        number: verbatim_model::peer::RequestNumber,
+        source: Source<'_, Element>,
+    ) -> Call<()> {
+        self.world.register(number, source)
+    }
+    fn unregister(&mut self, number: verbatim_model::peer::RequestNumber) {
+        self.world.unregister(number);
+    }
+    fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
+        let mut facts = self.world.window(window)?;
+        if window == TREE && self.faults.reused.get() {
+            let Pid(was) = facts.process.expect("a recorded window has a process");
+            facts.process = Some(Pid(was + 1));
+            facts.program = facts.process;
+        }
+        Some(facts)
+    }
+    fn running(&mut self, process: Pid) -> Option<Running> {
+        self.world.running(process)
+    }
+    fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
+        self.world.ancestor(window, which)
+    }
+    fn desktop(&mut self) -> Option<WindowHandle> {
+        self.world.desktop()
+    }
+    fn foreground(&mut self) -> Option<WindowHandle> {
+        self.world.foreground()
+    }
+    fn foreground_thread(&mut self) -> Option<ThreadWindows> {
+        self.world.foreground_thread()
+    }
+    fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
+        self.world.provider(window)
+    }
+    fn hung(&mut self, window: WindowHandle) -> bool {
+        self.world.hung(window)
+    }
+    fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
+        self.world.message(window, message, w, l)
+    }
+    fn object(&mut self, ids: MsaaIds) -> Call<Object> {
+        if ids == CLIENT {
+            self.faults.fetches.set(self.faults.fetches.get() + 1);
+            if let Some(error) = self.faults.fetch.get() {
+                return Err(error);
+            }
+        }
+        self.world.object(ids)
+    }
+    fn object_window(&mut self, object: &Object) -> Call<WindowHandle> {
+        self.world.object_window(object)
+    }
+    fn object_ids(&mut self, object: &Object) -> HeldIds {
+        self.world.object_ids(object)
+    }
+    fn object_identity(&mut self, object: &Object) -> Option<Vec<u8>> {
+        self.world.object_identity(object)
+    }
+    fn object_address(&mut self, object: &Object) -> Option<MsaaIds> {
+        self.world.object_address(object)
+    }
+    fn same_object(&mut self, one: &Object, other: &Object) -> bool {
+        self.world.same_object(one, other)
+    }
+    fn field(&mut self, object: &Object, field: Field) -> Call<Value> {
+        self.world.field(object, field)
+    }
+    fn object_parent(&mut self, object: &Object) -> Call<Option<Object>> {
+        self.world.object_parent(object)
+    }
+    fn object_children(&mut self, object: &Object) -> Call<Vec<Object>> {
+        self.world.object_children(object)
+    }
+    fn object_focus(&mut self, object: &Object) -> Call<Option<Object>> {
+        self.world.object_focus(object)
+    }
+    fn object_child(&mut self, object: &Object, child: i32) -> Object {
+        self.world.object_child(object, child)
+    }
+}

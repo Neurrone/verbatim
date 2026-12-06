@@ -1017,8 +1017,9 @@ fn a_windows_own_property_is_read_from_its_msaa_object() {
     served.bench.no_misses();
 }
 
-/// An empty read keeps the window's object unfetched, and a later step
-/// that names it fetches it, as a step on any MSAA node reads it.
+/// A window kept by an empty read is a node that a later step names and
+/// reads, as a step on any MSAA node reads it. That the read fetched no
+/// object is the reader's unit test's (`execute/window_tests.rs`).
 #[test]
 fn a_kept_windows_object_is_fetched_by_the_step_that_needs_it() {
     let mut served = Served::new(0);

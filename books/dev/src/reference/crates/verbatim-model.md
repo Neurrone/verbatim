@@ -200,7 +200,8 @@ tell, Core asks", which the protocol below carries.
 - `property`: the property table. `PropertyId` names each property once,
   and `PropertyId::entry` gives its `PropertyEntry`: its name, its value
   type (`ValueKind`), how UI Automation reads it (`UiaRead`: the property
-  ids cached and their `UiaConversion`), how MSAA reads it (`MsaaRead`),
+  ids cached and their `UiaConversion`), how MSAA reads it (`MsaaRead`: a call on the object, or
+  `OfWindow`, a `WindowRead` of its window that needs no object),
   how `IAccessible2` reads it (`Ia2Read`, empty until the browse phase), and its `Cost`
   for the bulk-read gate. `PropertyId::named` finds an entry by name, for
   extensions. A read names a set fixed at compile time: the

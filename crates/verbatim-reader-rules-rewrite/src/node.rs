@@ -46,6 +46,15 @@ pub(crate) enum Reached<P: Platform> {
     Window(WindowNode),
 }
 
+/// One of a walk's `until`, resolved for the walk.
+enum Until<'k, P: Platform> {
+    Runtime(&'k RuntimeId),
+    Window(WindowHandle),
+    Node(Node<P>),
+    /// A kept node released, or a window's object gone: met by nothing.
+    Nothing,
+}
+
 /// The object one step above another, by the API of its window.
 #[derive(Debug)]
 pub(crate) enum Parent<P: Platform> {
@@ -211,8 +220,11 @@ impl<P: Platform> Finder<'_, P> {
     }
 
     /// The window's own MSAA object, fetched: its client object, as a
-    /// window subject read through MSAA names it.
+    /// window subject read through MSAA names it. A window no longer the one
+    /// named is [`CallError::Gone`], as Windows gives a destroyed window's
+    /// handle to a new one.
     pub(crate) fn client(&mut self, window: &WindowNode) -> Call<Node<P>> {
+        self.still_at(&window.window, &window.class)?;
         let ids = MsaaIds {
             window: window.window.handle,
             object: CLIENT,
@@ -561,9 +573,10 @@ impl<P: Platform> Finder<'_, P> {
         crossing: &mut Crossing<'_>,
         cache: &[i32],
     ) -> Call<(Vec<Node<P>>, WalkEnd)> {
+        let until = self.until(until)?;
         let mut above: Vec<Node<P>> = Vec::new();
         if include_subject {
-            if let Some(met) = self.met(from, until)? {
+            if let Some(met) = self.met(from, &until)? {
                 return Ok((above, WalkEnd::Met(met)));
             }
             above.push(from.clone());
@@ -611,14 +624,39 @@ impl<P: Platform> Finder<'_, P> {
                 Parent::Plain(at) => return Ok((above, WalkEnd::PlainFrom(at))),
                 Parent::Top => return Ok((above, WalkEnd::Top)),
             };
-            if let Some(met) = self.met(&next, until)? {
+            if let Some(met) = self.met(&next, &until)? {
                 return Ok((above, WalkEnd::Met(met)));
             }
             above.push(next);
         }
     }
 
-    fn met(&mut self, node: &Node<P>, until: &[Known]) -> Call<Option<u32>> {
+    /// A walk's `until`, each kept node taken from the arena once before
+    /// the walk. A window's object that has gone is met by nothing, as a
+    /// node released is not; a fetch not made fails the walk, which compared
+    /// nothing.
+    fn until<'k>(&mut self, until: &'k [Known]) -> Call<Vec<Until<'k, P>>> {
+        until
+            .iter()
+            .map(|known| {
+                Ok(match known {
+                    Known::Runtime(id) => Until::Runtime(id),
+                    Known::Window(window) => Until::Window(*window),
+                    Known::Node(known) => match self.arena.get(known.id(), self.names) {
+                        Some(Held::Node(known)) => Until::Node(known),
+                        Some(Held::Window(known)) => match self.client(&known) {
+                            Ok(known) => Until::Node(known),
+                            Err(CallError::Gone) => Until::Nothing,
+                            Err(error) => return Err(error),
+                        },
+                        _ => Until::Nothing,
+                    },
+                })
+            })
+            .collect()
+    }
+
+    fn met(&mut self, node: &Node<P>, until: &[Until<'_, P>]) -> Call<Option<u32>> {
         let runtime_id = self.runtime_id(&node.object);
         let own = match &node.object {
             Object::Uia(element) => own_window(self.platform, element),
@@ -626,20 +664,10 @@ impl<P: Platform> Finder<'_, P> {
         };
         for (place, known) in (0..).zip(until) {
             let met = match known {
-                Known::Runtime(id) => runtime_id.as_ref() == Some(id),
-                Known::Window(window) => own == Some(*window),
-                Known::Node(known) => match self.arena.get(known.id(), self.names) {
-                    Some(Held::Node(known)) => self.same(node, &known)?,
-                    // A window's object that has gone is not met, as a
-                    // node released is not; a fetch not made fails the
-                    // walk, which compared nothing.
-                    Some(Held::Window(known)) => match self.client(&known) {
-                        Ok(known) => self.same(node, &known)?,
-                        Err(CallError::Gone) => false,
-                        Err(error) => return Err(error),
-                    },
-                    _ => false,
-                },
+                Until::Runtime(id) => runtime_id.as_ref() == Some(*id),
+                Until::Window(window) => own == Some(*window),
+                Until::Node(known) => self.same(node, known)?,
+                Until::Nothing => false,
             };
             if met {
                 return Ok(Some(place));

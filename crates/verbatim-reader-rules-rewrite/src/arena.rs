@@ -36,8 +36,8 @@ pub(crate) struct Node<P: Platform> {
 
 /// A window's own MSAA object, named by its window and not fetched: what
 /// a window subject read through MSAA is until a step needs the object, so
-/// that a read of the window's facts makes no call into the application,
-/// as NVDA's `isUIAWindow` reads none.
+/// that a read of the window's facts fetches no object, as NVDA's
+/// `isUIAWindow` probes the handle alone.
 #[derive(Clone, Debug)]
 pub(crate) struct WindowNode {
     pub(crate) window: NodeWindow,
