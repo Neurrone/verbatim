@@ -7,11 +7,14 @@ nothing but the brief, so the brief carries everything it needs.
 ## The task and its end condition
 
 What the task delivers, stated so that a reader can tell when it is done.
-An end condition says what the code must do, scoped to the cases the given
-tests show, never a broader claim for the subagent to write down, and the
-brief never tells a subagent to keep text that the task may need to change,
-because trial builders copied a too-broad end condition into a guide and kept
-a stale ruling the brief protected.
+An end condition says what the code must do, never a sentence for the
+subagent to copy into a document, and the brief never tells a subagent to keep
+text that the task may need to change, because trial builders copied a
+too-broad end condition into a guide and kept a stale ruling the brief
+protected. Each end condition is one the code at the start can meet, checked
+by its writer, and the brief names the neighbouring behaviour the change must
+keep or report, because builders treated a list naming one key effect as the
+whole task and dropped another.
 
 ## Done so far and what remains
 
