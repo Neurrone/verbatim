@@ -69,6 +69,7 @@ pub mod text;
 pub mod uniscribe;
 mod window;
 
+pub use accessible::{Accessible, Reached, TextField, address_of, is_gone};
 pub use com::CHILDID_SELF;
 pub use hook::{
     CONSOLE_SUBSCRIPTIONS, LISTENER_SUBSCRIPTIONS, WinEvent, WinEventCallback, WinEventHook,
@@ -79,3 +80,4 @@ pub use hook::{SyncMarker, SyncMarkerCallback};
 pub use registry::{
     Facts, Found, Held, Interning, Kept, KeptObject, MsaaKey, NodeIdRegistry, Released,
 };
+pub use window::{IntegerMessage, Unanswered, send_integers};

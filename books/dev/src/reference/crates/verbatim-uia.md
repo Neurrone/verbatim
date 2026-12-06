@@ -308,6 +308,15 @@ safe to call.
   or `Other`, so no caller reads a failed fetch as a missing pattern. A
   test makes a fetch time out at the fault point `PatternFetchTimesOut`
   ([verbatim-faults](verbatim-faults.md)).
+- The calls by UI Automation's own ids, which the rewrite's Windows
+  `Platform` makes ([verbatim-reader-windows](verbatim-reader-windows.md))
+  and which apply none of the old readers' rules, the proxy rule or a
+  shape's gates: `Uia::cache_request(ids)`, `focused_by`,
+  `window_element_by`, `raw_condition`, `control_condition`,
+  `not_condition` and `walker`; and `ByIdExt` on an element:
+  `cached_value`, `current_value` and `set_focus`. `Variant::of` parses
+  a `VARIANT` once into what it holds, UI Automation's "not supported"
+  and "mixed" sentinels included.
 - `WalkerExt`, on `IUIAutomationTreeWalker`: `parent`, `next_sibling`,
   `previous_sibling`, `first_child`, and `normalize`, each built with a
   cache and counted.

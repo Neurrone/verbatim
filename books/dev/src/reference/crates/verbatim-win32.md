@@ -158,6 +158,9 @@ Public API:
 - `integrity` — `process_integrity(pid)` and `own_integrity()`, a
   process's mandatory integrity level, which the listener reads for each
   application and Core for itself.
+- `process` — `read_process(pid)`: whether a process runs, with its
+  creation time and executable, refuses this one, or has ended; and
+  `identity(image)`, an application's name by its executable.
 
 Tests: the window queries against message-only windows this test
 process makes, on one thread and on two, and the console tests against a

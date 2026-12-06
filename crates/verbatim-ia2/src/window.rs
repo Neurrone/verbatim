@@ -47,7 +47,7 @@ fn handle(hwnd: isize) -> HWND {
 
 /// Why a window message was not answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unanswered {
+pub enum Unanswered {
     /// The window is gone.
     Gone,
     /// The send failed for another reason.
@@ -145,6 +145,55 @@ pub(crate) fn list_view_item_count(hwnd: isize) -> isize {
 pub(crate) fn is_common_control_6(hwnd: isize) -> bool {
     // SAFETY: CCM_GETVERSION takes no parameters.
     unsafe { send(hwnd, CCM_GETVERSION, 0, 0) >= 6 }
+}
+
+/// A message whose parameters and answer are plain integers, which the
+/// rewrite's Windows `Platform` may send by its number: only these, so that
+/// no message it sends carries a pointer into this process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IntegerMessage {
+    /// `TVM_MAPACCIDTOHTREEITEM`: a tree view item for an MSAA child id.
+    TreeViewItemOfChild,
+    /// `TVM_GETNEXTITEM`: a tree view item related to another.
+    TreeViewNextItem,
+}
+
+impl IntegerMessage {
+    /// The message of number `message`, `None` for one not offered.
+    #[must_use]
+    pub const fn of(message: u32) -> Option<Self> {
+        match message {
+            TVM_MAPACCIDTOHTREEITEM => Some(Self::TreeViewItemOfChild),
+            TVM_GETNEXTITEM => Some(Self::TreeViewNextItem),
+            _ => None,
+        }
+    }
+
+    const fn number(self) -> u32 {
+        match self {
+            Self::TreeViewItemOfChild => TVM_MAPACCIDTOHTREEITEM,
+            Self::TreeViewNextItem => TVM_GETNEXTITEM,
+        }
+    }
+}
+
+/// Sends `message` with integer parameters, as [`send_message`] does, and
+/// answers its result. A tree view item handle is sent back only to the
+/// control that produced it, as the callers' steps take it from that
+/// control's own answer.
+///
+/// # Errors
+///
+/// Why it was not answered.
+pub fn send_integers(
+    hwnd: isize,
+    message: IntegerMessage,
+    wparam: usize,
+    lparam: isize,
+) -> Result<isize, Unanswered> {
+    // SAFETY: every `IntegerMessage` takes plain integers in both
+    // parameters, never a pointer into this process.
+    unsafe { send_message(hwnd, message.number(), (wparam, lparam), None) }
 }
 
 /// A tree view item's `HTREEITEM` for an MSAA child id

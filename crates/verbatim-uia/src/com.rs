@@ -14,7 +14,8 @@ use windows::Win32::System::Ole::{
     SafeArrayGetLBound, SafeArrayGetUBound,
 };
 use windows::Win32::System::Variant::{
-    VARENUM, VARIANT, VT_ARRAY, VT_BOOL, VT_I4, VT_R8, VariantToStringAlloc,
+    VARENUM, VARIANT, VT_ARRAY, VT_BOOL, VT_BSTR, VT_EMPTY, VT_I4, VT_R8, VT_UNKNOWN,
+    VariantToStringAlloc,
 };
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationElementArray, UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT,
@@ -272,6 +273,79 @@ pub(crate) fn variant_element_count(value: &VARIANT) -> i32 {
 #[must_use]
 pub fn variant_bool(value: &VARIANT) -> bool {
     bool::try_from(value).unwrap_or(false)
+}
+
+/// What a `VARIANT` UI Automation or MSAA answered holds, parsed once, so
+/// that no caller reads its union.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Variant {
+    /// Nothing (`VT_EMPTY`).
+    Empty,
+    /// UI Automation's "not supported" sentinel.
+    NotSupported,
+    /// UI Automation's "mixed" sentinel, of a text attribute that varies
+    /// over its range.
+    Mixed,
+    /// A Boolean.
+    Bool(bool),
+    /// A 32-bit integer.
+    I4(i32),
+    /// A double.
+    R8(f64),
+    /// A string, empty included.
+    Text(String),
+    /// An array of 32-bit integers.
+    I4s(Vec<i32>),
+    /// An array of doubles.
+    R8s(Vec<f64>),
+    /// An object, such as an element or an element array.
+    Unknown(IUnknown),
+    /// Any other type, by its `VARTYPE`.
+    Other(u16),
+}
+
+impl Variant {
+    /// What `value` holds. Local: the sentinels are UI Automation's own
+    /// objects in this process.
+    #[must_use]
+    pub fn of(value: &VARIANT) -> Self {
+        let vt = value.vt();
+        if vt == VT_EMPTY {
+            Self::Empty
+        } else if vt == VT_BOOL {
+            Self::Bool(bool::try_from(value).unwrap_or(false))
+        } else if vt == VT_I4 {
+            i32::try_from(value).map_or(Self::Other(vt.0), Self::I4)
+        } else if vt == VT_R8 {
+            f64::try_from(value).map_or(Self::Other(vt.0), Self::R8)
+        } else if vt == VT_BSTR {
+            windows::core::BSTR::try_from(value)
+                .map_or(Self::Other(vt.0), |text| Self::Text(text.to_string()))
+        } else if vt == VARENUM(VT_ARRAY.0 | VT_I4.0) {
+            variant_i32_array(value).map_or(Self::Other(vt.0), Self::I4s)
+        } else if vt == VARENUM(VT_ARRAY.0 | VT_R8.0) {
+            // SAFETY: every initialized variant holds its type tag and value
+            // in this member of the outer union.
+            let tagged = unsafe { &value.Anonymous.Anonymous };
+            // SAFETY: the variant's type says this union holds a SAFEARRAY
+            // pointer, which the variant owns and keeps alive while it is
+            // borrowed.
+            let array = unsafe { tagged.Anonymous.parray };
+            // SAFETY: `array` is the variant's valid SAFEARRAY (or null),
+            // only read.
+            Self::R8s(unsafe { read_safearray::<f64>(array.cast()) })
+        } else if vt == VT_UNKNOWN {
+            if is_not_supported(value) {
+                Self::NotSupported
+            } else if is_mixed(value) {
+                Self::Mixed
+            } else {
+                IUnknown::try_from(value).map_or(Self::Empty, Self::Unknown)
+            }
+        } else {
+            Self::Other(vt.0)
+        }
+    }
 }
 
 /// Logs, at debug, that a UIA event of kind `event` (`id`, its event or

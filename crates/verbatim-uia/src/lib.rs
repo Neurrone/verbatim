@@ -51,6 +51,8 @@
 
 mod answered;
 pub use answered::served_only_by_uia_proxies;
+mod by_id;
+pub use by_id::ByIdExt;
 mod cache;
 pub mod calls;
 mod checks;
@@ -74,9 +76,9 @@ pub use client::{
     Visited, release_mta_usage,
 };
 pub use com::{
-    CallFailure, element_is_gone, init_mta, is_mixed, is_not_supported, leave_mta, runtime_id,
-    timed_out, variant_element, variant_f64, variant_i32, variant_i32_array, variant_optional_bool,
-    variant_string,
+    CallFailure, Variant, element_is_gone, init_mta, is_mixed, is_not_supported, leave_mta,
+    runtime_id, timed_out, variant_element, variant_f64, variant_i32, variant_i32_array,
+    variant_optional_bool, variant_string,
 };
 pub use element::{ElementExt, WalkerExt, containing_grid, elements_of, runtime_id_key, table_id};
 pub use focus::FocusCallback;

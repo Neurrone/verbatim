@@ -18,7 +18,7 @@
 
 use std::ffi::c_void;
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{E_FAIL, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IDispatch,
 };
@@ -51,7 +51,7 @@ pub(crate) const MAX_CHILDREN: usize = 10_000;
 /// id, as MSAA does. Every method is a blocking cross-process call, worker
 /// only, and counts itself.
 #[derive(Clone, Debug)]
-pub(crate) struct Accessible {
+pub struct Accessible {
     /// The object.
     object: IAccessible,
     /// The child id the property reads address.
@@ -116,12 +116,14 @@ impl Accessible {
     }
 
     /// The same object at another child id.
-    pub(crate) fn with_child(&self, child: i32) -> Self {
+    #[must_use]
+    pub fn with_child(&self, child: i32) -> Self {
         Self::new(self.object.clone(), child)
     }
 
     /// The child id this reads at.
-    pub(crate) fn child(&self) -> i32 {
+    #[must_use]
+    pub fn child(&self) -> i32 {
         self.child
     }
 
@@ -137,7 +139,8 @@ impl Accessible {
     /// The address of the object's canonical `IUnknown`, which identifies
     /// the COM object while a reference to it is held. Not a counted call:
     /// COM answers `IUnknown` locally.
-    pub(crate) fn canonical(&self) -> Option<usize> {
+    #[must_use]
+    pub fn canonical(&self) -> Option<usize> {
         self.object
             .cast::<IUnknown>()
             .ok()
@@ -226,7 +229,11 @@ impl Accessible {
 
     /// `accLocation`, in screen coordinates, or the error the call
     /// answered, which tells an object gone from one that cannot say.
-    pub(crate) fn location_read(&self) -> windows::core::Result<Rect> {
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn location_read(&self) -> windows::core::Result<Rect> {
         let (mut left, mut top, mut width, mut height) = (0i32, 0i32, 0i32, 0i32);
         count(CallKind::Msaa)?;
         // SAFETY: a live interface, an integer child `VARIANT`, and four
@@ -252,7 +259,11 @@ impl Accessible {
     /// `accParent` fails, and `None` when the parent it answers is not an
     /// `IAccessible`. Two calls when `accParent` succeeds, since asking the
     /// parent for `IAccessible` is a counted `QueryInterface`.
-    pub(crate) fn parent(&self) -> windows::core::Result<Option<Self>> {
+    ///
+    /// # Errors
+    ///
+    /// The error of `accParent`.
+    pub fn parent(&self) -> windows::core::Result<Option<Self>> {
         count(CallKind::Msaa)?;
         // SAFETY: a live interface; the method takes no other arguments.
         let parent = unsafe { self.object.accParent() }?;
@@ -329,7 +340,8 @@ impl Accessible {
     /// (`IAccIdentity::GetIdentityString`), or `None` when it offers none.
     /// Two calls when the object has the interface, since asking for it is a
     /// counted `QueryInterface`.
-    pub(crate) fn identity_string(&self) -> Option<Vec<u8>> {
+    #[must_use]
+    pub fn identity_string(&self) -> Option<Vec<u8>> {
         let identity = cast_remote::<IAccIdentity>(&self.object).ok()?;
         let mut data: *mut u8 = std::ptr::null_mut();
         let mut length = 0u32;
@@ -351,6 +363,179 @@ impl Accessible {
         unsafe { CoTaskMemFree(Some(data.cast_const().cast())) };
         bytes
     }
+}
+
+/// A text field of an object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextField {
+    /// `accName`.
+    Name,
+    /// `accValue`.
+    Value,
+    /// `accDescription`.
+    Description,
+    /// `accKeyboardShortcut`.
+    Shortcut,
+}
+
+/// What an object's read of another object found (`accFocus`, each of
+/// `AccessibleChildren`'s).
+#[derive(Clone, Debug)]
+pub enum Reached {
+    /// Nothing.
+    Nothing,
+    /// A child of the object asked, by its child id; `CHILDID_SELF` is the
+    /// object itself.
+    Child(i32),
+    /// An object of its own.
+    Object(Accessible),
+    /// An object that is not an `IAccessible`, or another answer.
+    Other,
+}
+
+/// The rewrite's reads of an object, each its one call's answer with its
+/// error, so the Windows `Platform` tells a gone object from a failed read
+/// (`books/dev/src/reference/crates/verbatim-reader-windows.md`).
+impl Accessible {
+    /// The object a `WinEvent` names (`AccessibleObjectFromEvent`), at the
+    /// child id it answers. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error, or `E_FAIL` when it answers no object.
+    pub fn of_event(hwnd: isize, id_object: i32, id_child: i32) -> windows::core::Result<Self> {
+        let mut object: Option<IAccessible> = None;
+        let mut child = VARIANT::default();
+        count(CallKind::Msaa)?;
+        // SAFETY: as in `from_event`.
+        unsafe {
+            AccessibleObjectFromEvent(
+                HWND(hwnd as *mut c_void),
+                id_object.cast_unsigned(),
+                id_child.cast_unsigned(),
+                &raw mut object,
+                &raw mut child,
+            )
+        }?;
+        let child = match related(&child) {
+            Related::Child(child) => child,
+            _ => CHILDID_SELF,
+        };
+        let object = object.ok_or_else(|| windows::core::Error::from(E_FAIL))?;
+        Ok(Self::new(object, child))
+    }
+
+    /// A text field at this child id; empty for none. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn text_field(&self, field: TextField) -> windows::core::Result<String> {
+        count(CallKind::Msaa)?;
+        let child = child_variant(self.child);
+        let object = &self.object;
+        let text = match field {
+            // SAFETY: a live interface and an integer child `VARIANT`.
+            TextField::Name => unsafe { object.get_accName(&child) },
+            // SAFETY: as above.
+            TextField::Value => unsafe { object.get_accValue(&child) },
+            // SAFETY: as above.
+            TextField::Description => unsafe { object.get_accDescription(&child) },
+            // SAFETY: as above.
+            TextField::Shortcut => unsafe { object.get_accKeyboardShortcut(&child) },
+        }?;
+        Ok(text.to_string())
+    }
+
+    /// `accRole` at this child id, as it answered: a number, or a string
+    /// for a role of the application's own. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn role_value(&self) -> windows::core::Result<VARIANT> {
+        count(CallKind::Msaa)?;
+        // SAFETY: a live interface and an integer child `VARIANT`.
+        unsafe { self.object.get_accRole(&child_variant(self.child)) }
+    }
+
+    /// `accState` at this child id, as it answered. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn state_value(&self) -> windows::core::Result<VARIANT> {
+        count(CallKind::Msaa)?;
+        // SAFETY: a live interface and an integer child `VARIANT`.
+        unsafe { self.object.get_accState(&child_variant(self.child)) }
+    }
+
+    /// The object's children (`accChildCount`, then `AccessibleChildren`),
+    /// each object of its own asked for `IAccessible`. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The error of either call.
+    pub fn children_reached(&self) -> windows::core::Result<Vec<Reached>> {
+        let count = usize::try_from(self.child_count()?).unwrap_or(0);
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let children = self.children(count)?;
+        Ok(children.iter().map(Related::reached).collect())
+    }
+
+    /// `accFocus`: what within the object has the focus. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn focus_reached(&self) -> windows::core::Result<Reached> {
+        Ok(self.focus()?.reached())
+    }
+
+    /// The window that owns the object (`WindowFromAccessibleObject`),
+    /// `None` when it names none. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn window_read(&self) -> windows::core::Result<Option<isize>> {
+        let mut hwnd = HWND::default();
+        count(CallKind::Msaa)?;
+        // SAFETY: as in `window`.
+        unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }?;
+        Ok((!hwnd.0.is_null()).then_some(hwnd.0 as isize))
+    }
+
+    /// Gives this child id the keyboard focus (`accSelect` with
+    /// `SELFLAG_TAKEFOCUS`). Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error.
+    pub fn take_focus(&self) -> windows::core::Result<()> {
+        const SELFLAG_TAKEFOCUS: i32 = 0x1;
+        count(CallKind::Msaa)?;
+        // SAFETY: a live interface, a flag and an integer child `VARIANT`.
+        unsafe {
+            self.object
+                .accSelect(SELFLAG_TAKEFOCUS, &child_variant(self.child))
+        }
+    }
+}
+
+/// Whether `error` says the object or its process has gone.
+#[must_use]
+pub fn is_gone(error: &windows::core::Error) -> bool {
+    crate::acquire::disconnected(error)
+}
+
+/// The window, object id and child id `identity`, an identity string,
+/// names, for one of oleacc's standard objects of a window. In-process.
+#[must_use]
+pub fn address_of(identity: &[u8]) -> Option<(isize, i32, i32)> {
+    decompose(identity)
 }
 
 /// The address `identity`, an identity string, names, when it is one of the
@@ -395,6 +580,16 @@ pub(crate) enum Related {
 }
 
 impl Related {
+    /// What this names, its object asked for `IAccessible`.
+    fn reached(&self) -> Reached {
+        match self {
+            Self::Nothing | Self::Object(None) => Reached::Nothing,
+            Self::Child(child) => Reached::Child(*child),
+            Self::Object(Some(_)) => self.object().map_or(Reached::Other, Reached::Object),
+            Self::Other => Reached::Other,
+        }
+    }
+
     /// The object this names as an `IAccessible` at `CHILDID_SELF`, or
     /// `None` when it names no object, a null one, or one that is not an
     /// `IAccessible`. Asking for `IAccessible` is a counted

@@ -8,6 +8,8 @@
 //!   for a console window is its console host, not the client Windows names
 //!   as its owner.
 //! - [`integrity`]: a process's integrity level.
+//! - [`process`]: whether a process runs, when it was created and its
+//!   executable.
 //! - [`held_locks`]: the debug-build check that no call into an
 //!   application is made under one of the outpost's locks.
 //! - [`calls`]: the call gate an outpost's worker installs, which refuses
@@ -17,6 +19,7 @@
 pub mod calls;
 pub mod held_locks;
 pub mod integrity;
+pub mod process;
 pub mod provider;
 pub mod window;
 pub mod window_facts;
