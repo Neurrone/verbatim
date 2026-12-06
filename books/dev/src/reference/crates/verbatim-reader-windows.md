@@ -87,7 +87,10 @@ the next step by calls (`Next::Calls`), or take what a program read
   import refused, an instruction unsupported or remote operations missing
   marks the subject's window, by handle with its owning thread, to be read by
   calls until the worker ends (`RemoteCache`): a guess that costs calls only,
-  since both paths read alike.
+  since both paths read alike. A program that failed after its provider ran
+  its `Select` has that selection made again by calls: the same selection,
+  with a second selection event from a provider that raises one for each
+  call, accepted as rare.
 
 `programs/tests.rs` builds each kind's costliest shapes and checks the
 table's worst cases against the programs' lengths, which bound what a
@@ -120,13 +123,16 @@ a later process, is told at once.
 reducer, on the main thread at high priority under the refusing gate: it
 waits on one completion port for Core's frames, its writes' completions,
 the inbox's items (workers' outcomes, callbacks' events, exits) and the
-root's due time; steps the root once per input in order; and makes its
-effects in order. A job for a worker it has no channel for, or for an
-abandoned one, is a defect that ends the process. At the end of Core's
-pipe, an undecodable frame or a failed write it ends cleanly: every keyed
-registration closed, the hooks removed, every worker sent its end and
-joined, abandoned ones included, the waiters ended, and the process ended
-without detach code. A panic on one of its own threads ends the process
+root's due time; steps the root once per input in order, with `Due` first
+whenever the root's due has passed, so that no stream of other input holds
+it back; and makes its effects in order. A job for a worker it has no
+channel for, or for an abandoned one, is a defect that ends the process. At
+the end of Core's pipe, an undecodable frame or a failed write it ends
+cleanly: every worker sent its end and joined, abandoned ones included;
+then every keyed registration closed, so that a `Register` job a worker
+still held opens none after the close; the hooks removed; the waiters
+ended; and the process ended without detach code, which releases nothing
+the root holds. A panic on one of its own threads ends the process
 through `install_panic_hook`, before any unwinding.
 
 The crate's two executables, `verbatim-listener-rewrite` and

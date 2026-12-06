@@ -839,7 +839,7 @@ impl Registration {
     }
 
     /// Ends every registration opened by key ([`open`](Self::open)), as a
-    /// reader's clean end does before it ends its workers, and returns once
+    /// reader's clean end does once its workers have ended, and returns once
     /// each removal is made: every callback in progress has returned.
     pub fn close_every_key() {
         Self::close_keyed(None);

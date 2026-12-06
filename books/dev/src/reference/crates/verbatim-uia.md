@@ -61,7 +61,9 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   COM work must not run.
 - `Mta::join()` joins the apartment once UIA's setup holds it for the
   process, and gives the thread a token that is not `Send`; `Mta::leave`
-  takes it back. `InMta<T>` is `Send`, and made and opened only with a
+  takes it back. `InMta<T>` holds only a COM interface or one of the
+  crate's wrappers of one (the sealed `Apartment`), is `Send`, and is made
+  and opened only with a
   thread's `&Mta`, so an element passes between the threads of the
   apartment as it is: a reader's root, workers and UIA's callback threads.
   It rests on the setup's hold, so `release_mta_usage` comes only once no

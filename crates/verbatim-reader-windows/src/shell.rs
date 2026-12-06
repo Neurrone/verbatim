@@ -97,9 +97,17 @@ enum Ending {
 /// A live worker, as the root thread reaches it.
 struct Live {
     jobs: Sender<ToWorker>,
-    /// Held until the root abandons the worker or ends it.
-    lease: Option<Lease>,
+    lease: Leased,
     join: JoinHandle<()>,
+}
+
+/// A live worker's lease (3.3).
+enum Leased {
+    /// Held: the worker's calls are let through. The lease is kept only
+    /// for its drop, which abandons the worker.
+    Held(#[expect(dead_code, reason = "held for its drop")] Lease),
+    /// Dropped when the root abandoned the worker: its calls are refused.
+    Dropped,
 }
 
 /// The exit code of a reader whose root or shell found a defect.
@@ -168,6 +176,9 @@ struct Shell<M, F> {
     /// The threads of workers sent their end.
     ended: Vec<JoinHandle<()>>,
     waiters: Waiters,
+    /// The inbox's items not stepped when the reader came to its end, kept
+    /// unreleased until the process ends.
+    left: Vec<Item>,
     hearing: Hearing,
     platform: WinPlatform<CallsOnly>,
     programs: F,
@@ -202,6 +213,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             workers: BTreeMap::new(),
             ended: Vec::new(),
             waiters,
+            left: Vec::new(),
             hearing,
             platform,
             programs,
@@ -236,7 +248,8 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         match self.port.wait(timeout).map_err(Ending::Port)? {
             Woke::Due => self.step(root, ShellInput::Due),
             Woke::Inbox(items) => {
-                for item in items {
+                let mut items = items.into_iter();
+                while let Some(item) = items.next() {
                     let input = match item {
                         Item::Completed(worker, outcome) => ShellInput::Completed(worker, outcome),
                         Item::Delivered(delivered) => ShellInput::Delivered(delivered),
@@ -247,12 +260,32 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                             ShellInput::Exited(key)
                         }
                     };
-                    self.step(root, input)?;
+                    if let Err(ending) = self.step(root, input) {
+                        // What is left holds elements, which the root
+                        // thread does not release: they are kept, unstepped,
+                        // until the process ends, as the root's own are.
+                        self.left.extend(items);
+                        return Err(ending);
+                    }
                 }
                 Ok(())
             }
-            Woke::Io(completion) => self.io(root, &completion),
+            Woke::Io(completion) => {
+                self.due_if_passed(root)?;
+                self.io(root, &completion)
+            }
         }
+    }
+
+    /// Steps `Due` when the root's due has passed, so that no stream of
+    /// other input holds it back: the replay steps a reader at its due in
+    /// time order.
+    fn due_if_passed<R: Root>(&mut self, root: &mut R) -> Result<(), Ending> {
+        let now = verbatim_process::clock::now_us();
+        if root.next_due().is_some_and(|due| due.0 <= now) {
+            self.step(root, ShellInput::Due)?;
+        }
+        Ok(())
     }
 
     /// Takes a completion of the writer's or the reader's.
@@ -297,8 +330,12 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         }
     }
 
-    /// Steps the root once, and makes its effects in order.
+    /// Steps the root with `input`, after its due if that has passed, and
+    /// makes its effects in order.
     fn step<R: Root>(&mut self, root: &mut R, input: ShellInput) -> Result<(), Ending> {
+        if !matches!(input, ShellInput::Due) {
+            self.due_if_passed(root)?;
+        }
         let now = Time(verbatim_process::clock::now_us());
         let effects = root.step(input, now, &mut self.platform);
         for effect in effects {
@@ -322,7 +359,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 let Some(live) = self.workers.get(&id) else {
                     defect("a job for a worker the shell has no channel for");
                 };
-                if live.lease.is_none() {
+                if matches!(live.lease, Leased::Dropped) {
                     defect("a job for an abandoned worker");
                 }
                 if live.jobs.send(ToWorker::Job(job, names)).is_err() {
@@ -337,7 +374,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 self.ended.push(live.join);
             }
             Effect::Abandon(id) => match self.workers.get_mut(&id) {
-                Some(live) => live.lease = None,
+                Some(live) => live.lease = Leased::Dropped,
                 None => defect("the abandonment of a worker the shell has no channel for"),
             },
             Effect::Await(key) => {
@@ -362,7 +399,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         let platform = ((self.programs)(), self.hearing.clone());
         match worker::spawn(id, platform, leased, taken, done) {
             Ok(join) => {
-                let lease = Some(lease);
+                let lease = Leased::Held(lease);
                 self.workers.insert(id, Live { jobs, lease, join });
             }
             Err(error) => {
@@ -372,10 +409,13 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         }
     }
 
-    /// The clean end (3.8): every registration closed, which waits for
-    /// running callbacks; the hooks removed; every worker sent its end and
-    /// waited for, abandoned ones included, so that no call is cut off;
-    /// the waiters ended; and the process ended without detach code.
+    /// The clean end (3.8): every worker sent its end and waited for,
+    /// abandoned ones included, so that no call is cut off; then every
+    /// registration closed, which waits for running callbacks, after the
+    /// workers so that a `Register` job they still held opens none after
+    /// the close; the hooks removed; the waiters ended; and the process ended
+    /// without detach code, which releases nothing the root holds, nor the
+    /// inbox's items left.
     fn end(mut self, ending: &Ending, hooks: Option<Hooks>) -> ! {
         let code = match ending {
             Ending::PipeEnded => {
@@ -400,8 +440,6 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 1
             }
         };
-        Registration::close_every_key();
-        drop(hooks);
         for live in std::mem::take(&mut self.workers).into_values() {
             let _ = live.jobs.send(ToWorker::End(Outcome::Done));
             self.ended.push(live.join);
@@ -409,7 +447,74 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         for join in std::mem::take(&mut self.ended) {
             let _ = join.join();
         }
+        Registration::close_every_key();
+        drop(hooks);
         self.waiters.end();
         end_without_detach(code)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::Pid;
+    use verbatim_model::peer::{ProcessKey, Time};
+    use verbatim_process::overlapped::{End, Flow, pipe};
+    use verbatim_reader_rules_rewrite::reader::Effect;
+
+    use super::{Item, Root, Shell, ShellInput};
+    use crate::platform::{CallsOnly, Element, WinPlatform};
+
+    /// A root whose due has passed until it is stepped with `Due`, which
+    /// writes down each input's kind.
+    #[derive(Default)]
+    struct Overdue {
+        stepped: Vec<&'static str>,
+    }
+
+    impl Root for Overdue {
+        fn step(
+            &mut self,
+            input: ShellInput,
+            _: Time,
+            _: &mut WinPlatform<CallsOnly>,
+        ) -> Vec<Effect<Element>> {
+            self.stepped.push(match input {
+                ShellInput::Due => "due",
+                ShellInput::Exited(_) => "exited",
+                ShellInput::Core(_) | ShellInput::Completed(..) | ShellInput::Delivered(_) => {
+                    "other"
+                }
+            });
+            Vec::new()
+        }
+
+        fn next_due(&self) -> Option<Time> {
+            (!self.stepped.contains(&"due")).then_some(Time(0))
+        }
+    }
+
+    /// A due that has passed is stepped before input queued behind it,
+    /// though the port's wait returns that input first.
+    #[test]
+    fn a_passed_due_is_stepped_before_queued_input() {
+        let stepped = std::thread::spawn(|| {
+            let (_core_writes, commands) =
+                pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+            let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+            let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
+            let key = ProcessKey {
+                pid: Pid(4),
+                created: None,
+            };
+            shell.inbox.send(Item::Exited(None, key)).expect("queued");
+            let mut root = Overdue::default();
+            while !root.stepped.contains(&"exited") {
+                shell.turn(&mut root).expect("a turn");
+            }
+            root.stepped
+        })
+        .join()
+        .expect("the shell's thread");
+        assert_eq!(stepped, ["due", "exited"]);
     }
 }
