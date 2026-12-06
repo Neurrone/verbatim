@@ -120,7 +120,8 @@ pub fn read<P: Platform>(
         let value = match value {
             Ok(value) => value,
             Err(CallError::Failed) => None,
-            Err(CallError::Gone) => return Err(CallError::Gone),
+            // A call not made says nothing of the value: the read fails.
+            Err(error @ (CallError::Gone | CallError::Refused)) => return Err(error),
         };
         values.push(PropertyAnswer { id, value });
     }

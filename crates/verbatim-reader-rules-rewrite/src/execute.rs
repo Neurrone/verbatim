@@ -124,7 +124,7 @@ impl From<CallError> for Unanswered {
     fn from(error: CallError) -> Self {
         match error {
             CallError::Gone => Self::NotThere(Missing::Object),
-            CallError::Failed => Self::Failed,
+            CallError::Failed | CallError::Refused => Self::Failed,
         }
     }
 }

@@ -25,6 +25,10 @@ pub enum Effect<E> {
     Job(WorkerId, Job<E>, Names<E>),
     /// End a worker, which releases this and then all it keeps.
     End(WorkerId, Outcome<E>),
+    /// The root has abandoned this worker to a call that has not returned:
+    /// once that call returns, its job makes no further call into the
+    /// application. Its `End` still follows, and no job.
+    Abandon(WorkerId),
     /// Report when a process exits: at once for one that has, even when its
     /// id is another's now.
     Await(ProcessKey),
@@ -101,6 +105,7 @@ impl<E: Clone> Reader<E> {
         self.outbox.cancel(number, &mut self.ids);
         if let Some(worker) = self.crew.withdraw(number, reason) {
             self.ids.lose_worker(worker);
+            self.effect(Effect::Abandon(worker));
         }
     }
 
@@ -143,5 +148,69 @@ impl<E: Clone> Reader<E> {
             _ => Names::new(),
         });
         std::mem::take(&mut self.crew.effects)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::peer::batch::{Barrier, Batch, BatchStep};
+    use verbatim_model::peer::fixtures::{request, text};
+    use verbatim_model::peer::{Bound, CancelReason};
+
+    use super::{Effect, Reader};
+    use crate::crew::WorkerId;
+    use crate::run::Run;
+    use crate::worker::Job;
+
+    /// A reader whose slot's worker 0 runs request 1, and has request 2
+    /// waiting behind it.
+    fn running() -> Reader<String> {
+        let mut reader = Reader::default();
+        let slot = reader.crew.open();
+        for number in [1, 2] {
+            let steps = vec![BatchStep {
+                op: Barrier {}.into(),
+                when: None,
+            }];
+            let batch = Batch::new(steps).expect("a batch");
+            let run = Run::new(request(number), Bound::Open, batch);
+            reader.crew.give(slot, Job::Steps(run));
+        }
+        let effects = reader.finish();
+        let [
+            Effect::Start(WorkerId(0)),
+            Effect::Job(WorkerId(0), Job::Steps(run), _),
+        ] = effects.as_slice()
+        else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(run.number, request(1));
+        reader
+    }
+
+    #[test]
+    fn a_foreground_stop_of_a_running_job_abandons_its_worker() {
+        let mut reader = running();
+        reader.cancel(request(1), CancelReason::ForegroundStop);
+        let effects = reader.finish();
+        // The waiting request goes to the new worker, never to the one
+        // abandoned.
+        let [
+            Effect::Start(WorkerId(1)),
+            Effect::Abandon(WorkerId(0)),
+            Effect::Job(WorkerId(1), Job::Steps(waiting), _),
+        ] = effects.as_slice()
+        else {
+            panic!("{effects:?}");
+        };
+        assert_eq!(waiting.number, request(2));
+    }
+
+    #[test]
+    fn a_withdrawn_running_job_and_a_stopped_waiting_one_abandon_nothing() {
+        let mut reader = running();
+        reader.cancel(request(2), CancelReason::ForegroundStop);
+        reader.cancel(request(1), CancelReason::Withdrawn);
+        assert_eq!(text(&reader.finish()), "[]");
     }
 }

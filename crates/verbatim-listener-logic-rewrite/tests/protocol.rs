@@ -669,7 +669,10 @@ fn a_foreground_stop_loses_no_element_the_root_keeps() {
     served.bench.did();
     let late = served.bench.run(0).expect("a job");
     served.cancel(2, CancelReason::ForegroundStop);
-    assert_eq!(served.bench.did(), [Did::Started(NEXT)]);
+    assert_eq!(
+        served.bench.did(),
+        [Did::Started(NEXT), Did::Abandoned(READING)]
+    );
     served.send(3, vec![read(&token)]);
     assert_eq!(served.bench.did(), [Did::Gave(NEXT, Given::Steps(3))]);
     served.work();
@@ -788,10 +791,11 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
         assert_eq!(served.bench.did(), []);
         served.cancel(number, reason);
         // A foreground stop also starts the worker that replaces the one
-        // stopped.
-        let started = (reason == CancelReason::ForegroundStop).then_some(Did::Started(NEXT));
+        // stopped, and abandons that one.
+        let stopped = [Did::Started(NEXT), Did::Abandoned(READING)];
+        let stopped = (reason == CancelReason::ForegroundStop).then_some(stopped);
         let barrier = answered(number + 1, Done::Barrier(()));
-        let did: Vec<_> = started.into_iter().chain([barrier]).collect();
+        let did: Vec<_> = stopped.into_iter().flatten().chain([barrier]).collect();
         assert_eq!(served.bench.did(), did);
         served.input(Input::Completed(worker, late));
         served.work();
@@ -1128,8 +1132,10 @@ fn two_workers_of_an_application_are_abandoned_at_most() {
         [
             Did::Gave(READING, Given::Steps(2)),
             Did::Started(NEXT),
+            Did::Abandoned(READING),
             Did::Gave(NEXT, Given::Steps(3)),
             Did::Started(NEXT + 1),
+            Did::Abandoned(NEXT),
             Did::Gave(NEXT + 1, Given::Steps(4)),
         ]
     );

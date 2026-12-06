@@ -122,7 +122,11 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     // What waited goes to the new worker, which has no such element.
     assert_eq!(
         served.bench.did(),
-        [Did::Started(NEXT), Did::Gave(NEXT, Given::Steps(3))]
+        [
+            Did::Started(NEXT),
+            Did::Abandoned(READING),
+            Did::Gave(NEXT, Given::Steps(3))
+        ]
     );
     assert_eq!(served.outpost.dump().ids, [(node.id(), true)]);
     served.work();
@@ -169,6 +173,7 @@ fn a_foreground_stop_abandons_the_worker_of_a_request_withdrawn_before() {
         [
             Did::Gave(READING, Given::Steps(1)),
             Did::Started(NEXT),
+            Did::Abandoned(READING),
             Did::Gave(NEXT, Given::Steps(3)),
         ]
     );
@@ -369,7 +374,7 @@ fn a_dropped_follow_sends_nothing_at_any_stage() {
     let withdrawn = (vec![unregister()], vec![reads(Given::Release(0, 1))]);
     let abandoned = Did::Logged("an abandoned worker's answer");
     let stopped = (
-        vec![Did::Started(NEXT), unregister()],
+        vec![Did::Started(NEXT), Did::Abandoned(READING), unregister()],
         vec![Did::Ended(READING), abandoned],
     );
     for (reason, finding) in [

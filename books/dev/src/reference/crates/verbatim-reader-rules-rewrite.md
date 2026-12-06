@@ -21,8 +21,11 @@ each idle worker its next job.
   waiting, running, or withdrawn while it ran. A slot keeps its jobs in order
   when its worker is replaced, and a worker's id is never used twice (Claude,
   2026-12-04). A job for a slot that has ended gets a worker of its own, since
-  an object is let go only on a worker. An abandoned worker's late answer is
-  logged and the worker ended.
+  an object is let go only on a worker. A foreground stop of a running batch
+  abandons its worker (`Effect::Abandon`), which is given no job again, so
+  its shell refuses its further calls (`CallError::Refused`, which every step
+  takes as a failure, never as a missing value). An abandoned worker's late
+  answer is logged and the worker ended.
 - `Ids` is the objects Core has references to. A worker keeps the objects its
   steps read, each by an id of its own; abandoning it loses them. An
   event's element is kept by the root and lent to whichever worker reads it,

@@ -20,6 +20,10 @@ pub enum CallError {
     Gone,
     /// It failed.
     Failed,
+    /// It was not made: its worker's job was abandoned, so it makes no
+    /// further call into the application. Not a fact about the
+    /// application, so no step takes it for one.
+    Refused,
 }
 
 /// A call's answer.

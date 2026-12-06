@@ -157,7 +157,11 @@ fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root()
     served.bench.did();
     let cancel = served.bench.cancel(2, CancelReason::ForegroundStop);
     served.input(Input::Core(cancel));
-    let did = [Did::Started(NEXT), Did::Gave(NEXT, Given::Steps(1))];
+    let did = [
+        Did::Started(NEXT),
+        Did::Abandoned(READING),
+        Did::Gave(NEXT, Given::Steps(1)),
+    ];
     assert_eq!(served.bench.did(), did);
     served.work();
     let steps = outcomes(&mut served);

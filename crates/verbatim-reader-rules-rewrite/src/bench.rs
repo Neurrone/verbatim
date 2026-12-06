@@ -35,6 +35,8 @@ pub enum Did {
     Gave(u64, Given),
     /// This worker was ended.
     Ended(u64),
+    /// This worker was abandoned to its call.
+    Abandoned(u64),
     /// This process's exit is awaited.
     Awaits(ProcessKey),
     /// This was logged.
@@ -100,6 +102,8 @@ pub struct Bench {
     /// ([`WorldPlatform::connections`]).
     connections: Rc<Cell<u32>>,
     workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
+    /// The workers abandoned, which are given no job.
+    abandoned: BTreeSet<WorkerId>,
     jobs: VecDeque<(WorkerId, Job<Element>, Names<Element>)>,
     did: Vec<Did>,
 }
@@ -127,6 +131,7 @@ impl Bench {
             busy: BTreeSet::new(),
             connections: Rc::new(Cell::new(0)),
             workers: BTreeMap::new(),
+            abandoned: BTreeSet::new(),
             jobs: VecDeque::new(),
             did: Vec::new(),
         }
@@ -150,6 +155,11 @@ impl Bench {
     }
 
     /// Does what a root asked.
+    ///
+    /// # Panics
+    ///
+    /// When it asks for a job of a worker it has abandoned, which the
+    /// shell takes as a defect.
     pub fn take(&mut self, effects: Vec<Effect<Element>>) {
         for effect in effects {
             self.did.push(match effect {
@@ -160,6 +170,11 @@ impl Bench {
                     Did::Started(id.0)
                 }
                 Effect::Job(id, job, names) => {
+                    assert!(
+                        !self.abandoned.contains(&id),
+                        "a job for abandoned worker {}",
+                        id.0
+                    );
                     let given = Given::of(&job);
                     self.jobs.push_back((id, job, names));
                     Did::Gave(id.0, given)
@@ -167,6 +182,10 @@ impl Bench {
                 Effect::End(id, _) => {
                     self.workers.remove(&id);
                     Did::Ended(id.0)
+                }
+                Effect::Abandon(id) => {
+                    self.abandoned.insert(id);
+                    Did::Abandoned(id.0)
                 }
                 Effect::Await(process) => Did::Awaits(process),
                 Effect::Log(what) => Did::Logged(what),
