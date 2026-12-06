@@ -1079,13 +1079,41 @@ struct State<B: Backlog> {
     backlog: B,
     /// The one write slot.
     slot: PipeIo,
-    /// The pipe, until the sender has closed and written everything,
-    /// when it is dropped so the reader sees the end of the stream.
-    pipe: Option<PortFile>,
-    /// No more items are taken.
-    closed: bool,
-    /// A write failed, the reader having gone.
-    failed: bool,
+    /// Where the sender is in its life, with the pipe while it has one.
+    stage: Stage,
+}
+
+/// Where a [`Sender`] is in its life.
+enum Stage {
+    /// Items are taken and written to the pipe.
+    Open(PortFile),
+    /// No more items are taken: closed, or a write failed, the reader
+    /// having gone, which dropped the backlog. What waits, and the write
+    /// in flight, are still finished.
+    Closing(PortFile),
+    /// Closed, with everything written: the pipe is dropped, so the reader
+    /// sees the end of the stream, and no completion of the sender's will
+    /// come again.
+    Finished,
+}
+
+impl Stage {
+    /// The pipe, until the sender has finished.
+    fn pipe(&self) -> Option<&PortFile> {
+        match self {
+            Self::Open(pipe) | Self::Closing(pipe) => Some(pipe),
+            Self::Finished => None,
+        }
+    }
+
+    /// No more items are taken: the pipe, if it is still there, is kept
+    /// until everything is written.
+    fn close(&mut self) {
+        *self = match std::mem::replace(self, Self::Finished) {
+            Self::Open(pipe) | Self::Closing(pipe) => Self::Closing(pipe),
+            Self::Finished => Self::Finished,
+        };
+    }
 }
 
 impl<B: Backlog> Sender<B> {
@@ -1149,9 +1177,7 @@ impl<B: Backlog> Sender<B> {
                 state: Mutex::new(State {
                     backlog,
                     slot: PipeIo::new(0),
-                    pipe: Some(pipe),
-                    closed: false,
-                    failed: false,
+                    stage: Stage::Open(pipe),
                 }),
                 port,
                 key,
@@ -1184,12 +1210,17 @@ impl<B: Backlog> Sender<B> {
     /// it refuses the item.
     pub fn send(&self, item: B::Item) -> Result<(), SendError<B::Refused>> {
         let mut state = self.lock();
-        if state.closed {
+        if !matches!(state.stage, Stage::Open(_)) {
             return Err(SendError::Closed);
         }
         state.backlog.push(item).map_err(SendError::Refused)?;
-        state.drain();
-        self.settled(&mut state)
+        let written = state.drain();
+        self.settle(&mut state);
+        if written {
+            Ok(())
+        } else {
+            Err(SendError::Closed)
+        }
     }
 
     /// Runs `inspect` on the backlog, under the sender's lock, so nothing is
@@ -1203,7 +1234,7 @@ impl<B: Backlog> Sender<B> {
     /// the stream.
     pub fn close(&self) {
         let mut state = self.lock();
-        state.closed = true;
+        state.stage.close();
         self.settle(&mut state);
     }
 
@@ -1213,8 +1244,8 @@ impl<B: Backlog> Sender<B> {
     /// everything is written. A posted wake-up is only looked at.
     pub fn complete(&self, completion: &Completion) {
         let mut state = self.lock();
-        let State { slot, pipe, .. } = &mut *state;
-        if let Some(pipe) = pipe
+        let State { slot, stage, .. } = &mut *state;
+        if let Some(pipe) = stage.pipe()
             && !completion.is_posted()
             && slot.owns(completion)
             && let Err(error) = slot.complete(pipe, completion)
@@ -1230,26 +1261,20 @@ impl<B: Backlog> Sender<B> {
     /// dropped: no completion of its will come again.
     #[must_use]
     pub fn is_finished(&self) -> bool {
-        self.lock().pipe.is_none()
-    }
-
-    /// [`settle`](Self::settle)s, then says whether what was sent was
-    /// taken: not when a write failed meanwhile, the sender then closed.
-    fn settled(&self, state: &mut State<B>) -> Result<(), SendError<B::Refused>> {
-        let failed = state.failed;
-        self.settle(state);
-        if failed {
-            Err(SendError::Closed)
-        } else {
-            Ok(())
-        }
+        matches!(self.lock().stage, Stage::Finished)
     }
 
     /// Drops the pipe once the sender is closed and nothing is in flight or
     /// waits, and wakes a finishing thread of its own to see it.
     fn settle(&self, state: &mut State<B>) {
-        if state.finished() && state.pipe.take().is_some() && self.shared.own_thread {
-            let _ = self.shared.port.post(self.shared.key);
+        let written = matches!(state.stage, Stage::Closing(_))
+            && !state.slot.in_flight()
+            && state.backlog.is_empty();
+        if written {
+            state.stage = Stage::Finished;
+            if self.shared.own_thread {
+                let _ = self.shared.port.post(self.shared.key);
+            }
         }
     }
 }
@@ -1261,10 +1286,9 @@ impl<B: Backlog> State<B> {
         let Self {
             backlog,
             slot,
-            pipe,
-            ..
+            stage,
         } = self;
-        let Some(pipe) = pipe else {
+        let Some(pipe) = stage.pipe() else {
             return false;
         };
         let mut length = 0;
@@ -1305,26 +1329,22 @@ impl<B: Backlog> State<B> {
 
     /// The pipe failed: nothing more is taken or written.
     fn fail(&mut self) {
-        self.closed = true;
-        self.failed = true;
+        self.stage.close();
         while self.backlog.pop().is_some() {}
     }
 
-    /// Writes waiting items until one pends or none is left.
-    fn drain(&mut self) {
+    /// Writes waiting items until one pends or none is left: false when a
+    /// write failed, the pipe having failed.
+    fn drain(&mut self) -> bool {
         while !self.slot.in_flight() {
             let Some(item) = self.backlog.pop() else {
-                return;
+                return true;
             };
             if !self.write(item) {
-                return;
+                return false;
             }
         }
-    }
-
-    /// Whether everything is written and nothing more will be.
-    fn finished(&self) -> bool {
-        self.closed && !self.slot.in_flight() && self.backlog.is_empty()
+        true
     }
 }
 

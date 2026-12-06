@@ -551,9 +551,17 @@ pub struct PipeIo {
     operation: NonNull<Operation>,
     /// How many bytes a read asks for unless told otherwise.
     read_size: usize,
-    in_flight: bool,
-    /// Whether the operation last started was a read.
-    reading: bool,
+    /// The operation in flight, `None` while none is.
+    flight: Option<Direction>,
+}
+
+/// Which way an operation moves bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Direction {
+    /// A read into the slot's buffer.
+    Read,
+    /// A write from it.
+    Write,
 }
 
 // SAFETY: the slot owns its operation's memory outright; the raw pointer is
@@ -565,7 +573,7 @@ impl std::fmt::Debug for PipeIo {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("PipeIo")
-            .field("in_flight", &self.in_flight)
+            .field("flight", &self.flight)
             .finish_non_exhaustive()
     }
 }
@@ -583,15 +591,14 @@ impl PipeIo {
         Self {
             operation: NonNull::from(Box::leak(operation)),
             read_size,
-            in_flight: false,
-            reading: false,
+            flight: None,
         }
     }
 
     /// Whether an operation is in flight.
     #[must_use]
     pub fn in_flight(&self) -> bool {
-        self.in_flight
+        self.flight.is_some()
     }
 
     /// Whether `completion` is this slot's operation's.
@@ -617,7 +624,7 @@ impl PipeIo {
     ///
     /// Panics if an operation is already in flight.
     pub fn read_up_to(&mut self, file: &impl OverlappedFile, size: usize) -> Started {
-        assert!(!self.in_flight, "one operation at a time");
+        assert!(self.flight.is_none(), "one operation at a time");
         // SAFETY: nothing is in flight, so nothing but this slot uses the
         // operation's memory now.
         let operation = unsafe { self.operation.as_mut() };
@@ -639,7 +646,7 @@ impl PipeIo {
         // through the port, which `complete` alone accepts. No reference to
         // them is used again before then.
         let result = unsafe { ReadFile(file.raw(), Some(buffer), None, Some(overlapped)) };
-        self.started(file, result, true)
+        self.started(file, result, Direction::Read)
     }
 
     /// Starts a write of `bytes` to `file`, copying them into the slot,
@@ -675,7 +682,7 @@ impl PipeIo {
         file: &impl OverlappedFile,
         put: impl FnOnce(&mut Vec<u8>) -> Result<(), E>,
     ) -> Result<Started, E> {
-        assert!(!self.in_flight, "one operation at a time");
+        assert!(self.flight.is_none(), "one operation at a time");
         // SAFETY: nothing is in flight, so nothing but this slot uses the
         // operation's memory now.
         let operation = unsafe { self.operation.as_mut() };
@@ -695,25 +702,24 @@ impl PipeIo {
         // slot's allocation, untouched and not freed, until the write
         // completes.
         let result = unsafe { WriteFile(file.raw(), Some(buffer), None, Some(overlapped)) };
-        Ok(self.started(file, result, false))
+        Ok(self.started(file, result, Direction::Write))
     }
 
     fn started(
         &mut self,
         file: &impl OverlappedFile,
         result: windows::core::Result<()>,
-        read: bool,
+        direction: Direction,
     ) -> Started {
-        self.reading = read;
         match result {
             // Completed at once, so no completion will come: the slot's
             // memory is free again, and the count is in the OVERLAPPED.
-            Ok(()) => match self.result(file.raw(), read) {
+            Ok(()) => match self.result(file.raw(), direction) {
                 Ok(moved) => Started::Done(moved),
                 Err(error) => Started::Failed(error),
             },
             Err(error) if error.code() == ERROR_IO_PENDING.to_hresult() => {
-                self.in_flight = true;
+                self.flight = Some(direction);
                 Started::Pending
             }
             Err(error) => Started::Failed(win32_error(error)),
@@ -733,14 +739,14 @@ impl PipeIo {
     /// Panics if `completion` is not this slot's ([`owns`](Self::owns)),
     /// or nothing is in flight.
     pub fn complete(&mut self, file: &PortFile, completion: &Completion) -> io::Result<usize> {
-        assert!(
-            self.owns(completion) && self.in_flight,
-            "a completion for this slot's operation in flight"
-        );
+        let direction = self
+            .flight
+            .filter(|_| self.owns(completion))
+            .expect("a completion for this slot's operation in flight");
         // Its completion came through the port: the kernel is done with
         // the slot's memory.
-        self.in_flight = false;
-        self.result(file.raw(), self.reading)
+        self.flight = None;
+        self.result(file.raw(), direction)
     }
 
     /// Whether the operation in flight on `file` has finished, with a zero
@@ -752,13 +758,13 @@ impl PipeIo {
     ///
     /// Panics if nothing is in flight.
     pub fn poll(&mut self, file: &EventFile) -> Option<io::Result<usize>> {
-        assert!(self.in_flight, "an operation in flight");
-        match self.result(file.raw(), self.reading) {
+        let direction = self.flight.expect("an operation in flight");
+        match self.result(file.raw(), direction) {
             Err(error) if error.raw_os_error() == Some(ERROR_IO_INCOMPLETE.0.cast_signed()) => None,
             done => {
                 // Finished, well or not: the kernel is done with the
                 // slot's memory.
-                self.in_flight = false;
+                self.flight = None;
                 Some(done)
             }
         }
@@ -792,10 +798,11 @@ impl PipeIo {
     ///
     /// Panics if the operation in flight is a write.
     pub fn cancel_read(&mut self, file: &EventFile) {
-        if !self.in_flight {
-            return;
+        match self.flight {
+            None => return,
+            Some(Direction::Write) => panic!("only a read is ever cancelled"),
+            Some(Direction::Read) => {}
         }
-        assert!(self.reading, "only a read is ever cancelled");
         // SAFETY: the read in flight was started on `file` with this
         // OVERLAPPED, which stays put until the wait below sees it end.
         let overlapped = unsafe { &raw const (*self.operation.as_ptr()).overlapped };
@@ -807,7 +814,7 @@ impl PipeIo {
     }
 
     /// The finished operation's outcome, from its OVERLAPPED.
-    fn result(&mut self, file: HANDLE, read: bool) -> io::Result<usize> {
+    fn result(&mut self, file: HANDLE, direction: Direction) -> io::Result<usize> {
         let mut moved = 0u32;
         // SAFETY: the operation has finished, or `poll` asks whether it
         // has, so the OVERLAPPED is only read, by the call below, which
@@ -820,7 +827,7 @@ impl PipeIo {
         // SAFETY: nothing is in flight, so the operation is only this
         // slot's.
         let operation = unsafe { self.operation.as_mut() };
-        if read {
+        if direction == Direction::Read {
             operation.filled = moved.min(operation.buffer.len());
         } else if operation.buffer.capacity() > WRITE_KEPT_BYTES {
             // A large write's bytes are not kept once it is done.
@@ -837,7 +844,7 @@ impl PipeIo {
     /// Panics if an operation is in flight.
     #[must_use]
     pub fn data(&self) -> &[u8] {
-        assert!(!self.in_flight, "the read has not finished");
+        assert!(self.flight.is_none(), "the read has not finished");
         // SAFETY: nothing is in flight, so the buffer is only this slot's.
         let operation = unsafe { self.operation.as_ref() };
         &operation.buffer[..operation.filled]
@@ -846,7 +853,7 @@ impl PipeIo {
 
 impl Drop for PipeIo {
     fn drop(&mut self) {
-        if self.in_flight {
+        if self.flight.is_some() {
             // The kernel may still write to the operation's memory: leak it
             // rather than free it under the kernel. Owners wait for the
             // completion first, which a closed pipe or an exited child

@@ -10,8 +10,14 @@
 /// The slot for the latest held list, `M`.
 #[derive(Debug)]
 pub struct HeldSlot<M> {
-    /// The latest list not yet written.
-    held: Option<M>,
+    /// The latest list not yet written, `None` when there is none.
+    left: Option<Left<M>>,
+}
+
+/// A list left in a [`HeldSlot`], not yet written.
+#[derive(Debug)]
+struct Left<M> {
+    held: M,
     /// How many commands queued before it was left still wait: it goes
     /// with the last of them, or, with none, with the next one written.
     behind: usize,
@@ -19,10 +25,7 @@ pub struct HeldSlot<M> {
 
 impl<M> Default for HeldSlot<M> {
     fn default() -> Self {
-        Self {
-            held: None,
-            behind: 0,
-        }
+        Self { left: None }
     }
 }
 
@@ -30,29 +33,33 @@ impl<M> HeldSlot<M> {
     /// Leaves `held` in the slot, replacing a list not yet written, behind
     /// the `waiting` commands queued now.
     pub fn leave(&mut self, held: M, waiting: usize) {
-        self.held = Some(held);
-        self.behind = waiting;
+        self.left = Some(Left {
+            held,
+            behind: waiting,
+        });
     }
 
     /// A list is written at once: it supersedes the one in the slot, which
     /// is dropped unwritten.
     pub fn superseded(&mut self) {
-        self.held = None;
+        self.left = None;
     }
 
     /// A command that waited is taken to be written.
     pub fn popped(&mut self) {
-        self.behind = self.behind.saturating_sub(1);
+        if let Some(left) = &mut self.left {
+            left.behind = left.behind.saturating_sub(1);
+        }
     }
 
     /// The list a command being written carries after its own frame: the
     /// slot's, once nothing queued before it was left still waits, unless
     /// the command is the shutdown message, the child's last.
     pub fn carried(&mut self, shutdown: bool) -> Option<M> {
-        if shutdown || self.behind > 0 {
+        if shutdown || self.left.as_ref().is_some_and(|left| left.behind > 0) {
             return None;
         }
-        self.held.take()
+        self.left.take().map(|left| left.held)
     }
 }
 
