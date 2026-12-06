@@ -390,6 +390,13 @@ pub(crate) fn is_called(kind: &EventKind, event: &str) -> bool {
     matches!(kind, EventKind::Uia { signal: Signal::Event(name), .. } if name == event)
 }
 
+/// Whether this event says the focus left `found`: a focus event of another
+/// element. It is the one rule for every read that found where the focus is;
+/// a focus event of `found` itself says what that read found.
+fn focus_left(kind: &EventKind, found: &ElementId) -> bool {
+    is_called(kind, "AutomationFocusChanged") && !by_element(kind, found)
+}
+
 /// Checks what a recorded fact names, which is stale once that has gone.
 /// What was never read shows nothing.
 fn still<T>(named: &Answer<T>) -> Answer<()> {
@@ -469,18 +476,14 @@ impl<'a> View<'a> {
                 read_true("SelectionItemIsSelected"),
                 read_true("HasKeyboardFocus"),
             );
-            // Whether the focus went to another element since the read.
-            let mut left = false;
             self.raised(began.unwrap_or(t), |kind| {
-                let focus = is_called(kind, "AutomationFocusChanged");
                 if !by_element(kind, id) {
-                    left |= focus;
-                    return false;
+                    return focused && focus_left(kind, id);
                 }
                 // That it was selected, or gained the focus it has kept since,
                 // is no news of one that was read so.
                 let known = (selected && is_called(kind, "SelectionItem_ElementSelected"))
-                    || (focused && focus && !left);
+                    || (focused && is_called(kind, "AutomationFocusChanged"));
                 !known
             })
         };
@@ -522,12 +525,7 @@ impl<'a> View<'a> {
     }
 
     fn focused(&self) -> Answer<ElementId> {
-        // An event of the element found says the same.
-        let raised = |t, found: &ElementId| {
-            self.raised(t, |kind| {
-                is_called(kind, "AutomationFocusChanged") && !by_element(kind, found)
-            })
-        };
+        let raised = |t, found: &ElementId| self.raised(t, |kind| focus_left(kind, found));
         let focused = self.world.focus.read(self.at, self.untaken, raised)?;
         still(&self.element(focused))?;
         Ok(focused.clone())

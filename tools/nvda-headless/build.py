@@ -4,6 +4,8 @@ The builder keeps each element's state, so a change names only what changes.
 """
 
 import json
+import re
+from pathlib import Path
 
 CONTROLS = (
 	"Button Calendar CheckBox ComboBox Edit Hyperlink Image ListItem List Menu MenuBar MenuItem ProgressBar "
@@ -135,8 +137,15 @@ DESKTOP = 0x10010
 IDLE = {"active": None, "focus": None, "capture": None, "caret": None, "menu_owner": None, "flags": 0}
 
 
-#: How long a character of a hand-written world's utterance takes to say, in microseconds (Claude, 2026-12-04).
-CHARACTER = 60_000
+#: How long a character of a hand-written world's utterance takes to say, in microseconds: the rate a replay gives
+#: Verbatim's speech, read from where it is written (Claude, 2026-12-04).
+CHARACTER = int(
+	re.search(
+		r"^const CHARACTER: u64 = ([\d_]+);$",
+		(Path(__file__).parents[2] / "crates/verbatim-scenario-replay/src/speaker.rs").read_text(encoding="utf-8"),
+		re.MULTILINE,
+	)[1]
+)
 
 
 class World:

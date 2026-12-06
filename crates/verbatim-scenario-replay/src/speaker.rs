@@ -12,8 +12,8 @@ use verbatim_world::SimTime;
 
 /// How long a character takes to say, in microseconds. A recording times only
 /// NVDA's utterances, and Verbatim's words differ, so Verbatim's speech is
-/// timed at the rate the hand-written worlds give NVDA's
-/// (`tools/nvda-headless/build.py`).
+/// timed at this rate. `tools/nvda-headless/build.py` reads it from here for
+/// the NVDA utterances of its hand-written worlds.
 const CHARACTER: u64 = 60_000;
 
 /// An utterance as it is spoken.

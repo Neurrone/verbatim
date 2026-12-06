@@ -395,28 +395,18 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
     let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
     // SAFETY: GetForegroundWindow has no preconditions.
     let in_front = unsafe { GetForegroundWindow() } == window;
-    // SAFETY: tolerates any handle; a stale one fails.
-    if !in_front && !is_minimized(window) && unsafe { SetForegroundWindow(window) }.as_bool() {
-        steps.set_foreground = Some(started.elapsed());
-        // SAFETY: GetForegroundWindow has no preconditions.
-        let in_front = wait::until(
-            || unsafe { GetForegroundWindow() } == window,
-            MINIMIZE_LIMIT,
-        );
-        steps.log(window, started, true, in_front);
-        return if in_front {
-            ForegroundOutcome::InFront
-        } else {
-            ForegroundOutcome::NotInFront { limit_ms }
-        };
-    }
     if !in_front && !is_minimized(window) {
+        let tried = bring_forward(window, started, &mut steps);
+        if tried != (false, false) {
+            return answer(window, started, &steps, tried);
+        }
         let info = window_info(window);
         tracing::info!(
             class = info.class,
             image = info.image,
             title = info.title,
-            "a window to bring forward was restored and not in front, and the agent may not set the              foreground; minimized before it is restored"
+            "a window to bring forward was restored and not in front, and the agent may not set \
+             the foreground; minimized before it is restored"
         );
         // SAFETY: tolerates any handle; the minimize is posted to the
         // window's thread, and false means it was not posted.
@@ -458,6 +448,14 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
             return ForegroundOutcome::NotRestored { limit_ms };
         }
     }
+    let tried = bring_forward(window, started, &mut steps);
+    answer(window, started, &steps, tried)
+}
+
+/// Asks for `window` to be brought forward and, when that is accepted, waits
+/// for it to come: whether it was accepted, and whether the window is then
+/// in front.
+fn bring_forward(window: HWND, started: Instant, steps: &mut SwitchSteps) -> (bool, bool) {
     // SAFETY: tolerates any handle; a stale one fails.
     let accepted = unsafe { SetForegroundWindow(window) }.as_bool();
     steps.set_foreground = Some(started.elapsed());
@@ -468,7 +466,18 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
     } else {
         in_front_now()
     };
+    (accepted, in_front)
+}
+
+/// Logs the call's steps and answers what [`bring_forward`] found.
+fn answer(
+    window: HWND,
+    started: Instant,
+    steps: &SwitchSteps,
+    (accepted, in_front): (bool, bool),
+) -> ForegroundOutcome {
     steps.log(window, started, accepted, in_front);
+    let limit_ms = u64::try_from(MINIMIZE_LIMIT.as_millis()).unwrap_or(u64::MAX);
     match (in_front, accepted) {
         (true, _) => ForegroundOutcome::InFront,
         (false, true) => ForegroundOutcome::NotInFront { limit_ms },
