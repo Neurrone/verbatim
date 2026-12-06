@@ -208,20 +208,18 @@ mod recorder {
             let Source::Uia(source) = entry.source else {
                 continue;
             };
-            let cached = entry.cached.iter().copied();
-            let cached = cached.filter(|id| *id != PropertyId::ParentAutomationId);
             let changes: Vec<_> = if source == PROPERTY_CHANGED {
                 FOCUS_PROPERTIES
                     .iter()
-                    .map(|(_, property)| *property)
+                    .map(|(_, property)| Some(*property))
                     .collect()
             } else {
-                Vec::new()
+                vec![None]
             };
-            let all: Vec<_> = cached.chain(changes).collect();
-            let mut cache = values::cache_for(&all);
-            cache.push(PROCESS_ID);
-            for id in cache {
+            let caches = changes
+                .into_iter()
+                .map(|changed| uia_cache(entry.kind, changed));
+            for id in caches.flatten() {
                 let name = usize::try_from(id - FIRST_PROPERTY).ok();
                 let name = name.and_then(|place| PROPERTIES.get(place));
                 let name = name.expect("a property UI Automation names");
