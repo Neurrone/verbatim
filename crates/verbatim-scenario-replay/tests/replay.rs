@@ -17,7 +17,7 @@ use verbatim_model::{Backend, FocusTextKind, KeySeq, Pid, WindowHandle};
 use verbatim_scenario_replay::Replay;
 use verbatim_scenario_replay::report::{Run, token};
 use verbatim_world::format::ElementId;
-use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why};
+use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why, World};
 
 macro_rules! recording {
     ($file:literal) => {
@@ -69,6 +69,10 @@ fn spoken(world: &str, said: &[(&str, u64)]) -> String {
 /// speech is the only speech after a key.
 fn replay(world: &str) -> Replay {
     let mut replay = Replay::new(world).expect("the recording loads");
+    let loaded = World::load(world).expect("the recording loads");
+    let held = loaded.steps().filter(|step| step.reads_nothing());
+    let held: Vec<_> = held.map(|step| step.n).collect();
+    HELD_STEPS.set(held);
     replay.keyboard.focus_text = |_| FocusTextKind::None;
     replay.keyboard.command = |_, _| Resolved::Refused(Refused::Unbound);
     // Notepad is in front in each recording's setup.
@@ -170,11 +174,124 @@ fn the_setup_of_notepad_caret_replays() {
     setup_replays(CARET_AGAIN);
 }
 
-/// What the steps missed.
+/// What the steps missed, but for the held-step limit ([`held_step_limit`]).
 fn missed(replay: &Replay) -> Vec<Miss> {
     let mut misses = replay.misses();
-    misses.retain(|miss| miss.step.is_some());
+    let held = HELD_STEPS.with_borrow(Clone::clone);
+    misses.retain(|miss| {
+        miss.step.is_some()
+            && !(miss.step.is_some_and(|n| held.contains(&n)) && held_step_limit(miss))
+    });
     misses
+}
+
+thread_local! {
+    /// The steps of the recording replayed last that hold a key.
+    static HELD_STEPS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Whether a miss in a step that holds a key is of the held-step limit
+/// (`docs/design/rewrite/design.md`, "World capture"): world format 2 judges
+/// what raised an event in such a step stale until the step ends, and
+/// switching windows' recordings were made by a recorder that read
+/// Windows' facts of a window throughout the step, after events its later
+/// reads answered. [`HELD_STEP_MISSES`] pins them as one replay meets them.
+/// They are kept until the scenario is recorded again (decision 2 of the
+/// light recorder's design, Dickson's).
+fn held_step_limit(miss: &Miss) -> bool {
+    use verbatim_world::Read;
+    miss.why == Why::Stale
+        && matches!(
+            &miss.what,
+            Missed::Read(
+                Read::window { .. }
+                    | Read::foreground_window {}
+                    | Read::gui_thread { .. }
+                    | Read::window_ancestor { .. }
+            )
+        )
+}
+
+/// A miss as [`HELD_STEP_MISSES`] pins it.
+fn pinned(miss: &Miss) -> (u64, String) {
+    (miss.now.0, format!("{:?} {:?}", miss.what, miss.why))
+}
+
+/// The misses of switching windows' two recordings in their held step,
+/// `hold downarrow 3`, as a replay with no probe meets them: File
+/// Explorer's list window (`DirectUIHWND`), the foreground and its thread
+/// ([`held_step_limit`]).
+const HELD_STEP_MISSES: [(u64, &str); 54] = [
+    (83_637_643, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (83_637_643, "Read(foreground_window) Stale"),
+    (83_637_643, "Read(gui_thread { tid: 0 }) Stale"),
+    (83_637_643, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_140_851, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_140_851, "Read(foreground_window) Stale"),
+    (84_140_851, "Read(gui_thread { tid: 0 }) Stale"),
+    (84_140_851, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_333_506, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_333_506, "Read(foreground_window) Stale"),
+    (84_333_506, "Read(gui_thread { tid: 0 }) Stale"),
+    (84_333_506, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
+    (81_008_244, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_008_244, "Read(foreground_window) Stale"),
+    (81_008_244, "Read(gui_thread { tid: 0 }) Stale"),
+    (81_008_244, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_508_790, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_508_790, "Read(foreground_window) Stale"),
+    (81_508_790, "Read(gui_thread { tid: 0 }) Stale"),
+    (81_508_790, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_715_951, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_715_951, "Read(foreground_window) Stale"),
+    (81_715_951, "Read(gui_thread { tid: 0 }) Stale"),
+    (81_715_951, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+];
+
+#[test]
+fn the_held_step_of_switching_windows_misses_only_what_it_pins() {
+    let mut all = Vec::new();
+    for world in [SWITCHING, SWITCHING_AGAIN] {
+        let mut replay = replay(world);
+        while replay.release().is_some() {}
+        let misses = replay
+            .misses()
+            .into_iter()
+            .filter(|miss| miss.step.is_some());
+        all.extend(misses.map(|miss| pinned(&miss)));
+    }
+    let pinned = HELD_STEP_MISSES.map(|(now, what)| (now, what.to_owned()));
+    assert_eq!(all, pinned);
 }
 
 /// Replays to the end, and checks that no step missed anything.
@@ -820,7 +937,9 @@ fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
         ];
         let steps = [
             explorer.to_vec(),
-            vec![gained("alpha", true), gained("gamma", true)],
+            // The held step: its foci are read only from its end, which
+            // these recordings did not read again (the held-step limit).
+            vec![],
             in_notepad.to_vec(),
         ];
         let all = setup.into_iter().chain(steps).flatten();
@@ -881,14 +1000,13 @@ const GAIN_FOCUS: [&str; 3] = ["hooks", "default::gain_focus", "super::probe::ga
 /// The focus jobs of either recording of switching windows, in order: the
 /// step each ran in, `None` for the setup, and how many ancestors it ran
 /// `focusEntered` for before its `gainFocus`, each numbered from one in its
-/// job.
-const FOCUS_JOBS: [(Option<u32>, u32); 7] = [
+/// job. The held step runs none: its foci are read only from its end, which
+/// these recordings did not read again (the held-step limit).
+const FOCUS_JOBS: [(Option<u32>, u32); 5] = [
     (None, 4),
     (None, 10),
     (None, 3),
     (Some(1), 10),
-    (Some(2), 0),
-    (Some(2), 0),
     (Some(3), 4),
 ];
 

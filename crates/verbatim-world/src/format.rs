@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The format version this code reads; no other is accepted.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// A time on the recording's clock, in microseconds since it started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -905,6 +905,17 @@ pub struct Step {
     /// Its evidence, `null` for a setup or teardown step without `until`.
     #[serde(deserialize_with = "required")]
     pub until: Option<String>,
+}
+
+impl Step {
+    /// Whether the recorder reads nothing while it runs, and reads what it
+    /// changed at its end: a step that holds a key down, since reading
+    /// beside NVDA as Windows repeats the key held the application's thread
+    /// NVDA waited on, and NVDA skipped focuses (Dickson, 2026-12-05).
+    #[must_use]
+    pub fn reads_nothing(&self) -> bool {
+        self.action == "hold"
+    }
 }
 
 /// A part of a scenario.

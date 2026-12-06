@@ -85,11 +85,13 @@ impl Server {
     }
 
     pub(crate) fn view(&self, now: SimTime) -> View<'_> {
+        let at = self.clock.at(now);
         View {
             world: &self.world,
             now,
-            at: self.clock.at(now),
+            at,
             untaken: self.clock.untaken(now),
+            unread: self.world.unread(at),
         }
     }
 

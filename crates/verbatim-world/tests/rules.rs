@@ -481,3 +481,51 @@ fn an_objects_own_event_makes_its_earlier_read_stale() {
     let object = json!(server.object(SimTime(500), dialog));
     assert_eq!(object, json!({"Err": {"miss": "stale"}}));
 }
+
+/// A read dated by an event before `box`'s focus event, whose calls began
+/// at `began`, and a later read that spans a key not passed yet.
+fn focused_box(began: u64, sender: &str) -> Server {
+    let mut read = element(100, 310, "a");
+    read["element"]["began"] = json!(began);
+    open(&[
+        read,
+        json!({"focus": {"t": 100, "ended": 310, "id": "box"}}),
+        event(200, sender),
+        key(450, 500, 40, 0),
+        element(400, 600, "b"),
+        json!({"focus": {"t": 400, "ended": 600, "id": "box"}}),
+    ])
+}
+
+/// File Explorer's item was read once it had the focus, with the calls after
+/// its focus event.
+#[test]
+fn an_event_before_a_reads_calls_leaves_it_fresh() {
+    let mut server = focused_box(300, "box");
+    assert_eq!(name(&mut server, 550), json!({"Ok": {"text": "a"}}));
+    let mut server = focused_box(150, "box");
+    assert_eq!(name(&mut server, 550), json!({"Err": {"miss": "stale"}}));
+}
+
+#[test]
+fn the_focus_is_still_where_its_own_event_says_it_is() {
+    let mut server = focused_box(300, "box");
+    assert_eq!(json!(server.focused(SimTime(550))), json!({"Ok": "box"}));
+    let mut server = focused_box(300, "other");
+    let focused = json!(server.focused(SimTime(550)));
+    assert_eq!(focused, json!({"Err": {"miss": "stale"}}));
+}
+
+/// The recorder reads nothing while a key is held, and reads `box` again
+/// at the step's end, at 700.
+#[test]
+fn what_changed_in_a_held_step_is_known_only_from_its_end() {
+    let hold = json!({"step": {"t": 300, "n": 1, "part": "body", "action": "hold",
+        "target": "downarrow 3", "until": "handled"}});
+    let end = json!({"end": {"t": 690, "n": 1, "evidence_t": 400, "handled_t": 500}});
+    let (before, after) = (element(100, 110, "a"), element(700, 710, "b"));
+    let mut server = open(&[before, hold, event(400, "box"), end, after]);
+    assert_eq!(name(&mut server, 350), json!({"Ok": {"text": "a"}}));
+    assert_eq!(name(&mut server, 450), json!({"Err": {"miss": "stale"}}));
+    assert_eq!(name(&mut server, 700), json!({"Ok": {"text": "b"}}));
+}

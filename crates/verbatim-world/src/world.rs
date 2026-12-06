@@ -31,33 +31,50 @@ impl<T> Timeline<T> {
 
     /// What held at `at`, of something that no read found.
     pub(crate) fn at(&self, at: WorldTime) -> Result<&T, Why> {
-        self.read(at, None, |_, _| false)
+        let when = When {
+            at,
+            untaken: None,
+            unread: false,
+        };
+        self.read(when, |_, _| false)
     }
 
-    /// Of the reads begun by `at`, the one that ended last. A read that
-    /// spans `untaken`, when the recorded reader did what this one has still
-    /// to do, does not count yet; the answer before it is stale when the
-    /// thing `raised` an event after that read, given its start and what it
-    /// found, began.
+    /// Of the reads begun by `when`, the one that ended last. A read that
+    /// spans its untaken action does not count yet. The answer is stale when
+    /// a later read did not count, or the recorder read nothing at `when`,
+    /// and the thing `raised` an event after that read, given its start and
+    /// what it found, began.
     pub(crate) fn read(
         &self,
-        at: WorldTime,
-        untaken: Option<WorldTime>,
+        when: When,
         raised: impl Fn(WorldTime, &T) -> bool,
     ) -> Result<&T, Why> {
         if self.0.is_empty() {
             return Err(Why::NeverRecorded);
         }
-        let begun = &self.0[..self.0.partition_point(|entry| entry.0.0 <= at)];
-        let counts = |times: ReadTimes| untaken.is_none_or(|untaken| times.1 <= untaken);
+        let begun = &self.0[..self.0.partition_point(|entry| entry.0.0 <= when.at)];
+        let counts = |times: ReadTimes| when.untaken.is_none_or(|untaken| times.1 <= untaken);
         let counted = begun.iter().filter(|entry| counts(entry.0));
         let last = counted.max_by_key(|entry| entry.0.1);
         let (times, fact) = last.ok_or(Why::NotYetRecorded)?;
-        if begun.iter().any(|entry| !counts(entry.0)) && raised(times.0, fact) {
+        let unsure = when.unread || begun.iter().any(|entry| !counts(entry.0));
+        if unsure && raised(times.0, fact) {
             return Err(Why::Stale);
         }
         Ok(fact)
     }
+}
+
+/// When a read is answered, with what decides which of the recorder's reads
+/// count.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct When {
+    pub(crate) at: WorldTime,
+    /// When the recorded reader did what this one has still to do.
+    pub(crate) untaken: Option<WorldTime>,
+    /// Whether `at` is in a step in which the recorder read nothing, so that
+    /// what raised an event in it is known only from the read at its end.
+    pub(crate) unread: bool,
 }
 
 impl<T> Default for Timeline<T> {
@@ -82,11 +99,10 @@ impl<K: Ord, T> Timelines<K, T> {
     pub(crate) fn read(
         &self,
         key: &K,
-        at: WorldTime,
-        untaken: Option<WorldTime>,
+        when: When,
         raised: impl Fn(WorldTime, &T) -> bool,
     ) -> Result<&T, Why> {
-        self.of(key)?.read(at, untaken, raised)
+        self.of(key)?.read(when, raised)
     }
 
     /// What one read found, whatever was read since.
@@ -98,13 +114,9 @@ impl<K: Ord, T> Timelines<K, T> {
 
     /// Everything's answer at `at`, to search: what is found is read with
     /// [`Self::read`] before it answers.
-    pub(crate) fn all(
-        &self,
-        at: WorldTime,
-        untaken: Option<WorldTime>,
-    ) -> impl Iterator<Item = &T> {
+    pub(crate) fn all(&self, when: When) -> impl Iterator<Item = &T> {
         let lines = self.0.values();
-        lines.filter_map(move |line| line.read(at, untaken, |_, _| false).ok())
+        lines.filter_map(move |line| line.read(when, |_, _| false).ok())
     }
 }
 
@@ -408,6 +420,19 @@ impl World {
             ))),
             None => Ok(()),
         }
+    }
+
+    /// Whether the recorder read nothing at `at`: in a step that reads
+    /// nothing, from its start to its end, after which it read what the step
+    /// changed ([`Step::reads_nothing`]).
+    pub(crate) fn unread(&self, at: WorldTime) -> bool {
+        let begun = &self.script[..self.script.partition_point(|entry| entry.0 <= at)];
+        let marker = begun.iter().rev().find_map(|(_, what)| match what {
+            What::Step(step) => Some(step.reads_nothing()),
+            What::End(_) => Some(false),
+            _ => None,
+        });
+        marker == Some(true)
     }
 
     /// The scenario's steps, in order.

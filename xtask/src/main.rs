@@ -1,10 +1,10 @@
 //! Workspace automation, invoked as `cargo xtask <command>`.
 //!
-//! xtask builds on every host, but only `ci`, `docs`, `parity`, `replay`,
+//! xtask builds on every host, but only `ci`, `docs`, `parity`, `replay`, `worlds`,
 //! `scenario replay`, `e2e-plan` and `coverage` exist on all of them; every
 //! other command, with its module and dependencies, exists on Windows alone
 //! (`#[cfg(windows)]`), and on another host it gets the usage text, which
-//! lists only those seven.
+//! lists only those eight.
 //!
 //! `ci` is the standard check for both local runs and GitHub Actions, so
 //! the two cannot drift. On every host it runs the check of the crate
@@ -219,6 +219,7 @@ fn main() -> ExitCode {
         Some("e2e-plan") => plan::run(&args[1..]),
         Some("coverage") => coverage::run(&args[1..]),
         Some("ownership") => ownership_command(&args[1..]),
+        Some("worlds") => worlds::run(&args[1..]),
         #[cfg(windows)]
         Some("faults") => faults(),
         #[cfg(windows)]
@@ -282,6 +283,9 @@ fn usage() {
     );
     eprintln!(
         "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt and the long-lived state against its ledger, as ci does; --update-baseline rewrites both from the code"
+    );
+    eprintln!(
+        "  worlds  check that every recorded world loads in the current format, as ci does; --convert first carries the worlds of the format before into it (xtask/src/worlds.rs)"
     );
     eprintln!(
         "  replay  replay a flight-recorder dump through Core's reducer and print each input with its effects (cargo xtask replay <flight-recorder.jsonl> [--from <line>] [--to <line>])"

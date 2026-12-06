@@ -15,7 +15,7 @@ use crate::format::{
 };
 use crate::server::{Missed, Server};
 use crate::text::{Endpoint, Moved, Range, Text};
-use crate::world::{ReadTimes, World};
+use crate::world::{ReadTimes, When, World};
 
 /// Why a read has no answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +202,18 @@ pub(crate) struct View<'a> {
     pub(crate) at: WorldTime,
     /// When the recorded reader did what this one has still to do.
     pub(crate) untaken: Option<WorldTime>,
+    /// Whether the recorder read nothing at `at` ([`World::unread`]).
+    pub(crate) unread: bool,
+}
+
+impl View<'_> {
+    fn when(&self) -> When {
+        When {
+            at: self.at,
+            untaken: self.untaken,
+            unread: self.unread,
+        }
+    }
 }
 
 macro_rules! reads {
@@ -488,7 +500,7 @@ impl<'a> View<'a> {
             })
         };
         let elements = &self.world.elements;
-        let element = elements.read(id, self.at, self.untaken, raised)?;
+        let element = elements.read(id, self.when(), raised)?;
         element.as_ref().ok_or(Refusal::Gone)
     }
 
@@ -501,7 +513,7 @@ impl<'a> View<'a> {
     }
 
     fn only(&self, matches: impl Fn(&Element) -> bool) -> Answer<ElementId> {
-        let all = self.world.elements.all(self.at, self.untaken).flatten();
+        let all = self.world.elements.all(self.when()).flatten();
         let mut found = all.filter(|element| matches(element));
         let first = found.next().ok_or(Why::NeverRecorded)?;
         if found.next().is_some() {
@@ -526,7 +538,7 @@ impl<'a> View<'a> {
 
     fn focused(&self) -> Answer<ElementId> {
         let raised = |t, found: &ElementId| self.raised(t, |kind| focus_left(kind, found));
-        let focused = self.world.focus.read(self.at, self.untaken, raised)?;
+        let focused = self.world.focus.read(self.when(), raised)?;
         still(&self.element(focused))?;
         Ok(focused.clone())
     }
@@ -683,7 +695,7 @@ impl<'a> View<'a> {
     fn children(&self, id: &ElementId) -> Answer<&'a [ElementId]> {
         let element = self.element(id)?;
         let children = element.raw_children.read()?;
-        let mut read = self.world.elements.all(self.at, self.untaken).flatten();
+        let mut read = self.world.elements.all(self.when()).flatten();
         let added = read.any(|child| {
             child.t0 > element.t1
                 && matches!(&child.raw_parent, Link::Is(parent) if parent == id)
@@ -797,7 +809,7 @@ impl<'a> View<'a> {
         self.element(id)?;
         let raised = |t, _: &_| self.raised(t, |kind| by_element(kind, id));
         let texts = &self.world.texts;
-        Ok(texts.read(id, self.at, self.untaken, raised)?)
+        Ok(texts.read(id, self.when(), raised)?)
     }
 
     /// The text a held range is in now, with its place in it.
@@ -949,7 +961,7 @@ impl<'a> View<'a> {
         };
         let raised = |t, _: &_| self.raised(t, by_itself);
         let windows = &self.world.windows;
-        let window = windows.read(hwnd, self.at, self.untaken, raised)?;
+        let window = windows.read(hwnd, self.when(), raised)?;
         window.as_ref().ok_or(Refusal::Gone)
     }
 
@@ -974,7 +986,7 @@ impl<'a> View<'a> {
     }
 
     fn desktop_window(&self) -> Answer<Hwnd> {
-        let mut all = self.world.windows.all(self.at, self.untaken).flatten();
+        let mut all = self.world.windows.all(self.when()).flatten();
         let desktop = all.find(|window| window.parent.is_none());
         Ok(desktop.ok_or(Why::NeverRecorded)?.hwnd)
     }
@@ -982,7 +994,7 @@ impl<'a> View<'a> {
     fn foreground(&self) -> Answer<&'a Foreground> {
         let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[FOREGROUND, FOCUSED]));
         let foreground = &self.world.foreground;
-        Ok(foreground.read(self.at, self.untaken, raised)?)
+        Ok(foreground.read(self.when(), raised)?)
     }
 
     fn foreground_window(&self) -> Answer<Option<Hwnd>> {
@@ -1005,7 +1017,7 @@ impl<'a> View<'a> {
         }
         let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[FOCUSED]));
         let threads = &self.world.threads;
-        Ok(threads.read(tid, self.at, self.untaken, raised)?.gui_thread)
+        Ok(threads.read(tid, self.when(), raised)?.gui_thread)
     }
 
     fn window_parent(&self, hwnd: &Hwnd) -> Answer<Option<Hwnd>> {
@@ -1064,7 +1076,7 @@ impl<'a> View<'a> {
         let key = (*hwnd, *msg, *wparam, *lparam, sent.clone());
         let raised = |t, _: &_| self.raised(t, |kind| by_window(kind, *hwnd));
         let messages = &self.world.messages;
-        let line = messages.read(&key, self.at, self.untaken, raised)?;
+        let line = messages.read(&key, self.when(), raised)?;
         // An edit control can close before its moved selection is read again.
         let selected = |kind: &EventKind| by_window(kind, *hwnd) && is_one_of(kind, &[SELECTED]);
         if *msg == EM_GETSEL && self.raised(line.ended.unwrap_or(line.t), selected) {
@@ -1078,14 +1090,14 @@ impl<'a> View<'a> {
 
     fn process(&self, pid: &u32) -> Answer<Process> {
         let processes = &self.world.processes;
-        let process = processes.read(pid, self.at, self.untaken, |_, _| false)?;
+        let process = processes.read(pid, self.when(), |_, _| false)?;
         Ok(process.clone())
     }
 
     fn input_desktop(&self) -> Answer<Desktop> {
         let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[DESKTOP_SWITCH]));
         let desktop = &self.world.desktop;
-        Ok(desktop.read(self.at, self.untaken, raised)?.clone())
+        Ok(desktop.read(self.when(), raised)?.clone())
     }
 
     fn clipboard(&self) -> Answer<Clipboard> {
@@ -1104,7 +1116,7 @@ impl<'a> View<'a> {
             self.raised(began.unwrap_or(t), by_object)
         };
         let objects = &self.world.objects;
-        let object = objects.read(id, self.at, self.untaken, raised)?;
+        let object = objects.read(id, self.when(), raised)?;
         object.as_ref().ok_or(Refusal::Gone)
     }
 
