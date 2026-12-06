@@ -2,13 +2,13 @@
 
 The rewrite is the plan: Verbatim is rebuilt on main, today's product kept on the `legacy` branch with a `pre-rewrite` tag, and every outstanding milestone is absorbed into the rewrite's phases (Dickson, 2026-11-28 and 2026-12-03). The decisions it rests on, with its design, are in [the rewrite's design](design/rewrite/design.md), with [the extensions design](design/rewrite/extensions-design.md); the reasons for them are in [ADR 0007, the rewrite](../books/dev/src/reference/adr/0007-the-rewrite.md). Every port of NVDA behaviour is written as [the porting guide](porting/readme.md) says: how each NVDA pattern is expressed in Verbatim, the planned records, and the rules every porter follows.
 
-Each phase has a file of its own, with the designs it needs, the decisions waiting for Dickson, the work as checklists (every NVDA behaviour from the port list, with its source, its disposition and where Verbatim has it today, and Verbatim's own work), its verification, its exit and its parity as one number. The phases, in Dickson's order (2026-12-03): skeleton, product, extensions, browse, configurability, installation, office, remote, OCR, screen curtain and focus highlight, positional sound, maths, Java Access Bridge, display model, extension console, braille and magnifier.
+Each phase has a file of its own, with the designs it needs, the decisions waiting for Dickson, the work as checklists (every NVDA behaviour from the port list, with its source, its disposition and where Verbatim has it today, and Verbatim's own work), its verification, its exit and its parity as one number. The phases, in Dickson's order (2026-12-03): skeleton, product, extensions, browse, configurability, installation, office, remote, OCR, screen curtain and focus highlight, positional sound, maths, Java Access Bridge, display model, extension console, braille and magnifier. The phases keep that order but overlap: an item starts when its prerequisites land, not when the phase before it ends (Dickson, 2026-12-06). Each slice's NVDA checklist comes from NVDA's trace of the slice's recordings; a function a trace finds that no phase lists is added to the slice's phase and named in that week's report (Dickson, 2026-12-06).
 
 The published site's homepage, `books/index.html`, carries one line of status for the rewrite and its phases, and changes with this page.
 
 ## Skeleton
 
-The rewrite's foundation: the processes and their transport, Core's queue first, with its async driver, records and monitors, the trace and world capture, the simulator, the scenario format with recordings of live NVDA beside Verbatim's own snapshot, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It carries containment, the guardian, and the lints and unsafe rules from its first commit, and lists every tool and crate the rewrite replaces with when it goes. It is proved on the prototype slice: a focus, a caret key, a review key, say-all and terminal output.
+The rewrite's foundation: the processes and their transport, Core's queue first, with its async driver, records and monitors, the trace and world capture, the simulator, the scenario format with recordings of live NVDA beside Verbatim's own snapshot, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It carries containment, the guardian, and the lints and unsafe rules from its first commit, and lists every tool and crate the rewrite replaces with when it goes. It is proved on the prototype slice: a focus, a caret key and "run what's pending".
 
 - Depends on: the decisions of record.
 - Exit: every item checked or ruled and the questions about replaced tools answered; the slice's scenarios pass live on every push.
@@ -16,7 +16,7 @@ The rewrite's foundation: the processes and their transport, Core's queue first,
 
 ## Product
 
-Today's Verbatim rebuilt on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core on NVDA's loop; keys, with Core's key line sending the held caret key; the speech and audio process as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own.
+Today's Verbatim rebuilt on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; review and navigation, with the review key; say-all; terminals, with terminal reading in Core on NVDA's loop; keys, with Core's key line sending the held caret key; the speech and audio process as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own.
 
 - Depends on: the skeleton, and the text interface's design.
 - Exit: every item checked or ruled, so that Verbatim does everything today's product does; each area's NVDA recordings retired once every NVDA item in it is implemented, and mockapp's tests that drive Core in it removed.
@@ -26,7 +26,7 @@ Today's Verbatim rebuilt on the skeleton, area by area against NVDA: focus and a
 
 The extension API and its host, the built-in extensions that port NVDA's application modules, window-class overlays and the global commands that need only the API, and the synthesizers as extensions (eSpeak NG, OneCore, SAPI 5 with Speech Platform voices, SAPI 4 and Eloquence), all passing one contract suite. It audits the extension design against what each built-in needs and sends the interface additions to Dickson as one list, and settles which borderline commands leave Core.
 
-- Depends on: the skeleton and product phases.
+- Depends on: the skeleton, and from the product phase Core's queue and jobs, the readers and the generic batch, the committed focus, the speech process as one root, and the supervisor's serving of peers.
 - Exit: an app module edited and hot-reloaded without restarting Verbatim; a host function a module did not import unreachable from it; every synthesizer passing the contract suite, Eloquence speaking under the sandbox; the inbox built-ins' scenarios green.
 - [The extensions phase](roadmap/extensions.md).
 
@@ -141,6 +141,64 @@ NVDA's magnifier (Dickson, 2026-12-03): full-screen, docked, lens and fixed view
 - Depends on: the curtain phase's overlay component and location reads.
 - Exit: every item checked or ruled, with a live scenario that follows the focus through a dialog.
 - [The magnifier phase](roadmap/magnifier.md).
+
+## Lanes and schedule
+
+The lanes work as `CLAUDE.md` says ("Agents"), with their claims in [`lanes.md`](../lanes.md). The lanes, their crates, the shared files' owners and the weekly plan below are decided (Dickson, 2026-12-06).
+
+### Lanes, by crate
+
+Each lane owns the crates and folders below, and checks a kept crate it owns just before building on it.
+
+| Lane | Owns | Builds |
+|---|---|---|
+| Windows | A new crate for the Windows `Platform`, the readers' Windows executors and the shells; `verbatim-process`, `verbatim-supervisor`, `verbatim-app`, `verbatim-input-windows`, `verbatim-speech`, `verbatim-audio`, `verbatim-audio-wasapi`, the synthesizer crates but `verbatim-synth-capture`, `verbatim-uia`, `verbatim-uia-rops`, `verbatim-ia2`, `verbatim-win32`, `verbatim-gui` and `verbatim-control`; the extension host; the injection helper; `extensions/builtin/` (planned); the recorder's capture in the readers' roots; deleting today's crates in the deletion's order | Incremental, 2 jobs |
+| Core | `verbatim-core-rewrite` (`machinery/` and `features/`), `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-model`, `verbatim-names-ids`, `verbatim-input`, `verbatim-text`, `verbatim-i18n` and `verbatim-config`: all porting outside the built-in extensions. It starts at the live focus. | Incremental, 2 jobs |
+| Tooling | `verbatim-world`, `verbatim-capture`, `verbatim-event-record`, `verbatim-scenario`, `verbatim-scenario-replay`, `verbatim-e2e`, `verbatim-agent`, `mockapp`, `verbatim-sim` (kept compiling only), `verbatim-term-sim`, `verbatim-test-console`, `verbatim-faults`, `verbatim-trace-waits`, `verbatim-inspect` and `verbatim-synth-capture`; `tools/nvda-headless/`; `xtask/`; the skills and brief tuning; `docs/` and `books/` but the crate guides, which belong to each crate's owner | Only while fewer than two lanes build: until the Core lane starts, then in a slot released in `lanes.md` |
+
+### Shared files
+
+Each shared file has one owner. A change to one lands first as its own small commit, its callers fixed so that `cargo xtask ci` passes, before either lane builds on it. Until the Core lane starts, the Windows lane claims the Core-owned files the shells need.
+
+- The `Platform` trait, `crates/verbatim-reader-rules-rewrite/src/platform.rs`: Core's; the Windows lane implements it.
+- The reader roots, `reader.rs`, `crew.rs`, `worker.rs`, `run.rs`, `arena.rs` and `outbox.rs` beside it, with `crates/verbatim-listener-logic-rewrite/src/foreground.rs` and `crates/verbatim-outpost-logic-rewrite/src/watch.rs`: Core's.
+- The step list, `crates/verbatim-model/src/peer/` (`step.rs`, `batch.rs`, `plan.rs`, `message.rs`): Core's, each new step Dickson's.
+- The world format, `crates/verbatim-world/src/format.rs` and `reads.rs`: Tooling's; the Windows lane's recorder writes it.
+- `crates/verbatim-scenario-replay`: Tooling's; a Core change that breaks it fixes it.
+- The root `Cargo.toml`, `crates/workspace-hack` and `xtask/src/tiers.rs`: edited by the lane adding a crate.
+
+### Weekly plan
+
+Loads are effort-hours, low to high, planned at 25 a week per building lane. The desktop has 6 hours a week, and the Core lane's NVDA recordings take it first.
+
+| Week from | Windows lane | Core lane | Tooling lane, with the desktop hours booked |
+|---|---|---|---|
+| 2026-12-07 | Brief tuning, as the only session; then the checks of `verbatim-process`, `verbatim-win32`, `verbatim-uia`, `verbatim-uia-rops` and `verbatim-ia2`; transport; the Windows `Platform` with its text adapter; the reader roots' executors; the listener walk (14 to 17) | Not started | The scenario format, the matrix, the porting tooling and the world format; recording with `verbatim-event-record`. Desktop 5 hours: the disturbance experiment, then the slice's recordings |
+| 2026-12-14 | The checks of `verbatim-input-windows`, `verbatim-audio` and `verbatim-audio-wasapi`; the supervisor's root; the hook and today's `verbatim-speech` wired in; the live focus in Notepad, about 2026-12-17; the focus matrix cells; the capture moved into the readers' roots (15 to 20) | From the live focus: the slice's six NVDA items, the records, tickets, out-of-turn input, `features.rs` and `msg!`; ten intake ports, measured (6 to 12) | Desktop 6 hours: the slice live; intake and objects recordings |
+| 2026-12-21 | Containment and the guardian; the `verbatim-synth-host` check; the speech process's design; outpost retirement's design; the injection helper's design starts (15 to 22) | The rest of intake; base, MSAA, UI Automation and window objects; the terminal monitor; the keys design (12 to 36) | Headless NVDA, documents. Desktop 6 hours |
+| 2026-12-28 | The speech process built, with say-all's resumption; hung applications, retirement and security; the extension design restated; the helper's design finished (12 to 20) | Focus announcements and dialogs; the text interface's product half in `machinery/text.rs` (14 to 37) | Desktop 6 hours |
+| 2027-01-04 | The extension machinery and host; the synthesizer suite's design; the `verbatim-gui` and `verbatim-control` checks; Verbatim's own windows and settings windows; deletions as `verbatim-app` moves (17 to 25) | The rest of text, lists and trees; review, with the navigator's record in `machinery/focus.rs`; say-all; the keys build; the browse designs (16 to 45) | Desktop 6 hours |
+| 2027-01-11 | Synthesizers, extension security and installing; the helper out of process; built-ins: reports, File Explorer, the input panel and Calculator (12 to 25) | The IAccessible2 backend and the virtual buffer; Core's side of an extension call; terminals (20 to 45) | Desktop 6 hours |
+| 2027-01-18 | The helper in process, measured on the corpus; built-ins: the inbox applications, third-party applications and toolkits (10 to 20) | Quick navigation, the elements list, find, the cursor, tables and browse settings (15 to 35) | Desktop 6 hours |
+| 2027-01-25 | Browse built-ins: Acrobat, wxWidgets and the application modules; the last deletions and their documents (6 to 15) | UI Automation browse, live regions, MSHTML and EdgeHTML; settings features; small parity (14 to 30) | Desktop 6 hours |
+
+The Core lane has no slack: a week that overruns moves every later Core week.
+
+### Decisions the schedule waits on
+
+Each is Dickson's, asked in the week given, before the build it blocks.
+
+| Week asked | Decision | Kind | Blocks |
+|---|---|---|---|
+| 2026-12-14 | Containment's and the guardian's open points, which the Windows lane lists, since neither design has an "Open" section | Trust boundaries; which process runs which work | Their build, 2026-12-21 |
+| 2026-12-14 | Batch steps for the objects, from the objects' traces | A new kind of request | The objects, 2026-12-21 |
+| 2026-12-21 | Speech: the size of a long utterance's piece, and OneCore's first activation ([the product phase](roadmap/product.md)) | A budget | The speech process's build, 2026-12-28 |
+| 2026-12-28 | The terminals' waiting decisions: [the terminal rebuild study](design/terminal-rebuild.md)'s questions Q1 to Q10, and the product phase's terminal lines | What users hear | Terminals, 2027-01-11 |
+| 2026-12-28 | The extension API's review | Public contracts | The extension machinery, 2027-01-04 |
+| 2026-12-28 | The helper's trust boundary, once its design exists, and browse's placement | Trust boundaries; which process runs which work | The helper's build, 2027-01-11 |
+| 2027-01-04 | The wait of a holding call ([design.md](design/rewrite/design.md), "Open") | A new kind of waiting request | Core's side of an extension call, 2027-01-11 |
+| 2027-01-04 | Batch steps for IAccessible2, from the IAccessible2 reads' design | A new kind of request | The IAccessible2 backend, 2027-01-11 |
+| Each feature's week | Every new settings-file key | Public contracts | That feature's commit only |
 
 ## Standing tracks
 

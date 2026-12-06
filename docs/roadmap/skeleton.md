@@ -1,6 +1,6 @@
 # Skeleton
 
-The skeleton is the rewrite's foundation: the processes and their transport, Core's queue, async driver and records, the trace and world capture, the simulator, the scenario format, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It is proved on the prototype slice (focus, a caret key, a review key, say-all and terminal output), and it carries containment, the guardian, and the lints and unsafe rules from its first commit. Every later phase builds on it; it depends on nothing but the decisions of record.
+The skeleton is the rewrite's foundation: the processes and their transport, Core's queue, async driver and records, the trace and world capture, the simulator, the scenario format, the real-API matrix with its build check and the remote-program contract suite, and the porting tooling. It is proved on the prototype slice: focus, a caret key and "run what's pending" (Dickson, 2026-12-06). It carries containment, the guardian, and the lints and unsafe rules from its first commit. Every later phase builds on it; it depends on nothing but the decisions of record.
 
 ## Rules that apply
 
@@ -14,7 +14,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 
 ## Designs needed before building
 
-- The text interface's design (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting, over the batch's text steps), the first design, done before the prototype's caret key, review key and say-all: written, [text-interface.md](../design/rewrite/text-interface.md), its new step, its new point and its removals approved (Dickson, 2026-12-04). The parts the prototype uses are built with them, the rest in the product phase (Claude, 2026-12-03).
+- The text interface's design (NVDA's `TextInfo`: ranges, units, the caret and selection, formatting, over the batch's text steps), the first design, done before the prototype's caret key: written, [text-interface.md](../design/rewrite/text-interface.md), its new step, its new point and its removals approved (Dickson, 2026-12-04). The parts the prototype uses are built with them, the rest in the product phase (Claude, 2026-12-03).
 - The code forms the porting guide's sketches need, decided in [design.md](../design/rewrite/design.md) (Claude, 2026-12-03): `Cx`'s `say` and `queue`, and its late results `call`, `watch`, `due_in` and `say_marked`, each given the job it becomes, with its ticket kept in a record (Dickson, 2026-12-04, queue first; their form, Claude, 2026-12-05); `cx.run_pending` and `cx.blocking`; `tell` to a monitor; `cx.send_key` and `cx.send_key_then_ask` for a held key; dues as tickets on Core's clock; the kinds of job, given by the driver; typed steps in a `Plan`, per-read types by `property_set!`; and the hand-written `features.rs` (Dickson, 2026-12-04).
 - The scenario format, designed in [scenarios.md](../design/rewrite/scenarios.md): the scenario file's format, the recording's markers (the body's first step and each step's end), named fixtures, the files a scenario produces, how the scenario runner walks feature folders, and how today's scenarios convert.
 - The translation guide: GPL-tier feature code mirrors NVDA's names, order and control flow; the "don't translate" list names the NVDA mechanisms replaced rather than ported (Python's dynamic overlay classes, `wx` helpers, the event pump, ctypes structures read across processes, the add-on loader); the `TODO(port)` and `PERF(port)` markers and their CI count.
@@ -23,7 +23,7 @@ The skeleton is the rewrite's foundation: the processes and their transport, Cor
 
 Decided:
 
-- The prototype's slice: the text interface's design, focus, a caret key (sent by Core's key line, as every key is: Dickson, 2026-12-04), "run what's pending", terminal output with a review key, say-all, and Core's side of an extension call, where the wait of a holding call is Dickson's open decision ([design.md](../design/rewrite/design.md), "Open") and this one item waits for it while the rest goes on; Report title is an extension in the extensions phase (Dickson, 2026-12-03).
+- The prototype's slice: the text interface's design, focus, a caret key (sent by Core's key line, as every key is: Dickson, 2026-12-04) and "run what's pending" (Dickson, 2026-12-06); Report title is an extension in the extensions phase (Dickson, 2026-12-03). Say-all, terminal output and the review key are built in [the product phase](product.md), after their prerequisites there, and Core's side of an extension call in [the extensions phase](extensions.md), with its open wait (Dickson, 2026-12-06).
 - The names "trace" and "world capture" are kept (Dickson, 2026-12-03).
 - The control protocol's version 5, a public contract, approved (Dickson, 2026-12-04): `FocusReport` naming the committed focus, the pending entries, the asked request with its due time and the held ids; a latency stage for the event queue and a "no longer awaited" end; the event stream carrying executed entries, with dropped, merged, given-up and refused tells on a separate subscription so a flood does not disconnect a subscriber; `DumpTree` outside the event queue.
 - The changes to `CLAUDE.md` and `REVIEW.md` the design named are made (Dickson, 2026-12-03 and 2026-12-04).
@@ -38,21 +38,30 @@ Decisions waiting for Dickson:
 
 - [x] First, before any other work: `cargo xtask ci` passing on the pinned Rust toolchain, 1.100.1 (`rust-toolchain.toml`; Dickson, 2026-12-04).
 
+### Shells first
+
+The shells come before the rest of the skeleton's work, which builds on a live focus (Dickson, 2026-12-06).
+
+- [ ] Transport: first in, first out pipes with no merge, priority or drop; the listener's coalescing under Core's filters and a window over the held view's `handled`, moved by every message Core sends and by a bare `Ack`, every message obeying the window (Claude, 2026-12-04); liveness judged by any message from the peer, a silent peer probed by a `Ping` with a due (Dickson, 2026-12-04); a peer's end at its pipe's end of file, after every message before it (Claude, 2026-12-04).
+- [ ] The Windows `Platform` over the new `Segment`, its text adapter modelled on the outpost's `crates/verbatim-outpost/src/text/fused.rs`, which turns a run of text steps into one remote program.
+- [ ] Reader roots and workers: threads hold no state, a worker's arena holds its COM objects, a completion carries its worker generation; executors generic over `Platform` so the simulator runs them.
+- [ ] The listener walks a kept element's ancestors by plain calls, never by a remote program.
+- [ ] The supervisor's root as a pure state machine, with the clock and I/O completions as inputs. Readiness is Core's decision, announced once its keyboard hook is installed, the listener's desktop follow is registered and its first focus commits (Claude, 2026-12-04; design.md, "Core").
+- [ ] The keyboard hook and today's `verbatim-speech` wired into the shells: the interim shells run today's `verbatim-speech` until the speech process's one root replaces it in the product phase (Dickson, 2026-12-06).
+- [ ] Live focus spoken: the real shells with pipes and the supervisor, and the slice's scenarios live.
+
 ### Placement and machinery
 
 - [x] Today's product moved to a `legacy` branch with a `pre-rewrite` tag.
 - [ ] The regression cases in today's Core and mockapp tests carried into scenarios or record tests before the tests that hold them are deleted: each test listed mechanically with what it asserts, and each re-expressed or ruled obsolete with a reason, in whichever phase deletes it (Claude, 2026-12-03). The list is [the regression cases to carry](../porting/regressions/readme.md).
+- [ ] The ten fixes with no row in the regression list made tests before the code they fixed is deleted: in speech de8f50cb5, ed6a539a3 and 3ebb7be05; in the app c60ae1e35 and 6869fcf28; in the listener 5b4d1ad83 and b842c487b; in the outpost f2ff96d86, b85340dfb and 08252555d (Dickson, 2026-12-06).
 - [ ] Today's Core and reader crates deleted from main in the deletion's order (design.md, "Placement"): the new Core and readers built beside them, mockapp, `xtask/src/conformance.rs`, `verbatim-e2e` and `verbatim-app` each moved onto the new ones, and today's deleted in the commit where the last one moves; leaf crates kept only after a check against the design.
 - [x] The model's messages: the three message kinds, held views, positions, the five outcomes, parsing at the boundary with typed answers per step kind from one shared crate (design.md, "The protocol").
-- [ ] Transport: first in, first out pipes with no merge, priority or drop; the listener's coalescing under Core's filters and a window over the held view's `handled`, moved by every message Core sends and by a bare `Ack`, every message obeying the window (Claude, 2026-12-04); liveness judged by any message from the peer, a silent peer probed by a `Ping` with a due (Dickson, 2026-12-04); a peer's end at its pipe's end of file, after every message before it (Claude, 2026-12-04).
 - [x] Core's queue and async driver: jobs run one at a time, waits only through `cx.ask` and the approved waits ("run what's pending", which runs the entries waiting then, and nothing that arrives later, inside the wait and resumes the paused job before anything else, as NVDA's pump nests, and a wait for blocking work on Core's side); the step-runner one small module; dumps naming the line each job waits at.
 - [ ] Records as [the state plan](../porting/state.md) shapes them: each owner's lifecycle outermost, each variant holding the fields valid in it; queue first, only the running job writing Core's records and the driver only its own out of turn (Dickson, 2026-12-04); a request's or due's ticket in the variant that awaits it, whose drop cancels it, its job in the line included (Claude, 2026-12-05); the terminal monitor, owner of every terminal's model, the one monitor this phase builds; one map and one removal per owner; each focus-line entry's behaviours and their facts, chosen at its commit; sleep mode a field of the application's record.
 - [ ] Out-of-turn input as NVDA: a key's speech cut a queued job, say-all stopping inside it, and a modifier's cut of another kind than `Command`, so that Control after Down Arrow does not end its caret watch; a desktop switch a queued focus that ends a caret watch and no other wait.
 - [ ] Tickets, kinds of job and the front view: every request has exactly one answer path, Core's one request mechanism; dropping the owner's ticket cancels the request; a half-second check gives up what the user has left.
 - [ ] Release by held views computed from Core's references.
-- [ ] The listener walks a kept element's ancestors by plain calls, never by a remote program.
-- [ ] Reader roots and workers: threads hold no state, a worker's arena holds its COM objects, a completion carries its worker generation; executors generic over `Platform` so the simulator runs them.
-- [ ] The supervisor's root as a pure state machine, with the clock and I/O completions as inputs. Readiness is Core's decision, announced once its keyboard hook is installed, the listener's desktop follow is registered and its first focus commits (Claude, 2026-12-04; design.md, "Core").
 - [ ] `features.rs`, the one central list declaring the enums features extend; `machinery/` and `features/<area>/` folders; built-in extensions under `extensions/builtin/<module>/` with their own `locale/` folders.
 - [x] Per-read types generated from the property table, so a property not asked for does not compile.
 - [ ] Phrases defined where spoken with `msg!`, the English file generated and other languages checked against its keys.
@@ -74,7 +83,7 @@ Decisions waiting for Dickson:
 - [ ] The guardian ([design](../design/guardian.md)): `verbatim.exe` starts and restarts Core; Core's one panic path releasing held keys in order; the single instance and replacement through a private namespace (C6, C2's startup names); the launch rules; the end of the session; hang detection from Core's stamps; old children exiting before their replacements; the restart breaker with its last restart without extensions, then shutdown; dumps of Core written from outside; Windows Error Reporting's dialog suppressed for a fast-fail; a memory cap on Core (A2); the 1-second silence budget; MSAA calls cancelled through COM; the `WM_QUIT` filter removed (C6).
 - [ ] Containment's and the guardian's tests: a unit test panics or throws at each kind of edge and asserts its stated outcome; the keyboard hook is reinstalled after its removal; a forced native crash in an outpost, the listener and the synthesizer host each leaves a dump in Verbatim's folder and no Windows Error Reporting entry; injected faults for a panic on Core's thread, a panic in Core's shell I/O, another Core thread's panic, a Core crash and a Core hang each speak the focus again, with the time to speech recorded; the breaker shuts Verbatim down on the third crash within 120 seconds; a Low-integrity process cannot stop or replace Verbatim; wake-ups and processor time measured before and after.
 - [ ] After a Core restart the new supervisor holds launches until the guardian reports the old children gone, at most its grace, and a first focus read waiting for its outpost then ends with its stated outcome rather than silently.
-- [ ] Lints and unsafe ([design](../design/lints-and-unsafe.md)): the panic-free lints workspace-wide in `[workspace.lints.clippy]`, no fallback that could only be a logic bug, `unsafe_code` denied outside the wrapper crates, bounds on walks, lists and strings applications control (U2 to U4), generated tests and fuzzing at the parsers (X12). Tests: the hostile mockapp mode and the wide-row terminal test pass within their stated bounds, and each parser has its generated tests and a fuzz target in CI.
+- [ ] Lints and unsafe ([design](../design/lints-and-unsafe.md)): the panic-free lints workspace-wide in `[workspace.lints.clippy]`, no fallback that could only be a logic bug, `unsafe_code` denied outside the wrapper crates, bounds on walks, lists and strings applications control (U2 to U4). Tests: the hostile mockapp mode and the wide-row terminal test pass within their stated bounds.
 
 ### Recorder, trace and simulator
 
@@ -85,8 +94,6 @@ Decisions waiting for Dickson:
 - [ ] The test corpus kept current by a one-way converter per format change and a CI load check; ad-hoc dumps carry no compatibility.
 - [ ] The cost of world capture per event at the worst case (a terminal flood, a busy web page), measured before it stays on in live runs.
 - [ ] The world server, written once in Rust with a C interface, with its conformance test.
-- [ ] The simulator: seeded scheduler, choices, shrinking with the seed stored with the commit, fault kinds, invariants checked every run (every request ends once, every `Out` record has a live owner, element counts bounded in a long world), the interleaving mode.
-- [ ] Generated worlds under the four rules: cited evidence, measured timing, failures counting only when reproduced live, headless NVDA judging.
 
 ### Verification tooling
 
@@ -131,10 +138,7 @@ The prototype is the model's real test. A third change to the design of the queu
 - [ ] The world server and `Platform`, the listener's and outpost's roots and executors under the simulator, on the Explorer world, recorded by `verbatim-event-record`, which is kept until world capture records the prototype's worlds.
 - [ ] Headless NVDA on the same world, compared step by step.
 - [ ] World capture of mockapp's UI Automation dialog and the Explorer steps, checked against live NVDA captures.
-- [ ] Fault profiles and the world-change check over the slice's sequences: a focus change, an outpost generation ending, an application exiting.
-- [ ] The real shells: Windows `Platform`, pipes and the supervisor; the slice's scenarios live.
 - [ ] The two worked examples built and their lines and outside touches measured against the 2-times target.
-- [ ] The first built-in extension on the slice: File Explorer's tab switch. Waits for Dickson's review of the extension API.
 
 ### Replaced and removed
 
@@ -156,6 +160,8 @@ Each tool, crate, command or harness the rewrite replaces, with its replacement 
 - [ ] mockapp's tests that drive Core: removed area by area once that area's recordings pass, the matrix covers its calls and their regression cases are carried; mockapp itself stays as a scripted provider for live API tests and recordings.
 - [ ] UI Automation read shapes (`crates/verbatim-uia/src/shape/`) and the `xtask` shapes check (`xtask/src/shapes.rs`): replaced by per-read types generated from the property table; deleted when the readers' reads are table-driven.
 - [ ] `verbatim-model`'s request list (`Op` in `crates/verbatim-model/src/batch.rs`): split into the shared step list with typed answers; rewritten in the model crate at the prototype's start.
+- [ ] The old step executors, `crates/verbatim-uia-rops/src/batch/` and `crates/verbatim-ia2/src/batch.rs` with its text steps, which run the old `Op`: deleted with the old outpost, never wrapped under `Platform`, so that one step list remains (Dickson, 2026-12-06).
+- [ ] `verbatim_model::protocol::Responder`, which `verbatim-gui` and `verbatim-speech` use: moved before the old `protocol/` module is deleted (Dickson, 2026-12-06).
 - [ ] Hand-maintained message ids and `.ftl` strings in `crates/verbatim-i18n`: replaced by `msg!` phrases with a generated English file; converted feature by feature.
 - [ ] Terminal reading in `crates/verbatim-text`: moves into Core's `features/terminal/` in the product phase; segmentation stays in `verbatim-text`.
 - [ ] `crates/verbatim-speech`'s priority lanes and shared locks: replaced by the speech process's one root in the product phase.
@@ -220,6 +226,7 @@ The crates the rewrite keeps (Dickson, 2026-12-03). Each is checked before the r
 - [ ] `crates/verbatim-config`, whose settings format is a public contract.
 - [ ] `crates/verbatim-control`, a public contract: `Registry` beside `Connections` made one record per connection, and `SpeechHistory`'s `None` standing for two states.
 - [ ] `crates/verbatim-process`.
+- [ ] The Windows shims in `crates/verbatim-app` (`clipboard.rs`, `datetime.rs`, `strokes.rs`, `session_lock.rs`, `screen_reader_flag.rs`, `error_sound.rs`), kept as each gets a new sink for its posts in the new shells (Dickson, 2026-12-06).
 - [ ] `crates/verbatim-agent`.
 - [ ] `crates/verbatim-term-sim`, until terminal recordings cover its cases.
 - [ ] `crates/verbatim-test-console`.
@@ -253,22 +260,12 @@ Generated from the port list; each is built in the slice and its NVDA recording 
 
 - [ ] `EditableText.caret_moveByLine`: Up, Down, Page Up, Page Down, Control+Home and Control+End: moves the caret and speaks the line. Keys: `kb:upArrow`, `kb:downArrow`, `kb:pageUp`, `kb:pageDown`, `kb:control+home`, `kb:control+end`. `nvda/source/editableText.py:267`. Core: prototype slice: a caret key. Verbatim has it: test-coverage "Caret keys".
 
-#### Terminals
-
-- [ ] `LiveText.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:420`. Core: prototype slice: terminal output. Verbatim has it: test-coverage "Terminals: New output and floods".
-- [ ] `Terminal.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:532`. Core: prototype slice: terminal output. Verbatim has it: test-coverage "Terminals: New output and floods".
-
-#### Review and navigation (Core, decided later)
-
-- [ ] `review_currentLine`: Reports the line of the current navigator object where the review cursor is situated. If this key is pressed twice, the current line will be spelled. Pressing three times will spell the line using character descriptions. Keys: `kb:numpad8`, `kb(laptop):NVDA+shift+.`. `nvda/source/globalCommands.py:1975`. Core: prototype slice: a review key. Verbatim has it: test-coverage "Current line".
-- [ ] `sayAll`: Reads from the system caret up to the end of the text, moving the caret as it goes. Keys: `kb(desktop):NVDA+downArrow`, `kb(laptop):NVDA+a`. `nvda/source/globalCommands.py:2661`. Core: prototype slice: say-all. Verbatim has it: test-coverage "Say all from caret".
-
 ## Verification
 
-- Scenarios: the slice's three sequences live (a focus change, an outpost generation ending, an application exiting), three runs each; the startup and exit scenario; a caret key, a review key, say-all and terminal output in Notepad and a console, each recorded in NVDA's two runs with the recorder beside it and replayed onto Verbatim.
+- Scenarios: the slice's three sequences live (a focus change, an outpost generation ending, an application exiting), three runs each; the startup and exit scenario; a caret key in Notepad, recorded in NVDA's two runs with the recorder beside it and replayed onto Verbatim.
 - Recordings: mockapp's UI Automation dialog and File Explorer's steps, checked against live NVDA captures.
 - Matrix cells: the focus slice's steps (focus read, ancestors, the foreground, follow) for UI Automation plain and remote and MSAA, and every remote-program kind in the contract suite.
-- Live applications: File Explorer, Notepad and the console host.
+- Live applications: File Explorer and Notepad.
 
 ## Exit
 
@@ -278,6 +275,6 @@ Generated from the port list; each is built in the slice and its NVDA recording 
 
 ## Progress
 
-Parity: 0 of 10 NVDA items in scope.
+Parity: 0 of 6 NVDA items in scope.
 
 Out of scope: 0 rows of this phase fall under the rulings of 2026-12-03 (discontinued applications' modules, the add-on store, usage statistics).

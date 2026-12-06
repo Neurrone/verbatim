@@ -1,6 +1,6 @@
 # Product
 
-The product phase rebuilds today's Verbatim on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; terminals, with terminal reading in Core; keys, with Core's key line sending the held caret key (Dickson, 2026-12-04); the speech and audio pipeline as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own. At its end Verbatim does everything today's product does, with every NVDA behaviour in these areas ported or ruled. It depends on the [skeleton](skeleton.md).
+The product phase rebuilds today's Verbatim on the skeleton, area by area against NVDA: focus and announcements; text and editing over the text interface; review and navigation, with the review key; say-all; terminals, with terminal reading in Core and terminal output; keys, with Core's key line sending the held caret key (Dickson, 2026-12-04); the speech and audio pipeline as one root; hung and flooding applications; outpost retirement; the settings everyday use needs; the small parity items; and the security fixes that need no phase of their own. At its end Verbatim does everything today's product does, with every NVDA behaviour in these areas ported or ruled. It depends on the [skeleton](skeleton.md).
 
 ## Rules that apply
 
@@ -33,6 +33,23 @@ Decisions waiting for Dickson:
 - Every new settings-file key, a public contract; `[reader] caret_move_timeout_ms` is approved (Dickson, 2026-11-19).
 
 ## The work
+
+The areas, in the order their prerequisites land (Dickson, 2026-12-06), each with its lane ([the roadmap](../roadmap.md), "Lanes and schedule") and what its old code on the `pre-rewrite` tag is: "reuse after check" for code kept once it passes the check the skeleton's "Kept after a check" describes, "reference only" for code read for its rules and written again. Verbatim's own features go with the area each belongs to.
+
+- Event intake, with applications and sleep mode: the Core lane, after the skeleton's live focus. Reference only: the old listener's NVDA-matched WinEvent filters.
+- MSAA, UI Automation and window objects: the Core lane, after the Windows `Platform`. Reuse after check: the object maps in `verbatim-ia2` and `verbatim-uia`.
+- Focus and announcements, with dialogs: the Core lane, after the objects. Reference only: old Core's announcements, changes, progress bars and focus rules, and the old reader rules' dialog text.
+- Text and editing, on the text interface's product half: the Core lane, after the prototype's half. Reuse after check: old Core's pure text functions, `verbatim-text`'s segmentation, and the text calls in `verbatim-ia2` and `verbatim-uia-rops`. Reference only: old Core's editing.
+- Native lists, trees and tables: the Core lane, after window-message text and MSAA objects. Reuse after check: `verbatim-ia2`'s list view. Reference only: old Core's details.
+- Review and navigation, with the review key: the Core lane, after the text interface's product half and the navigator's record, which the state plan shapes first. Reference only: old Core's review text and navigator.
+- Say-all: the Core lane, after the speech process with say-all's resumption. Reference only: old Core's say-all.
+- Keys and typing: the Core lane, after the keys design. Reuse after check: `verbatim-input` and `verbatim-input-windows`.
+- Terminals, with terminal output: the Core lane, after the terminal monitor (the skeleton's records) and the keys design. Reference only: `verbatim-text`'s terminal reading, for the kept features; today's row model is not reused.
+- Speech and audio, the speech process as one root: the Windows lane, after the skeleton wires in today's `verbatim-speech`. Reuse after check: the audio, WASAPI and synthesizer crates, and speech's driver contract, escapes and theme presenter. Reference only: speech's manager.
+- Hung and flooding applications, and outpost retirement: the Windows lane, after the supervisor's root. Reuse after check: the supervisor's process launch. Reference only: its retirement and old Core's supervisor policy.
+- Verbatim's own windows and the settings everyday use needs: the Windows lane, after the live shells. Reuse after check: `verbatim-gui` and `verbatim-config`.
+- Security: the Windows lane, after containment. Reuse after check: `verbatim-process` and `verbatim-control`.
+- Small parity items: the Core lane, after review.
 
 ### NVDA's behaviour
 
@@ -303,6 +320,8 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 - [ ] `toggleReportDynamicContentChanges`: Toggles on and off the reporting of dynamic content changes, such as new text in dos console windows. Keys: `kb:NVDA+5`. `nvda/source/globalCommands.py:3374`. Core: toggle of a hot-path feature (extensions-first.md). Verbatim has it: test-coverage "Report new output".
 - [ ] `Terminal.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/behaviors.py:519`. Core: base behaviours, event speech (extensions-first.md). Verbatim has it: test-coverage "Focus announcement".
 - [ ] `Terminal.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/behaviors.py:523`. Core: base behaviours, event speech (extensions-first.md). Not in Verbatim yet.
+- [ ] `LiveText.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:420`. Core: terminals. Verbatim has it: test-coverage "Terminals: New output and floods".
+- [ ] `Terminal.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:532`. Core: terminals. Verbatim has it: test-coverage "Terminals: New output and floods".
 - [ ] `EnhancedTermTypedCharSupport.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/behaviors.py:572`. Core: base behaviours, event speech (extensions-first.md). Verbatim has it: test-coverage "Typed character echo".
 - [ ] `EnhancedTermTypedCharSupport.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:591`. Core: base behaviours, event speech (extensions-first.md). Verbatim has it: test-coverage "Terminals: New output and floods".
 - [ ] `EnhancedTermTypedCharSupport.flush_queuedChars`: Enter, Tab and the like in a terminal: speaks the typed characters held back. Keys: `kb:enter`, `kb:numpadEnter`, `kb:tab`, `kb:control+c`, `kb:control+d`, `kb:control+pause`. `nvda/source/NVDAObjects/behaviors.py:605`. Core: base behaviours, event speech (extensions-first.md). Verbatim has it: test-coverage "Typing in terminals".
@@ -385,6 +404,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 - [ ] `review_activate`: Performs the default action on the current navigator object (example: presses it if it is a button). Keys: `kb:NVDA+numpadEnter`, `kb(laptop):NVDA+enter`. `nvda/source/globalCommands.py:1862`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Activate".
 - [ ] `review_top`: Moves the review cursor to the top line of the current navigator object and speaks it. Keys: `kb:shift+numpad7`, `kb(laptop):NVDA+control+home`. `nvda/source/globalCommands.py:1913`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Top".
 - [ ] `review_previousLine`: Moves the review cursor to the previous line of the current navigator object and speaks it. Keys: `kb:numpad7`, `kb(laptop):NVDA+upArrow`. `nvda/source/globalCommands.py:1939`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Previous line".
+- [ ] `review_currentLine`: Reports the line of the current navigator object where the review cursor is situated. If this key is pressed twice, the current line will be spelled. Pressing three times will spell the line using character descriptions. Keys: `kb:numpad8`, `kb(laptop):NVDA+shift+.`. `nvda/source/globalCommands.py:1975`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Current line".
 - [ ] `review_nextLine`: Moves the review cursor to the next line of the current navigator object and speaks it. Keys: `kb:numpad9`, `kb(laptop):NVDA+downArrow`. `nvda/source/globalCommands.py:2001`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Next line".
 - [ ] `review_previousPage`: Moves the review cursor to the previous page of the current navigator object and speaks it. Keys: `kb:NVDA+pageUp`, `kb(laptop):NVDA+shift+pageUp`. `nvda/source/globalCommands.py:2040`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Review previous and next page".
 - [ ] `review_nextPage`: Moves the review cursor to the next page of the current navigator object and speaks it. Keys: `kb:NVDA+pageDown`, `kb(laptop):NVDA+shift+pageDown`. `nvda/source/globalCommands.py:2074`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Review previous and next page".
@@ -401,6 +421,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 - [ ] `review_endOfSelection`: Moves the review cursor to the last character of the selection, and speaks it. Keys: `kb:NVDA+alt+end`. `nvda/source/globalCommands.py:2445`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Selection start and end".
 - [ ] `review_currentSymbol`: Reports the symbol where the review cursor is positioned. Pressed twice, shows the symbol and the text used to speak it in browse mode. `nvda/source/globalCommands.py:2482`. Core: review and navigation command; borderline, decided later. Not in Verbatim yet.
 - [ ] `review_sayAll`: Reads from the review cursor up to the end of the current text, moving the review cursor as it goes. Keys: `kb:numpadPlus`, `kb(laptop):NVDA+shift+a`. `nvda/source/globalCommands.py:2649`. Core: say-all command; borderline, decided later. Verbatim has it: test-coverage "Say all from review".
+- [ ] `sayAll`: Reads from the system caret up to the end of the text, moving the caret as it goes. Keys: `kb(desktop):NVDA+downArrow`, `kb(laptop):NVDA+a`. `nvda/source/globalCommands.py:2661`. Core: say-all command; borderline, decided later. Verbatim has it: test-coverage "Say all from caret".
 - [ ] `readStatusLine`: Reads the current application status bar. `nvda/source/globalCommands.py:3038`. Core: status bar; borderline, decided later. Not in Verbatim yet.
 - [ ] `spellStatusLine`: Spells the current application status bar. `nvda/source/globalCommands.py:3056`. Core: status bar; borderline, decided later. Not in Verbatim yet.
 - [ ] `copyStatusLine`: Copies content of the status bar of current application to the clipboard. `nvda/source/globalCommands.py:3073`. Core: status bar; borderline, decided later. Not in Verbatim yet.
@@ -413,7 +434,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 - [ ] `review_copy`: If pressed once, the text from the previously set start marker up to and including the current position of the review cursor is selected. If pressed twice, the text is copied to the clipboard. Keys: `kb:NVDA+f10`. `nvda/source/globalCommands.py:4190`. Core: review and navigation command; borderline, decided later. Verbatim has it: test-coverage "Select then copy".
 - [ ] `navigatorObject_nextInFlow`: Moves to the next object in a flattened view of the object navigation hierarchy. Keys: `kb:NVDA+numpad3`, `kb(laptop):shift+NVDA+]`. Local layouts (15 bindings: ar, bs, ca, da, de, es, fi, fr, gl, hr, it, pt_PT, sr, tr, uk), matched as NVDA's key layouts, the `gestures.ini` file of each NVDA locale folder. `nvda/source/globalCommands.py:4616`. Core: review and navigation command; borderline, decided later. Not in Verbatim yet.
 - [ ] `navigatorObject_previousInFlow`: Moves to the previous object in a flattened view of the object navigation hierarchy. Keys: `kb:NVDA+numpad9`, `kb(laptop):shift+NVDA+[`. Local layouts (15 bindings: ar, bs, ca, da, de, es, fi, fr, gl, hr, it, pt_PT, sr, tr, uk), matched as NVDA's key layouts, the `gestures.ini` file of each NVDA locale folder. `nvda/source/globalCommands.py:4654`. Core: review and navigation command; borderline, decided later. Not in Verbatim yet.
-- [ ] Local layouts for `review_currentLine` (its command is in another checklist): `kb(laptop):shift+NVDA+ز` (ar), `kb(laptop):NVDA+shift+.` (fa), `kb(laptop):nvda+shift+;` (fr), `kb(laptop):NVDA+shift+ю` (ru), `kb(laptop):NVDA+shift+ю` (uk); the `gestures.ini` file of each NVDA locale folder. port: key layouts are matched for familiarity.
+- [ ] Local layouts for `review_currentLine` (its command is above): `kb(laptop):shift+NVDA+ز` (ar), `kb(laptop):NVDA+shift+.` (fa), `kb(laptop):nvda+shift+;` (fr), `kb(laptop):NVDA+shift+ю` (ru), `kb(laptop):NVDA+shift+ю` (uk); the `gestures.ini` file of each NVDA locale folder. port: key layouts are matched for familiarity.
 - [ ] Setting `reviewCursor.simpleReviewMode`, `boolean(default=True)`. `nvda/source/config/configSpec.py:295`. port: review cursor. Not in Verbatim yet.
 - [ ] Setting `reviewCursor.followFocus`, `boolean(default=True)`. `nvda/source/config/configSpec.py:296`. port: review cursor. Not in Verbatim yet.
 - [ ] Setting `reviewCursor.followCaret`, `boolean(default=True)`. `nvda/source/config/configSpec.py:297`. port: review cursor. Verbatim has it: test-coverage "Follow caret toggle".
@@ -545,7 +566,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] The rebuild's structural rules: the reading lives in the facts of the committed focus's `Terminal` behaviour, so no second reset path exists; the terminal stores no fence, cut time, spoken flag or follow token and asks the queue at its entry's turn; every answer and queue policy names the terminal's case with no catch-all; reading never waits on speech, nor speech on reading.
 - [ ] Before the build: a recording confirming the screen ends at the document's end in both terminals, and NVDA captures for every expectation that moves to NVDA's speech.
 - [ ] The skip count exact where that is easy and cheap, otherwise an estimate (Dickson, 2026-11-20).
-- [ ] The comparison of an old and a new screen bounded below quadratic time (U5), with generated invariant tests: it gives back the new screen exactly.
+- [ ] The comparison of an old and a new screen bounded below quadratic time (U5), with a unit test that it gives back the new screen exactly.
 - [ ] The cases each scenario or test pins: a lost read answered by one whole-document read; Enter erasing a grey suggestion not speaking the input line again; Up Arrow then "e" typed before the recalled line is read; Backspace erasing "o", Control+Backspace erasing "tw", and tab completion; a caret ahead of the typing; a trimmed caret line taller than the kept screen; late colours; a review command's history read placed by its start.
 - [ ] The console host's say-all repeating one row: a unit that does not contain its point taken as the end of the text, judged by a unit test, a mockapp provider whose expansion clamps, and a console host step from a fresh NVDA capture.
 - [ ] A console host write that leaves the cursor in place raises no text change: confirmed on the installed build, then NVDA followed, which has the same gap.
@@ -587,11 +608,10 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] An MSAA alert (an alert-role object raising its alert event) spoken at NOW priority, interrupting queued speech (`nvda/source/NVDAObjects/IAccessible/__init__.py:2025`; Dickson, 2026-11-19).
 - [ ] Long utterances: with OneCore and eSpeak NG, the time to first audio, the host's memory and that cancelling stops it, measured for a text of 100,000 characters; if that confirms OneCore synthesizing a whole utterance first, long utterances go to the synthesizer in pieces split at sentence or clause boundaries, each synthesized while the one before plays, every piece keeping its marks (Dickson, 2026-11-09).
 - [ ] The audio stream stays awake after speech, writing silence, for a configurable period, 30 seconds by default as NVDA's, and keeps running while an utterance is unfinished; a push wakes the audio thread only for an utterance's first record, a cancel or a pause (Dickson, 2026-10-08).
-- [ ] The mixer's decisions tested pass by pass on the fake device, with generated invariants (every utterance ends once, a cancel ends only older ones, nothing plays after its cancel, marks in order, a waiting producer always woken); threading tests stay on the real threads, waiting only on evidence; the producer's room check made exact.
+- [ ] The mixer's decisions tested pass by pass on the fake device, checking its invariants (every utterance ends once, a cancel ends only older ones, nothing plays after its cancel, marks in order, a waiting producer always woken); threading tests stay on the real threads, waiting only on evidence; the producer's room check made exact.
 - [ ] Key press to first audio measured for NVDA and Verbatim on one machine; then a larger device buffer (NVDA asks for 400 ms, `nvda/nvdaHelper/local/wasapi.cpp`, against Verbatim's 40 ms) and the 10 ms start threshold, which NVDA lacks, tried; cancelling keeps Stop and Reset; the engine period trial.
 - [ ] The earcon re-mix: speech that starts while an earcon plays is mixed into audio not yet played, so an indication's sound and its speech start together and cancelling an utterance cancels both; the latency ledger stops counting earlier speech's tail as "mixer and device".
 - [ ] The device running dry in the middle of an utterance, logged in passing runs, explained.
-- [ ] Generated tests for OneCore's WAV and mark parsing (any bytes: no panic, no read past the end) and eSpeak NG's mark splitting (every sample delivered once, marks in order).
 - [ ] Speech moved to another audio device while the default refuses Verbatim (A5), tested with the default held in exclusive mode; a cut string known to speech (U4).
 - [ ] Synthesizer escapes covering control and NUL characters (J1), tested with SSML, NULs and control characters spoken as text by both built-in drivers.
 
@@ -656,6 +676,6 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 
 ## Progress
 
-Parity: 0 of 392 NVDA items in scope (14 more ruled not applicable).
+Parity: 0 of 396 NVDA items in scope (14 more ruled not applicable).
 
 Out of scope: 0 rows of this phase fall under the rulings of 2026-12-03 (discontinued applications' modules, the add-on store, usage statistics).
