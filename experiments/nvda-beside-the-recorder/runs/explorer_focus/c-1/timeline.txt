@@ -1,0 +1,42 @@
++0ms nvda Say(1, "Desktop list")
++50ms nvda Say(2, "NVDA not selected 3 of 11")
++845ms nvda Said(1)
++2860ms nvda Said(2)
++12892ms open a folder in File Explorer, brought forward: "verbatim-e2e-explorer_focus-explorer-folder-mxc6pveu"
++13614ms nvda Cancel
++13760ms nvda Say(3, "verbatim-e2e-explorer_focus-explorer-folder-mxc6pveu - File Explorer")
++14499ms nvda Say(4, "Items View list")
++14522ms nvda Say(5, "Inner not selected 1 of 4")
++18391ms nvda Said(3)
++19377ms nvda Said(4)
++20871ms nvda Said(5)
++30896ms keys [downarrow]
++30898ms nvda Cancel
++31238ms nvda Say(6, "alpha 2 of 4")
++32193ms nvda Said(6)
++42221ms keys [downarrow]
++42223ms nvda Cancel
++42620ms nvda Say(7, "beta 3 of 4")
++43571ms nvda Said(7)
++53592ms keys [uparrow]
++53594ms nvda Cancel
++53958ms nvda Say(8, "alpha 2 of 4")
++54909ms nvda Said(8)
++64933ms keys [uparrow]
++64938ms nvda Cancel
++65252ms nvda Say(9, "Inner 1 of 4")
++66077ms nvda Said(9)
++76105ms keys [enter]
++76107ms nvda Cancel
++77237ms nvda Say(10, "Items View list")
++77240ms nvda Say(11, "delta not selected")
++78230ms nvda Said(10)
++79296ms nvda Said(11)
++89315ms keys [backspace]
++89316ms nvda Cancel
++90588ms nvda Say(12, "Items View list")
++90632ms nvda Say(13, "Inner 1 of 4")
++91584ms nvda Said(12)
++92394ms nvda Said(13)
++112491ms nvda Cancel
++112881ms nvda Sound("exit")

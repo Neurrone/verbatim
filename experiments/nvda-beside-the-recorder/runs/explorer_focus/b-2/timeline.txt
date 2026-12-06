@@ -1,0 +1,36 @@
++0ms nvda Say(1, "Desktop list")
++46ms nvda Say(2, "NVDA not selected 3 of 11")
++835ms nvda Said(1)
++2847ms nvda Said(2)
++12881ms open a folder in File Explorer, brought forward: "verbatim-e2e-explorer_focus-explorer-folder-mxc6jsll"
++13885ms nvda Cancel
++13938ms nvda Say(3, "verbatim-e2e-explorer_focus-explorer-folder-mxc6jsll - File Explorer")
++14625ms nvda Say(4, "Items View list")
++14642ms nvda Say(5, "Inner not selected 1 of 4")
++18681ms nvda Said(3)
++19670ms nvda Said(4)
++21176ms nvda Said(5)
++31214ms keys [downarrow]
++31224ms nvda Cancel
++31578ms nvda Say(6, "alpha 2 of 4")
++32532ms nvda Said(6)
++42556ms keys [downarrow]
++42560ms nvda Cancel
++43035ms nvda Say(7, "beta 3 of 4")
++43989ms nvda Said(7)
++54022ms keys [uparrow]
++54024ms nvda Cancel
++54473ms nvda Say(8, "alpha 2 of 4")
++55426ms nvda Said(8)
++65456ms keys [uparrow]
++65465ms nvda Cancel
++65801ms nvda Say(9, "Inner 1 of 4")
++66615ms nvda Said(9)
++76639ms keys [enter]
++76656ms nvda Cancel
++78258ms nvda Say(10, "Items View list")
++78265ms nvda Say(11, "Working on it...")
++79243ms nvda Said(10)
++80136ms nvda Said(11)
++138057ms nvda Cancel
++138480ms nvda Sound("exit")

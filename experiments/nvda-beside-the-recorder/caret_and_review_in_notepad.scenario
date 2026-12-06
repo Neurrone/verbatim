@@ -1,0 +1,9 @@
+# A caret key in Notepad, then the review key that reads the line.
+local-only its snapshot awaits its first NVDA runs and live run
+fixture notepad text=two-lines.txt
+
+body
+press downarrow
+  until caret 17
+press numpad8
+  until handled

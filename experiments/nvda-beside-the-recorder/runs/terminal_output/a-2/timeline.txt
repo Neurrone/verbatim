@@ -1,0 +1,45 @@
++0ms nvda Say(1, "Desktop list")
++113ms nvda Say(2, "NVDA not selected 3 of 11")
++924ms nvda Said(1)
++2891ms nvda Said(2)
++12925ms launch a window: WindowsTerminal.exe, its window titled "verbatim-e2e-terminal_output-windows-terminal-mxc5wa5d" brought forward
++16061ms nvda Cancel
++16100ms nvda Say(3, "verbatim-e2e-terminal_output-windows-terminal-mxc5wa5d window")
++16197ms nvda Say(4, "verbatim-e2e-terminal_output-windows-terminal-mxc5wa5d terminal")
++20131ms nvda Said(3)
++24213ms nvda Said(4)
++34229ms let the shell write its first prompt
++34305ms nvda Say(5, "ready>")
++34978ms nvda Said(5)
++44998ms text "echo hello"
++45004ms nvda Cancel
++45040ms nvda Say(6, "e")
++45041ms nvda Say(7, "c")
++45042ms nvda Say(8, "h")
++45042ms nvda Say(9, "o")
++45045ms nvda Say(10, "space")
++45046ms nvda Say(11, "h")
++45046ms nvda Say(12, "e")
++45046ms nvda Say(13, "l")
++45047ms nvda Say(14, "l")
++45047ms nvda Say(15, "o")
++45053ms nvda Say(16, "echo hello")
++45315ms nvda Said(6)
++45647ms nvda Said(7)
++46011ms nvda Said(8)
++46344ms nvda Said(9)
++46756ms nvda Said(10)
++47124ms nvda Said(11)
++47394ms nvda Said(12)
++47743ms nvda Said(13)
++48057ms nvda Said(14)
++48359ms nvda Said(15)
++49038ms nvda Said(16)
++59063ms keys [enter]
++59065ms nvda Cancel
++59130ms nvda Say(17, "hello                                                                                                                   ")
++59131ms nvda Say(18, "ready>                                                                                                                  ")
++59553ms nvda Said(17)
++60218ms nvda Said(18)
++80313ms nvda Cancel
++80669ms nvda Sound("exit")
