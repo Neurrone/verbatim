@@ -1,6 +1,8 @@
 //! The platform over the world server: every call answered from a recorded
 //! world, as Windows answers the ones it stands for.
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -560,13 +562,16 @@ impl Platform for WorldPlatform {
         })
     }
 
-    fn has_provider(&mut self, window: WindowHandle) -> bool {
+    fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
         if self.busy.contains(&window) {
-            return false;
+            return Ok(ProviderAnswer::TimedOut);
         }
-        let facts = self.read(|server, now| server.window(now, Hwnd(window.0)));
-        // A window that has gone has none.
-        facts.is_ok_and(|facts| facts.uia_server_side)
+        let facts = self.read(|server, now| server.window(now, Hwnd(window.0)))?;
+        Ok(if facts.uia_server_side {
+            ProviderAnswer::Provider
+        } else {
+            ProviderAnswer::NoProvider
+        })
     }
 
     fn hung(&mut self, window: WindowHandle) -> bool {

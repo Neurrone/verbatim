@@ -32,8 +32,9 @@ nothing.
   call changes.
 - `message` sends only an `IntegerMessage`, a message whose parameters are
   integers; another is a defect, and is not sent.
-- `has_provider` is the raw probe, which answers no provider for a probe that
-  timed out, was refused, or found no window.
+- `provider` is the raw probe, parsed by `RawProbe::answer`: a provider,
+  none, a timeout or a failed message, each its own `ProviderAnswer`; a
+  window gone fails the call, and a probe the gate refused is refused.
 - `register` opens a registration of `verbatim-uia`'s keyed by the follow's
   request number, made on its registering thread, so no handle lives on a
   worker: the desktop's for the listener (the focus handler, then the global

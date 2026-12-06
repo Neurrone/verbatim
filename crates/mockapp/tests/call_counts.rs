@@ -57,6 +57,8 @@ mod common;
 #[path = "common/harness.rs"]
 mod harness;
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, mpsc};
@@ -1926,7 +1928,7 @@ fn an_outposts_probe_that_finds_a_provider_makes_no_connection() {
             answer
                 .probes
                 .iter()
-                .map(|probe| probe.provider)
+                .map(|probe| probe.answer == ProviderAnswer::Provider)
                 .collect::<Vec<_>>(),
             vec![true; probes],
             "the {label} request's probes"

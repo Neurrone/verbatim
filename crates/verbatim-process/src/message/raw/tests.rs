@@ -1,4 +1,5 @@
 use crate::transport::{Parts, read_frame};
+use verbatim_model::request::ProviderAnswer;
 
 use verbatim_model::WindowHandle;
 
@@ -199,7 +200,7 @@ fn a_batchs_answers_round_trip_through_the_raw_section() {
             probes: vec![Probe {
                 window: WindowHandle(0x10),
                 thread: 7,
-                provider: true,
+                answer: ProviderAnswer::Provider,
                 began_us: 8,
             }],
             detail: "slow".to_owned(),

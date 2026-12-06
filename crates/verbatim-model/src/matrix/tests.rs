@@ -240,7 +240,7 @@ fn a_read_that_cannot_miss_needs_no_missing_outcome() {
     );
     assert_eq!(
         outcomes(RowKind::Read, "UiaProvider", msaa),
-        ["value", "gone"]
+        ["value", "missing", "gone"]
     );
     assert_eq!(
         outcomes(RowKind::Read, "Name", msaa),

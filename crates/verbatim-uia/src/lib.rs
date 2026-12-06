@@ -84,7 +84,7 @@ pub use element::{ElementExt, WalkerExt, containing_grid, elements_of, runtime_i
 pub use focus::FocusCallback;
 pub use mta::{InMta, Mta};
 pub use nearest::{nearest_window_handle, nearest_window_lookup};
-pub use probe::{RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, raw_probe, raw_probe_verdict};
+pub use probe::{RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, Unprobed, raw_probe, raw_probe_verdict};
 pub use registry::{Interning, NodeIdRegistry, Released};
 pub use shape::{
     Absent, Agile, Ancestor, AncestorGates, ById, Cached, Cell, ComboBoxRefresh, Covers,

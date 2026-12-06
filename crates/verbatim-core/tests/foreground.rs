@@ -12,6 +12,8 @@ mod desk;
 #[path = "support/readers.rs"]
 mod readers;
 
+use verbatim_model::request::ProviderAnswer;
+
 use desk::{App, Desk, Heard, LISTENER, follow, queued, values_of};
 use readers::Found;
 use verbatim_model::event_kind::EventKind;
@@ -244,7 +246,7 @@ fn focus_tell(app: App, win: Win, via: Via, number: u64, at_us: u64) -> Event {
                 probe: Some(verbatim_model::request::Probe {
                     window: WindowHandle(win.top + 1),
                     thread: 41,
-                    provider: true,
+                    answer: ProviderAnswer::Provider,
                     began_us: at_us,
                 }),
                 keyboard_focus: Some(Read::Answered(true)),

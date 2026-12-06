@@ -325,7 +325,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use verbatim_model::request::{Answer, Outcome, Reply, RequestNumber};
+    use verbatim_model::request::{Answer, Outcome, ProviderAnswer, Reply, RequestNumber};
     use verbatim_process::overlapped::{End, Flow, pipe};
 
     use super::*;
@@ -476,7 +476,7 @@ mod tests {
         let probe = verbatim_model::request::Probe {
             window: verbatim_model::WindowHandle(0x0001_0203),
             thread: 4_096,
-            provider: true,
+            answer: ProviderAnswer::Provider,
             began_us: 1_000_000_000,
         };
         let probes = vec![probe; verbatim_process::transport::MAX_FRAME_BYTES / 40];

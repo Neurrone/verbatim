@@ -10,6 +10,8 @@ mod common;
 #[path = "common/harness.rs"]
 mod harness;
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::time::Duration;
 
 use common::outpost::{CandidateKind, Depth, FocusOutcome, FocusReply};
@@ -191,7 +193,7 @@ fn every_probe_a_request_made_is_told() {
     assert_eq!(
         probes
             .iter()
-            .map(|probe| (probe.window, probe.provider))
+            .map(|probe| (probe.window, probe.answer == ProviderAnswer::Provider))
             .collect::<Vec<_>>(),
         [(WindowHandle(island.0 as u64), true)],
         "the island's probe is told, and the host, given, is not probed"

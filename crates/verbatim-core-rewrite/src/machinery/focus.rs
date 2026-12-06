@@ -1547,11 +1547,7 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
             // 1371 to 1378); the job judges by its own probe, as NVDA's
             // check answers its own.
             write_probes(&mut cx, process, vec![probe]);
-            if probe.provider {
-                Backend::Uia
-            } else {
-                Backend::Msaa
-            }
+            probe.answer.backend()
         };
         if backend == Backend::Uia {
             return Ok(());
@@ -1661,7 +1657,7 @@ fn native(cx: &mut Cx, event: &Event) -> bool {
     }
     match cx.read_for(standing_on, (process, window)) {
         Some(backend) => backend == Backend::Uia,
-        None => probe.is_some_and(|probe| probe.provider),
+        None => probe.is_some_and(|probe| probe.answer.backend() == Backend::Uia),
     }
 }
 

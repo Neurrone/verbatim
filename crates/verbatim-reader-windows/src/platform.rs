@@ -19,7 +19,7 @@ use windows::core::Interface;
 use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
 use verbatim_model::peer::{RequestNumber, Running, Time};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{HeldIds, MsaaIds, ProgramOf};
+use verbatim_model::request::{HeldIds, MsaaIds, ProgramOf, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
@@ -537,8 +537,13 @@ impl<M: Programs> Platform for WinPlatform<M> {
         })
     }
 
-    fn has_provider(&mut self, window: WindowHandle) -> bool {
-        verbatim_uia::raw_probe(isize::from(window)).has_provider()
+    fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
+        verbatim_uia::raw_probe(isize::from(window))
+            .answer()
+            .map_err(|unprobed| match unprobed {
+                verbatim_uia::Unprobed::Gone => CallError::Gone,
+                verbatim_uia::Unprobed::Abandoned => CallError::Refused,
+            })
     }
 
     fn hung(&mut self, window: WindowHandle) -> bool {

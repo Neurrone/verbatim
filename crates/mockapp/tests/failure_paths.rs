@@ -14,6 +14,8 @@ mod common;
 #[path = "common/harness.rs"]
 mod harness;
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::sync::{Arc, mpsc};
 
 use verbatim_faults::Fault;
@@ -525,7 +527,7 @@ fn a_probe_that_timed_out_is_not_told_and_one_that_answered_is() {
     assert_eq!(
         probes
             .iter()
-            .map(|probe| (probe.window, probe.provider))
+            .map(|probe| (probe.window, probe.answer == ProviderAnswer::Provider))
             .collect::<Vec<_>>(),
         [(WindowHandle(island.0 as u64), true)],
         "the island's probe is told, and the host's, which timed out, is not"

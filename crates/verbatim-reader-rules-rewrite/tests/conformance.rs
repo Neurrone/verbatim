@@ -2,6 +2,8 @@
 //! recording says Windows does (`tests/worlds/readers.jsonl`).
 #![cfg(feature = "world")]
 
+use verbatim_model::request::ProviderAnswer;
+
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
@@ -163,8 +165,11 @@ fn windows_answer_with_no_call_into_them() {
         focus: Some(DOCUMENT),
     };
     assert_eq!(platform.foreground_thread(), Some(thread));
-    assert!(platform.has_provider(DOCUMENT));
-    assert!(!platform.has_provider(WindowHandle(33)));
+    assert_eq!(platform.provider(DOCUMENT), Ok(ProviderAnswer::Provider));
+    assert_eq!(
+        platform.provider(WindowHandle(33)),
+        Ok(ProviderAnswer::NoProvider)
+    );
 }
 
 #[test]

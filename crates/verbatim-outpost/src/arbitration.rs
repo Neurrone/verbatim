@@ -99,15 +99,15 @@ impl RequestVerdicts {
             .borrow()
             .iter()
             .filter_map(|(&hwnd, probed)| {
-                let provider = match probed.verdict {
-                    Verdict::Uia => true,
-                    Verdict::NotUia => false,
+                let answer = match probed.verdict {
+                    Verdict::Uia => verbatim_model::request::ProviderAnswer::Provider,
+                    Verdict::NotUia => verbatim_model::request::ProviderAnswer::NoProvider,
                     Verdict::Unknown => return None,
                 };
                 Some(verbatim_model::request::Probe {
                     window: verbatim_model::WindowHandle(u64::from_ne_bytes(hwnd.to_ne_bytes())),
                     thread: probed.thread?,
-                    provider,
+                    answer,
                     began_us: probed.began_us,
                 })
             })
@@ -302,6 +302,7 @@ fn lock(arbitrator: &Lock<Arbitrator>) -> LockGuard<'_, Arbitrator> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use verbatim_model::request::ProviderAnswer;
 
     /// The classes of a top-level window of class `class`.
     fn top(class: &str) -> WindowClasses {
@@ -429,7 +430,7 @@ mod tests {
             [verbatim_model::request::Probe {
                 window: verbatim_model::WindowHandle(u64::from_ne_bytes(desktop.to_ne_bytes())),
                 thread: verbatim_win32::window::window_thread(desktop),
-                provider: false,
+                answer: ProviderAnswer::NoProvider,
                 began_us: 1_000,
             }]
         );

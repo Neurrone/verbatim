@@ -394,7 +394,11 @@ fn probed(mut tell: Event, provider: bool, began_us: u64) -> Event {
     checked.probe = Some(verbatim_model::request::Probe {
         window: WindowHandle(5),
         thread: 41,
-        provider,
+        answer: if provider {
+            verbatim_model::request::ProviderAnswer::Provider
+        } else {
+            verbatim_model::request::ProviderAnswer::NoProvider
+        },
         began_us,
     });
     tell

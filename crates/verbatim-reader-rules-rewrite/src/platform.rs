@@ -7,7 +7,7 @@ use std::fmt::Debug;
 
 use verbatim_model::peer::{RequestNumber, Time};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
+use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::execute::Segment;
@@ -301,8 +301,8 @@ pub trait Platform: Sized {
     fn foreground(&mut self) -> Option<WindowHandle>;
     /// The windows of the foreground's thread.
     fn foreground_thread(&mut self) -> Option<ThreadWindows>;
-    /// Whether a window has a UI Automation provider.
-    fn has_provider(&mut self, window: WindowHandle) -> bool;
+    /// What a window answers a probe for a UI Automation provider.
+    fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer>;
     /// Whether Windows calls a window's application hung (`IsHungAppWindow`),
     /// so that only plain calls may read it.
     fn hung(&mut self, window: WindowHandle) -> bool;

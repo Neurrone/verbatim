@@ -357,20 +357,16 @@ pub enum MsaaRead {
 
 impl MsaaRead {
     /// Whether the read can find no value while its object is there: false
-    /// for a read of the object's window from Windows, of the ids it was
-    /// reached at, or of the provider probe, whose every answer is a value,
-    /// so that each is absent only when its object or window is gone
-    /// (`docs/design/rewrite/scenarios.md`, "How each supported cell is
-    /// tested").
+    /// for a read of the object's window from Windows or of the ids it was
+    /// reached at, so that each is absent only when its object or window is
+    /// gone (`docs/design/rewrite/scenarios.md`, "How each supported cell
+    /// is tested"). The provider probe can miss: its window may not answer
+    /// in time.
     #[must_use]
     pub const fn can_miss(self) -> bool {
         !matches!(
             self,
-            Self::Window
-                | Self::WindowClass
-                | Self::WindowShown
-                | Self::Address
-                | Self::UiaProvider
+            Self::Window | Self::WindowClass | Self::WindowShown | Self::Address
         )
     }
 }

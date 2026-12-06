@@ -2,6 +2,8 @@
 //! (`verbatim-reader-rules-rewrite`'s `tests/worlds/readers.jsonl`), each
 //! effect asserted.
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::num::NonZeroU32;
 
 use verbatim_listener_logic_rewrite::{FOREGROUND_HOLD_US, Input, Listener};
@@ -567,7 +569,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
     let probe = Probe {
         window: WindowHandle(31),
         thread: 8124,
-        provider: true,
+        answer: ProviderAnswer::Provider,
         began_us: 0,
     };
     assert_eq!(checked.probe, Some(probe));

@@ -11,6 +11,8 @@
 //! thread that owns it. With neither, no verdict is in force, and a
 //! request naming the window carries "probe first".
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -79,11 +81,7 @@ impl BackendCache {
             thread: probe.thread,
         };
         let probed = Probed {
-            backend: if probe.provider {
-                Backend::Uia
-            } else {
-                Backend::Msaa
-            },
+            backend: probe.answer.backend(),
             began_us: probe.began_us,
         };
         let newer = self
@@ -103,7 +101,7 @@ impl BackendCache {
         self.record(&Probe {
             window: WindowHandle(key.handle),
             thread: key.thread,
-            provider: false,
+            answer: ProviderAnswer::NoProvider,
             began_us: sent_us,
         });
     }
@@ -176,7 +174,11 @@ mod tests {
         Probe {
             window: WindowHandle(KEY.handle),
             thread: KEY.thread,
-            provider,
+            answer: if provider {
+                ProviderAnswer::Provider
+            } else {
+                ProviderAnswer::NoProvider
+            },
             began_us,
         }
     }

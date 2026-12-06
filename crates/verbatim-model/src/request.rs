@@ -119,11 +119,45 @@ pub struct Probe {
     pub window: WindowHandle,
     /// The thread that owns it, which keys the verdict with the window.
     pub thread: u32,
-    /// Whether it answered with a provider; a probe that timed out did
-    /// not.
-    pub provider: bool,
+    /// What the window answered.
+    pub answer: ProviderAnswer,
     /// When the probe began, in microseconds on the run's shared clock.
     pub began_us: u64,
+}
+
+/// What a window answered a [`Probe`], parsed where the probe is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ProviderAnswer {
+    /// It has a UI Automation provider NVDA uses.
+    Provider,
+    /// It answered with no provider, or with one NVDA does not use.
+    NoProvider,
+    /// It did not answer within the probe's wait, or Windows judged its
+    /// thread hung and did not wait.
+    TimedOut,
+    /// Windows refused or failed the message.
+    Failed,
+}
+
+impl ProviderAnswer {
+    /// The API a window that answered so is read through
+    /// (`docs/parity/backends.md`, "The UIA provider probe").
+    #[must_use]
+    #[expect(
+        clippy::match_same_arms,
+        reason = "each answer says what it decides, so that a new answer is decided too"
+    )]
+    pub const fn backend(self) -> crate::Backend {
+        match self {
+            Self::Provider => crate::Backend::Uia,
+            Self::NoProvider => crate::Backend::Msaa,
+            // A window too busy to answer is read through MSAA, as NVDA's
+            // cancelled check answers "no provider".
+            Self::TimedOut => crate::Backend::Msaa,
+            // As NVDA's helper answers "no provider" on an error.
+            Self::Failed => crate::Backend::Msaa,
+        }
+    }
 }
 
 /// How long a probe's answer stands from the probe's start, in
@@ -1251,6 +1285,26 @@ pub enum QueueEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_provider_is_read_through_ui_automation() {
+        let read = [
+            ProviderAnswer::Provider,
+            ProviderAnswer::NoProvider,
+            ProviderAnswer::TimedOut,
+            ProviderAnswer::Failed,
+        ]
+        .map(ProviderAnswer::backend);
+        assert_eq!(
+            read,
+            [
+                crate::Backend::Uia,
+                crate::Backend::Msaa,
+                crate::Backend::Msaa,
+                crate::Backend::Msaa
+            ]
+        );
+    }
 
     fn node_read(number: u64) -> NodeRead {
         NodeRead {

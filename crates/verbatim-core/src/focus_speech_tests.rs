@@ -2,6 +2,8 @@
 //! queue ([`crate::desk_tests`]): the focus's own words, the containers it
 //! enters, and its name, value, state and description changing.
 
+use verbatim_model::request::ProviderAnswer;
+
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue};
 use verbatim_model::{
     NodeDetails, NodeSnapshot, Role, SegmentContent, SpeechPriority, State, StateSet,
@@ -2308,7 +2310,7 @@ fn a_focus_whose_verdict_lapses_before_the_listener_read_probes_again_at_the_com
             probes: vec![Probe {
                 window: ONE.window(),
                 thread: 41,
-                provider: true,
+                answer: ProviderAnswer::Provider,
                 began_us: desk.at_us + 500,
             }],
             detail: String::new(),

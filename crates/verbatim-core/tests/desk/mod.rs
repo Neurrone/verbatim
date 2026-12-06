@@ -9,6 +9,8 @@
 
 #![allow(dead_code, reason = "each test file uses part of the support")]
 
+use verbatim_model::request::ProviderAnswer;
+
 use crate::readers::{self, Found};
 use verbatim_model::batch::{AncestorsEnd, Op, Subject};
 use verbatim_model::request::Question;
@@ -495,7 +497,7 @@ pub fn focus_tell(app: App, number: u64, at_us: u64) -> Event {
             probe: Some(verbatim_model::request::Probe {
                 window: app.window(),
                 thread: 41,
-                provider: true,
+                answer: ProviderAnswer::Provider,
                 began_us: at_us,
             }),
             keyboard_focus: Some(Read::Answered(true)),

@@ -4,6 +4,8 @@
 //! `docs/porting/state.md`, "Core: `Application`, one per process", and
 //! ADR 0003, "A UI Automation focus read").
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
@@ -130,7 +132,11 @@ fn uia_focus(
     let probe = probe.map(|provider| Probe {
         window: WindowHandle(WINDOW),
         thread: 41,
-        provider,
+        answer: if provider {
+            ProviderAnswer::Provider
+        } else {
+            ProviderAnswer::NoProvider
+        },
         began_us: 0,
     });
     let checked = Checked {
@@ -157,7 +163,11 @@ fn provider(rig: &mut Rig, provider: bool, began_us: u64) {
     let probe = Probe {
         window: WindowHandle(WINDOW),
         thread: 41,
-        provider,
+        answer: if provider {
+            ProviderAnswer::Provider
+        } else {
+            ProviderAnswer::NoProvider
+        },
         began_us,
     };
     let answer = PropertyAnswer {
@@ -420,7 +430,7 @@ fn probed_walk(rig: &Rig, ancestors: Vec<NodeRead>, end: WalkEnd) -> Done {
     let probe = Probe {
         window: WindowHandle(WINDOW),
         thread: 41,
-        provider: false,
+        answer: ProviderAnswer::NoProvider,
         began_us: rig.now.0,
     };
     Done::Ancestors(Ancestry {

@@ -31,10 +31,8 @@ struct Application {
 }
 
 /// A window's API verdict, from a probe begun at `at`: it stands for half a
-/// second from then ([`probe_stands`]).
-// TODO(port): a probe that failed apart from one that found no provider,
-// once a reader tells them apart; each is MSAA, as NVDA's helper returns
-// false on an error (`UIAHandler/__init__.py` 1206 to 1365).
+/// second from then ([`probe_stands`]); each answer's API is
+/// [`ProviderAnswer::backend`](verbatim_model::request::ProviderAnswer::backend)'s.
 #[derive(Clone, Copy, Debug)]
 struct Verdict {
     by: Backend,
@@ -80,11 +78,7 @@ impl Applications {
             let Some(application) = self.by_process.get_mut(&process) else {
                 return;
             };
-            let by = if probe.provider {
-                Backend::Uia
-            } else {
-                Backend::Msaa
-            };
+            let by = probe.answer.backend();
             let at = Time(probe.began_us);
             application
                 .backends

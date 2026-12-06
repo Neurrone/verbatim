@@ -2060,8 +2060,12 @@ mod tests {
         let checked = first.checked.as_ref().expect("checked");
         let probe = checked.probe.expect("the desktop window probed");
         assert_eq!(
-            (probe.window, probe.thread, probe.provider),
-            (desktop, desktop_thread, false)
+            (probe.window, probe.thread, probe.answer),
+            (
+                desktop,
+                desktop_thread,
+                verbatim_model::request::ProviderAnswer::NoProvider
+            )
         );
         // A window the probe finds read through MSAA still has its
         // keyboard-focus reads made: Core judges the verdict.

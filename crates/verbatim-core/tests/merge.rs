@@ -21,6 +21,7 @@ use desk::{
 use readers::Found;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
+use verbatim_model::request::ProviderAnswer;
 use verbatim_model::request::{Instance, NodeRead, NodeWindow, Outcome, Probe, Question, Reader};
 use verbatim_model::tell::{Checked, Event, EventObject, Payload, TellWindow};
 use verbatim_model::{
@@ -103,7 +104,7 @@ fn alert(object: i32) -> Event {
             probe: Some(Probe {
                 window: alert_window(),
                 thread: 41,
-                provider: false,
+                answer: ProviderAnswer::NoProvider,
                 began_us: 0,
             }),
             keyboard_focus: None,

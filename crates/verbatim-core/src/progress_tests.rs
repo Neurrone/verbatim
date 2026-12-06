@@ -159,7 +159,11 @@ fn uia_bar(percent: &str, relation: Relation, (process, provider): (Pid, bool)) 
             probe: Some(Probe {
                 window: WindowHandle(5),
                 thread: 41,
-                provider,
+                answer: if provider {
+                    verbatim_model::request::ProviderAnswer::Provider
+                } else {
+                    verbatim_model::request::ProviderAnswer::NoProvider
+                },
                 began_us: 900,
             }),
             keyboard_focus: None,

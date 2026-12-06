@@ -5,6 +5,8 @@
 //! change told by the outpost following the committed focus. Each step
 //! returns every effect it had, as [`Heard`].
 
+use verbatim_model::request::ProviderAnswer;
+
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
@@ -432,7 +434,7 @@ pub(crate) fn focus_tell(app: App, number: u64, at_us: u64) -> Event {
             probe: Some(verbatim_model::request::Probe {
                 window: app.window(),
                 thread: 41,
-                provider: true,
+                answer: ProviderAnswer::Provider,
                 began_us: at_us,
             }),
             keyboard_focus: Some(Read::Answered(true)),

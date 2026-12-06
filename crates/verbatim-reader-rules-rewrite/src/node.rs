@@ -1,6 +1,8 @@
 //! Objects: finding the one a step names, its nearest window, and the steps
 //! around it.
 
+use verbatim_model::request::ProviderAnswer;
+
 use verbatim_model::peer::batch::{Known, Redirect, Relation, Route, Verdict, WalkEnd, WindowOf};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, NodeWindow, Probe, ProgramOf, RouteStep};
@@ -128,25 +130,31 @@ pub fn backend_by_class<P: Platform>(platform: &mut P, window: WindowHandle) -> 
 /// Whether a window's provider is one NVDA uses, asked of the window
 /// (`UIAHandler/__init__.py` 1344 to 1361): a list view's only from Windows
 /// Forms.
-fn has_usable_provider<P: Platform>(platform: &mut P, window: WindowHandle) -> bool {
-    platform.has_provider(window)
-        && platform.window(window).is_some_and(|facts| {
-            let class = facts.class.as_str();
-            verbatim_model::class::normalize(class) != "SysListView32"
-                || class.starts_with("WindowsForms10.")
-        })
+fn usable<P: Platform>(platform: &mut P, window: WindowHandle) -> bool {
+    platform.window(window).is_some_and(|facts| {
+        let class = facts.class.as_str();
+        verbatim_model::class::normalize(class) != "SysListView32"
+            || class.starts_with("WindowsForms10.")
+    })
 }
 
-/// A provider probe of `window`, timed from its start, `None` when the window
-/// has gone: one call into its application, which a busy one answers as
-/// having no provider when the probe times out.
-pub fn probe<P: Platform>(platform: &mut P, window: WindowHandle) -> Option<Probe> {
+/// A provider probe of `window`, timed from its start: one call into its
+/// application, which a busy one does not answer in time. A provider NVDA
+/// does not use is none.
+///
+/// # Errors
+///
+/// When the window has gone, or the call is refused.
+pub fn probe<P: Platform>(platform: &mut P, window: WindowHandle) -> Call<Probe> {
     let began_us = platform.now().0;
-    let provider = has_usable_provider(platform, window);
-    Some(Probe {
+    let answer = match platform.provider(window)? {
+        ProviderAnswer::Provider if !usable(platform, window) => ProviderAnswer::NoProvider,
+        answer => answer,
+    };
+    Ok(Probe {
         window,
-        thread: platform.window(window)?.thread,
-        provider,
+        thread: platform.window(window).ok_or(CallError::Gone)?.thread,
+        answer,
         began_us,
     })
 }
@@ -511,14 +519,12 @@ impl<P: Platform> Finder<'_, P> {
         if let Some(verdict) = verdicts.into_iter().find(|it| it.window == window) {
             return Api::Of(verdict.backend);
         }
-        let probe = probe(self.platform, window);
-        let provider = probe.is_some_and(|probe| probe.provider);
+        // A probe that told nothing reads the window through MSAA, as one
+        // that found no provider.
+        let probe = probe(self.platform, window).ok();
+        let backend = probe.map_or(Backend::Msaa, |probe| probe.answer.backend());
         crossing.probes.extend(probe);
-        Api::Of(if provider {
-            Backend::Uia
-        } else {
-            Backend::Msaa
-        })
+        Api::Of(backend)
     }
 
     /// A node's ancestors, nearest first, and where the walk ended: the

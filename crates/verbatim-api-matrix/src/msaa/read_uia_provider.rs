@@ -1,7 +1,9 @@
 //! `read UiaProvider` through MSAA: the provider probe of the node's
-//! window, whose every answer is a value, so it has no `missing` outcome.
+//! window, one `WM_GETOBJECT` into its application. A probe the window does
+//! not answer in time is its `missing` outcome.
 
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::request::ProviderAnswer;
 
 use crate::common::{Api, Child, MockApp, after_gone, property, read, values};
 
@@ -14,10 +16,31 @@ fn value() {
     let Some(PropertyValue::Probe(probe)) = probe else {
         panic!("{probe:?}");
     };
-    assert_eq!((probe.window, probe.provider), (app.window(), false));
+    assert_eq!(
+        (probe.window, probe.answer),
+        (app.window(), ProviderAnswer::NoProvider)
+    );
 }
 
-/// The read makes no call into the application: an object gone where it
+/// A window that answers later than the probe waits has its own answer,
+/// which the API decision reads as no provider.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn missing() {
+    let mut app = MockApp::start(Api::Msaa);
+    // Past the probe's wait (`UIA_RAW_PROBE_TIMEOUT_MS`).
+    app.apply("slow 3200");
+    let probe = property(&app, Child::Notes, PropertyId::UiaProvider);
+    let Some(PropertyValue::Probe(probe)) = probe else {
+        panic!("{probe:?}");
+    };
+    assert_eq!(
+        (probe.window, probe.answer),
+        (app.window(), ProviderAnswer::TimedOut)
+    );
+}
+
+/// The probe asks the object's window, not the object: an object gone where it
 /// stands is named by its window and ids, so the probe of its window
 /// answers as before.
 #[test]
@@ -31,5 +54,8 @@ fn gone() {
     let [Some(PropertyValue::Probe(probe))] = read.as_slice() else {
         panic!("{outcome:?}");
     };
-    assert_eq!((probe.window, probe.provider), (app.window(), false));
+    assert_eq!(
+        (probe.window, probe.answer),
+        (app.window(), ProviderAnswer::NoProvider)
+    );
 }

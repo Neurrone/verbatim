@@ -13,6 +13,7 @@ use super::*;
 use crate::batch::Relation;
 use crate::event_kind::EventKind;
 use crate::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId};
+use crate::request::ProviderAnswer;
 use crate::request::{FollowGroup, HeldIds, MsaaIds};
 use crate::tell::Read as Answered;
 use crate::{Pid, WindowHandle};
@@ -120,7 +121,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     let probe = crate::request::Probe {
         window: WindowHandle(9),
         thread: 2,
-        provider: false,
+        answer: ProviderAnswer::NoProvider,
         began_us: 4,
     };
     let walked = Ancestry {

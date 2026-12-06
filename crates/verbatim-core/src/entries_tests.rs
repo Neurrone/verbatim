@@ -3,6 +3,8 @@
 //! an entry with no read, and the paused function rebuilt from the state
 //! after a clone or a dump.
 
+use verbatim_model::request::ProviderAnswer;
+
 use verbatim_model::batch::{AncestorsEnd, Batch, Op, Subject};
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
@@ -87,7 +89,7 @@ pub(crate) fn uia_tell(runtime: i32, kept: Vec<(ElementToken, Read<bool>)>) -> E
             probe: Some(Probe {
                 window: WindowHandle(5),
                 thread: 41,
-                provider: true,
+                answer: ProviderAnswer::Provider,
                 began_us: 900,
             }),
             keyboard_focus: Some(Read::Answered(true)),

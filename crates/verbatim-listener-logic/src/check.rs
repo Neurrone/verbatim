@@ -55,6 +55,8 @@
 //! tells reach it: the writer's merge can drop the earlier tell that
 //! carried it (`Waiting::merged` in the listener).
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::collections::BTreeMap;
 
 use verbatim_model::event_kind::EventKind;
@@ -314,10 +316,14 @@ pub fn check(
         } else {
             calls.calling(Call::Probe(window));
             let raw = calls.probe(window);
-            let probe = Probe {
-                provider: listener_provider(&classes, raw.provider),
-                ..raw
+            // A provider NVDA does not use is none.
+            let answer = match raw.answer {
+                ProviderAnswer::Provider if !listener_provider(&classes, true) => {
+                    ProviderAnswer::NoProvider
+                }
+                answer => answer,
             };
+            let probe = Probe { answer, ..raw };
             record.record(window, probe);
             probe
         });
@@ -402,7 +408,11 @@ mod tests {
                 Answer::Provider(provider) => Probe {
                     window: WindowHandle::from(window),
                     thread: 7,
-                    provider,
+                    answer: if provider {
+                        ProviderAnswer::Provider
+                    } else {
+                        ProviderAnswer::NoProvider
+                    },
                     began_us: self.now_us,
                 },
                 answer => panic!("the probe answered {answer:?}"),
@@ -526,7 +536,7 @@ mod tests {
                 probe: Some(Probe {
                     window: WindowHandle(5),
                     thread: 7,
-                    provider: true,
+                    answer: ProviderAnswer::Provider,
                     began_us: 1_000,
                 }),
                 keyboard_focus: Some(Read::Answered(false)),
@@ -696,7 +706,7 @@ mod tests {
                 probe: Some(Probe {
                     window: WindowHandle(5),
                     thread: 7,
-                    provider: false,
+                    answer: ProviderAnswer::NoProvider,
                     began_us: 1_000,
                 }),
                 keyboard_focus: Some(Read::Answered(false)),
@@ -721,7 +731,7 @@ mod tests {
                 probe: Some(Probe {
                     window: WindowHandle(5),
                     thread: 7,
-                    provider: false,
+                    answer: ProviderAnswer::NoProvider,
                     began_us: 1_000,
                 }),
                 keyboard_focus: Some(Read::Answered(false)),
@@ -739,7 +749,7 @@ mod tests {
         let recorded = Probe {
             window: WindowHandle(5),
             thread: 7,
-            provider: true,
+            answer: ProviderAnswer::Provider,
             began_us: 1_000,
         };
         record.record(5, recorded);
@@ -797,13 +807,19 @@ mod tests {
                 Some(Probe {
                     window: WindowHandle(5),
                     thread: 7,
-                    provider: counted,
+                    answer: if counted {
+                        ProviderAnswer::Provider
+                    } else {
+                        ProviderAnswer::NoProvider
+                    },
                     began_us: 1_000,
                 }),
                 "{raw}"
             );
             assert_eq!(
-                record.standing(5, 1_000).map(|probe| probe.provider),
+                record
+                    .standing(5, 1_000)
+                    .map(|probe| probe.answer == ProviderAnswer::Provider),
                 Some(counted),
                 "{raw}"
             );

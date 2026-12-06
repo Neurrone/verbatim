@@ -1763,7 +1763,11 @@ fn probe(provider: bool, began_us: u64) -> verbatim_model::request::Probe {
     verbatim_model::request::Probe {
         window: PROBED.handle,
         thread: PROBED.thread,
-        provider,
+        answer: if provider {
+            verbatim_model::request::ProviderAnswer::Provider
+        } else {
+            verbatim_model::request::ProviderAnswer::NoProvider
+        },
         began_us,
     }
 }

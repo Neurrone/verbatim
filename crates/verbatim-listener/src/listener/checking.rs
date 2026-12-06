@@ -731,7 +731,14 @@ impl<R: WindowReads> CheckCalls for SenderCalls<'_, R> {
         Probe {
             window: WindowHandle::from(window),
             thread,
-            provider: verbatim_uia::raw_probe(window).has_provider(),
+            // A window gone, or a probe the gate refused, counts as one with
+            // no provider, as the listener has always counted it.
+            answer: match verbatim_uia::raw_probe(window).answer() {
+                Ok(answer) => answer,
+                Err(verbatim_uia::Unprobed::Gone | verbatim_uia::Unprobed::Abandoned) => {
+                    verbatim_model::request::ProviderAnswer::NoProvider
+                }
+            },
             began_us,
         }
     }

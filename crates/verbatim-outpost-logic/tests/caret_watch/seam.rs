@@ -20,6 +20,8 @@
 //! the model says the committed focus is the field (Core publishes the
 //! hook's view only to the shell, `caret_key::binding`).
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -548,7 +550,11 @@ impl Seam {
                     .then(|| Probe {
                         window: ask.window,
                         thread: 41,
-                        provider: self.kind == Kind::Notepad,
+                        answer: if self.kind == Kind::Notepad {
+                            verbatim_model::request::ProviderAnswer::Provider
+                        } else {
+                            verbatim_model::request::ProviderAnswer::NoProvider
+                        },
                         began_us: self.now,
                     })
                     .into_iter()
@@ -1019,7 +1025,7 @@ fn uia_focus(at: Us) -> Event {
             probe: Some(Probe {
                 window: WindowHandle(5),
                 thread: 41,
-                provider: true,
+                answer: ProviderAnswer::Provider,
                 began_us: at,
             }),
             keyboard_focus: Some(Read::Answered(true)),

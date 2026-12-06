@@ -542,8 +542,9 @@ shapes, are described in `books/dev/src/reference/crates/verbatim-outpost.md`.
   (or judged hung), `AccessDenied` (a window of higher integrity),
   `Gone`, or `Failed` with its error; `Abandoned` when an abandoned
   worker's gate refused it, no fact about the window, which the
-  arbitrator records nothing for. `RawProbe::has_provider` is true
-  only for `Provider`. The probe's memory cost in the application is
+  arbitrator records nothing for. `RawProbe::answer` parses it into the
+  model's `ProviderAnswer` (a provider, none, a timeout, or a failed
+  message), or `Unprobed` for a probe that told nothing of the window. The probe's memory cost in the application is
   risk 7 of `books/dev/src/explanation/design/listener-without-connections.md`.
 - The process-boundary and provider-process functions
   (`serving_process`, `served_by`, `is_top_level_window`,

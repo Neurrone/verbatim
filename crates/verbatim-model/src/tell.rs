@@ -300,6 +300,7 @@ impl Event {
 mod tests {
     use super::*;
     use crate::property::PropertyAnswer;
+    use crate::request::ProviderAnswer;
 
     fn facet(handle: u64, class: &str) -> WindowFacet {
         WindowFacet {
@@ -350,7 +351,7 @@ mod tests {
                 probe: Some(Probe {
                     window: WindowHandle(5),
                     thread: 41,
-                    provider: true,
+                    answer: ProviderAnswer::Provider,
                     began_us: 900,
                 }),
                 keyboard_focus: Some(Read::Answered(true)),

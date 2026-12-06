@@ -61,6 +61,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use verbatim_model::CallKind;
+use verbatim_model::request::ProviderAnswer;
 
 /// How long the raw probe waits for the window to answer: the "no" UIA's
 /// own probe gives a busy window comes after about as long, and a longer
@@ -95,14 +96,31 @@ pub enum RawProbe {
     Abandoned,
 }
 
+/// A probe that told nothing of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unprobed {
+    /// The window, or its thread, is gone.
+    Gone,
+    /// The worker making it was abandoned, so nothing was sent.
+    Abandoned,
+}
+
 impl RawProbe {
-    /// Whether the window has a server-side UIA provider. Every outcome but
-    /// [`RawProbe::Provider`] is a "no"; an outpost keeps a
-    /// [`RawProbe::TimedOut`] as an unknown verdict for its request alone,
-    /// and tells it to no one.
-    #[must_use]
-    pub fn has_provider(self) -> bool {
-        self == Self::Provider
+    /// What the window answered, parsed: any answer but the provider's is
+    /// none, and a window Windows will not message is a failed probe.
+    ///
+    /// # Errors
+    ///
+    /// [`Unprobed`] when the probe told nothing of the window.
+    pub const fn answer(self) -> Result<ProviderAnswer, Unprobed> {
+        Ok(match self {
+            Self::Provider => ProviderAnswer::Provider,
+            Self::Answered(_) => ProviderAnswer::NoProvider,
+            Self::TimedOut => ProviderAnswer::TimedOut,
+            Self::AccessDenied | Self::Failed(_) => ProviderAnswer::Failed,
+            Self::Gone => return Err(Unprobed::Gone),
+            Self::Abandoned => return Err(Unprobed::Abandoned),
+        })
     }
 }
 
@@ -210,38 +228,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_timeout_is_no_provider() {
+    fn a_timeout_is_its_own_answer() {
         let verdict = raw_probe_verdict(false, 0, ERROR_TIMEOUT.0);
         assert_eq!(verdict, RawProbe::TimedOut);
-        assert!(!verdict.has_provider());
+        assert_eq!(verdict.answer(), Ok(ProviderAnswer::TimedOut));
     }
 
     #[test]
-    fn a_refused_message_is_no_provider() {
+    fn a_refused_message_is_a_failed_probe() {
         let verdict = raw_probe_verdict(false, 0, ERROR_ACCESS_DENIED.0);
         assert_eq!(verdict, RawProbe::AccessDenied);
-        assert!(!verdict.has_provider());
+        assert_eq!(verdict.answer(), Ok(ProviderAnswer::Failed));
     }
 
     #[test]
-    fn a_dead_window_is_no_provider() {
+    fn a_dead_window_tells_nothing() {
         let verdict = raw_probe_verdict(false, 0, ERROR_INVALID_WINDOW_HANDLE.0);
         assert_eq!(verdict, RawProbe::Gone);
-        assert!(!verdict.has_provider());
+        assert_eq!(verdict.answer(), Err(Unprobed::Gone));
     }
 
     #[test]
     fn an_answer_of_zero_is_no_provider() {
         let verdict = raw_probe_verdict(true, 0, 0);
         assert_eq!(verdict, RawProbe::Answered(0));
-        assert!(!verdict.has_provider());
+        assert_eq!(verdict.answer(), Ok(ProviderAnswer::NoProvider));
     }
 
     #[test]
     fn an_answer_of_0x10000_is_a_provider() {
         let verdict = raw_probe_verdict(true, 0x1_0000, 0);
         assert_eq!(verdict, RawProbe::Provider);
-        assert!(verdict.has_provider());
+        assert_eq!(verdict.answer(), Ok(ProviderAnswer::Provider));
     }
 
     #[test]
@@ -252,6 +270,6 @@ mod tests {
         let answer: isize = -0x7ffb_fdff;
         let verdict = raw_probe_verdict(true, answer, 0);
         assert_eq!(verdict, RawProbe::Answered(answer));
-        assert!(!verdict.has_provider());
+        assert_eq!(verdict.answer(), Ok(ProviderAnswer::NoProvider));
     }
 }

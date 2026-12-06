@@ -755,7 +755,10 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
         probes.iter().map(|probe| probe.window).collect::<Vec<_>>(),
         [form]
     );
-    assert!(!probes[0].provider);
+    assert_eq!(
+        probes[0].answer,
+        verbatim_model::request::ProviderAnswer::NoProvider
+    );
     // The edit's window object, then the form's client and window object.
     let edit = WindowHandle(2_230_500);
     assert_eq!(probed_windows, [edit, form, form]);

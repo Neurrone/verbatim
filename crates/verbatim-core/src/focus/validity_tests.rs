@@ -4,6 +4,8 @@
 //! the overrides; and the agreement of the turn's walk with the pending
 //! judgement.
 
+use verbatim_model::request::ProviderAnswer;
+
 use std::collections::VecDeque;
 
 use verbatim_model::property::{PropertyAnswer, RuntimeId};
@@ -341,7 +343,7 @@ fn a_uia_focus_in_a_window_read_through_msaa_is_refused_by_the_verdict() {
     cache.record(&Probe {
         window: WindowHandle(5),
         thread: 41,
-        provider: false,
+        answer: ProviderAnswer::NoProvider,
         began_us: 900,
     });
     let none = versions(None);

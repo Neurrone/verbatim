@@ -489,7 +489,7 @@ impl<E: Clone> EventCheck<E> {
         if let Some(standing) = standing {
             return Some(*standing);
         }
-        probe(platform, window)
+        probe(platform, window).ok()
     }
 }
 
