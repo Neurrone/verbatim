@@ -307,3 +307,16 @@ than two minutes, `cargo xtask ci` included, in the background with
 `run_in_background`, do other work that does not touch what it builds, then
 end your turn with one line of text and no hand-back. Claude Code wakes you
 when the command ends, and your caller isn't told that you've finished.
+
+**A commit made with Git's plumbing breaks every checkout of main.** Text
+passed to `git mktree`, `git hash-object` or `git commit-tree` through a
+text-mode pipe on Windows, from Python with `text=True` or from PowerShell,
+has each newline turned into a carriage return and a newline, so every
+name in the tree gains a carriage return and the files vanish from the
+paths they had. A `lanes.md` claim built that way broke main. Claim or
+release in
+[`lanes.md`](https://github.com/Neurrone/verbatim/blob/main/lanes.md) with
+an ordinary commit: add a temporary worktree at `origin/main` with
+`--detach`, edit the file there and commit it, check that
+`git diff --stat origin/main HEAD` names only `lanes.md`, push with
+`git push origin HEAD:main`, and remove the worktree.
