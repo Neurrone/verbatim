@@ -1018,14 +1018,23 @@ fn take_reported(
     Taken::Continue
 }
 
-/// Whether this process has finished UIA's first-time setup; see
-/// [`ensure_ready`].
-static UIA_READY: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+/// UIA's first-time setup in this process: not done, or done with the
+/// process's hold on the multithreaded apartment that keeps it
+/// ([`ensure_ready`], [`release_mta_usage`]).
+enum Setup {
+    /// No thread has finished the setup, or the hold was given back.
+    NotDone,
+    /// The setup has finished, and the apartment is held by this cookie.
+    Done {
+        /// The cookie `CoIncrementMTAUsage` returned, as its pointer's
+        /// address, given back once by [`release_mta_usage`].
+        mta_usage: usize,
+    },
+}
 
-/// The cookie of the process's hold on the multithreaded apartment, taken
-/// by the first-time setup ([`ensure_ready`]) and given back by
-/// [`release_mta_usage`].
-static MTA_USAGE: std::sync::Mutex<Option<usize>> = std::sync::Mutex::new(None);
+/// The process's UIA setup; its lock is held while the setup runs, so no
+/// other thread uses UIA until it has finished.
+static SETUP: std::sync::Mutex<Setup> = std::sync::Mutex::new(Setup::NotDone);
 
 /// Gives back the process's hold on COM's multithreaded apartment, which
 /// the first use of UIA took so the apartment, and UIA's setup with it,
@@ -1040,28 +1049,30 @@ static MTA_USAGE: std::sync::Mutex<Option<usize>> = std::sync::Mutex::new(None);
 /// up again. Does nothing when UIA was never used.
 pub fn release_mta_usage() {
     crate::subscribe::end_registering_thread();
-    let mut ready = UIA_READY
+    let mut setup = SETUP
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let cookie = MTA_USAGE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
-    if let Some(cookie) = cookie {
-        // SAFETY: the cookie `CoIncrementMTAUsage` returned, given back
-        // once: it was taken out of the slot above.
-        let _ = unsafe {
-            windows::Win32::System::Com::CoDecrementMTAUsage(
-                windows::Win32::System::Com::CO_MTA_USAGE_COOKIE(cookie as *mut _),
-            )
-        };
+    if let Setup::Done { mta_usage } = std::mem::replace(&mut *setup, Setup::NotDone) {
+        give_back_mta_usage(mta_usage);
     }
-    *ready = false;
+}
+
+/// Gives back the hold on the multithreaded apartment whose cookie is
+/// `cookie`.
+fn give_back_mta_usage(cookie: usize) {
+    // SAFETY: a cookie `CoIncrementMTAUsage` returned, given back once:
+    // its one holder, a `Setup::Done` or a setup that failed, gives it up
+    // here.
+    let _ = unsafe {
+        windows::Win32::System::Com::CoDecrementMTAUsage(
+            windows::Win32::System::Com::CO_MTA_USAGE_COOKIE(cookie as *mut _),
+        )
+    };
 }
 
 /// Finishes UIA's first-time setup in this process before this thread uses
 /// UIA, doing it if no thread has: a client is created and a cache request
-/// built from it while holding [`UIA_READY`], so no other thread uses UIA
+/// built from it while holding [`SETUP`], so no other thread uses UIA
 /// until the setup has finished. The setup runs on a thread of its own,
 /// which leaves COM when it is done, so a thread that only probes never
 /// joins COM's multithreaded apartment: one that did, once the probe called
@@ -1078,53 +1089,55 @@ pub fn release_mta_usage() {
 /// # Errors
 ///
 /// Returns the COM error if the apartment, the first client, or its cache
-/// request cannot be set up; the next call tries again.
+/// request cannot be set up; the hold a failed setup took is given back,
+/// and the next call tries again.
 pub(crate) fn ensure_ready() -> windows::core::Result<()> {
-    let mut ready = UIA_READY
+    let mut setup = SETUP
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !*ready {
-        let setup = std::thread::Builder::new()
+    if matches!(*setup, Setup::NotDone) {
+        let thread = std::thread::Builder::new()
             .name("verbatim-uia-setup".to_owned())
-            .spawn(|| -> windows::core::Result<()> {
-                // SAFETY: keeps the apartment alive until
-                // `release_mta_usage` gives the cookie back.
+            .spawn(|| -> windows::core::Result<usize> {
+                // SAFETY: keeps the apartment alive until the cookie is
+                // given back, by `release_mta_usage` or below.
                 let cookie = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }?;
-                *MTA_USAGE
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cookie.0 as usize);
-                init_mta()?;
-                // SAFETY: as in `create_client`.
-                let result = unsafe {
-                    CoCreateInstance::<_, IUIAutomation>(
-                        &CUIAutomation8,
-                        None,
-                        CLSCTX_INPROC_SERVER,
-                    )
+                let mta_usage = cookie.0 as usize;
+                let result = init_mta().and_then(|()| {
+                    let result = first_client();
+                    // SAFETY: balances this thread's `init_mta`.
+                    unsafe { windows::Win32::System::Com::CoUninitialize() };
+                    result
+                });
+                if let Err(error) = result {
+                    give_back_mta_usage(mta_usage);
+                    return Err(error);
                 }
-                // Configured as every other client is, though it lives only
-                // for the setup; the process's timeouts are set through it,
-                // once, before any other client exists.
-                .and_then(|client| {
-                    enable_recovery_and_coalescing(&client.cast::<IUIAutomation6>()?)?;
-                    // CUIAutomation8 objects implement IUIAutomation2.
-                    set_process_timeouts(&client.cast::<IUIAutomation2>()?)?;
-                    Ok(client)
-                })
-                // SAFETY: a local call on the client just created, released
-                // before the thread leaves COM.
-                .and_then(|client| unsafe { client.CreateCacheRequest() }.map(drop));
-                // SAFETY: balances this thread's `init_mta`.
-                unsafe { windows::Win32::System::Com::CoUninitialize() };
-                result
+                Ok(mta_usage)
             })
             .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-        setup
+        let mta_usage = thread
             .join()
             .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))??;
-        *ready = true;
+        *setup = Setup::Done { mta_usage };
     }
     Ok(())
+}
+
+/// The setup's own client, on a thread in the multithreaded apartment:
+/// configured as every other client is, though it lives only for the
+/// setup; the process's timeouts are set through it, once, before any
+/// other client exists; and a cache request built from it, which finishes
+/// UIA's setup. The client is released before this returns.
+fn first_client() -> windows::core::Result<()> {
+    // SAFETY: as in `create_client`.
+    let client: IUIAutomation =
+        unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)? };
+    enable_recovery_and_coalescing(&client.cast::<IUIAutomation6>()?)?;
+    // CUIAutomation8 objects implement IUIAutomation2.
+    set_process_timeouts(&client.cast::<IUIAutomation2>()?)?;
+    // SAFETY: a local call on the client just created.
+    unsafe { client.CreateCacheRequest() }.map(drop)
 }
 
 /// Creates a UIA client on this thread, in the multithreaded apartment,

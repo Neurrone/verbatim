@@ -105,8 +105,12 @@ Public API:
   hook is set and removed on its own within the one set, never a second
   set on the thread, and it may be called from the thread's own callback,
   as the focus listener hooks and unhooks the console's events. The
-  set's hooks are kept in a thread-local beside its callback, so dropping
-  the `WinEventHook` removes whichever are hooked then.
+  thread's hook set is one record in a thread-local, since a hook
+  procedure has no context of its own: its callback, the kinds it was
+  installed for, each hook, the marker hook with its window and callback,
+  and the desktop name's hook. The hook procedure clones the callback out
+  of it before calling it, so a callback may narrow the set, and dropping
+  the `WinEventHook` removes whichever hooks are in it then.
 - `dialog` — `DialogObject`, the objects a dialog's own text is gathered
   from (`docs/nvda/object-model.md`, "A dialog's own text"; the gathering
   rule is `verbatim_reader_rules::dialog`'s, whose `DialogParent` and

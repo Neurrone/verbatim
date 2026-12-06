@@ -67,7 +67,9 @@ pub struct Released {
 }
 
 /// Maps UIA runtime IDs to stable [`NodeId`]s, and back for re-fetching,
-/// with a live-element cache per node (module doc).
+/// with a live-element cache per node (module doc): one record per kept
+/// node, holding its runtime id and its element, and an index of them by
+/// runtime id.
 ///
 /// Cloning shares the underlying tables and counter, so the focus callback
 /// thread and the worker mint from one consistent namespace.
@@ -79,9 +81,18 @@ pub struct NodeIdRegistry {
 
 #[derive(Default)]
 struct Inner {
-    forward: HashMap<Vec<i32>, NodeId>,
-    reverse: HashMap<NodeId, Vec<i32>>,
-    elements: HashMap<NodeId, Agile<Kept>>,
+    /// Each kept node's record.
+    nodes: HashMap<NodeId, Node>,
+    /// The index of [`Inner::nodes`] by runtime id, each entry naming the
+    /// node whose record holds that runtime id.
+    by_runtime_id: HashMap<Vec<i32>, NodeId>,
+}
+
+/// A kept node: the runtime id it was issued for, and the live element
+/// kept for it, when one is.
+struct Node {
+    runtime_id: Vec<i32>,
+    element: Option<Agile<Kept>>,
 }
 
 /// How a walk issues and looks up the nodes of the elements it reads: the
@@ -145,8 +156,9 @@ impl NodeIdRegistry {
     /// [`id_for`](Self::id_for), keeping `element`, when there is one, as
     /// the live element behind the returned node, as
     /// [`id_for_element`](Self::id_for_element) does, from an agile
-    /// reference already made; the element it replaces is returned, for
-    /// the caller to drop once no lock is held.
+    /// reference already made; the element it replaces, or `element`
+    /// itself when the node is not kept, is returned, for the caller to
+    /// drop once no lock is held.
     #[must_use]
     pub fn keep(
         &self,
@@ -155,23 +167,32 @@ impl NodeIdRegistry {
     ) -> (NodeId, Option<Agile<Kept>>) {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let id = Self::id_for_locked(&self.counter, &mut inner, runtime_id);
-        let replaced = match element {
-            Some(agile) if !runtime_id.is_empty() => inner.elements.insert(id, agile),
-            _ => None,
+        let replaced = match (element, inner.nodes.get_mut(&id)) {
+            (Some(agile), Some(node)) => node.element.replace(agile),
+            // An empty runtime id issues a node that is not kept, so
+            // neither is its element.
+            (agile, None) => agile,
+            (None, Some(_)) => None,
         };
         (id, replaced)
     }
 
     fn id_for_locked(counter: &AtomicU64, inner: &mut Inner, runtime_id: &[i32]) -> NodeId {
         if !runtime_id.is_empty()
-            && let Some(&id) = inner.forward.get(runtime_id)
+            && let Some(&id) = inner.by_runtime_id.get(runtime_id)
         {
             return id;
         }
         let id = NodeId::new(counter.fetch_add(1, Ordering::Relaxed));
         if !runtime_id.is_empty() {
-            inner.forward.insert(runtime_id.to_vec(), id);
-            inner.reverse.insert(id, runtime_id.to_vec());
+            inner.by_runtime_id.insert(runtime_id.to_vec(), id);
+            inner.nodes.insert(
+                id,
+                Node {
+                    runtime_id: runtime_id.to_vec(),
+                    element: None,
+                },
+            );
         }
         id
     }
@@ -183,7 +204,7 @@ impl NodeIdRegistry {
         self.inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .forward
+            .by_runtime_id
             .get(runtime_id)
             .copied()
     }
@@ -194,7 +215,7 @@ impl NodeIdRegistry {
         self.inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .reverse
+            .nodes
             .contains_key(&node)
     }
 
@@ -204,7 +225,7 @@ impl NodeIdRegistry {
         self.inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .reverse
+            .nodes
             .keys()
             .copied()
             .collect()
@@ -216,7 +237,7 @@ impl NodeIdRegistry {
     pub fn retain(&self, mut keep: impl FnMut(NodeId) -> bool) -> Released {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let gone: Vec<NodeId> = inner
-            .reverse
+            .nodes
             .keys()
             .copied()
             .filter(|&id| !keep(id))
@@ -224,10 +245,9 @@ impl NodeIdRegistry {
         let elements = gone
             .iter()
             .filter_map(|id| {
-                if let Some(runtime_id) = inner.reverse.remove(id) {
-                    inner.forward.remove(&runtime_id);
-                }
-                inner.elements.remove(id)
+                let node = inner.nodes.remove(id)?;
+                inner.by_runtime_id.remove(&node.runtime_id);
+                node.element
             })
             .collect();
         Released {
@@ -242,9 +262,9 @@ impl NodeIdRegistry {
         self.inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .reverse
+            .nodes
             .get(&node)
-            .cloned()
+            .map(|node| node.runtime_id.clone())
     }
 
     /// Returns the cached live element behind `node`, if one is cached. The
@@ -256,9 +276,9 @@ impl NodeIdRegistry {
         self.inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .elements
+            .nodes
             .get(&node)
-            .cloned()
+            .and_then(|node| node.element.clone())
     }
 
     /// Takes the cached live element behind `node` out of the cache —
@@ -271,8 +291,9 @@ impl NodeIdRegistry {
         self.inner
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .elements
-            .remove(&node)
+            .nodes
+            .get_mut(&node)
+            .and_then(|node| node.element.take())
     }
 
     /// Takes the cached live element behind `node` out of the cache if it
@@ -283,12 +304,9 @@ impl NodeIdRegistry {
     #[must_use]
     pub fn evict_element_if(&self, node: NodeId, element: &Agile<Kept>) -> Option<Agile<Kept>> {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if inner
-            .elements
-            .get(&node)
-            .is_some_and(|kept| kept.same_as(element))
-        {
-            inner.elements.remove(&node)
+        let kept = &mut inner.nodes.get_mut(&node)?.element;
+        if kept.as_ref().is_some_and(|kept| kept.same_as(element)) {
+            kept.take()
         } else {
             None
         }

@@ -29,6 +29,7 @@
 //! arrives, that every event raised before it has arrived too.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::com::CHILDID_SELF;
 
@@ -312,6 +313,10 @@ pub struct WinEvent {
 /// is to enqueue the event for handling elsewhere.
 pub type WinEventCallback = Box<dyn Fn(WinEvent, Option<&str>)>;
 
+/// A [`WinEventCallback`] as its hook set keeps it, cloned out before it
+/// is called.
+type SharedCallback = Rc<dyn Fn(WinEvent, Option<&str>)>;
+
 /// The `WinEvent` id of a sync marker ([`SyncMarker`]): an arbitrary id in
 /// the range Windows sets aside for events defined outside it, by the
 /// Accessibility Interoperability Alliance (`EVENT_AIA_START` to
@@ -386,40 +391,60 @@ pub fn event_clock() -> u32 {
     unsafe { GetTickCount() }
 }
 
-#[cfg(feature = "sync-marker")]
 thread_local! {
-    /// The window this thread's sync markers are raised on, and the
-    /// callback they are handed to, while its hook set hears them.
-    static MARKER_CALLBACK: RefCell<Option<(isize, SyncMarkerCallback)>> =
-        const { RefCell::new(None) };
-}
-
-thread_local! {
-    static CALLBACK: RefCell<Option<WinEventCallback>> = const { RefCell::new(None) };
-    /// The kinds this thread's hooks were installed for.
-    static KINDS: RefCell<Vec<WinEventKind>> = const { RefCell::new(Vec::new()) };
-    /// This thread's hook of the desktop window's name change, scoped to
-    /// csrss's process ([`WinEventKind::DesktopName`]), 0 while it has none:
-    /// the events it delivers are told apart by it.
-    static DESKTOP_NAME_HOOK: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
-    /// This thread's hook set: the process it is scoped to, and each raw
-    /// event hooked now with its hook, `None` while the thread has none.
+    /// This thread's hook set, `None` while the thread has none: the one
+    /// record of its hooks and of what they deliver to, which the hook
+    /// procedure reads, as Windows gives it no context of its own.
     static HOOKS: RefCell<Option<HookSet>> = const { RefCell::new(None) };
 }
 
-/// A thread's live hooks ([`HOOKS`]).
+/// A thread's live hooks ([`HOOKS`]): what they deliver to, the kinds they
+/// were installed for, and each hook. Dropping it removes every hook.
 struct HookSet {
+    /// Called with each wanted event, cloned out of the set before it is
+    /// called, so it may narrow the set ([`suspend_kinds`]).
+    callback: SharedCallback,
+    /// The kinds the set was installed for.
+    kinds: Vec<WinEventKind>,
+    /// The process the raw events' hooks are scoped to, 0 for every
+    /// process, as `SetWinEventHook` takes it.
     target_pid: u32,
+    /// Each raw event hooked now, with its hook.
     hooked: Vec<(u32, HWINEVENTHOOK)>,
-    /// The hook for this process's sync markers and the window they are
-    /// raised on, when the set hears them; never narrowed by
-    /// [`suspend_kinds`].
+    /// The hook for this process's sync markers, when the set hears them;
+    /// never narrowed by [`suspend_kinds`].
     #[cfg(feature = "sync-marker")]
-    marker: Option<(HWINEVENTHOOK, HWND)>,
+    marker: Option<Markers>,
     /// The hook of the desktop window's name change, scoped to csrss's
     /// process, when the set asked for [`WinEventKind::DesktopName`]; never
-    /// narrowed by [`suspend_kinds`].
+    /// narrowed by [`suspend_kinds`]. The events it delivers are told
+    /// apart by it.
     desktop_name: Option<HWINEVENTHOOK>,
+}
+
+/// A hook set's sync markers: their hook, the window they are raised on,
+/// and what each marker's ticket is handed to.
+#[cfg(feature = "sync-marker")]
+struct Markers {
+    hook: HWINEVENTHOOK,
+    window: HWND,
+    on_marker: Rc<dyn Fn(u64)>,
+}
+
+impl Drop for HookSet {
+    fn drop(&mut self) {
+        for &(_, hook) in &self.hooked {
+            unhook_event(hook);
+        }
+        #[cfg(feature = "sync-marker")]
+        if let Some(markers) = &self.marker {
+            unhook_event(markers.hook);
+            destroy_marker_window(markers.window);
+        }
+        if let Some(hook) = self.desktop_name {
+            unhook_event(hook);
+        }
+    }
 }
 
 /// The process that owns the desktop window, csrss.exe's in the session,
@@ -512,8 +537,8 @@ fn unhook_event(hook: HWINEVENTHOOK) {
 }
 
 /// A set of live out-of-context `WinEvent` hooks on the thread that
-/// installed it. Dropping it unhooks them and clears the thread-local
-/// callback.
+/// installed it. Dropping it removes the thread's hook set ([`HOOKS`]):
+/// its hooks, and what they deliver to.
 pub struct WinEventHook {
     /// The hooks are the installing thread's ([`HOOKS`]), so the set
     /// stays on that thread.
@@ -541,18 +566,14 @@ impl WinEventHook {
         kinds: &[WinEventKind],
         callback: WinEventCallback,
     ) -> Result<Self, String> {
-        let installed = CALLBACK.with(|slot| {
-            let mut slot = slot.borrow_mut();
-            if slot.is_some() {
-                return false;
-            }
-            *slot = Some(callback);
-            true
-        });
-        if !installed {
+        if HOOKS.with(|slot| slot.borrow().is_some()) {
             return Err("this thread already has a set of WinEvent hooks".to_owned());
         }
-        Self::install_set(target_pid, kinds)
+        let set = HookSet::install(target_pid, kinds, Rc::from(callback))?;
+        HOOKS.with(|slot| *slot.borrow_mut() = Some(set));
+        Ok(Self {
+            _thread_bound: std::marker::PhantomData,
+        })
     }
 
     /// Installs the hooks as [`WinEventHook::install`] does, and with them
@@ -578,93 +599,57 @@ impl WinEventHook {
         // A failure drops `set`, which removes every hook it made.
         let (hook, window) = hook_sync_markers()?;
         let hwnd = window.0 as isize;
-        MARKER_CALLBACK.with(|slot| *slot.borrow_mut() = Some((hwnd, on_marker)));
         HOOKS.with(|slot| {
             if let Some(hooks) = slot.borrow_mut().as_mut() {
-                hooks.marker = Some((hook, window));
+                hooks.marker = Some(Markers {
+                    hook,
+                    window,
+                    on_marker: Rc::from(on_marker),
+                });
             }
         });
         Ok((set, SyncMarker { hwnd }))
     }
+}
 
-    /// The hooks of [`WinEventHook::install`], once its callback is in.
-    fn install_set(target_pid: u32, kinds: &[WinEventKind]) -> Result<Self, String> {
-        KINDS.with(|slot| *slot.borrow_mut() = kinds.to_vec());
-        let undo = |hooked: Vec<(u32, HWINEVENTHOOK)>| {
-            for (_, hook) in hooked {
-                unhook_event(hook);
-            }
-            CALLBACK.with(|slot| *slot.borrow_mut() = None);
-            KINDS.with(|slot| slot.borrow_mut().clear());
-            DESKTOP_NAME_HOOK.with(|slot| slot.set(0));
+impl HookSet {
+    /// The hooks of [`WinEventHook::install`], delivering to `callback`;
+    /// on a failure, those made are removed again as the set is dropped.
+    fn install(
+        target_pid: u32,
+        kinds: &[WinEventKind],
+        callback: SharedCallback,
+    ) -> Result<Self, String> {
+        let mut set = Self {
+            callback,
+            kinds: kinds.to_vec(),
+            target_pid,
+            hooked: Vec::with_capacity(SUBSCRIPTIONS.len()),
+            #[cfg(feature = "sync-marker")]
+            marker: None,
+            desktop_name: None,
         };
-        let mut hooked: Vec<(u32, HWINEVENTHOOK)> = Vec::with_capacity(SUBSCRIPTIONS.len());
         for (event, kind) in SUBSCRIPTIONS {
-            if !kinds.contains(&kind) {
-                continue;
-            }
-            match hook_event(event, target_pid) {
-                Ok(hook) => hooked.push((event, hook)),
-                Err(error) => {
-                    undo(hooked);
-                    return Err(error);
-                }
+            if kinds.contains(&kind) {
+                set.hooked.push((event, hook_event(event, target_pid)?));
             }
         }
         // The desktop window's name change, scoped to the process that owns
         // the desktop window, kept apart from the set's raw events.
-        let desktop_name = if kinds.contains(&WinEventKind::DesktopName) {
-            let hooked_name = desktop_window_process()
-                .ok_or_else(|| "the desktop window's process could not be read".to_owned())
-                .and_then(|csrss| hook_event(EVENT_OBJECT_NAMECHANGE, csrss));
-            match hooked_name {
-                Ok(hook) => {
-                    DESKTOP_NAME_HOOK.with(|slot| slot.set(hook.0 as isize));
-                    Some(hook)
-                }
-                Err(error) => {
-                    undo(hooked);
-                    return Err(error);
-                }
-            }
-        } else {
-            None
-        };
-        HOOKS.with(|slot| {
-            *slot.borrow_mut() = Some(HookSet {
-                target_pid,
-                hooked,
-                #[cfg(feature = "sync-marker")]
-                marker: None,
-                desktop_name,
-            });
-        });
-        Ok(Self {
-            _thread_bound: std::marker::PhantomData,
-        })
+        if kinds.contains(&WinEventKind::DesktopName) {
+            let csrss = desktop_window_process()
+                .ok_or_else(|| "the desktop window's process could not be read".to_owned())?;
+            set.desktop_name = Some(hook_event(EVENT_OBJECT_NAMECHANGE, csrss)?);
+        }
+        Ok(set)
     }
 }
 
 impl Drop for WinEventHook {
     fn drop(&mut self) {
-        if let Some(set) = HOOKS.with(|slot| slot.borrow_mut().take()) {
-            for (_, hook) in set.hooked {
-                unhook_event(hook);
-            }
-            #[cfg(feature = "sync-marker")]
-            if let Some((hook, window)) = set.marker {
-                unhook_event(hook);
-                destroy_marker_window(window);
-            }
-            if let Some(hook) = set.desktop_name {
-                unhook_event(hook);
-            }
-        }
-        DESKTOP_NAME_HOOK.with(|slot| slot.set(0));
-        CALLBACK.with(|slot| *slot.borrow_mut() = None);
-        #[cfg(feature = "sync-marker")]
-        MARKER_CALLBACK.with(|slot| *slot.borrow_mut() = None);
-        KINDS.with(|slot| slot.borrow_mut().clear());
+        // Taken out first, so the hooks are removed with no borrow held.
+        let set = HOOKS.with(|slot| slot.borrow_mut().take());
+        drop(set);
     }
 }
 
@@ -683,14 +668,13 @@ impl Drop for WinEventHook {
 /// hook fails to install; the hooks changed before the failure stay
 /// changed, and a later call makes the rest.
 pub fn suspend_kinds(suspended: &[WinEventKind]) -> Result<(), String> {
-    let kinds = KINDS.with(|slot| slot.borrow().clone());
     HOOKS.with(|slot| {
         let mut slot = slot.borrow_mut();
         let Some(set) = slot.as_mut() else {
             return Err("this thread has no set of WinEvent hooks".to_owned());
         };
         for (event, _) in SUBSCRIPTIONS {
-            let Some(kind) = kind_among(event, &kinds) else {
+            let Some(kind) = kind_among(event, &set.kinds) else {
                 continue;
             };
             let wanted = !suspended.contains(&kind);
@@ -952,40 +936,51 @@ unsafe extern "system" fn win_event_proc(
             (u64::from(id_object.cast_unsigned()) << 32) | u64::from(id_child.cast_unsigned());
         // The hook hears every marker of the process; only those raised on
         // this set's own window are its own.
-        MARKER_CALLBACK.with(|slot| {
-            if let Some((window, on_marker)) = slot.borrow().as_ref()
-                && *window == hwnd.0 as isize
-            {
-                on_marker(ticket);
-            }
+        let on_marker = HOOKS.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .and_then(|set| set.marker.as_ref())
+                .filter(|markers| markers.window == hwnd)
+                .map(|markers| Rc::clone(&markers.on_marker))
         });
+        if let Some(on_marker) = on_marker {
+            on_marker(ticket);
+        }
         return;
     }
     // `time` is on the event clock.
     let raised_ms_ago = event_clock().wrapping_sub(time);
-    // The csrss-scoped hook's name changes are the desktop window's alone.
-    let desktop_name_hook = DESKTOP_NAME_HOOK.with(std::cell::Cell::get);
     // The window's class, when a filter read it.
     let mut class: Option<String> = None;
-    let wanted = if desktop_name_hook != 0 && hook.0 as isize == desktop_name_hook {
-        // SAFETY: `GetDesktopWindow` has no preconditions.
-        let desktop = unsafe { GetDesktopWindow() };
-        (hwnd == desktop).then_some(WinEventKind::DesktopName)
-    } else {
-        KINDS.with(|kinds| {
+    // What the event is, and what it goes to, read from the set and taken
+    // out of it before the callback runs.
+    let Some((wanted, callback)) = HOOKS.with(|slot| {
+        let slot = slot.borrow();
+        let set = slot.as_ref()?;
+        // The csrss-scoped hook's name changes are the desktop window's
+        // alone.
+        let wanted = if set.desktop_name == Some(hook) {
+            // SAFETY: `GetDesktopWindow` has no preconditions.
+            let desktop = unsafe { GetDesktopWindow() };
+            (hwnd == desktop).then_some(WinEventKind::DesktopName)
+        } else {
             let ids = (event, hwnd.0 as isize, id_object, id_child);
             // SAFETY: `GetForegroundWindow` has no preconditions.
             let in_front = || unsafe { GetForegroundWindow() }.0 as isize;
-            if shown_in_front(ids, &kinds.borrow(), in_front) {
-                return Some(WinEventKind::Show);
+            if shown_in_front(ids, &set.kinds, in_front) {
+                Some(WinEventKind::Show)
+            } else {
+                wanted_kind(
+                    ids,
+                    &set.kinds,
+                    crate::window::window_class_name,
+                    &mut class,
+                )
             }
-            wanted_kind(
-                ids,
-                &kinds.borrow(),
-                crate::window::window_class_name,
-                &mut class,
-            )
-        })
+        };
+        Some((wanted, Rc::clone(&set.callback)))
+    }) else {
+        return;
     };
     if let Some(kind) = wanted {
         let id_object = object_of(kind, id_object, id_child);
@@ -1012,11 +1007,7 @@ unsafe extern "system" fn win_event_proc(
             time,
             raised_ms_ago,
         };
-        CALLBACK.with(|slot| {
-            if let Some(callback) = slot.borrow().as_ref() {
-                callback(delivered, class.as_deref());
-            }
-        });
+        callback(delivered, class.as_deref());
     }
 }
 

@@ -16,6 +16,7 @@
 //! foreground hold ends.
 
 use std::cell::Cell;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 #[cfg(feature = "sync-marker")]
 use std::sync::{Condvar, Mutex, PoisonError};
@@ -73,8 +74,8 @@ pub struct EventHandlers {
 /// meets as a stale one. Made on the event thread and never sent from it.
 #[derive(Debug, Default)]
 pub struct ThreadTimer {
-    /// The timer's id while it is set, 0 when it is not.
-    id: Cell<usize>,
+    /// The timer's id while it is set, `None` when it is not.
+    id: Cell<Option<NonZeroUsize>>,
 }
 
 impl ThreadTimer {
@@ -83,21 +84,25 @@ impl ThreadTimer {
     /// system timer's resolution.
     pub fn arm(&self, after: Duration) {
         let ms = u32::try_from(after.as_millis()).unwrap_or(u32::MAX);
+        // The id this thread set before, which is replaced; Windows takes
+        // an id of 0 to mean a new timer.
+        let replaced = self.id.get().map_or(0, NonZeroUsize::get);
         // SAFETY: a thread timer with no callback, its WM_TIMER posted to
-        // this thread's queue; an id this thread set before is replaced.
-        let id = unsafe { SetTimer(None, self.id.get(), ms, None) };
-        if id == 0 {
+        // this thread's queue.
+        let set = unsafe { SetTimer(None, replaced, ms, None) };
+        if let Some(id) = NonZeroUsize::new(set) {
+            self.id.set(Some(id));
+        } else {
+            // The id it had, if any, is kept, so a stop still kills it.
             tracing::warn!("the event thread's timer could not be set");
         }
-        self.id.set(id);
     }
 
     /// Stops the timer, when it is set.
     pub fn disarm(&self) {
-        let id = self.id.replace(0);
-        if id != 0 {
+        if let Some(id) = self.id.take() {
             // SAFETY: a thread timer this thread set.
-            let _ = unsafe { KillTimer(None, id) };
+            let _ = unsafe { KillTimer(None, id.get()) };
         }
     }
 }

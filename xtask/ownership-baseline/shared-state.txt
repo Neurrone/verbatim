@@ -40,7 +40,7 @@ crates/verbatim-i18n/src/lib.rs 1
 crates/verbatim-ia2/src/dialog.rs 4
 crates/verbatim-ia2/src/equality.rs 1
 crates/verbatim-ia2/src/event_thread.rs 3
-crates/verbatim-ia2/src/hook.rs 5
+crates/verbatim-ia2/src/hook.rs 1
 crates/verbatim-ia2/src/registry.rs 2
 crates/verbatim-input-windows/src/hook.rs 1
 crates/verbatim-listener/src/call_log.rs 1
@@ -83,7 +83,7 @@ crates/verbatim-uia-rops/src/batch/program.rs 2
 crates/verbatim-uia-rops/src/operation.rs 5
 crates/verbatim-uia/src/calls.rs 1
 crates/verbatim-uia/src/checks.rs 1
-crates/verbatim-uia/src/client.rs 2
+crates/verbatim-uia/src/client.rs 1
 crates/verbatim-uia/src/com.rs 1
 crates/verbatim-uia/src/nearest.rs 1
 crates/verbatim-uia/src/registry.rs 2

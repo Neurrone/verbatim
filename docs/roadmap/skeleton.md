@@ -223,10 +223,10 @@ The documents that describe today's code, each deleted or rewritten when the cod
 
 The crates the rewrite keeps (Dickson, 2026-12-03). Each is checked before the rewrite builds on it: no state that must not occur can be written, no value stands for a miss, no concurrency is written by hand, and the code meets CLAUDE.md's coding standards. A crate is checked off once its findings are fixed.
 
-- [ ] `crates/verbatim-uia`, but its read shapes, which are replaced above: `UIA_READY` and `MTA_USAGE` made one lifecycle value, and the registry's reverse map folded into its elements' record (the pattern audit of 2026-11-28, like the findings below).
-- [ ] `crates/verbatim-uia-rops`: `ProgramCache` made a root; its null string read as an empty one fixed (`crates/verbatim-uia-rops/src/operation.rs`, line 559); the builder methods no program emits yet stay, since browser and Word support will need them (Dickson, 2026-11-20).
+- [x] `crates/verbatim-uia`, but its read shapes, which are replaced above: `UIA_READY` and `MTA_USAGE` made one lifecycle value, and the registry's reverse map folded into its elements' record (the pattern audit of 2026-11-28, like the findings below).
+- [x] `crates/verbatim-uia-rops`: `ProgramCache` made a root; its null string read as an empty one fixed (`crates/verbatim-uia-rops/src/operation.rs`, line 559); the builder methods no program emits yet stay, since browser and Word support will need them (Dickson, 2026-11-20).
 - [ ] `crates/verbatim-ia2`: its empty list standing for a relation it does not support fixed (`crates/verbatim-ia2/src/batch.rs`, line 433); `DESKTOP_NAME_HOOK` and `ThreadTimer.id` using 0 as a sentinel, and `MARKER_CALLBACK` copying `HookSet`.
-- [ ] `crates/verbatim-win32`.
+- [x] `crates/verbatim-win32`.
 - [ ] `crates/verbatim-input-windows`: `HookState.desktop_switches` copying `ForegroundView`.
 - [ ] `crates/verbatim-audio-wasapi`.
 - [ ] `crates/verbatim-audio`: `AudioLoop.format` and `underruns` mirrored into atomics, and its running and ran-dry flags.
@@ -234,7 +234,7 @@ The crates the rewrite keeps (Dickson, 2026-12-03). Each is checked before the r
 - [ ] `crates/verbatim-i18n`, its messages converted as given above.
 - [ ] `crates/verbatim-config`, whose settings format is a public contract.
 - [ ] `crates/verbatim-control`, a public contract: `Registry` beside `Connections` made one record per connection, and `SpeechHistory`'s `None` standing for two states.
-- [ ] `crates/verbatim-process`.
+- [x] `crates/verbatim-process`.
 - [ ] The Windows shims in `crates/verbatim-app` (`clipboard.rs`, `datetime.rs`, `strokes.rs`, `session_lock.rs`, `screen_reader_flag.rs`, `error_sound.rs`), kept as each gets a new sink for its posts in the new shells (Dickson, 2026-12-06).
 - [ ] `crates/verbatim-agent`.
 - [ ] `crates/verbatim-term-sim`, until terminal recordings cover its cases.

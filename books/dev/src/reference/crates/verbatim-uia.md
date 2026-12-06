@@ -43,7 +43,10 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   request built on one thread while the setup runs on another fails with
   `E_FAIL` (mockapp's
   `tests/uia_bugs/a_cache_request_fails_while_uias_first_time_setup_runs_on_another_thread.rs`).
-  `release_mta_usage()` gives that hold back, which the outpost's and the
+  The setup is one state of the process, not done or done with the
+  hold's cookie, and a setup that fails gives its hold back, so the next
+  call's try takes only one. `release_mta_usage()` gives that hold back,
+  which the outpost's and the
   focus listener's process-exit paths do after their shutdown, never a
   shutdown itself, since it ends the registering thread (below) that
   every registration in the process shares.
@@ -694,7 +697,9 @@ this crate, and `Fill::claim` outside `verbatim-uia-rops`
 
 `NodeIdRegistry` maps UIA runtime ids to stable `NodeId`s and keeps the
 live element behind each as an `Agile<Kept>` (decision 2 of
-`books/dev/src/explanation/design/uia-shapes.md`). `new(counter)` takes a shared counter so
+`books/dev/src/explanation/design/uia-shapes.md`), one record per kept
+node holding its runtime id and its element, with an index of the
+records by runtime id. `new(counter)` takes a shared counter so
 the UIA and MSAA registries in one outpost never hand out the same id.
 `id_for(runtime_id)` and `id_for_element(runtime_id, element)` mint or
 look up a node, the second keeping a `Cached<Kept>`, which a keeper of
