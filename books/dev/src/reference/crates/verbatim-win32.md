@@ -162,7 +162,10 @@ Public API:
   application and Core for itself.
 - `process` — `read_process(pid)`: whether a process runs, with its
   creation time and executable, refuses this one, or has ended; and
-  `identity(image)`, an application's name by its executable.
+  `identity(image)`, an application's name by its executable; and the wait
+  for exits: `open_to_wait(pid, created)`, the process opened to wait on if
+  it is the one created then, and `wait_any(wake, processes)`, which waits
+  on a `Wake` and up to `MOST_WAITED` (63) processes.
 
 Tests: the window queries against message-only windows this test
 process makes, on one thread and on two, and the console tests against a
