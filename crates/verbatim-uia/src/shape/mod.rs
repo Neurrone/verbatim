@@ -45,9 +45,12 @@ use crate::com::{
 };
 use crate::element::{ElementExt, WalkerExt};
 
+mod by_id;
 mod shapes;
 #[cfg(test)]
 mod tests;
+
+pub use by_id::{ById, IdRequest, Step};
 
 pub use shapes::{
     Ancestor, AncestorGates, Cell, ComboBoxRefresh, Description, DialogText, FocusInput,

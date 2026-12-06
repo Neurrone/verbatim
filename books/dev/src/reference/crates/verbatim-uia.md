@@ -311,10 +311,14 @@ safe to call.
 - The calls by UI Automation's own ids, which the rewrite's Windows
   `Platform` makes ([verbatim-reader-windows](verbatim-reader-windows.md))
   and which apply none of the old readers' rules, the proxy rule or a
-  shape's gates: `Uia::cache_request(ids)`, `focused_by`,
-  `window_element_by`, `raw_condition`, `control_condition`,
-  `not_condition` and `walker`; and `ByIdExt` on an element:
-  `cached_value`, `current_value` and `set_focus`. `Variant::of` parses
+  shape's gates: `raw_condition`, `control_condition`, `not_condition`
+  and `walker`; and `ByIdExt` on an element: `current_value` and
+  `set_focus`. Its cached reads are the shape module's by-id shape:
+  `Uia::id_request(ids)` is an `IdRequest`, and `focused_by`,
+  `window_element_by`, `IdRequest::fill` and `IdRequest::walk` give a
+  `ById`, whose `cached(id)` reads only an id its request held and
+  refuses any other with no read made, the guarantee a shape gives, for ids
+  the reader logic chooses per step. `Variant::of` parses
   a `VARIANT` once into what it holds, UI Automation's "not supported"
   and "mixed" sentinels included.
 - `WalkerExt`, on `IUIAutomationTreeWalker`: `parent`, `next_sibling`,

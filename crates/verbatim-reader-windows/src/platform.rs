@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationElementArray, IUIAutomationTextPattern, IUIAutomationTextRange,
-    IUIAutomationTreeWalker, TextUnit, TextUnit_Character, TextUnit_Document, TextUnit_Line,
-    TextUnit_Page, TextUnit_Paragraph, TextUnit_Word, UIA_PROPERTY_ID, UIA_TEXTATTRIBUTE_ID,
+    IUIAutomationCondition, IUIAutomationElement, IUIAutomationElementArray,
+    IUIAutomationTextPattern, IUIAutomationTextRange, IUIAutomationTreeWalker, TextUnit,
+    TextUnit_Character, TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph,
+    TextUnit_Word, UIA_PROPERTY_ID, UIA_TEXTATTRIBUTE_ID,
 };
 use windows::core::Interface;
 
@@ -27,7 +27,7 @@ use verbatim_reader_rules_rewrite::platform::{
     ThreadWindows, Value, Walk, WindowFacts,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
-use verbatim_uia::{ByIdExt, CallFailure, ElementExt as _, InMta, Mta, Uia, Variant, WalkerExt};
+use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Mta, Step, Uia, Variant};
 use verbatim_win32::process::ProcessRead;
 use verbatim_win32::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
 
@@ -73,12 +73,12 @@ impl Programs for CallsOnly {
 /// A UI Automation element, which crosses between the threads of the
 /// apartment.
 #[derive(Clone, Debug)]
-pub struct Element(InMta<IUIAutomationElement>);
+pub struct Element(InMta<ById>);
 
 impl Element {
     /// An element made on this thread, in the apartment.
     #[must_use]
-    pub const fn new(mta: &Mta, element: IUIAutomationElement) -> Self {
+    pub const fn new(mta: &Mta, element: ById) -> Self {
         Self(InMta::new(mta, element))
     }
 }
@@ -97,7 +97,7 @@ pub struct WinPlatform<M: Programs> {
     uia: Uia,
     /// The cache requests made, by the property ids they ask: a local
     /// object each, kept so that a request is built once.
-    requests: BTreeMap<Vec<i32>, IUIAutomationCacheRequest>,
+    requests: BTreeMap<Vec<i32>, IdRequest>,
     /// The walkers of the raw and control views, built at their first use.
     raw: Option<IUIAutomationTreeWalker>,
     control: Option<IUIAutomationTreeWalker>,
@@ -144,20 +144,20 @@ impl<M: Programs> WinPlatform<M> {
     }
 
     /// The cache request of `ids`, made once.
-    fn request(&mut self, ids: &[i32]) -> Call<IUIAutomationCacheRequest> {
+    fn request(&mut self, ids: &[i32]) -> Call<IdRequest> {
         if let Some(request) = self.requests.get(ids) {
             return Ok(request.clone());
         }
-        let request = self.uia.cache_request(ids).map_err(|error| uia(&error))?;
+        let request = self.uia.id_request(ids).map_err(|error| uia(&error))?;
         self.requests.insert(ids.to_vec(), request.clone());
         Ok(request)
     }
 
-    fn element(&self, element: IUIAutomationElement) -> Element {
+    fn element(&self, element: ById) -> Element {
         Element::new(&self.mta, element)
     }
 
-    fn open<'a>(&'a self, element: &'a Element) -> &'a IUIAutomationElement {
+    fn open<'a>(&'a self, element: &'a Element) -> &'a ById {
         element.0.get(&self.mta)
     }
 
@@ -202,7 +202,7 @@ impl<M: Programs> WinPlatform<M> {
     }
 
     fn text_pattern(&self, element: &Element) -> Call<IUIAutomationTextPattern> {
-        match verbatim_uia::text::text_pattern(self.open(element)) {
+        match verbatim_uia::text::text_pattern(self.open(element).element()) {
             Ok(Some(pattern)) => Ok(pattern),
             // An element with no text answers as a failed read.
             Ok(None) => Err(CallError::Failed),
@@ -264,7 +264,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
 
     fn refresh(&mut self, element: &Element, cache: &[i32]) -> Call<Element> {
         let request = self.request(cache)?;
-        let built = self.open(element).build_updated_cache(&request);
+        let built = request.fill(self.open(element).element());
         Ok(self.element(built.map_err(|error| uia(&error))?))
     }
 
@@ -273,18 +273,18 @@ impl<M: Programs> Platform for WinPlatform<M> {
             return Ok(Value::I4s(self.runtime_id(element)?.0));
         }
         let ignore = access == Access::IgnoreDefault;
-        let read = self.open(element).cached_value(property, ignore);
+        let read = self.open(element).cached(property, ignore);
         value(&read.map_err(|error| uia(&error))?)
     }
 
     fn current(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
         let ignore = access == Access::IgnoreDefault;
-        let read = self.open(element).current_value(property, ignore);
+        let read = self.open(element).element().current_value(property, ignore);
         value(&read.map_err(|error| uia(&error))?)
     }
 
     fn elements(&mut self, element: &Element, property: i32) -> Call<Vec<Element>> {
-        let read = self.open(element).current_value(property, false);
+        let read = self.open(element).element().current_value(property, false);
         let named = match Variant::of(&read.map_err(|error| uia(&error))?) {
             Variant::Empty | Variant::NotSupported => Vec::new(),
             Variant::Unknown(unknown) => {
@@ -303,19 +303,20 @@ impl<M: Programs> Platform for WinPlatform<M> {
         named
             .into_iter()
             .map(|named| {
-                let built = named.build_updated_cache(&request);
+                let built = request.fill(&named);
                 Ok(self.element(built.map_err(|error| uia(&error))?))
             })
             .collect()
     }
 
     fn runtime_id(&mut self, element: &Element) -> Call<RuntimeId> {
-        let read = verbatim_uia::runtime_id(self.open(element));
+        let read = verbatim_uia::runtime_id(self.open(element).element());
         Ok(RuntimeId(read.map_err(|error| uia(&error))?))
     }
 
     fn same(&mut self, one: &Element, other: &Element) -> Call<bool> {
-        let compared = self.uia.compare_elements(self.open(one), self.open(other));
+        let (one, other) = (self.open(one).element(), self.open(other).element());
+        let compared = self.uia.compare_elements(one, other);
         compared.map_err(|error| uia(&error))
     }
 
@@ -328,22 +329,18 @@ impl<M: Programs> Platform for WinPlatform<M> {
     ) -> Call<Option<Element>> {
         let walker = self.walker(view)?;
         let request = self.request(cache)?;
-        let from = self.open(from);
-        let stepped = match to {
-            Walk::Parent => walker.parent(from, &request),
-            Walk::FirstChild => walker.first_child(from, &request),
-            Walk::LastChild => walker.last_child(from, &request),
-            Walk::Next => walker.next_sibling(from, &request),
-            Walk::Previous => walker.previous_sibling(from, &request),
-            Walk::Normalize => walker.normalize(from, &request),
+        let step = match to {
+            Walk::Parent => Step::Parent,
+            Walk::FirstChild => Step::FirstChild,
+            Walk::LastChild => Step::LastChild,
+            Walk::Next => Step::Next,
+            Walk::Previous => Step::Previous,
+            Walk::Normalize => Step::Normalize,
         };
-        match stepped {
-            Ok(element) => Ok(Some(self.element(element))),
-            // A step that reaches nothing answers a null element, an error
-            // with no failure code.
-            Err(error) if error.code().is_ok() => Ok(None),
-            Err(error) => Err(uia(&error)),
-        }
+        let stepped = request.walk(&walker, self.open(from).element(), step);
+        Ok(stepped
+            .map_err(|error| uia(&error))?
+            .map(|element| self.element(element)))
     }
 
     fn document(&mut self, element: &Element) -> Call<IUIAutomationTextRange> {
@@ -438,7 +435,10 @@ impl<M: Programs> Platform for WinPlatform<M> {
     }
 
     fn set_focus(&mut self, element: &Element) -> Call<()> {
-        self.open(element).set_focus().map_err(|error| uia(&error))
+        self.open(element)
+            .element()
+            .set_focus()
+            .map_err(|error| uia(&error))
     }
 
     fn take_focus(&mut self, object: &Object) -> Call<()> {

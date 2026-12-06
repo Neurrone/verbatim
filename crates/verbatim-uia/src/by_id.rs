@@ -1,85 +1,25 @@
 //! UI Automation's calls by its own ids, as the rewrite's Windows
 //! `Platform` makes them (`books/dev/src/reference/crates/verbatim-reader-windows.md`):
-//! a cache request of the property ids asked, the reads of one property by
-//! its id, and the tree walker of a condition. They apply no rule of the
+//! the live read of one property by its id, the conditions and the tree
+//! walker of one. Its cached reads, and the request that fills them, are
+//! the shape module's (`crate::IdRequest`). They apply no rule of the
 //! old readers, such as the proxy rule or a shape's gates; the reader's
 //! logic judges what they answer.
 //!
 //! Every method that reaches the application's process counts one call on
 //! this thread (`verbatim_win32::calls`), as [`crate::ElementExt`]'s do.
 
-use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationTreeWalker, UIA_PROPERTY_ID,
+    IUIAutomationCondition, IUIAutomationElement, IUIAutomationTreeWalker, UIA_PROPERTY_ID,
 };
 
 use verbatim_model::CallKind;
-use verbatim_win32::calls::{count, count_connection};
+use verbatim_win32::calls::count;
 
 use crate::Uia;
 
 impl Uia {
-    /// A cache request of `properties`, by UI Automation's ids, for the
-    /// element alone and in full mode. Local.
-    ///
-    /// # Errors
-    ///
-    /// The COM error when the request cannot be made or an id is not one
-    /// UI Automation knows.
-    pub fn cache_request(
-        &self,
-        properties: &[i32],
-    ) -> windows::core::Result<IUIAutomationCacheRequest> {
-        // SAFETY: a local call on a live client.
-        let request = unsafe { self.client().CreateCacheRequest() }?;
-        for property in properties {
-            // SAFETY: a local call on the request just made; an unknown id
-            // fails the call.
-            unsafe { request.AddProperty(UIA_PROPERTY_ID(*property)) }?;
-        }
-        Ok(request)
-    }
-
-    /// The element with the keyboard focus, `cache` cached
-    /// (`GetFocusedElementBuildCache`). Cross-process, and a new connection
-    /// to the focused application.
-    ///
-    /// # Errors
-    ///
-    /// The COM error when there is none or the call fails.
-    pub fn focused_by(
-        &self,
-        cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
-        count(CallKind::Uia)?;
-        count_connection();
-        // SAFETY: a live client and cache request.
-        unsafe { self.client().GetFocusedElementBuildCache(cache) }
-    }
-
-    /// A window's element, `cache` cached (`ElementFromHandleBuildCache`).
-    /// Cross-process, and a new connection to the window's application.
-    ///
-    /// # Errors
-    ///
-    /// The COM error when the window has none or the call fails.
-    pub fn window_element_by(
-        &self,
-        hwnd: isize,
-        cache: &IUIAutomationCacheRequest,
-    ) -> windows::core::Result<IUIAutomationElement> {
-        count(CallKind::Uia)?;
-        count_connection();
-        // SAFETY: a live client and cache request; an invalid handle fails
-        // the call.
-        unsafe {
-            self.client()
-                .ElementFromHandleBuildCache(HWND(hwnd as *mut _), cache)
-        }
-    }
-
     /// The condition every element meets: UI Automation's raw view. Local.
     ///
     /// # Errors
@@ -127,19 +67,11 @@ impl Uia {
     }
 }
 
-/// An element's reads by property id, and its focus.
+/// An element's live read by property id, and its focus.
 pub trait ByIdExt {
-    /// A property as it was cached (`GetCachedPropertyValueEx`), UI
-    /// Automation's "not supported" sentinel in place of its default when
-    /// `ignore_default`. Local.
-    ///
-    /// # Errors
-    ///
-    /// The COM error when the property was not cached.
-    fn cached_value(&self, property: i32, ignore_default: bool) -> windows::core::Result<VARIANT>;
-
-    /// A property now (`GetCurrentPropertyValueEx`), as
-    /// [`cached_value`](Self::cached_value) reads it. Cross-process.
+    /// A property now (`GetCurrentPropertyValueEx`), UI Automation's "not
+    /// supported" sentinel in place of its default when `ignore_default`.
+    /// Cross-process.
     ///
     /// # Errors
     ///
@@ -155,11 +87,6 @@ pub trait ByIdExt {
 }
 
 impl ByIdExt for IUIAutomationElement {
-    fn cached_value(&self, property: i32, ignore_default: bool) -> windows::core::Result<VARIANT> {
-        // SAFETY: a live element; the id is a plain value.
-        unsafe { self.GetCachedPropertyValueEx(UIA_PROPERTY_ID(property), ignore_default) }
-    }
-
     fn current_value(&self, property: i32, ignore_default: bool) -> windows::core::Result<VARIANT> {
         count(CallKind::Uia)?;
         // SAFETY: a live element; the id is a plain value.
