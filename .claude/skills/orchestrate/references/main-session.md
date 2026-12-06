@@ -1,0 +1,38 @@
+# The main session's part of the process
+
+Moved from `CLAUDE.md`, which every agent loads, because only the main session, or an agent its brief points here, uses it.
+
+   - Speech a change alters is recorded from NVDA before its expectation is written, always twice, with only one screen reader running at a time; where the two runs differ, NVDA's source decides and the test says so. Only this machine runs NVDA, so a batch's NVDA runs come first, one after another, and headless work runs alongside.
+   - `cargo xtask nvda compare` is an exploration tool for drafting expectations against NVDA; it is never run in CI and its output is never committed or checked (`books/dev/src/how-to/nvda.md`, "Comparing a scenario").
+
+6. **Once per batch of related changes,** such as one extension's commands, run `cargo xtask ci`, have a separate agent review the batch as `REVIEW.md` says, fix the findings, and run `cargo xtask ci` again. An item's time is the batch's time over its items.
+   - A change that needs step 3's design is left uncommitted and reviewed without its builder seeing the review. A significant bug is one a user could notice, or a fact that is out of date, held twice, or decided by a process that cannot see it. It stops the work: read the builder's transcript for what led to it, decide what would prevent that kind of bug (the code, its types, its tests or this process), make that change, revert the attempt, and let a fresh agent try again (Dickson, 2026-12-04).
+7. **Finish the batch.** Run its one to three end-to-end scenarios three times each, push, and read GitHub's finished run, triaging each failure before the next push.
+   - Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions; other changes rely on replay and GitHub's run. Never run a family or the full suite locally, and at most 20 runs of one scenario when judging a fix, because GitHub runs the suite on every push.
+   - A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario failing for a known outside cause is fixed, deleted, or listed with the phase that removes the cause; local-only is the last resort, with its reason.
+
+- A brief says how steps 1 to 4 apply to its task. It names the files and sections to read first rather than whole documents, names its output and limits, and asks for a short report; a builder of one part of a large design gets a file holding only that part, with its choices settled, because two builders filled their context reading whole documents (2026-12-05); a subagent whose brief cannot work stops and reports rather than improvising.
+
+- Reviewers always run on Opus; a porter may run on Sonnet only for a straight transcription of NVDA's source through the porting guide, and all other work, Verbatim's own code and the terminal included, runs on Opus. An item's third attempt starts a fresh agent with a note of the approaches that failed (Dickson, 2026-12-03).
+- Each lane builds in its own copy of the project with incremental builds on and `CARGO_BUILD_JOBS=2`, at most two building lanes at once; a subagent inside a lane builds in its lane's tree, or in its own worktree with `CARGO_INCREMENTAL=0`, deleting that target directory when done. Keep the C: and F: drives above 15 GB free.
+
+- Lanes are separate sessions Dickson starts, each in its own copy of the project, with no lead session; one session alone is always allowed. A lane starts by pulling `origin/main` and reading [`lanes.md`](../../../../lanes.md), claims the crates, folders and desktop time it needs by committing it, and releases a claim in the commit that lands the work; a rejected push means another lane claimed first. Every lane may write memory: one fact per file, and `MEMORY.md` re-read just before each edit, changing only the lane's own lines.
+
+The desktop:
+
+- The agent that writes a desktop script runs it; one agent at a time holds the desktop, claimed by its lane in `lanes.md` and named in its brief, until it reports and the claim is released.
+- Never touch the terminal running the session: send input only to a window you have verified by its title, never press Alt+F4, and never stop a `WindowsTerminal.exe` process, which hosts every terminal window, so stopping it closed the session's own terminal (2026-11-21). Close a window you opened by its own handle with `WM_CLOSE`.
+- Recurring traps of the desktop, PowerShell and the harness are written once in `books/dev/src/how-to/troubleshooting.md`, and briefs point there.
+- Clean up: stop the processes you started, remove merged worktrees, and release held keys.
+
+`cargo xtask park` moves this Remote Desktop session onto the console, unlocked, so a local end-to-end run works with no RDP client connected. It needs a one-time, elevated `vm\scripts\Register-VerbatimParkTask.ps1`, and disconnects any connected RDP client, so run it only when Dickson is away or has agreed.
+
+The end-to-end suite runs against this machine, or another one through `--endpoint` (`books/dev/src/how-to/e2e.md`, "Running against another machine"), by pointing it at a locally running `verbatim-agent`. It launches a real Verbatim and injects real keystrokes, so it takes over the desktop while it runs and does nothing useful on a locked one; `books/dev/src/how-to/e2e.md` has the details. Run scenarios locally with `cargo xtask e2e <scenario>... --runs <n>`, which builds and starts the agent, runs each scenario and ends the agent (`books/dev/src/how-to/e2e.md`); "How work is done" says which scenarios, and GitHub's run from the push is the wider check.
+
+The `orchestrate` skill (`.claude/skills/orchestrate/`) holds the procedure for planning and delegating work; its `references/` folder holds the brief template every subagent brief is written from.
+
+Work lands on main with no pull requests unless asked: a lane in a worktree rebases onto `origin/main`, runs `cargo xtask ci`, and pushes with `git push origin HEAD:main`. When a scenario is added, removed or changes length, run `cargo xtask e2e-durations` once its GitHub run finishes and commit the table.
+
+## `cargo xtask ci` in full
+
+`cargo xtask ci` is the standard check, and exactly what GitHub Actions runs for a change to anything but Markdown files, `docs/` and `books/` (a documentation-only change runs only `cargo xtask docs` there): the tier check (every workspace member is classed in `xtask/src/tiers.rs`, and the graph keeps the tiers' rules under NVDA provenance, for every target, over normal and build edges), a check that the generated `crates/workspace-hack` crate is current (it needs `cargo install cargo-hakari --locked`; after adding a package or changing a third-party dependency, run `cargo hakari generate` and `cargo hakari manage-deps`, as `books/dev/src/how-to/setup.md` explains), a check that every document's links and backticked repository paths resolve (`cargo xtask docs`), rustfmt, clippy (pedantic via workspace lints, warnings denied), and unit tests, all for the host's architecture and into `target/debug`, the same output the end-to-end suite uses. On a Linux host it runs the tier check, the scans and the documentation check, then Clippy and unit tests for the crates listed in `LINUX_CRATES` (`xtask/src/main.rs`); GitHub Actions runs it there as the `ci-linux` job on `ubuntu-latest`, and the documentation-only check also runs on Linux. On Linux xtask has only `ci`, `docs`, `replay`, `e2e-plan` (which sizes the end-to-end groups in the `plan` job) and `coverage` (which merges a coverage run's levels in the `coverage` job); every other command is Windows-only.

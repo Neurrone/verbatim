@@ -7,6 +7,11 @@ nothing but the brief, so the brief carries everything it needs.
 ## The task and its end condition
 
 What the task delivers, stated so that a reader can tell when it is done.
+An end condition says what the code must do, scoped to the cases the given
+tests show, never a broader claim for the subagent to write down, and the
+brief never tells a subagent to keep text that the task may need to change,
+because trial builders copied a too-broad end condition into a guide and kept
+a stale ruling the brief protected.
 
 ## Done so far and what remains
 
@@ -47,6 +52,16 @@ pushing. The brief adds only what is specific to this task: the target
 directory this subagent builds into, which end-to-end scenarios are the
 related ones, what it may or may not run live, and that it does not push
 unless the brief says so.
+
+It names the repository's checks that the change could break, which the
+subagent runs before it commits, beside its crates' tests and Clippy,
+because a change that passed its own tests failed the state ledger in every
+run of a trial:
+
+- `cargo xtask ownership` when the change adds, removes or changes a field of
+  long-lived state, and `cargo xtask ownership --update-baseline` to record it,
+  giving a new field its category.
+- `cargo xtask docs` when the change edits a document.
 
 ## Commit rule
 

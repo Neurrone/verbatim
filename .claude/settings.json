@@ -1,1 +1,16 @@
-{}
+{
+  "hooks": {
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop_checks.py\"",
+            "timeout": 900,
+            "statusMessage": "Running the checks the change could break"
+          }
+        ]
+      }
+    ]
+  }
+}
