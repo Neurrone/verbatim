@@ -34,20 +34,20 @@ impl<T> Timeline<T> {
         let when = When {
             at,
             untaken: None,
-            unread: false,
+            held: None,
         };
-        self.read(when, |_, _| false)
+        self.read(when, |_, _, _| false)
     }
 
     /// Of the reads begun by `when`, the one that ended last. A read that
     /// spans its untaken action does not count yet. The answer is stale when
-    /// a later read did not count, or the recorder read nothing at `when`,
-    /// and the thing `raised` an event after that read, given its start and
-    /// what it found, began.
+    /// the thing `raised` an event after that read, given its start and what
+    /// it found, began: by `when` if a later read did not count, or by the end
+    /// of the held step `when` is in or follows.
     pub(crate) fn read(
         &self,
         when: When,
-        raised: impl Fn(WorldTime, &T) -> bool,
+        raised: impl Fn(WorldTime, WorldTime, &T) -> bool,
     ) -> Result<&T, Why> {
         if self.0.is_empty() {
             return Err(Why::NeverRecorded);
@@ -57,8 +57,10 @@ impl<T> Timeline<T> {
         let counted = begun.iter().filter(|entry| counts(entry.0));
         let last = counted.max_by_key(|entry| entry.0.1);
         let (times, fact) = last.ok_or(Why::NotYetRecorded)?;
-        let unsure = when.unread || begun.iter().any(|entry| !counts(entry.0));
-        if unsure && raised(times.0, fact) {
+        let lagging = begun.iter().any(|entry| !counts(entry.0));
+        let lagging = lagging && raised(times.0, when.at, fact);
+        let held = when.held.is_some_and(|end| raised(times.0, end.min(when.at), fact));
+        if lagging || held {
             return Err(Why::Stale);
         }
         Ok(fact)
@@ -72,9 +74,10 @@ pub(crate) struct When {
     pub(crate) at: WorldTime,
     /// When the recorded reader did what this one has still to do.
     pub(crate) untaken: Option<WorldTime>,
-    /// Whether `at` is in a step in which the recorder read nothing, so that
-    /// what raised an event in it is known only from the read at its end.
-    pub(crate) unread: bool,
+    /// The end of the step that `at` is in or follows, when the recorder read
+    /// nothing in it, so that what raised an event in it by then is known
+    /// only from a read begun after it ([`World::held`]).
+    pub(crate) held: Option<WorldTime>,
 }
 
 impl<T> Default for Timeline<T> {
@@ -100,7 +103,7 @@ impl<K: Ord, T> Timelines<K, T> {
         &self,
         key: &K,
         when: When,
-        raised: impl Fn(WorldTime, &T) -> bool,
+        raised: impl Fn(WorldTime, WorldTime, &T) -> bool,
     ) -> Result<&T, Why> {
         self.of(key)?.read(when, raised)
     }
@@ -116,7 +119,7 @@ impl<K: Ord, T> Timelines<K, T> {
     /// [`Self::read`] before it answers.
     pub(crate) fn all(&self, when: When) -> impl Iterator<Item = &T> {
         let lines = self.0.values();
-        lines.filter_map(move |line| line.read(when, |_, _| false).ok())
+        lines.filter_map(move |line| line.read(when, |_, _, _| false).ok())
     }
 }
 
@@ -422,17 +425,25 @@ impl World {
         }
     }
 
-    /// Whether the recorder read nothing at `at`: in a step that reads
-    /// nothing, from its start to its end, after which it read what the step
-    /// changed ([`Step::reads_nothing`]).
-    pub(crate) fn unread(&self, at: WorldTime) -> bool {
+    /// The end of the step begun last by `at`, if the recorder read nothing
+    /// in it ([`Step::reads_nothing`]): from the step's start until the next
+    /// step's, since the recorder writes the step's `end` before its read of
+    /// what the step changed begins. A step with no `end` ended with the
+    /// recording.
+    pub(crate) fn held(&self, at: WorldTime) -> Option<WorldTime> {
         let begun = &self.script[..self.script.partition_point(|entry| entry.0 <= at)];
-        let marker = begun.iter().rev().find_map(|(_, what)| match what {
-            What::Step(step) => Some(step.reads_nothing()),
-            What::End(_) => Some(false),
+        let step = begun.iter().rev().find_map(|(_, what)| match what {
+            What::Step(step) => Some(step),
+            _ => None,
+        })?;
+        if !step.reads_nothing() {
+            return None;
+        }
+        let end = self.script.iter().find_map(|(t, what)| match what {
+            What::End(end) if end.n == step.n => Some(*t),
             _ => None,
         });
-        marker == Some(true)
+        Some(end.unwrap_or(WorldTime(u64::MAX)))
     }
 
     /// The scenario's steps, in order.

@@ -202,8 +202,8 @@ pub(crate) struct View<'a> {
     pub(crate) at: WorldTime,
     /// When the recorded reader did what this one has still to do.
     pub(crate) untaken: Option<WorldTime>,
-    /// Whether the recorder read nothing at `at` ([`World::unread`]).
-    pub(crate) unread: bool,
+    /// The end of the held step `at` is in or follows ([`World::held`]).
+    pub(crate) held: Option<WorldTime>,
 }
 
 impl View<'_> {
@@ -211,7 +211,7 @@ impl View<'_> {
         When {
             at: self.at,
             untaken: self.untaken,
-            unread: self.unread,
+            held: self.held,
         }
     }
 }
@@ -477,7 +477,7 @@ impl<'a> View<'a> {
     }
 
     fn element(&self, id: &ElementId) -> Answer<&'a Element> {
-        let raised = |t, read: &Option<Element>| {
+        let raised = |t, to, read: &Option<Element>| {
             let began = read.as_ref().and_then(|read| read.began);
             let props = read.as_ref().map(|read| &read.props);
             let read_true = |name| {
@@ -488,7 +488,7 @@ impl<'a> View<'a> {
                 read_true("SelectionItemIsSelected"),
                 read_true("HasKeyboardFocus"),
             );
-            self.raised(began.unwrap_or(t), |kind| {
+            self.raised_by(began.unwrap_or(t), to, |kind| {
                 if !by_element(kind, id) {
                     return focused && focus_left(kind, id);
                 }
@@ -505,10 +505,20 @@ impl<'a> View<'a> {
     }
 
     /// Whether an event from this source came after `t` and by now.
-    fn raised(&self, t: WorldTime, mut source: impl FnMut(&EventKind) -> bool) -> bool {
+    fn raised(&self, t: WorldTime, source: impl FnMut(&EventKind) -> bool) -> bool {
+        self.raised_by(t, self.at, source)
+    }
+
+    /// Whether an event from this source came after `t` and by `to`.
+    fn raised_by(
+        &self,
+        t: WorldTime,
+        to: WorldTime,
+        mut source: impl FnMut(&EventKind) -> bool,
+    ) -> bool {
         let events = &self.world.events;
         let from = events.partition_point(|event| event.t <= t);
-        let mut since = events[from..].iter().take_while(|event| event.t <= self.at);
+        let mut since = events[from..].iter().take_while(|event| event.t <= to);
         since.any(|event| source(&event.kind))
     }
 
@@ -537,7 +547,7 @@ impl<'a> View<'a> {
     }
 
     fn focused(&self) -> Answer<ElementId> {
-        let raised = |t, found: &ElementId| self.raised(t, |kind| focus_left(kind, found));
+        let raised = |t, to, found: &ElementId| self.raised_by(t, to, |kind| focus_left(kind, found));
         let focused = self.world.focus.read(self.when(), raised)?;
         still(&self.element(focused))?;
         Ok(focused.clone())
@@ -807,7 +817,7 @@ impl<'a> View<'a> {
 impl<'a> View<'a> {
     fn text_of(&self, id: &ElementId) -> Answer<&'a Text> {
         self.element(id)?;
-        let raised = |t, _: &_| self.raised(t, |kind| by_element(kind, id));
+        let raised = |t, to, _: &_| self.raised_by(t, to, |kind| by_element(kind, id));
         let texts = &self.world.texts;
         Ok(texts.read(id, self.when(), raised)?)
     }
@@ -959,7 +969,7 @@ impl<'a> View<'a> {
             by_window(kind, *hwnd)
                 && matches!(kind, EventKind::Win { object, .. } if object.object == 0)
         };
-        let raised = |t, _: &_| self.raised(t, by_itself);
+        let raised = |t, to, _: &_| self.raised_by(t, to, by_itself);
         let windows = &self.world.windows;
         let window = windows.read(hwnd, self.when(), raised)?;
         window.as_ref().ok_or(Refusal::Gone)
@@ -992,7 +1002,8 @@ impl<'a> View<'a> {
     }
 
     fn foreground(&self) -> Answer<&'a Foreground> {
-        let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[FOREGROUND, FOCUSED]));
+        let raised =
+            |t, to, _: &_| self.raised_by(t, to, |kind| is_one_of(kind, &[FOREGROUND, FOCUSED]));
         let foreground = &self.world.foreground;
         Ok(foreground.read(self.when(), raised)?)
     }
@@ -1015,7 +1026,7 @@ impl<'a> View<'a> {
             self.existing(foreground.hwnd)?;
             return Ok(foreground.gui_thread);
         }
-        let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[FOCUSED]));
+        let raised = |t, to, _: &_| self.raised_by(t, to, |kind| is_one_of(kind, &[FOCUSED]));
         let threads = &self.world.threads;
         Ok(threads.read(tid, self.when(), raised)?.gui_thread)
     }
@@ -1074,7 +1085,7 @@ impl<'a> View<'a> {
         sent: &Option<Vec<u8>>,
     ) -> Answer<MessageAnswer> {
         let key = (*hwnd, *msg, *wparam, *lparam, sent.clone());
-        let raised = |t, _: &_| self.raised(t, |kind| by_window(kind, *hwnd));
+        let raised = |t, to, _: &_| self.raised_by(t, to, |kind| by_window(kind, *hwnd));
         let messages = &self.world.messages;
         let line = messages.read(&key, self.when(), raised)?;
         // An edit control can close before its moved selection is read again.
@@ -1090,12 +1101,13 @@ impl<'a> View<'a> {
 
     fn process(&self, pid: &u32) -> Answer<Process> {
         let processes = &self.world.processes;
-        let process = processes.read(pid, self.when(), |_, _| false)?;
+        let process = processes.read(pid, self.when(), |_, _, _| false)?;
         Ok(process.clone())
     }
 
     fn input_desktop(&self) -> Answer<Desktop> {
-        let raised = |t, _: &_| self.raised(t, |kind| is_one_of(kind, &[DESKTOP_SWITCH]));
+        let raised =
+            |t, to, _: &_| self.raised_by(t, to, |kind| is_one_of(kind, &[DESKTOP_SWITCH]));
         let desktop = &self.world.desktop;
         Ok(desktop.read(self.when(), raised)?.clone())
     }
@@ -1111,9 +1123,9 @@ impl<'a> View<'a> {
             EventKind::Win { object, .. } => object == id,
             EventKind::Uia { .. } => false,
         };
-        let raised = |t, read: &Option<Msaa>| {
+        let raised = |t, to, read: &Option<Msaa>| {
             let began = read.as_ref().and_then(|read| read.began);
-            self.raised(began.unwrap_or(t), by_object)
+            self.raised_by(began.unwrap_or(t), to, by_object)
         };
         let objects = &self.world.objects;
         let object = objects.read(id, self.when(), raised)?;

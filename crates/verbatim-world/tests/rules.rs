@@ -529,3 +529,20 @@ fn what_changed_in_a_held_step_is_known_only_from_its_end() {
     assert_eq!(name(&mut server, 450), json!({"Err": {"miss": "stale"}}));
     assert_eq!(name(&mut server, 700), json!({"Ok": {"text": "b"}}));
 }
+
+/// The step's `end` is written before the recorder's read at its end
+/// begins, so what raised an event in the step stays stale until a read
+/// begun after the `end`; an event after the `end` is no news of the step.
+#[test]
+fn what_changed_in_a_held_step_is_stale_until_a_read_after_its_end() {
+    let hold = json!({"step": {"t": 300, "n": 1, "part": "body", "action": "hold",
+        "target": "downarrow 3", "until": "handled"}});
+    let end = json!({"end": {"t": 690, "n": 1, "evidence_t": 400, "handled_t": 500}});
+    let (before, after) = (element(100, 110, "a"), element(700, 710, "b"));
+    let lines = [before.clone(), hold.clone(), event(400, "box"), end.clone(), after];
+    let mut server = open(&lines);
+    assert_eq!(name(&mut server, 695), json!({"Err": {"miss": "stale"}}));
+    assert_eq!(name(&mut server, 710), json!({"Ok": {"text": "b"}}));
+    let mut server = open(&[before, hold, end, event(692, "box")]);
+    assert_eq!(name(&mut server, 695), json!({"Ok": {"text": "a"}}));
+}
