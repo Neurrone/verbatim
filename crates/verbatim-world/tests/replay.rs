@@ -487,6 +487,16 @@ fn a_world_is_refused_rather_than_repaired() {
     assert_eq!(refused(&caret), "Span(10, 10) is not in a text of length 9");
     let starts = console.replace(r#""starts":[0]"#, r#""starts":[2]"#);
     assert_eq!(refused(&starts), "its Line starts are not in order from 0");
+    // An utterance is heard to its end after it was given, or cut off.
+    let speech = r#"{"speech":{"t":20,"text":"alpha","heard":10}}"#;
+    assert_eq!(refused(speech), "it ends at 10 before it began, 20");
+    let why = refused(r#"{"speech":{"t":20,"text":"alpha"}}"#);
+    assert!(why.starts_with("missing field `heard`"), "{why}");
+    let cut = format!(
+        "{header}\n{}",
+        r#"{"speech":{"t":20,"text":"alpha","heard":null}}"#
+    );
+    assert!(World::load(&cut).is_ok());
 
     let version = header.replace(r#""format":1"#, r#""format":2"#);
     assert_eq!(World::load(&version).err(), Some(LoadError::Version(2)));

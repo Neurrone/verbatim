@@ -716,13 +716,13 @@ mod api_tests {
 
     /// Notepad's text box window, whose class decides nothing and which has
     /// no provider.
-    const TEXT_BOX: WindowHandle = WindowHandle(129_107_052);
+    const TEXT_BOX: WindowHandle = WindowHandle(68_157_984);
 
     /// A window of Notepad whose class says UI Automation.
-    const BRIDGE: WindowHandle = WindowHandle(143_918_346);
+    const BRIDGE: WindowHandle = WindowHandle(48_695_146);
 
     /// A window recorded hung, whose class decides nothing.
-    const HUNG: WindowHandle = WindowHandle(84_083_514);
+    const HUNG: WindowHandle = WindowHandle(13_960_000);
 
     /// The API `window` is read through at `now`, with `verdicts` sent, and
     /// the windows probed.
@@ -777,7 +777,7 @@ mod api_tests {
     #[test]
     fn a_hung_window_is_read_plain_and_never_probed() {
         let sent = [verdict(HUNG, Backend::Uia)];
-        assert_eq!(api(HUNG, 26_045_000, &sent), (Api::Plain, Vec::new()));
-        assert_eq!(api(HUNG, 26_045_000, &[]), (Api::Plain, Vec::new()));
+        assert_eq!(api(HUNG, 37_600_000, &sent), (Api::Plain, Vec::new()));
+        assert_eq!(api(HUNG, 37_600_000, &[]), (Api::Plain, Vec::new()));
     }
 }

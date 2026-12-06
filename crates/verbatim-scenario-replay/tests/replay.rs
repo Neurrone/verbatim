@@ -10,7 +10,7 @@ use verbatim_core_rewrite::{Clipboard, Cx, Decision, Outcome, Span, Speech, Verd
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Sealed, Subject, WindowOf};
 use verbatim_model::peer::{NotRead, Tell, property_set, props, step};
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::tell::Payload;
 use verbatim_model::{Backend, FocusTextKind, KeySeq, Pid, WindowHandle};
@@ -235,12 +235,12 @@ fn a_key_behind_a_held_one_follows_it() {
     let deferred = |line: &&String| line.contains("Core takes Deferred");
     assert_eq!(replay.trace.iter().filter(deferred).count(), 1);
     let mut passed = Vec::from_iter(replay.trace);
-    passed.retain(|line| line.contains(" passed ") && line.as_str() > "42440045");
+    passed.retain(|line| line.contains(" passed ") && line.as_str() > "42441172");
     let expected = [
-        "42441745 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
-        "42448032 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
-        "42448032 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
-        "42448032 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
+        "42442631 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
+        "42448544 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
+        "42448544 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
+        "42448544 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
     ];
     assert_eq!(passed, expected);
 }
@@ -248,7 +248,7 @@ fn a_key_behind_a_held_one_follows_it() {
 /// The loop never sees the release, which the test takes first.
 #[test]
 fn a_release_that_is_never_passed_fails_its_step() {
-    const RELEASED: SimTime = SimTime(32_049_505);
+    const RELEASED: SimTime = SimTime(32_022_252);
     let mut replay = replay(CARET);
     while let Some(due) = replay.release()
         && !matches!(due.what, What::Key(_))
@@ -271,7 +271,7 @@ fn a_release_that_is_never_passed_fails_its_step() {
 fn each_press_cancels_speech_as_it_comes() {
     let mut replay = replay(CARET);
     while replay.release().is_some() {}
-    let presses = [32_047_057, 42_441_745, 42_443_032, 52_857_674, 63_757_357];
+    let presses = [32_020_248, 42_442_631, 42_443_544, 52_872_125, 63_778_772];
     let cancels = presses.map(SimTime).into_iter().zip((1..).map(KeySeq::new));
     assert_eq!(replay.cancels, Vec::from_iter(cancels));
 }
@@ -329,15 +329,15 @@ fn what_a_focus_is_told_by_replays() {
 #[test]
 fn a_recordings_token_is_found_if_it_has_one() {
     for (world, scenario, expected) in [
-        (SWITCHING, "switching_windows", "mx9eyr20"),
-        (SWITCHING_AGAIN, "switching_windows", "mx9f40xs"),
-        (CARET, "notepad_caret", "mxb7c8sw"),
-        (CARET_AGAIN, "notepad_caret", "mxb7g8rg"),
+        (SWITCHING, "switching_windows", "mxbahaa3"),
+        (SWITCHING_AGAIN, "switching_windows", "mxbamxp2"),
+        (CARET, "notepad_caret", "mxbb60bw"),
+        (CARET_AGAIN, "notepad_caret", "mxbb9zmo"),
     ] {
         assert_eq!(token(world, scenario), Ok(expected.to_owned()));
     }
     let both = format!("{CARET}{CARET_AGAIN}");
-    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mxb7c8sw\", \"mxb7g8rg\"]")] {
+    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mxbb60bw\", \"mxbb9zmo\"]")] {
         let error = token(world, "notepad_caret").expect_err("not one");
         assert!(error.ends_with(tokens), "{error}");
     }
@@ -396,7 +396,7 @@ fn a_step_that_says_something_else_fails_with_both_speeches() {
         (32_000_000, "setup"),
         (
             33_000_000,
-            "verbatim-e2e-notepad_caret-mxb7c8sw.txt - Notepad",
+            "verbatim-e2e-notepad_caret-mxbb60bw.txt - Notepad",
         ),
         (42_300_000, "l"),
         (42_400_000, "long"),
@@ -499,11 +499,11 @@ fn a_miss_fails_its_step_and_a_keys_every_later_one() {
 
     // The loop never sees the release of the third step's key.
     let mut replay = self::replay(CARET);
-    until(&mut replay, 52_857_674);
+    until(&mut replay, 52_872_125);
     while replay
         .server
         .borrow_mut()
-        .next(SimTime(52_859_941))
+        .next(SimTime(52_873_411))
         .is_some()
     {}
     while replay.release().is_some() {}
@@ -532,16 +532,16 @@ fn a_stopped_run_fails_the_step_it_stopped_in() {
 /// passed.
 #[test]
 fn an_events_sender_always_has_its_runtime_id() {
-    const SELECTED: u64 = 79_117_855;
+    const SELECTED: u64 = 86_760_463;
     let mut replay = replay(SWITCHING);
     until(&mut replay, SELECTED);
     assert_eq!(missed(&replay), []);
-    let sender = ElementId("7416.563885056.0".to_owned());
+    let sender = ElementId("2848.560859872.0".to_owned());
     let id = replay
         .server
         .borrow_mut()
         .runtime_id(SimTime(SELECTED), sender);
-    assert_eq!(id, Ok(vec![7416, 563_885_056, 0]));
+    assert_eq!(id, Ok(vec![2848, 560_859_872, 0]));
 }
 
 /// Each time from `from` on that the trace has a line with `what`.
@@ -592,7 +592,7 @@ fn focus_watched(replay: &Replay, from: u64) -> Vec<Watched> {
     watched.filter(|(at, ..)| *at >= from).collect()
 }
 
-/// Each caret's event comes 8 to 19 ms after its key, through the watch of
+/// Each caret's event comes 7 to 16 ms after its key, through the watch of
 /// the focus Core committed. The clock's name changes meanwhile too, which is
 /// not the text's.
 #[test]
@@ -605,7 +605,7 @@ fn a_watched_text_tells_each_move_of_its_caret_and_nothing_else() {
         let events = focus_watched(&replay, 25_000_000);
         assert_eq!((keys.len(), events.len()), (4, 4), "{events:?}");
         for (key, (at, kind, payload)) in keys.into_iter().zip(events) {
-            assert!((8_000..=19_000).contains(&(at - key)), "{key} {at}");
+            assert!((7_000..=16_000).contains(&(at - key)), "{key} {at}");
             assert_eq!(kind, EventKind::UiaTextSelectionChanged);
             assert_eq!(payload, Payload::None);
         }
@@ -651,27 +651,40 @@ fn a_watch_on_file_explorers_item_replays() {
     }
 }
 
-/// File Explorer's window gets its title as it opens, told four times.
+/// File Explorer's vertical scroll bar, its own window, tells each value it
+/// scrolls to as Down Arrow is held in the folder.
 #[test]
 fn a_changed_property_is_told_with_its_value() {
-    const OPENED: u64 = 33_700_000;
-    let mut replay = replay(SWITCHING);
-    let explorer = in_front(&replay, OPENED);
-    let subject = Subject::Window {
-        which: WindowOf::Handle(explorer.handle),
-        backend: Backend::Uia,
-        visible: false,
-    };
-    let watched = watch(&mut replay, OPENED, explorer, subject);
-    until(&mut replay, 34_000_000);
-    let title = "verbatim-e2e-switching_windows-explorer-folder-mx9eyr20 - File Explorer";
-    let payload = Payload::PropertyChanged {
-        property: PropertyId::Name,
-        value: Some(PropertyValue::Text(title.to_owned())),
-    };
-    let told = [33_839_265, 33_863_241, 33_891_152, 33_944_890];
-    let told = told.map(|at| (at, EventKind::UiaPropertyChanged, payload.clone()));
-    assert_eq!(Vec::from_iter(watched.try_iter()), told);
+    const FROM: u64 = 80_000_000;
+    for (world, bar, told) in [
+        (SWITCHING, 232_523_048, [86_752_336, 87_252_961, 87_335_671]),
+        (
+            SWITCHING_AGAIN,
+            41_420_634,
+            [85_643_070, 86_163_538, 86_238_555],
+        ),
+    ] {
+        let mut replay = replay(world);
+        let explorer = in_front(&replay, FROM);
+        let subject = Subject::Window {
+            which: WindowOf::Handle(WindowHandle(bar)),
+            backend: Backend::Uia,
+            visible: false,
+        };
+        let watched = watch(&mut replay, FROM, explorer, subject);
+        until(&mut replay, 90_000_000);
+        let told = told
+            .into_iter()
+            .zip([61.0, 150.0, 250.0])
+            .map(|(at, value)| {
+                let payload = Payload::PropertyChanged {
+                    property: PropertyId::RangeValue,
+                    value: Some(PropertyValue::Number(Number(value))),
+                };
+                (at, EventKind::UiaPropertyChanged, payload)
+            });
+        assert_eq!(Vec::from_iter(watched.try_iter()), Vec::from_iter(told));
+    }
 }
 
 /// What Core's focus job lent the reactions.
@@ -779,7 +792,7 @@ fn notepad_caret_commits_notepads_text_once() {
 /// The focus goes from Notepad to a folder's window 3 ms after the question.
 #[test]
 fn calls_are_made_as_they_are_asked_for() {
-    const MOVED: u64 = 31_944_348;
+    const MOVED: u64 = 31_361_481;
     let mut replay = replay(SWITCHING);
     let told = ask_focus(&mut replay, MOVED - 3_000);
     let later = ask_focus(&mut replay, MOVED + 3_000);
@@ -891,7 +904,7 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
     let mut replay = replay(SWITCHING);
     every_step_replays(&mut replay, 3);
     let ended = |line: &&String| {
-        line.contains("Core takes") && line.contains("end: Msaa(WindowHandle(129107052))")
+        line.contains("Core takes") && line.contains("end: Msaa(WindowHandle(68157984))")
     };
     assert_eq!(replay.trace.iter().filter(ended).count(), 2);
 }
@@ -903,7 +916,7 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
 /// last focus (`switching_windows_commits_each_focus_and_enters_what_it_did_not_meet`).
 #[test]
 fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
-    for (world, box_window) in [(SWITCHING, 96_732_510), (SWITCHING_AGAIN, 102_433_210)] {
+    for (world, box_window) in [(SWITCHING, 212_076_348), (SWITCHING_AGAIN, 136_708_336)] {
         let mut replay = replay(world);
         while let Some(due) = replay.release()
             && !matches!(due.what, What::Step(_))
