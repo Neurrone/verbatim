@@ -5,14 +5,14 @@ mod look;
 mod text;
 
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
-pub use crate::text::Unit;
+pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit};
 
 use std::sync::Arc;
 
 use verbatim_model::matcher::Matcher;
 use verbatim_model::peer::batch::Point;
 use verbatim_model::peer::batch::{
-    Ancestry, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
+    Ancestry, Batch, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
     NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk,
     WalkEnd,
 };
@@ -173,6 +173,18 @@ impl<P: Platform> Segment<'_, P> {
         self.run.place()
     }
 
+    /// Its batch, whose steps from [`Self::place`] on are [`Self::steps`].
+    #[must_use]
+    pub fn batch(&self) -> Arc<Batch> {
+        Arc::clone(&self.run.batch)
+    }
+
+    /// Whether an act may still run: its request's due has not passed.
+    /// The calls fail an act once it has, and every step after it.
+    pub fn may_act(&self, platform: &mut P) -> bool {
+        !matches!(self.run.due, Bound::At(due) if platform.now() > due)
+    }
+
     /// Answers them by ordinary calls.
     pub fn by_calls(mut self, platform: &mut P) {
         let count = self.steps().count();
@@ -193,7 +205,7 @@ impl<P: Platform> Segment<'_, P> {
         let batch = Arc::clone(&self.run.batch);
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(count) {
-            if acts(&step.op) && matches!(self.run.due, Bound::At(due) if platform.now() > due) {
+            if acts(&step.op) && !self.may_act(platform) {
                 self.run.fail_rest();
                 return;
             }
@@ -274,6 +286,23 @@ impl<P: Platform> Segment<'_, P> {
         };
         self.answer(platform, outcome, found);
         Ok(())
+    }
+
+    /// Reads by calls what the next step, a text step, reads, answering
+    /// nothing: for the remote-program contract suite, which compares it
+    /// with a program's read of the same step and then answers it with
+    /// [`Self::take_raw`].
+    ///
+    /// # Errors
+    ///
+    /// [`Unfound`] when the step cannot be read: its outcome by calls.
+    pub fn read_by_calls(&mut self, platform: &mut P) -> Result<Raw<P::Range>, Unfound> {
+        let batch = Arc::clone(&self.run.batch);
+        let step = batch.steps().get(self.run.place());
+        let step = step.ok_or(Unfound(Unanswered::Skipped))?;
+        self.gather(platform, &step.op)
+            .map(|(_, raw)| raw)
+            .map_err(Unfound)
     }
 
     /// What a walk of this run is lent, with Core's standing `verdicts`.

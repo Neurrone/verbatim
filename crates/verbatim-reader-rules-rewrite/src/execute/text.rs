@@ -131,7 +131,11 @@ impl<P: Platform> Segment<'_, P> {
 
     /// Reads by calls what a text step needs, with the node whose text it
     /// reads.
-    fn gather(&mut self, platform: &mut P, op: &Op) -> Answered<(Node<P>, Raw<P::Range>)> {
+    pub(super) fn gather(
+        &mut self,
+        platform: &mut P,
+        op: &Op,
+    ) -> Answered<(Node<P>, Raw<P::Range>)> {
         Ok(match op {
             Op::Caret(step) => {
                 let mut node = self.one(platform, &step.subject)?;

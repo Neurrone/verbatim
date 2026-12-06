@@ -66,8 +66,10 @@ pub struct Unit<R> {
     pub truncated: bool,
 }
 
-const fn range_unit(unit: TextUnit) -> Result<RangeUnit, Miss> {
-    Ok(match unit {
+/// The range unit a text unit is read by, if UI Automation has one.
+#[must_use]
+pub const fn text_range_unit(unit: TextUnit) -> Option<RangeUnit> {
+    Some(match unit {
         // TODO(port): a grapheme cluster, where the provider's character is
         // less (the editable text phase).
         TextUnit::Character => RangeUnit::Character,
@@ -76,8 +78,15 @@ const fn range_unit(unit: TextUnit) -> Result<RangeUnit, Miss> {
         TextUnit::Paragraph => RangeUnit::Paragraph,
         TextUnit::Page => RangeUnit::Page,
         // A unit UI Automation has none of.
-        _ => return Err(Miss::NoSuchUnit),
+        _ => return None,
     })
+}
+
+const fn range_unit(unit: TextUnit) -> Result<RangeUnit, Miss> {
+    match text_range_unit(unit) {
+        Some(unit) => Ok(unit),
+        None => Err(Miss::NoSuchUnit),
+    }
 }
 
 /// A byte offset or length as a message carries it. What is measured is
@@ -95,6 +104,63 @@ fn utf8(units: &[u16], most: usize) -> (String, bool) {
         text.truncate(verbatim_text::floor_boundary(&text, most));
     }
     (text, cut)
+}
+
+/// A range's text from what was read of it, one unit past the limit, and
+/// whether it was cut ([`Text::range`]).
+#[must_use]
+pub fn range_text(units: &[u16]) -> (String, bool) {
+    utf8(units, MAX_RANGE_BYTES)
+}
+
+/// How many characters a text read before a point holds
+/// ([`Text::char_offset`]).
+#[must_use]
+pub fn char_count(units: &[u16]) -> u32 {
+    small(String::from_utf16_lossy(units).chars().count())
+}
+
+/// Whether units are still read ahead once `read` bytes of them are
+/// ([`Text::units`]).
+#[must_use]
+pub const fn reads_ahead(read: usize) -> bool {
+    read < MAX_READ_AHEAD_TEXT
+}
+
+impl<R> Unit<R> {
+    /// A unit from what was read of it: the text of `range`, read one unit
+    /// past the limit, and the language its culture names.
+    #[must_use]
+    pub fn read(start: R, range: R, units: &[u16], language: Option<String>) -> Self {
+        let (text, truncated) = utf8(units, MAX_CHUNK_BYTES);
+        // TODO(port): the languages of a unit in several, and formatting.
+        let whole = (0, small(text.len()));
+        let languages = language
+            .filter(|_| !text.is_empty())
+            .map(|language| LanguageRun {
+                start: whole.0,
+                end: whole.1,
+                language,
+            });
+        Self {
+            start,
+            range,
+            text,
+            offset: 0,
+            languages: languages.into_iter().collect(),
+            last: false,
+            truncated,
+        }
+    }
+
+    /// The unit read at a point, `before` the text from its start to the
+    /// point, read to the limit.
+    #[must_use]
+    pub fn at_offset(mut self, before: &[u16]) -> Self {
+        let offset = utf8(before, MAX_CHUNK_BYTES).0.len().min(self.text.len());
+        self.offset = small(verbatim_text::floor_boundary(&self.text, offset));
+        self
+    }
 }
 
 impl<P: Platform> Text<'_, P> {
@@ -177,38 +243,17 @@ impl<P: Platform> Text<'_, P> {
         let range = self.platform.expand(at, range_unit(unit)?)?;
         let start = self.at(&range, End::Start)?;
         let before = self.platform.set_end(&start, End::Finish, at, End::Start)?;
-        let offset = self.platform.text(&before, MAX_CHUNK_BYTES)?;
-        let mut found = self.unit_of(start, range)?;
-        let offset = utf8(&offset, MAX_CHUNK_BYTES).0.len().min(found.text.len());
-        found.offset = small(verbatim_text::floor_boundary(&found.text, offset));
-        Ok(found)
+        let before = self.platform.text(&before, MAX_CHUNK_BYTES)?;
+        Ok(self.unit_of(start, range)?.at_offset(&before))
     }
 
     fn unit_of(&mut self, start: P::Range, range: P::Range) -> Call<Unit<P::Range>> {
         let units = self.platform.text(&range, MAX_CHUNK_BYTES + 1)?;
-        let (text, truncated) = utf8(&units, MAX_CHUNK_BYTES);
-        // TODO(port): the languages of a unit in several, and formatting.
         let culture = match self.platform.attribute(&range, uia::CULTURE) {
             Ok(Value::I4(id)) => self.platform.locale(id),
             _ => None,
         };
-        let whole = (0, small(text.len()));
-        let languages = culture
-            .filter(|_| !text.is_empty())
-            .map(|language| LanguageRun {
-                start: whole.0,
-                end: whole.1,
-                language,
-            });
-        Ok(Unit {
-            start,
-            range,
-            text,
-            offset: 0,
-            languages: languages.into_iter().collect(),
-            last: false,
-            truncated,
-        })
+        Ok(Unit::read(start, range, &units, culture))
     }
 
     /// `count` units from a point, fewer at the text's end or once enough
@@ -222,7 +267,7 @@ impl<P: Platform> Text<'_, P> {
         let mut units = vec![self.unit_at(at, unit)?];
         let mut read = units.iter().map(|unit| unit.text.len()).sum::<usize>();
         for _ in 1..count {
-            let Some(last) = units.last_mut().filter(|_| read < MAX_READ_AHEAD_TEXT) else {
+            let Some(last) = units.last_mut().filter(|_| reads_ahead(read)) else {
                 break;
             };
             let next = TextMovement { unit, count: 1 };
@@ -261,16 +306,18 @@ impl<P: Platform> Text<'_, P> {
     /// The text of a range, and whether it was cut.
     pub fn range(&mut self, range: &P::Range) -> Call<(String, bool)> {
         let units = self.platform.text(range, MAX_RANGE_BYTES + 1)?;
-        Ok(utf8(&units, MAX_RANGE_BYTES))
+        Ok(range_text(&units))
     }
 
     /// How many characters lie before a point.
     pub fn char_offset(&mut self, at: &P::Range) -> Call<u32> {
         let start = self.edge(End::Start)?;
         let before = self.between(&start, at)?;
-        // PERF(port): the remote program counts where the text is.
+        // PERF(port): the text before the point crosses to be counted, by
+        // calls and by a remote program alike; a program could count it
+        // where the text is.
         let units = self.platform.text(&before, usize::MAX)?;
-        Ok(small(String::from_utf16_lossy(&units).chars().count()))
+        Ok(char_count(&units))
     }
 
     /// The point just past `passed`, the text from `from`. A provider's
