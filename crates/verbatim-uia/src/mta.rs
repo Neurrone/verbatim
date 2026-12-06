@@ -59,19 +59,49 @@ impl Mta {
 /// proxy answers in this process, and a drop a `Release`, made on whichever
 /// thread drops it: the reader's threads that hold one are all in the
 /// apartment.
+///
+/// Only a COM interface, or a wrapper of this crate's that holds nothing
+/// else that a thread could race on, is held ([`Apartment`]):
+///
+/// ```compile_fail
+/// use std::rc::Rc;
+/// use verbatim_uia::{InMta, Mta};
+///
+/// let mta = Mta::join().unwrap();
+/// let _ = InMta::new(&mta, Rc::new(0));
+/// ```
 #[derive(Clone, Debug)]
 pub struct InMta<T> {
     object: T,
 }
 
+/// What [`InMta`] may hold: a COM interface, whose `AddRef` and `Release`
+/// are thread-safe, or one of this crate's wrappers of one with values
+/// that are themselves thread-safe ([`crate::ById`], [`crate::Uia`]).
+pub trait Apartment: sealed::Sealed {}
+
+impl<T: sealed::Sealed> Apartment for T {}
+
+mod sealed {
+    pub trait Sealed {}
+
+    impl<T: windows::core::Interface> Sealed for T {}
+    // An element and the `Arc` of the ids its cache holds.
+    impl Sealed for crate::ById {}
+    // A client.
+    impl Sealed for crate::Uia {}
+}
+
 // SAFETY: an object made in the multithreaded apartment may be called from
-// any thread in it (the module comment): `InMta` is made only on such a
-// thread (`InMta::new` takes its `Mta`), and opened only on one
+// any thread in it (the module comment), and a COM interface's reference
+// count is thread-safe: `InMta` holds only such an object or a wrapper of
+// one with thread-safe values (`Apartment`), is made only on a thread in
+// the apartment (`InMta::new` takes its `Mta`), and opened only on one
 // (`InMta::get` takes its `Mta`), and the apartment outlives every value by
 // the setup's hold.
-unsafe impl<T> Send for InMta<T> {}
+unsafe impl<T: Apartment> Send for InMta<T> {}
 
-impl<T> InMta<T> {
+impl<T: Apartment> InMta<T> {
     /// `object`, made on this thread, in the apartment.
     pub const fn new(_: &Mta, object: T) -> Self {
         Self { object }
