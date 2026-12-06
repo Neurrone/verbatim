@@ -17,7 +17,7 @@ use verbatim_model::{Backend, FocusTextKind, KeySeq, Pid, WindowHandle};
 use verbatim_scenario_replay::Replay;
 use verbatim_scenario_replay::report::{Run, token};
 use verbatim_world::format::ElementId;
-use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why, World};
+use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why};
 
 macro_rules! recording {
     ($file:literal) => {
