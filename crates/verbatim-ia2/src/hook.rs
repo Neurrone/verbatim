@@ -566,10 +566,17 @@ impl WinEventHook {
         kinds: &[WinEventKind],
         callback: WinEventCallback,
     ) -> Result<Self, String> {
+        Self::keep(|| HookSet::install(target_pid, kinds, Rc::from(callback)))
+    }
+
+    /// Makes this thread's hook set with `make`, unless the thread has one,
+    /// and keeps it as the thread's ([`HOOKS`]) only once it is whole, so
+    /// no part of it is ever added to a set already kept.
+    fn keep(make: impl FnOnce() -> Result<HookSet, String>) -> Result<Self, String> {
         if HOOKS.with(|slot| slot.borrow().is_some()) {
             return Err("this thread already has a set of WinEvent hooks".to_owned());
         }
-        let set = HookSet::install(target_pid, kinds, Rc::from(callback))?;
+        let set = make()?;
         HOOKS.with(|slot| *slot.borrow_mut() = Some(set));
         Ok(Self {
             _thread_bound: std::marker::PhantomData,
@@ -595,19 +602,19 @@ impl WinEventHook {
         callback: WinEventCallback,
         on_marker: SyncMarkerCallback,
     ) -> Result<(Self, SyncMarker), String> {
-        let set = Self::install(target_pid, kinds, callback)?;
-        // A failure drops `set`, which removes every hook it made.
-        let (hook, window) = hook_sync_markers()?;
-        let hwnd = window.0 as isize;
-        HOOKS.with(|slot| {
-            if let Some(hooks) = slot.borrow_mut().as_mut() {
-                hooks.marker = Some(Markers {
-                    hook,
-                    window,
-                    on_marker: Rc::from(on_marker),
-                });
-            }
-        });
+        let mut hwnd = 0;
+        let set = Self::keep(|| {
+            let mut set = HookSet::install(target_pid, kinds, Rc::from(callback))?;
+            // A failure drops `set`, which removes every hook it made.
+            let (hook, window) = hook_sync_markers()?;
+            hwnd = window.0 as isize;
+            set.marker = Some(Markers {
+                hook,
+                window,
+                on_marker: Rc::from(on_marker),
+            });
+            Ok(set)
+        })?;
         Ok((set, SyncMarker { hwnd }))
     }
 }
@@ -668,28 +675,55 @@ impl Drop for WinEventHook {
 /// hook fails to install; the hooks changed before the failure stay
 /// changed, and a later call makes the rest.
 pub fn suspend_kinds(suspended: &[WinEventKind]) -> Result<(), String> {
-    HOOKS.with(|slot| {
+    // What changes, decided from the set and taken out of it: no borrow
+    // of the set is held while Windows is called, so a hook procedure
+    // running meanwhile reads the set as it stands.
+    let (target_pid, wanted, unhooked) = HOOKS.with(|slot| {
         let mut slot = slot.borrow_mut();
         let Some(set) = slot.as_mut() else {
             return Err("this thread has no set of WinEvent hooks".to_owned());
         };
+        let mut wanted = Vec::new();
+        let mut unhooked = Vec::new();
         for (event, _) in SUBSCRIPTIONS {
             let Some(kind) = kind_among(event, &set.kinds) else {
                 continue;
             };
-            let wanted = !suspended.contains(&kind);
             let at = set.hooked.iter().position(|&(id, _)| id == event);
-            match (wanted, at) {
-                (true, None) => {
-                    let hook = hook_event(event, set.target_pid)?;
-                    set.hooked.push((event, hook));
-                }
-                (false, Some(at)) => unhook_event(set.hooked.swap_remove(at).1),
+            match (!suspended.contains(&kind), at) {
+                (true, None) => wanted.push(event),
+                (false, Some(at)) => unhooked.push(set.hooked.swap_remove(at).1),
                 _ => {}
             }
         }
-        Ok(())
-    })
+        Ok((set.target_pid, wanted, unhooked))
+    })?;
+    for hook in unhooked {
+        unhook_event(hook);
+    }
+    let mut hooked = Vec::with_capacity(wanted.len());
+    let mut failed = None;
+    for event in wanted {
+        match hook_event(event, target_pid) {
+            Ok(hook) => hooked.push((event, hook)),
+            Err(error) => {
+                failed = Some(error);
+                break;
+            }
+        }
+    }
+    // The hooks made join the set; with no set left, they are removed.
+    let orphaned = HOOKS.with(|slot| match slot.borrow_mut().as_mut() {
+        Some(set) => {
+            set.hooked.extend(hooked);
+            Vec::new()
+        }
+        None => hooked,
+    });
+    for (_, hook) in orphaned {
+        unhook_event(hook);
+    }
+    failed.map_or(Ok(()), Err)
 }
 
 /// Whether `class` is Program Manager's or the taskbar's, whose foreground
@@ -1015,6 +1049,40 @@ unsafe extern "system" fn win_event_proc(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    /// A hook set installed with sync markers holds its marker hook from
+    /// the moment it is kept, and dropping it removes the hook and
+    /// destroys the markers' window, leaving the thread with no set.
+    #[cfg(feature = "sync-marker")]
+    #[test]
+    fn a_sync_marker_set_holds_its_marker_and_drops_it_with_the_set() {
+        std::thread::spawn(|| {
+            let (set, marker) = WinEventHook::install_with_sync_marker(
+                // SAFETY: GetCurrentProcessId is always sound.
+                unsafe { GetCurrentProcessId() },
+                &[],
+                Box::new(|_, _| {}),
+                Box::new(|_| {}),
+            )
+            .expect("a hook set with sync markers");
+            let kept = HOOKS.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .and_then(|set| set.marker.as_ref())
+                    .map(|markers| markers.window.0 as isize)
+            });
+            assert_eq!(kept, Some(marker.hwnd), "the set holds its marker");
+            assert!(crate::window::window_exists(marker.hwnd));
+            drop(set);
+            assert!(HOOKS.with(|slot| slot.borrow().is_none()));
+            assert!(
+                !crate::window::window_exists(marker.hwnd),
+                "the markers' window is destroyed with the set"
+            );
+        })
+        .join()
+        .expect("the hooking thread");
+    }
 
     /// [`is_wanted`] for window `hwnd`, its class read from Windows.
     fn wanted(kind: WinEventKind, hwnd: HWND, id_object: i32, id_child: i32) -> bool {

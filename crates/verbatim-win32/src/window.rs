@@ -2,8 +2,14 @@
 //! window a message or calls into another process, so they are safe on any
 //! thread and cannot block on a hung application, and they are not counted
 //! (`books/dev/src/reference/performance.md`, "What counts as a call"). Window handles are
-//! `isize`, zero for none, and every function tolerates any handle value,
-//! failing on one that names no window. The outposts, the focus listener,
+//! `isize`, and every function tolerates any handle value, failing on one
+//! that names no window. A function that may find no window answers
+//! `None`, except these, which still answer 0 for none until their callers
+//! move to the Windows `Platform`, which converts them at its boundary:
+//! [`parent`], [`top_level_of`], [`root_owner_of`], [`window_thread`],
+//! [`foreground_window_handle`] and [`active_window`] (and the private
+//! `ancestor`); and [`window_class_name`] answers an empty string for no
+//! window. The outposts, the focus listener,
 //! the MSAA client and Core's supervisor all read windows through them.
 
 use std::ffi::c_void;

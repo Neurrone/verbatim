@@ -6,7 +6,16 @@ Core's supervisor. All but one are local: `window::combo_box_list` sends
 the combo box a message (`GetComboBoxInfo`), a call into its application;
 every other query is safe on any thread, a hung application's windows
 included, and none is counted (`books/dev/src/reference/performance.md`, "What
-counts as a call"). Window handles are `isize`, zero for none. It is a
+counts as a call"). Window handles are `isize`. A query that may find no
+window answers `None`, except these, which still answer 0 for none until
+their callers move to the Windows `Platform`, which converts them at its
+boundary: `window::parent`, `top_level_of`, `root_owner_of`,
+`window_thread`, `foreground_window_handle` and `active_window`;
+`provider::parent_window`, `outermost_nearest_window` and
+`plain_windows_start`; and `window_facts`' `WindowReads` (`parent`, `root`,
+`root_owner`, `foreground`, `active_window`) and `Owner`, whose zeros mean
+no window. `window::window_class_name` and `WindowReads::class` answer an
+empty string for no window. It is a
 Windows-specific crate and depends on `verbatim-model`,
 `verbatim-reader-rules` and the Windows bindings.
 

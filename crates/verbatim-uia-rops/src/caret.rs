@@ -31,7 +31,7 @@ use crate::builder::{Builder, Reg, kind};
 use crate::error::Error;
 use crate::instruction::TypeTest;
 use crate::opcode::Comparison;
-use crate::operation::{Outcome, Value};
+use crate::operation::{Outcome, StrRead, Value};
 
 /// UIA's spelling error annotation type.
 pub const ANNOTATION_SPELLING_ERROR: i32 = 60001;
@@ -340,28 +340,25 @@ impl UnitRegisters {
             range: outcome
                 .get(self.range)?
                 .ok_or(Error::MissingResult(self.range.id()))?,
-            text: string_of(outcome, self.text)?.encode_utf16().collect(),
+            text: string_of(outcome, self.text)?,
             offset: usize::try_from(outcome.get(self.offset)?).unwrap_or(usize::MAX),
         })
     }
 }
 
-/// A text range's text read by a program, a null read as the empty text:
-/// a provider may give the empty string as null.
+/// A text range's text read by a program, UTF-16 as the provider gave
+/// it, a null read as the empty text: a provider may give the empty string
+/// as null, and a text read's answer has no null. The one rule for what a
+/// string register's null means to a text read.
 ///
 /// # Errors
 ///
-/// As [`Outcome::get`], and [`Error::ResultType`] when the value is
-/// neither null nor a string.
-pub(crate) fn string_of(outcome: &Outcome, reg: Reg<kind::Str>) -> Result<String, Error> {
-    match outcome.get(reg.any())? {
-        Value::String(text) => Ok(text),
-        Value::Null => Ok(String::new()),
-        _ => Err(Error::ResultType {
-            operand: reg.id(),
-            error: windows::core::Error::from(windows::Win32::Foundation::E_NOINTERFACE),
-        }),
-    }
+/// As [`Outcome::get_utf16`].
+pub(crate) fn string_of(outcome: &Outcome, reg: Reg<kind::Str>) -> Result<Vec<u16>, Error> {
+    Ok(match outcome.get_utf16(reg)? {
+        StrRead::Null => Vec::new(),
+        StrRead::Text(text) => text,
+    })
 }
 
 /// The registers of the formatting read: the stretches' lengths; one array

@@ -225,8 +225,8 @@ The crates the rewrite keeps (Dickson, 2026-12-03). Each is checked before the r
 
 - [x] `crates/verbatim-uia`, but its read shapes, which are replaced above: `UIA_READY` and `MTA_USAGE` made one lifecycle value, and the registry's reverse map folded into its elements' record (the pattern audit of 2026-11-28, like the findings below).
 - [x] `crates/verbatim-uia-rops`: `ProgramCache` made a root; its null string read as an empty one fixed (`crates/verbatim-uia-rops/src/operation.rs`, line 559); the builder methods no program emits yet stay, since browser and Word support will need them (Dickson, 2026-11-20).
-- [ ] `crates/verbatim-ia2`: its empty list standing for a relation it does not support fixed (`crates/verbatim-ia2/src/batch.rs`, line 433); `DESKTOP_NAME_HOOK` and `ThreadTimer.id` using 0 as a sentinel, and `MARKER_CALLBACK` copying `HookSet`.
-- [x] `crates/verbatim-win32`.
+- [x] `crates/verbatim-ia2`: its empty list standing for a relation it does not support (`crates/verbatim-ia2/src/batch.rs`, line 433) stays in the old code, which is deleted with the old outpost, and the rewrite's planned `Related::NotSupported` ([asking the readers](../porting/readers.md)) replaces it (Claude, 2026-12-06); `DESKTOP_NAME_HOOK` and `ThreadTimer.id` using 0 as a sentinel, and `MARKER_CALLBACK` copying `HookSet`.
+- [ ] `crates/verbatim-win32`: its functions that answer 0 or an empty string for no window, `window::parent`, `top_level_of`, `root_owner_of`, `window_thread`, `foreground_window_handle`, `active_window` and `window_class_name`, `provider::parent_window`, `outermost_nearest_window` and `plain_windows_start`, and `window_facts`' `WindowReads` and `Owner`: converted at the Windows `Platform`'s boundary, and each function itself when its callers move (Claude, 2026-12-06).
 - [ ] `crates/verbatim-input-windows`: `HookState.desktop_switches` copying `ForegroundView`.
 - [ ] `crates/verbatim-audio-wasapi`.
 - [ ] `crates/verbatim-audio`: `AudioLoop.format` and `underruns` mirrored into atomics, and its running and ran-dry flags.
