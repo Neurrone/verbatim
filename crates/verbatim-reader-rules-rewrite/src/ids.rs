@@ -148,11 +148,19 @@ impl<E: Clone> Ids<E> {
             })
     }
 
-    /// The elements among `ids` that the root lends.
+    /// The elements among `ids` that the root lends, each copied once
+    /// however often `ids` names it: a second copy would be let go here,
+    /// on the root's thread.
     pub(crate) fn lent(&self, ids: &[Id]) -> Names<E> {
-        let lent = ids.iter();
-        lent.filter_map(|id| Some((*id, self.objects.get(id)?.lent()?)))
-            .collect()
+        let mut names = Names::new();
+        for id in ids {
+            if let std::collections::btree_map::Entry::Vacant(entry) = names.entry(*id)
+                && let Some(lent) = self.objects.get(id).and_then(Object::lent)
+            {
+                entry.insert(lent);
+            }
+        }
+        names
     }
 
     /// Every id kept, with whether its object is lost.

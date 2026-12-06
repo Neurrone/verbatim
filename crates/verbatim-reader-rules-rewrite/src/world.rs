@@ -89,12 +89,13 @@ fn property(id: i32) -> String {
 }
 
 thread_local! {
-    /// How many elements have been released on this thread.
+    /// How many element references have been released on this thread.
     static RELEASED: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Steps a root, on whose thread no element may be let go: a release can wait
-/// for its application.
+/// Steps a root, on whose thread no element reference may be let go: a
+/// release can wait for its application. So every element a root takes, in
+/// a `Transit` or a copy it lends, ends in a worker's job.
 ///
 /// # Panics
 ///
@@ -107,9 +108,16 @@ pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
     stepped
 }
 
-/// What every copy of an element shares, as they share a COM object.
+/// One reference to an element, as a COM interface pointer is: each copy
+/// is its own, made by an `AddRef` and let go by a `Release`.
 #[derive(Debug)]
 struct Reference;
+
+impl Clone for Reference {
+    fn clone(&self) -> Self {
+        Self
+    }
+}
 
 impl Drop for Reference {
     fn drop(&mut self) {
@@ -122,7 +130,7 @@ impl Drop for Reference {
 pub struct Element {
     id: ElementId,
     cache: Cached,
-    _shared: Rc<Reference>,
+    _reference: Reference,
 }
 
 /// An MSAA object as a reader holds it.
@@ -282,7 +290,7 @@ impl WorldPlatform {
         Ok(Element {
             id: cache.element.clone(),
             cache,
-            _shared: Rc::new(Reference),
+            _reference: Reference,
         })
     }
 
@@ -292,7 +300,7 @@ impl WorldPlatform {
         Ok(Element {
             id,
             cache,
-            _shared: Rc::new(Reference),
+            _reference: Reference,
         })
     }
 }

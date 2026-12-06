@@ -135,3 +135,116 @@ impl Outbox {
         Some(Answer { number, part })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::num::NonZeroU64;
+
+    use verbatim_model::event_kind::EventKind;
+    use verbatim_model::peer::fixtures::{ended, item, request, tell, text, window};
+    use verbatim_model::peer::{
+        Handled, HeldView, IdRef, Item, Outcome, Position, Token, Told, WINDOW,
+    };
+    use verbatim_model::property::RuntimeId;
+
+    use crate::arena::{Lent, Names};
+    use crate::crew::WorkerId;
+    use crate::platform::Transit;
+    use crate::reader::{Effect, Reader};
+    use crate::worker::Job;
+
+    /// An event that is never merged.
+    fn unmerged() -> Item {
+        Item::Event(Box::new(tell(EventKind::MsaaFocus, 1)))
+    }
+
+    /// A name change of the element with runtime id 42, 1, kept as `token`.
+    fn name_change(token: &IdRef<Token>) -> Item {
+        let mut told = tell(EventKind::NameChange, 1);
+        told.object = Told::Element {
+            token: token.clone(),
+            runtime_id: RuntimeId(vec![42, 1]),
+        };
+        Item::Event(Box::new(told))
+    }
+
+    /// Core has stepped through `position`.
+    fn stepped(position: u64) -> HeldView {
+        HeldView {
+            handled: Handled::Through(Position(NonZeroU64::new(position).expect("not 0"))),
+            ids: BTreeSet::new(),
+        }
+    }
+
+    fn window_size() -> u32 {
+        u32::try_from(WINDOW).expect("small")
+    }
+
+    /// Items 1 to `count` of request 1, sent.
+    fn items_sent(count: u32) -> Vec<Effect<String>> {
+        let items = (1..=count).map(|seq| Effect::Send(item(request(1), seq, unmerged())));
+        items.collect()
+    }
+
+    #[test]
+    fn a_final_waits_beyond_the_window_and_core_stepping_lets_it_go() {
+        let mut reader = Reader::<String>::default();
+        for _ in 0..WINDOW {
+            reader.tell(request(1), unmerged());
+        }
+        reader.end(request(1), Outcome::NotThere);
+        assert_eq!(text(&reader.finish()), text(&items_sent(window_size())));
+        assert_eq!(
+            text(&reader.finish()),
+            "[]",
+            "nothing more while the window is full"
+        );
+        reader.held(&stepped(1));
+        let ending = [Effect::<String>::Send(ended(request(1), Outcome::NotThere))];
+        assert_eq!(text(&reader.finish()), text(&ending));
+    }
+
+    #[test]
+    fn a_final_counts_in_the_window() {
+        let mut reader = Reader::<String>::default();
+        for _ in 1..WINDOW {
+            reader.tell(request(1), unmerged());
+        }
+        reader.end(request(1), Outcome::NotThere);
+        reader.tell(request(2), unmerged());
+        let mut sent = items_sent(window_size() - 1);
+        sent.push(Effect::Send(ended(request(1), Outcome::NotThere)));
+        assert_eq!(text(&reader.finish()), text(&sent));
+        reader.held(&stepped(WINDOW));
+        let rest = [Effect::<String>::Send(item(request(2), 1, unmerged()))];
+        assert_eq!(text(&reader.finish()), text(&rest));
+    }
+
+    #[test]
+    fn a_merged_event_releases_its_element_to_its_slot() {
+        let mut reader = Reader::<String>::default();
+        let slot = reader.crew.open();
+        let start = [Effect::<String>::Start(WorkerId(0))];
+        assert_eq!(text(&reader.finish()), text(&start));
+        let mut keep = |element: &str| {
+            let lent = Lent {
+                element: Transit::of(element.to_owned()),
+                window: window(1),
+            };
+            reader.ids.keep(slot, lent, RuntimeId(vec![42, 1]))
+        };
+        let older = keep("older");
+        let newer = keep("newer");
+        reader.tell(request(1), name_change(&older));
+        reader.tell(request(1), name_change(&newer));
+        let release = Job::Release(Vec::new(), vec![Transit::of("older".to_owned())]);
+        let effects = [
+            Effect::Send(item(request(1), 1, name_change(&newer))),
+            Effect::Job(WorkerId(0), release, Names::new()),
+        ];
+        assert_eq!(text(&reader.finish()), text(&effects));
+        assert!(reader.ids.reference::<Token>(older.id()).is_none());
+        assert!(reader.ids.reference::<Token>(newer.id()).is_some());
+    }
+}
