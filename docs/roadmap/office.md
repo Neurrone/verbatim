@@ -195,6 +195,6 @@ The module `devenv` (`nvda/source/appModules/devenv.py:1`, `nvda/source/appModul
 
 ## Progress
 
-Parity: 0 of 92 items in scope (the NVDA items from "Office's shared controls" to "Modules needing the second set").
+Parity: 0 of 91 NVDA items in scope done.
 
 Out of scope: 21 rows (application modules for discontinued applications: Windows Mail, Lync and Lotus Notes with its document backend) (Dickson, 2026-12-03).

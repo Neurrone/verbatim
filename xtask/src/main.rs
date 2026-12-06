@@ -1,10 +1,10 @@
 //! Workspace automation, invoked as `cargo xtask <command>`.
 //!
-//! xtask builds on every host, but only `ci`, `docs`, `replay`, `scenario
-//! replay`, `e2e-plan` and `coverage` exist on all of them; every other
-//! command, with its module and dependencies, exists on Windows alone
+//! xtask builds on every host, but only `ci`, `docs`, `parity`, `replay`,
+//! `scenario replay`, `e2e-plan` and `coverage` exist on all of them; every
+//! other command, with its module and dependencies, exists on Windows alone
 //! (`#[cfg(windows)]`), and on another host it gets the usage text, which
-//! lists only those six.
+//! lists only those seven.
 //!
 //! `ci` is the standard check for both local runs and GitHub Actions, so
 //! the two cannot drift. On every host it runs the check of the crate
@@ -13,7 +13,8 @@
 //! (`xtask/src/shapes.rs`), and that the pure owners name nothing impure
 //! (`xtask/src/ownership.rs`), that shared state matches its baseline
 //! (`xtask/src/shared_state.rs`) and long-lived state its ledger
-//! (`xtask/src/ledger.rs`), then the check of the scenario files and the
+//! (`xtask/src/ledger.rs`), the count of the port markers per crate
+//! (`xtask/src/markers.rs`), then the check of the scenario files and the
 //! documentation check. On Windows it
 //! then runs the workspace-hack checks, rustfmt, and clippy (warnings
 //! denied) and unit tests for the whole workspace; on any other host,
@@ -35,6 +36,10 @@
 //! `coverage`, on every host, measures line coverage per test level with
 //! cargo-llvm-cov, and reports and merges a coverage run's levels
 //! (`books/dev/src/how-to/coverage.md`). See `xtask/src/coverage.rs`.
+//!
+//! `parity`, on every host, prints each phase's parity with NVDA, computed
+//! from its phase file's checklist, and with `--write` writes each phase
+//! file's parity line, which `docs` checks. See `xtask/src/parity.rs`.
 //!
 //! `docs` checks the repository's Markdown documents: that every relative
 //! link and every backticked repository path names something that exists,
@@ -112,8 +117,10 @@ mod coverage;
 mod docs;
 mod items;
 mod ledger;
+mod markers;
 mod matrix;
 mod ownership;
+mod parity;
 mod plan;
 mod port_list;
 mod replay;
@@ -204,6 +211,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("ci") => ci(),
         Some("docs") => docs::run(),
+        Some("parity") => parity::run(&args[1..]),
         Some("replay") => replay::run("verbatim-replay", &args[1..]),
         Some("scenario") if args.get(1).is_some_and(|verb| verb == "replay") => {
             replay::run("verbatim-scenario-replay", &args[2..])
@@ -268,6 +276,9 @@ fn usage() {
     );
     eprintln!(
         "  docs  check that the documents' links and backticked repository paths exist, that docs/readme.md indexes every document under docs, and that each book under books lists its pages and links nothing outside itself"
+    );
+    eprintln!(
+        "  parity  print each phase's parity with NVDA from its phase file's checklist; --write writes each phase file's parity line (xtask/src/parity.rs)"
     );
     eprintln!(
         "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt and the long-lived state against its ledger, as ci does; --update-baseline rewrites both from the code"
@@ -510,6 +521,8 @@ fn ci() -> ExitCode {
     check("sealed records", sealing::check(root));
     println!("xtask ci: the real-API matrix's test modules");
     check("the real-API matrix's test modules", matrix::check(root));
+    println!("xtask ci: port markers");
+    check("port markers", markers::check(root));
     println!("xtask ci: recorded worlds");
     check("recorded worlds", worlds::check(root));
     // The determinism rule needs the covered crates, which only the graph

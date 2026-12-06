@@ -132,8 +132,8 @@ What the slice's focus and caret key build on, in the Core lane's week of 2026-1
 ### Porting tooling
 
 - [x] The port list generated mechanically from NVDA's source as a superset (every script, event handler, app module, overlay class, gesture binding, setting, dialog and menu item; Dickson, 2026-12-04, for the last two), each item ported, placed in an extension or ruled out with a reason, regenerated when the NVDA pin moves.
-- [ ] Parity per phase as one number, computed from the phase files' checklists.
-- [ ] `TODO(port)` and `PERF(port)` markers counted in CI.
+- [x] Parity per phase as one number, computed from the phase files' checklists: `cargo xtask parity`, which writes each phase file's parity line, checked by `cargo xtask docs`.
+- [x] `TODO(port)` and `PERF(port)` markers counted in CI, per crate, a malformed one failing it.
 - [ ] The measure of a change: outside touches and spread against the files NVDA touches for the same behaviour.
 
 ### The prototype
@@ -284,6 +284,6 @@ Generated from the port list; each is built in the slice and its NVDA recording 
 
 ## Progress
 
-Parity: 0 of 6 NVDA items in scope.
+Parity: 0 of 10 NVDA items in scope done.
 
 Out of scope: 0 rows of this phase fall under the rulings of 2026-12-03 (discontinued applications' modules, the add-on store, usage statistics).

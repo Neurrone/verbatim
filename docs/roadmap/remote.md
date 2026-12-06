@@ -112,6 +112,8 @@ Every row of the port list in this phase (30 rows), one item per behaviour, with
 
 ## Progress
 
-Parity: 0 of 42 NVDA items in scope done. Verbatim's own: 0 of 4 done.
+Parity: 0 of 42 NVDA items in scope done.
+
+Verbatim's own: 0 of 4 done.
 
 Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).

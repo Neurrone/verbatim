@@ -174,6 +174,8 @@ Every item above checked or ruled; a UAC prompt, an elevated console and, once p
 
 ## Progress
 
-NVDA parity: 0 of 79 items in scope (from 94 of NVDA's rows; 9 items ruled not applicable). Absorbed roadmap items: 0 of 24.
+Parity: 0 of 81 NVDA items in scope done.
+
+Absorbed roadmap items: 0 of 24.
 
 Out of scope: 3 rows (usage statistics sent to NV Access).

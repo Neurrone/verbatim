@@ -241,6 +241,8 @@ One item per driver: its display's keys bound to NVDA's global commands, carried
 
 ## Progress
 
-Parity: 0 of 150 NVDA items in scope done. Verbatim's own: 0 of 5 done.
+Parity: 0 of 151 NVDA items in scope done.
+
+Verbatim's own: 0 of 5 done.
 
 Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).

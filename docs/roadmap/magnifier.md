@@ -101,6 +101,8 @@ None beyond NVDA's items.
 
 ## Progress
 
-Parity: 0 of 40 NVDA items in scope done. Verbatim's own: 0 of 0 done.
+Parity: 0 of 40 NVDA items in scope done.
+
+Verbatim's own: 0 of 0 done.
 
 Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).

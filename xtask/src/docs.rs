@@ -40,7 +40,8 @@
 //!    a folder nor `SUMMARY.md`.
 //!
 //! The command also runs the port list's check (`port_list.rs`), which reads
-//! the files under `docs/` the list is kept in.
+//! the files under `docs/` the list is kept in, and the check of the phase
+//! files' parity lines (`parity.rs`).
 //!
 //! Names are compared exactly, letter case included, as GitHub compares
 //! them, although Windows' own file system would accept another case.
@@ -130,6 +131,7 @@ pub fn run() -> ExitCode {
         .expect("xtask lives in the workspace root");
     let found = check(root).and_then(|mut violations| {
         violations.extend(crate::port_list::check(root)?);
+        violations.extend(crate::parity::check(root)?);
         Ok(violations)
     });
     match found {

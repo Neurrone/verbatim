@@ -393,6 +393,8 @@ Every item above checked or ruled; real browsing works day to day in Firefox, Ch
 
 ## Progress
 
-NVDA parity: 0 of 271 items in scope (from 362 of NVDA's rows; 4 items ruled not applicable). Absorbed roadmap items: 0 of 15. Document corrections: 0 of 6.
+Parity: 0 of 278 NVDA items in scope done.
+
+Absorbed roadmap items: 0 of 15. Document corrections: 0 of 6.
 
 Out of scope: 9 rows (the application modules for Skype and for EdgeHTML Edge, discontinued applications).

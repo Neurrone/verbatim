@@ -306,6 +306,8 @@ Every item above checked or ruled; the earcon theme ships beside the default the
 
 ## Progress
 
-NVDA parity: 0 of 209 items in scope (from 305 of NVDA's rows; delayed character descriptions, its command and the word segmentation standard are in `product`'s settings package (Dickson, 2026-10-08)). Absorbed roadmap items: 0 of 19.
+Parity: 0 of 210 NVDA items in scope done.
+
+Delayed character descriptions, its command and the word segmentation standard are in `product`'s settings package (Dickson, 2026-10-08). Absorbed roadmap items: 0 of 19.
 
 Out of scope: 0 rows.

@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). How a porter flags what it could not por
 
 ## Markers
 
-Flag rather than guess: a flagged gap is found and fixed, a guess becomes a bug with a citation. CI counts each marker.
+Flag rather than guess: a flagged gap is found and fixed, a guess becomes a bug with a citation. `cargo xtask ci` prints the count of each marker per crate, and fails on one not written as below: opening a line comment, in this case and spacing, with its reason after the colon. A mention in backticks is not a marker.
 
 - `// TODO(port): <what is missing and why>` where a part cannot be ported with confidence: NVDA's logic is unclear, a step or extension import does not exist, an API the design has not decided, or a record shape the state plan does not give. Port everything around it.
 - `// PERF(port): <NVDA's idiom> left plain; measure` where NVDA used a performance idiom (a cache, a time-bounded memo, a batched prefetch beyond one batch) and the port uses the plain form. A `PERF(port)` stays until a measurement either shows a budget missed, and the idiom is added as its idiom entry says, or shows it not needed, and the marker goes.
@@ -25,4 +25,4 @@ When an item of a phase's port list is checked off, its line in the phase file u
 - Outside touches and spread, as [Where NVDA's code goes](map.md#measuring-a-change) defines them; the allowed touches are listed apart.
 - Review rounds: the reviews until one returned no must-fix finding.
 
-These feed the size goal of about two times NVDA's lines once the infrastructure exists, and the speed of the port. Progress is each phase file's checklist under `docs/roadmap/`.
+These feed the size goal of about two times NVDA's lines once the infrastructure exists, and the speed of the port. Progress is each phase file's checklist under `docs/roadmap/`. Its parity line under "## Progress" is written from the checklist by `cargo xtask parity --write` and checked by `cargo xtask docs`: an NVDA item is a checklist entry that cites a path under `nvda/`, and one whose text says "not applicable:" is outside the scope (Claude, 2026-12-07).
