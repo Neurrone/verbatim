@@ -63,12 +63,13 @@ crates/verbatim-process/src/clock.rs 1
 crates/verbatim-process/src/overlapped.rs 1
 crates/verbatim-process/src/port_queue.rs 3
 crates/verbatim-process/src/transport.rs 1
-# reason: a test's workers all call the one replayed Windows.
-crates/verbatim-reader-rules-rewrite/src/bench.rs 1
+# reason: a test's workers all call the one replayed Windows, and count
+# their new connections to it together.
+crates/verbatim-reader-rules-rewrite/src/bench.rs 2
 # reason: the same.
 # The simulated world's check that a root releases no element as it steps,
 # which a drop can be told only through the thread.
-crates/verbatim-reader-rules-rewrite/src/world.rs 2
+crates/verbatim-reader-rules-rewrite/src/world.rs 3
 crates/verbatim-reader-rules/src/text/mod.rs 3
 crates/verbatim-scenario-replay/src/lib.rs 1
 crates/verbatim-speech/src/driver.rs 1

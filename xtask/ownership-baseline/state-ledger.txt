@@ -1663,6 +1663,7 @@ Effect::Job.1: Job<E> -- owner
 Effect::Job.2: Names<E> -- handle
 Effect::End.0: WorkerId -- handle
 Effect::End.1: Outcome<E> -- owner
+Effect::Abandon.0: WorkerId -- handle
 Effect::Await.0: ProcessKey -- owner
 Effect::Log.0: &'static str -- owner
 Reader.ids: Ids<E> -- owner
