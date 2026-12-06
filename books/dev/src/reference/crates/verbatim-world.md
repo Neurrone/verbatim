@@ -19,7 +19,7 @@ What a recorder must get right, since the server's answers rest on it:
 - A window read as gone that was read before exists, hidden, until the event that says it was destroyed.
 - The snapshot served answers alone: a fact it leaves out is a miss, even where an older snapshot had it.
 - A key line's `passed` is when the reader that ran let the key reach the application, and an `act` line is anything else that reader did to it. Its `event` is when the action's target first raised an event after it, which ends the time a reader has to do the same.
-- A `speech` line is an utterance the recorded reader gave its synthesizer, with when it was given, its text, and when its end was heard, `null` when it was cut off first. The world serves no read of it; a reference synthesizer says each utterance for as long as the recorded one with its words took.
+- A `speech` line is an utterance the recorded reader gave its synthesizer, with when it was given, its text, and when its end was heard, `null` when it was cut off first. The world serves no read of it; `World::speech` gives them in order, and a reference synthesizer, headless NVDA's or the scenario replay's, says each utterance for as long as the recorded one with its words took.
 - What arrived with a UI Automation event is written on the event. The recorder's later read never stands in for it.
 - A message's `sent` is the structure its pointer names, with the pointers inside it written as 0, and a reader's call passes the same.
 

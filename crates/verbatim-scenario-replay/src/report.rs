@@ -100,9 +100,14 @@ impl Run {
         for miss in misses.iter().filter(|miss| miss.step.is_none()) {
             let _ = writeln!(out, "{run}, before step 1: {}", missing(miss));
         }
+        let mut passed = true;
+        let speech = replay.speech_misses.iter();
+        for (_, miss) in speech.clone().filter(|(step, _)| step.is_none()) {
+            passed = false;
+            let _ = writeln!(out, "FAILED {run}, before step 1: speech: {miss}");
+        }
         // A run stopped before step 1 fails that.
         let last = replay.step.unwrap_or(1);
-        let mut passed = true;
         for (n, (heading, nvda)) in (1..).zip(&self.nvda) {
             let stopped = match stopped {
                 Some(_) if n > last => {
@@ -120,7 +125,10 @@ impl Run {
                 let _ = writeln!(out, "not judged: {run}, {heading}: {line}");
             }
             let nvda = expected;
-            let mut fails = misses.iter().filter(|miss| fails(miss, n)).peekable();
+            let untimed = speech.clone().filter(|(step, _)| *step == Some(n));
+            let untimed = untimed.map(|(_, miss)| format!("speech: {miss}"));
+            let fails = misses.iter().filter(|miss| fails(miss, n)).map(missing);
+            let mut fails = fails.chain(untimed).peekable();
             let same = heard(&said) == heard(&nvda);
             if same && wrong.is_none() && stopped.is_none() && fails.peek().is_none() {
                 continue;
@@ -130,7 +138,7 @@ impl Run {
             let [nvda, said] = [&nvda, &said].map(|lines| speech::listed(lines));
             let _ = write!(out, "NVDA, run {}:\n{nvda}Verbatim:\n{said}", self.number);
             let stopped = stopped.map(|stopped| format!("the run stopped: {stopped}"));
-            for line in fails.map(missing).chain(wrong).chain(stopped) {
+            for line in fails.chain(wrong).chain(stopped) {
                 let _ = writeln!(out, "{line}");
             }
             let _ = writeln!(out, "trace: {}", self.trace());

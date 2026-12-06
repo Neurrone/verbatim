@@ -58,7 +58,7 @@ def probe(code: str, **header) -> tuple:
 	world = worlds.desktop()
 	world.lines[0]["header"].update(header)
 	# What the probes have the synthesizer say.
-	world.said("ten", "ten", "twelve")
+	world.said(("ten", 180_000), ("ten", 180_000), ("twelve", 360_000))
 	whole = (
 		"run.start(text)\nimport clock, mainloop, speaker\nfrom misses import Miss, misses\nmainloop.run(1_500_000)\n"
 		f"answer = []\n{code}\nprint(json.dumps([answer, list(misses)]))"
@@ -361,7 +361,7 @@ class Rules(unittest.TestCase):
 
 	def test_09_an_utterance_waits_for_the_one_before(self):
 		said = [(one["t"], one["kind"]) for one in steps(heard("explorer"))[8] if one["kind"] in ("delivered", "index")]
-		# 18 characters at 60 ms each, then NVDA's delayed pump.
+		# "Items View  list  " lasts 1.08 s in the world, then NVDA's delayed pump.
 		self.assertEqual(said, [(16_510_000, "delivered"), (17_590_000, "index"), (17_600_000, "delivered")])
 
 	def test_09_the_languages_are_espeaks(self):
@@ -389,7 +389,7 @@ class Rules(unittest.TestCase):
 			"mainloop.run(start + 1_000_000)\n"
 			"answer = [[one['t'] - start, one['kind']] for one in speaker.said]",
 		)
-		# 3 characters at 60 ms each, and 500 ms of pause.
+		# "ten" lasts 180 ms in the world, and 500 ms of pause.
 		self.assertEqual((answer, misses), ([[680_000, "index"]], []))
 
 	def test_09_what_nvda_does_as_an_index_is_due_comes_first(self):

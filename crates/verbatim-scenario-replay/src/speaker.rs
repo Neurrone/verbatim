@@ -1,7 +1,12 @@
 //! The speech process: what Verbatim's speech says in words, and how much of
 //! it is heard.
+//!
+//! An utterance lasts as long as NVDA's utterance with its words took in the
+//! recording, and one the recording has no length for is a miss, with no rate
+//! to guess one by (Dickson, 2026-12-06).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
+use std::fmt;
 
 use verbatim_model::peer::Item;
 use verbatim_model::{
@@ -9,12 +14,84 @@ use verbatim_model::{
 };
 use verbatim_speech::{ActiveTheme, SpeechItem, ThemeHandle, ThemePresenter};
 use verbatim_world::SimTime;
+use verbatim_world::format::Speech;
 
-/// How long a character takes to say, in microseconds. A recording times only
-/// NVDA's utterances, and Verbatim's words differ, so Verbatim's speech is
-/// timed at this rate. `tools/nvda-headless/build.py` reads it from here for
-/// the NVDA utterances of its hand-written worlds.
-const CHARACTER: u64 = 60_000;
+/// How long one of NVDA's recorded utterances took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Length {
+    /// It was heard to its end this many microseconds after its synthesizer
+    /// was given it.
+    Heard(u64),
+    /// It was cut off first, so the recording does not tell.
+    CutOff,
+}
+
+/// NVDA's recorded utterances: by their words, each text's lengths in the
+/// order NVDA said it.
+///
+/// Verbatim's utterance matches the first one left with exactly its words,
+/// any run of white space counting as one space and none at either end, as
+/// the headless NVDA's speaker matches NVDA's own (`tools/nvda-headless/world.py`,
+/// `words`). So the second time Verbatim says a text takes the second time NVDA
+/// did (Claude, 2026-12-06).
+#[derive(Debug, Default)]
+pub(crate) struct Recording(BTreeMap<String, VecDeque<Length>>);
+
+impl Recording {
+    pub(crate) fn new(speech: &[Speech]) -> Self {
+        let mut recorded = Self::default();
+        for one in speech {
+            let length = one.heard.map_or(Length::CutOff, |heard| {
+                Length::Heard(heard.0.saturating_sub(one.t.0))
+            });
+            let words = words(&one.text);
+            recorded.0.entry(words).or_default().push_back(length);
+        }
+        recorded
+    }
+
+    /// Takes the next recorded utterance with these words.
+    fn take(&mut self, words: &str) -> Lasts {
+        let next = self.0.get_mut(words).and_then(VecDeque::pop_front);
+        next.map_or(Lasts::Unrecorded, Lasts::Recorded)
+    }
+}
+
+/// A text as an utterance is matched by: its words, one space between them.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// How long an utterance being said lasts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lasts {
+    /// As long as NVDA's with its words.
+    Recorded(Length),
+    /// The recording has no utterance with its words left, so it never ends
+    /// of itself.
+    Unrecorded,
+}
+
+/// What Verbatim said that the recording cannot time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpeechMiss {
+    /// Words the recording holds no utterance of, or none left.
+    Unrecorded(String),
+    /// Words still being said when the replay ended, past where the recording
+    /// cut NVDA's off.
+    PastCutOff(String),
+}
+
+impl fmt::Display for SpeechMiss {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unrecorded(words) => write!(f, "the recording has no utterance {words:?} left"),
+            Self::PastCutOff(words) => {
+                write!(f, "{words:?} goes on past where the recording cut it off")
+            }
+        }
+    }
+}
 
 /// An utterance as it is spoken.
 #[derive(Debug, PartialEq, Eq)]
@@ -22,33 +99,66 @@ pub(crate) struct Spoken {
     pub(crate) words: String,
     /// Whether it is cancelled at once.
     pub(crate) cut: bool,
+    /// Why the recording cannot time it.
+    pub(crate) miss: Option<SpeechMiss>,
+}
+
+/// Where in its utterance a mark or end is reached: the recording tells when
+/// an utterance began and ended, and nothing of the words between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Point {
+    Start,
+    End,
+}
+
+/// An utterance still to be heard.
+#[derive(Debug)]
+struct Queued {
+    utterance: UtteranceId,
+    /// Its words matched.
+    words: String,
+    lasts: Lasts,
+    /// Each mark and its end still to come, in order.
+    items: VecDeque<(Point, Item)>,
+}
+
+/// What is being said, and what waits.
+#[derive(Debug)]
+struct Speaking {
+    /// When the one being said started.
+    since: SimTime,
+    now: Queued,
+    then: VecDeque<Queued>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Speaker {
     presenter: ThemePresenter,
+    recorded: Recording,
     /// The last key that cancelled speech.
     cancelled: KeySeq,
-    /// Each mark and end still to come, and when.
-    due: VecDeque<(SimTime, Item)>,
+    speaking: Option<Speaking>,
 }
 
 impl Speaker {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(recorded: Recording) -> Self {
         // With no sound files, every indication is spoken.
         let theme = ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default());
         Self {
             presenter: ThemePresenter::new(ThemeHandle::new(theme)),
+            recorded,
             cancelled: KeySeq::NONE_YET,
-            due: VecDeque::new(),
+            speaking: None,
         }
     }
 
-    /// Takes an utterance.
+    /// Takes an utterance. One cut at once is never heard, so takes no
+    /// recorded utterance.
     ///
     /// # Errors
     ///
-    /// The sound it plays, which no replay supports.
+    /// The sound it plays, or a mark between its words, which no replay
+    /// supports.
     pub(crate) fn say(
         &mut self,
         now: SimTime,
@@ -65,29 +175,62 @@ impl Speaker {
             say_all: false,
         };
         let cut = fence < self.cancelled;
-        // It starts as the last one ends.
-        let mut at = self.due.back().map_or(now, |(at, _)| *at);
         let mut words = Vec::new();
+        let mut items = VecDeque::new();
+        // The marks since the last words, which are inside if more follow.
+        let mut after = Vec::new();
+        let mut said = false;
         for item in self.presenter.flatten(&says, utterance).items {
             match item {
                 SpeechItem::Text(text) => {
-                    at.0 += CHARACTER * u64::try_from(text.chars().count()).unwrap_or(u64::MAX);
+                    if !text.trim().is_empty() {
+                        if let Some(mark) = after.first().filter(|_| said) {
+                            return Err(format!("the mark {mark} between words"));
+                        }
+                        let marks = after.drain(..).map(|mark| Item::Mark { utterance, mark });
+                        items.extend(marks.map(|mark| (Point::Start, mark)));
+                        said = true;
+                    }
                     words.push(text);
                 }
-                SpeechItem::Mark(mark) if !cut => {
+                SpeechItem::Mark(mark) => {
                     let mark = u32::try_from(mark.0).map_err(|error| error.to_string())?;
-                    self.due.push_back((at, Item::Mark { utterance, mark }));
+                    after.push(mark);
                 }
-                SpeechItem::Mark(_) | SpeechItem::Pitch(_) => {}
+                SpeechItem::Pitch(_) => {}
                 SpeechItem::Sound(cue) => return Err(format!("the sound {}", cue.indication)),
             }
         }
-        if !cut {
-            self.due.push_back((at, Item::Ended { utterance }));
-        }
         // NVDA's recorder puts a space between all its parts, white space or not.
         let words = words.join(" ").trim().to_owned();
-        Ok(Spoken { words, cut })
+        if cut {
+            let miss = None;
+            return Ok(Spoken { words, cut, miss });
+        }
+        let marks = after.into_iter().map(|mark| Item::Mark { utterance, mark });
+        items.extend(marks.map(|mark| (Point::End, mark)));
+        items.push_back((Point::End, Item::Ended { utterance }));
+        let matched = self::words(&words);
+        let lasts = self.recorded.take(&matched);
+        let miss = (lasts == Lasts::Unrecorded).then(|| SpeechMiss::Unrecorded(matched.clone()));
+        let queued = Queued {
+            utterance,
+            words: matched,
+            lasts,
+            items,
+        };
+        match &mut self.speaking {
+            Some(speaking) => speaking.then.push_back(queued),
+            // It starts at once after silence.
+            None => {
+                self.speaking = Some(Speaking {
+                    since: now,
+                    now: queued,
+                    then: VecDeque::new(),
+                });
+            }
+        }
+        Ok(Spoken { words, cut, miss })
     }
 
     /// A key cancels speech. What it ends was all said before it, so has an
@@ -98,53 +241,88 @@ impl Speaker {
     }
 
     /// Core cuts all speech, as NVDA's `speech.cancelSpeech` does: what is
-    /// due ends now, and what comes after is said.
+    /// held ends now, and what comes after is said.
     pub(crate) fn cut(&mut self) -> Vec<UtteranceId> {
-        let due = self.due.drain(..);
-        let ended = due.filter_map(|(_, item)| match item {
-            Item::Ended { utterance } => Some(utterance),
-            _ => None,
-        });
-        ended.collect()
+        let Some(Speaking { now, then, .. }) = self.speaking.take() else {
+            return Vec::new();
+        };
+        let held = std::iter::once(now).chain(then);
+        held.map(|queued| queued.utterance).collect()
     }
 
     /// Core culls `utterances`: each it still holds is dropped, its marks
     /// and end with it, and what was to follow starts that much sooner. The
     /// ones it held, which end now; an id it no longer holds is ignored.
     pub(crate) fn cull(&mut self, now: SimTime, utterances: &[UtteranceId]) -> Vec<UtteranceId> {
+        let Some(speaking) = self.speaking.take() else {
+            return Vec::new();
+        };
+        // What follows a culled one being said starts now.
+        let since = if utterances.contains(&speaking.now.utterance) {
+            now
+        } else {
+            speaking.since
+        };
         let mut held = Vec::new();
-        // How much sooner what follows starts.
-        let mut sooner = 0;
-        // When the utterance whose items come next starts, as it was due.
-        let mut starts = now;
-        let due = std::mem::take(&mut self.due);
-        for (at, item) in due {
-            let (culled, ends) = match &item {
-                Item::Mark { utterance, .. } => (utterances.contains(utterance), None),
-                Item::Ended { utterance } => (utterances.contains(utterance), Some(*utterance)),
-                _ => (false, None),
-            };
-            if !culled {
-                self.due.push_back((SimTime(at.0 - sooner), item));
-            } else if let Some(utterance) = ends {
-                sooner += at.0 - starts.max(now).0;
-                held.push(utterance);
-            }
-            if ends.is_some() {
-                starts = at;
+        let mut kept = VecDeque::new();
+        for queued in std::iter::once(speaking.now).chain(speaking.then) {
+            if utterances.contains(&queued.utterance) {
+                held.push(queued.utterance);
+            } else {
+                kept.push_back(queued);
             }
         }
+        self.speaking = kept.pop_front().map(|first| Speaking {
+            since,
+            now: first,
+            then: kept,
+        });
         held
     }
 
-    /// When the next mark or end is reached.
+    /// When the next mark or end is reached; none while what is said has no
+    /// recorded end.
     pub(crate) fn next_due(&self) -> Option<SimTime> {
-        self.due.front().map(|(at, _)| *at)
+        let speaking = self.speaking.as_ref()?;
+        let (point, _) = speaking.now.items.front()?;
+        match (point, speaking.now.lasts) {
+            (Point::Start, _) => Some(speaking.since),
+            (Point::End, Lasts::Recorded(Length::Heard(length))) => {
+                Some(SimTime(speaking.since.0 + length))
+            }
+            (Point::End, Lasts::Recorded(Length::CutOff) | Lasts::Unrecorded) => None,
+        }
     }
 
-    /// The mark or end that is reached.
-    pub(crate) fn reached(&mut self) -> Option<Item> {
-        self.due.pop_front().map(|(_, item)| item)
+    /// The mark or end that is reached at `now`, when it is due; what follows
+    /// an end starts then.
+    pub(crate) fn reached(&mut self, now: SimTime) -> Option<Item> {
+        let speaking = self.speaking.as_mut()?;
+        let (_, item) = speaking.now.items.pop_front()?;
+        if speaking.now.items.is_empty() {
+            let Speaking { then, .. } = self.speaking.take()?;
+            let mut then = then;
+            self.speaking = then.pop_front().map(|first| Speaking {
+                since: now,
+                now: first,
+                then,
+            });
+        }
+        Some(item)
+    }
+
+    /// Whether anything is still held.
+    pub(crate) fn is_speaking(&self) -> bool {
+        self.speaking.is_some()
+    }
+
+    /// What is being said past where the recording cut NVDA's off, when the
+    /// replay ends.
+    pub(crate) fn past_cut_off(&self) -> Option<(UtteranceId, SpeechMiss)> {
+        let speaking = self.speaking.as_ref()?;
+        let now = &speaking.now;
+        let past = now.lasts == Lasts::Recorded(Length::CutOff);
+        past.then(|| (now.utterance, SpeechMiss::PastCutOff(now.words.clone())))
     }
 }
 
@@ -152,20 +330,38 @@ impl Speaker {
 mod tests {
     use verbatim_model::peer::fixtures::text;
     use verbatim_model::{SegmentContent, SpeechMark, State};
+    use verbatim_world::format::WorldTime;
 
     use super::*;
 
     const OLD: KeySeq = KeySeq::new(1);
     const KEY: KeySeq = KeySeq::new(2);
 
+    /// A recording of NVDA's utterances, each with how long it took to be
+    /// heard, or none when it was cut off.
+    fn recording(said: &[(&str, Option<u64>)]) -> Recording {
+        let said = said.iter().map(|(text, length)| Speech {
+            t: WorldTime(1_000),
+            text: (*text).to_owned(),
+            heard: length.map(|length| WorldTime(1_000 + length)),
+        });
+        Recording::new(&said.collect::<Vec<_>>())
+    }
+
+    /// A speaker whose recording says `a b` 120 ms long, as often as it is
+    /// said here.
+    fn speaker() -> Speaker {
+        Speaker::new(recording(&[("a  b  ", Some(120_000)); 4]))
+    }
+
     fn mark(number: u64) -> UtteranceSegment {
         UtteranceSegment::new(SegmentContent::Mark(SpeechMark(number)))
     }
 
-    /// Two letters, 120 ms long, with a mark between them and one after.
+    /// Two letters, with a mark before them and one after.
     fn marked() -> [UtteranceSegment; 4] {
         let [a, b] = ["a", "b"].map(UtteranceSegment::text);
-        [a, mark(1), b, mark(2)]
+        [mark(1), a, b, mark(2)]
     }
 
     /// Says it at `now`, and whether it is cut at once.
@@ -174,6 +370,7 @@ mod tests {
         let spoken = speaker.say(SimTime(now), utterance, fence, &marked());
         let spoken = spoken.expect("no sound");
         assert_eq!(spoken.words, "a b");
+        assert_eq!(spoken.miss, None);
         spoken.cut
     }
 
@@ -181,7 +378,7 @@ mod tests {
     fn reached(speaker: &mut Speaker, now: u64) -> Vec<(u64, String)> {
         let reached = std::iter::from_fn(|| {
             let at = speaker.next_due().filter(|at| at.0 <= now)?;
-            Some((at.0, text(&speaker.reached()?)))
+            Some((at.0, text(&speaker.reached(at)?)))
         });
         reached.collect()
     }
@@ -196,34 +393,101 @@ mod tests {
         (at, text(&Item::Ended { utterance }))
     }
 
+    /// The marks and end of an utterance of `a b` that starts at `at`.
+    fn whole(at: u64, utterance: u64) -> [(u64, String); 3] {
+        let end = at + 120_000;
+        let [first, last] = [(at, 1), (end, 2)].map(|(at, mark)| at_mark(at, utterance, mark));
+        [first, last, ended(end, utterance)]
+    }
+
     #[test]
     fn speech_is_spoken_in_turn_to_its_end() {
-        let mut speaker = Speaker::new();
+        let mut speaker = speaker();
         assert!(!say(&mut speaker, 0, 1, OLD));
         assert!(!say(&mut speaker, 10_000, 2, OLD));
-        let expected = [
-            at_mark(60_000, 1, 1),
-            at_mark(120_000, 1, 2),
-            ended(120_000, 1),
-            at_mark(180_000, 2, 1),
-            at_mark(240_000, 2, 2),
-            ended(240_000, 2),
-        ];
+        let expected = [whole(0, 1), whole(120_000, 2)].concat();
         assert_eq!(reached(&mut speaker, 1_000_000), expected);
+        assert!(!speaker.is_speaking());
         // It starts at once after silence.
         assert!(!say(&mut speaker, 1_000_000, 3, OLD));
-        assert_eq!(speaker.next_due(), Some(SimTime(1_060_000)));
+        assert_eq!(speaker.next_due(), Some(SimTime(1_000_000)));
+    }
+
+    /// Each time a text is said takes the length of NVDA's next utterance
+    /// of its words, white space aside, in the recording's order.
+    #[test]
+    fn a_text_said_again_lasts_as_long_as_nvdas_next_utterance_of_it() {
+        let said = [
+            ("a  b  ", Some(50_000)),
+            ("other", Some(1)),
+            ("a b", Some(70_000)),
+        ];
+        let mut speaker = Speaker::new(recording(&said));
+        say(&mut speaker, 0, 1, OLD);
+        say(&mut speaker, 0, 2, OLD);
+        let expected = [
+            at_mark(0, 1, 1),
+            at_mark(50_000, 1, 2),
+            ended(50_000, 1),
+            at_mark(50_000, 2, 1),
+            at_mark(120_000, 2, 2),
+            ended(120_000, 2),
+        ];
+        assert_eq!(reached(&mut speaker, 1_000_000), expected);
+    }
+
+    /// Words the recording has no utterance of left are a miss, and are
+    /// held, with what follows, until something ends them.
+    #[test]
+    fn words_with_no_recorded_utterance_left_are_a_miss_and_never_end() {
+        let mut speaker = Speaker::new(recording(&[("a b", Some(120_000))]));
+        say(&mut speaker, 0, 1, OLD);
+        let spoken = speaker.say(SimTime(0), UtteranceId(2), OLD, &marked());
+        let miss = SpeechMiss::Unrecorded("a b".to_owned());
+        assert_eq!(spoken.expect("no sound").miss, Some(miss));
+        let unseen = [UtteranceSegment::text("unseen ")];
+        let spoken = speaker.say(SimTime(0), UtteranceId(3), OLD, &unseen);
+        let miss = SpeechMiss::Unrecorded("unseen".to_owned());
+        assert_eq!(spoken.expect("no sound").miss, Some(miss));
+        let expected = [whole(0, 1).to_vec(), vec![at_mark(120_000, 2, 1)]].concat();
+        assert_eq!(reached(&mut speaker, 10_000_000), expected);
+        assert_eq!(speaker.next_due(), None);
+        assert_eq!(speaker.past_cut_off(), None, "its miss was told");
+        assert_eq!(speaker.cut(), [UtteranceId(2), UtteranceId(3)]);
+    }
+
+    /// One NVDA's recording cut off has no end, so is held until something
+    /// ends it, and one still held at the end is a miss.
+    #[test]
+    fn a_text_nvda_was_cut_off_in_never_ends_of_itself() {
+        let mut speaker = Speaker::new(recording(&[("a b", None)]));
+        say(&mut speaker, 0, 1, OLD);
+        assert_eq!(reached(&mut speaker, 10_000_000), [at_mark(0, 1, 1)]);
+        let miss = SpeechMiss::PastCutOff("a b".to_owned());
+        assert_eq!(speaker.past_cut_off(), Some((UtteranceId(1), miss)));
+        assert_eq!(speaker.cancel(KEY), [UtteranceId(1)]);
+        assert!(!speaker.is_speaking());
+    }
+
+    /// The recording tells when an utterance began and ended, and nothing of
+    /// the words between.
+    #[test]
+    fn a_mark_between_words_cannot_be_timed() {
+        let mut speaker = speaker();
+        let [a, b] = ["a", "b"].map(UtteranceSegment::text);
+        let spoken = speaker.say(SimTime(0), UtteranceId(1), OLD, &[a, mark(1), b]);
+        assert_eq!(spoken, Err("the mark 1 between words".to_owned()));
     }
 
     #[test]
     fn a_key_ends_what_was_said_before_it_once_and_nothing_after() {
-        let mut speaker = Speaker::new();
+        let mut speaker = speaker();
         say(&mut speaker, 0, 1, OLD);
         say(&mut speaker, 0, 2, OLD);
         say(&mut speaker, 0, 3, OLD);
         // The first has ended, the second is being spoken, the third waits.
         let heard = reached(&mut speaker, 180_000);
-        assert_eq!(heard.last(), Some(&at_mark(180_000, 2, 1)));
+        assert_eq!(heard.last(), Some(&at_mark(120_000, 2, 1)));
         let cut = speaker.cancel(KEY);
         assert_eq!(cut, [UtteranceId(2), UtteranceId(3)]);
         assert!(say(&mut speaker, 190_000, 4, OLD), "an older fence");
@@ -231,54 +495,43 @@ mod tests {
 
         assert!(!say(&mut speaker, 200_000, 5, KEY), "the key's own fence");
         let heard = reached(&mut speaker, 1_000_000);
-        assert_eq!(heard.last(), Some(&ended(320_000, 5)));
-        assert_eq!(heard.len(), 3);
+        assert_eq!(heard, whole(200_000, 5));
     }
 
     /// Unlike a key, a cut is no fence: what comes after it is said, whatever
     /// its fence.
     #[test]
     fn a_cut_ends_what_is_due_and_nothing_after() {
-        let mut speaker = Speaker::new();
+        let mut speaker = speaker();
         say(&mut speaker, 0, 1, OLD);
         say(&mut speaker, 0, 2, OLD);
         let heard = reached(&mut speaker, 60_000);
-        assert_eq!(heard, [at_mark(60_000, 1, 1)]);
+        assert_eq!(heard, [at_mark(0, 1, 1)]);
         assert_eq!(speaker.cut(), [UtteranceId(1), UtteranceId(2)]);
         assert_eq!(speaker.next_due(), None);
         assert!(!say(&mut speaker, 70_000, 3, OLD), "no fence");
         let heard = reached(&mut speaker, 1_000_000);
-        let expected = [
-            at_mark(130_000, 3, 1),
-            at_mark(190_000, 3, 2),
-            ended(190_000, 3),
-        ];
-        assert_eq!(heard, expected);
+        assert_eq!(heard, whole(70_000, 3));
     }
 
     /// A cull drops what it names that is still held, the one speaking
-    /// included, and what follows starts sooner; an id already ended is
+    /// included, and what follows starts at once; an id already ended is
     /// ignored.
     #[test]
     fn a_cull_drops_what_it_names_that_is_held_and_what_follows_moves_up() {
-        let mut speaker = Speaker::new();
+        let mut speaker = speaker();
         say(&mut speaker, 0, 1, OLD);
         say(&mut speaker, 0, 2, OLD);
         say(&mut speaker, 0, 3, OLD);
         say(&mut speaker, 0, 4, OLD);
         // The first has ended, the second is being spoken.
         let heard = reached(&mut speaker, 180_000);
-        assert_eq!(heard.last(), Some(&at_mark(180_000, 2, 1)));
+        assert_eq!(heard.last(), Some(&at_mark(120_000, 2, 1)));
         let named = [1, 2, 3].map(UtteranceId);
         let culled = speaker.cull(SimTime(200_000), &named);
         assert_eq!(culled, [UtteranceId(2), UtteranceId(3)]);
         let heard = reached(&mut speaker, 1_000_000);
-        let expected = [
-            at_mark(260_000, 4, 1),
-            at_mark(320_000, 4, 2),
-            ended(320_000, 4),
-        ];
-        assert_eq!(heard, expected);
+        assert_eq!(heard, whole(200_000, 4));
         assert_eq!(speaker.cull(SimTime(1_000_000), &named), []);
     }
 
@@ -286,27 +539,20 @@ mod tests {
     /// came after the culled one.
     #[test]
     fn a_cull_of_waiting_speech_keeps_what_is_spoken() {
-        let mut speaker = Speaker::new();
+        let mut speaker = speaker();
         say(&mut speaker, 0, 1, OLD);
         say(&mut speaker, 0, 2, OLD);
         say(&mut speaker, 0, 3, OLD);
         let culled = speaker.cull(SimTime(10_000), &[UtteranceId(2)]);
         assert_eq!(culled, [UtteranceId(2)]);
         let heard = reached(&mut speaker, 1_000_000);
-        let expected = [
-            at_mark(60_000, 1, 1),
-            at_mark(120_000, 1, 2),
-            ended(120_000, 1),
-            at_mark(180_000, 3, 1),
-            at_mark(240_000, 3, 2),
-            ended(240_000, 3),
-        ];
+        let expected = [whole(0, 1), whole(120_000, 3)].concat();
         assert_eq!(heard, expected);
     }
 
     #[test]
     fn words_are_joined_as_nvdas_recorder_joins_them() {
-        let mut speaker = Speaker::new();
+        let mut speaker = Speaker::new(Recording::default());
         let mut words = |speech: Vec<UtteranceSegment>| {
             let spoken = speaker.say(SimTime(0), UtteranceId(1), OLD, &speech);
             spoken.expect("no sound").words
@@ -322,7 +568,7 @@ mod tests {
         ];
         assert_eq!(words(item), "Inner not selected 1 of 4");
         let [one, two] = ["one ", "two\r"].map(UtteranceSegment::text);
-        assert_eq!(words(vec![one, mark(1), two]), "one  two");
+        assert_eq!(words(vec![one, two]), "one  two");
         assert_eq!(words(vec![mark(1)]), "");
     }
 }

@@ -30,7 +30,7 @@ def desktop() -> World:
 	world.element(
 		"progman", "root", "Pane", "Program Manager", NativeWindowHandle=PROGMAN, ProcessId=SHELL, ClassName="Progman",
 	)
-	world.said("Program Manager  ")
+	world.said(("Program Manager  ", 1_020_000))
 	return world
 
 
@@ -129,13 +129,22 @@ def explorer() -> World:
 		tab(world)
 		world.focus(target)
 	world.said(
-		"verbatim-e 2e-b 5 - File Explorer  ",
-		"Address Bar  edit  selected C: Users Dickson App Data Local Temp claude c 40fa 9024444163f 990789da-d 197-48da-b 8ce-ec 282be 48107 scratchpad build 5 b 5-output verbatim-e 2e-b 5  ",
-		"4 suggestions  ", "This PC  split button  collapsed  1 of 15  ", "Search verbatim-e 2e-b 5  edit  blank  ",
-		"More options  button  ", "Details  button  Show or hide the details pane.  1 of 1  ", "Items View  list  ",
-		"Inbox  not selected  1 of 3  ", "Name  split button  collapsed  Sorted (Ascending)  ",
-		"Status bar  status bar  ", "View Modes  grouping  ", "tab control  ", "list  ",
-		"verbatim-e 2e-b 5  tab  selected  1 of 1  ", "Add New Tab  button  ",
+		("verbatim-e 2e-b 5 - File Explorer  ", 2_100_000),
+		("Address Bar  edit  selected C: Users Dickson App Data Local Temp claude c 40fa 9024444163f 990789da-d 197-48da-b 8ce-ec 282be 48107 scratchpad build 5 b 5-output verbatim-e 2e-b 5  ", 10_860_000),
+		("4 suggestions  ", 900_000),
+		("This PC  split button  collapsed  1 of 15  ", 2_580_000),
+		("Search verbatim-e 2e-b 5  edit  blank  ", 2_340_000),
+		("More options  button  ", 1_320_000),
+		("Details  button  Show or hide the details pane.  1 of 1  ", 3_420_000),
+		("Items View  list  ", 1_080_000),
+		("Inbox  not selected  1 of 3  ", 1_740_000),
+		("Name  split button  collapsed  Sorted (Ascending)  ", 3_060_000),
+		("Status bar  status bar  ", 1_440_000),
+		("View Modes  grouping  ", 1_320_000),
+		("tab control  ", 780_000),
+		("list  ", 360_000),
+		("verbatim-e 2e-b 5  tab  selected  1 of 1  ", 2_520_000),
+		("Add New Tab  button  ", 1_260_000),
 	)
 	return world
 
@@ -184,8 +193,8 @@ def run_dialog() -> World:
 	world.foreground(DIALOG, OK)
 	world.win(FOCUS, OK, -4)
 	world.said(
-		"Run  dialog  Type the name of a program, folder, document, or Internet resource, and Windows will open it for you. Open:  ",
-		"OK  button  ",
+		("Run  dialog  Type the name of a program, folder, document, or Internet resource, and Windows will open it for you. Open:  ", 7_320_000),
+		("OK  button  ", 720_000),
 	)
 	return world
 
@@ -249,11 +258,35 @@ def notepad() -> World:
 	key("control+end", len(FRUIT) - 1)
 	key("numpad6")
 	world.said(
-		"verbatim-e 2e-review-words dot txt - Notepad  ", "Fruit   Color   Price  ", "Fruit  ", "Color  ", "Price  ",
-		"carriage return  ", "Apple  ", "red  ", "Apple  ", "carriage return  ", "Price  ", "Color  ", "Fruit  ",
-		"Top  ", "Fruit  ", "Top  ", "Fruit  ", "Fruit   Color   Price  ", "F", "", "Apple   red 1.20  ",
-		"carriage return  ", "Price  ", "Color  ", "blank  ", "Banana  yellow  0.50  ", "blank  ", "Bottom  ",
-		"carriage return  ",
+		("verbatim-e 2e-review-words dot txt - Notepad  ", 2_760_000),
+		("Fruit   Color   Price  ", 1_380_000),
+		("Fruit  ", 420_000),
+		("Color  ", 420_000),
+		("Price  ", 420_000),
+		("carriage return  ", 1_020_000),
+		("Apple  ", 420_000),
+		("red  ", 300_000),
+		("Apple  ", 420_000),
+		("carriage return  ", 1_020_000),
+		("Price  ", 420_000),
+		("Color  ", 420_000),
+		("Fruit  ", 420_000),
+		("Top  ", 300_000),
+		("Fruit  ", 420_000),
+		("Top  ", 300_000),
+		("Fruit  ", 420_000),
+		("Fruit   Color   Price  ", 1_380_000),
+		("F", 60_000),
+		("", 0),
+		("Apple   red 1.20  ", 1_080_000),
+		("carriage return  ", 1_020_000),
+		("Price  ", 420_000),
+		("Color  ", 420_000),
+		("blank  ", 420_000),
+		("Banana  yellow  0.50  ", 1_320_000),
+		("blank  ", 420_000),
+		("Bottom  ", 480_000),
+		("carriage return  ", 1_020_000),
 	)
 	return world
 
@@ -268,7 +301,13 @@ def typing() -> World:
 	world.event("Text_TextSelectionChanged", "editor")
 	world.step("key", "capslock")
 	world.lock(0x14, 0x3A, True)
-	world.said("typing - Notepad  ", "Text editor  document  blank  ", "A", "", "caps lock on  ")
+	world.said(
+		("typing - Notepad  ", 1_080_000),
+		("Text editor  document  blank  ", 1_800_000),
+		("A", 60_000),
+		("", 0),
+		("caps lock on  ", 840_000),
+	)
 	return world
 
 
@@ -281,7 +320,16 @@ def typed_word() -> World:
 	world.press((0xA4, 0x38, 0x20, ""), (0x41, 0x1E, 0x20, "a"))
 	world.step("key", "enter")
 	world.press((0x0D, 0x1C, 0, "\r"))
-	world.said("typing - Notepad  ", "Text editor  document  blank  ", "a", "", "a", "", "aa  ", "a  ")
+	world.said(
+		("typing - Notepad  ", 1_080_000),
+		("Text editor  document  blank  ", 1_800_000),
+		("a", 60_000),
+		("", 0),
+		("a", 60_000),
+		("", 0),
+		("aa  ", 240_000),
+		("a  ", 180_000),
+	)
 	return world
 
 
@@ -306,7 +354,12 @@ def late_caret() -> World:
 		world.t += delay
 		world.document("editor", lines, caret)
 		world.event("Text_TextSelectionChanged", "editor")
-	world.said("late - Notepad  ", "Text editor  document  one  ", "two  ", "two  ")
+	world.said(
+		("late - Notepad  ", 960_000),
+		("Text editor  document  one  ", 1_680_000),
+		("two  ", 300_000),
+		("two  ", 300_000),
+	)
 	return world
 
 
@@ -327,7 +380,12 @@ def events() -> World:
 		world.change("progress", **{name: value})
 		held = {"text": value} if isinstance(value, str) else {"r8": value}
 		world.uia({"property": {"name": name, "value": held}}, "progress")
-	world.said("events - Notepad  ", "Text editor  document  blank  ", "first  ", "second  ")
+	world.said(
+		("events - Notepad  ", 1_080_000),
+		("Text editor  document  blank  ", 1_800_000),
+		("first  ", 420_000),
+		("second  ", 480_000),
+	)
 	return world
 
 
@@ -344,14 +402,18 @@ def quick_focus() -> World:
 	world.move("reached")
 	world.t += 50_000
 	world.event("AutomationFocusChanged", "reached")
-	world.said("focus - Notepad  ", "Text editor  document  blank  ", "reached  button  ")
+	world.said(
+		("focus - Notepad  ", 1_020_000),
+		("Text editor  document  blank  ", 1_800_000),
+		("reached  button  ", 1_020_000),
+	)
 	return world
 
 
 def french() -> World:
 	"""Notepad in front with a French text."""
 	world = editor("french - Notepad", "bonjour\r", culture=1036)
-	world.said("french - Notepad  ", "Text editor  document  bonjour  ")
+	world.said(("french - Notepad  ", 1_080_000), ("Text editor  document  bonjour  ", 1_920_000))
 	return world
 
 

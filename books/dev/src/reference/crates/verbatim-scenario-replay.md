@@ -11,7 +11,7 @@ desktop. It holds test code only, and no product crate depends on it.
 `release()` goes on until the world releases an event, a key or a marker, which
 Verbatim has then taken. It returns `None` two seconds after the last of them,
 at the end. `misses()` lists every read and deed that the recording does not
-answer, `trace` every event, input and effect with its time, `said` what Verbatim
+answer, `speech_misses` what Verbatim said that the recording cannot time, `trace` every event, input and effect with its time, `said` what Verbatim
 said in each step, and `cancels` the keys that cancelled speech.
 
 Nothing is random, so a replay always goes the same way. Of the things due
@@ -43,14 +43,30 @@ command needs no change here. A test can set both functions of `Keyboard`:
 ## Speech
 
 `speaker.rs` stands in for the speech process. The product's own presenter gives
-each utterance's words, with the built-in theme and no sounds. An utterance takes
-60 ms for each character and starts as the one before it ends, as in headless
-NVDA. It belongs to the step in which Core says it.
+each utterance's words, with the built-in theme and no sounds. An utterance lasts
+as long as NVDA's utterance with its words took in the recording (its `speech`
+lines), and starts as the one before it ends; there is no rate to guess a length
+by (Dickson, 2026-12-06). It belongs to the step in which Core says it.
+
+An utterance matches the first of NVDA's left with exactly its words, any run of
+white space counting as one space and none at either end, as headless NVDA's
+speaker matches NVDA's own. So the second time Verbatim says a text takes the
+second time NVDA did (Claude, 2026-12-06). NVDA's words are what its synthesizer
+was given, after its symbol processing, so a text NVDA rewrote, such as a file
+name, matches nothing Verbatim says. One cut at once takes none.
+
+The recording tells when an utterance began and ended, and nothing between: a mark
+before its words is reached as it starts, one after them as it ends, and one between
+them stops the run. An utterance with no recorded match left, or whose match NVDA
+was cut off in, has no end: it and what follows wait until a key, a cut or a cull
+ends them. The first is a miss as it is said; the second is one if it is still being
+said when the replay is over. Either fails its step, or the run before the first
+step.
 
 A key that cancels speech cuts every utterance that has not ended, and one said
 later with an older fence is cut at once. Core is told of each mark that is
-reached, and once of each end. What is still being said when the replay is over
-counts as said to its end.
+reached, and once of each end. What is still being said when the replay is over,
+and has a recorded end, counts as said to its end.
 
 NVDA also cuts speech without a key: all of it when the front window changes
 (`NVDAObject.event_foreground`), and a focus's speech once the focus has moved on

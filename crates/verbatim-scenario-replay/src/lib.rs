@@ -33,7 +33,8 @@ use verbatim_world::{Due, LoadError, Miss, Server, SimTime, What, World};
 
 pub use self::keys::Keyboard;
 use self::reader::{Given, Reader};
-use self::speaker::{Speaker, Spoken};
+pub use self::speaker::SpeechMiss;
+use self::speaker::{Recording, Speaker, Spoken};
 
 /// How long after a reader's calls began their answer comes, in microseconds
 /// (Claude, 2026-12-05).
@@ -88,6 +89,9 @@ pub struct Replay {
     /// What Verbatim said.
     pub said: Vec<Said>,
     speaker: Speaker,
+    /// What Verbatim said that the recording cannot time, each with the step
+    /// it was said in.
+    pub speech_misses: Vec<(Option<u32>, SpeechMiss)>,
     /// How many marks and ends of utterances Core was told of.
     heard: u32,
     /// When each key that cancelled speech did, with its number.
@@ -129,7 +133,9 @@ impl Replay {
     ///
     /// When its reader was never ready.
     pub fn new(world: &str) -> Result<Self, LoadError> {
-        let mut server = Server::new(World::load(world)?);
+        let world = World::load(world)?;
+        let speaker = Speaker::new(Recording::new(world.speech()));
+        let mut server = Server::new(world);
         let mut now = SimTime(0);
         loop {
             now = now.max(
@@ -150,7 +156,8 @@ impl Replay {
             server: Rc::new(RefCell::new(server)),
             trace: Vec::new(),
             said: Vec::new(),
-            speaker: Speaker::new(),
+            speaker,
+            speech_misses: Vec::new(),
             heard: 0,
             cancels: Vec::new(),
             cuts: Vec::new(),
@@ -223,7 +230,7 @@ impl Replay {
                 }
                 Next::Reader(reader) => self.reader(reader, Given::Due),
                 Next::Speech => {
-                    let reached = self.speaker.reached().expect("it is due");
+                    let reached = self.speaker.reached(at).expect("it is due");
                     self.hear(reached);
                 }
                 Next::Release => {
@@ -234,10 +241,15 @@ impl Replay {
                 }
                 Next::End => {
                     self.server.borrow_mut().finish(at);
+                    if let Some((utterance, miss)) = self.speaker.past_cut_off() {
+                        let said = self.said.iter().find(|said| said.utterance == utterance);
+                        let step = said.expect("it was said").step;
+                        self.speech_misses.push((step, miss));
+                    }
                     // Every focus utterance ended, unless its speech is
-                    // still due: its subject goes at its `Ended`.
+                    // still held: its subject goes at its `Ended`.
                     let subjects = self.driver.dump().subjects();
-                    if self.speaker.next_due().is_none() && subjects > 0 {
+                    if !self.speaker.is_speaking() && subjects > 0 {
                         self.stop(format_args!("{subjects} subjects outlived their speech"));
                     }
                     return None;
@@ -401,7 +413,10 @@ impl Replay {
             Effect::Say(utterance, fence, speech) => {
                 let segments = speech.segments();
                 let spoken = self.speaker.say(self.now, utterance, fence, segments);
-                let Spoken { words, cut } = spoken.unwrap_or_else(|sound| self.stop(sound));
+                let Spoken { words, cut, miss } = spoken.unwrap_or_else(|why| self.stop(why));
+                if let Some(miss) = miss {
+                    self.speech_misses.push((self.step, miss));
+                }
                 self.said.push(Said {
                     step: self.step,
                     speech,

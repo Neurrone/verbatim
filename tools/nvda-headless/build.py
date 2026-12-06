@@ -4,8 +4,6 @@ The builder keeps each element's state, so a change names only what changes.
 """
 
 import json
-import re
-from pathlib import Path
 
 CONTROLS = (
 	"Button Calendar CheckBox ComboBox Edit Hyperlink Image ListItem List Menu MenuBar MenuItem ProgressBar "
@@ -137,17 +135,6 @@ DESKTOP = 0x10010
 IDLE = {"active": None, "focus": None, "capture": None, "caret": None, "menu_owner": None, "flags": 0}
 
 
-#: How long a character of a hand-written world's utterance takes to say, in microseconds: the rate a replay gives
-#: Verbatim's speech, read from where it is written (Claude, 2026-12-04).
-CHARACTER = int(
-	re.search(
-		r"^const CHARACTER: u64 = ([\d_]+);$",
-		(Path(__file__).parents[2] / "crates/verbatim-scenario-replay/src/speaker.rs").read_text(encoding="utf-8"),
-		re.MULTILINE,
-	)[1]
-)
-
-
 class World:
 	"""The lines so far, and the time the next one has, in microseconds."""
 
@@ -170,11 +157,11 @@ class World:
 	def add(self, line: str, **fields) -> None:
 		self.lines.append({line: {"t": self.t, **fields}})
 
-	def said(self, *texts: str) -> None:
-		"""What NVDA's synthesizer is given in this world, in order, each text as it is given and lasting as long as
-		its characters take at `CHARACTER`, where a recording tells how long each took."""
-		for text in texts:
-			self.lines.append({"speech": {"t": 0, "text": text, "heard": len(text) * CHARACTER}})
+	def said(self, *utterances: tuple[str, int]) -> None:
+		"""What NVDA's synthesizer is given in this world, in order: each text as it is given, with how long it takes to
+		be heard to its end, in microseconds, as a recording tells."""
+		for text, length in utterances:
+			self.lines.append({"speech": {"t": 0, "text": text, "heard": length}})
 
 	def text(self) -> str:
 		return "\n".join(map(json.dumps, self.lines)) + "\n"

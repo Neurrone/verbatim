@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::clock::{Deed, Gate};
 use crate::format::{
     Clipboard, Desktop, Element, ElementId, Event, EventKind, FORMAT, Foreground, Header, Hwnd,
-    Line, MessageLine, Msaa, ObjectId, Process, Step, Subject, Thread, Window, WorldTime,
+    Line, MessageLine, Msaa, ObjectId, Process, Speech, Step, Subject, Thread, Window, WorldTime,
 };
 use crate::reads::{DESTROYED, Why, by_element, caret_moved, happened, is_called, window_of};
 use crate::server::What;
@@ -147,6 +147,8 @@ pub struct World {
     /// What the recorded reader did to an application, by time, until the
     /// replay's clock takes it.
     pub(crate) gates: Vec<Gate>,
+    /// What the recorded reader gave its synthesizer, by time.
+    pub(crate) speech: Vec<Speech>,
 }
 
 /// Why a recording did not load.
@@ -216,6 +218,7 @@ impl World {
             events: Vec::new(),
             script: Vec::new(),
             gates: Vec::new(),
+            speech: Vec::new(),
         };
         let lines = lines.map(|(i, line)| Ok((i + 1, parse(i, line)?)));
         let mut lines = lines.collect::<Result<Vec<_>, _>>()?;
@@ -234,6 +237,7 @@ impl World {
         world.events.sort_by_key(|event| event.t);
         world.script.sort_by_key(|entry| entry.0);
         world.gates.sort_by_key(|gate| gate.at);
+        world.speech.sort_by_key(|speech| speech.t);
         Ok(world)
     }
 
@@ -335,11 +339,12 @@ impl World {
             Line::Step(line) => self.script.push((line.t, What::Step(line))),
             Line::End(line) => self.script.push((line.t, What::End(line))),
             Line::Reader(line) => self.script.push((line.t, What::Reader(line))),
-            // Only a reference synthesizer reads it.
+            // The world serves no read of it.
             Line::Speech(line) => {
                 if let Some(heard) = line.heard {
                     read_in_order(line.t, heard)?;
                 }
+                self.speech.push(line);
             }
             Line::Clipboard(line) => self.clipboard.put(ReadTimes(line.t, line.t), line),
         }
@@ -359,6 +364,13 @@ impl World {
     #[must_use]
     pub fn header(&self) -> &Header {
         &self.header
+    }
+
+    /// What the recorded reader gave its synthesizer, in order, for a
+    /// reference synthesizer to time its own speech by.
+    #[must_use]
+    pub fn speech(&self) -> &[Speech] {
+        &self.speech
     }
 
     /// The scenario's steps, in order.
