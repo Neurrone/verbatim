@@ -22,6 +22,7 @@ mod shape;
 pub mod table;
 
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
@@ -65,7 +66,7 @@ impl Programs for Remote {
 #[derive(Default)]
 pub struct RemoteCache {
     programs: ProgramCache<Vec<Shape>, Registers>,
-    classic: HashMap<WindowHandle, u32>,
+    classic: HashMap<WindowHandle, NonZeroU32>,
 }
 
 impl std::fmt::Debug for RemoteCache {
@@ -79,9 +80,13 @@ impl std::fmt::Debug for RemoteCache {
 
 impl RemoteCache {
     fn is_classic(&self, window: WindowHandle) -> bool {
-        self.classic.get(&window)
-            == Some(&verbatim_win32::window::window_thread(isize::from(window)))
+        owning_thread(window).is_some_and(|thread| self.classic.get(&window) == Some(&thread))
     }
+}
+
+/// The thread that owns `window`, `None` for a window that does not exist.
+fn owning_thread(window: WindowHandle) -> Option<NonZeroU32> {
+    NonZeroU32::new(verbatim_win32::window::window_thread(isize::from(window)))
 }
 
 /// What a segment does next ([`next`]).
@@ -467,8 +472,11 @@ impl Plan {
                     Error::Import(_) | Error::Unsupported(_) | Error::Unavailable(_)
                 ) {
                     let window = ran.of.window().handle;
-                    let thread = verbatim_win32::window::window_thread(isize::from(window));
-                    cache.classic.insert(window, thread);
+                    // A window gone already is not kept: its handle names
+                    // no thread to tell a reuse by.
+                    if let Some(thread) = owning_thread(window) {
+                        cache.classic.insert(window, thread);
+                    }
                 }
                 ran.stopped = Some(Stopped::Failed(error));
                 return ran;
