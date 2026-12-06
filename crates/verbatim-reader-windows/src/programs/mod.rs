@@ -158,6 +158,8 @@ pub fn answer<M: Programs>(
     if let Some(Stopped::Failed(error)) = &stopped {
         fell_back(of.window().handle, error);
     }
+    // A `Select` the failed program ran is made again, accepted as rare
+    // (the crate guide's "Remote programs") (Claude, 2026-12-07).
     segment.run_calls(platform, last);
 }
 

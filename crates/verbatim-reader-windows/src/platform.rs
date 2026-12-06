@@ -505,13 +505,19 @@ impl<M: Programs> Platform for WinPlatform<M> {
             return None;
         }
         let reads = ReadOnce::new(&SystemReads);
+        // The class first, then the owner: a window destroyed after its
+        // class was read has no owner thread, and is none.
+        let class = reads.class(handle);
         let node = node_window(&reads, handle);
+        if node.thread == 0 {
+            return None;
+        }
         let program = match node.program {
             ProgramOf::Owner(pid) => Some(pid),
             ProgramOf::Unreadable | ProgramOf::NotRead => None,
         };
         Some(WindowFacts {
-            class: reads.class(handle),
+            class,
             process: node.process,
             program,
             thread: node.thread,

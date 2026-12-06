@@ -99,12 +99,17 @@ impl Hearing {
 /// A call gate whose charge is always dead: installed on a thread that must
 /// stay responsive, such as the root's and the hook thread's, so that a
 /// call into an application from one fails with the gate's error rather
-/// than blocking it. Window functions are not counted calls, and pass.
+/// than blocking it. Window functions are not counted calls, and pass. The
+/// gate is asked only before a counted call, so each refusal is a defect
+/// and is logged as one: no path of these threads makes such a call.
 #[derive(Debug)]
 pub struct Refusing;
 
 impl Charge for Refusing {
     fn is_dead(&self) -> bool {
+        tracing::error!(target: DEFECT_TARGET,
+            thread = std::thread::current().name().unwrap_or(""),
+            "a counted call on a thread that must stay responsive was refused");
         true
     }
 }
@@ -440,5 +445,48 @@ fn heard_win(
             let own = event.id_object == 0 && event.id_child == 0;
             (event.kind == WinEventKind::Destroy && own).then_some(Delivered::Destroyed(window))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_ia2::{LISTENER_SUBSCRIPTIONS, WinEvent, tell_kind};
+
+    use super::{FOLLOWED, LISTENER_KINDS};
+
+    /// The outpost follows the focus's properties UI Automation's own list
+    /// names, in its order.
+    #[test]
+    fn the_followed_properties_are_the_focus_properties() {
+        let followed: Vec<i32> = FOLLOWED.iter().map(|(id, _)| *id).collect();
+        let focus: Vec<i32> = verbatim_uia::FOCUS_PROPERTIES
+            .iter()
+            .map(|id| id.0)
+            .collect();
+        assert_eq!(followed, focus);
+    }
+
+    /// The listener hooks exactly the kinds it tells Core of, of those the
+    /// hook knows.
+    #[test]
+    fn the_listener_hooks_every_kind_it_tells() {
+        let told: Vec<_> = LISTENER_SUBSCRIPTIONS
+            .iter()
+            .copied()
+            .filter(|&kind| {
+                let event = WinEvent {
+                    kind,
+                    event: 0,
+                    hwnd: 0,
+                    id_object: 0,
+                    id_child: 0,
+                    thread: 0,
+                    time: 0,
+                    raised_ms_ago: 0,
+                };
+                tell_kind(&event).is_some()
+            })
+            .collect();
+        assert_eq!(told, LISTENER_KINDS);
     }
 }

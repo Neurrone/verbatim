@@ -622,7 +622,7 @@ impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
                             Arrived::Undecoded(generation)
                         }
                     };
-                    out.send(arrived.into()).map_err(|_| {
+                    handed(out.send(arrived.into())).map_err(|CoreGone| {
                         gone = true;
                         io::Error::other("Core's inbox has gone")
                     })
@@ -645,7 +645,21 @@ impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
     }
 
     fn hand_on(&self, arrived: Arrived<M>) -> Result<(), CoreGone> {
-        self.out.send(arrived.into()).map_err(|_| CoreGone)
+        handed(self.out.send(arrived.into()))
+    }
+}
+
+/// What a send to Core's inbox says of Core: gone only when its thread has
+/// dropped the port. A refused wake leaves the item on the channel, for
+/// Core's next wake to drain, and is logged as a fault.
+fn handed<T>(sent: Result<(), Unposted<T>>) -> Result<(), CoreGone> {
+    match sent {
+        Ok(()) => Ok(()),
+        Err(Unposted::Gone(_)) => Err(CoreGone),
+        Err(Unposted::Wake(error)) => {
+            tracing::error!(%error, "Core's port refused a wake; the item waits for its next");
+            Ok(())
+        }
     }
 }
 

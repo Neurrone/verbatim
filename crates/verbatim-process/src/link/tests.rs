@@ -366,3 +366,12 @@ fn close_cancels_the_read_in_flight_and_the_set_no_longer_holds_the_pipe() {
     assert!(std::io::Write::write_all(&mut writer, &encode(&Note(9)).expect("encoded")).is_err());
     assert_eq!(end.arrived(), []);
 }
+
+/// Only a port its thread has dropped is Core gone: a refused wake leaves
+/// the item for Core's next wake, and the reading goes on.
+#[test]
+fn only_a_dropped_port_is_core_gone() {
+    assert!(handed::<u8>(Ok(())).is_ok());
+    assert!(handed::<u8>(Err(Unposted::Wake(io::Error::other("refused")))).is_ok());
+    assert!(matches!(handed(Err(Unposted::Gone(1u8))), Err(CoreGone)));
+}
