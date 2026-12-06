@@ -46,6 +46,19 @@ condition, so one that names the answer of a step not run is "not there".
 
 `Segment::look` is one look for a caret key's effect.
 
+Each of the seven text steps (`Caret`, `ReadText`, `ReadRange`, `Select`,
+`Visible`, `Move`, `ComparePoints`) reads what it needs into a `Raw`, the
+platform's ranges and the values read of them, and one assembly makes its
+answer from it, keeping its points in the arena. Calls fill the `Raw` on the
+call path; a remote program fills the same `Raw` through the segment's seam:
+`import` finds by calls a subject the program names from outside, and
+`import_point` a point in its text; `run_calls` answers by calls the steps up
+to and through a place, and `by_calls` all of them; `take_raw` answers the
+next step from a program's `Raw` by the same assembly, refusing one of another
+kind or place (`NotTaken`). `take_raw` checks neither a step's condition nor
+an act's due, as the call path does, so the program path checks both before it
+runs a step.
+
 Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
 (`Finder::same`).
 

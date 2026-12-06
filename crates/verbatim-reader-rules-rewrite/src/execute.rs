@@ -4,9 +4,13 @@
 mod look;
 mod text;
 
+pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
+pub use crate::text::Unit;
+
 use std::sync::Arc;
 
 use verbatim_model::matcher::Matcher;
+use verbatim_model::peer::batch::Point;
 use verbatim_model::peer::batch::{
     Ancestry, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
     NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk,
@@ -14,6 +18,7 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::{Bound, Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
+use verbatim_model::request::NodeWindow;
 
 use crate::arena::{Arena, Held, Names, Node};
 use crate::event::read_program;
@@ -48,6 +53,61 @@ pub struct Segment<'a, P: Platform> {
     pub(crate) arena: &'a mut Arena<P>,
     /// What its batch is lent.
     pub(crate) names: &'a Names<P::Element>,
+}
+
+/// A node a run names outside the steps a remote program runs, found by
+/// calls ([`Segment::import`]).
+#[derive(Debug)]
+pub struct Imported<P: Platform>(Node<P>);
+
+impl<P: Platform> Imported<P> {
+    /// Its object.
+    #[must_use]
+    pub const fn object(&self) -> &Object<P> {
+        &self.0.object
+    }
+
+    /// Its nearest window.
+    #[must_use]
+    pub const fn window(&self) -> NodeWindow {
+        self.0.window
+    }
+}
+
+/// Why a run's subject or point was not found for a remote program
+/// ([`Segment::import`]): the outcome its step would have.
+#[derive(Clone, Copy, Debug)]
+pub struct Unfound(Unanswered);
+
+impl From<Unfound> for StepOutcome {
+    fn from(unfound: Unfound) -> Self {
+        unfound.0.into()
+    }
+}
+
+/// Why [`Segment::take_raw`] answered nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotTaken {
+    /// The place given is not the next step's.
+    NotNext,
+    /// The step is not of the kind the read was for.
+    OtherKind,
+}
+
+impl<R> Raw<R> {
+    /// Whether it is what `op`'s step reads.
+    fn reads(&self, op: &Op) -> bool {
+        matches!(
+            (op, self),
+            (Op::Caret(_), Self::Caret(_))
+                | (Op::ReadText(_), Self::ReadText(_))
+                | (Op::ReadRange(_), Self::ReadRange { .. })
+                | (Op::Select(_), Self::Select(_))
+                | (Op::Visible(_), Self::Visible(_))
+                | (Op::Move(_), Self::Move(_))
+                | (Op::ComparePoints(_), Self::ComparePoints(_))
+        )
+    }
 }
 
 /// Why a step has no answer.
@@ -107,29 +167,113 @@ impl<P: Platform> Segment<'_, P> {
         })
     }
 
+    /// The place in its batch of the next step to answer.
+    #[must_use]
+    pub fn place(&self) -> usize {
+        self.run.place()
+    }
+
     /// Answers them by ordinary calls.
     pub fn by_calls(mut self, platform: &mut P) {
+        let count = self.steps().count();
+        self.calls(platform, count);
+    }
+
+    /// Answers by ordinary calls its steps up to and through the one at
+    /// `through`, a place in its batch; none when the next is past it.
+    pub fn run_calls(&mut self, platform: &mut P, through: usize) {
+        let to_go = (through + 1).saturating_sub(self.run.place());
+        let count = self.steps().count().min(to_go);
+        self.calls(platform, count);
+    }
+
+    /// Answers its next `count` steps by calls. A step that acts once its
+    /// request's due has passed fails it and every step after it.
+    fn calls(&mut self, platform: &mut P, count: usize) {
         let batch = Arc::clone(&self.run.batch);
         let steps = batch.steps().iter().skip(self.run.place());
-        for step in steps.take(self.steps().count()) {
+        for step in steps.take(count) {
             if acts(&step.op) && matches!(self.run.due, Bound::At(due) if platform.now() > due) {
                 self.run.fail_rest();
                 return;
             }
             let mut found = Found::default();
-            let mut outcome = match self.step(platform, step, &mut found) {
+            let outcome = match self.step(platform, step, &mut found) {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unanswered) => unanswered.into(),
             };
-            if let Owners::Read(programs) = &mut self.run.owners {
-                outcome.names_ids(&mut |named| {
-                    if let Some(window) = named.window() {
-                        read_program(platform, programs, &window);
-                    }
-                });
-            }
-            self.run.answer_with(outcome, found);
+            self.answer(platform, outcome, found);
         }
+    }
+
+    /// Gives the next step its outcome, reading the owners of the windows
+    /// it names for a run that reads them.
+    fn answer(&mut self, platform: &mut P, mut outcome: StepOutcome, found: Found) {
+        if let Owners::Read(programs) = &mut self.run.owners {
+            outcome.names_ids(&mut |named| {
+                if let Some(window) = named.window() {
+                    read_program(platform, programs, &window);
+                }
+            });
+        }
+        self.run.answer_with(outcome, found);
+    }
+
+    /// The object a step's subject names, found by calls, for a remote
+    /// program that reads it: what the run names outside itself.
+    ///
+    /// # Errors
+    ///
+    /// [`Unfound`] when the subject cannot be found.
+    pub fn import(&mut self, platform: &mut P, subject: &Subject) -> Result<Imported<P>, Unfound> {
+        self.one(platform, subject).map(Imported).map_err(Unfound)
+    }
+
+    /// A point in an imported node's text, found by calls, for a remote
+    /// program that starts from it.
+    ///
+    /// # Errors
+    ///
+    /// [`Unfound`] when the point cannot be found.
+    pub fn import_point(
+        &mut self,
+        platform: &mut P,
+        of: &Imported<P>,
+        point: &Point,
+    ) -> Result<P::Range, Unfound> {
+        self.point(platform, &of.0, point).map_err(Unfound)
+    }
+
+    /// Answers the text step at `place`, the next, from what a remote
+    /// program read of the text of `of`, by the assembly its calls' read
+    /// takes ([`Raw`]).
+    ///
+    /// # Errors
+    ///
+    /// [`NotTaken`] when `place` is not the next step's, or that step is
+    /// not of the kind `raw` was read for; nothing is answered.
+    pub fn take_raw(
+        &mut self,
+        platform: &mut P,
+        place: usize,
+        of: &Imported<P>,
+        raw: Raw<P::Range>,
+    ) -> Result<(), NotTaken> {
+        if place != self.run.place() {
+            return Err(NotTaken::NotNext);
+        }
+        let batch = Arc::clone(&self.run.batch);
+        let step = batch.steps().get(place).ok_or(NotTaken::NotNext)?;
+        if !raw.reads(&step.op) {
+            return Err(NotTaken::OtherKind);
+        }
+        let mut found = Found::default();
+        let outcome = match self.assemble(&step.op, of.0.window, raw, &mut found) {
+            Ok(done) => StepOutcome::Done(done),
+            Err(unanswered) => unanswered.into(),
+        };
+        self.answer(platform, outcome, found);
+        Ok(())
     }
 
     /// What a walk of this run is lent, with Core's standing `verdicts`.
