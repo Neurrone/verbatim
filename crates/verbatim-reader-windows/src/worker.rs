@@ -12,6 +12,7 @@ use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_uia::Mta;
 use verbatim_win32::calls::{self, Charge};
 
+use crate::events::Hearing;
 use crate::platform::{Element, Programs, WinPlatform};
 
 /// The root's hold on a worker: while the root keeps it, the worker's calls
@@ -53,33 +54,34 @@ pub enum ToWorker {
 }
 
 /// Starts worker `id`'s thread, which runs each job it is sent and gives
-/// its outcome to `done`, until its end. It makes its calls only while
-/// `leased`'s lease is held.
+/// its outcome to `done`, until its end, its registrations' callbacks
+/// sharing `hearing`. It makes its calls only while `leased`'s lease is
+/// held.
 ///
 /// # Errors
 ///
 /// When the thread cannot be started.
 pub fn spawn<M: Programs + Send + 'static>(
     id: WorkerId,
-    programs: M,
+    (programs, hearing): (M, Hearing),
     leased: Leased,
     jobs: Receiver<ToWorker>,
     done: impl Fn(WorkerId, Outcome<Element>) + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name(format!("verbatim-worker-{}", id.0))
-        .spawn(move || run(id, programs, leased, &jobs, &done))
+        .spawn(move || run(id, (programs, hearing), leased, &jobs, &done))
 }
 
 /// The worker's thread.
 fn run<M: Programs>(
     id: WorkerId,
-    programs: M,
+    (programs, hearing): (M, Hearing),
     leased: Leased,
     jobs: &Receiver<ToWorker>,
     done: &impl Fn(WorkerId, Outcome<Element>),
 ) {
-    let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs));
+    let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs, hearing));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => panic!("worker {} could not join UI Automation: {error}", id.0),

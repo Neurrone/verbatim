@@ -31,6 +31,8 @@ use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Mta, Step, Uia,
 use verbatim_win32::process::ProcessRead;
 use verbatim_win32::window_facts::{ReadOnce, SystemReads, WindowReads as _, node_window};
 
+use crate::events::{self, Hearing};
+
 /// UI Automation's runtime id property, which a world answers from the
 /// element and Windows from `GetRuntimeId`, cached or not.
 const RUNTIME_ID: i32 = 30000;
@@ -102,6 +104,8 @@ pub struct WinPlatform<M: Programs> {
     raw: Option<IUIAutomationTreeWalker>,
     control: Option<IUIAutomationTreeWalker>,
     programs: M,
+    /// What its registrations' callbacks share.
+    hearing: Hearing,
 }
 
 impl<M: Programs> std::fmt::Debug for WinPlatform<M> {
@@ -115,20 +119,35 @@ impl<M: Programs> std::fmt::Debug for WinPlatform<M> {
 
 impl<M: Programs> WinPlatform<M> {
     /// A platform on this thread, which `mta` says is in the apartment,
-    /// with a client of its own.
+    /// with a client of its own, as a worker's is, its registrations'
+    /// callbacks sharing `hearing`.
     ///
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
-    pub fn new(mta: Mta, programs: M) -> windows::core::Result<Self> {
-        Ok(Self {
+    pub fn new(mta: Mta, programs: M, hearing: Hearing) -> windows::core::Result<Self> {
+        Ok(Self::with_client(mta, Uia::new()?, programs, hearing))
+    }
+
+    /// A platform on this thread, which `mta` says is in the apartment,
+    /// on the process's shared client, with empty call caches, as a
+    /// callback's and the root's are (shells design, 3.4).
+    #[must_use]
+    pub fn shared(mta: Mta, hearing: Hearing, programs: M) -> Self {
+        let uia = hearing.client(&mta);
+        Self::with_client(mta, uia, programs, hearing)
+    }
+
+    fn with_client(mta: Mta, uia: Uia, programs: M, hearing: Hearing) -> Self {
+        Self {
             mta,
-            uia: Uia::new()?,
+            uia,
             requests: BTreeMap::new(),
             raw: None,
             control: None,
             programs,
-        })
+            hearing,
+        }
     }
 
     /// Ends the platform, giving back its thread's proof of the apartment,
@@ -153,7 +172,7 @@ impl<M: Programs> WinPlatform<M> {
         Ok(request)
     }
 
-    fn element(&self, element: ById) -> Element {
+    pub(crate) fn element(&self, element: ById) -> Element {
         Element::new(&self.mta, element)
     }
 
@@ -445,17 +464,19 @@ impl<M: Programs> Platform for WinPlatform<M> {
         object.accessible.take_focus().map_err(|error| msaa(&error))
     }
 
-    // TODO(port): registration through `verbatim-uia`'s registering thread
-    // by follow number (shells design 3.4, its build step 4).
-    fn register(&mut self, number: RequestNumber, _: Source<'_, Element>) -> Call<()> {
-        tracing::error!(target: DEFECT_TARGET, number = number.0,
-            "a registration was asked of a platform that makes none yet");
-        Err(CallError::Failed)
+    fn register(&mut self, number: RequestNumber, source: Source<'_, Element>) -> Call<()> {
+        let registered = match source {
+            Source::Desktop => events::register_desktop(&self.hearing, number),
+            Source::Element(element, group) => {
+                let element = self.open(element).element();
+                events::register_follow(&self.hearing, number, element, group)
+            }
+        };
+        registered.map_err(|error| uia(&error))
     }
 
     fn unregister(&mut self, number: RequestNumber) {
-        tracing::error!(target: DEFECT_TARGET, number = number.0,
-            "a registration's removal was asked of a platform that makes none yet");
+        verbatim_uia::Registration::close_key(number.0.get());
     }
 
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts> {
@@ -680,7 +701,7 @@ fn msaa(error: &windows::core::Error) -> CallError {
 }
 
 /// The trait's value of what a call answered.
-fn value(read: &VARIANT) -> Call<Value> {
+pub(crate) fn value(read: &VARIANT) -> Call<Value> {
     value_of(Variant::of(read))
 }
 

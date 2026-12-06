@@ -71,6 +71,11 @@ crates/verbatim-reader-rules-rewrite/src/bench.rs 2
 # which a drop can be told only through the thread.
 crates/verbatim-reader-rules-rewrite/src/world.rs 3
 crates/verbatim-reader-rules/src/text/mod.rs 3
+# reason: the process's shared UI Automation client, which each callback
+# holds again (an AddRef) under the lock for its call; the lock hands the
+# client to UI Automation's callback threads and copies no fact (shells
+# design 3.4).
+crates/verbatim-reader-windows/src/events.rs 1
 crates/verbatim-scenario-replay/src/lib.rs 1
 crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-speech/src/host.rs 2

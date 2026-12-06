@@ -1,0 +1,415 @@
+//! A reader's shell: the root thread that reads Core's command pipe, steps
+//! the root once per input in the order the inputs came, and makes its
+//! effects, in order: writing to Core, starting, feeding, abandoning and
+//! ending workers, and waiting for processes (shells design, 3.7). At the
+//! end of Core's pipe, an undecodable frame or a failed write it stops
+//! stepping and ends cleanly (3.8): every registration closed, every
+//! worker ended and waited for, abandoned ones included, and the process
+//! ended without running DLLs' detach code.
+//!
+//! The root thread holds no fact but the root: the worker table holds only
+//! each live worker's channel, lease and thread, and the waiters only the
+//! handles the root asked to wait on.
+
+use std::collections::BTreeMap;
+use std::os::windows::io::OwnedHandle;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::message::ToPeer;
+use verbatim_model::peer::{ProcessKey, Time};
+use verbatim_process::child::end_without_detach;
+use verbatim_process::link::{
+    Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, decode, encode,
+};
+use verbatim_process::overlapped::Completion;
+use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
+use verbatim_process::transport::{PortReader, Reading};
+use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules_rewrite::reader::Effect;
+use verbatim_reader_rules_rewrite::worker::Outcome;
+use verbatim_uia::{Mta, Registration};
+
+use crate::events::{Delivered, Hearing, Hooked, Hooks, refuse_calls};
+use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
+use crate::waiter::Waiters;
+use crate::worker::{self, Lease, ToWorker};
+
+/// What a root takes.
+#[derive(Debug)]
+pub enum ShellInput {
+    /// A message from Core.
+    Core(ToPeer),
+    /// What a worker's job gave.
+    Completed(WorkerId, Outcome<Element>),
+    /// What a callback heard.
+    Delivered(Delivered),
+    /// A process exited.
+    Exited(ProcessKey),
+    /// What the root said is due is.
+    Due,
+}
+
+/// A reader's root, as its executable adapts it.
+pub trait Root {
+    /// Takes an input at `now`, and says what to do; `platform` is the
+    /// root thread's, which makes window functions only, such as what is
+    /// in front for the listener's due.
+    fn step(
+        &mut self,
+        input: ShellInput,
+        now: Time,
+        platform: &mut WinPlatform<CallsOnly>,
+    ) -> Vec<Effect<Element>>;
+
+    /// When it is next to be stepped with no other input.
+    fn next_due(&self) -> Option<Time>;
+}
+
+/// What other threads send the root thread.
+#[derive(Debug)]
+enum Item {
+    Completed(WorkerId, Outcome<Element>),
+    Delivered(Delivered),
+    /// A process's exit, told by the waiter at this place, or by the root
+    /// thread itself for one that had exited.
+    Exited(Option<usize>, ProcessKey),
+}
+
+/// Why the reader ends.
+#[derive(Debug)]
+enum Ending {
+    /// Core's pipe ended between frames.
+    PipeEnded,
+    /// Core's pipe failed, or ended inside a frame.
+    PipeFailed(std::io::Error),
+    /// A frame of Core's did not decode.
+    Undecoded(String),
+    /// A write to Core failed.
+    WriteFailed(std::io::Error),
+    /// The port's wait failed.
+    Port(std::io::Error),
+}
+
+/// A live worker, as the root thread reaches it.
+struct Live {
+    jobs: Sender<ToWorker>,
+    /// Held until the root abandons the worker or ends it.
+    lease: Option<Lease>,
+    join: JoinHandle<()>,
+}
+
+/// The exit code of a reader whose root or shell found a defect.
+const DEFECT_EXIT: u32 = 3;
+
+/// The exit code of a reader one of whose own threads panicked.
+const PANIC_EXIT: u32 = 4;
+
+/// Ends the process at a panic on one of the reader's own threads (its
+/// root, workers, hook thread and waiters, each named `verbatim-…`, and
+/// the main thread), logging it first, before any unwinding, so that no
+/// object the root holds is released on the root thread. A panic on one of
+/// UI Automation's threads goes on to the default hook and is caught by the
+/// handler's guard, which drops the event (3.2).
+pub fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("");
+        if name == "main" || name.starts_with("verbatim-") {
+            tracing::error!(target: DEFECT_TARGET, thread = name, %info,
+                "a reader's thread panicked; the process ends");
+            verbatim_process::report_error!("{name} panicked: {info}");
+            end_without_detach(PANIC_EXIT);
+        }
+        default(info);
+    }));
+}
+
+/// Ends the process for a defect, logged first, rather than release what
+/// the root holds on the root thread.
+fn defect(what: &str) -> ! {
+    tracing::error!(target: DEFECT_TARGET, what, "the reader ends at a defect");
+    end_without_detach(DEFECT_EXIT)
+}
+
+/// Runs `root` on this thread over Core's pipes, `commands` read and
+/// `messages` written, both opened for overlapped I/O, until its clean
+/// end, which ends the process. Its workers' platforms answer remote
+/// programs as `programs` makes them; `hooked` says which hooks its hook
+/// thread installs, `None` for none.
+pub fn run<R: Root, M: Programs + Send + 'static>(
+    root: R,
+    (commands, messages): (OwnedHandle, OwnedHandle),
+    hooked: Option<Hooked>,
+    programs: impl Fn() -> M,
+) -> ! {
+    prioritize_role("root", ThreadPriority::Highest);
+    let shell = match Shell::new((commands, messages), programs) {
+        Ok(shell) => shell,
+        Err(error) => {
+            tracing::error!(%error, "the reader could not start");
+            end_without_detach(1);
+        }
+    };
+    shell.serve(root, hooked)
+}
+
+/// The root thread's resources.
+struct Shell<M, F> {
+    port: RootPort<Item>,
+    inbox: Inbox<Item>,
+    reader: PortReader,
+    writer: PipeWriter,
+    workers: BTreeMap<WorkerId, Live>,
+    /// The threads of workers sent their end.
+    ended: Vec<JoinHandle<()>>,
+    waiters: Waiters,
+    hearing: Hearing,
+    platform: WinPlatform<CallsOnly>,
+    programs: F,
+    _programs: std::marker::PhantomData<fn() -> M>,
+}
+
+impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
+    fn new((commands, messages): (OwnedHandle, OwnedHandle), programs: F) -> std::io::Result<Self> {
+        let mta = Mta::join().map_err(std::io::Error::other)?;
+        refuse_calls();
+        let mut port = RootPort::new()?;
+        let inbox = port.inbox();
+        let delivering = inbox.clone();
+        let deliver = Arc::new(move |delivered| {
+            let _ = delivering.send(Item::Delivered(delivered));
+        });
+        let hearing = Hearing::new(&mta, deliver).map_err(std::io::Error::other)?;
+        let exiting = inbox.clone();
+        let waiters = Waiters::new(Arc::new(move |at, key| {
+            let _ = exiting.send(Item::Exited(at, key));
+        }));
+        let reader = PortReader::new(port.associate(commands)?);
+        // The first read starts as a posted wake of the reader's key.
+        port.port().post(reader.key())?;
+        let writer = PipeWriter::new(port.associate(messages)?);
+        let platform = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
+        Ok(Self {
+            port,
+            inbox,
+            reader,
+            writer,
+            workers: BTreeMap::new(),
+            ended: Vec::new(),
+            waiters,
+            hearing,
+            platform,
+            programs,
+            _programs: std::marker::PhantomData,
+        })
+    }
+
+    /// Serves until the clean end.
+    fn serve<R: Root>(mut self, mut root: R, hooked: Option<Hooked>) -> ! {
+        let hooks = hooked.map(|hooked| Hooks::start(&self.hearing, hooked));
+        let hooks = match hooks.transpose() {
+            Ok(hooks) => hooks,
+            Err(error) => {
+                tracing::error!(%error, "the reader's hooks could not be installed");
+                end_without_detach(1);
+            }
+        };
+        let ending = loop {
+            if let Err(ending) = self.turn(&mut root) {
+                break ending;
+            }
+        };
+        self.end(&ending, hooks)
+    }
+
+    /// Waits for one wake, and steps the root with what it brought.
+    fn turn<R: Root>(&mut self, root: &mut R) -> Result<(), Ending> {
+        let now = verbatim_process::clock::now_us();
+        let timeout = root
+            .next_due()
+            .map(|due| Duration::from_micros(due.0.saturating_sub(now)));
+        match self.port.wait(timeout).map_err(Ending::Port)? {
+            Woke::Due => self.step(root, ShellInput::Due),
+            Woke::Inbox(items) => {
+                for item in items {
+                    let input = match item {
+                        Item::Completed(worker, outcome) => ShellInput::Completed(worker, outcome),
+                        Item::Delivered(delivered) => ShellInput::Delivered(delivered),
+                        Item::Exited(at, key) => {
+                            if let Some(at) = at {
+                                self.waiters.exited(at);
+                            }
+                            ShellInput::Exited(key)
+                        }
+                    };
+                    self.step(root, input)?;
+                }
+                Ok(())
+            }
+            Woke::Io(completion) => self.io(root, &completion),
+        }
+    }
+
+    /// Takes a completion of the writer's or the reader's.
+    fn io<R: Root>(&mut self, root: &mut R, completion: &Completion) -> Result<(), Ending> {
+        if self.writer.owns(completion) {
+            return self
+                .writer
+                .complete(completion)
+                .map_err(Ending::WriteFailed);
+        }
+        if completion.key != self.reader.key() {
+            tracing::error!(target: DEFECT_TARGET, key = completion.key,
+                "a completion for no pipe of the reader's");
+            return Ok(());
+        }
+        let mut messages = Vec::new();
+        let mut undecoded = None;
+        let reading = self.reader.take(completion, self.port.port(), |parts| {
+            match decode::<ToPeer>(parts) {
+                Ok(message) => {
+                    messages.push(message);
+                    Ok(())
+                }
+                Err(Undecoded(error)) => {
+                    let refused = std::io::Error::other(error.clone());
+                    undecoded = Some(error);
+                    Err(refused)
+                }
+            }
+        });
+        // The frames before an undecodable one are Core's, in order.
+        for message in messages {
+            self.step(root, ShellInput::Core(message))?;
+        }
+        if let Some(error) = undecoded {
+            return Err(Ending::Undecoded(error));
+        }
+        match reading {
+            Reading::Waiting | Reading::Yielded => Ok(()),
+            Reading::Ended(Ok(())) => Err(Ending::PipeEnded),
+            Reading::Ended(Err(error)) => Err(Ending::PipeFailed(error)),
+        }
+    }
+
+    /// Steps the root once, and makes its effects in order.
+    fn step<R: Root>(&mut self, root: &mut R, input: ShellInput) -> Result<(), Ending> {
+        let now = Time(verbatim_process::clock::now_us());
+        let effects = root.step(input, now, &mut self.platform);
+        for effect in effects {
+            self.effect(effect)?;
+        }
+        Ok(())
+    }
+
+    fn effect(&mut self, effect: Effect<Element>) -> Result<(), Ending> {
+        match effect {
+            Effect::Send(answer) => {
+                let frame = encode(&answer).map_err(Ending::WriteFailed)?;
+                match self.writer.send(frame) {
+                    Ok(()) => {}
+                    Err(Unsent::Failed(error)) => return Err(Ending::WriteFailed(error)),
+                    Err(Unsent::Ended) => defect("a message sent after the writer's end"),
+                }
+            }
+            Effect::Start(id) => self.start(id),
+            Effect::Job(id, job, names) => {
+                let Some(live) = self.workers.get(&id) else {
+                    defect("a job for a worker the shell has no channel for");
+                };
+                if live.lease.is_none() {
+                    defect("a job for an abandoned worker");
+                }
+                if live.jobs.send(ToWorker::Job(job, names)).is_err() {
+                    defect("a job for a worker whose thread has ended");
+                }
+            }
+            Effect::End(id, outcome) => {
+                let Some(live) = self.workers.remove(&id) else {
+                    defect("the end of a worker the shell has no channel for");
+                };
+                let _ = live.jobs.send(ToWorker::End(outcome));
+                self.ended.push(live.join);
+            }
+            Effect::Abandon(id) => match self.workers.get_mut(&id) {
+                Some(live) => live.lease = None,
+                None => defect("the abandonment of a worker the shell has no channel for"),
+            },
+            Effect::Await(key) => {
+                if let Err(error) = self.waiters.await_exit(key) {
+                    tracing::error!(target: DEFECT_TARGET, %error,
+                        "a process's exit cannot be waited for");
+                }
+            }
+            Effect::Log(what) => tracing::debug!(what, "the root dropped something"),
+        }
+        Ok(())
+    }
+
+    /// Starts worker `id`, with its lease held.
+    fn start(&mut self, id: WorkerId) {
+        let (lease, leased) = Lease::new();
+        let (jobs, taken) = mpsc::channel();
+        let inbox = self.inbox.clone();
+        let done = move |worker, outcome| {
+            let _ = inbox.send(Item::Completed(worker, outcome));
+        };
+        let platform = ((self.programs)(), self.hearing.clone());
+        match worker::spawn(id, platform, leased, taken, done) {
+            Ok(join) => {
+                let lease = Some(lease);
+                self.workers.insert(id, Live { jobs, lease, join });
+            }
+            Err(error) => {
+                tracing::error!(%error, worker = id.0, "a worker's thread could not start");
+                end_without_detach(1);
+            }
+        }
+    }
+
+    /// The clean end (3.8): every registration closed, which waits for
+    /// running callbacks; the hooks removed; every worker sent its end and
+    /// waited for, abandoned ones included, so that no call is cut off;
+    /// the waiters ended; and the process ended without detach code.
+    fn end(mut self, ending: &Ending, hooks: Option<Hooks>) -> ! {
+        let code = match ending {
+            Ending::PipeEnded => {
+                tracing::info!("Core's pipe ended; the reader ends");
+                0
+            }
+            Ending::PipeFailed(error) => {
+                tracing::warn!(%error, "Core's pipe failed; the reader ends");
+                1
+            }
+            Ending::Undecoded(error) => {
+                tracing::error!(target: DEFECT_TARGET, error,
+                    "a frame of Core's did not decode; the reader ends");
+                1
+            }
+            Ending::WriteFailed(error) => {
+                tracing::warn!(%error, "a write to Core failed; the reader ends");
+                1
+            }
+            Ending::Port(error) => {
+                tracing::error!(%error, "the root thread's wait failed; the reader ends");
+                1
+            }
+        };
+        Registration::close_every_key();
+        drop(hooks);
+        for live in std::mem::take(&mut self.workers).into_values() {
+            let _ = live.jobs.send(ToWorker::End(Outcome::Done));
+            self.ended.push(live.join);
+        }
+        for join in std::mem::take(&mut self.ended) {
+            let _ = join.join();
+        }
+        self.waiters.end();
+        end_without_detach(code)
+    }
+}

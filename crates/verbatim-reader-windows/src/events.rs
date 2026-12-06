@@ -1,0 +1,444 @@
+//! What Windows' callbacks give a reader's root: the UI Automation handlers
+//! of its registrations and the `WinEvent` hooks of its hook thread, each
+//! building what it heard with the shared builder
+//! (`verbatim_reader_rules_rewrite::event`) and handing it to the root's
+//! inbox (shells design, 3.2 and 3.4).
+//!
+//! A callback decides nothing: it stamps what Windows says now and sends
+//! it. Each runs on a thread of the apartment with a platform made for it
+//! from the process's shared client ([`Hearing`]), an `AddRef`, so no
+//! client is made per event. A panic in a UI Automation handler is caught
+//! by the registration's handler (`verbatim_uia`'s `com::guarded`), which
+//! logs it and drops the event.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    IUIAutomationElement, UIA_ControllerForPropertyId,
+    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_HelpTextPropertyId,
+    UIA_IsEnabledPropertyId, UIA_NamePropertyId, UIA_RangeValueValuePropertyId,
+    UIA_ToggleToggleStatePropertyId, UIA_ValueValuePropertyId,
+};
+use windows::core::AgileReference;
+
+use verbatim_ia2::{WinEvent, WinEventKind};
+use verbatim_model::event_kind::{EventKind, Source as KindSource, Teller};
+use verbatim_model::peer::RequestNumber;
+use verbatim_model::property::PropertyId;
+use verbatim_model::request::{FollowGroup, MsaaIds};
+use verbatim_model::tell::TellWindow;
+use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
+use verbatim_reader_rules_rewrite::event::{
+    Heard, uia_cache, uia_heard, watched_window, win_heard,
+};
+use verbatim_reader_rules_rewrite::platform::Value;
+use verbatim_uia::{ById, Group, InMta, Mta, Part, Scope, Subscription, Uia};
+use verbatim_win32::calls::{self, Charge};
+
+use crate::platform::{CallsOnly, Element, WinPlatform};
+
+/// What a callback hands the root.
+#[derive(Debug)]
+pub enum Delivered {
+    /// An event of the desktop's registration or the listener's hooks.
+    Desktop(Heard<Element>),
+    /// An event of an element an outpost follows under request `number`,
+    /// with the facts of its nearest window.
+    Element(RequestNumber, TellWindow, Heard<Element>),
+    /// A window of the outpost's application was destroyed.
+    Destroyed(WindowHandle),
+}
+
+/// Where callbacks hand what they heard: the root's inbox.
+pub type Deliver = Arc<dyn Fn(Delivered) + Send + Sync>;
+
+/// What every callback of a process shares: the process's one shared
+/// client, which each callback holds again for its call (an `AddRef`), and
+/// where it hands what it heard.
+#[derive(Clone)]
+pub struct Hearing {
+    /// The shared client, locked only to take another hold on it.
+    shared: Arc<Mutex<InMta<Uia>>>,
+    deliver: Deliver,
+}
+
+impl std::fmt::Debug for Hearing {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Hearing").finish_non_exhaustive()
+    }
+}
+
+impl Hearing {
+    /// The process's shared client, made on this thread of the apartment,
+    /// with callbacks handing what they hear to `deliver`.
+    ///
+    /// # Errors
+    ///
+    /// The COM error when the client cannot be made.
+    pub fn new(mta: &Mta, deliver: Deliver) -> windows::core::Result<Self> {
+        let shared = InMta::new(mta, Uia::new()?);
+        Ok(Self {
+            shared: Arc::new(Mutex::new(shared)),
+            deliver,
+        })
+    }
+
+    /// Another hold on the shared client, for this thread of the apartment.
+    pub(crate) fn client(&self, mta: &Mta) -> Uia {
+        let shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        shared.get(mta).share()
+    }
+
+    /// Hands `delivered` to the root.
+    pub fn deliver(&self, delivered: Delivered) {
+        (self.deliver)(delivered);
+    }
+}
+
+/// A call gate whose charge is always dead: installed on a thread that must
+/// stay responsive, such as the root's and the hook thread's, so that a
+/// call into an application from one fails with the gate's error rather
+/// than blocking it. Window functions are not counted calls, and pass.
+#[derive(Debug)]
+pub struct Refusing;
+
+impl Charge for Refusing {
+    fn is_dead(&self) -> bool {
+        true
+    }
+}
+
+/// Installs the refusing gate ([`Refusing`]) on this thread.
+pub fn refuse_calls() {
+    calls::install(Arc::new(Refusing));
+}
+
+/// Whom a UI Automation handler's events are about.
+#[derive(Clone, Copy, Debug)]
+enum Of {
+    /// The desktop's registration, the listener's.
+    Desktop,
+    /// An outpost's follow, by its request.
+    Follow(RequestNumber),
+}
+
+/// The properties an outpost follows on the focus, each by UI Automation's
+/// id, with the property Core is told of when it changes
+/// (`verbatim_uia::FOCUS_PROPERTIES`, NVDA's local group's properties).
+const FOLLOWED: [(i32, PropertyId); 8] = [
+    (UIA_NamePropertyId.0, PropertyId::Name),
+    (UIA_ValueValuePropertyId.0, PropertyId::Value),
+    (UIA_RangeValueValuePropertyId.0, PropertyId::RangeValue),
+    (UIA_ToggleToggleStatePropertyId.0, PropertyId::States),
+    (UIA_IsEnabledPropertyId.0, PropertyId::States),
+    (
+        UIA_ExpandCollapseExpandCollapseStatePropertyId.0,
+        PropertyId::States,
+    ),
+    (UIA_HelpTextPropertyId.0, PropertyId::Description),
+    (UIA_ControllerForPropertyId.0, PropertyId::Suggestions),
+];
+
+/// UI Automation's event id of a kind that comes from one.
+fn uia_event(kind: EventKind) -> Option<i32> {
+    match kind.entry().source {
+        KindSource::Uia(event) => Some(event),
+        _ => None,
+    }
+}
+
+/// The ids an event of `kind` telling a change of each of `changed` is
+/// cached with: what [`uia_heard`] and [`watched_window`] read.
+fn cache(kind: EventKind, changed: &[PropertyId]) -> Arc<[i32]> {
+    let mut ids = uia_cache(kind, None);
+    for property in changed {
+        ids.extend(uia_cache(kind, Some(*property)));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids.into()
+}
+
+/// What a UI Automation handler does with an event of `kind` whose sender
+/// is `raw`, filled by a cache request of `ids`: builds what was heard on
+/// this callback thread, with a platform made for the call, and hands it
+/// to the root.
+fn heard_uia(
+    hearing: &Hearing,
+    of: Of,
+    (kind, ids): (EventKind, &[i32]),
+    raw: &IUIAutomationElement,
+    change: Option<(PropertyId, Value)>,
+) {
+    let mta = match Mta::join() {
+        Ok(mta) => mta,
+        Err(error) => {
+            tracing::error!(target: DEFECT_TARGET, %error,
+                "a UI Automation callback's thread could not join the apartment");
+            return;
+        }
+    };
+    let mut platform = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
+    let sender = platform.element(ById::delivered(raw.clone(), ids));
+    let delivered = match of {
+        Of::Desktop => uia_heard(&mut platform, kind, sender, change).map(Delivered::Desktop),
+        Of::Follow(number) => {
+            let window = watched_window(&mut platform, &sender);
+            let heard = uia_heard(&mut platform, kind, sender, change);
+            heard.map(|heard| Delivered::Element(number, window, heard))
+        }
+    };
+    platform.end().leave();
+    if let Some(delivered) = delivered {
+        hearing.deliver(delivered);
+    }
+}
+
+/// A part that hears automation event `kind`.
+fn event_part(hearing: &Hearing, of: Of, kind: EventKind) -> Option<Part> {
+    let event = uia_event(kind)?;
+    let ids = cache(kind, &[]);
+    let hearing = hearing.clone();
+    let cached = Arc::clone(&ids);
+    let callback = Arc::new(move |element: &IUIAutomationElement| {
+        heard_uia(&hearing, of, (kind, &cached), element, None);
+    });
+    let subscription = Subscription::Event {
+        event: windows::Win32::UI::Accessibility::UIA_EVENT_ID(event),
+        callback,
+    };
+    Some(Part::by_ids(subscription, &ids))
+}
+
+/// The parts of the desktop's registration, the listener's: the focus
+/// handler and the global group's automation events.
+// TODO(port): the global group's notifications and progress bars' range
+// values, whose payloads the shared builder makes none of yet, as the
+// replay tells none of them (the slices after the focus slice).
+fn desktop_parts(hearing: &Hearing) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let focus_ids = cache(EventKind::UiaFocus, &[]);
+    let focused = hearing.clone();
+    let cached = Arc::clone(&focus_ids);
+    let focus = Subscription::Focus {
+        callback: Arc::new(move |element: &IUIAutomationElement| {
+            heard_uia(
+                &focused,
+                Of::Desktop,
+                (EventKind::UiaFocus, &cached),
+                element,
+                None,
+            );
+        }),
+    };
+    parts.push(Part::by_ids(focus, &focus_ids));
+    let global = verbatim_model::event_kind::EVENT_KINDS
+        .iter()
+        .filter(|entry| entry.teller == Teller::ListenerGlobalGroup)
+        .filter(|entry| matches!(entry.source, KindSource::Uia(_)))
+        .filter(|entry| entry.kind != EventKind::UiaNotification);
+    parts.extend(global.filter_map(|entry| event_part(hearing, Of::Desktop, entry.kind)));
+    parts
+}
+
+/// The parts of an outpost's follow under request `number`: the followed
+/// properties' changes, the caret's, and the text's, which only the
+/// extended groups hold.
+// TODO(port): a terminal's signals (`Source::TerminalSignals`), with the
+// terminal phase.
+fn follow_parts(hearing: &Hearing, number: RequestNumber) -> Vec<Part> {
+    let of = Of::Follow(number);
+    let changed: Vec<PropertyId> = FOLLOWED.iter().map(|(_, property)| *property).collect();
+    let ids = cache(EventKind::UiaPropertyChanged, &changed);
+    let heard = hearing.clone();
+    let cached = Arc::clone(&ids);
+    let callback = Arc::new(
+        move |element: &IUIAutomationElement, id: i32, value: &VARIANT| {
+            let Some((_, property)) = FOLLOWED.iter().find(|(each, _)| *each == id) else {
+                return;
+            };
+            // A value of a type the readers do not read tells the change with
+            // none.
+            let value = crate::platform::value(value).unwrap_or(Value::Absent);
+            let kind = EventKind::UiaPropertyChanged;
+            heard_uia(
+                &heard,
+                of,
+                (kind, &cached),
+                element,
+                Some((*property, value)),
+            );
+        },
+    );
+    let properties = FOLLOWED
+        .iter()
+        .map(|(id, _)| windows::Win32::UI::Accessibility::UIA_PROPERTY_ID(*id));
+    let watched = Subscription::PropertyValues {
+        properties: properties.collect(),
+        callback,
+    };
+    let mut parts = vec![Part::by_ids(watched, &ids)];
+    if let Some(caret) = event_part(hearing, of, EventKind::UiaTextSelectionChanged) {
+        parts.push(caret.text_events());
+    }
+    if let Some(text) = event_part(hearing, of, EventKind::UiaTextChanged) {
+        parts.push(text.extended().text_events());
+    }
+    parts
+}
+
+/// The group a follow's element is given.
+const fn group(group: FollowGroup) -> Group {
+    match group {
+        FollowGroup::Base => Group::Base,
+        FollowGroup::Extended | FollowGroup::Terminal { console: false } => Group::Extended,
+        FollowGroup::Terminal { console: true } => Group::ExtendedWithoutTextEvents,
+    }
+}
+
+/// Opens the desktop's registration, the listener's, as `number`.
+pub(crate) fn register_desktop(
+    hearing: &Hearing,
+    number: RequestNumber,
+) -> windows::core::Result<()> {
+    let parts = desktop_parts(hearing);
+    verbatim_uia::Registration::open(number.0.get(), parts, Scope::Desktop, Group::Base)
+}
+
+/// Opens an outpost's follow of `element` as `number`.
+pub(crate) fn register_follow(
+    hearing: &Hearing,
+    number: RequestNumber,
+    element: &IUIAutomationElement,
+    followed: FollowGroup,
+) -> windows::core::Result<()> {
+    let parts = follow_parts(hearing, number);
+    let scope = Scope::Elements(vec![AgileReference::new(element)?]);
+    verbatim_uia::Registration::open(number.0.get(), parts, scope, group(followed))
+}
+
+/// The `WinEvent` kinds the listener hooks: every kind it tells Core of
+/// (`verbatim_ia2::tell_kind`). The console host's events, which the
+/// consoles' thread watch hooks, are later work with the terminal phase.
+pub const LISTENER_KINDS: &[WinEventKind] = &[
+    WinEventKind::Focus,
+    WinEventKind::Foreground,
+    WinEventKind::ValueChange,
+    WinEventKind::StateChange,
+    WinEventKind::NameChange,
+    WinEventKind::DescriptionChange,
+    WinEventKind::Selection,
+    WinEventKind::SelectionAdd,
+    WinEventKind::SelectionRemove,
+    WinEventKind::SelectionWithin,
+    WinEventKind::MenuStart,
+    WinEventKind::MenuPopupStart,
+    WinEventKind::MenuPopupEnd,
+    WinEventKind::MenuEnd,
+    WinEventKind::SwitchEnd,
+    WinEventKind::Destroy,
+    WinEventKind::Alert,
+    WinEventKind::Show,
+    WinEventKind::OtherShow,
+    WinEventKind::Hide,
+    WinEventKind::Caret,
+    WinEventKind::ShellForeground,
+    WinEventKind::DesktopSwitch,
+];
+
+/// The `WinEvent` kinds an outpost hooks on its application.
+pub const OUTPOST_KINDS: &[WinEventKind] = &[WinEventKind::Destroy];
+
+/// The hook thread: `verbatim_ia2`'s event thread, at its high priority,
+/// with the listener's kinds over the desktop, or an outpost's on its
+/// application, its callbacks building what they heard with window
+/// functions alone, under the refusing gate. Dropping it ends the thread.
+pub struct Hooks {
+    _thread: verbatim_ia2::event_thread::EventThread,
+}
+
+impl std::fmt::Debug for Hooks {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Hooks").finish_non_exhaustive()
+    }
+}
+
+/// Which reader the hooks are for.
+#[derive(Clone, Copy, Debug)]
+pub enum Hooked {
+    /// The listener's, over the desktop.
+    Listener,
+    /// An outpost's, on its application.
+    Outpost(Pid),
+}
+
+impl Hooks {
+    /// Starts the hook thread and installs its hooks.
+    ///
+    /// # Errors
+    ///
+    /// The hooks' error when they cannot be installed.
+    pub fn start(hearing: &Hearing, hooked: Hooked) -> Result<Self, String> {
+        let (kinds, process) = match hooked {
+            Hooked::Listener => (LISTENER_KINDS, 0),
+            Hooked::Outpost(pid) => (OUTPOST_KINDS, pid.0),
+        };
+        let hearing = hearing.clone();
+        let make = Arc::new(move || {
+            let hearing = hearing.clone();
+            let platform =
+                Mta::join().map(|mta| WinPlatform::shared(mta, hearing.clone(), CallsOnly));
+            let platform = match platform {
+                Ok(platform) => Some(std::cell::RefCell::new(platform)),
+                Err(error) => {
+                    tracing::error!(target: DEFECT_TARGET, %error,
+                        "the hook thread could not join the apartment; it hears nothing");
+                    None
+                }
+            };
+            refuse_calls();
+            let win_event: verbatim_ia2::WinEventCallback = Box::new(move |event, _| {
+                let Some(platform) = &platform else {
+                    return;
+                };
+                if let Some(delivered) = heard_win(&mut platform.borrow_mut(), hooked, &event) {
+                    hearing.deliver(delivered);
+                }
+            });
+            verbatim_ia2::event_thread::EventHandlers {
+                win_event,
+                nudge: None,
+                timer: None,
+            }
+        });
+        let thread = verbatim_ia2::event_thread::EventThread::spawn(kinds, make);
+        thread.hook(process)?;
+        Ok(Self { _thread: thread })
+    }
+}
+
+/// What a `WinEvent` callback hands the root, if anything.
+fn heard_win(
+    platform: &mut WinPlatform<CallsOnly>,
+    hooked: Hooked,
+    event: &WinEvent,
+) -> Option<Delivered> {
+    let window = WindowHandle::from(event.hwnd);
+    match hooked {
+        Hooked::Listener => {
+            let kind = verbatim_ia2::tell_kind(event)?;
+            let ids = MsaaIds {
+                window,
+                object: event.id_object,
+                child: event.id_child,
+            };
+            win_heard(platform, kind, ids, event.thread).map(Delivered::Desktop)
+        }
+        Hooked::Outpost(_) => {
+            // A window's own destruction, not an object's within it.
+            let own = event.id_object == 0 && event.id_child == 0;
+            (event.kind == WinEventKind::Destroy && own).then_some(Delivered::Destroyed(window))
+        }
+    }
+}

@@ -7,6 +7,7 @@ use verbatim_uia::{Mta, Variant};
 use verbatim_win32::calls;
 
 use super::{CallsOnly, WinPlatform, value_of};
+use crate::events::Hearing;
 use crate::worker::Lease;
 
 /// The client object of the desktop's window, which every session has.
@@ -23,7 +24,8 @@ fn desktop_client() -> MsaaIds {
 fn on_a_platform(test: impl FnOnce(&mut WinPlatform<CallsOnly>) + Send + 'static) {
     std::thread::spawn(move || {
         let mta = Mta::join().expect("the apartment");
-        let mut platform = WinPlatform::new(mta, CallsOnly).expect("a client");
+        let hearing = Hearing::new(&mta, Arc::new(|_| {})).expect("a shared client");
+        let mut platform = WinPlatform::new(mta, CallsOnly, hearing).expect("a client");
         test(&mut platform);
         platform.end().leave();
     })

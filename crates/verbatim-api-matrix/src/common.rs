@@ -24,6 +24,7 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
+use verbatim_reader_windows::events::Hearing;
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::worker::{Lease, ToWorker, spawn};
 use verbatim_uia::Mta;
@@ -211,7 +212,8 @@ impl Reader {
     /// A worker that keeps nothing yet.
     pub fn new() -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
-        let platform = WinPlatform::new(mta, CallsOnly).expect("a platform");
+        let hearing = quiet(&mta);
+        let platform = WinPlatform::new(mta, CallsOnly, hearing).expect("a platform");
         Self {
             worker: Some(Worker::new(WorkerId(1), platform)),
         }
@@ -301,6 +303,12 @@ impl Child {
 }
 
 /// `steps` as a batch, each run when the ones it names are done.
+/// A shared client whose callbacks hand their events to no one, for a
+/// worker that registers nothing.
+fn quiet(mta: &Mta) -> Hearing {
+    Hearing::new(mta, std::sync::Arc::new(|_| {})).expect("a shared client")
+}
+
 fn batch(steps: Vec<Op>) -> Batch {
     let steps = steps
         .into_iter()
@@ -464,7 +472,9 @@ pub fn hung(
     let send = move |_: WorkerId, outcome: Outcome<Element>| {
         answers.send(outcome).expect("the test waits");
     };
-    let thread = spawn(WorkerId(2), CallsOnly, leased, jobs, send).expect("a worker thread");
+    let hearing = quiet(&Mta::join().expect("the apartment"));
+    let platform = (CallsOnly, hearing);
+    let thread = spawn(WorkerId(2), platform, leased, jobs, send).expect("a worker thread");
     let run = |steps: Vec<Op>| {
         let job = Job::Steps(Run::new(request(1), Bound::Open, batch(steps)));
         to.send(ToWorker::Job(job, Names::new()))

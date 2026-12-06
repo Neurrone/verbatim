@@ -5,5 +5,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod events;
 pub mod platform;
+pub mod shell;
+pub mod waiter;
 pub mod worker;
