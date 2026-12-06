@@ -132,7 +132,6 @@ The prototype is the model's real test. A third change to the design of the queu
 - [ ] Headless NVDA on the same world, compared step by step.
 - [ ] World capture of mockapp's UI Automation dialog and the Explorer steps, checked against live NVDA captures.
 - [ ] Fault profiles and the world-change check over the slice's sequences: a focus change, an outpost generation ending, an application exiting.
-- [ ] The measurement on sealed historical bugs, after the first real recording and before the real Windows processes are built (design.md, "The measurement gate"): its catch rate decides how far the verification is trusted and grown, and stops nothing.
 - [ ] The real shells: Windows `Platform`, pipes and the supervisor; the slice's scenarios live.
 - [ ] The two worked examples built and their lines and outside touches measured against the 2-times target.
 - [ ] The first built-in extension on the slice: File Explorer's tab switch. Waits for Dickson's review of the extension API.

@@ -937,33 +937,6 @@ The three are tied together:
 - Headless NVDA on a recorded world must equal live NVDA's speech for the same steps: the copy check.
 - A real-API matrix test that finds an application behaving as no recording assumed adds that behaviour to the recorder or the generator's model.
 
-### The measurement gate
-
-On the prototype's focus slice, the verifier is measured on bugs it should catch. Its catch rate decides how far the verification is trusted and grown; it stops nothing (Dickson, 2026-11-28 and 2026-12-03). It runs after the first real recording and before the real Windows processes are built (Dickson, 2026-12-03).
-
-The corpus is built and held out before the verifier is tuned. A separate agent, which has not seen the verifier's code and does not take part in building it, mines the bugs and writes the mutants while the verifier is built, and seals them: the mutants stay in its own worktree, and only a hash of each is recorded in the scratchpad. It builds:
-
-- Verbatim's historical bugs, from fix commits whose message or regression test names a wrong, missing or extra utterance, a lost answer, a leak or a hang; from the pattern audit's kept findings; and from `docs/flaky-tests.md` entries whose cause was named in product or harness code.
-- Each bug classed in scope (its behaviour is in the focus slice: focus, foreground, ancestry and the line, duplicate and late focus events, an outpost generation ending, an application exiting, a hang during a focus read) or out of scope. Only in-scope bugs count toward the rate; the out-of-scope count is reported as the corpus's reach, and each bug that could not be written as a mutant is classed in the report.
-- Each in-scope bug re-expressed as a mutant of the new skeleton, written from the bug's description, its diff and its symptom, and stating the symptom users had. A mutant that changes no behaviour on any world is excluded and listed.
-- Harness defects, re-introduced blind, in the style of those the harness rules close, including new instances, without telling the harness's builders which or how many.
-- Size: 60 in-scope Verbatim mutants that compile and pass the checks, split at random into 40 for the measurement and 20 held back (estimate: the mining's yield is unknown until it is done). If fewer exist, the count and the resulting confidence are reported, and Dickson decides whether the gate still decides.
-
-The run: each mutant over the corpus of recorded and generated worlds, with the comparison and the invariants, and a seed sweep of at most 20 seeds per world for invariant runs.
-
-- A catch is behavioural only: a difference from the snapshot or NVDA's set, an invariant violation, or a miss. A compile or check failure is not a catch; mutants the skeleton prevents by construction are reported apart, as "prevented".
-- The report gives, per mutant, what caught it and at which seed, and for each miss its class: no world exercises it, the oracle cannot see it, or no invariant names it. For each caught bug it also names what caught it originally (a review, an end-to-end scenario, GitHub's run, Dickson).
-- The unmutated build must match its snapshots with no miss, so a catch is not noise.
-
-What the rate decides, by the 95 percent Wilson interval on the catch rate against 65 percent:
-
-- Trust and grow the verification when the lower bound is at or above 65 percent: 32 or more of 40.
-- Do not grow it when the upper bound is below 65 percent: 20 or fewer of 40. The report goes to Dickson with the misses by class; the rewrite goes on.
-- Between, 21 to 31 of 40: the misses' classes are fixed (a world, a generator, an invariant), and the rate is measured on the 20 held-back mutants, never on the mutants the fixes were written for; trusting it then needs 18 or more of 20.
-- Harness defects: the report names which the copy check alone catches. Each blind defect not caught by the harness's checks adds a check, and the blind set is measured again with fresh mutants.
-
-Passing on the focus slice trusts the verification for the focus slice only. The audit's costly areas, the terminal, caret keys, dialogs and say-all, each pass their own gate, with their own held-out corpus.
-
 ## The trace
 
 The trace is the first level of the one recorder (Dickson, 2026-11-28):
@@ -1066,7 +1039,6 @@ A pre-mortem of this design ranked the bug classes its own mechanisms invite. A 
 - the common dump window and the mid-run dump's replay ("The trace");
 - the long world's element-count assertion ("Invariants, checked every run");
 - Wasmtime's NaN canonicalisation ("The simulator");
-- the gate's classing of bugs that could not be mutants ("The measurement gate");
 - one filter function, generated from the extension interface's types, for scope and the lock screen, and a bound on in-flight network imports per extension instance ([extensions-design.md](extensions-design.md));
 - reports and ratchets: held-view size and time per message at the worst case, cache-request property counts, overtaken utterances, and worlds a change invalidated, re-recorded only with a reason.
 
@@ -1177,9 +1149,8 @@ Verification tooling, all estimates:
 | Simulator: scheduler, choices, shrinking, invariants, world-change check | 2,500 |
 | Comparison, fingerprints, snapshots and their checks, outcome rules and entries, snapshot rule | 1,300 |
 | NVDA harness in Python for the slice: strict stand-ins, clock and baton scheduler, full pump, synthesizer stand-in, both capture streams, the gated limiter, the no-leak check, registration filter, live reads | 4,400 |
-| The measurement gate: corpus tooling, mutant runner, report | 500 |
 | xtask checks: sealing, `!Send`, stages, snapshots and coverage | 500 |
-| Total | about 20,000 |
+| Total | about 19,500 |
 
 The experiments' own code is the start of the harness line: 11,379 lines of Python across 65 files, with three copies of the stand-ins at about 660 lines each, which merge. The stand-ins beyond the slice, where the R2 class's roughly 37,600 lines of NVDA wait, are not estimated; they grow with the features that need them, and the measurement gate decides how far they are built.
 
