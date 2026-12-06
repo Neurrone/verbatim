@@ -1,0 +1,170 @@
+//! The emitter table's declared worst cases against the programs the
+//! emitters build. A program here has no loop, so it executes each of its
+//! instructions at most once: its length bounds what it executes, and each
+//! step's share of it is measured for every shape that costs most.
+
+use verbatim_model::TextUnit;
+use verbatim_model::peer::batch::OpKind;
+use verbatim_uia_rops::{Builder, kind};
+
+use super::emit;
+use super::shape::{Ends, Movement, Of, Shape, Spot};
+use super::table::{self, LIMIT, TABLE};
+
+/// The length of the program of `shapes`, its element and one imported
+/// range standing in registers that hold none.
+fn length(shapes: &[Shape]) -> u32 {
+    let mut b = Builder::new();
+    let element = b.new_null().assume::<kind::Element>();
+    let range = b.new_null().assume::<kind::TextRange>();
+    let _ = emit::program(&mut b, element, &[range], shapes);
+    u32::try_from(b.finish().len()).expect("a short program")
+}
+
+const CARET: Shape = Shape::Caret { char_offset: true };
+
+/// What `shape` adds to a program, alone or after a caret whose points it
+/// starts from, the more of the two.
+fn cost(shape: Shape) -> u32 {
+    let after = length(&[CARET, shape]) - length(&[CARET]);
+    let from_steps = shape
+        .spots()
+        .iter()
+        .any(|spot| matches!(spot, Spot::Step(..)));
+    if shape == CARET {
+        length(&[CARET])
+    } else if from_steps {
+        after
+    } else {
+        after.max(length(&[shape]))
+    }
+}
+
+/// Every place a point can be.
+const SPOTS: [Spot; 4] = [
+    Spot::Start,
+    Spot::End,
+    Spot::Imported(0),
+    Spot::Step(0, Of::Caret),
+];
+
+fn movements() -> [Option<Movement>; 3] {
+    [
+        None,
+        Some(Movement {
+            unit: TextUnit::Line,
+            count: 1,
+        }),
+        Some(Movement {
+            unit: TextUnit::Document,
+            count: -1,
+        }),
+    ]
+}
+
+fn ends() -> Vec<Ends> {
+    let mut all = Vec::new();
+    for start in SPOTS {
+        for through in [None, Some((start, start))] {
+            all.push(Ends {
+                start,
+                end: start,
+                through,
+            });
+        }
+    }
+    all
+}
+
+/// The shapes of `kind` that cost most, reading `count` units.
+fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
+    let mut all = Vec::new();
+    match kind {
+        OpKind::Caret => all.push(CARET),
+        OpKind::ReadText => {
+            for at in SPOTS {
+                for movement in movements() {
+                    for (unit, whole) in [(TextUnit::Line, false), (TextUnit::Document, true)] {
+                        all.push(Shape::ReadText {
+                            at,
+                            movement,
+                            unit,
+                            count,
+                            whole,
+                            char_offset: true,
+                        });
+                    }
+                }
+            }
+        }
+        OpKind::ReadRange => all.extend(ends().into_iter().map(Shape::ReadRange)),
+        OpKind::Select => all.extend(ends().into_iter().map(Shape::Select)),
+        OpKind::Visible => all.push(Shape::Visible),
+        OpKind::Move => {
+            for at in SPOTS {
+                for movement in movements().into_iter().flatten() {
+                    all.push(Shape::Move {
+                        at,
+                        movement,
+                        char_offset: true,
+                    });
+                }
+            }
+        }
+        OpKind::ComparePoints => {
+            for point in SPOTS {
+                all.push(Shape::ComparePoints { point, than: point });
+            }
+        }
+        other => panic!("{other:?} has no row"),
+    }
+    all
+}
+
+#[test]
+fn each_kind_executes_no_more_than_its_row_declares() {
+    for row in TABLE {
+        for count in 0..=8 {
+            for shape in shapes(row.kind, count) {
+                let (cost, declared) = (cost(shape), row.worst(shape.units()));
+                assert!(
+                    cost <= declared,
+                    "{shape:?} adds {cost} instructions, past the {declared} its row declares"
+                );
+            }
+        }
+    }
+}
+
+/// The declared worst cases are near what the emitters build, so that a
+/// program is not cut well before the limit.
+#[test]
+fn each_row_declares_near_its_costliest_shape() {
+    for row in TABLE {
+        let shapes = shapes(row.kind, 8);
+        let most = shapes.iter().copied().map(cost).max().unwrap_or(0);
+        let declared = shapes.iter().map(|shape| row.worst(shape.units())).max();
+        let declared = declared.unwrap_or(0);
+        assert!(
+            declared <= most + most / 4,
+            "{:?} declares {declared}, well past the {most} its costliest shape adds",
+            row.kind
+        );
+    }
+}
+
+#[test]
+fn a_program_of_the_most_units_a_row_allows_fits_the_limit() {
+    let row = table::row(OpKind::ReadText).expect("a row");
+    let most = (LIMIT - row.base) / row.per_unit;
+    let count = u16::try_from(most).expect("a count");
+    let shape = Shape::ReadText {
+        at: Spot::Start,
+        movement: None,
+        unit: TextUnit::Line,
+        count,
+        whole: false,
+        char_offset: true,
+    };
+    assert!(length(&[shape]) <= LIMIT);
+}

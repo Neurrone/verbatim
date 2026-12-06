@@ -19,6 +19,7 @@ use verbatim_process::report_error;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_windows::events::{Delivered, Hooked};
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
+use verbatim_reader_windows::programs::Remote;
 use verbatim_reader_windows::shell::{self, Root, ShellInput};
 
 /// The outpost's root, as the shell steps it.
@@ -84,7 +85,7 @@ fn main() -> ExitCode {
         OutpostTarget::Application(pid) => Some(Hooked::Outpost(pid)),
         OutpostTarget::Spare(_) => None,
     };
-    // TODO(port): `WinPlatform<Remote>` for the outposts' workers, with the
-    // programs (shells design, 3.6, its build step 5).
-    shell::run(OutpostRoot(Outpost::default()), pipes, hooked, || CallsOnly)
+    // Its workers run runs of text steps as remote programs; the root and
+    // the callbacks make plain calls.
+    shell::run(OutpostRoot(Outpost::default()), pipes, hooked, || Remote)
 }

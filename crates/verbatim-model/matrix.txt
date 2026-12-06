@@ -96,7 +96,7 @@ step Follow
 
 step Caret
   uia: supported uia::step_caret
-  uia-remote: planned skeleton
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -105,7 +105,7 @@ step Caret
 
 step ReadText
   uia: supported uia::step_read_text
-  uia-remote: planned skeleton
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -114,7 +114,7 @@ step ReadText
 
 step ReadRange
   uia: planned product
-  uia-remote: planned skeleton
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -132,7 +132,7 @@ step CompareSelection
 
 step Select
   uia: planned product
-  uia-remote: planned skeleton
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -168,7 +168,7 @@ step WaitForCaret
 
 step Visible
   uia: planned product
-  uia-remote: planned skeleton
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -177,7 +177,7 @@ step Visible
 
 step Move
   uia: planned product
-  uia-remote: planned skeleton
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -204,7 +204,7 @@ step ReadColours
 
 step ComparePoints
   uia: planned product
-  uia-remote: planned skeleton
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse

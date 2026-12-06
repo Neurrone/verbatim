@@ -7,6 +7,7 @@
 
 pub mod events;
 pub mod platform;
+pub mod programs;
 pub mod shell;
 pub mod waiter;
 pub mod worker;

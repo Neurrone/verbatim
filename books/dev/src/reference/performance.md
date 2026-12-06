@@ -22,6 +22,11 @@ entry here names the test and says what it bounds.
   makes a failed cached read.
 - `crates/mockapp/tests/instruction_limit.rs` pins remote programs'
   instruction counts.
+- `crates/verbatim-reader-windows/src/programs/tests.rs` bounds the
+  rewrite's programs: each kind of step's declared worst case in the
+  emitter table holds what its costliest shapes build, and the contract
+  suite (`crates/verbatim-api-matrix/src/contract/`) checks each program run
+  against the worst cases of its steps.
 - An exact count is a ratchet: a change that adds a call fails CI, and a
   change that removes one lowers the number in the test. A provider
   cannot tell its callers apart, so each ratchet test runs alone in a

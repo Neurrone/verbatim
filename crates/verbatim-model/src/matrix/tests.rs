@@ -88,10 +88,10 @@ fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
 fn a_cell_in_another_columns_place_fails_the_check() {
     let broken = with_line(
         FILE,
-        "  uia-remote: planned skeleton",
+        "  uia-remote: supported contract",
         "  msaa: planned skeleton",
     );
-    let at = line_of(FILE, "  uia-remote: planned skeleton");
+    let at = line_of(FILE, "  uia-remote: supported contract");
     assert_eq!(
         check_with_phases(&broken),
         vec![

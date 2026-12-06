@@ -43,6 +43,11 @@ const NATIVE_WINDOW: i32 = 30020;
 /// How a platform answers the steps a remote program may run as one: the
 /// listener's by calls alone, an outpost's by programs.
 pub trait Programs: Sized {
+    /// What a platform that runs its programs keeps for its life, made on
+    /// its own thread: a worker's programs are made and run on the thread
+    /// that made its client.
+    type Cache: Default;
+
     /// Answers `segment`.
     fn run_segment(platform: &mut WinPlatform<Self>, segment: Segment<'_, WinPlatform<Self>>);
 
@@ -57,6 +62,8 @@ pub trait Programs: Sized {
 pub struct CallsOnly;
 
 impl Programs for CallsOnly {
+    type Cache = ();
+
     fn run_segment(platform: &mut WinPlatform<Self>, segment: Segment<'_, WinPlatform<Self>>) {
         segment.by_calls(platform);
     }
@@ -104,6 +111,8 @@ pub struct WinPlatform<M: Programs> {
     raw: Option<IUIAutomationTreeWalker>,
     control: Option<IUIAutomationTreeWalker>,
     programs: M,
+    /// What it keeps to run its programs.
+    cache: M::Cache,
     /// What its registrations' callbacks share.
     hearing: Hearing,
 }
@@ -146,6 +155,7 @@ impl<M: Programs> WinPlatform<M> {
             raw: None,
             control: None,
             programs,
+            cache: M::Cache::default(),
             hearing,
         }
     }
@@ -160,6 +170,16 @@ impl<M: Programs> WinPlatform<M> {
     /// The programs it runs.
     pub const fn programs(&mut self) -> &mut M {
         &mut self.programs
+    }
+
+    /// What it keeps to run them.
+    pub const fn cache(&mut self) -> &mut M::Cache {
+        &mut self.cache
+    }
+
+    /// An element's UI Automation object, for a program to import.
+    pub(crate) fn uia_element<'a>(&'a self, element: &'a Element) -> &'a IUIAutomationElement {
+        self.open(element).element()
     }
 
     /// The cache request of `ids`, made once.

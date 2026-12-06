@@ -15,6 +15,11 @@
 //!   any other `#[test]` is refused rather than missed.
 //! - Each `live:` line names a heading of
 //!   `books/dev/src/reference/uia-bugs.md`.
+//! - The contract suite's check: each kind of step the outposts' emitter
+//!   table runs as a program (`kind: OpKind::<Kind>,` in its rows) has its
+//!   row's `uia-remote` cell `supported contract`, and each such cell's
+//!   kind is in the table; and each has the case `contract` in the
+//!   module `contract::step_<kind>` of the matrix crate.
 //!
 //! The rows themselves, against the lists they mirror and the phase files,
 //! are `verbatim-model`'s unit test's.
@@ -22,7 +27,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use verbatim_model::matrix::{Row, Status, parse};
+use verbatim_model::matrix::{Row, RowKind, Status, parse};
 
 /// The matrix's file, from the workspace root.
 const FILE: &str = "crates/verbatim-model/matrix.txt";
@@ -30,6 +35,10 @@ const FILE: &str = "crates/verbatim-model/matrix.txt";
 const CRATE: &str = "crates/verbatim-api-matrix/src";
 /// The faults a `live:` line names, from the workspace root.
 const BUGS: &str = "books/dev/src/reference/uia-bugs.md";
+/// The emitter table, from the workspace root.
+const TABLE: &str = "crates/verbatim-reader-windows/src/programs/table.rs";
+/// The one test of a contract case.
+const CASE: &str = "contract";
 
 /// Runs the scan over the workspace at `root`.
 pub fn check(root: &Path) -> Result<(), String> {
@@ -45,7 +54,8 @@ pub fn check(root: &Path) -> Result<(), String> {
         std::fs::read_to_string(path).ok()
     });
     let headings = headings(&read(&root.join(BUGS))?);
-    problems.extend(scan(&rows, &modules, &headings));
+    let kinds = table_kinds(&read(&root.join(TABLE))?);
+    problems.extend(scan(&rows, &modules, &headings, &kinds));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -136,6 +146,30 @@ fn headings(document: &str) -> Vec<String> {
         .collect()
 }
 
+/// The kinds of step the emitter table's rows name, each written
+/// `kind: OpKind::<Kind>,` on its own line.
+fn table_kinds(source: &str) -> Vec<String> {
+    source
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("kind: OpKind::"))
+        .filter_map(|rest| rest.strip_suffix(','))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The contract suite's module of a kind of step: `contract::step_` and
+/// the kind's name in snake case.
+fn contract_module(kind: &str) -> String {
+    let mut module = String::from("contract::step");
+    for character in kind.chars() {
+        if character.is_uppercase() {
+            module.push('_');
+        }
+        module.extend(character.to_lowercase());
+    }
+    module
+}
+
 /// The names of the `#[test]` functions in `source`, each `#[test]` alone
 /// on its line and its `fn <name>(` on the first line after it that is not
 /// another attribute; and the line number of each `#[test]` written
@@ -171,18 +205,53 @@ fn tests(source: &str) -> (Vec<String>, Vec<usize>) {
 }
 
 /// Every problem, one line each, given the rows, the matrix crate's
-/// modules by path with their sources, and the headings of the faults
-/// document.
-fn scan(rows: &[Row], modules: &BTreeMap<String, String>, headings: &[String]) -> Vec<String> {
+/// modules by path with their sources, the headings of the faults
+/// document and the kinds of the emitter table.
+fn scan(
+    rows: &[Row],
+    modules: &BTreeMap<String, String>,
+    headings: &[String],
+    kinds: &[String],
+) -> Vec<String> {
     let mut problems = Vec::new();
     // The outcomes each named module must hold, from every cell naming it.
-    let mut named: BTreeMap<&str, Vec<&'static str>> = BTreeMap::new();
+    let mut named: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
+    let contract_column = verbatim_model::matrix::COLUMNS
+        .iter()
+        .position(|&column| column == verbatim_model::matrix::CONTRACT_COLUMN);
+    for kind in kinds {
+        let row = rows
+            .iter()
+            .find(|row| row.kind == RowKind::Step && &row.name == kind);
+        let contract = row
+            .zip(contract_column)
+            .is_some_and(|(row, column)| row.cells.get(column) == Some(&Status::SupportedContract));
+        if !contract {
+            problems.push(format!(
+                "{TABLE}: `{kind}` runs as a program, but its row's `uia-remote` cell is not `supported contract`"
+            ));
+        }
+        let module = contract_module(kind);
+        let held = modules.get(&module).map(|source| tests(source).0);
+        if !held.is_some_and(|held| held.iter().any(|test| test == CASE)) {
+            problems.push(format!(
+                "{TABLE}: `{kind}` runs as a program, but module `{module}` of {CRATE} has no case `{CASE}`"
+            ));
+        }
+        named.entry(module).or_default().push(CASE);
+    }
     for row in rows {
         let at = format!("{FILE}:{}: `{} {}`", row.line, row.kind.word(), row.name);
         for (column, cell) in row.cells.iter().enumerate() {
+            if cell == &Status::SupportedContract && !kinds.contains(&row.name) {
+                problems.push(format!(
+                    "{at}: `supported contract`, but {TABLE} runs no `{}` as a program",
+                    row.name
+                ));
+            }
             if let Status::Supported { module } = cell {
                 let outcomes = row.outcomes(column);
-                named.entry(module.as_str()).or_default().extend(outcomes);
+                named.entry(module.clone()).or_default().extend(outcomes);
                 match modules.get(module) {
                     None => problems.push(format!(
                         "{at}: names module `{module}`, which is not in {CRATE}"
@@ -217,7 +286,7 @@ fn scan(rows: &[Row], modules: &BTreeMap<String, String>, headings: &[String]) -
         };
         let (held, unread) = tests(source);
         for test in held {
-            let allowed = named.get(path.as_str());
+            let allowed = named.get(path);
             if !allowed.is_some_and(|outcomes| outcomes.contains(&test.as_str())) {
                 problems.push(format!(
                     "{CRATE}: test `{test}` in `{shown}` is named by no cell of {FILE}"
@@ -235,8 +304,6 @@ fn scan(rows: &[Row], modules: &BTreeMap<String, String>, headings: &[String]) -
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::matrix::RowKind;
-
     use super::*;
 
     fn row(kind: RowKind, name: &str, cell: Status, live: &[&str]) -> Row {
@@ -275,6 +342,7 @@ mod tests {
             scan(
                 &rows,
                 &modules(&[("", ""), ("uia::read_name", READ_TESTS)]),
+                &[],
                 &[]
             ),
             Vec::<String>::new()
@@ -293,9 +361,9 @@ mod tests {
         )];
         let source = "#[test]\nfn value() {}\n#[test]\nfn gone() {}\n";
         let module = |source| modules(&[("", ""), ("uia::read_window_class", source)]);
-        assert_eq!(scan(&rows, &module(source), &[]), Vec::<String>::new());
+        assert_eq!(scan(&rows, &module(source), &[], &[]), Vec::<String>::new());
         assert_eq!(
-            scan(&rows, &module(READ_TESTS), &[]),
+            scan(&rows, &module(READ_TESTS), &[], &[]),
             vec![format!(
                 "{CRATE}: test `missing` in `uia::read_window_class` is named by no cell of {FILE}"
             )]
@@ -306,7 +374,7 @@ mod tests {
     fn a_supported_cell_with_no_module_fails() {
         let rows = [row(RowKind::Read, "Name", supported("uia::read_name"), &[])];
         assert_eq!(
-            scan(&rows, &modules(&[("", "")]), &[]),
+            scan(&rows, &modules(&[("", "")]), &[], &[]),
             vec![format!(
                 "{FILE}:3: `read Name`: names module `uia::read_name`, which is not in {CRATE}"
             )]
@@ -318,7 +386,7 @@ mod tests {
         let rows = [row(RowKind::Step, "Read", supported("uia::step_read"), &[])];
         let source = "#[test]\nfn value() {}\n#[test]\nfn gone() {}\n";
         assert_eq!(
-            scan(&rows, &modules(&[("uia::step_read", source)]), &[]),
+            scan(&rows, &modules(&[("uia::step_read", source)]), &[], &[]),
             vec![format!(
                 "{FILE}:3: `step Read`: module `uia::step_read` has no test `hang`, which a step row needs"
             )]
@@ -336,6 +404,7 @@ mod tests {
                     ("uia::read_name", &extra),
                     ("msaa::stray", "#[test]\nfn value() {}\n")
                 ]),
+                &[],
                 &[]
             ),
             vec![
@@ -362,7 +431,7 @@ mod tests {
             &["A known fault", "An unknown fault"],
         )];
         assert_eq!(
-            scan(&rows, &modules(&[]), &headings),
+            scan(&rows, &modules(&[]), &headings, &[]),
             vec![format!(
                 "{FILE}:3: `read UiaProvider`: `live: An unknown fault` names no heading of {BUGS}"
             )]
@@ -410,7 +479,7 @@ mod tests {
         let source = "#[test] fn value() {}\n#[test]\npub(crate) fn gone() {}\n#[test]\n#[ignore]\nfn missing() {}\n";
         assert_eq!(tests(source), (vec!["missing".to_owned()], vec![1, 2]));
         let rows = [row(RowKind::Read, "Name", supported("uia::read_name"), &[])];
-        let problems = scan(&rows, &modules(&[("uia::read_name", source)]), &[]);
+        let problems = scan(&rows, &modules(&[("uia::read_name", source)]), &[], &[]);
         let unread = |line| {
             format!(
                 "{CRATE}: `uia::read_name` line {line}: a `#[test]` the scan cannot read; write it alone on its line, then `fn <name>(`"
@@ -428,6 +497,71 @@ mod tests {
                 unread(1),
                 unread(2),
             ]
+        );
+    }
+
+    /// A kind the emitter table runs as a program needs its row's
+    /// `uia-remote` cell `supported contract` and its case; a
+    /// `supported contract` cell needs its kind in the table.
+    #[test]
+    fn a_kind_of_the_emitter_table_needs_its_contract_case() {
+        let remote = |name: &str, cell: Status| {
+            let mut row = row(
+                RowKind::Step,
+                name,
+                Status::NotApplicable {
+                    reason: "none".to_owned(),
+                },
+                &[],
+            );
+            row.cells[1] = cell;
+            row
+        };
+        let kinds = ["ComparePoints".to_owned()];
+        let case = "#[test]
+#[ignore]
+fn contract() {}
+";
+        let rows = [remote("ComparePoints", Status::SupportedContract)];
+        let held = modules(&[("contract::step_compare_points", case)]);
+        assert_eq!(scan(&rows, &held, &[], &kinds), Vec::<String>::new());
+        assert_eq!(
+            scan(&rows, &modules(&[]), &[], &kinds),
+            vec![format!(
+                "{TABLE}: `ComparePoints` runs as a program, but module `contract::step_compare_points` of {CRATE} has no case `contract`"
+            )]
+        );
+        let planned = [remote(
+            "ComparePoints",
+            Status::Planned {
+                phase: "skeleton".to_owned(),
+            },
+        )];
+        assert_eq!(
+            scan(&planned, &held, &[], &kinds),
+            vec![format!(
+                "{TABLE}: `ComparePoints` runs as a program, but its row's `uia-remote` cell is not `supported contract`"
+            )]
+        );
+        assert_eq!(
+            scan(&rows, &held, &[], &[]),
+            vec![
+                format!(
+                    "{FILE}:3: `step ComparePoints`: `supported contract`, but {TABLE} runs no `ComparePoints` as a program"
+                ),
+                format!(
+                    "{CRATE}: test `contract` in `contract::step_compare_points` is named by no cell of {FILE}"
+                ),
+            ]
+        );
+        assert_eq!(
+            table_kinds(
+                "    Row {
+        kind: OpKind::Caret,
+        base: 1,
+"
+            ),
+            ["Caret"]
         );
     }
 

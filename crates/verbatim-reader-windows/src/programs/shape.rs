@@ -1,0 +1,175 @@
+//! What a program is built from: each fusable step's shape, everything
+//! its emitter needs but the objects the program imports, which is the
+//! program cache's key.
+
+use verbatim_model::TextUnit;
+use verbatim_model::peer::batch::PointOf;
+
+/// Where a step's point is, for its program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Spot {
+    /// The text's start.
+    Start,
+    /// The text's end.
+    End,
+    /// A range the program imports, by its place among the imported
+    /// ranges.
+    Imported(usize),
+    /// A point an earlier step of the program reads, by that step's place
+    /// in the program.
+    Step(usize, Of),
+}
+
+/// Which point of an earlier step's read ([`PointOf`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Of {
+    /// A `Caret`'s caret.
+    Caret,
+    /// A `Caret`'s selection start.
+    SelectionStart,
+    /// A `Caret`'s selection end.
+    SelectionEnd,
+    /// The start of a `ReadText`'s first unit.
+    ChunkStart,
+    /// The end of a `ReadText`'s first unit.
+    ChunkEnd,
+    /// The start of what a `Visible` read.
+    VisibleStart,
+    /// Its end.
+    VisibleEnd,
+    /// Where a `Move` landed.
+    Moved,
+}
+
+impl From<PointOf> for Of {
+    fn from(of: PointOf) -> Self {
+        match of {
+            PointOf::Caret => Self::Caret,
+            PointOf::SelectionStart => Self::SelectionStart,
+            PointOf::SelectionEnd => Self::SelectionEnd,
+            PointOf::ChunkStart => Self::ChunkStart,
+            PointOf::ChunkEnd => Self::ChunkEnd,
+            PointOf::VisibleStart => Self::VisibleStart,
+            PointOf::VisibleEnd => Self::VisibleEnd,
+            PointOf::Moved => Self::Moved,
+        }
+    }
+}
+
+impl Of {
+    /// Whether a step of `shape` reads it.
+    pub const fn read_by(self, shape: &Shape) -> bool {
+        matches!(
+            (self, shape),
+            (
+                Self::Caret | Self::SelectionStart | Self::SelectionEnd,
+                Shape::Caret { .. }
+            ) | (Self::ChunkStart | Self::ChunkEnd, Shape::ReadText { .. })
+                | (Self::VisibleStart | Self::VisibleEnd, Shape::Visible)
+                | (Self::Moved, Shape::Move { .. })
+        )
+    }
+}
+
+/// A movement by units, positive forward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Movement {
+    /// The unit.
+    pub unit: TextUnit,
+    /// How many, and which way.
+    pub count: i32,
+}
+
+/// The two ends of a range, and the points past the characters at them
+/// when it runs through the character at its later end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Ends {
+    /// Its start.
+    pub start: Spot,
+    /// Its end.
+    pub end: Spot,
+    /// Just past the characters at the start and at the end.
+    pub through: Option<(Spot, Spot)>,
+}
+
+impl Ends {
+    /// Its points.
+    pub fn spots(&self) -> impl Iterator<Item = Spot> {
+        let through = self
+            .through
+            .into_iter()
+            .flat_map(|(start, end)| [start, end]);
+        [self.start, self.end].into_iter().chain(through)
+    }
+}
+
+/// One step as its program reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shape {
+    /// `Caret`.
+    Caret {
+        /// Whether the characters before the caret are counted.
+        char_offset: bool,
+    },
+    /// `ReadText`.
+    ReadText {
+        /// Where.
+        at: Spot,
+        /// The movement before the read.
+        movement: Option<Movement>,
+        /// The unit read.
+        unit: TextUnit,
+        /// How many.
+        count: u16,
+        /// Whether as one span.
+        whole: bool,
+        /// Whether the characters before the first unit are counted.
+        char_offset: bool,
+    },
+    /// `ReadRange`.
+    ReadRange(Ends),
+    /// `Select`.
+    Select(Ends),
+    /// `Visible`.
+    Visible,
+    /// `Move`.
+    Move {
+        /// From where.
+        at: Spot,
+        /// How far.
+        movement: Movement,
+        /// Whether the characters before where it lands are counted.
+        char_offset: bool,
+    },
+    /// `ComparePoints`.
+    ComparePoints {
+        /// The point.
+        point: Spot,
+        /// The one it is compared with.
+        than: Spot,
+    },
+}
+
+impl Shape {
+    /// Its points.
+    pub fn spots(&self) -> Vec<Spot> {
+        match self {
+            Self::Caret { .. } | Self::Visible => Vec::new(),
+            Self::ReadText { at, .. } | Self::Move { at, .. } => vec![*at],
+            Self::ReadRange(ends) | Self::Select(ends) => ends.spots().collect(),
+            Self::ComparePoints { point, than } => vec![*point, *than],
+        }
+    }
+
+    /// How many units it reads one by one, for its worst case.
+    pub const fn units(&self) -> u32 {
+        match self {
+            Self::ReadText {
+                count,
+                whole: false,
+                ..
+            } => *count as u32,
+            _ => 0,
+        }
+    }
+}
