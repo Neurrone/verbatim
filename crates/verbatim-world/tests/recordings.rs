@@ -63,7 +63,8 @@ fn a_hidden_window_exists_until_it_is_destroyed() {
     assert_eq!(server.is_window(SimTime(61_861_893), FRONT), Ok(false));
 }
 
-/// The recorder's read began 7 ms before the event.
+/// Notepad moves its caret, which Windows tells, 6 ms before its own event
+/// says that the selection changed.
 #[test]
 fn a_caret_that_moved_is_found_once_its_event_tells_it() {
     let world = include_str!(
@@ -80,8 +81,8 @@ fn a_caret_that_moved_is_found_once_its_event_tells_it() {
         let caret = server.caret(SimTime(now), ElementId("42.27330266".to_owned()));
         caret.map(|caret| caret.map(|caret| caret.at))
     };
-    assert_eq!(caret(32_336_657), Ok(Some(0)));
-    assert_eq!(caret(32_336_658), Ok(Some(1)));
+    assert_eq!(caret(32_330_256), Ok(Some(0)));
+    assert_eq!(caret(32_330_257), Ok(Some(1)));
 }
 
 /// A Down Arrow moves the caret of an edit control that then closes, so its

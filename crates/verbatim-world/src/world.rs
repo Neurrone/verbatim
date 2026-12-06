@@ -10,7 +10,7 @@ use crate::format::{
     Clipboard, Desktop, Element, ElementId, Event, EventKind, FORMAT, Foreground, Header, Hwnd,
     Line, MessageLine, Msaa, ObjectId, Process, Step, Subject, Thread, Window, WorldTime,
 };
-use crate::reads::{DESTROYED, Why, by_element, happened, is_called};
+use crate::reads::{DESTROYED, Why, by_element, caret_moved, happened, is_called, window_of};
 use crate::server::What;
 use crate::text::Text;
 
@@ -219,8 +219,13 @@ impl World {
         };
         let lines = lines.map(|(i, line)| Ok((i + 1, parse(i, line)?)));
         let mut lines = lines.collect::<Result<Vec<_>, _>>()?;
-        // The events first, which say when what was read came to be.
-        lines.sort_by_key(|(_, line)| !matches!(line, Line::Event(_)));
+        // The events first, which say when what was read came to be, and the
+        // texts last, whose elements say which window shows their caret.
+        lines.sort_by_key(|(_, line)| match line {
+            Line::Event(_) => 0,
+            Line::Text(_) => 2,
+            _ => 1,
+        });
         for (number, line) in lines {
             world
                 .add(line)
@@ -288,9 +293,17 @@ impl World {
                 read_in_order(line.t0, line.t1)?;
                 let times = ReadTimes(line.t0, line.t1);
                 // A caret that moved is found once the program tells it, which
-                // is the latest that it can have moved.
-                let told = self.during(times, |kind| by_element(kind, &line.element));
-                let moved = told.filter(|told| is_called(&told.kind, "Text_TextSelectionChanged"));
+                // is the latest that it can have moved: by the text's own
+                // event, or by moving the caret that Windows shows in the
+                // text's window, which may come first (Claude, 2026-12-06).
+                let element = self.elements.of(&line.element).ok();
+                let element = element.and_then(|read| read.at(line.t0).ok()?.as_ref());
+                let window = element.and_then(window_of);
+                let moved = self.during(times, |kind| {
+                    (by_element(kind, &line.element)
+                        && is_called(kind, "Text_TextSelectionChanged"))
+                        || window.is_some_and(|hwnd| caret_moved(kind, hwnd))
+                });
                 line.t0 = moved.map_or(line.t0, |moved| moved.t);
                 let (element, times) = (line.element.clone(), ReadTimes(line.t0, line.t1));
                 self.texts.put(element, times, Text::parse(*line)?);

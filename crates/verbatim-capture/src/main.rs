@@ -231,7 +231,11 @@ impl Recording {
         let lines = match told {
             Told::Marker(line) => {
                 let ended = matches!(*line, Line::End(_));
-                let mut lines = self.markers.told(*line)?;
+                let line = match *line {
+                    Line::Act(act) => Line::Act(capture.act(act)),
+                    line => line,
+                };
+                let mut lines = self.markers.told(line)?;
                 if ended {
                     lines.extend(capture.step_ended());
                 }

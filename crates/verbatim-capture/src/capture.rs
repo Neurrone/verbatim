@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::class::normalize;
 use verbatim_world::format::{
-    ElementId, Event, EventKind, Hwnd, Line, ObjectId, Property, Signal, Value, WorldTime,
+    Act, Action, ElementId, Event, EventKind, Hwnd, Line, ObjectId, Property, Signal, Subject,
+    Value, WorldTime,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_DESKTOPSWITCH,
@@ -148,6 +149,21 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
             self.faults.push("the clipboard's last text".to_owned());
         }
         lines
+    }
+
+    /// An action as the world names its target: the reader names an element
+    /// by its runtime id, which a later element can have taken.
+    #[must_use]
+    pub fn act(&self, mut act: Act) -> Act {
+        match &mut act.action {
+            Action::SetFocus(Subject::Element(id))
+            | Action::Invoke(Subject::Element(id))
+            | Action::SelectText { element: id, .. } => {
+                *id = self.elements.holder(id.clone());
+            }
+            _ => {}
+        }
+        act
     }
 
     /// The reader's in-process helper registered in a process.

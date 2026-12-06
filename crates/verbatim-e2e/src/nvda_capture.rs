@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
 use verbatim_scenario::speech::Line;
-use verbatim_world::format::{Key, Line as WorldLine};
+use verbatim_world::format::{Act, Action as WorldAction, Key, Line as WorldLine};
 
 use crate::recorder::{Clock, Input};
 use crate::scenario_file::{says, spoken};
@@ -55,6 +55,11 @@ pub(crate) enum Did {
     Resent(u16, u32),
     /// Its helper registered in a process.
     Helper(u32),
+    /// It is about to do this to an application.
+    Act(WorldAction),
+    /// It is about to do something to an application that it could not
+    /// name: why.
+    Unrecorded(String),
     /// It executed an event: its name, and its object's for a focus.
     Event(String, Option<String>),
     /// It did everything queued before this number came, and whether it then
@@ -301,7 +306,12 @@ impl Nvda {
     /// # Errors
     ///
     /// Returns an error when it does not start.
-    pub(crate) fn start(folder: &Path, recorder: Input, timeline: Timeline) -> io::Result<Self> {
+    pub(crate) fn start(
+        folder: &Path,
+        recorder: Input,
+        clock: Clock,
+        timeline: Timeline,
+    ) -> io::Result<Self> {
         let plugins = folder.join(r"scratchpad\globalPlugins");
         fs::create_dir_all(&plugins)?;
         fs::write(folder.join("nvda.ini"), SETTINGS)?;
@@ -323,7 +333,7 @@ impl Nvda {
                     after: EXIT,
                     quit: Box::new(quit),
                 };
-                Self::connected(stream, ending, recorder, timeline)
+                Self::connected(stream, ending, recorder, clock, timeline)
             }
             failed => {
                 quit()?;
@@ -339,6 +349,7 @@ impl Nvda {
         stream: TcpStream,
         ending: Ending,
         recorder: Input,
+        clock: Clock,
         timeline: Timeline,
     ) -> io::Result<Self> {
         let (read, lines) = mpsc::channel();
@@ -358,8 +369,21 @@ impl Nvda {
             for line in reader.lines().map_while(Result::ok) {
                 let entry = Entry::parse(&line).and_then(|entry| {
                     // Told as it happens, since the world dates it by then.
-                    if let Did::Helper(helper) = entry.did {
-                        recorder.tell(&serde_json::json!({ "helper": helper }))?;
+                    match &entry.did {
+                        Did::Helper(helper) => {
+                            recorder.tell(&serde_json::json!({ "helper": helper }))?;
+                        }
+                        Did::Act(action) => recorder.tell(&WorldLine::Act(Act {
+                            t: clock.at(entry.at),
+                            action: action.clone(),
+                            event: None,
+                        }))?,
+                        Did::Unrecorded(why) => {
+                            return Err(io::Error::other(format!(
+                                "NVDA did something to an application that could not be recorded: {why}"
+                            )));
+                        }
+                        _ => {}
                     }
                     Ok(entry)
                 });

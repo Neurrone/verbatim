@@ -5,7 +5,7 @@
 //! when the reader's in-process helper registered in a process.
 
 use serde::Deserialize;
-use verbatim_world::format::{Act, Action, Event, EventKind, Line, Subject, WorldTime};
+use verbatim_world::format::{Act, Action, Event, EventKind, Line, Subject};
 
 /// A line told.
 #[derive(Debug, Deserialize)]
@@ -28,6 +28,10 @@ pub struct Markers {
     /// The running step's actions, each written once the step shows when its
     /// target answered it.
     acts: Vec<Act>,
+    /// The events written while a step runs or an action waits. The reader
+    /// tells of its own action as it does it, so the target's answer can be
+    /// written before the action is told.
+    seen: Vec<Event>,
 }
 
 impl Markers {
@@ -66,18 +70,27 @@ impl Markers {
 
     /// Sees a line that the capture wrote.
     pub fn saw(&mut self, line: &Line) {
-        let Line::Event(event) = line else { return };
-        for act in &mut self.acts {
-            let first = act.event.is_none_or(|first: WorldTime| event.t < first);
-            if first && event.t >= act.t && is_from(event, &act.action) {
-                act.event = Some(event.t);
-            }
+        if let Line::Event(event) = line
+            && (self.open || !self.acts.is_empty())
+        {
+            self.seen.push(event.clone());
         }
     }
 
-    /// The actions that the step's end settles.
+    /// The actions that the step's end settles, each with its target's first
+    /// event after it.
     pub fn settle(&mut self) -> Vec<Line> {
-        self.acts.drain(..).map(Line::Act).collect()
+        let seen = std::mem::take(&mut self.seen);
+        let acts = self.acts.drain(..).map(|mut act| {
+            let answers = seen.iter().filter(|event| event.t >= act.t);
+            let first = answers
+                .filter(|event| is_from(event, &act.action))
+                .map(|event| event.t)
+                .min();
+            act.event = first;
+            Line::Act(act)
+        });
+        acts.collect()
     }
 }
 
@@ -99,6 +112,8 @@ fn is_from(event: &Event, action: &Action) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_world::format::WorldTime;
+
     use super::*;
 
     fn told(markers: &mut Markers, line: &str) -> Result<Vec<Line>, String> {
@@ -134,6 +149,26 @@ mod tests {
         };
         assert_eq!(act.event, Some(WorldTime(30)));
         assert!(!markers.open);
+    }
+
+    /// The reader tells of its own action as it does it, so the target can
+    /// answer before the recorder is told.
+    #[test]
+    fn an_action_told_after_its_targets_answer_has_that_answer() {
+        let mut markers = Markers::default();
+        let step =
+            r#"{"step":{"t":10,"n":1,"part":"body","action":"key","target":"tab","until":null}}"#;
+        told(&mut markers, step).expect("a step");
+        markers.saw(&event(25, "42.1"));
+        let act = r#"{"act":{"t":20,"action":{"select_text":{"element":"42.1","span":[0,0]}},"event":null}}"#;
+        assert_eq!(told(&mut markers, act).map(|lines| lines.len()), Ok(0));
+        markers.saw(&event(30, "42.1"));
+        let end = r#"{"end":{"t":50,"n":1,"evidence_t":30,"handled_t":45}}"#;
+        let lines = told(&mut markers, end).expect("lines");
+        let [Line::Act(act), Line::End(_)] = lines.as_slice() else {
+            panic!("{lines:?}");
+        };
+        assert_eq!(act.event, Some(WorldTime(25)));
     }
 
     #[test]

@@ -18,6 +18,11 @@ sent is `[count, kind, value]`, with `count` the performance counter:
   counter when it was passed to the application, or null for a key NVDA kept.
 - `resent`: NVDA passed on a key it had kept. Its code and its flags.
 - `helper`: NVDA's helper registered in a process. The process's id.
+- `act`: NVDA is about to do something to an application, as the world's
+  `act` line names it: select text, which also moves the caret, or set the
+  focus (`crates/verbatim-world/src/format.rs`, `Action`).
+- `unrecorded`: NVDA is about to do such a thing, and what it acts on could
+  not be named. Why.
 - `event`: NVDA has executed an event. Its name, and its object's for a focus.
 - `answer`: the answer to a number the runner sent, once NVDA has done
   everything that was queued when it came. The number, and whether NVDA has
@@ -164,6 +169,61 @@ def _characters(vkCode, scanCode):
 	return buffer[: max(count, 0)]
 
 
+def _units(text):
+	"""A text's length in UTF-16 units, as the world counts offsets."""
+	return len(text.encode("utf-16-le")) // 2
+
+
+def _element(element):
+	"""An element's name in a world: its runtime id's numbers with dots between them."""
+	return ".".join(str(number) for number in element.GetRuntimeId())
+
+
+def _act(name, action):
+	"""Tells what NVDA is about to do, which `action` names, or that it could not be named."""
+	try:
+		_send("act", action())
+	except Exception as error:
+		_send("unrecorded", f"{name}: {error!r}")
+
+
+def _wrapActs():
+	"""NVDA's own acts on applications, each told before NVDA does it: every
+	selection through UI Automation's text, which `UIATextInfo.updateCaret`
+	makes too (`NVDAObjects/UIA/__init__.py`), and every focus NVDA sets."""
+	from NVDAObjects.IAccessible import IAccessible
+	from NVDAObjects.UIA import UIA, UIATextInfo
+	from UIAHandler import TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start
+
+	def selected(info):
+		before = info.obj.UIATextPattern.DocumentRange.Clone()
+		before.MoveEndpointByRange(TextPatternRangeEndpoint_End, info._rangeObj, TextPatternRangeEndpoint_Start)
+		start = _units(before.GetText(-1))
+		span = [start, start + _units(info._rangeObj.GetText(-1))]
+		return {"select_text": {"element": _element(info.obj.UIAElement), "span": span}}
+
+	def wrapped(cls, method, name, action):
+		original = getattr(cls, method)
+
+		def act(self, *args, **kwargs):
+			_act(name, lambda: action(self))
+			return original(self, *args, **kwargs)
+
+		setattr(cls, method, act)
+
+	wrapped(UIATextInfo, "updateSelection", "a text's selection", selected)
+	wrapped(UIA, "setFocus", "an element's focus", lambda obj: {"set_focus": {"element": _element(obj.UIAElement)}})
+
+	def focusedObject(obj):
+		ids = (obj.event_windowHandle, obj.event_objectID, obj.event_childID)
+		if None in ids:
+			raise LookupError("the object has no window, object and child ids")
+		hwnd, objectID, childID = ids
+		return {"set_focus": {"object": {"hwnd": hwnd, "object": objectID, "child": childID}}}
+
+	wrapped(IAccessible, "setFocus", "an object's focus", focusedObject)
+
+
 def _wrapKeys(decide, released):
 	def decided(vkCode, scanCode, extended, injected):
 		at = _now()
@@ -225,6 +285,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		core.postNvdaStartup.register(_onStarted)
 		_wrapEvents()
 		_wrapHelper()
+		_wrapActs()
 		winInputHook.setCallbacks(
 			keyDown=_wrapKeys(winInputHook.keyDownCallback, False),
 			keyUp=_wrapKeys(winInputHook.keyUpCallback, True),

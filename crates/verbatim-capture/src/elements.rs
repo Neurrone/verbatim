@@ -300,6 +300,13 @@ impl<N: Clone> Elements<N> {
         self.focus.last(&())
     }
 
+    /// The world's name of the element that a runtime id, written as its
+    /// numbers with dots between them, names now.
+    #[must_use]
+    pub fn holder(&self, id: ElementId) -> ElementId {
+        self.holders.get(&id).map_or(id, |holder| holder.id.clone())
+    }
+
     /// Whether the world holds an element at `t`.
     #[must_use]
     pub fn has(&self, id: &ElementId, t: WorldTime) -> bool {

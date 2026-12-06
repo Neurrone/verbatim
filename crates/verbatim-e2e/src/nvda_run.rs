@@ -323,7 +323,7 @@ fn recorded(
     let (recorder, clock) = Recorder::start(&mut command)?;
     recorder.input.tell(&reader(clock, ReaderEvent::Started))?;
     let timeline = scenario.timeline().clone();
-    let nvda = Nvda::start(&dir.join("nvda"), recorder.input.clone(), timeline)?;
+    let nvda = Nvda::start(&dir.join("nvda"), recorder.input.clone(), clock, timeline)?;
     let run = Run {
         nvda,
         recorder,
@@ -556,7 +556,13 @@ mod tests {
             after: Duration::from_secs(20),
             quit: Box::new(|| panic!("it exits by itself")),
         };
-        let nvda = Nvda::connected(stream, ending, recorder.input.clone(), Timeline::new());
+        let nvda = Nvda::connected(
+            stream,
+            ending,
+            recorder.input.clone(),
+            clock,
+            Timeline::new(),
+        );
         let run = Run {
             nvda: nvda.expect("it is ready"),
             recorder,
@@ -612,6 +618,7 @@ mod tests {
                 run.hear("Inner")?;
                 Ok(move |step: &Step, _: &mut Nvda| {
                     plugin.send(r#"[1,"key",[40,80,17,"",null,2]]"#);
+                    plugin.send(r#"[4,"act",{"set_focus":{"element":"42.1"}}]"#);
                     let Evidence::Focus(name) = &step.until else {
                         panic!("a focus");
                     };
@@ -643,14 +650,14 @@ mod tests {
             }
         }
         assert_eq!(helpers, [4242]);
-        let kinds = ["step", "key", "end", "reader"].map(|kind| {
+        let kinds = ["step", "key", "act", "end", "reader"].map(|kind| {
             let start = format!("{{\"{kind}\":");
             world
                 .lines()
                 .filter(|line| line.starts_with(&start))
                 .count()
         });
-        assert_eq!(kinds, [6, 6, 6, 2]);
+        assert_eq!(kinds, [6, 6, 6, 6, 2]);
         let steps = World::load(&world)
             .expect("a world")
             .steps()
@@ -785,7 +792,8 @@ mod tests {
             quit: Box::new(quit),
         };
         let input = run.recorder.input.clone();
-        let deaf = Nvda::connected(stream, ending, input, Timeline::new()).expect("it is ready");
+        let deaf = Nvda::connected(stream, ending, input, run.clock, Timeline::new())
+            .expect("it is ready");
         run.nvda = deaf;
         drop(run);
         assert_eq!(told.get(), 1);

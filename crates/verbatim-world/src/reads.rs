@@ -357,6 +357,8 @@ const EM_GETSEL: u32 = 176;
 /// The `WinEvents` of a window destroyed or hidden.
 pub(crate) const DESTROYED: u32 = 0x8001;
 const HIDDEN: u32 = 0x8003;
+const LOCATION_CHANGED: u32 = 0x800B;
+const OBJID_CARET: i32 = -8;
 
 fn by_window(kind: &EventKind, hwnd: Hwnd) -> bool {
     matches!(kind, EventKind::Win { object, .. } if object.hwnd == hwnd)
@@ -371,6 +373,13 @@ pub(crate) fn happened(kind: &EventKind, hwnd: Hwnd, what: u32) -> bool {
 
 fn is_one_of(kind: &EventKind, events: &[u32]) -> bool {
     matches!(kind, EventKind::Win { event, .. } if events.contains(event))
+}
+
+/// Whether an event says that the caret Windows shows in a window moved.
+pub(crate) fn caret_moved(kind: &EventKind, hwnd: Hwnd) -> bool {
+    by_window(kind, hwnd)
+        && matches!(kind, EventKind::Win { event, object, .. }
+            if (*event, object.object) == (LOCATION_CHANGED, OBJID_CARET))
 }
 
 pub(crate) fn by_element(kind: &EventKind, id: &ElementId) -> bool {
@@ -391,7 +400,7 @@ fn still<T>(named: &Answer<T>) -> Answer<()> {
 }
 
 /// The window an element is.
-fn window_of(element: &Element) -> Option<Hwnd> {
+pub(crate) fn window_of(element: &Element) -> Option<Hwnd> {
     match element.props.get("NativeWindowHandle")?.plain {
         Value::I4(hwnd) => Some(Hwnd(hwnd.cast_unsigned().into())),
         _ => None,
