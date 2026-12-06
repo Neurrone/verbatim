@@ -5,4 +5,4 @@ The claims of the sessions working at once, as `CLAUDE.md` ("Agents") describes.
 | Lane | Copy of the project | Claimed | Until |
 |---|---|---|---|
 | Windows | Worktrees under `F:\projects\verbatim\.claude\worktrees` | `verbatim-process`, `verbatim-win32`, `verbatim-uia`, `verbatim-uia-rops`, `verbatim-ia2`, `verbatim-reader-rules-rewrite` (Core's, until the Core lane starts), `verbatim-scenario-replay/src/event.rs`, and the new crates for the Windows `Platform` and the readers' executors | The shells of the week of 2026-12-07 land |
-| Tooling | Worktrees under `F:\projects\verbatim\.claude\worktrees` | `verbatim-scenario`, `verbatim-scenario-replay`, `verbatim-world`, `verbatim-event-record`, `xtask/`, `tools/nvda-headless/` | The tooling of the week of 2026-12-07 lands |
+| Tooling | Worktrees under `F:\projects\verbatim\.claude\worktrees` | `verbatim-scenario`, `verbatim-scenario-replay`, `verbatim-world`, `verbatim-event-record`, `xtask/`, `tools/nvda-headless/`, and the desktop for recording scenarios beside NVDA with the light recorder and the disturbance experiment | The tooling of the week of 2026-12-07 lands |
