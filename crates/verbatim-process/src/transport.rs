@@ -598,6 +598,27 @@ impl PortReader {
         self.file.key()
     }
 
+    /// Cancels the read in flight, if one is, and returns whether one was:
+    /// its completion then still comes through the port, and the reader is
+    /// kept until [`settle`](Self::settle) takes it. A reader with no read
+    /// in flight may be dropped at once.
+    pub fn cancel(&mut self) -> bool {
+        self.slot.cancel_read_on_port(&self.file)
+    }
+
+    /// Takes `completion`, the cancelled read's, dropping whatever it read:
+    /// whether it was this reader's read, after which nothing is in flight
+    /// and the reader may be dropped.
+    pub fn settle(&mut self, completion: &Completion) -> bool {
+        if !(self.slot.in_flight() && self.slot.owns(completion)) {
+            return false;
+        }
+        // Cancelled or completed first, the read is over either way, and
+        // what it brought belongs to a pipe no longer read.
+        let _ = self.slot.complete(&self.file, completion);
+        true
+    }
+
     /// Takes a turn on `completion`, carrying this reader's key: its read's
     /// completion, or a wake posted with its key, which starts the reading
     /// (or goes on with it after [`Reading::Yielded`]) unless a read is

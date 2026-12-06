@@ -117,6 +117,31 @@ Public API:
   deadline and a caller looping to one never spins: what the synth thread waits on for its host's
   next frame and its utterance's cancel together, and a synthesizer host
   for its write to Core and Core's next command.
+- `link` —
+  the rewrite's transport between Core and its readers
+  (`docs/design/rewrite/design.md`, "Messages"), beside the old message
+  layer, which today's product still uses. `RootPort<T>` is one thread's
+  completion port with an inbox: `inbox()` gives an `Inbox<T>`, cloned
+  for every thread that posts, whose `send(item)` puts the item on a
+  channel and then posts a packet with the inbox's key and no pointer;
+  `wait(timeout)` answers `Woke::Io(completion)`, one at a time,
+  `Woke::Inbox(items)`, everything the channel holds, or `Woke::Due`. A
+  wake whose drain finds nothing, its item taken by an earlier drain, is
+  not returned. `associate(handle)` joins a file under a key never used
+  twice. `PipeWriter` is a writing end owned by one thread, one value for
+  its lifecycle (`Idle`, `InFlight` with its queue, `Closing` with its
+  queue, `Closed`, `Failed`): it writes every frame it is sent, whole and
+  in order, one write in flight, with no merge, rank or drop; `close`
+  with a write in flight writes the queue first, and a failed write
+  drops the handle and refuses later sends. `encode` and `decode` frame a
+  message as a JSON body with no raw section. `ReadSet` is Core's I/O
+  thread's set of message pipes, by peer generation: a
+  `ReadControl::Open` reads a pipe with a `PortReader`, every frame
+  handed to Core's inbox as an `Arrived` (`Message`, `Undecoded`) in the
+  order read and the pipe's end as `Ended` after its last frame; a
+  `ReadControl::Close` cancels the read in flight (`PortReader::cancel`,
+  the one operation ever cancelled), keeps the reader until its
+  completion (`PortReader::settle`) and hands on nothing more.
 - `port_queue` —
   how verbatim.exe's reducer takes its inputs: `port_queue()` gives a
   `Poster<T>`, cloned for every thread that posts, and a `PortQueue<T>`,

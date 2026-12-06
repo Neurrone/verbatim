@@ -1,0 +1,368 @@
+use std::io::BufReader;
+use std::num::NonZeroU64;
+use std::thread;
+
+use serde::Deserialize;
+use verbatim_model::peer::RequestNumber;
+
+use super::*;
+use crate::overlapped::{End, Flow, pipe};
+use crate::transport::{BlockingReader, BlockingWriter, read_frame};
+
+/// How long a test waits for what it is owed before it fails.
+const BOUND: Duration = Duration::from_secs(10);
+
+/// A message of the tests' own.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Note(u32);
+
+fn generation(number: u64) -> PeerGeneration {
+    PeerGeneration(RequestNumber(NonZeroU64::new(number).expect("not zero")))
+}
+
+/// A body of `length` bytes, each its own, so a cut or interleaved frame
+/// shows.
+fn body(index: usize, length: usize) -> Vec<u8> {
+    (0..length)
+        .map(|at| u8::try_from((index * 31 + at) % 251).expect("under 251"))
+        .collect()
+}
+
+fn framed(body: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::new();
+    put_frame(&mut frame, |buffer| {
+        buffer.extend_from_slice(body);
+        Ok(())
+    })
+    .expect("framed");
+    frame
+}
+
+/// Reads every frame's body from `theirs` until the pipe ends.
+fn read_all(theirs: OwnedHandle) -> thread::JoinHandle<io::Result<Vec<Vec<u8>>>> {
+    thread::spawn(move || {
+        let mut reader = BufReader::new(BlockingReader::new(theirs)?);
+        let mut bodies = Vec::new();
+        while let Some(frame) = read_frame(&mut reader)? {
+            bodies.push(frame.parts().without_raw()?.to_vec());
+        }
+        Ok(bodies)
+    })
+}
+
+/// Takes the writer's completions until it is closed or has failed.
+fn finish(port: &mut RootPort<()>, writer: &mut PipeWriter) -> io::Result<()> {
+    while matches!(writer.state(), WriterState::InFlight | WriterState::Closing) {
+        match port.wait(Some(BOUND)).expect("waited") {
+            Woke::Io(completion) => writer.complete(&completion)?,
+            other => panic!("only the writer's completions come: {other:?}"),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_frame_is_read_whole_and_in_order_and_the_end_only_after_the_last() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    let reading = read_all(theirs);
+    // Bodies from a few bytes to many times the pipe's buffer, so writes
+    // pend and frames queue behind them.
+    let bodies: Vec<Vec<u8>> = (0..60)
+        .map(|index| body(index, [3, 5_000, 200_000][index % 3]))
+        .collect();
+    for body in &bodies {
+        writer.send(framed(body)).expect("sent");
+    }
+    assert_eq!(writer.state(), WriterState::InFlight);
+    writer.close();
+    assert_eq!(
+        writer.state(),
+        WriterState::Closing,
+        "closed with a write in flight"
+    );
+    finish(&mut port, &mut writer).expect("every write completes");
+    assert_eq!(writer.state(), WriterState::Closed);
+    let read = reading.join().expect("the reader ends").expect("read");
+    assert_eq!(read.len(), bodies.len());
+    assert!(read == bodies, "every frame whole and in order");
+}
+
+#[test]
+fn a_write_that_fails_at_once_is_the_end() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    drop(theirs);
+    assert!(matches!(
+        writer.send(framed(b"one")),
+        Err(Unsent::Failed(error)) if error.kind() == io::ErrorKind::BrokenPipe
+    ));
+    assert_eq!(writer.state(), WriterState::Failed);
+    assert!(matches!(writer.send(framed(b"two")), Err(Unsent::Ended)));
+    assert_eq!(writer.key(), None, "the handle is dropped");
+}
+
+#[test]
+fn a_write_that_fails_in_flight_is_the_end() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    writer.send(framed(&body(0, 200_000))).expect("sent");
+    writer.send(framed(b"after")).expect("queued");
+    assert_eq!(writer.state(), WriterState::InFlight);
+    drop(theirs);
+    let failed = finish(&mut port, &mut writer).expect_err("the write in flight fails");
+    assert_eq!(failed.kind(), io::ErrorKind::BrokenPipe);
+    assert_eq!(writer.state(), WriterState::Failed);
+    assert!(matches!(writer.send(framed(b"later")), Err(Unsent::Ended)));
+}
+
+#[test]
+fn an_idle_writer_closes_at_once_and_its_reader_sees_the_end() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    let reading = read_all(theirs);
+    writer.send(framed(b"only")).expect("sent");
+    finish(&mut port, &mut writer).expect("written");
+    assert_eq!(writer.state(), WriterState::Idle);
+    writer.close();
+    assert_eq!(writer.state(), WriterState::Closed);
+    assert_eq!(
+        reading.join().expect("the reader ends").expect("read"),
+        [b"only".to_vec()]
+    );
+}
+
+#[test]
+fn inbox_items_come_in_the_order_sent_across_senders() {
+    let mut port = RootPort::<&'static str>::new().expect("a port");
+    let inbox = port.inbox();
+    inbox.send("first").expect("sent");
+    let other = inbox.clone();
+    thread::spawn(move || other.send("second").expect("sent"))
+        .join()
+        .expect("the sender ends");
+    inbox.send("third").expect("sent");
+    let mut taken = Vec::new();
+    while taken.len() < 3 {
+        match port.wait(Some(BOUND)).expect("waited") {
+            Woke::Inbox(items) => taken.extend(items),
+            other => panic!("only the inbox wakes the port: {other:?}"),
+        }
+    }
+    assert_eq!(taken, ["first", "second", "third"]);
+}
+
+#[test]
+fn a_wake_whose_drain_finds_nothing_is_not_returned() {
+    let mut port = RootPort::<u32>::new().expect("a port");
+    let inbox = port.inbox();
+    inbox.send(1).expect("sent");
+    inbox.send(2).expect("sent");
+    // Two wakes are queued; the first drain takes both items.
+    assert!(
+        matches!(port.wait(Some(BOUND)).expect("waited"), Woke::Inbox(items) if items == [1, 2])
+    );
+    assert!(matches!(
+        port.wait(Some(Duration::ZERO)).expect("waited"),
+        Woke::Due
+    ));
+}
+
+#[test]
+fn no_item_is_lost_when_sends_race_the_drains() {
+    const ITEMS: u32 = 20_000;
+    let mut port = RootPort::<u32>::new().expect("a port");
+    let inbox = port.inbox();
+    let sender = thread::spawn(move || {
+        for item in 0..ITEMS {
+            inbox.send(item).expect("sent");
+        }
+    });
+    let mut taken = Vec::new();
+    while taken.len() < ITEMS as usize {
+        match port.wait(Some(BOUND)).expect("waited") {
+            Woke::Inbox(items) => taken.extend(items),
+            other => panic!("an item was lost: {other:?} after {}", taken.len()),
+        }
+    }
+    sender.join().expect("the sender ends");
+    assert!(taken.into_iter().eq(0..ITEMS), "every item, in order");
+}
+
+#[test]
+fn an_inbox_whose_port_has_gone_gives_the_item_back() {
+    let port = RootPort::<u32>::new().expect("a port");
+    let inbox = port.inbox();
+    drop(port);
+    assert!(matches!(inbox.send(4), Err(Unposted::Gone(4))));
+}
+
+#[test]
+fn a_message_round_trips_through_the_codec_and_a_raw_section_is_refused() {
+    let frame = encode(&Note(7)).expect("encoded");
+    let read = read_frame(&mut frame.as_slice())
+        .expect("read")
+        .expect("a frame");
+    assert_eq!(decode::<Note>(read.parts()).expect("decoded"), Note(7));
+    let mut with_raw = Vec::new();
+    crate::transport::put_frame_with_raw(
+        &mut with_raw,
+        |body| serde_json::to_writer(body, &Note(7)).map_err(io::Error::other),
+        |raw| {
+            raw.push(1);
+            Ok(())
+        },
+    )
+    .expect("framed");
+    let read = read_frame(&mut with_raw.as_slice())
+        .expect("read")
+        .expect("a frame");
+    assert!(decode::<Note>(read.parts()).is_err());
+}
+
+/// Core's side of a test: the I/O thread's port and set, and Core's port,
+/// driven by the test's thread.
+struct CoreEnd {
+    io: RootPort<ReadControl>,
+    set: ReadSet<Note, Arrived<Note>>,
+    core: RootPort<Arrived<Note>>,
+}
+
+impl CoreEnd {
+    fn new() -> Self {
+        let core = RootPort::new().expect("Core's port");
+        Self {
+            io: RootPort::new().expect("the I/O thread's port"),
+            set: ReadSet::new(core.inbox()),
+            core,
+        }
+    }
+
+    /// Hands the I/O thread a control item through its inbox.
+    fn control(&mut self, item: ReadControl) {
+        self.io.inbox().send(item).expect("sent");
+        self.turn();
+    }
+
+    /// One turn of the I/O thread.
+    fn turn(&mut self) {
+        match self.io.wait(Some(BOUND)).expect("waited") {
+            Woke::Inbox(items) => {
+                for item in items {
+                    self.set.control(&mut self.io, item).expect("Core is there");
+                }
+            }
+            Woke::Io(completion) => self.set.io(&self.io, &completion).expect("Core is there"),
+            Woke::Due => panic!("the I/O thread was owed a wake"),
+        }
+    }
+
+    /// What Core's inbox holds now.
+    fn arrived(&mut self) -> Vec<Arrived<Note>> {
+        match self.core.wait(Some(Duration::ZERO)).expect("waited") {
+            Woke::Inbox(items) => items,
+            Woke::Due => Vec::new(),
+            Woke::Io(completion) => panic!("Core's port has no files: {completion:?}"),
+        }
+    }
+
+    /// Turns the I/O thread until `generation`'s end has reached Core,
+    /// and returns everything that did.
+    fn until_ended(&mut self, generation: PeerGeneration) -> Vec<Arrived<Note>> {
+        let mut arrived = Vec::new();
+        while !arrived.contains(&Arrived::Ended(generation)) {
+            self.turn();
+            arrived.extend(self.arrived());
+        }
+        arrived
+    }
+}
+
+#[test]
+fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
+    let mut end = CoreEnd::new();
+    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+    let peer = thread::spawn(move || -> io::Result<()> {
+        let mut writer = BlockingWriter::new(theirs)?;
+        std::io::Write::write_all(&mut writer, &encode(&Note(1))?)?;
+        std::io::Write::write_all(&mut writer, &framed(b"not a note"))?;
+        std::io::Write::write_all(&mut writer, &encode(&Note(2))?)?;
+        Ok(())
+    });
+    let peer_one = generation(5);
+    end.control(ReadControl::Open(peer_one, ours));
+    assert!(end.set.holds(peer_one));
+    let arrived = end.until_ended(peer_one);
+    peer.join().expect("the peer ends").expect("written");
+    assert_eq!(
+        arrived,
+        [
+            Arrived::Message(peer_one, Note(1)),
+            Arrived::Undecoded(peer_one),
+            Arrived::Message(peer_one, Note(2)),
+            Arrived::Ended(peer_one),
+        ]
+    );
+    assert!(!end.set.holds(peer_one));
+    assert!(end.set.pipes.is_empty());
+    assert_eq!(end.arrived(), [], "nothing after the end");
+}
+
+#[test]
+fn a_frame_cut_by_the_pipes_end_is_the_end() {
+    let mut end = CoreEnd::new();
+    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+    let mut cut = encode(&Note(3)).expect("encoded");
+    cut.truncate(cut.len() - 2);
+    let mut whole = encode(&Note(1)).expect("encoded");
+    whole.extend(cut);
+    thread::spawn(move || -> io::Result<()> {
+        std::io::Write::write_all(&mut BlockingWriter::new(theirs)?, &whole)
+    })
+    .join()
+    .expect("the peer ends")
+    .expect("written");
+    let peer_one = generation(6);
+    end.control(ReadControl::Open(peer_one, ours));
+    assert_eq!(
+        end.until_ended(peer_one),
+        [
+            Arrived::Message(peer_one, Note(1)),
+            Arrived::Ended(peer_one)
+        ]
+    );
+}
+
+#[test]
+fn close_cancels_the_read_in_flight_and_the_set_no_longer_holds_the_pipe() {
+    let mut end = CoreEnd::new();
+    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+    let peer_one = generation(7);
+    end.control(ReadControl::Open(peer_one, ours));
+    // The posted wake starts the read, which waits: the peer has written
+    // nothing.
+    end.turn();
+    let key = *end.set.pipes.keys().next().expect("one pipe");
+    assert!(matches!(
+        end.set.pipes.get(&key),
+        Some(Pipe::Reading { .. })
+    ));
+    end.control(ReadControl::Close(peer_one));
+    assert!(!end.set.holds(peer_one));
+    assert!(matches!(
+        end.set.pipes.get(&key),
+        Some(Pipe::Cancelled { .. })
+    ));
+    // The cancelled read's completion comes, and the reader is dropped.
+    end.turn();
+    assert!(end.set.pipes.is_empty());
+    // What the peer writes now reaches nobody, and no end is sent for a
+    // pipe Core closed.
+    let mut writer = BlockingWriter::new(theirs).expect("a writer");
+    assert!(std::io::Write::write_all(&mut writer, &encode(&Note(9)).expect("encoded")).is_err());
+    assert_eq!(end.arrived(), []);
+}

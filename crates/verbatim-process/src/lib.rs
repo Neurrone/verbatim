@@ -40,6 +40,7 @@ pub mod event;
 pub mod held;
 pub mod held_slot;
 pub mod instance;
+pub mod link;
 pub mod message;
 pub mod overlapped;
 pub mod port_queue;

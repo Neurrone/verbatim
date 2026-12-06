@@ -1,0 +1,653 @@
+//! The rewrite's transport between Core and its readers
+//! (`docs/design/rewrite/design.md`, "Messages"): one completion port per
+//! thread with an inbox ([`RootPort`]), a pipe's writing end owned by one
+//! thread ([`PipeWriter`]), the codec of the peer messages ([`encode`],
+//! [`decode`]), and the set of message pipes Core's I/O thread reads
+//! ([`ReadSet`]).
+//!
+//! Nothing here merges, ranks or drops a message: a writer writes every
+//! frame it is given, first in, first out, and a reader's coalescing is its
+//! `Outbox`'s, under the window. Reading uses the transport's
+//! [`PortReader`], so a frame's framing is the transport's.
+//!
+//! An inbox posts a packet with no pointer: the items wait on a channel,
+//! and the packet only wakes the port's thread, which drains the channel
+//! (`CLAUDE.md`, "Write no concurrency by hand").
+
+use std::collections::{BTreeMap, VecDeque};
+use std::io;
+use std::marker::PhantomData;
+use std::os::windows::io::OwnedHandle;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use verbatim_model::peer::PeerGeneration;
+
+use crate::overlapped::{Completion, Completions, PipeIo, Port, PortFile, Started};
+use crate::transport::{Parts, PortReader, Reading, put_frame};
+
+/// The key an inbox's packets carry; files associated through a
+/// [`RootPort`] take keys after it.
+const INBOX_KEY: usize = 0;
+
+/// How many completions one wait takes from the port.
+const COMPLETIONS_PER_WAIT: usize = 16;
+
+/// One thread's completion port, with an inbox other threads send to
+/// ([`RootPort::inbox`]). It is made and waited on by the thread that owns
+/// it, as a port's operations' memory is that thread's.
+pub struct RootPort<T> {
+    port: Arc<Port>,
+    /// Kept to make inboxes; so the channel never ends while the port
+    /// lives.
+    sender: mpsc::Sender<T>,
+    receiver: Receiver<T>,
+    completions: Completions,
+    /// Completions the last wait took and no call has returned yet.
+    taken: VecDeque<Completion>,
+    /// The key the next associated file takes; never used twice.
+    next_key: usize,
+}
+
+/// What woke a [`RootPort`].
+#[derive(Debug)]
+pub enum Woke<T> {
+    /// An operation's completion, or a wake posted with a file's key, such
+    /// as a [`PortReader`]'s.
+    Io(Completion),
+    /// Everything the inbox held, in the order sent; never empty.
+    Inbox(Vec<T>),
+    /// The time given ran out.
+    Due,
+}
+
+/// Where other threads send a [`RootPort`]'s thread items, each waking it.
+pub struct Inbox<T> {
+    sender: mpsc::Sender<T>,
+    port: Arc<Port>,
+}
+
+impl<T> Clone for Inbox<T> {
+    fn clone(&self) -> Self {
+        Self {
+            sender: self.sender.clone(),
+            port: Arc::clone(&self.port),
+        }
+    }
+}
+
+impl<T> std::fmt::Debug for Inbox<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Inbox").finish_non_exhaustive()
+    }
+}
+
+/// Why an item was not sent.
+#[derive(Debug)]
+pub enum Unposted<T> {
+    /// The port's thread has gone; the item is given back.
+    Gone(T),
+    /// The item waits on the channel, but the port refused the wake.
+    Wake(io::Error),
+}
+
+impl<T> Inbox<T> {
+    /// Sends `item`, then posts the wake that has the port's thread drain
+    /// the inbox. Every send posts after it sends, so a drain that finds
+    /// nothing is a wake for an item an earlier drain took, and nothing is
+    /// lost.
+    ///
+    /// # Errors
+    ///
+    /// [`Unposted::Gone`] once the port's thread has dropped its port;
+    /// [`Unposted::Wake`] if the port refused the wake.
+    pub fn send(&self, item: T) -> Result<(), Unposted<T>> {
+        self.sender
+            .send(item)
+            .map_err(|refused| Unposted::Gone(refused.0))?;
+        self.port.post(INBOX_KEY).map_err(Unposted::Wake)
+    }
+}
+
+impl<T> RootPort<T> {
+    /// A new port with an empty inbox.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the port cannot be created.
+    pub fn new() -> io::Result<Self> {
+        let (sender, receiver) = mpsc::channel();
+        Ok(Self {
+            port: Arc::new(Port::new()?),
+            sender,
+            receiver,
+            completions: Completions::with_capacity(COMPLETIONS_PER_WAIT),
+            taken: VecDeque::new(),
+            next_key: INBOX_KEY + 1,
+        })
+    }
+
+    /// An inbox of this port, for another thread.
+    #[must_use]
+    pub fn inbox(&self) -> Inbox<T> {
+        Inbox {
+            sender: self.sender.clone(),
+            port: Arc::clone(&self.port),
+        }
+    }
+
+    /// The port, for a [`PortReader`]'s turn.
+    #[must_use]
+    pub fn port(&self) -> &Port {
+        &self.port
+    }
+
+    /// Associates `file`, opened for overlapped I/O, under a key no other
+    /// file of this port has had.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the association fails; the file is dropped.
+    pub fn associate(&mut self, file: OwnedHandle) -> io::Result<PortFile> {
+        let key = self.next_key;
+        self.next_key += 1;
+        self.port.associate(file, key)
+    }
+
+    /// Waits up to `timeout`, or for ever when `None`, and returns what
+    /// woke the port: one completion at a time, in the order the port gave
+    /// them, or everything the inbox holds. A wake whose drain finds
+    /// nothing is not returned; the wait goes on to the same time.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the wait fails.
+    pub fn wait(&mut self, timeout: Option<Duration>) -> io::Result<Woke<T>> {
+        let deadline = timeout.map(|timeout| Instant::now() + timeout);
+        loop {
+            let Some(completion) = self.taken.pop_front() else {
+                let left =
+                    deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+                if self.port.wait(&mut self.completions, left)? == 0 {
+                    return Ok(Woke::Due);
+                }
+                self.taken.extend(self.completions.iter());
+                continue;
+            };
+            if !(completion.is_posted() && completion.key == INBOX_KEY) {
+                return Ok(Woke::Io(completion));
+            }
+            let items: Vec<T> = self.receiver.try_iter().collect();
+            if !items.is_empty() {
+                return Ok(Woke::Inbox(items));
+            }
+        }
+    }
+}
+
+/// A pipe's writing end, owned by one thread and associated with that
+/// thread's [`RootPort`]: every frame it is given is written, whole, in
+/// order, one write in flight at a time. A write once started is always
+/// finished.
+#[derive(Debug)]
+pub struct PipeWriter {
+    /// The write in flight's buffer and `OVERLAPPED`, kept here until its
+    /// completion, whatever the state.
+    slot: PipeIo,
+    writing: Writing,
+}
+
+/// A [`PipeWriter`]'s lifecycle.
+#[derive(Debug)]
+enum Writing {
+    /// Nothing in flight.
+    Idle { file: PortFile },
+    /// A write in flight, these frames after it.
+    InFlight {
+        file: PortFile,
+        queued: VecDeque<Vec<u8>>,
+    },
+    /// Closed by its owner with a write in flight: these frames are
+    /// written, then the handle dropped.
+    Closing {
+        file: PortFile,
+        queued: VecDeque<Vec<u8>>,
+    },
+    /// Closed, everything written.
+    Closed,
+    /// A write failed; the handle is dropped and nothing more is written.
+    Failed,
+}
+
+/// A [`PipeWriter`]'s state, as its owner may ask it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriterState {
+    /// Nothing in flight.
+    Idle,
+    /// A write in flight.
+    InFlight,
+    /// Closing, its queue still being written.
+    Closing,
+    /// Closed, everything written.
+    Closed,
+    /// A write failed.
+    Failed,
+}
+
+/// Why a frame was not written.
+#[derive(Debug)]
+pub enum Unsent {
+    /// The writer was closing, closed or had failed: a defect of its
+    /// owner's, which sends nothing after the end.
+    Ended,
+    /// The write failed; the writer has failed with it.
+    Failed(io::Error),
+}
+
+impl PipeWriter {
+    /// Writes `file`, associated with its owner's [`RootPort`].
+    #[must_use]
+    pub fn new(file: PortFile) -> Self {
+        Self {
+            slot: PipeIo::new(0),
+            writing: Writing::Idle { file },
+        }
+    }
+
+    /// Its state.
+    #[must_use]
+    pub fn state(&self) -> WriterState {
+        match self.writing {
+            Writing::Idle { .. } => WriterState::Idle,
+            Writing::InFlight { .. } => WriterState::InFlight,
+            Writing::Closing { .. } => WriterState::Closing,
+            Writing::Closed => WriterState::Closed,
+            Writing::Failed => WriterState::Failed,
+        }
+    }
+
+    /// The key its completions carry, while it has a handle.
+    #[must_use]
+    pub fn key(&self) -> Option<usize> {
+        match &self.writing {
+            Writing::Idle { file }
+            | Writing::InFlight { file, .. }
+            | Writing::Closing { file, .. } => Some(file.key()),
+            Writing::Closed | Writing::Failed => None,
+        }
+    }
+
+    /// Whether `completion` is its write's.
+    #[must_use]
+    pub fn owns(&self, completion: &Completion) -> bool {
+        self.slot.in_flight() && self.slot.owns(completion)
+    }
+
+    /// Writes `frame` now when nothing is in flight, else after the frames
+    /// before it.
+    ///
+    /// # Errors
+    ///
+    /// [`Unsent::Ended`] once closing, closed or failed, which is logged as
+    /// a defect; [`Unsent::Failed`] when the write failed, the writer having
+    /// failed with it.
+    pub fn send(&mut self, frame: Vec<u8>) -> Result<(), Unsent> {
+        match std::mem::replace(&mut self.writing, Writing::Failed) {
+            Writing::Idle { file } => {
+                let mut queued = VecDeque::from([frame]);
+                self.write_queued(file, &mut queued, false)
+            }
+            Writing::InFlight { file, mut queued } => {
+                queued.push_back(frame);
+                self.writing = Writing::InFlight { file, queued };
+                Ok(())
+            }
+            ended @ (Writing::Closing { .. } | Writing::Closed | Writing::Failed) => {
+                self.writing = ended;
+                tracing::error!(target: verbatim_model::DEFECT_TARGET,
+                    state = ?self.state(),
+                    "a frame was sent to a pipe writer after its end"
+                );
+                Err(Unsent::Ended)
+            }
+        }
+    }
+
+    /// Takes `completion`, its write's ([`owns`](Self::owns)), and writes
+    /// the frames queued after it; a closing writer with none left drops
+    /// its handle.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the write that failed, the writer having
+    /// failed with it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `completion` is not its write's.
+    pub fn complete(&mut self, completion: &Completion) -> io::Result<()> {
+        let (file, mut queued, closing) =
+            match std::mem::replace(&mut self.writing, Writing::Failed) {
+                Writing::InFlight { file, queued } => (file, queued, false),
+                Writing::Closing { file, queued } => (file, queued, true),
+                other => {
+                    self.writing = other;
+                    panic!("a write's completion with no write in flight");
+                }
+            };
+        if let Err(error) = self.slot.complete(&file, completion) {
+            tracing::debug!(%error, "a write failed; the pipe writer has failed");
+            return Err(error);
+        }
+        self.write_queued(file, &mut queued, closing)
+            .map_err(|unsent| match unsent {
+                Unsent::Failed(error) => error,
+                Unsent::Ended => unreachable!("writing the queue never refuses"),
+            })
+    }
+
+    /// Closes it: at once when nothing is in flight, else once the frames
+    /// queued are written. Closing a writer that is closing, closed or has
+    /// failed does nothing.
+    pub fn close(&mut self) {
+        self.writing = match std::mem::replace(&mut self.writing, Writing::Failed) {
+            Writing::Idle { file } => {
+                drop(file);
+                Writing::Closed
+            }
+            Writing::InFlight { file, queued } => Writing::Closing { file, queued },
+            other => other,
+        };
+    }
+
+    /// Writes `queued` in order until a write pends or none is left, and
+    /// sets the state that follows: in flight or closing while one pends,
+    /// else idle, or closed when `closing`.
+    fn write_queued(
+        &mut self,
+        file: PortFile,
+        queued: &mut VecDeque<Vec<u8>>,
+        closing: bool,
+    ) -> Result<(), Unsent> {
+        while let Some(frame) = queued.pop_front() {
+            match self.slot.write(&file, &frame) {
+                Started::Done(moved) if moved == frame.len() => {}
+                Started::Done(moved) => {
+                    tracing::warn!(
+                        moved,
+                        length = frame.len(),
+                        "a write took part of a frame; the pipe writer has failed"
+                    );
+                    return Err(Unsent::Failed(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "a write took part of a frame",
+                    )));
+                }
+                Started::Pending => {
+                    let queued = std::mem::take(queued);
+                    self.writing = if closing {
+                        Writing::Closing { file, queued }
+                    } else {
+                        Writing::InFlight { file, queued }
+                    };
+                    return Ok(());
+                }
+                Started::Failed(error) => {
+                    tracing::debug!(%error, "a write failed; the pipe writer has failed");
+                    return Err(Unsent::Failed(error));
+                }
+            }
+        }
+        self.writing = if closing {
+            drop(file);
+            Writing::Closed
+        } else {
+            Writing::Idle { file }
+        };
+        Ok(())
+    }
+}
+
+/// A frame whose body did not decode as the message expected.
+#[derive(Debug)]
+pub struct Undecoded(pub String);
+
+/// `message` as a frame, its body JSON, with no raw section.
+///
+/// # Errors
+///
+/// Returns the error if the message cannot be written as JSON, or is
+/// larger than a frame may be.
+pub fn encode<M: Serialize>(message: &M) -> io::Result<Vec<u8>> {
+    let mut frame = Vec::new();
+    put_frame(&mut frame, |body| {
+        serde_json::to_writer(body, message).map_err(io::Error::other)
+    })?;
+    Ok(frame)
+}
+
+/// The message a frame's parts hold.
+///
+/// # Errors
+///
+/// Returns [`Undecoded`] when the frame has a raw section or its body is
+/// not the message.
+pub fn decode<M: DeserializeOwned>(parts: Parts<'_>) -> Result<M, Undecoded> {
+    let body = parts
+        .without_raw()
+        .map_err(|error| Undecoded(error.to_string()))?;
+    serde_json::from_slice(body).map_err(|error| Undecoded(error.to_string()))
+}
+
+/// An item of Core's I/O thread's inbox: what has it read a peer's message
+/// pipe, or stop.
+#[derive(Debug)]
+pub enum ReadControl {
+    /// Read this peer's message pipe, Core's end, opened for overlapped
+    /// I/O.
+    Open(PeerGeneration, OwnedHandle),
+    /// Stop reading this peer's pipe: its read in flight is cancelled and
+    /// its handle dropped.
+    Close(PeerGeneration),
+}
+
+/// What Core's I/O thread read from a peer, sent to Core's inbox in the
+/// order read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Arrived<M> {
+    /// A message.
+    Message(PeerGeneration, M),
+    /// A frame that did not decode as a message.
+    Undecoded(PeerGeneration),
+    /// The pipe ended, after every frame the peer wrote before its end.
+    Ended(PeerGeneration),
+}
+
+/// Core's inbox has gone, so nothing read can be handed on.
+#[derive(Debug)]
+pub struct CoreGone;
+
+/// The message pipes Core's I/O thread reads, by generation: its own
+/// record, written only by it, from its inbox's [`ReadControl`] items and
+/// each pipe's end. Every frame read is decoded and sent to Core's inbox
+/// as an [`Arrived`] in the order read, a pipe's end after its last frame.
+pub struct ReadSet<M, T> {
+    /// By port key, which is never used twice.
+    pipes: BTreeMap<usize, Pipe>,
+    out: Inbox<T>,
+    message: PhantomData<fn() -> M>,
+}
+
+/// A pipe of a [`ReadSet`].
+enum Pipe {
+    /// Read, its frames handed on.
+    Reading {
+        generation: PeerGeneration,
+        reader: PortReader,
+    },
+    /// Closed with a read in flight, kept until the read's completion
+    /// comes; nothing it brings is handed on.
+    Cancelled { reader: PortReader },
+}
+
+impl<M: DeserializeOwned, T: From<Arrived<M>>> ReadSet<M, T> {
+    /// An empty set, handing what it reads to `out`, Core's inbox.
+    #[must_use]
+    pub fn new(out: Inbox<T>) -> Self {
+        Self {
+            pipes: BTreeMap::new(),
+            out,
+            message: PhantomData,
+        }
+    }
+
+    /// Whether it reads `generation`'s pipe.
+    #[must_use]
+    pub fn holds(&self, generation: PeerGeneration) -> bool {
+        self.pipes.values().any(
+            |pipe| matches!(pipe, Pipe::Reading { generation: held, .. } if *held == generation),
+        )
+    }
+
+    /// Runs the I/O thread on `port` until Core's inbox has gone.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the port's wait fails.
+    pub fn serve(mut self, port: &mut RootPort<ReadControl>) -> io::Result<()> {
+        loop {
+            let turned = match port.wait(None)? {
+                Woke::Inbox(items) => items
+                    .into_iter()
+                    .try_for_each(|item| self.control(port, item)),
+                Woke::Io(completion) => self.io(port, &completion),
+                Woke::Due => Ok(()),
+            };
+            if turned.is_err() {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Acts on one item of the I/O thread's inbox.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreGone`] once Core's inbox has gone.
+    pub fn control(
+        &mut self,
+        port: &mut RootPort<ReadControl>,
+        item: ReadControl,
+    ) -> Result<(), CoreGone> {
+        match item {
+            ReadControl::Open(generation, pipe) => match port.associate(pipe) {
+                Ok(file) => {
+                    let key = file.key();
+                    self.pipes.insert(
+                        key,
+                        Pipe::Reading {
+                            generation,
+                            reader: PortReader::new(file),
+                        },
+                    );
+                    if let Err(error) = port.port().post(key) {
+                        tracing::warn!(?generation, %error, "a peer's pipe could not start reading");
+                        self.pipes.remove(&key);
+                        return self.hand_on(Arrived::Ended(generation));
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    tracing::warn!(?generation, %error, "a peer's pipe could not join the port");
+                    self.hand_on(Arrived::Ended(generation))
+                }
+            },
+            ReadControl::Close(generation) => {
+                let key = self.pipes.iter().find_map(|(key, pipe)| match pipe {
+                    Pipe::Reading {
+                        generation: held, ..
+                    } if *held == generation => Some(*key),
+                    _ => None,
+                });
+                if let Some(key) = key
+                    && let Some(Pipe::Reading { mut reader, .. }) = self.pipes.remove(&key)
+                    && reader.cancel()
+                {
+                    self.pipes.insert(key, Pipe::Cancelled { reader });
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Takes one completion, or a wake posted with a pipe's key.
+    ///
+    /// # Errors
+    ///
+    /// [`CoreGone`] once Core's inbox has gone.
+    pub fn io(
+        &mut self,
+        port: &RootPort<ReadControl>,
+        completion: &Completion,
+    ) -> Result<(), CoreGone> {
+        let Some(pipe) = self.pipes.get_mut(&completion.key) else {
+            if !completion.is_posted() {
+                tracing::error!(target: verbatim_model::DEFECT_TARGET,
+                    key = completion.key,
+                    "a completion for no pipe Core's I/O thread reads"
+                );
+            }
+            // A wake posted for a pipe since closed.
+            return Ok(());
+        };
+        match pipe {
+            Pipe::Cancelled { reader } => {
+                if reader.settle(completion) {
+                    self.pipes.remove(&completion.key);
+                }
+                Ok(())
+            }
+            Pipe::Reading { generation, reader } => {
+                let generation = *generation;
+                let out = &self.out;
+                let mut gone = false;
+                let reading = reader.take(completion, port.port(), |parts| {
+                    let arrived = match decode::<M>(parts) {
+                        Ok(message) => Arrived::Message(generation, message),
+                        Err(Undecoded(error)) => {
+                            tracing::warn!(?generation, %error, "a peer's frame did not decode");
+                            Arrived::Undecoded(generation)
+                        }
+                    };
+                    out.send(arrived.into()).map_err(|_| {
+                        gone = true;
+                        io::Error::other("Core's inbox has gone")
+                    })
+                });
+                if gone {
+                    return Err(CoreGone);
+                }
+                match reading {
+                    Reading::Waiting | Reading::Yielded => Ok(()),
+                    Reading::Ended(ended) => {
+                        if let Err(error) = ended {
+                            tracing::warn!(?generation, %error, "a peer's pipe ended with a fault");
+                        }
+                        self.pipes.remove(&completion.key);
+                        self.hand_on(Arrived::Ended(generation))
+                    }
+                }
+            }
+        }
+    }
+
+    fn hand_on(&self, arrived: Arrived<M>) -> Result<(), CoreGone> {
+        self.out.send(arrived.into()).map_err(|_| CoreGone)
+    }
+}
+
+#[cfg(test)]
+mod tests;

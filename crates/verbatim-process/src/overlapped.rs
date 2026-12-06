@@ -813,6 +813,31 @@ impl PipeIo {
         let _ = self.wait(file);
     }
 
+    /// Asks the read in flight on `file`, a port's, to end, without
+    /// waiting: its completion still comes through the port, cancelled or
+    /// having completed first, and the slot is kept until
+    /// [`complete`](Self::complete) takes it. Returns whether a read was in
+    /// flight. Only a read is ever cancelled, as in
+    /// [`cancel_read`](Self::cancel_read).
+    ///
+    /// # Panics
+    ///
+    /// Panics if the operation in flight is a write.
+    pub fn cancel_read_on_port(&mut self, file: &PortFile) -> bool {
+        match self.flight {
+            None => return false,
+            Some(Direction::Write) => panic!("only a read is ever cancelled"),
+            Some(Direction::Read) => {}
+        }
+        // SAFETY: the read in flight was started on `file` with this
+        // OVERLAPPED, which stays put until its completion is taken.
+        let overlapped = unsafe { &raw const (*self.operation.as_ptr()).overlapped };
+        // SAFETY: as above; cancelling only asks the read to end. A read
+        // that completed first is not found, which the completion shows.
+        let _ = unsafe { CancelIoEx(OverlappedFile::raw(file), Some(overlapped)) };
+        true
+    }
+
     /// The finished operation's outcome, from its OVERLAPPED.
     fn result(&mut self, file: HANDLE, direction: Direction) -> io::Result<usize> {
         let mut moved = 0u32;
