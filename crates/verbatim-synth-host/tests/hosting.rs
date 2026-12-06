@@ -317,10 +317,7 @@ fn espeak_ng_speaks_from_a_folder_with_a_non_ascii_name() {
     // The host and eSpeak NG's data, side by side as deployed, in a folder
     // whose name the ANSI code page cannot represent.
     let built = host_exe();
-    let folder = std::env::temp_dir().join(format!("verbatim-Zoë-日本-{}", std::process::id()));
-    if folder.exists() {
-        std::fs::remove_dir_all(&folder).expect("removes an earlier run's folder");
-    }
+    let folder = verbatim_test_temp::TempFolder::new("Zoë-日本");
     copy_tree(
         &built.with_file_name("espeak-ng-data"),
         &folder.join("espeak-ng-data"),
@@ -331,7 +328,7 @@ fn espeak_ng_speaks_from_a_folder_with_a_non_ascii_name() {
     let mut synth = HostedSynth::start(exe, SynthId::new("espeak")).expect("eSpeak NG starts");
     let received = spoken(&mut synth, 1, text("hello"));
     drop(synth);
-    std::fs::remove_dir_all(&folder).expect("removes the folder");
+    drop(folder);
     assert!(!samples(&received).is_empty(), "eSpeak NG speaks");
 }
 

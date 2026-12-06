@@ -1262,7 +1262,8 @@ mod tests {
     #[test]
     fn read_file_over_the_wire() {
         let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-e");
-        let path = std::env::temp_dir().join("verbatim-agent-server-test.txt");
+        let folder = verbatim_test_temp::TempFolder::new("agent-server");
+        let path = folder.join("file.txt");
         std::fs::write(&path, b"over the wire").expect("writes the temp file");
 
         let mut client = TestClient::connect(addr);
@@ -1281,8 +1282,6 @@ mod tests {
             .decode(data_base64)
             .expect("valid base64");
         assert_eq!(decoded, b"over the wire");
-
-        std::fs::remove_file(&path).ok();
     }
 
     /// End to end: an agent tunnels a real control-plane connection to a

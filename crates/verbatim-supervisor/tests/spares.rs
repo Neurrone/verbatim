@@ -641,16 +641,16 @@ struct Failing {
     prefix: PathBuf,
     count: usize,
     gates: Vec<HANDLE>,
+    /// The folder of the test's own the numbered files are written in.
+    folder: verbatim_test_temp::TempFolder,
 }
 
 impl Failing {
     /// The assignments numbered `failing` fail as `failure`; when `gated`,
     /// each only once the test lets it.
     fn assignments(failing: &[usize], failure: Failure, gated: bool) -> Self {
-        let prefix = std::env::temp_dir().join(format!(
-            "verbatim-spares-test-assign-{}",
-            std::process::id()
-        ));
+        let folder = verbatim_test_temp::TempFolder::new("supervisor-spares-assign");
+        let prefix = folder.join("assign");
         let listed: Vec<String> = failing.iter().map(ToString::to_string).collect();
         set_env(ASSIGN_MARKERS, &prefix);
         set_env(FAIL_ASSIGNS, listed.join(","));
@@ -678,6 +678,7 @@ impl Failing {
             prefix,
             count: 0,
             gates: events,
+            folder,
         }
     }
 
@@ -710,6 +711,7 @@ impl Failing {
         for name in [ASSIGN_MARKERS, FAIL_ASSIGNS, FAIL_GATE, FAIL_AS] {
             clear_env(name);
         }
+        drop(self.folder);
     }
 }
 

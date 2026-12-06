@@ -311,13 +311,13 @@ press a
 ";
 
     /// A repository with one scenario, `keys`, and `files` in its folder.
-    struct Repository(PathBuf);
+    struct Repository(verbatim_test_temp::TempFolder);
 
     impl Repository {
         fn new(name: &str, files: &[(&str, &str)]) -> Self {
-            let root = std::env::temp_dir()
-                .join(format!("verbatim-scenario-{}-{name}", std::process::id()));
-            let repository = Self(root);
+            let repository = Self(verbatim_test_temp::TempFolder::new(&format!(
+                "scenario-{name}"
+            )));
             let feature = format!("{}/caret/scenarios", ROOTS[0]);
             repository.write(&format!("{feature}/keys.scenario"), SCENARIO);
             repository.write(&format!("{feature}/words.txt"), "a b");
@@ -336,12 +336,6 @@ press a
 
         fn findings(&self) -> Vec<String> {
             check(&self.0).err().unwrap_or_default()
-        }
-    }
-
-    impl Drop for Repository {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 

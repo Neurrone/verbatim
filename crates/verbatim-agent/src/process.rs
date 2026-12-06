@@ -1030,6 +1030,8 @@ pub(crate) static LAUNCHING: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 #[cfg(test)]
 mod tests {
+    use verbatim_test_temp::TempFolder;
+
     use super::*;
 
     /// The longest a test waits for a child to start or exit.
@@ -1102,11 +1104,8 @@ mod tests {
         let _launching = crate::process::LAUNCHING
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        let path = std::env::temp_dir().join(format!(
-            "verbatim-agent-test-stderr-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+        let folder = TempFolder::new("agent-stderr");
+        let path = folder.join("capture.txt");
         let path_str = path.to_str().expect("utf8 temp path").to_owned();
         let (pid, _) = launch(
             "cmd",
@@ -1130,7 +1129,6 @@ mod tests {
         let captured =
             std::fs::read_to_string(&path).expect("reads the captured stderr/stdout file");
         assert_eq!(captured, "agent stderr capture test \r\n");
-        std::fs::remove_file(&path).expect("removes the capture file");
     }
 
     #[test]
@@ -1138,11 +1136,8 @@ mod tests {
         let _launching = crate::process::LAUNCHING
             .read()
             .unwrap_or_else(PoisonError::into_inner);
-        let path = std::env::temp_dir().join(format!(
-            "verbatim-agent-test-stdin-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+        let folder = TempFolder::new("agent-stdin");
+        let path = folder.join("capture.txt");
         let path_str = path.to_str().expect("utf8 temp path").to_owned();
         let (pid, _) = launch(
             "cmd",
@@ -1165,7 +1160,6 @@ mod tests {
         );
         let captured = std::fs::read_to_string(&path).expect("reads the capture file");
         assert_eq!(captured, "got piped text\r\n");
-        std::fs::remove_file(&path).expect("removes the capture file");
     }
 
     /// A child launched with a capture file inherits that file's handle and
@@ -1195,11 +1189,8 @@ mod tests {
         // SAFETY: the socket is open; only its inheritance flag changes.
         unsafe { SetHandleInformation(socket, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT) }
             .expect("makes the socket's handle inheritable");
-        let path = std::env::temp_dir().join(format!(
-            "verbatim-agent-test-inherit-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+        let folder = TempFolder::new("agent-inherit");
+        let path = folder.join("capture.txt");
         let path_str = path.to_str().expect("utf8 temp path").to_owned();
         let (pid, _) = launch(
             "powershell",
@@ -1225,7 +1216,7 @@ mod tests {
             wait_for_exit(pid, WAIT).expect("waits"),
             ProcessState::Exited { .. }
         ));
-        std::fs::remove_file(&path).expect("removes the capture file");
+        drop(folder);
         assert_eq!(
             read,
             Ok(0),

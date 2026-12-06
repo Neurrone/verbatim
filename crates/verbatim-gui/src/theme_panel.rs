@@ -1106,17 +1106,15 @@ mod tests {
         played: AtomicU32,
         spoken: Mutex<Vec<Utterance>>,
         events: Mutex<Vec<Earcon>>,
+        /// The folder of the test's own both folders are in.
+        _root: verbatim_test_temp::TempFolder,
     }
 
     impl FakeHost {
         fn new(name: &str) -> Arc<Self> {
-            let root = std::env::temp_dir().join(format!(
-                "verbatim-gui-theme-panel-{name}-{}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&root);
+            let root = verbatim_test_temp::TempFolder::new(&format!("gui-theme-panel-{name}"));
             let sounds_dir = root.join("sounds");
-            std::fs::create_dir_all(&sounds_dir).expect("create the sounds folder");
+            std::fs::create_dir(&sounds_dir).expect("create the sounds folder");
             write_wav(&sounds_dir.join("textError.wav"));
             write_wav(&sounds_dir.join("start.wav"));
             Arc::new(Self {
@@ -1128,6 +1126,7 @@ mod tests {
                 played: AtomicU32::new(0),
                 spoken: Mutex::new(Vec::new()),
                 events: Mutex::new(Vec::new()),
+                _root: root,
             })
         }
 

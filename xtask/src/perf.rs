@@ -686,15 +686,13 @@ mod tests {
 
     #[test]
     fn a_build_folder_missing_staged_items_is_refused_naming_each() {
-        let folder = std::env::temp_dir().join(format!("xtask-perf-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("sounds")).expect("create the folder");
+        let folder = verbatim_test_temp::TempFolder::new("xtask-perf");
+        fs::create_dir(folder.join("sounds")).expect("create the folder");
         fs::write(folder.join("verbatim.exe"), b"").expect("write verbatim.exe");
         fs::write(folder.join("mockapp.exe"), b"").expect("write mockapp.exe");
         let exe = folder.join("verbatim.exe").display().to_string();
         let args = arguments(&["measure_keys_text_box", "--verbatim-exe", &exe]);
         let result = run_options(&args, false);
-        fs::remove_dir_all(&folder).expect("remove the folder");
         assert_eq!(
             result.err(),
             Some(format!(

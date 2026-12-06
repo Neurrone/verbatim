@@ -14,5 +14,8 @@ verbatim-model.workspace = true
 zip.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+[dev-dependencies]
+verbatim-test-temp.workspace = true
+
 [lints]
 workspace = true

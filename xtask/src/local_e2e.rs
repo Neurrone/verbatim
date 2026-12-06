@@ -291,8 +291,7 @@ mod tests {
 
     #[test]
     fn a_failed_runs_artifacts_move_out_of_the_next_runs_way() {
-        let root =
-            std::env::temp_dir().join(format!("xtask-keep-artifacts-{}", std::process::id()));
+        let root = verbatim_test_temp::TempFolder::new("xtask-keep-artifacts");
         let written = root.join("scenario");
         let kept = root.join("scenario-2");
         fs::create_dir_all(&written).unwrap();
@@ -308,6 +307,5 @@ mod tests {
         // A failed run that wrote no folder leaves nothing to move.
         keep_artifacts(&written, &root.join("scenario-3")).unwrap();
         assert!(!root.join("scenario-3").exists());
-        fs::remove_dir_all(&root).unwrap();
     }
 }

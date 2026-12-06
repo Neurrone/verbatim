@@ -1,0 +1,114 @@
+//! A folder of one test's own under the system temp folder
+//! (`books/dev/src/reference/crates/verbatim-test-temp.md`).
+//!
+//! A test that fails leaves its folder for inspection, and a later run can
+//! have the same process id, so a folder is never named by the process
+//! alone: it is the first of `verbatim-<name>-<process>-<number>`, numbered
+//! from 0, that creating it makes. Creating a folder fails when one is
+//! there, so no two tests or runs ever share one, and a folder a failed run
+//! left is passed over and kept.
+
+use std::fs;
+use std::io;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
+
+/// A folder of one test's own, created empty and removed when it is dropped.
+/// A failure to remove it panics, failing the test, unless the thread is
+/// already panicking, when the folder is left for inspection.
+#[derive(Debug)]
+pub struct TempFolder(PathBuf);
+
+impl TempFolder {
+    /// Creates the test's folder under the system temp folder, named for
+    /// `name`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the folder cannot be created for any reason but one being
+    /// there already.
+    #[must_use]
+    pub fn new(name: &str) -> Self {
+        Self::under(&std::env::temp_dir(), name)
+            .unwrap_or_else(|error| panic!("create the test's own temp folder: {error}"))
+    }
+
+    /// The first of `name`'s folders under `parent` that creating makes.
+    fn under(parent: &Path, name: &str) -> io::Result<Self> {
+        let base = format!("verbatim-{name}-{}", std::process::id());
+        for number in 0_u32.. {
+            let folder = parent.join(format!("{base}-{number}"));
+            match fs::create_dir(&folder) {
+                Ok(()) => return Ok(Self(folder)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::other(
+            "every number of the test's folders is taken",
+        ))
+    }
+
+    /// The folder's path.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Deref for TempFolder {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for TempFolder {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempFolder {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.0)
+                .unwrap_or_else(|error| panic!("remove {}: {error}", self.0.display()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder a failed run left, whose process had this one's number, is
+    /// passed over and kept.
+    #[test]
+    fn a_folder_a_failed_run_left_is_passed_over_and_kept() {
+        let left = TempFolder::new("test-temp-left-behind");
+        let next = TempFolder::new("test-temp-left-behind");
+        assert_ne!(left.path(), next.path());
+        assert!(left.is_dir() && next.is_dir());
+    }
+
+    #[test]
+    fn a_folder_is_created_empty_and_removed_with_what_it_holds() {
+        let folder = TempFolder::new("test-temp-removed");
+        let path = folder.to_path_buf();
+        assert_eq!(fs::read_dir(&path).expect("lists").count(), 0);
+        fs::create_dir(path.join("inner")).expect("creates a folder in it");
+        fs::write(path.join("inner").join("file"), b"x").expect("writes in it");
+        drop(folder);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_failure_other_than_a_folder_there_is_returned() {
+        let folder = TempFolder::new("test-temp-parent");
+        let missing = folder.join("missing");
+        let error = TempFolder::under(&missing, "child").expect_err("no parent");
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
+}

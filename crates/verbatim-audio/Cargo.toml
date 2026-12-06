@@ -19,5 +19,8 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # that check a producer stays blocked; only `cargo xtask faults` turns it on.
 faults = []
 
+[dev-dependencies]
+verbatim-test-temp.workspace = true
+
 [lints]
 workspace = true

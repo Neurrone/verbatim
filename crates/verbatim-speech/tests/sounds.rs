@@ -17,6 +17,7 @@ use verbatim_speech::{
     SpeechManager, SpeechManagerConfig, SpeechSettingsStore, SynthDriver, SynthId, SynthRegistry,
 };
 use verbatim_synth_capture::{CaptureLog, CaptureSynth};
+use verbatim_test_temp::TempFolder;
 
 const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -196,7 +197,7 @@ fn plain(text: &str) -> Utterance {
 fn a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it() {
     // A theme that reports a spelling error by the loud sound alone.
     let harness = harness();
-    let wav = loud_wav("spelling");
+    let (folder, wav) = loud_wav("spelling");
     let mut theme = Theme::new("sounded", "Sounded");
     theme.indications.insert(
         Indication::SpellingError,
@@ -211,8 +212,7 @@ fn a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it() {
         |_| Some(wav.clone()),
         ThemeOptions::default(),
     ));
-    std::fs::remove_dir_all(wav.parent().expect("the sound's folder"))
-        .expect("remove the sound's folder");
+    drop(folder);
     let id = harness.manager.speak(
         &harness.token,
         Utterance {
@@ -339,14 +339,10 @@ fn an_event_without_a_sound_to_play_is_spoken_instead() {
     assert_eq!(*harness.recorder.sounds.lock().unwrap(), []);
 }
 
-/// A WAV file of the loud test sound, at 48 kHz, in a folder of its own
-/// for the test `name`, which the test removes.
-fn loud_wav(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "verbatim-speech-sounds-{name}-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&dir).expect("create the sound's folder");
+/// A folder of its own for the test `name`, and in it a WAV file of the
+/// loud test sound, at 48 kHz.
+fn loud_wav(name: &str) -> (TempFolder, std::path::PathBuf) {
+    let dir = TempFolder::new(&format!("speech-sounds-{name}"));
     let path = dir.join("loud.wav");
     let spec = hound::WavSpec {
         channels: 1,
@@ -359,13 +355,13 @@ fn loud_wav(name: &str) -> std::path::PathBuf {
         writer.write_sample(LOUD).expect("write a sample");
     }
     writer.finalize().expect("finish the WAV");
-    path
+    (dir, path)
 }
 
 #[test]
 fn waiting_for_an_event_returns_once_its_sound_has_played_to_its_end() {
     let mut harness = harness();
-    let wav = loud_wav("exit");
+    let (folder, wav) = loud_wav("exit");
     harness.manager.themes().set(ActiveTheme::new(
         Theme::builtin_default(),
         |_| Some(wav.clone()),
@@ -393,8 +389,7 @@ fn waiting_for_an_event_returns_once_its_sound_has_played_to_its_end() {
         "and nothing is spoken"
     );
     drop(harness);
-    std::fs::remove_dir_all(wav.parent().expect("the sound's folder"))
-        .expect("remove the sound's folder");
+    drop(folder);
 }
 
 #[test]

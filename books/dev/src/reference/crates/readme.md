@@ -18,6 +18,8 @@ changed crate's own guide leaves those claims stale.
 
 ## The crates, in dependency order
 
+- [verbatim-test-temp](verbatim-test-temp.md) — a folder of one test's own
+  under the system temp folder; a dev-dependency, and the test tools'.
 - [verbatim-names-ids](verbatim-names-ids.md) — the derive by which a type
   says which reader objects it names.
 - [verbatim-model](verbatim-model.md) — the normalized tree, event, and

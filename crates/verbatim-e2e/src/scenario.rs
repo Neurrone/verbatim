@@ -4223,11 +4223,10 @@ fn write_remote_settings(
     exe_dir: &str,
     settings: Settings,
 ) -> io::Result<()> {
-    let local = std::env::temp_dir().join(format!("verbatim-e2e-settings-{}", std::process::id()));
-    fs::create_dir_all(&local)?;
+    let local = verbatim_test_temp::TempFolder::new("e2e-settings");
     write_settings(&local, settings)?;
     let contents = fs::read(local.join(ConfigStore::SETTINGS_FILE))?;
-    fs::remove_dir_all(&local)?;
+    drop(local);
     agent.write_file(
         &format!(r"{exe_dir}\{}", ConfigStore::SETTINGS_FILE),
         &contents,
@@ -5820,6 +5819,8 @@ mod minimize_tests {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_test_temp::TempFolder;
+
     use super::*;
 
     /// A cleanup that fails after a start failed is appended to the
@@ -5840,11 +5841,9 @@ mod tests {
             error.to_string(),
             "Verbatim did not say it was ready\nthen closing the harness documents failed too: a tab did not close"
         );
-        let dir =
-            std::env::temp_dir().join(format!("verbatim-e2e-start-failure-{}", std::process::id()));
+        let dir = TempFolder::new("e2e-start-failure");
         write_start_failure(&dir, &error).expect("writes");
         assert_eq!(fs::read(dir.join(STDERR_FILE_NAME)).expect("reads"), b"log");
-        fs::remove_dir_all(&dir).expect("removes");
     }
 
     #[test]
@@ -5875,13 +5874,8 @@ mod tests {
         ));
     }
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("verbatim-e2e-scenario-tests")
-            .join(name);
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("create temp dir");
-        dir
+    fn temp_dir(name: &str) -> TempFolder {
+        TempFolder::new(&format!("e2e-scenario-{name}"))
     }
 
     #[test]

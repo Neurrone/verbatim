@@ -1181,36 +1181,14 @@ pub fn theme_problem_text(problem: &verbatim_model::ThemeProblem) -> String {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_test_temp::TempFolder;
+
     use super::*;
-
-    /// A locale folder of one test's own under the system temp folder,
-    /// named for the test and this process, so no two tests or runs share
-    /// one. It is created empty, failing if it already exists, and removed
-    /// when the test ends; a failure to remove it fails the test. A test
-    /// that failed leaves its folder for inspection.
-    struct TempDir(std::path::PathBuf);
-
-    impl TempDir {
-        fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("verbatim-i18n-{name}-{}", std::process::id()));
-            std::fs::create_dir(&dir).expect("create the test's own locale folder");
-            Self(dir)
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            if !std::thread::panicking() {
-                std::fs::remove_dir_all(&self.0).expect("remove the test's locale folder");
-            }
-        }
-    }
 
     #[test]
     fn locale_dir_overrides_language_and_keeps_fallback() {
-        let temp = TempDir::new("locale");
-        let dir = &temp.0;
+        let temp = TempFolder::new("i18n-locale");
+        let dir = temp.path();
         std::fs::create_dir(dir.join("de")).expect("create locale dir");
         std::fs::write(
             dir.join("de").join("verbatim.ftl"),
@@ -1236,8 +1214,8 @@ mod tests {
 
     #[test]
     fn missing_translation_falls_back_to_embedded_english() {
-        let temp = TempDir::new("locale-empty");
-        let dir = &temp.0;
+        let temp = TempFolder::new("i18n-locale-empty");
+        let dir = temp.path();
 
         let loader = new_loader();
         let untranslated: LanguageIdentifier = "fr".parse().expect("valid language id");
@@ -1293,8 +1271,8 @@ mod tests {
             })
             .collect();
 
-        let temp = TempDir::new("pseudo");
-        let dir = &temp.0;
+        let temp = TempFolder::new("i18n-pseudo");
+        let dir = temp.path();
         std::fs::create_dir(dir.join("en-XA")).expect("create pseudo locale dir");
         std::fs::write(dir.join("en-XA").join("verbatim.ftl"), pseudo).expect("write pseudo ftl");
 

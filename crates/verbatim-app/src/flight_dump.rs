@@ -172,28 +172,14 @@ pub fn install_panic_hook(recorder: Arc<Mutex<ReducerRecorder>>, dumps_dir: Path
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
-
     use super::*;
     use verbatim_core::SrState;
     use verbatim_model::Input;
-
-    /// A fresh temp directory per test invocation, so parallel test threads
-    /// (and repeated runs) never collide on the same `dumps` folder.
-    fn unique_temp_dir(label: &str) -> PathBuf {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!("verbatim-{label}-{nanos}-{count}"))
-    }
+    use verbatim_test_temp::TempFolder;
 
     #[test]
     fn dump_now_writes_a_readable_dump_and_returns_its_path() {
-        let dir = unique_temp_dir("flight-dump-test");
+        let dir = TempFolder::new("app-flight-dump");
         let recorder = Arc::new(Mutex::new(ReducerRecorder::with_default_bounds(
             SrState::new(),
         )));
@@ -208,8 +194,6 @@ mod tests {
 
         let path = dump_now(&recorder, &dir).expect("dump succeeds");
         assert_only_a_tick_is_dumped(&path, &dir);
-
-        fs::remove_dir_all(&dir).expect("removes the test's folder");
     }
 
     /// Asserts that `path` is a dump in `dir` holding exactly one input, a
@@ -230,7 +214,7 @@ mod tests {
 
     #[test]
     fn dump_now_recovers_from_a_poisoned_recorder_lock() {
-        let dir = unique_temp_dir("flight-dump-poison-test");
+        let dir = TempFolder::new("app-flight-dump-poison");
         let recorder = Arc::new(Mutex::new(ReducerRecorder::with_default_bounds(
             SrState::new(),
         )));
@@ -256,7 +240,5 @@ mod tests {
         // What was recorded before the panic is dumped whole.
         let path = dump_now(&recorder, &dir).expect("dump succeeds despite the poisoned lock");
         assert_only_a_tick_is_dumped(&path, &dir);
-
-        fs::remove_dir_all(&dir).expect("removes the test's folder");
     }
 }

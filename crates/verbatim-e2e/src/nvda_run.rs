@@ -487,26 +487,10 @@ mod tests {
     use verbatim_scenario::scenario::Evidence;
     use verbatim_world::World;
 
+    use verbatim_test_temp::TempFolder;
+
     use super::*;
     use crate::nvda_capture::Ending;
-
-    /// A folder of its own, deleted at the end.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new(name: &str) -> Self {
-            let path = std::env::temp_dir()
-                .join(format!("verbatim-nvda-run-{}-{name}", std::process::id()));
-            fs::create_dir_all(&path).expect("a folder");
-            Self(path)
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     /// The capture's end of a connection, as NVDA's plugin has it.
     struct Plugin(TcpStream);
@@ -527,13 +511,13 @@ mod tests {
     /// `folder`'s world, and whose NVDA answers the runner's numbers by
     /// `answer` and exits when it is told no more.
     fn run(
-        folder: &Folder,
+        folder: &TempFolder,
         mut answer: impl FnMut(&mut Plugin, u64) -> String + Send + 'static,
     ) -> (Run, Plugin) {
         let mut command = Command::new("cmd");
         command.raw_arg(format!(
             r#"/d /s /c "echo {{"ready":{{"origin":0,"frequency":1000000}}}}& findstr "^" > "{}"""#,
-            folder.0.join(WORLD).display()
+            folder.join(WORLD).display()
         ));
         let (recorder, clock) = Recorder::start(&mut command).expect("a recorder");
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -609,11 +593,14 @@ mod tests {
     #[test]
     fn a_scenario_is_recorded_from_its_fixtures_to_its_files() {
         let scenario = &scenario("explorer_focus").scenario;
-        let runs = [Folder::new("walk-1"), Folder::new("walk-2")];
+        let runs = [
+            TempFolder::new("e2e-nvda-run-walk-1"),
+            TempFolder::new("e2e-nvda-run-walk-2"),
+        ];
         for folder in &runs {
             let (run, mut plugin) = run(folder, |_, number| quiet(number));
             run.tell_reader(ReaderEvent::Ready).expect("told");
-            let recorded = run.record(scenario, &folder.0, |run| {
+            let recorded = run.record(scenario, folder, |run| {
                 plugin.say(1, "Inner not selected 1 of 4");
                 run.hear("Inner")?;
                 Ok(move |step: &Step, _: &mut Nvda| {
@@ -630,7 +617,7 @@ mod tests {
             recorded.expect("recorded");
         }
 
-        let told = fs::read_to_string(runs[0].0.join(WORLD)).expect("the recorder's lines");
+        let told = fs::read_to_string(runs[0].join(WORLD)).expect("the recorder's lines");
         let mut markers = Markers::default();
         let mut world = include_str!("../../verbatim-world/tests/worlds/notepad.jsonl")
             .lines()
@@ -667,51 +654,51 @@ mod tests {
         let expected: Vec<_> = expected.map(|(step, told)| step.marker(told.t)).collect();
         assert_eq!(steps, expected);
 
-        let kept = Folder::new("walk-kept");
-        let folders = [runs[0].0.clone(), runs[1].0.clone()];
+        let kept = TempFolder::new("e2e-nvda-run-walk-kept");
+        let folders = [runs[0].to_path_buf(), runs[1].to_path_buf()];
         let other = said_in("walk-other", "step 1: press downarrow", &["beta"]);
-        let disturbed = [other.0.clone(), other.0.clone()];
-        let error = keep_runs(scenario, &disturbed, &folders, &kept.0).expect_err("other words");
+        let disturbed = [other.to_path_buf(), other.to_path_buf()];
+        let error = keep_runs(scenario, &disturbed, &folders, &kept).expect_err("other words");
         assert_eq!(
             error.to_string(),
             "the recorder changed what NVDA says, so the recording is not kept\n\
              step 1: press downarrow\nrecorded\n  say alpha 1\nalone\n  say beta\nalone again\n  say beta\n"
         );
-        assert!(!kept.0.join(files::NVDA).exists());
+        assert!(!kept.join(files::NVDA).exists());
         // NVDA alone can differ between its own runs.
-        let alone = [other.0.clone(), folders[0].clone()];
-        keep_runs(scenario, &alone, &folders, &kept.0).expect("kept");
-        let said = fs::read_to_string(kept.0.join(files::NVDA)).expect("the speech");
+        let alone = [other.to_path_buf(), folders[0].clone()];
+        keep_runs(scenario, &alone, &folders, &kept).expect("kept");
+        let said = fs::read_to_string(kept.join(files::NVDA)).expect("the speech");
         assert!(
             said.starts_with("# NVDA's speech for explorer_focus.\n\nstep 1: press downarrow\nsay alpha 1\n\nstep 2: press downarrow\nsay beta 2\n"),
             "{said}"
         );
         for world in files::WORLDS {
-            assert!(kept.0.join(world).exists());
+            assert!(kept.join(world).exists());
         }
     }
 
     /// A run of one step in which NVDA said each of `said`.
-    fn said_in(name: &str, heading: &str, said: &[&str]) -> Folder {
-        let folder = Folder::new(name);
+    fn said_in(name: &str, heading: &str, said: &[&str]) -> TempFolder {
+        let folder = TempFolder::new(&format!("e2e-nvda-run-{name}"));
         let said = said.iter().map(|one| speech::Line::Say((*one).to_owned()));
         let said: Vec<_> = said.collect();
         let steps = vec![(heading.to_owned(), Both([said.clone(), said]))];
         let written = speech::write_nvda(name, &steps);
-        fs::write(folder.0.join(files::NVDA), written).expect("written");
+        fs::write(folder.join(files::NVDA), written).expect("written");
         folder
     }
 
     /// NVDA drops a focus's speech that has expired and says nothing of it.
     #[test]
     fn speech_that_nvda_drops_is_cut_off_and_ends_the_step() {
-        let folder = Folder::new("dropped");
+        let folder = TempFolder::new("e2e-nvda-run-dropped");
         let scenario = File::parse("x", ONE_STEP).expect("parses");
         // The step's first answer has its speech pending, its second not.
         let (run, mut plugin) = run(&folder, |_, number| {
             format!(r#"[4,"answer",[{number},{}]]"#, number == 4)
         });
-        let recorded = run.record(&scenario, &folder.0, |_| {
+        let recorded = run.record(&scenario, &folder, |_| {
             Ok(move |_: &Step, _: &mut Nvda| {
                 plugin.send(KEY);
                 plugin.send(r#"[2,"say",[1,"Working on it..."]]"#);
@@ -719,13 +706,13 @@ mod tests {
             })
         });
         recorded.expect("recorded");
-        let said = fs::read_to_string(folder.0.join(files::NVDA)).expect("the speech");
+        let said = fs::read_to_string(folder.join(files::NVDA)).expect("the speech");
         assert!(said.ends_with("press a\ncut Working on it...\n"), "{said}");
     }
 
     #[test]
     fn speech_after_the_last_step_refuses_the_recording() {
-        let folder = Folder::new("late");
+        let folder = TempFolder::new("e2e-nvda-run-late");
         let scenario = File::parse("x", ONE_STEP).expect("parses");
         // Numbers 1 and 2 settle the start, 3 and 4 the step, and 5 the end.
         let (run, mut plugin) = run(&folder, |plugin, number| {
@@ -734,7 +721,7 @@ mod tests {
             }
             quiet(number)
         });
-        let recorded = run.record(&scenario, &folder.0, |_| {
+        let recorded = run.record(&scenario, &folder, |_| {
             Ok(move |_: &Step, _: &mut Nvda| {
                 plugin.send(KEY);
                 Ok(())
@@ -746,7 +733,7 @@ mod tests {
 
     #[test]
     fn a_step_goes_on_once_nvda_speaks_again() {
-        let folder = Folder::new("then");
+        let folder = TempFolder::new("e2e-nvda-run-then");
         let (mut run, mut plugin) = run(&folder, |_, number| quiet(number));
         plugin.send(r#"[2,"say",[1,"one"]]"#);
         let from = run.nvda.speaking(0).expect("it speaks");
@@ -758,20 +745,20 @@ mod tests {
 
     #[test]
     fn a_run_whose_nvda_ends_fails_at_once() {
-        let folder = Folder::new("ended");
+        let folder = TempFolder::new("e2e-nvda-run-ended");
         let scenario = File::parse("x", ONE_STEP).expect("parses");
         let (run, plugin) = run(&folder, |_, number| quiet(number));
-        let recorded = run.record(&scenario, &folder.0, |_| {
+        let recorded = run.record(&scenario, &folder, |_| {
             Ok(move |_: &Step, _: &mut Nvda| plugin.0.shutdown(Shutdown::Both))
         });
         let error = recorded.expect_err("no NVDA").to_string();
         assert_eq!(error, "NVDA's process ended");
-        assert!(folder.0.join("log.txt").exists());
+        assert!(folder.join("log.txt").exists());
     }
 
     #[test]
     fn an_nvda_that_does_not_exit_is_told_to_quit() {
-        let folder = Folder::new("quit");
+        let folder = TempFolder::new("e2e-nvda-run-quit");
         // This one never hears that it is told no more.
         let (mut run, plugin) = run(&folder, |_, number| quiet(number));
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");

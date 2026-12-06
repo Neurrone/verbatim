@@ -36,6 +36,7 @@
   - [ADR 0006: One owner for every fact](reference/adr/0006-one-owner-per-fact.md)
   - [ADR 0007: The rewrite](reference/adr/0007-the-rewrite.md)
 - [Crate guides](reference/crates/readme.md)
+  - [verbatim-test-temp](reference/crates/verbatim-test-temp.md)
   - [verbatim-names-ids](reference/crates/verbatim-names-ids.md)
   - [verbatim-model](reference/crates/verbatim-model.md)
   - [verbatim-i18n](reference/crates/verbatim-i18n.md)

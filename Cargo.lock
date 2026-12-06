@@ -1886,6 +1886,7 @@ dependencies = [
  "verbatim-input",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-test-temp",
  "windows",
  "windows-core",
  "workspace-hack",
@@ -1921,6 +1922,7 @@ dependencies = [
  "verbatim-supervisor",
  "verbatim-synth-capture",
  "verbatim-synth-hosted",
+ "verbatim-test-temp",
  "verbatim-win32",
  "windows",
  "workspace-hack",
@@ -1935,6 +1937,7 @@ dependencies = [
  "rubato",
  "tracing",
  "verbatim-model",
+ "verbatim-test-temp",
  "workspace-hack",
 ]
 
@@ -1973,6 +1976,7 @@ dependencies = [
  "toml 1.1.2+spec-1.1.0",
  "toml_edit",
  "verbatim-model",
+ "verbatim-test-temp",
  "workspace-hack",
  "zip",
 ]
@@ -2031,6 +2035,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-replay",
  "verbatim-scenario",
+ "verbatim-test-temp",
  "verbatim-world",
  "workspace-hack",
 ]
@@ -2090,6 +2095,7 @@ dependencies = [
  "verbatim-input-windows",
  "verbatim-model",
  "verbatim-speech",
+ "verbatim-test-temp",
  "windows",
  "workspace-hack",
 ]
@@ -2103,6 +2109,7 @@ dependencies = [
  "rust-embed",
  "unic-langid",
  "verbatim-model",
+ "verbatim-test-temp",
  "verbatim-text",
  "workspace-hack",
 ]
@@ -2311,6 +2318,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "verbatim-input",
+ "verbatim-test-temp",
  "verbatim-world",
  "workspace-hack",
 ]
@@ -2353,6 +2361,7 @@ dependencies = [
  "verbatim-i18n",
  "verbatim-model",
  "verbatim-synth-capture",
+ "verbatim-test-temp",
  "verbatim-text",
  "workspace-hack",
 ]
@@ -2368,6 +2377,7 @@ dependencies = [
  "verbatim-faults",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-test-temp",
  "verbatim-win32",
  "windows",
  "workspace-hack",
@@ -2409,6 +2419,7 @@ dependencies = [
  "verbatim-synth-espeak",
  "verbatim-synth-hosted",
  "verbatim-synth-onecore",
+ "verbatim-test-temp",
  "windows",
  "workspace-hack",
 ]
@@ -2454,6 +2465,13 @@ name = "verbatim-test-console"
 version = "0.1.0"
 dependencies = [
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-test-temp"
+version = "0.1.0"
+dependencies = [
  "workspace-hack",
 ]
 
@@ -2779,6 +2797,7 @@ dependencies = [
  "verbatim-outpost",
  "verbatim-scenario",
  "verbatim-term-sim",
+ "verbatim-test-temp",
  "verbatim-uia",
  "verbatim-world",
  "windows",

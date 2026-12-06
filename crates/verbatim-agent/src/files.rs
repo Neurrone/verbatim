@@ -193,6 +193,8 @@ pub fn list(path: &str) -> io::Result<Vec<String>> {
 mod tests {
     use std::io::Write as _;
 
+    use verbatim_test_temp::TempFolder;
+
     use super::*;
 
     #[test]
@@ -204,8 +206,6 @@ mod tests {
         let encoded = read_base64(file.0.to_str().expect("utf8 path")).expect("reads");
         let decoded = STANDARD.decode(encoded).expect("valid base64");
         assert_eq!(decoded, b"hello, agent");
-
-        std::fs::remove_file(&file.0).ok();
     }
 
     #[test]
@@ -226,8 +226,6 @@ mod tests {
             chunk(MAX_READ_FILE_BYTES + 3).is_empty(),
             "empty at the end"
         );
-
-        std::fs::remove_file(&file.0).ok();
     }
 
     #[test]
@@ -239,34 +237,22 @@ mod tests {
         let error = read_base64(file.0.to_str().expect("utf8 path"))
             .expect_err("refuses a file over the limit");
         assert!(error.to_string().contains("ReadFile limit"));
-
-        std::fs::remove_file(&file.0).ok();
     }
 
     #[test]
     fn lists_the_files_in_a_directory_but_not_its_subdirectories() {
-        let dir = std::env::temp_dir().join(format!(
-            "verbatim-agent-list-test-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        std::fs::create_dir_all(dir.join("nested")).expect("creates the directories");
+        let dir = TempFolder::new("agent-list");
+        std::fs::create_dir(dir.join("nested")).expect("creates the directory");
         std::fs::write(dir.join("b.log"), b"b").expect("writes");
         std::fs::write(dir.join("a.log"), b"a").expect("writes");
 
         let names = list(dir.to_str().expect("utf8 path")).expect("lists");
         assert_eq!(names, ["a.log", "b.log"]);
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn lists_and_deletes_a_folder_with_its_contents() {
-        let dir = std::env::temp_dir().join(format!(
-            "verbatim-agent-folder-test-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+        let dir = TempFolder::new("agent-folder");
         let nested = dir.join("nested");
         std::fs::create_dir_all(nested.join("deeper")).expect("creates the directories");
         std::fs::write(dir.join("a.log"), b"a").expect("writes");
@@ -278,20 +264,15 @@ mod tests {
         delete_folder(nested_path).expect("deletes the folder");
         assert!(!nested.exists(), "the folder and its contents are gone");
         delete_folder(nested_path).expect("a folder already gone is not an error");
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// A throwaway file path under the OS temp directory plus an open
-    /// handle to write through, named uniquely per call so parallel tests
-    /// never collide.
-    fn tempfile() -> (std::path::PathBuf, std::fs::File) {
-        let path = std::env::temp_dir().join(format!(
-            "verbatim-agent-test-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+    /// A file in a folder of the test's own, with an open handle to write
+    /// through, and the folder, removed with the file once the handle is
+    /// closed.
+    fn tempfile() -> (std::path::PathBuf, std::fs::File, TempFolder) {
+        let folder = TempFolder::new("agent-file");
+        let path = folder.join("file");
         let file = std::fs::File::create(&path).expect("creates a temp file");
-        (path, file)
+        (path, file, folder)
     }
 }

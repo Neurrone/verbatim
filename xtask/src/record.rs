@@ -201,7 +201,9 @@ fn record(path: &Path) -> Result<Stream, String> {
     let recipe: Recipe =
         serde_json::from_str(&std::fs::read_to_string(path).map_err(|error| error.to_string())?)
             .map_err(|error| error.to_string())?;
-    let log = std::env::temp_dir().join(format!("verbatim-write-log-{}.txt", std::process::id()));
+    // A folder of the recording's own, removed with the log once it is read.
+    let folder = verbatim_test_temp::TempFolder::new("xtask-write-log");
+    let log = folder.join("write-log.txt");
     let bin = std::env::current_exe()
         .map_err(|error| error.to_string())?
         .parent()
@@ -211,9 +213,6 @@ fn record(path: &Path) -> Result<Stream, String> {
         .command
         .replace("{write_log}", &log.to_string_lossy())
         .replace("{bin}", &bin.to_string_lossy());
-    if recipe.write_log {
-        let _ = std::fs::remove_file(&log);
-    }
     let console = Pseudoconsole::start(&command)?;
     let started = Instant::now();
     let (sender, receiver) = mpsc::channel::<Output>();
@@ -287,7 +286,6 @@ fn record(path: &Path) -> Result<Stream, String> {
     if recipe.write_log {
         let text = std::fs::read_to_string(&log)
             .map_err(|error| format!("no write log at {}: {error}", log.display()))?;
-        let _ = std::fs::remove_file(&log);
         return logged(recipe.about, &text);
     }
     Ok(chunks(recipe.about, &reads, &typed_at, started))

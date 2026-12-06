@@ -624,15 +624,9 @@ mod tests {
     /// A presenter of `theme`, with every sound file it names present as a
     /// short WAV.
     fn presenter_of(theme: Theme, options: ThemeOptions) -> ThemePresenter {
-        // A folder of its own for each presenter, as tests run in parallel,
-        // removed once the theme has decoded its sounds.
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "verbatim-speech-theme-{}-{number}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&dir).expect("create the sounds folder");
+        // A folder of its own for each presenter, removed once the theme
+        // has decoded its sounds.
+        let dir = verbatim_test_temp::TempFolder::new("speech-theme");
         let wav = dir.join("short.wav");
         let spec = hound::WavSpec {
             channels: 1,
@@ -648,7 +642,7 @@ mod tests {
             |file| (file != "absent.wav").then(|| wav.clone()),
             options,
         );
-        std::fs::remove_dir_all(&dir).expect("remove the sounds folder");
+        drop(dir);
         ThemePresenter::new(ThemeHandle::new(active))
     }
 

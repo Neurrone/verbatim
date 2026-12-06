@@ -666,13 +666,13 @@ fn sound_files(theme: &Theme) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use verbatim_model::{Presentation, Role, Tone};
+    use verbatim_test_temp::TempFolder;
 
     use super::*;
 
-    /// The test's own temp folder ([`crate::tests::TempRoot`]), holding
-    /// empty themes and sounds folders.
-    fn temp_root(name: &str) -> crate::tests::TempRoot {
-        let root = crate::tests::TempRoot::new(&format!("themes-{name}"));
+    /// The test's own temp folder, holding empty themes and sounds folders.
+    fn temp_root(name: &str) -> TempFolder {
+        let root = TempFolder::new(&format!("config-themes-{name}"));
         fs::create_dir(root.join("themes")).expect("create themes");
         fs::create_dir(root.join("sounds")).expect("create sounds");
         root

@@ -1463,18 +1463,8 @@ fn exercise(harness: &mut Harness, first: u64) {
 /// recorded by the WAV tap, add no allocation and no free on it.
 #[test]
 fn the_audio_thread_allocates_and_frees_nothing_while_it_plays() {
-    let dir = std::env::temp_dir().join(format!(
-        "verbatim-mixer-allocates-nothing-{}",
-        std::process::id()
-    ));
-    // No live process shares this id, so a folder already named with it was
-    // left by an earlier process that was ended before its guard ran.
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-    std::fs::create_dir(&dir).unwrap();
-    let scratch = RemovedOnDrop(dir);
-    let recorder = WavRecorder::create(&scratch.0.join("audio.wav")).expect("the recording starts");
+    let scratch = verbatim_test_temp::TempFolder::new("audio-mixer-allocates-nothing");
+    let recorder = WavRecorder::create(&scratch.join("audio.wav")).expect("the recording starts");
     let mut harness = harness_on(ManualDevice::reserved(1 << 16), Some(Box::new(recorder)));
 
     exercise(&mut harness, 1);
@@ -1492,17 +1482,4 @@ fn the_audio_thread_allocates_and_frees_nothing_while_it_plays() {
     assert_eq!(harness.device.allocations(), before);
 
     drop(harness);
-    drop(scratch);
-}
-
-/// A folder removed when the test ends, passing or panicking, so a failed
-/// run leaves nothing for a later process with the same id to meet.
-struct RemovedOnDrop(std::path::PathBuf);
-
-impl Drop for RemovedOnDrop {
-    fn drop(&mut self) {
-        // A failure here would hide the test's own panic during unwinding;
-        // the next run with this id removes what is left.
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }

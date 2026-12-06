@@ -318,11 +318,7 @@ mod tests {
 
     #[test]
     fn writes_a_valid_wav_with_silence_where_nothing_played() {
-        let dir = std::env::temp_dir().join(format!(
-            "verbatim-wav-silence-where-nothing-played-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&dir).unwrap();
+        let dir = verbatim_test_temp::TempFolder::new("audio-wav-silence-where-nothing-played");
         let path = dir.join("audio.wav");
         let format = DeviceFormat {
             sample_rate: 1_000,
@@ -382,6 +378,5 @@ mod tests {
             (before..=after).contains(&start),
             "{start} was written, not a time between {before} and {after}"
         );
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -102,6 +102,7 @@ verbatim-model = { path = "crates/verbatim-model" }
 verbatim-text = { path = "crates/verbatim-text" }
 verbatim-term-sim = { path = "crates/verbatim-term-sim" }
 verbatim-test-console = { path = "crates/verbatim-test-console" }
+verbatim-test-temp = { path = "crates/verbatim-test-temp" }
 verbatim-outpost = { path = "crates/verbatim-outpost" }
 verbatim-outpost-logic = { path = "crates/verbatim-outpost-logic" }
 verbatim-outpost-logic-rewrite = { path = "crates/verbatim-outpost-logic-rewrite" }

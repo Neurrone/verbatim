@@ -1179,14 +1179,12 @@ mod tests {
 
     #[test]
     fn an_earlier_report_is_deleted_and_none_is_no_error() {
-        let folder = std::env::temp_dir().join(format!("xtask-compare-{}", std::process::id()));
-        fs::create_dir_all(&folder).expect("creates the folder");
+        let folder = verbatim_test_temp::TempFolder::new("xtask-compare");
         let report = folder.join(compare_mode::REPORT_FILE_NAME);
         fs::write(&report, "an earlier run's report").expect("writes the report");
         remove_earlier_report(&report).expect("deletes it");
         assert!(!report.exists());
         remove_earlier_report(&report).expect("none to delete is no error");
-        fs::remove_dir(&folder).expect("removes the folder");
     }
 
     #[test]

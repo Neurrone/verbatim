@@ -233,6 +233,8 @@ fn dump_writer() -> Result<MiniDumpWriteDump, String> {
 mod tests {
     use std::sync::PoisonError;
 
+    use verbatim_test_temp::TempFolder;
+
     use super::*;
 
     /// Held by each test that writes a dump, since a dump is refused while
@@ -245,8 +247,7 @@ mod tests {
     #[test]
     fn a_dump_is_refused_at_once_while_another_is_written() {
         let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
-        let dir = std::env::temp_dir().join(format!("verbatim-agent-held-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("makes the folder");
+        let dir = TempFolder::new("agent-held");
         let path = dir.join("held.dmp");
         let held = DUMPING.lock().unwrap_or_else(PoisonError::into_inner);
         let written = write_dump(
@@ -255,7 +256,7 @@ mod tests {
         );
         drop(held);
         let made = path.exists();
-        std::fs::remove_dir_all(&dir).expect("removes the folder");
+        drop(dir);
         assert_eq!(
             written,
             Err("the minidump was not started: another minidump, whose request ran out of time, is still being written".to_owned())
@@ -269,8 +270,7 @@ mod tests {
     #[test]
     fn a_running_process_is_read_and_dumped() {
         let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
-        let dir = std::env::temp_dir().join(format!("verbatim-agent-dump-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("makes the folder");
+        let dir = TempFolder::new("agent-dump");
         let path = dir.join("self.dmp");
         let read = diagnostics(
             std::process::id(),
@@ -278,7 +278,7 @@ mod tests {
         );
         let exe = std::env::current_exe().expect("this executable's path");
         let dump = std::fs::read(&path).expect("reads the minidump");
-        std::fs::remove_dir_all(&dir).expect("removes the folder");
+        drop(dir);
         assert_eq!(read.state, ProcessState::Running);
         assert!(read.user_ms.is_some(), "user time read");
         assert!(read.kernel_ms.is_some(), "kernel time read");
@@ -333,17 +333,13 @@ mod tests {
         )
         .expect("spawns PowerShell");
         let began = crate::events::wait(&ready, pid, Duration::from_secs(30)).expect("waits");
-        let dir = std::env::temp_dir().join(format!(
-            "verbatim-agent-blocked-dump-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("makes the folder");
+        let dir = TempFolder::new("agent-blocked-dump");
         let path = dir.join("blocked.dmp");
         let written = write_dump(pid, path.to_str().expect("a UTF-8 temporary path"));
         let state = process::status(pid).expect("reads the state");
         process::kill(pid).expect("ends PowerShell");
         let dump = std::fs::read(&path).expect("reads the minidump");
-        std::fs::remove_dir_all(&dir).expect("removes the folder");
+        drop(dir);
         assert_eq!(began, crate::protocol::EventOutcome::Signalled);
         assert_eq!(written, Ok(()));
         assert_eq!(state, ProcessState::Running, "it still waited when dumped");

@@ -576,6 +576,8 @@ fn format_optional_u64(value: Option<u64>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_test_temp::TempFolder;
+
     use super::*;
 
     /// 2026-10-09T10:00:00Z, in milliseconds since the Unix epoch.
@@ -717,7 +719,6 @@ mod tests {
                 ),
             ]
         );
-        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -729,11 +730,7 @@ mod tests {
 
     #[test]
     fn archiving_keeps_each_run_and_only_the_newest_hundred() {
-        let root = std::env::temp_dir().join(format!(
-            "verbatim-e2e-archive-test-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+        let root = TempFolder::new("e2e-archive");
         let dir = root.join("demo");
         fs::create_dir_all(&dir).expect("creates the scenario directory");
         fs::write(dir.join("summary.txt"), "name: demo").expect("writes");
@@ -762,16 +759,10 @@ mod tests {
             .find(|name| name.ends_with("-fail"))
             .expect("the new run is kept");
         assert!(runs.join(newest).join("summary.txt").exists());
-
-        fs::remove_dir_all(&root).ok();
     }
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("verbatim-e2e-artifacts-tests")
-            .join(name);
-        let _ = fs::remove_dir_all(&dir);
-        dir
+    fn temp_dir(name: &str) -> TempFolder {
+        TempFolder::new(&format!("e2e-artifacts-{name}"))
     }
 
     #[test]

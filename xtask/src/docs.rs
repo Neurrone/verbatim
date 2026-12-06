@@ -906,7 +906,7 @@ mod tests {
 
     #[test]
     fn the_check_on_disk_skips_excluded_directories_and_compares_letter_case() {
-        let root = std::env::temp_dir().join(format!("xtask-docs-test-{}", std::process::id()));
+        let root = verbatim_test_temp::TempFolder::new("xtask-docs");
         let write = |path: &str, text: &str| {
             let file = root.join(path);
             fs::create_dir_all(file.parent().expect("a file has a parent"))
@@ -918,7 +918,7 @@ mod tests {
         write("experiments/run.md", "[gone](gone.md)\n");
         write("target-x/notes.md", "[gone](gone.md)\n");
         let result = check(&root);
-        fs::remove_dir_all(&root).expect("remove the fixture");
+        drop(root);
         assert_eq!(
             result,
             Ok(vec![
