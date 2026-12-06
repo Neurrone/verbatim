@@ -228,12 +228,11 @@ fn pinned(miss: &Miss) -> (u64, String) {
 /// `hold downarrow 3`, as a replay with no probe meets them: File
 /// Explorer's list window (`DirectUIHWND`), the foreground and its thread
 /// ([`held_step_limit`]).
-const HELD_STEP_MISSES: [(u64, &str); 54] = [
+const HELD_STEP_MISSES: [(u64, &str); 48] = [
     (83_637_643, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (83_637_643, "Read(foreground_window) Stale"),
     (83_637_643, "Read(gui_thread { tid: 0 }) Stale"),
     (83_637_643, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
@@ -250,8 +249,6 @@ const HELD_STEP_MISSES: [(u64, &str); 54] = [
     (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
@@ -260,7 +257,6 @@ const HELD_STEP_MISSES: [(u64, &str); 54] = [
     (81_008_244, "Read(foreground_window) Stale"),
     (81_008_244, "Read(gui_thread { tid: 0 }) Stale"),
     (81_008_244, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
     (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
     (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
     (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
@@ -277,8 +273,6 @@ const HELD_STEP_MISSES: [(u64, &str); 54] = [
     (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
     (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
     (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
     (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
     (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
     (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
