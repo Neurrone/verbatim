@@ -168,14 +168,22 @@ pub trait Tree {
 pub struct Cause<N> {
     /// The elements that raised them, each with when its first one arrived.
     pub senders: BTreeMap<ElementId, (WorldTime, N)>,
-    /// When the focus or the foreground first changed among them, or when
-    /// the first of them arrived.
-    pub turned: WorldTime,
-    /// Whether the focus or the foreground changed among them, which alone
-    /// has them read.
-    pub moved: bool,
+    /// When the first of them arrived.
+    pub first: WorldTime,
+    /// When the focus or the foreground first changed among them, if one
+    /// did, which alone has them read.
+    pub turned: Option<WorldTime>,
     /// The foreground window.
     pub front: Option<Hwnd>,
+}
+
+impl<N> Cause<N> {
+    /// When the round's own reads are dated from: the turn, or the first
+    /// arrival if nothing turned.
+    #[must_use]
+    pub fn at(&self) -> WorldTime {
+        self.turned.unwrap_or(self.first)
+    }
 }
 
 /// What a round of reads found.
@@ -466,13 +474,13 @@ impl<N: Clone> Elements<N> {
         let mut round = Round::new(self, tree);
         let times = cause.senders.iter().map(|(id, sender)| (id, sender.0));
         let mut senders = in_order(times.collect());
-        let t = cause.turned;
+        let t = cause.at();
         let later = senders.split_off(senders.partition_point(|sender| sender.0 < t));
         round.senders(cause, senders);
         let mut texts = Vec::new();
         let mut faults = Vec::new();
         // The focus and the foreground are read only when one of them moved.
-        let focused = cause.moved.then(|| round.tree.focused());
+        let focused = cause.turned.map(|_| round.tree.focused());
         if let Some(Ok(mut focused)) = focused {
             round.name(t, &mut focused, "unnamed, focused");
             let id = focused.id.clone();
@@ -490,7 +498,7 @@ impl<N: Clone> Elements<N> {
             }
             round.dialogs(&id, t, &mut texts);
         }
-        let front = cause.front.filter(|_| cause.moved);
+        let front = cause.front.filter(|_| cause.turned.is_some());
         if let Some(front) = front.and_then(|hwnd| round.of_window(hwnd, t)) {
             if front.has_text() && texts.iter().all(|(id, _)| *id != front.id) {
                 texts.push((front.id.clone(), front.node.clone()));

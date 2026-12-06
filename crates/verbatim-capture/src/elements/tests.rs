@@ -176,7 +176,7 @@ impl Tree for Fake {
 /// Events of these senders, among them a focus change.
 fn cause(t: u64, senders: &[&'static str]) -> Cause<&'static str> {
     Cause {
-        moved: true,
+        turned: Some(WorldTime(t)),
         ..unmoved(t, senders)
     }
 }
@@ -188,8 +188,8 @@ fn unmoved(t: u64, senders: &[&'static str]) -> Cause<&'static str> {
             .iter()
             .map(|id| (named(id), (WorldTime(t), *id)))
             .collect(),
-        turned: WorldTime(t),
-        moved: false,
+        first: WorldTime(t),
+        turned: None,
         front: None,
     }
 }
@@ -341,8 +341,8 @@ fn a_new_element_is_told_from_the_one_whose_runtime_id_it_took() {
         elements.sender(&mut fake, WorldTime(t), &mut sender, true);
         let cause = Cause {
             senders: BTreeMap::from([(sender.id, (WorldTime(t), id))]),
-            turned: WorldTime(t),
-            moved: true,
+            first: WorldTime(t),
+            turned: Some(WorldTime(t)),
             front: None,
         };
         lines.extend(elements.read(&mut fake, &cause).lines);
@@ -429,7 +429,7 @@ fn what_two_events_lead_to_is_dated_by_the_first() {
     let mut fake = desktop();
     let mut elements = Elements::new(&fake.found("desktop", false));
     let both = Cause {
-        turned: WorldTime(50),
+        turned: Some(WorldTime(50)),
         ..cause(80, &["list"])
     };
     let lines = elements.read(&mut fake, &both).lines;

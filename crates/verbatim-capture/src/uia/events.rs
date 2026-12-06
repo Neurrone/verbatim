@@ -16,6 +16,7 @@
 use std::sync::Arc;
 
 use verbatim_world::format::{Signal, Value, WorldTime};
+use windows::Win32::Foundation::E_ILLEGAL_METHOD_CALL;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationActiveTextPositionChangedEventHandler, IUIAutomationCacheRequest,
     IUIAutomationElement, IUIAutomationEventHandler, IUIAutomationEventHandlerGroup,
@@ -23,9 +24,9 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationPropertyChangedEventHandler, TreeScope, TreeScope_Ancestors, TreeScope_Element,
     TreeScope_Subtree, UIA_EVENT_ID, UIA_PROPERTY_ID,
 };
-use windows::core::{AgileReference, Interface, Result};
+use windows::core::{AgileReference, Error, Interface, Result};
 
-use super::{Uia, mapping};
+use super::{Uia, is_gone, mapping};
 use crate::clock::Clock;
 use crate::names;
 
@@ -125,6 +126,26 @@ pub struct Listening {
     on: Option<IUIAutomationElement>,
 }
 
+/// The handlers asked for by a call of their own, beside the groups' events
+/// and property changes, in NVDA's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Call {
+    /// The focus, from the client.
+    Focus,
+    /// Notifications, in the global group.
+    Notification,
+    /// Active text positions, in the global group.
+    ActiveTextPosition,
+}
+
+const CALLS: [Call; 3] = [Call::Focus, Call::Notification, Call::ActiveTextPosition];
+
+/// The global group's scope, from the desktop's element.
+const GLOBAL_SCOPE: TreeScope = TreeScope_Subtree;
+
+/// The local group's scope, from the focused element.
+const LOCAL_SCOPE: TreeScope = TreeScope(TreeScope_Ancestors.0 | TreeScope_Element.0);
+
 /// Asks for the events until the process ends, as NVDA does: client-side
 /// proxies are told to make none of them, then the focus is asked for, and
 /// one group on the desktop's element. The focus's own group is asked for
@@ -144,22 +165,31 @@ pub fn listen(uia: &mut Uia, clock: Clock, sink: Sink) -> Result<()> {
     };
     let events: IUIAutomationEventHandler = handler.into();
     let base = &uia.base;
-    let all = TreeScope_Subtree;
+    let all = GLOBAL_SCOPE;
     let everywhere = group(uia, &events, all, &GLOBAL_EVENTS, &GLOBAL_PROPERTIES)?;
-    let notices: IUIAutomationNotificationEventHandler = events.cast()?;
-    // SAFETY: a local call on a live group, request and handler.
-    unsafe { everywhere.AddNotificationEventHandler(all, base, &notices) }?;
-    let moves: IUIAutomationActiveTextPositionChangedEventHandler = events.cast()?;
-    // SAFETY: as above.
-    unsafe { everywhere.AddActiveTextPositionChangedEventHandler(all, base, &moves) }?;
-    let near = TreeScope(TreeScope_Ancestors.0 | TreeScope_Element.0);
+    for call in CALLS {
+        match call {
+            Call::Focus => {
+                let focus: IUIAutomationFocusChangedEventHandler = events.cast()?;
+                // SAFETY: a live client, request and handler.
+                unsafe { uia.client.AddFocusChangedEventHandler(base, &focus) }?;
+            }
+            Call::Notification => {
+                let notices: IUIAutomationNotificationEventHandler = events.cast()?;
+                // SAFETY: a local call on a live group, request and handler.
+                unsafe { everywhere.AddNotificationEventHandler(all, base, &notices) }?;
+            }
+            Call::ActiveTextPosition => {
+                let moves: IUIAutomationActiveTextPositionChangedEventHandler = events.cast()?;
+                // SAFETY: as above.
+                unsafe { everywhere.AddActiveTextPositionChangedEventHandler(all, base, &moves) }?;
+            }
+        }
+    }
     let listening = Listening {
-        near: group(uia, &events, near, &LOCAL_EVENTS, &LOCAL_PROPERTIES)?,
+        near: group(uia, &events, LOCAL_SCOPE, &LOCAL_EVENTS, &LOCAL_PROPERTIES)?,
         on: None,
     };
-    let focus: IUIAutomationFocusChangedEventHandler = events.cast()?;
-    // SAFETY: a live client, request and handler.
-    unsafe { uia.client.AddFocusChangedEventHandler(base, &focus) }?;
     // SAFETY: a live client, element and group.
     unsafe { uia.client.AddEventHandlerGroup(&root, &everywhere) }?;
     uia.listening = Some(listening);
@@ -194,18 +224,27 @@ impl Uia {
     /// Moves the focus's group of events to `focus`, as NVDA does when an
     /// element gains the focus: a call into the application each for the
     /// element that had it and for `focus`. A group left on an element that
-    /// went is forgotten by UI Automation, so its removal may fail.
+    /// went is forgotten by UI Automation, so its removal fails only then
+    /// without an error.
     ///
     /// # Errors
     ///
-    /// When UI Automation refuses.
+    /// When UI Automation refuses, the group staying where it was, and when
+    /// [`listen`] has not asked for the events.
     pub(super) fn follow_focus(&mut self, focus: &IUIAutomationElement) -> Result<()> {
         let Some(listening) = self.listening.as_mut() else {
-            return Ok(());
+            let why = "the focus's events are followed only once listened to";
+            return Err(Error::new(E_ILLEGAL_METHOD_CALL, why));
         };
         if let Some(on) = listening.on.take() {
             // SAFETY: a call on the live client with a live element and group.
-            let _ = unsafe { self.client.RemoveEventHandlerGroup(&on, &listening.near) };
+            let removed = unsafe { self.client.RemoveEventHandlerGroup(&on, &listening.near) };
+            if let Err(error) = removed
+                && !is_gone(&error)
+            {
+                listening.on = Some(on);
+                return Err(error);
+            }
         }
         // SAFETY: as above.
         unsafe { self.client.AddEventHandlerGroup(focus, &listening.near) }?;
@@ -363,7 +402,32 @@ mod handler {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{GLOBAL_EVENTS, GLOBAL_PROPERTIES, LOCAL_EVENTS, LOCAL_PROPERTIES};
+    use windows::Win32::UI::Accessibility::{
+        TreeScope, TreeScope_Ancestors, TreeScope_Element, TreeScope_Subtree,
+    };
+
+    use super::{
+        CALLS, Call, GLOBAL_EVENTS, GLOBAL_PROPERTIES, GLOBAL_SCOPE, LOCAL_EVENTS,
+        LOCAL_PROPERTIES, LOCAL_SCOPE,
+    };
+
+    /// NVDA's calls of their own, in `_registerGlobalEventHandlers`, each
+    /// with its line.
+    const NVDA_CALLS: [(u32, Call); 3] = [
+        (593, Call::Focus),
+        (629, Call::Notification),
+        (635, Call::ActiveTextPosition),
+    ];
+
+    /// The global group's scope at 599, 615, 630 and 636, and the local
+    /// group's at 650, 656, 664, 670 and 676.
+    #[test]
+    fn the_recorder_asks_nvdas_handlers_in_nvdas_scopes() {
+        assert_eq!(CALLS, NVDA_CALLS.map(|(_, call)| call));
+        assert_eq!(GLOBAL_SCOPE, TreeScope_Subtree);
+        let near = TreeScope(TreeScope_Ancestors.0 | TreeScope_Element.0);
+        assert_eq!(LOCAL_SCOPE, near);
+    }
 
     /// Where NVDA registers each event and property change, as
     /// `nvda/source/UIAHandler/__init__.py` lists them.

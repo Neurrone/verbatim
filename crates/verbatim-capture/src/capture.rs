@@ -255,8 +255,8 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         }
         let cause = Cause {
             senders: round.senders,
-            turned,
-            moved: round.turned.is_some(),
+            first,
+            turned: round.turned,
             front,
         };
         let mut read = self.elements.read(&mut self.tree, &cause);
@@ -356,7 +356,7 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
                     continue;
                 };
                 self.texts.insert(id.clone(), (text, Sampled::default()));
-                t = t.or(Some(cause.turned));
+                t = t.or(Some(cause.at()));
             }
             if t.is_some() {
                 lines.extend(self.text(&id, t, changed.get(&id).copied()));
