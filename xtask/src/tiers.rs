@@ -110,6 +110,10 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-listener",
             "verbatim-outpost",
             "verbatim-process",
+            // The rewrite's readers on Windows, in no role, so that it may
+            // reach both roles' logic crates for their executables while
+            // neither reaches it (Dickson, 2026-12-06).
+            "verbatim-reader-windows",
             "verbatim-supervisor",
             "verbatim-synth-capture",
             "verbatim-synth-espeak",

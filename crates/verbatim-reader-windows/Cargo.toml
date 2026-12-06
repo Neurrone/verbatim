@@ -1,0 +1,13 @@
+[package]
+name = "verbatim-reader-windows"
+description = "The rewrite's readers on Windows: the Windows Platform, the workers and the reader shell"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

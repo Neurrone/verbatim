@@ -64,6 +64,7 @@
   - [verbatim-reader-rules-rewrite](reference/crates/verbatim-reader-rules-rewrite.md)
   - [verbatim-outpost-logic-rewrite](reference/crates/verbatim-outpost-logic-rewrite.md)
   - [verbatim-listener-logic-rewrite](reference/crates/verbatim-listener-logic-rewrite.md)
+  - [verbatim-reader-windows](reference/crates/verbatim-reader-windows.md)
   - [verbatim-capture](reference/crates/verbatim-capture.md)
   - [verbatim-scenario](reference/crates/verbatim-scenario.md)
   - [verbatim-scenario-replay](reference/crates/verbatim-scenario-replay.md)

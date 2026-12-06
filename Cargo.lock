@@ -2302,6 +2302,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-reader-windows"
+version = "0.1.0"
+dependencies = [
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-replay"
 version = "0.1.0"
 dependencies = [

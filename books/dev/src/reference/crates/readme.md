@@ -83,6 +83,9 @@ changed crate's own guide leaves those claims stale.
   rewrite's reader of one application.
 - [verbatim-listener-logic-rewrite](verbatim-listener-logic-rewrite.md) — the
   rewrite's reader of every application's events.
+- [verbatim-reader-windows](verbatim-reader-windows.md) — the rewrite's
+  readers on Windows: the Windows `Platform` and the threads that make its
+  calls.
 - [verbatim-scenario-replay](verbatim-scenario-replay.md) — a recording
   replayed to the rewrite's Core, listener and outposts, with no desktop.
 - [verbatim-outpost-logic](verbatim-outpost-logic.md) — the outpost's
