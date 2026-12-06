@@ -1,0 +1,126 @@
+//! A COM object of the multithreaded apartment carried between the threads
+//! in it ([`InMta`]), and the proof that a thread is in it ([`Mta`]).
+//!
+//! A proxy made in the multithreaded apartment may be called from any
+//! thread in that apartment, with no marshalling: that is what the
+//! apartment is. An `IUIAutomationElement` UI Automation gives a thread in
+//! it is such an object, so the reader's root, its workers and UI
+//! Automation's own callback threads, which are all in it, may pass one
+//! between them as it is, where an agile reference would cost a call into
+//! the global interface table to make and another to resolve.
+//!
+//! What this rests on: the apartment lives while any thread is in it, and
+//! UI Automation's first-time setup holds it for the process
+//! (`CoIncrementMTAUsage`, the client's `Setup::Done`), so an object made in
+//! it stays callable from every thread that holds an [`Mta`]. A process that
+//! gives that hold back ([`crate::release_mta_usage`]) does so only once no
+//! [`InMta`] value is left, as a reader does at its clean end, after every
+//! worker has ended.
+
+use std::marker::PhantomData;
+
+/// Proof that this thread is in the multithreaded apartment, and that UI
+/// Automation's setup holds the apartment for the process. Not `Send`: it
+/// proves something of the thread that made it. The thread stays in the
+/// apartment while it lives, since leaving takes it ([`Mta::leave`]).
+#[derive(Debug)]
+pub struct Mta {
+    /// The thread's own.
+    _thread: PhantomData<*const ()>,
+}
+
+impl Mta {
+    /// Joins this thread to the multithreaded apartment, once UI
+    /// Automation's first-time setup holds it for the process.
+    ///
+    /// # Errors
+    ///
+    /// The COM error when the setup or the joining fails, as on a thread
+    /// already in a single-threaded apartment.
+    pub fn join() -> windows::core::Result<Self> {
+        crate::client::ensure_ready()?;
+        crate::com::init_mta()?;
+        Ok(Self {
+            _thread: PhantomData,
+        })
+    }
+
+    /// Leaves the apartment, balancing [`Mta::join`], once the thread holds
+    /// no COM object, so that its releases are not left to the thread's
+    /// thread-local destructors.
+    pub fn leave(self) {
+        crate::com::leave_mta();
+    }
+}
+
+/// A COM object of the multithreaded apartment, which may cross to another
+/// thread in it. It is made and opened only with an [`Mta`], so no thread
+/// outside the apartment calls it. A clone is an `AddRef`, which COM's
+/// proxy answers in this process, and a drop a `Release`, made on whichever
+/// thread drops it: the reader's threads that hold one are all in the
+/// apartment.
+#[derive(Clone, Debug)]
+pub struct InMta<T> {
+    object: T,
+}
+
+// SAFETY: an object made in the multithreaded apartment may be called from
+// any thread in it (the module comment): `InMta` is made only on such a
+// thread (`InMta::new` takes its `Mta`), and opened only on one
+// (`InMta::get` takes its `Mta`), and the apartment outlives every value by
+// the setup's hold.
+unsafe impl<T> Send for InMta<T> {}
+
+impl<T> InMta<T> {
+    /// `object`, made on this thread, in the apartment.
+    pub const fn new(_: &Mta, object: T) -> Self {
+        Self { object }
+    }
+
+    /// The object, to call on this thread, in the apartment.
+    pub const fn get(&self, _: &Mta) -> &T {
+        &self.object
+    }
+
+    /// The object, to keep on this thread, in the apartment.
+    pub fn into_inner(self, _: &Mta) -> T {
+        self.object
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::UI::Accessibility::IUIAutomationElement;
+
+    use super::{InMta, Mta};
+
+    /// An element made on one thread of the apartment is read on another,
+    /// as a worker reads an element a callback thread heard.
+    #[test]
+    fn an_element_crosses_to_another_thread_of_the_apartment() {
+        let made = std::thread::spawn(|| {
+            let mta = Mta::join().expect("the apartment");
+            let uia = crate::Uia::new().expect("a client");
+            let root = uia.root_element().expect("the desktop's root");
+            let read = crate::runtime_id(&root).expect("its runtime id");
+            let sent = InMta::new(&mta, root);
+            drop(uia);
+            mta.leave();
+            (sent, read)
+        })
+        .join()
+        .expect("the making thread");
+        let (made, read) = made;
+        let runtime = std::thread::spawn(move || {
+            let mta = Mta::join().expect("the apartment");
+            let element: IUIAutomationElement = made.into_inner(&mta);
+            let runtime = crate::runtime_id(&element).expect("its runtime id");
+            drop(element);
+            mta.leave();
+            runtime
+        })
+        .join()
+        .expect("the reading thread");
+        assert_eq!(runtime, read);
+    }
+}
