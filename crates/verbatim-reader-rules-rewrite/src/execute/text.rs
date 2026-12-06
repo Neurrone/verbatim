@@ -143,7 +143,7 @@ impl<P: Platform> Segment<'_, P> {
                     && let Ok(text) = text_of(platform, &node)
                     && text.platform.document(text.element).is_err()
                 {
-                    node = self.by_id(platform, adopt)?;
+                    node = self.node_by_id(platform, adopt)?;
                 }
                 let read = Self::caret(platform, &node, step.char_offset)?;
                 (node, Raw::Caret(read))

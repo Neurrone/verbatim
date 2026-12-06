@@ -964,3 +964,100 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
     assert_eq!(shown.text, "PS> dir\r\nfruit\r\nveg\r\n");
     served.bench.no_misses();
 }
+
+/// A window read through MSAA, as Core asks its provider probe.
+fn msaa_window(window: u64) -> Subject {
+    Subject::Window {
+        which: WindowOf::Handle(WindowHandle(window)),
+        backend: Backend::Msaa,
+        visible: false,
+    }
+}
+
+fn read_of(subject: Subject, set: Vec<PropertyId>) -> BatchStep {
+    step(Op::Read(Box::new(Read { subject, set })))
+}
+
+/// The provider probe is the window's own fact, read with no MSAA object,
+/// as NVDA's `isUIAWindow` reads it: the world records no object of the
+/// document's window, and the read misses none.
+#[test]
+fn a_windows_provider_is_read_with_no_msaa_object() {
+    let mut served = Served::new(0);
+    let set = vec![PropertyId::UiaProvider, PropertyId::WindowClass];
+    let done = served.ask(1, vec![read_of(msaa_window(31), set)]);
+    let [Done::Read(read)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    let Some(PropertyValue::Probe(probe)) = value(&read.values, PropertyId::UiaProvider) else {
+        panic!("{read:?}");
+    };
+    assert_eq!(
+        probe.answer,
+        verbatim_model::request::ProviderAnswer::Provider
+    );
+    let class = value(&read.values, PropertyId::WindowClass);
+    assert_eq!(
+        class,
+        Some(&PropertyValue::Text("RichEditD2DPT".to_owned()))
+    );
+    served.bench.no_misses();
+}
+
+/// A property of the window's object itself fetches the object.
+#[test]
+fn a_windows_own_property_is_read_from_its_msaa_object() {
+    let mut served = Served::new(0);
+    let done = served.ask(1, vec![read_of(msaa_window(33), vec![PropertyId::Name])]);
+    let [Done::Read(read)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    let name = value(&read.values, PropertyId::Name);
+    assert_eq!(name, Some(&PropertyValue::Text("Folders".to_owned())));
+    served.bench.no_misses();
+}
+
+/// An empty read keeps the window's object unfetched, and a later step
+/// that names it fetches it, as a step on any MSAA node reads it.
+#[test]
+fn a_kept_windows_object_is_fetched_by_the_step_that_needs_it() {
+    let mut served = Served::new(0);
+    let child = step(Op::Related(Box::new(Related {
+        subject: Subject::Result(StepPlace(0)),
+        relation: Relation::FirstChild,
+        set: vec![PropertyId::Name],
+    })));
+    let done = served.ask(1, vec![read_of(msaa_window(33), Vec::new()), child]);
+    let [Done::Read(window), Done::Related(children)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    assert_eq!(window.window.handle, WindowHandle(33));
+    let names: Vec<_> = children
+        .iter()
+        .map(|read| value(&read.values, PropertyId::Name))
+        .collect();
+    assert_eq!(names, [Some(&PropertyValue::Text("Fruit".to_owned()))]);
+    let is = step(Op::IsOneOf(Box::new(IsOneOf {
+        subject: item(0),
+        equal: Some(window.node.clone()),
+        at_address: Vec::new(),
+    })));
+    let done = served.ask(2, vec![is]);
+    assert_eq!(text(&done), text(&[Done::IsOneOf(Some(0))]));
+    served.bench.no_misses();
+}
+
+/// A window that is not there is no object, even with nothing to read.
+#[test]
+fn a_window_that_is_not_there_is_no_object() {
+    let mut served = Served::new(0);
+    served.send(1, vec![read_of(msaa_window(99), Vec::new())]);
+    served.work();
+    let sent = served.bench.sent().pop().expect("an answer");
+    let Part::Final(Outcome::Result(results)) = sent.part else {
+        panic!("{sent:?}");
+    };
+    let [StepOutcome::NotThere(Missing::Object)] = results.steps.as_slice() else {
+        panic!("{results:?}");
+    };
+}

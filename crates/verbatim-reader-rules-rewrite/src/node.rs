@@ -8,7 +8,7 @@ use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, NodeWindow, Probe, ProgramOf, RouteStep};
 use verbatim_model::{Backend, WindowHandle};
 
-use crate::arena::{Arena, Held, Names, Node};
+use crate::arena::{Arena, Held, Names, Node, WindowNode};
 use crate::platform::{Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk};
 use crate::values::{Object, own_window, uia};
 
@@ -35,6 +35,15 @@ pub(crate) struct Crossing<'a> {
     pub(crate) stops_at_msaa: bool,
     /// The probes it made of windows neither class nor verdict decided.
     pub(crate) probes: Vec<Probe>,
+}
+
+/// What a subject names: a node, or a window's own MSAA object not yet
+/// fetched, which a step that needs the object fetches
+/// ([`Finder::client`]).
+#[derive(Debug)]
+pub(crate) enum Reached<P: Platform> {
+    Node(Node<P>),
+    Window(WindowNode),
 }
 
 /// The object one step above another, by the API of its window.
@@ -188,16 +197,32 @@ impl<P: Platform> Finder<'_, P> {
     /// Checks that a kept MSAA object's window is the one it was read in:
     /// Windows gives a destroyed window's handle to a new one.
     pub(crate) fn still(&mut self, node: &Node<P>) -> Call<()> {
-        if let Object::Msaa(_) = node.object {
-            let (window, class) = place(self.platform, node.window.handle)?;
-            let same = window.process == node.window.process
-                && window.thread == node.window.thread
-                && class == node.class;
-            if !same {
-                return Err(CallError::Gone);
-            }
+        match node.object {
+            Object::Msaa(_) => self.still_at(&node.window, &node.class),
+            Object::Uia(_) => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Checks that a window read through MSAA is the one at its handle now.
+    pub(crate) fn still_at(&mut self, was: &NodeWindow, class: &str) -> Call<()> {
+        let (window, now) = place(self.platform, was.handle)?;
+        let same = window.process == was.process && window.thread == was.thread && now == class;
+        if same { Ok(()) } else { Err(CallError::Gone) }
+    }
+
+    /// The window's own MSAA object, fetched: its client object, as a
+    /// window subject read through MSAA names it.
+    pub(crate) fn client(&mut self, window: &WindowNode) -> Call<Node<P>> {
+        let ids = MsaaIds {
+            window: window.window.handle,
+            object: CLIENT,
+            child: 0,
+        };
+        Ok(Node {
+            object: Object::Msaa(self.platform.object(ids)?),
+            window: window.window,
+            class: window.class.clone(),
+        })
     }
 
     /// The MSAA object `ids` names, redirected as `redirect` says.
@@ -252,13 +277,14 @@ impl<P: Platform> Finder<'_, P> {
         self.node(Object::Uia(element))
     }
 
-    /// A window's own object; `None` for a kind of name not served.
+    /// A window's own object; `None` for a kind of name not served. One
+    /// read through MSAA is not fetched until a step needs it.
     pub(crate) fn window(
         &mut self,
         which: &WindowOf,
         backend: Backend,
         visible: bool,
-    ) -> Option<Call<Node<P>>> {
+    ) -> Option<Call<Reached<P>>> {
         let window = match which {
             WindowOf::Handle(window) => Some(*window),
             WindowOf::TopLevelOf(window) => self.platform.ancestor(*window, Ancestor::Root),
@@ -272,21 +298,18 @@ impl<P: Platform> Finder<'_, P> {
             if visible && !facts.visible {
                 return Err(CallError::Gone);
             }
-            let object = match backend {
-                Backend::Uia => Object::Uia(
-                    self.platform
-                        .window_element(window, &[uia::NATIVE_WINDOW])?,
-                ),
-                Backend::Msaa => {
-                    let ids = MsaaIds {
-                        window,
-                        object: CLIENT,
-                        child: 0,
-                    };
-                    Object::Msaa(self.platform.object(ids)?)
+            Ok(match backend {
+                Backend::Uia => {
+                    let element = self
+                        .platform
+                        .window_element(window, &[uia::NATIVE_WINDOW])?;
+                    Reached::Node(self.node_in(Object::Uia(element), window)?)
                 }
-            };
-            self.node_in(object, window)
+                Backend::Msaa => {
+                    let (window, class) = place(self.platform, window)?;
+                    Reached::Window(WindowNode { window, class })
+                }
+            })
         }))
     }
 
@@ -607,6 +630,14 @@ impl<P: Platform> Finder<'_, P> {
                 Known::Window(window) => own == Some(*window),
                 Known::Node(known) => match self.arena.get(known.id(), self.names) {
                     Some(Held::Node(known)) => self.same(node, &known)?,
+                    // A window's object that has gone is not met, as a
+                    // node released is not; a fetch not made fails the
+                    // walk, which compared nothing.
+                    Some(Held::Window(known)) => match self.client(&known) {
+                        Ok(known) => self.same(node, &known)?,
+                        Err(CallError::Gone) => false,
+                        Err(error) => return Err(error),
+                    },
                     _ => false,
                 },
             };

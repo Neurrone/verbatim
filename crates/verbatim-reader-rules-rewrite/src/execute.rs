@@ -20,9 +20,9 @@ use verbatim_model::peer::{Bound, Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
 use verbatim_model::request::NodeWindow;
 
-use crate::arena::{Arena, Held, Names, Node};
+use crate::arena::{Arena, Held, Names, Node, WindowNode};
 use crate::event::read_program;
-use crate::node::{Crossing, Finder};
+use crate::node::{Crossing, Finder, Reached};
 use crate::platform::{self, CallError, Platform, Transit};
 use crate::run::{Found, Opened, Owners, Run};
 use crate::text::Miss;
@@ -358,11 +358,11 @@ impl<P: Platform> Segment<'_, P> {
         }
         Ok(match &step.op {
             Op::Read(step) => {
-                let subject = self.one(platform, &step.subject)?;
+                let subject = self.one_reached(platform, &step.subject)?;
                 Done::Read(self.read(platform, subject, &step.set, found)?)
             }
             Op::Test(step) => {
-                let subject = self.one(platform, &step.subject)?;
+                let subject = self.one_reached(platform, &step.subject)?;
                 let set = step.matcher.properties();
                 let node = self.read(platform, subject, &set, found)?;
                 let matched = matches(&step.matcher, &node.values)?;
@@ -403,26 +403,7 @@ impl<P: Platform> Segment<'_, P> {
                 })
             }
             Op::IsOneOf(step) => {
-                let node = self.one(platform, &step.subject)?;
-                let equal = step.equal.iter().map(|name| (name, false));
-                let names = equal.chain(step.at_address.iter().map(|name| (name, true)));
-                let mut which = None;
-                for (place, (name, at_address)) in (0..).zip(names) {
-                    // A node no longer kept is none the subject is.
-                    let Some(Held::Node(known)) = self.held(name.id()) else {
-                        continue;
-                    };
-                    let mut finder = self.finder(platform);
-                    let is = if at_address {
-                        finder.at_address(&node, &known)?
-                    } else {
-                        finder.same(&node, &known)?
-                    };
-                    if is {
-                        which = Some(place);
-                        break;
-                    }
-                }
+                let which = self.is_one_of(platform, step)?;
                 found.holds = which.is_some();
                 Done::IsOneOf(which)
             }
@@ -433,8 +414,13 @@ impl<P: Platform> Segment<'_, P> {
                 };
                 let mut elements = Vec::new();
                 for followed in [Some(node), extra.as_ref()].into_iter().flatten() {
-                    // The listener hears the events of an MSAA object.
-                    if let Object::Uia(element) = self.by_id(platform, followed)?.object {
+                    // The listener hears the events of an MSAA object, and
+                    // of a window's, which is not fetched.
+                    if let Reached::Node(Node {
+                        object: Object::Uia(element),
+                        ..
+                    }) = self.by_id(platform, followed)?
+                    {
                         elements.push(Transit::of(element));
                     }
                 }
@@ -446,6 +432,41 @@ impl<P: Platform> Segment<'_, P> {
             }
             op => return self.text_step(platform, op, found),
         })
+    }
+
+    /// Which of the nodes Core names the subject is.
+    fn is_one_of(
+        &mut self,
+        platform: &mut P,
+        step: &verbatim_model::peer::batch::IsOneOf,
+    ) -> Answered<Option<u32>> {
+        let node = self.one(platform, &step.subject)?;
+        let equal = step.equal.iter().map(|name| (name, false));
+        let names = equal.chain(step.at_address.iter().map(|name| (name, true)));
+        for (place, (name, at_address)) in (0..).zip(names) {
+            // A node no longer kept, or a window's object gone, is none the
+            // subject is; a fetch not made fails the step, which compared
+            // nothing.
+            let known = match self.held(name.id()) {
+                Some(Held::Node(known)) => known,
+                Some(Held::Window(known)) => match self.finder(platform).client(&known) {
+                    Ok(known) => known,
+                    Err(CallError::Gone) => continue,
+                    Err(error) => return Err(error.into()),
+                },
+                _ => continue,
+            };
+            let mut finder = self.finder(platform);
+            let is = if at_address {
+                finder.at_address(&node, &known)?
+            } else {
+                finder.same(&node, &known)?
+            };
+            if is {
+                return Ok(Some(place));
+            }
+        }
+        Ok(None)
     }
 
     fn held(&self, id: Id) -> Option<Held<P>> {
@@ -460,9 +481,10 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// The node an earlier step found.
-    fn kept(&self, id: Id) -> Answered<Node<P>> {
+    fn kept(&self, id: Id) -> Answered<Reached<P>> {
         match self.held(id) {
-            Some(Held::Node(node)) => Ok(node),
+            Some(Held::Node(node)) => Ok(Reached::Node(node)),
+            Some(Held::Window(window)) => Ok(Reached::Window(window)),
             _ => Err(Unanswered::NotThere(Missing::Object)),
         }
     }
@@ -472,8 +494,32 @@ impl<P: Platform> Segment<'_, P> {
         first.ok_or(Unanswered::NotThere(Missing::Object))
     }
 
-    /// The objects a subject names.
+    /// What a subject names first, a window's object not fetched.
+    fn one_reached(&mut self, platform: &mut P, subject: &Subject) -> Answered<Reached<P>> {
+        let first = self.reached(platform, subject)?.into_iter().next();
+        first.ok_or(Unanswered::NotThere(Missing::Object))
+    }
+
+    /// The objects a subject names, a window's own fetched.
     fn subjects(&mut self, platform: &mut P, subject: &Subject) -> Answered<Vec<Node<P>>> {
+        let reached = self.reached(platform, subject)?;
+        reached
+            .into_iter()
+            .map(|reached| self.fetch(platform, reached))
+            .collect()
+    }
+
+    /// A node, a window's own object fetched: the one fetch of it, whose
+    /// failure is the call's.
+    fn fetch(&mut self, platform: &mut P, reached: Reached<P>) -> Answered<Node<P>> {
+        match reached {
+            Reached::Node(node) => Ok(node),
+            Reached::Window(window) => Ok(self.finder(platform).client(&window)?),
+        }
+    }
+
+    /// What a subject names, a window's own object not fetched.
+    fn reached(&mut self, platform: &mut P, subject: &Subject) -> Answered<Vec<Reached<P>>> {
         let found = match subject {
             Subject::Node(name) => return Ok(vec![self.by_id(platform, name)?]),
             Subject::Token(name, _) => return Ok(vec![self.by_id(platform, name)?]),
@@ -486,8 +532,11 @@ impl<P: Platform> Segment<'_, P> {
                 let id = *id.ok_or(Unanswered::NotThere(Missing::Object))?;
                 return Ok(vec![self.kept(id)?]);
             }
-            Subject::Msaa { ids, redirect } => self.finder(platform).msaa(*ids, *redirect),
-            Subject::Route(route) => self.finder(platform).route(route),
+            Subject::Msaa { ids, redirect } => self
+                .finder(platform)
+                .msaa(*ids, *redirect)
+                .map(Reached::Node),
+            Subject::Route(route) => self.finder(platform).route(route).map(Reached::Node),
             Subject::Window {
                 which,
                 backend,
@@ -496,17 +545,36 @@ impl<P: Platform> Segment<'_, P> {
                 let found = self.finder(platform).window(which, *backend, *visible);
                 found.ok_or(UNSUPPORTED)?
             }
-            Subject::Focus(_) => self.finder(platform).focus(),
+            Subject::Focus(_) => self.finder(platform).focus().map(Reached::Node),
         };
         Ok(vec![found?])
     }
 
-    fn by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Node<P>> {
-        let Some(Held::Node(node)) = self.held(name.id()) else {
-            return Err(GONE);
+    /// What a kept id names, checked to be still there; a window's own
+    /// object is checked by its window's place, as an MSAA node is, and not
+    /// fetched.
+    fn by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Reached<P>> {
+        let reached = match self.held(name.id()) {
+            Some(Held::Node(node)) => {
+                self.finder(platform).still(&node).map_err(|_| GONE)?;
+                Reached::Node(node)
+            }
+            Some(Held::Window(window)) => {
+                let still = self
+                    .finder(platform)
+                    .still_at(&window.window, &window.class);
+                still.map_err(|_| GONE)?;
+                Reached::Window(window)
+            }
+            _ => return Err(GONE),
         };
-        self.finder(platform).still(&node).map_err(|_| GONE)?;
-        Ok(node)
+        Ok(reached)
+    }
+
+    /// The node a kept id names, a window's own object fetched.
+    pub(crate) fn node_by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Node<P>> {
+        let reached = self.by_id(platform, name)?;
+        self.fetch(platform, reached)
     }
 
     /// What an earlier step found.
@@ -519,14 +587,25 @@ impl<P: Platform> Segment<'_, P> {
         found.ok_or(Unanswered::Failed)
     }
 
-    /// Reads an object for the answer, an element's properties together.
+    /// Reads an object for the answer, an element's properties together. A
+    /// window's own object is fetched only when a property in `set` needs
+    /// it, not for the window's facts alone, nor for an empty set.
     fn read(
         &mut self,
         platform: &mut P,
-        mut node: Node<P>,
+        reached: Reached<P>,
         set: &[PropertyId],
         found: &mut Found,
     ) -> Answered<NodeRead> {
+        let mut node = match reached {
+            Reached::Node(node) => node,
+            Reached::Window(window) => {
+                if let Some(values) = values::read_window(platform, window.window.handle, set) {
+                    return Ok(self.read_window(window, values?, found));
+                }
+                self.finder(platform).client(&window)?
+            }
+        };
         if let Object::Uia(element) = &node.object {
             node.object = Object::Uia(platform.refresh(element, &cache_for(set))?);
         }
@@ -587,6 +666,24 @@ impl<P: Platform> Segment<'_, P> {
             window,
             values,
         })
+    }
+
+    /// Keeps a window's own object read with no fetch, for the answer.
+    fn read_window(
+        &mut self,
+        window: WindowNode,
+        values: PropertyValues,
+        found: &mut Found,
+    ) -> NodeRead {
+        let place = window.window;
+        let id = self.keep(Held::Window(window));
+        found.nodes.push(id);
+        found.holds = true;
+        NodeRead {
+            node: IdRef::sent(id, Some(place)),
+            window: place,
+            values,
+        }
     }
 
     /// Visits a node and what is under it.

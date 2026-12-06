@@ -34,10 +34,24 @@ pub(crate) struct Node<P: Platform> {
     pub(crate) class: String,
 }
 
+/// A window's own MSAA object, named by its window and not fetched: what
+/// a window subject read through MSAA is until a step needs the object, so
+/// that a read of the window's facts makes no call into the application,
+/// as NVDA's `isUIAWindow` reads none.
+#[derive(Clone, Debug)]
+pub(crate) struct WindowNode {
+    pub(crate) window: NodeWindow,
+    /// Its class, part of what tells its window from a later one at its
+    /// handle.
+    pub(crate) class: String,
+}
+
 /// An object a worker keeps.
 #[derive(Debug)]
 pub(crate) enum Held<P: Platform> {
     Node(Node<P>),
+    /// A window's own MSAA object, not fetched.
+    Window(WindowNode),
     /// The start of a text that was read.
     Point {
         at: P::Range,
@@ -62,6 +76,7 @@ impl<P: Platform> Clone for Held<P> {
     fn clone(&self) -> Self {
         match self {
             Self::Node(node) => Self::Node(node.clone()),
+            Self::Window(window) => Self::Window(window.clone()),
             Self::Point { at, text } => Self::Point {
                 at: at.clone(),
                 text: text.clone(),

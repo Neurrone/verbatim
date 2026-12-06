@@ -72,6 +72,18 @@ reading ahead stops, and `text_range_unit` for the units UI Automation has.
 Every read gives a new id. `IsOneOf` and an ancestor walk's end compare objects by NVDA's equality
 (`Finder::same`).
 
+A window subject read through MSAA names the window's client object, which
+is not fetched until a step needs it (`Reached::Window`, kept as
+`Held::Window`).
+- **`Read` and `Test`** read a set of the window's own facts with no call
+  into the application (`values::read_window`), as NVDA's `isUIAWindow`
+  probes the handle alone. Those facts are its window, process, class,
+  visibility and provider probe. An empty set needs no object either.
+- **Other steps** fetch the object through `Finder::client`, the one fetch.
+  A failed fetch is the call's own error, except where a kept window object
+  is compared: in `IsOneOf` and at a walk's end a gone one is "not that
+  one", as a released node is.
+
 `Finder::parent` is every parent step, NVDA's `parent` with
 `correctAPIForRelation`: from an element, the API changes only where the
 parent is its own window's root and that window is not the element's; from

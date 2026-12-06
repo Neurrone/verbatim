@@ -1524,16 +1524,16 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
         let backend = if let Some(backend) = standing {
             backend
         } else {
-            // The window's client object carries the property: the
-            // event's object may be one the window serves only to
-            // MSAA's event lookup.
+            // The probe is the window's own fact, read by its handle with
+            // no MSAA object, as NVDA's `isUIAWindow` reads it
+            // (`IAccessibleHandler/__init__.py` 577).
             let subject = Subject::Window {
                 which: WindowOf::Handle(ids.window),
                 backend: Backend::Msaa,
                 visible: false,
             };
             let read = cx.ask(Thing::from(event), ReadStep::<ProviderRead>::of(subject));
-            // The outpost answers the probe for every MSAA object, and fails
+            // The outpost answers the probe for every window, and fails
             // the read when the window has gone: an answer without it is
             // malformed, and ends the job, as an exception raised in NVDA's
             // check ends its event's handling (576). A probe that timed out
