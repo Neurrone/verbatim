@@ -48,6 +48,7 @@ Decisions waiting for Dickson:
 - [x] Configuration profiles' stack in Core: the user's chosen profile, say-all's trigger and each program's on the focus line, read through at each setting's read (`crates/verbatim-core-rewrite/src/machinery/settings.rs`, `stack` and `get`).
 - [ ] Configuration profiles' management: creating, renaming and deleting them, choosing their triggers, and suspending the triggers, with the dialogs and commands below.
 - [ ] Localized UI shipped in at least two languages.
+- [ ] Generated tests for loading and applying settings over arbitrary files and values: no panic, and every value used, clamped or refused with a warning (Dickson, 2026-11-05).
 - [ ] An earcon theme beside the default theme, which matches NVDA's defaults plus Verbatim's own cues and the error sound for a spelling error (decided 2026-10-07).
 - [ ] Themes switched at run time with no restart, and themes as packages from extensions.
 - [ ] Pattern matching in dictionaries runs in linear time: only the `regex` crate, rules needing lookaround rewritten as two passes, patterns from users and extensions compiled with a size limit ([security model](../design/security-model.md), J2).
@@ -295,6 +296,7 @@ NVDA's behaviours follow, by area. Document formatting settings map onto the the
 ## Verification
 
 - Scenarios, each recorded with NVDA and Verbatim and run live: cycling the symbol level and reading punctuation in text and in a terminal prompt; a speech dictionary entry applied; a page in two languages read with automatic language switching on and off; a profile triggered by an application and by say-all, and a manual profile; input help naming commands and a layer; a remapped gesture; each document formatting toggle reported; mouse tracking over a list and over text; an IME candidate list (Microsoft Pinyin or Japanese IME) and a composed Vietnamese Telex word; the earcon theme's slider earcon and spelling-error sound.
+- Generated tests over settings files and values, as absorbed above.
 - The real-API matrix cells this phase fills: UI Automation's culture per text range and IAccessible2's language attribute; point-to-element and point-to-text by UI Automation and MSAA; the IME's composition and candidate reads.
 - Live applications: Notepad and a browser for languages and formatting, the Windows IMEs for composition, and Settings for touch where a touch screen or touch injection is on the runner.
 
