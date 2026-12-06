@@ -1104,8 +1104,7 @@ impl crate::Core {
     /// the menu item `kept`. A control with no identity never is.
     // TODO(port): the foreground object's speech is kept too
     // (`isForegroundObject`), once Core has a foreground record
-    // (`docs/parity/focus-events.md`, "When speech is cut off, and
-    // cancellation of expired focus speech").
+    // (`docs/roadmap/skeleton.md`, "The slice's foundation").
     fn expired(&self, kept: Option<&Identity>) -> Vec<UtteranceId> {
         let line = self.focus.line();
         self.utterances.expired(|subject| match subject {

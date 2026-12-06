@@ -19,7 +19,7 @@ A design comes first only for complex work beyond NVDA; a straight port follows 
 
 - Terminals: the rebuild on NVDA's loop, starting from [the terminal rebuild study](../design/terminal-rebuild.md) and [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), with its state table, one adversarial review and Dickson's approval. It must decide the `owed` field's shape (Claude's), and how the monitor learns that one Windows Terminal tab has ended, since a terminal's model is dropped when its terminal ends (Dickson, 2026-12-04) and no message says a tab closed.
 - Keys: every caret and editing key beyond the prototype's one, on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core's key line sends the key and Core asks the watch, with the hook's 150 ms release covering every case (Dickson, 2026-12-04; skeleton phase, "The prototype").
-- The speech process as one root: one record per utterance, one form of cancel, the interrupt-and-resume priority, and say-all's resumption.
+- The speech process as one root: one record per utterance, one form of cancel, the interrupt-and-resume priority, say-all's resumption, and the cull of expired focus speech judged when each utterance's turn comes ("Speech and audio" below).
 - Outpost retirement: the supervisor root's states for retirement on evidence, backoff and the listener's restart.
 
 Decided: the integrity guard on held keys stays for standard users, since a standard user's UIAccess program runs at medium integrity and cannot reach elevated windows, as Microsoft documents and as holds for NVDA (Dickson, 2026-12-03).
@@ -30,7 +30,8 @@ Decisions waiting for Dickson:
 - Terminals: whether a key's ownership of output rests on firmer evidence than its time window, given a program's status row redrawn within 300 ms of a silent key is spoken ahead of the queued output ([the evidence](../../experiments/a-redraw-in-a-keys-window-is-spoken-as-its-answer/readme.md)); and Windows Terminal's typed "." shown 472 ms late, read as output and spoken "." rather than echoed "dot" (Claude, 2026-11-04, pending Dickson's acceptance).
 - Speech: the size of a long utterance's piece, a latency budget; what Verbatim does when the first OneCore activation after logon passes the synthesizer host's ten-second hang bound.
 - The lock and logon screens, a trust boundary: their placement waits for Dickson (Dickson, 2026-12-03).
-- Every new settings-file key, a public contract; `[reader] caret_move_timeout_ms` is approved (Dickson, 2026-11-19).
+- Every new settings-file key, a public contract; `[reader] caret_move_timeout_ms` is approved (Dickson, 2026-11-19). Waiting: the key that turns off the cull of expired focus speech, NVDA's `cancelExpiredFocusSpeech`.
+- Speech: whether judging the cull when an utterance's turn comes adds a kind of message between Core and the speech process, asked with the speech process's design.
 
 ## The work
 
@@ -38,10 +39,10 @@ The areas, in the order their prerequisites land (Dickson, 2026-12-06), each wit
 
 - Event intake, with applications and sleep mode: the Core lane, after the skeleton's live focus. Reference only: the old listener's NVDA-matched WinEvent filters.
 - MSAA, UI Automation and window objects: the Core lane, after the Windows `Platform`. Reuse after check: the object maps in `verbatim-ia2` and `verbatim-uia`.
-- Focus and announcements, with dialogs: the Core lane, after the objects. Reference only: old Core's announcements, changes, progress bars and focus rules, and the old reader rules' dialog text.
+- Focus and announcements, with dialogs: the Core lane, after the objects and the navigator's record. Reference only: old Core's announcements, changes, progress bars and focus rules, and the old reader rules' dialog text.
 - Text and editing, on the text interface's product half: the Core lane, after the prototype's half. Reuse after check: old Core's pure text functions, `verbatim-text`'s segmentation, and the text calls in `verbatim-ia2` and `verbatim-uia-rops`. Reference only: old Core's editing.
 - Native lists, trees and tables: the Core lane, after window-message text and MSAA objects. Reuse after check: `verbatim-ia2`'s list view. Reference only: old Core's details.
-- Review and navigation, with the review key: the Core lane, after the text interface's product half and the navigator's record, which the state plan shapes first. Reference only: old Core's review text and navigator.
+- Review and navigation, with the review key: the Core lane, after the text interface's product half and the navigator's record ("Focus and announcements" below). Reference only: old Core's review text and navigator.
 - Say-all: the Core lane, after the speech process with say-all's resumption. Reference only: old Core's say-all.
 - Keys and typing: the Core lane, after the keys design. Reuse after check: `verbatim-input` and `verbatim-input-windows`.
 - Terminals, with terminal output: the Core lane, after the terminal monitor (the skeleton's records) and the keys design. Reference only: `verbatim-text`'s terminal reading, for the kept features; today's row model is not reused.
@@ -155,7 +156,7 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 - [ ] Setting `presentation/progressBarUpdates.speechPercentageInterval`, `integer(default=10)`. `nvda/source/config/configSpec.py:149`. port: progress bars. Not in Verbatim yet.
 - [ ] Setting `presentation/progressBarUpdates.beepPercentageInterval`, `integer(default=1)`. `nvda/source/config/configSpec.py:150`. covered: audio themes' sounds. Verbatim has it: test-coverage "Themes and sounds".
 - [ ] Setting `presentation/progressBarUpdates.beepMinHZ`, `integer(default=110)`. `nvda/source/config/configSpec.py:151`. covered: audio themes' sounds. Verbatim has it: test-coverage "Themes and sounds".
-- [ ] Setting `featureFlag.cancelExpiredFocusSpeech`, `integer(0, 2, default=0)`. `nvda/source/config/configSpec.py:370`. covered: Core's focus judging and abort causes (parity/focus-events.md). Verbatim has it: test-coverage "Duplicate and ordered focus events".
+- [ ] Setting `featureFlag.cancelExpiredFocusSpeech`, `integer(0, 2, default=0)`. `nvda/source/config/configSpec.py:370`. port: the cull of expired focus speech; its settings-file key, a public contract, waits on Dickson's decision. Not in Verbatim yet: Verbatim always culls.
 
 #### MSAA objects
 
@@ -514,6 +515,9 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 ### Focus and announcements
 
+- [ ] The navigator apart from the focus, NVDA's navigator object (`nvda/source/api.py:189` to 190 and 317 to 334), and the had-focus mark, NVDA's `WAS_GAIN_FOCUS_OBJ_ATTR_NAME` (`nvda/source/eventHandler.py:196` to 211 and 234 to 235). This item shapes both in [the state plan](../porting/state.md), in the Core lane's week of 2026-12-21, and builds the navigator at the start of the week of 2026-12-28, before announcements, say-all and review. The review position's object is kept apart from the navigator, as NVDA's (`nvda/source/api.py:275` to 278); say-all's `updateCaret` puts the navigator and the review position on the line it reads (`nvda/source/speech/sayAll.py:436` to 437), so caret say-all reading on in a field the focus has left without a cut leaves them in that field; the lock saves the navigator. The had-focus mark keeps speech about an object that never had focus, which object navigation needs, since it speaks the navigator with reason `FOCUS` (`nvda/source/globalCommands.py:1683`); review uses it first, in the week of 2027-01-04.
+- [ ] The cull keeps the announcement of a focus with no identity while it is the focus or the focus's ancestor, as NVDA's `_checkIfValid` judges by `==` (`nvda/source/eventHandler.py:208` to 218): the utterance's subject keeps its node, judged with `IsOneOf` or the line's kept nodes. Asking at the commit is a call to another process, so it has a short design first. Core lane, week of 2026-12-28.
+- [ ] The cull's menu-item exception walks the item's parents live at the commit, as NVDA's `isMenuItemOfCurrentFocus` does (`nvda/source/eventHandler.py:216`), rather than judging the line as of the item's commit; a check or radio menu item counts by its IAccessible2 role, which NVDA prefers, once the IAccessible2 backend reads it.
 - [ ] Progress bars have one owner: Core asks, the listener tells, and a background application's bar is asked for only with the background setting on (Dickson, 2026-11-20). ADR 0001's "each window has one backend verdict" names the listener's verdict for bars. Spoken progress comes every 10 percent, as NVDA's does.
 - [ ] Background progress bar reporting with its setting, off by default as NVDA's (Dickson, 2026-10-10).
 - [ ] The dialog read once shown is built by postponement (Dickson, 2026-11-20); a dialog's text is gathered again after a visit to a window that raised no focus.
@@ -531,7 +535,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] File Explorer's checks in its recordings: the listener's first nearest-window lookup on a busy File Explorer measured on GitHub's runner (Dickson, 2026-10-21); an item's window title lagging its folder; a late focus on the `DirectUIHWND` pane, captured with NVDA first if heard.
 - [ ] An MSAA focus's `accFocus` asked again until it answers the same object, as NVDA's focus handling does (`nvda/source/IAccessibleHandler/__init__.py:746`).
 - [ ] A run of MSAA focus events that another kind of event ends handled as NVDA's event pump does, the newest first until one is valid (`nvda/source/IAccessibleHandler/__init__.py:1064`).
-- [ ] Foreground events for Program Manager and the taskbar's window dropped by class, so returning to the desktop does not say "Program Manager" (`nvda/source/IAccessibleHandler/internalWinEventHandler.py:166`).
+- [x] Foreground events for Program Manager and the taskbar's window dropped by class, so returning to the desktop does not say "Program Manager" (`nvda/source/IAccessibleHandler/internalWinEventHandler.py:166`).
 - [ ] "selected" left unsaid on a selectable item that is its container's only selected item, the count from UI Automation's `ItemCount` (`nvda/source/speech/speech.py:812`, `nvda/source/NVDAObjects/UIA/__init__.py:1718`).
 - [ ] A UI Automation element's read-only state taken from its text pattern's document range when it does not support `ValueIsReadOnly` (`nvda/source/NVDAObjects/UIA/__init__.py:2106`).
 - [ ] Notepad's window said again when its title changes to the file it opened, and the tab that takes a closed tab's place said.
@@ -604,6 +608,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] An audit of the speech and audio pipeline against NVDA: for each step the rule, the order, what happens on a slow or failed engine and what is heard, across priorities and cancellation, the culling of expired focus speech, index marks and say-all's continuation, the synthesizer host and the mixer.
 - [ ] When anything handed on has expired, everything handed on stops and the still-valid utterances are handed on again, as NVDA's speech manager does, so a valid say-all chunk never ends cancelled or twice (Dickson, 2026-10-29).
 - [ ] The culling's menu-item clause judged for every waiting utterance, as NVDA does.
+- [ ] The cull of expired focus speech judged when each utterance's turn comes, as NVDA checks each utterance's validity as it pushes it (`nvda/source/speech/manager.py:496` to 510, 246 and 704) as well as at the focus (`nvda/source/eventHandler.py:400`), so that a later commit that makes the subject current again keeps its waiting speech. It is decided in the speech process's design, in the Windows lane's week of 2026-12-21, since it changes who decides the fact; a new kind of message it may need is Dickson's.
 - [ ] An interrupting priority that resumes: a MostRecent or ImportantMostRecent UI Automation notification during say-all is spoken at once and say-all resumes where it was, as NVDA's NOW priority (`nvda/source/NVDAObjects/UIA/__init__.py:2546`, `nvda/source/speech/priorities.py:22`, `nvda/source/speech/manager.py:257`) (Dickson, 2026-11-03); say-all pauses in the same step that emits the notification.
 - [ ] An MSAA alert (an alert-role object raising its alert event) spoken at NOW priority, interrupting queued speech (`nvda/source/NVDAObjects/IAccessible/__init__.py:2025`; Dickson, 2026-11-19).
 - [ ] Long utterances: with OneCore and eSpeak NG, the time to first audio, the host's memory and that cancelling stops it, measured for a text of 100,000 characters; if that confirms OneCore synthesizing a whole utterance first, long utterances go to the synthesizer in pieces split at sentence or clause boundaries, each synthesized while the one before plays, every piece keeping its marks (Dickson, 2026-11-09).

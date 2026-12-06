@@ -60,11 +60,20 @@ The shells come before the rest of the skeleton's work, which builds on a live f
 - [x] Core's queue and async driver: jobs run one at a time, waits only through `cx.ask` and the approved waits ("run what's pending", which runs the entries waiting then, and nothing that arrives later, inside the wait and resumes the paused job before anything else, as NVDA's pump nests, and a wait for blocking work on Core's side); the step-runner one small module; dumps naming the line each job waits at.
 - [ ] Records as [the state plan](../porting/state.md) shapes them: each owner's lifecycle outermost, each variant holding the fields valid in it; queue first, only the running job writing Core's records and the driver only its own out of turn (Dickson, 2026-12-04); a request's or due's ticket in the variant that awaits it, whose drop cancels it, its job in the line included (Claude, 2026-12-05); the terminal monitor, owner of every terminal's model, the one monitor this phase builds; one map and one removal per owner; each focus-line entry's behaviours and their facts, chosen at its commit; sleep mode a field of the application's record.
 - [ ] Out-of-turn input as NVDA: a key's speech cut a queued job, say-all stopping inside it, and a modifier's cut of another kind than `Command`, so that Control after Down Arrow does not end its caret watch; a desktop switch a queued focus that ends a caret watch and no other wait.
-- [ ] Tickets, kinds of job and the front view: every request has exactly one answer path, Core's one request mechanism; dropping the owner's ticket cancels the request; a half-second check gives up what the user has left.
-- [ ] Release by held views computed from Core's references.
+- [x] Tickets, kinds of job and the front view: every request has exactly one answer path, Core's one request mechanism; dropping the owner's ticket cancels the request; a half-second check gives up what the user has left.
+- [x] Release by held views computed from Core's references.
 - [ ] `features.rs`, the one central list declaring the enums features extend; `machinery/` and `features/<area>/` folders; built-in extensions under `extensions/builtin/<module>/` with their own `locale/` folders.
 - [x] Per-read types generated from the property table, so a property not asked for does not compile.
 - [ ] Phrases defined where spoken with `msg!`, the English file generated and other languages checked against its keys.
+
+### The slice's foundation
+
+What the slice's focus and caret key build on, in the Core lane's week of 2026-12-14 unless an item says otherwise ([the roadmap](../roadmap.md), "Weekly plan").
+
+- [ ] The foreground record, `Foreground` as [the state plan](../porting/state.md) shapes it, with the slice's intake: a foreground event on a window with no focus pending inside it taken as a focus on the window's object (`nvda/source/IAccessibleHandler/__init__.py:816` to 860); the focus commit's foreground steps when the difference level is at most 1, `objectInForeground`, `setForegroundObject` and `event_foreground` (`nvda/source/eventHandler.py:402` to 413), so the focus inside a window brought to the front meets the window in its line and enters only what lies below it; and the cull keeping the foreground object's speech (`isForegroundObject`). Reading the foreground needs no new batch step: `WindowOf::Foreground` exists (`crates/verbatim-model/src/batch.rs`).
+- [ ] The last queued focus, `LastQueuedFocus` as the state plan shapes it, the driver's arrival bookkeeping written as each focus tell arrives, as NVDA writes `lastQueuedFocusObject` at queueing (`nvda/source/IAccessibleHandler/__init__.py:773`, 843 and 1025; `nvda/source/UIAHandler/__init__.py:902` and 1499): the repeat test, the foreground drop and the event limiter's exemption judge it, apart from the committed focus.
+- [ ] Focus speech itself, NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py:2013`), with the properties each reason allows (`_objectSpeech_calculateAllowedProps`, 937 to 1022), so that the announcement speaks what it now only remembers.
+- [ ] Classic edit text through window messages, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`), for the caret, the selection and the line (`EM_GETSEL`, `EM_LINEFROMCHAR` and the calls beside them), ahead of the rest of text, in the Core lane's weeks of 2026-12-14 and 2026-12-21 (Dickson, 2026-12-06): the switching-windows recording presses a caret key in Notepad's classic text box, and review in a text box reads it. Formatting and RichEdit stay in the product phase.
 
 ### Checks from the first commit
 
@@ -93,7 +102,7 @@ The shells come before the rest of the skeleton's work, which builds on a live f
 - [ ] World capture: the snapshot policy, JSON Lines with a versioned header, raw calls and raw variants written with the parse applied only at replay.
 - [ ] The test corpus kept current by a one-way converter per format change and a CI load check; ad-hoc dumps carry no compatibility.
 - [ ] The cost of world capture per event at the worst case (a terminal flood, a busy web page), measured before it stays on in live runs.
-- [ ] The world server, written once in Rust with a C interface, with its conformance test.
+- [x] The world server, written once in Rust with a C interface, with its conformance test.
 
 ### Verification tooling
 
@@ -122,7 +131,7 @@ The shells come before the rest of the skeleton's work, which builds on a live f
 
 ### Porting tooling
 
-- [ ] The port list generated mechanically from NVDA's source as a superset (every script, event handler, app module, overlay class, gesture binding, setting, dialog and menu item; Dickson, 2026-12-04, for the last two), each item ported, placed in an extension or ruled out with a reason, regenerated when the NVDA pin moves.
+- [x] The port list generated mechanically from NVDA's source as a superset (every script, event handler, app module, overlay class, gesture binding, setting, dialog and menu item; Dickson, 2026-12-04, for the last two), each item ported, placed in an extension or ruled out with a reason, regenerated when the NVDA pin moves.
 - [ ] Parity per phase as one number, computed from the phase files' checklists.
 - [ ] `TODO(port)` and `PERF(port)` markers counted in CI.
 - [ ] The measure of a change: outside touches and spread against the files NVDA touches for the same behaviour.

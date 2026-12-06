@@ -18,14 +18,6 @@ Verbatim: a silent re-take in a live outpost that reads the same focus under a n
 
 **Pending** (Claude, 2026-11-27).
 
-### Caret say-all's position when the focus moves without a cut
-
-NVDA: caret say-all reads field A, and the program moves the focus to field B in the same window with no key; only a foreground change or a menu cancels speech at a focus (`NVDAObjects/__init__.py` 1358 to 1361 and 1382 to 1387), so say-all reads on in A, and at its next line `updateCaret` puts the navigator on A and the review position on A's line (`speech/sayAll.py` 436 to 437, `api.py` 286 to 287). Numpad 5 then stops say-all and says the word of A at that line.
-
-Verbatim: the navigator is the committed focus, so say-all's mark leaves the review position of B unset, and numpad 5 says B's word at its caret. Matching NVDA needs a navigator held apart from the focus, which is new state.
-
-**Pending** (Claude, 2026-12-06).
-
 ### Capitals when spelling
 
 NVDA by default raises the pitch of a capital letter only for a synthesizer that supports pitch commands, and gives any other no pitch change ([Speech](../nvda/speech.md), "Capitals when spelling"; `PitchCommand` in `speech/speech.py`).

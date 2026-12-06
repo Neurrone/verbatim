@@ -58,12 +58,6 @@ Verbatim commits the ghost as NVDA does ([ADR 0003](../../books/dev/src/referenc
 - A move to the plain window's parent or siblings meets the edge, "No containing object", "No next" or "No previous", where NVDA reaches the desktop and the neighbouring top-level windows, which Core does not read. **Approved** (Dickson, 2026-11-19).
 - The task switcher's end over a ghost plays the sound, where NVDA is silent, and the application's answering again then says its window, where NVDA says nothing (Capture 3, case 4). **Pending**: built with no recorded decision.
 
-### The foreground window in the focus's line
-
-NVDA takes a foreground event on a window with no focus pending inside it as a focus on that window's object (`IAccessibleHandler/internalWinEventHandler.py` 36, `IAccessibleHandler/__init__.py` 816 to 894), so the focus inside that follows meets it in its line, and `focusEntered` runs only for the objects below it (`eventHandler.py` 402 to 419). Bringing Notepad to the front, NVDA says "{run}.txt - Notepad", then "Text editor document alpha beta" (`switching_windows`, step 3).
-
-Verbatim has no foreground record yet, so the focus's walk meets nothing above the text box: its line enters Notepad's window object and Notepad's client, both titled "{run}.txt - Notepad" (`switching_windows_commits_each_focus_and_enters_what_it_did_not_meet`). Focus speech is not yet ported, so nothing is said for either; once it is, the title would be said for each entry NVDA does not enter. **Pending** (Claude, 2026-12-06): matching needs the foreground record, new state, not a straight port.
-
 ### A focus whose element is gone before its read
 
 NVDA waits for every call of a focus's read, and loses the name of File Explorer's placeholder element when a main-loop pass comes between the event and its handling.
@@ -80,8 +74,3 @@ NVDA culls speech for a focus no longer current on each focus change (`FocusLoss
 Verbatim:
 
 - Only in a race: a second Shift pressed before NVDA's main thread has applied the first pause pauses again, so speech stays paused, where Verbatim always resumes. **Pending**: built with no recorded decision.
-- Core judges focus speech at each commit, not at its turn, so a later commit that makes the subject current again before its waiting speech's turn comes too late: after focuses on A, then B, then A or a descendant of A, while A's first announcement waits behind other speech at B's commit, NVDA says A's first announcement at its turn, and Verbatim culls it at B's commit and says only what follows. **Pending** (Claude, 2026-12-06).
-- A focus with no identity, then its child focused or the same object committed again: NVDA keeps its announcement, by `==`, as the focus's ancestor or the focus; Verbatim culls it at the next commit, and says only the next focus's announcement. **Pending** (Claude, 2026-12-06).
-- The foreground object's speech is not kept: Core has no foreground record yet. It differs only for speech about the old foreground object when that object has left the new line and the walk met something: NVDA says it in full, and Verbatim culls it. **Pending** (Claude, 2026-12-06).
-- The menu-item exception judges the line as of the item's commit, where NVDA walks the item's parents live, and only for the focus just replaced; a check or radio menu item counts only by its MSAA role, `ROLE_SYSTEM_MENUITEM`, since its IAccessible2 role, which NVDA prefers, is not read. Where they differ, NVDA keeps the item's announcement and Verbatim culls it. **Pending** (Claude, 2026-12-06).
-- No setting turns the cull off: NVDA's advanced setting `cancelExpiredFocusSpeech` would be a settings-file entry, a public contract. NVDA with it off says every expired announcement in full; Verbatim always culls. **Pending** (Claude, 2026-12-06).

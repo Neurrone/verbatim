@@ -165,7 +165,7 @@ Each object's text is answered by one source in its reader, a `TextSource` (toda
 | UI Automation's text pattern, by plain calls | the outpost's UI Automation source | `UIATextInfo` (`NVDAObjects/UIA/__init__.py` 92 to 1141) | skeleton |
 | UI Automation's text pattern, by remote programs | the same steps, a run of fusable steps run as one program by `crates/verbatim-uia-rops` (design.md, "Reader reducers and workers") | none: NVDA makes each call | skeleton |
 | The console host and Windows Terminal | the UI Automation source with NVDA's console range rules (`NVDAObjects/UIA/winConsoleUIA.py` 39, 130 and 450) | `ConsoleUIATextInfo`, `_WinTerminalUIATextInfo` | skeleton |
-| Edit and rich edit controls' window messages | the edit control's source | `EditTextInfo` (`NVDAObjects/window/edit.py` 166 to 668) | product |
+| Edit and rich edit controls' window messages | the edit control's source | `EditTextInfo` (`NVDAObjects/window/edit.py` 166 to 668) | skeleton for an Edit control's caret, selection and line (Dickson, 2026-12-06); product for formatting and rich edit controls |
 | Scintilla's window messages; a rich edit control's object model | sources of their own; the object model's handle a `Backing::ObjectModel` element | `ScintillaTextInfo`, `ITextDocumentTextInfo` | product |
 | IAccessible2's text interface | a source over `IAccessibleText`, by offsets | `IA2TextTextInfo` (`NVDAObjects/IAccessible/__init__.py` 233 to 512) | product |
 | An object with no text interface, MSAA or UI Automation | a source over the object's basic text, its name, value and description, by offsets | `NVDAObjectTextInfo` (`NVDAObjects/__init__.py` 54 to 79) | product |
