@@ -10,8 +10,9 @@ use verbatim_world::format::{
     Value, WorldTime,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_DESKTOPSWITCH,
-    EVENT_SYSTEM_FOREGROUND, OBJID_CARET, OBJID_CLIENT, OBJID_CURSOR, OBJID_WINDOW,
+    EVENT_OBJECT_DESTROY, EVENT_OBJECT_FOCUS, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, OBJID_CARET, OBJID_CLIENT, OBJID_CURSOR,
+    OBJID_WINDOW,
 };
 
 use crate::clipboard::Clip;
@@ -20,7 +21,7 @@ use crate::elements::{Cause, Elements, Found, Tree};
 use crate::facts::{Facts, Windows};
 use crate::hooks::RawEvent;
 use crate::names;
-use crate::objects::{Objects, Written};
+use crate::objects::{Objects, Reach, Written};
 use crate::said::earliest;
 use crate::text::Sampled;
 
@@ -55,6 +56,9 @@ pub struct Capture<T: Tree, O, W> {
     /// The texts read since the focus last changed, the focused one among
     /// them.
     texts: BTreeMap<ElementId, (T::Text, Sampled<T::Text>)>,
+    /// While a step that reads nothing runs, what its events named, read
+    /// once it ends.
+    held: Option<Round<T::Node>>,
     /// What could not be recorded, so that the recording is refused.
     pub faults: Vec<String>,
 }
@@ -73,6 +77,7 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
             clip: Clip::default(),
             api,
             texts: BTreeMap::new(),
+            held: None,
             faults: Vec::new(),
         }
     }
@@ -91,15 +96,19 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         lines.extend(self.clip.read(&mut self.api));
         let round = Round {
             first: Some(t),
+            turned: Some(t),
             ..Round::default()
         };
         lines.extend(self.read(round));
         lines
     }
 
-    /// Reads what the policy asks for after what arrived.
+    /// Reads what the policy asks for after what arrived. While a step that
+    /// reads nothing runs, each event is written with what came with it, and
+    /// what it names is read when the step ends.
     pub fn round(&mut self, arrived: Vec<Arrival<T::Node>>) -> Vec<Line> {
-        let mut round = Round::default();
+        let holding = self.held.is_some();
+        let mut round = self.held.take().unwrap_or_default();
         let mut lines = Vec::new();
         for arrival in arrived {
             match arrival {
@@ -108,7 +117,8 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
                     signal,
                     mut sender,
                 } => {
-                    self.elements.sender(&mut self.tree, t, &mut sender);
+                    self.elements
+                        .sender(&mut self.tree, t, &mut sender, !holding);
                     lines.push(round.uia(t, signal, &sender, &self.elements));
                 }
                 Arrival::Win(t, raw) => {
@@ -120,31 +130,60 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
                 Arrival::Clipboard(t) => self.clip.changed(t),
             }
         }
-        lines.extend(self.read(round));
+        if holding {
+            self.held = Some(round);
+        } else {
+            lines.extend(self.read(round));
+        }
         lines
     }
 
     /// What can change with no event: the focused text, its caret and
-    /// selection, and which processes run.
+    /// selection, and which processes run. The application is not asked
+    /// while a step that reads nothing runs.
     pub fn sample(&mut self) -> Vec<Line> {
         let mut lines = Vec::new();
-        if let Some(focus) = self.elements.focus().cloned() {
-            lines.extend(self.text(&focus, None, None));
+        if !self.holding() {
+            if let Some(focus) = self.elements.focus().cloned() {
+                lines.extend(self.text(&focus, None, None));
+            }
+            let now = self.api.now();
+            lines.extend(self.control(now));
         }
-        let now = self.api.now();
-        lines.extend(self.control(now));
         lines.extend(self.facts.exits(&mut self.api));
         lines
     }
 
-    /// A step ended: the clipboard may be opened.
+    /// A step that reads nothing began
+    /// ([`verbatim_world::format::Step::reads_nothing`]).
+    pub fn hold(&mut self) {
+        self.held.get_or_insert_with(Round::default);
+    }
+
+    /// Whether a step that reads nothing runs.
+    #[must_use]
+    pub fn holding(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// A step ended: what a step that reads nothing named is read, dated from
+    /// that read's own start, so that the world never answers it earlier, and
+    /// the clipboard may be opened.
     pub fn step_ended(&mut self) -> Vec<Line> {
-        self.clip.read(&mut self.api)
+        let mut lines = match self.held.take() {
+            Some(round) => {
+                let now = self.api.now();
+                self.read(round.dated(now))
+            }
+            None => Vec::new(),
+        };
+        lines.extend(self.clip.read(&mut self.api));
+        lines
     }
 
     /// The recording ends. Answers the last lines.
     pub fn end(&mut self) -> Vec<Line> {
-        let lines = self.clip.read(&mut self.api);
+        let lines = self.step_ended();
         if self.clip.unread(&mut self.api) {
             self.faults.push("the clipboard's last text".to_owned());
         }
@@ -197,9 +236,10 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         }
         lines.extend(self.facts.read(&mut self.api, named));
         // NVDA asks for the client object of every window above the focus
-        // that UI Automation does not serve.
+        // that UI Automation does not serve, as the focus moves.
         let mut objects = round.objects;
         let above = front.into_iter().chain(focus);
+        let above = above.filter(|_| round.turned.is_some());
         for hwnd in above.flat_map(|hwnd| self.facts.chain(hwnd)) {
             for object in [OBJID_CLIENT.0, OBJID_WINDOW.0] {
                 let child = 0;
@@ -216,9 +256,11 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         let cause = Cause {
             senders: round.senders,
             turned,
+            moved: round.turned.is_some(),
             front,
         };
         let mut read = self.elements.read(&mut self.tree, &cause);
+        self.faults.append(&mut read.faults);
         if let Some(focus) = focus.filter(|focus| round.turned.is_some() && Some(*focus) != front) {
             let found = self.elements.focused(&mut self.tree, turned, focus);
             read.lines.extend(found.lines);
@@ -250,12 +292,45 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
             let kept = |id: &ElementId| Some(id) == focus || texts.iter().any(|one| one.0 == *id);
             self.texts.retain(|id, _| kept(id));
         }
+        // An event of the focused window reads the focused text, which a
+        // round where the focus did not move did not find again.
+        let focused = self.elements.focus().cloned();
+        let unfound = focused.filter(|id| texts.iter().all(|one| one.0 != *id));
+        let unfound = unfound.filter(|id| caret.is_some() && self.texts.contains_key(id));
         lines.extend(self.texts(texts, &cause, caret, &round.texts));
+        if let Some(id) = unfound {
+            lines.extend(self.text(&id, caret, round.texts.get(&id).copied()));
+        }
         let asked = caret.into_iter().chain(round.turned).min();
         let asked = asked.unwrap_or_else(|| self.api.now());
         lines.extend(self.control(asked));
+        let objects = objects.into_iter().filter_map(|(id, t)| {
+            let reach = self.reach(id)?;
+            Some((id, (t, reach)))
+        });
+        let objects = objects.collect();
         lines.extend(self.objects.read(&mut self.msaa, objects));
         lines
+    }
+
+    /// How much is read of an object an event named, none when nothing is,
+    /// by its window's facts as this round read them. NVDA drops the events
+    /// of a hung window and of one that is gone
+    /// (`IAccessibleHandler/__init__.py` 570 to 575). In a window with a UI
+    /// Automation provider of its own, only the caret's object is read, and
+    /// alone, since NVDA's walks there stay in UI Automation. NVDA decides
+    /// that by its own lists of window classes (`isUIAWindow`), which are not
+    /// copied (Claude, 2026-12-07): in a window of its bad classes that has a
+    /// provider it reads MSAA, and misses there.
+    fn reach(&self, id: ObjectId) -> Option<Reach> {
+        let window = self.facts.window(id.hwnd).filter(|window| !window.hung)?;
+        if !window.uia_server_side {
+            Some(Reach::Whole)
+        } else if id.object == OBJID_CARET.0 {
+            Some(Reach::Alone)
+        } else {
+            None
+        }
     }
 
     /// Reads the texts that events are about, and those not read before.
@@ -352,6 +427,24 @@ impl<N> Default for Round<N> {
 }
 
 impl<N: Clone> Round<N> {
+    /// The same, read for at `t` rather than as of each event: what a step
+    /// that read nothing changed is not known before it is read.
+    fn dated(self, t: WorldTime) -> Self {
+        fn at<K: Ord>(named: BTreeMap<K, WorldTime>, t: WorldTime) -> BTreeMap<K, WorldTime> {
+            named.into_keys().map(|key| (key, t)).collect()
+        }
+        let senders = self.senders.into_iter();
+        Self {
+            first: self.first.map(|_| t),
+            turned: self.turned.map(|_| t),
+            senders: senders.map(|(id, (_, node))| (id, (t, node))).collect(),
+            objects: at(self.objects, t),
+            windows: at(self.windows, t),
+            texts: at(self.texts, t),
+            spoke: self.spoke,
+        }
+    }
+
     fn reads(&mut self, t: WorldTime, turned: bool) {
         self.first = self.first.into_iter().chain([t]).min();
         if turned {
@@ -397,6 +490,8 @@ impl<N: Clone> Round<N> {
             let turned = [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_FOCUS];
             self.reads(t, turned.contains(&raw.event));
             earliest(&mut self.windows, object.hwnd, t);
+        }
+        if names_object(raw) && makes_object(raw) {
             earliest(&mut self.objects, object, t);
             // NVDA asks for the client object of one that names its window.
             if (raw.object, raw.child) == (OBJID_WINDOW.0, 0) {
@@ -425,6 +520,25 @@ fn names_object(raw: &RawEvent) -> bool {
     let about = matches!(raw.event, 0x1..=0xFF | 0x101..=0x1FF | 0x8000..=0x80FF);
     let moved = raw.event == EVENT_OBJECT_LOCATIONCHANGE && raw.object != OBJID_CARET.0;
     about && !moved && raw.hwnd != 0 && raw.object != OBJID_CURSOR.0
+}
+
+/// The `WinEvent`s NVDA hooks (`IAccessibleHandler/internalWinEventHandler.py`
+/// 34 to 63): its 23 and `IAccessible2`'s document load, attribute change,
+/// page change and caret (`include/ia2/api/AccessibleEventID.idl`).
+const HOOKED: [u32; 27] = [
+    0x20, 0x3, 0x2, 0x4, 0x5, 0x6, 0x7, 0x12, 0x15, 0x8005, 0x8002, 0x8003, 0x8001, 0x800D, 0x800B,
+    0x800C, 0x8006, 0x8007, 0x8008, 0x8009, 0x800A, 0x800E, 0x8019, 0x105, 0x110, 0x111, 0x11B,
+];
+
+/// Whether NVDA makes an object of an event's: it hooks the event, and it
+/// forgets a destroyed object and drops every location change and hide but
+/// the caret's (`internalWinEventHandler.py` 94 to 103, `eventHandler.py`
+/// 504 to 514).
+fn makes_object(raw: &RawEvent) -> bool {
+    let caret = raw.object == OBJID_CARET.0;
+    let dropped = raw.event == EVENT_OBJECT_DESTROY
+        || ([EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_HIDE].contains(&raw.event) && !caret);
+    HOOKED.contains(&raw.event) && !dropped
 }
 
 /// The window an element is, with when its read began.

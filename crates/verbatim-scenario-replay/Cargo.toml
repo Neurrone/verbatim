@@ -19,5 +19,10 @@ verbatim-speech.workspace = true
 verbatim-world.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+# A test holds the recorder's registrations and event cache to what the
+# replay takes (`src/event.rs`); the recorder builds on Windows only.
+[target.'cfg(windows)'.dev-dependencies]
+verbatim-capture.workspace = true
+
 [lints]
 workspace = true

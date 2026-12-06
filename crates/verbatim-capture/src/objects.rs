@@ -1,5 +1,6 @@
-//! What is read of MSAA's objects at each `WinEvent`: the same policy as
-//! [`crate::elements`], by the addresses `WinEvent`s give.
+//! What is read of MSAA's objects at each `WinEvent` NVDA hooks, by the
+//! addresses `WinEvent`s give: the object alone, or with its focused object,
+//! its children, its siblings and its ancestors ([`Reach`]).
 
 use std::collections::BTreeMap;
 
@@ -33,23 +34,46 @@ impl Written {
     }
 
     /// Reads what the policy asks for after events from `senders` at these
-    /// times. Answers the lines for what the world does not say yet.
+    /// times, each as far as its window allows. Answers the lines for what
+    /// the world does not say yet.
     pub fn read(
         &mut self,
         objects: &mut impl Objects,
-        senders: BTreeMap<ObjectId, WorldTime>,
+        senders: BTreeMap<ObjectId, (WorldTime, Reach)>,
     ) -> Vec<Line> {
+        let reach: BTreeMap<_, _> = senders
+            .iter()
+            .map(|(id, (_, reach))| (*id, *reach))
+            .collect();
+        let times = senders.into_iter().map(|(id, (t, _))| (id, t)).collect();
         let mut round = Round {
             written: &mut self.0,
             objects,
             read: BTreeMap::new(),
             lines: Vec::new(),
         };
-        for (t, sender) in in_order(senders) {
-            round.chain(sender, t);
+        for (t, sender) in in_order(times) {
+            match reach[&sender] {
+                Reach::Alone => {
+                    round.read(sender, t);
+                }
+                Reach::Whole => round.chain(sender, t),
+            }
         }
         round.lines
     }
+}
+
+/// How much is read of an object an event names, by its window's provider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reach {
+    /// The object alone: its window has a UI Automation provider of its
+    /// own, where NVDA's walks stay in UI Automation.
+    Alone,
+    /// The object with its focused object, its children, its siblings on
+    /// two levels and its ancestors: its window has no provider, and NVDA's
+    /// MSAA walks can land anywhere near it.
+    Whole,
 }
 
 struct Round<'a, O> {
@@ -182,7 +206,7 @@ mod tests {
         };
         let mut written = Written::default();
         let first = [object(-4, 1), object(-4, 2)];
-        let at = |t| BTreeMap::from(first.map(|id| (id, WorldTime(t))));
+        let at = |t| BTreeMap::from(first.map(|id| (id, (WorldTime(t), Reach::Whole))));
         let mut lines = written.read(&mut dialog, at(50));
         assert_eq!((lines.len(), dialog.reads), (4, 4));
         dialog.second = false;
@@ -207,5 +231,31 @@ mod tests {
         assert_eq!(server.misses(), []);
         let gone = server.object(SimTime(90), object(-4, 2));
         assert_eq!(gone, Err(Refusal::Gone));
+    }
+
+    #[test]
+    fn an_object_in_a_window_with_a_provider_is_read_alone() {
+        let mut dialog = Dialog {
+            second: true,
+            reads: 0,
+        };
+        let mut written = Written::default();
+        let asked = BTreeMap::from([(object(-4, 0), (WorldTime(50), Reach::Alone))]);
+        let lines = written.read(&mut dialog, asked);
+        assert_eq!((lines.len(), dialog.reads), (1, 1));
+    }
+
+    #[test]
+    fn an_object_in_a_window_with_no_provider_is_read_whole() {
+        let mut dialog = Dialog {
+            second: true,
+            reads: 0,
+        };
+        let mut written = Written::default();
+        let asked = BTreeMap::from([(object(-4, 0), (WorldTime(50), Reach::Whole))]);
+        let lines = written.read(&mut dialog, asked);
+        // The client, its two buttons, the focused one among them, and the
+        // window above it.
+        assert_eq!((lines.len(), dialog.reads), (4, 4));
     }
 }

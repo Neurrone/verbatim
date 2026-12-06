@@ -3,30 +3,34 @@
 //! is a program of its own, since nothing else in a process may use UI
 //! Automation while the client is made.
 
+use std::collections::BTreeSet;
+
 use verbatim_capture::clock::Clock;
 use verbatim_capture::names;
-use verbatim_capture::uia::{Sink, Uia, asked};
-use verbatim_world::format::{Double, Value};
+use verbatim_capture::uia::{Sink, Uia, listen};
+use verbatim_world::format::Value;
 
 #[test]
-fn the_desktops_element_is_read_whole_and_every_event_can_be_asked_for() {
+fn the_desktops_element_is_read_by_the_list_and_nvdas_events_can_be_asked_for() {
     let clock = Clock::start();
-    let uia = Uia::new(clock).expect("UI Automation");
+    let mut uia = Uia::new(clock).expect("UI Automation");
     let root = uia.root().expect("the desktop's element");
-    assert_eq!(root.props.len(), names::PROPERTIES.len() + 3);
-    // Only these two are arrays of strings, which no reader asks for.
+    // The list, the relations and the custom properties NVDA registers.
+    let read: BTreeSet<_> = names::READ.iter().chain(&names::RELATIONS).collect();
+    assert_eq!(root.props.len(), read.len() + 3);
+    assert!(!root.props.contains_key("StylesStyleName"));
     let other = root.props.iter().filter(|(_, property)| {
         matches!(property.plain, Value::Failed(_) | Value::Other(_))
             || matches!(property.ex, Value::Failed(_) | Value::Other(_))
     });
     let other: Vec<_> = other.map(|(name, _)| name.as_str()).collect();
-    assert_eq!(other, ["DragDropEffects", "DropTargetDropTargetEffects"]);
+    assert_eq!(other, Vec::<&str>::new());
     assert_eq!(
         root.props["ClassName"].plain,
         Value::Text("#32769".to_owned())
     );
-    assert_eq!(root.props["RangeValueValue"].ex, Value::NotSupported);
-    assert_eq!(root.props["RangeValueValue"].plain, Value::R8(Double(0.0)));
+    assert_eq!(root.props["ValueIsReadOnly"].ex, Value::NotSupported);
+    assert_eq!(root.props["ValueIsReadOnly"].plain, Value::Bool(true));
     // Each custom id is one this machine gave.
     let given = uia
         .custom_properties
@@ -34,5 +38,6 @@ fn the_desktops_element_is_read_whole_and_every_event_can_be_asked_for() {
         .chain(uia.custom_annotations.values());
     assert!(given.clone().all(|id| *id > 0), "{given:?}");
     let sink: Sink = std::sync::Arc::new(|_| ());
-    asked(&uia, clock, sink).expect("a group of every event");
+    listen(&mut uia, clock, sink).expect("NVDA's events");
+    uia.stop().expect("the events taken back");
 }

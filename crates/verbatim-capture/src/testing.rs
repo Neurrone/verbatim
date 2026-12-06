@@ -48,6 +48,10 @@ pub(crate) struct Desktop {
     pub held: bool,
     /// How often it was opened.
     pub opened: usize,
+    /// The windows with a UI Automation provider of their own.
+    pub served: Vec<u64>,
+    /// The windows that do not answer.
+    pub hung: Vec<u64>,
 }
 
 impl Desktop {
@@ -59,6 +63,8 @@ impl Desktop {
             clipboard: (1, None),
             held: false,
             opened: 0,
+            served: Vec::new(),
+            hung: Vec::new(),
         }
     }
 }
@@ -108,8 +114,8 @@ impl Windows for Desktop {
             visible: true,
             enabled: true,
             rect: [0; 4],
-            hung: false,
-            uia_server_side: false,
+            hung: self.hung.contains(&hwnd.0),
+            uia_server_side: self.served.contains(&hwnd.0),
             ghost: None,
         })
     }

@@ -86,8 +86,13 @@ impl Facts {
     /// A window's class.
     #[must_use]
     pub fn class(&self, hwnd: Hwnd) -> Option<&str> {
-        let window = self.windows.last(&hwnd)?.as_ref()?;
-        Some(&window.class)
+        Some(&self.window(hwnd)?.class)
+    }
+
+    /// A window, as last read; none when it was never read or is gone.
+    #[must_use]
+    pub fn window(&self, hwnd: Hwnd) -> Option<&Window> {
+        self.windows.last(&hwnd)?.as_ref()
     }
 
     /// A window and its ancestors, as last written.

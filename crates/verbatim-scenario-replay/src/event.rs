@@ -172,3 +172,64 @@ pub(crate) fn is_hung(server: &RefCell<Server>, now: SimTime, window: WindowHand
     let window = server.borrow_mut().window(now, Hwnd(window.0));
     window.is_ok_and(|window| window.hung)
 }
+
+/// The recorder hears and caches what the replay takes from a recording: an
+/// event it never registers is absent from the world, and neither reader
+/// counts that as a miss.
+#[cfg(all(test, windows))]
+mod recorder {
+    use verbatim_capture::names::{EVENT_CACHE, FIRST_PROPERTY, PROPERTIES};
+    use verbatim_capture::uia::{GLOBAL_EVENTS, GLOBAL_PROPERTIES, LOCAL_EVENTS, LOCAL_PROPERTIES};
+
+    use super::*;
+
+    #[test]
+    fn every_event_and_property_the_replay_takes_is_registered() {
+        // The focus comes to a handler of its own, which `listen` adds.
+        let events = GLOBAL_EVENTS.iter().chain(&LOCAL_EVENTS);
+        let events: BTreeSet<_> = events.chain(&["AutomationFocusChanged"]).collect();
+        let unheard = EVENTS.iter().filter(|(name, _)| !events.contains(name));
+        let unheard: Vec<_> = unheard.collect();
+        assert!(unheard.is_empty(), "not registered: {unheard:?}");
+        let properties: BTreeSet<_> = GLOBAL_PROPERTIES.iter().chain(&LOCAL_PROPERTIES).collect();
+        let unheard = FOCUS_PROPERTIES
+            .iter()
+            .filter(|(name, _)| !properties.contains(name));
+        let unheard: Vec<_> = unheard.collect();
+        assert!(unheard.is_empty(), "not registered: {unheard:?}");
+    }
+
+    /// What [`heard`] asks of a UI Automation event's sender is in what comes
+    /// with each event.
+    #[test]
+    fn every_property_the_replay_reads_of_a_sender_comes_with_its_event() {
+        let mut uncached = BTreeSet::new();
+        for entry in EVENT_KINDS {
+            let Source::Uia(source) = entry.source else {
+                continue;
+            };
+            let cached = entry.cached.iter().copied();
+            let cached = cached.filter(|id| *id != PropertyId::ParentAutomationId);
+            let changes: Vec<_> = if source == PROPERTY_CHANGED {
+                FOCUS_PROPERTIES
+                    .iter()
+                    .map(|(_, property)| *property)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let all: Vec<_> = cached.chain(changes).collect();
+            let mut cache = values::cache_for(&all);
+            cache.push(PROCESS_ID);
+            for id in cache {
+                let name = usize::try_from(id - FIRST_PROPERTY).ok();
+                let name = name.and_then(|place| PROPERTIES.get(place));
+                let name = name.expect("a property UI Automation names");
+                if !EVENT_CACHE.contains(name) {
+                    uncached.insert((*name, entry.kind));
+                }
+            }
+        }
+        assert!(uncached.is_empty(), "not cached: {uncached:?}");
+    }
+}

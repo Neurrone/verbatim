@@ -25,6 +25,14 @@ pub(crate) struct Fake {
     /// The element of every window.
     pub window: &'static str,
     pub time: Time,
+    /// The elements whose events were asked for as the focus's, in order.
+    pub followed: Vec<&'static str>,
+    /// How many reads were made.
+    pub reads: usize,
+    /// The control type of each element that has one.
+    pub types: BTreeMap<&'static str, i32>,
+    /// The elements that are dialogs.
+    pub dialogs: Vec<&'static str>,
 }
 
 pub(crate) fn desktop() -> Fake {
@@ -46,6 +54,10 @@ pub(crate) fn desktop() -> Fake {
         focus: "b",
         window: "folder",
         time: Time::at(100),
+        followed: Vec::new(),
+        reads: 0,
+        types: BTreeMap::new(),
+        dialogs: Vec::new(),
     }
 }
 
@@ -56,6 +68,7 @@ impl Fake {
 
     pub fn found(&mut self, id: &str, children: bool) -> Found<&'static str> {
         self.time.tick();
+        self.reads += 1;
         let place = self.tree.iter().position(|one| one.0 == id);
         let place = place.expect("an element");
         let (id, _, name) = self.tree[place];
@@ -65,7 +78,7 @@ impl Fake {
             remote: None,
         };
         let label = self.labelled.get(id);
-        let props = BTreeMap::from([
+        let mut props = BTreeMap::from([
             ("Name".to_owned(), both(Value::Text(name.to_owned()))),
             ("IsControlElement".to_owned(), both(Value::Bool(true))),
             (
@@ -87,6 +100,11 @@ impl Fake {
                 })),
             ),
         ]);
+        if let Some(control_type) = self.types.get(id) {
+            props.insert("ControlType".to_owned(), both(Value::I4(*control_type)));
+        }
+        let dialog = Value::Bool(self.dialogs.contains(&id));
+        props.insert("IsDialog".to_owned(), both(dialog));
         let inside: Vec<_> = self.tree.iter().filter(|one| one.1 == id).collect();
         let inside: Vec<_> = inside.into_iter().map(|one| one.0).collect();
         Found {
@@ -148,17 +166,111 @@ impl Tree for Fake {
     fn text(&mut self, node: &&'static str) -> Option<text::Fake> {
         self.texts.get(node).cloned()
     }
+
+    fn follow(&mut self, focus: &&'static str) -> Result<(), String> {
+        self.followed.push(focus);
+        Ok(())
+    }
 }
 
+/// Events of these senders, among them a focus change.
 fn cause(t: u64, senders: &[&'static str]) -> Cause<&'static str> {
+    Cause {
+        moved: true,
+        ..unmoved(t, senders)
+    }
+}
+
+/// Events of these senders, none of them a focus or foreground change.
+fn unmoved(t: u64, senders: &[&'static str]) -> Cause<&'static str> {
     Cause {
         senders: senders
             .iter()
             .map(|id| (named(id), (WorldTime(t), *id)))
             .collect(),
         turned: WorldTime(t),
+        moved: false,
         front: None,
     }
+}
+
+#[test]
+fn the_focus_is_read_and_its_events_asked_for_only_when_it_moves() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    elements.read(&mut fake, &cause(50, &[]));
+    assert_eq!(fake.followed, ["b"]);
+    // Another event of the same focus moves nothing.
+    elements.read(&mut fake, &cause(60, &[]));
+    assert_eq!(fake.followed, ["b"]);
+    let before = fake.reads;
+    let read = elements.read(&mut fake, &unmoved(70, &[]));
+    assert_eq!(fake.reads, before, "nothing is read for no event");
+    assert!(read.lines.is_empty());
+    fake.focus = "a";
+    elements.read(&mut fake, &cause(80, &[]));
+    assert_eq!(fake.followed, ["b", "a"]);
+}
+
+/// A dialog's box: a pane holding the focused button, a grouping with a
+/// label in it, and a note. NVDA's dialog text reads the label's and the
+/// note's whole texts, descending into the pane and the grouping.
+fn dialog(is_dialog: bool) -> Fake {
+    let mut fake = desktop();
+    fake.tree = vec![
+        ("desktop", "", "Desktop"),
+        ("box", "desktop", "Save changes?"),
+        ("body", "box", ""),
+        ("ok", "body", "Save"),
+        ("group", "box", "Details"),
+        ("label", "group", "Untitled has changed."),
+        ("note", "box", "Your changes will be lost."),
+    ];
+    fake.labelled.clear();
+    fake.focus = "ok";
+    fake.window = "box";
+    fake.types = BTreeMap::from([
+        ("box", 50032),
+        ("body", 50033),
+        ("ok", 50000),
+        ("group", 50026),
+        ("label", 50020),
+        ("note", 50020),
+    ]);
+    for id in ["label", "note"] {
+        fake.texts.insert(id, text::fake("a line"));
+    }
+    if is_dialog {
+        fake.dialogs.push("box");
+    }
+    fake
+}
+
+#[test]
+fn a_dialog_in_the_focuss_chain_is_read_with_what_its_text_walks() {
+    let mut fake = dialog(true);
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let read = elements.read(&mut fake, &cause(50, &[]));
+    let texts: Vec<_> = read.texts.iter().map(|(id, _)| id.0.as_str()).collect();
+    assert_eq!(texts, ["ok", "note", "label"]);
+    let mut server = Server::new(world(elements.defaults(), &read.lines));
+    let now = SimTime(50);
+    let mut first = |id: &str| server.walk(now, named(id), Walk::FirstChild, Condition::All);
+    assert_eq!(first("box"), Ok(Some(named("body"))));
+    assert_eq!(first("group"), Ok(Some(named("label"))));
+    assert_eq!(server.misses(), []);
+}
+
+#[test]
+fn an_ancestor_that_is_no_dialog_is_read_without_its_children() {
+    let mut fake = dialog(false);
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let read = elements.read(&mut fake, &cause(50, &[]));
+    let texts: Vec<_> = read.texts.iter().map(|(id, _)| id.0.as_str()).collect();
+    assert_eq!(texts, ["ok"]);
+    let mut server = Server::new(world(elements.defaults(), &read.lines));
+    let first = server.walk(SimTime(50), named("box"), Walk::FirstChild, Condition::All);
+    assert_eq!(first, Err(Refusal::Miss(Why::ListIncomplete)));
 }
 
 #[test]
@@ -226,10 +338,11 @@ fn a_new_element_is_told_from_the_one_whose_runtime_id_it_took() {
         fake.labelled.insert("a", id);
         fake.time.0.set(t);
         let mut sender = fake.found(id, false);
-        elements.sender(&mut fake, WorldTime(t), &mut sender);
+        elements.sender(&mut fake, WorldTime(t), &mut sender, true);
         let cause = Cause {
             senders: BTreeMap::from([(sender.id, (WorldTime(t), id))]),
             turned: WorldTime(t),
+            moved: true,
             front: None,
         };
         lines.extend(elements.read(&mut fake, &cause).lines);
@@ -256,20 +369,30 @@ fn a_new_element_is_told_from_the_one_whose_runtime_id_it_took() {
     assert_eq!(same, Ok(true));
 }
 
+/// The folder's children were read once, as the nearest ancestor of the
+/// list; reading them again with each change of the folder's own took File
+/// Explorer's window 0.4 to 0.6 s while NVDA waited on it.
 #[test]
-fn an_ancestor_that_changed_keeps_its_children() {
+fn an_ancestor_that_changed_is_read_without_its_children() {
     let mut fake = desktop();
+    fake.labelled.clear();
     let mut elements = Elements::new(&fake.found("desktop", false));
-    let mut lines = elements.read(&mut fake, &cause(50, &["list"])).lines;
+    let mut lines = elements.read(&mut fake, &unmoved(50, &["list"])).lines;
     fake.tree[1].2 = "renamed";
     fake.time.0.set(300);
+    let before = fake.reads;
     lines.extend(elements.read(&mut fake, &cause(300, &["b"])).lines);
+    // b with its child as the sender and as the focus, the list alone and
+    // again with its three, the folder alone and once more for its new
+    // name, which could be another element's, and the desktop.
+    assert_eq!(fake.reads - before, 2 + 2 + 1 + 4 + 2 + 1);
     let mut server = Server::new(world(elements.defaults(), &lines));
-    let now = SimTime(300);
-    let name = server.property(now, named("folder"), "Name".to_owned(), Access::Plain);
+    let folder = named("folder");
+    let mut first = |t| server.walk(SimTime(t), folder.clone(), Walk::FirstChild, Condition::All);
+    assert_eq!(first(299), Ok(Some(named("list"))));
+    assert_eq!(first(300), Err(Refusal::Miss(Why::ListIncomplete)));
+    let name = server.property(SimTime(300), folder, "Name".to_owned(), Access::Plain);
     assert_eq!(name, Ok(Value::Text("renamed".to_owned())));
-    let first = server.walk(now, named("folder"), Walk::FirstChild, Condition::All);
-    assert_eq!(first, Ok(Some(named("list"))));
 }
 
 #[test]
@@ -333,7 +456,7 @@ fn an_element_is_told_from_its_window_with_the_same_runtime_id() {
             remote: None,
         };
         sender.props.insert("ClassName".to_owned(), class);
-        elements.sender(&mut fake, WorldTime(50), &mut sender);
+        elements.sender(&mut fake, WorldTime(50), &mut sender, true);
         sender.id.0
     };
     assert_eq!(arrived("InputSite", &[42, 9]), "42.9");

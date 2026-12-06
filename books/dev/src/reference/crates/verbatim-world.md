@@ -6,7 +6,9 @@ The world server: it answers accessibility reads from a recorded world at a simu
 
 A world is JSON Lines. `crates/verbatim-world/src/format.rs` defines it, one type per line kind, and is the reference for a recorder. `World::load` refuses a line it does not know, a required field left out, an unknown field, another format version, and a text whose offsets do not fit it.
 
-A capture reads every property of every element each time, so the header may hold the value of those left out (`defaults`), and a long text may have its units in one part only. The few fields a line may leave out are listed at the top of `format.rs`.
+A capture reads the same properties of every element each time, so the header may hold the value of those of an event's cache left out (`defaults`), and a long text may have its units in one part only. The few fields a line may leave out are listed at the top of `format.rs`.
+
+The format is at version 2, in which a step that holds a key reads nothing until it ends. `cargo xtask worlds` loads every world in the tree, and `cargo xtask worlds --convert` moves each world of version 1 to version 2 one way, changing only its header's version, since the first version's lines say the same in the second.
 
 An element is named by its runtime id. One with no runtime id has a name of its own, and one that raises events under its window's runtime id is named by its class too. One that took the runtime id of an element that went is named by that id and a number, and the server still gives the runtime id of the element that went, as UI Automation does. `of` says which element a window's handle gives.
 
@@ -14,6 +16,7 @@ What a recorder must get right, since the server's answers rest on it:
 
 - A read of any kind that an event caused begins at the event's arrival (`t0`). Of the reads begun by now, the server serves the one that ended last, and `element_read_ends` and `object_read_ends` say when a reader's own read of it ends, which takes no longer than the recorder's calls did (`began`), so a reader that reacts to an event reads what the recorder read for it, and never the state before it (Claude, 2026-12-04).
 - A read that spans a key press or an action this reader has still to take does not count yet, and the read before it answers. That answer is a `stale` miss when the thing raised an event after that earlier read began: after its calls did (`began`), for an element or an MSAA object.
+- In a step that holds a key (`Step::reads_nothing`), the recorder reads nothing until the step ends (Dickson, 2026-12-05), so while such a step runs a read counts unless its thing raised an event after it, and what raised an event in the step is a `stale` miss until the read at its end (`World::unread`).
 - An event that says only what the earlier read found makes nothing stale: a selection event of an element read as selected, or a focus event of the element that a read found to have the focus. For a read that found the focus, whether the focus read or an element's `HasKeyboardFocus`, another element's focus event is news, and one function (`focus_left` in `reads.rs`) decides that for both.
 - A text read counts from the first event during it that says its caret moved, the latest that the caret can have moved: the element's own event that its selection changed, or a move of the caret Windows shows in the element's window, which can come first, as Notepad's comes about 10 ms before its own event (Claude, 2026-12-06).
 - A window read as gone that was read before exists, hidden, until the event that says it was destroyed.
@@ -66,3 +69,4 @@ Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verba
 - Every change after an action waits for it, unrelated ones included, since a recording cannot tell them apart.
 - An action whose target raises no event, as a menu item that closes its menu may not, has until its step's end.
 - What a recording can lose between two actions is in the design's limits of [world capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture).
+- `switching_windows`' recordings were made before the held-step rule, by a recorder that read throughout its held step, so their replays miss there: `verbatim-scenario-replay`'s `tests/replay.rs` pins those misses (`HELD_STEP_MISSES`).

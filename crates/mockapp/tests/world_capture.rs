@@ -45,9 +45,12 @@ fn the_cache_holds_what_live_reads_answer_and_the_world_replays_it() {
     let mut uia = Uia::new(clock).expect("UI Automation");
     let root = uia.root().expect("the desktop's element");
     let top = uia.of_window(hwnd).expect("the window's element");
+    let top = uia.read(&top.node, true).expect("the window's children");
     let slider = descendant(&mut uia, &top, "Level").expect("the slider");
 
-    for (id, name) in (names::FIRST_PROPERTY..).zip(names::PROPERTIES) {
+    let all = (names::FIRST_PROPERTY..).zip(names::PROPERTIES);
+    let read = |name: &&str| names::READ.contains(name) || names::RELATIONS.contains(name);
+    for (id, name) in all.filter(|(_, name)| read(name)) {
         let live = |ignore_default| {
             // SAFETY: a call on a live element.
             let read = unsafe {
@@ -67,6 +70,7 @@ fn the_cache_holds_what_live_reads_answer_and_the_world_replays_it() {
     let cause = Cause {
         senders: BTreeMap::from([(slider.id.clone(), (now, slider.node.clone()))]),
         turned: now,
+        moved: false,
         front: None,
     };
     let lines = elements.read(&mut uia, &cause).lines;

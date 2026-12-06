@@ -291,7 +291,7 @@ The skeleton fills the focus slice's cells (the focus read, ancestors, the foreg
 ## Limits
 
 - NVDA's settle time is measured per step kind, so speech later than every gap measured for its kind lands in the next step of NVDA's run; the admission check refuses that recording, and the kind is measured again, never given a longer guess.
-- The recorder beside NVDA is a second UI Automation client reading on the application's thread at each event, so NVDA's reference runs under a load users do not have. The world records what happened under that load, so the replay stays consistent with NVDA's speech; the skeleton's disturbance experiment measures whether the speech itself changes.
+- The recorder beside NVDA is a second UI Automation client, listening as NVDA listens and reading on the application's thread when the focus moves and at the events of what it reads, and never while a key is held, so NVDA's reference runs under a load users do not have. The world records what happened under that load, so the replay stays consistent with NVDA's speech; the skeleton's disturbance experiment measures whether the speech itself changes or comes later than the design's limits of world capture allow.
 - The application's evidence covers the caret, the focus, the foreground, windows, files and exits. A step whose effect is none of these, such as a value changing in place, ends on `until handled`, so its end rests on the reader's report and settling alone.
 - World files are committed as JSON Lines. Their size is measured on the first recordings; a storage change that adopts a dependency, such as Git LFS, is Dickson's.
 

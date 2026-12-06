@@ -105,14 +105,16 @@ fn record(output: &Path, commit: String, seconds: Option<u64>) -> Result<(), Str
         markers: Markers::default(),
     };
     recording.write(&[Line::Header(Box::new(header))])?;
-    hear(&capture.tree, clock, &messages)?;
+    hear(&mut capture.tree, clock, &messages)?;
     recording.write(&capture.start())?;
     let ready = serde_json::json!({"ready": clock});
     println!("{ready}");
     thread::spawn(move || drive(seconds, &messages, &ended));
     let mut ended = false;
     while !ended {
-        let sampling = seconds.is_some() || recording.markers.open;
+        // Nothing is sampled while a key is held: the application is not
+        // asked then.
+        let sampling = seconds.is_some() || recording.markers.open && !capture.holding();
         let first = if sampling {
             waiting.recv_timeout(SAMPLED_EVERY)
         } else {
@@ -152,8 +154,9 @@ fn record(output: &Path, commit: String, seconds: Option<u64>) -> Result<(), Str
     }
 }
 
-/// Asks for every event of every application.
-fn hear(uia: &Uia, clock: Clock, to: &mpsc::Sender<Message>) -> Result<(), String> {
+/// Asks for every `WinEvent` of every application, and for UI Automation's
+/// events as NVDA asks for them ([`listen`]).
+fn hear(uia: &mut Uia, clock: Clock, to: &mpsc::Sender<Message>) -> Result<(), String> {
     let hook = Hook {
         first: EVENT_MIN,
         last: EVENT_MAX,
@@ -231,6 +234,11 @@ impl Recording {
         let lines = match told {
             Told::Marker(line) => {
                 let ended = matches!(*line, Line::End(_));
+                if let Line::Step(step) = &*line
+                    && step.reads_nothing()
+                {
+                    capture.hold();
+                }
                 let line = match *line {
                     Line::Act(act) => Line::Act(capture.act(act)),
                     line => line,

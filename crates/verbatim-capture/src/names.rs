@@ -9,8 +9,8 @@ use verbatim_world::format::{Property, Value, Views};
 /// The first property's id.
 pub const FIRST_PROPERTY: i32 = 30000;
 
-/// Every property UI Automation defines, which is what a capture reads of an
-/// element, so that no feature's new read makes an older world useless.
+/// Every property UI Automation defines, by which a capture names what an
+/// event or a read answers.
 pub const PROPERTIES: [&str; 175] = [
     "RuntimeId",
     "BoundingRectangle",
@@ -189,6 +189,132 @@ pub const PROPERTIES: [&str; 175] = [
     "IsDialog",
 ];
 
+/// The properties read of an element: those that headless NVDA and
+/// Verbatim's replay were traced reading over the recordings of
+/// `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `mockapp_dialog`,
+/// `notepad_caret`, `review_word` and `say_all_in_notepad`, the availability
+/// of each pattern NVDA asked about, the runtime id and whether an element
+/// has a text, which the recorder judges by (Dickson, 2026-12-05). With
+/// [`RELATIONS`] and the custom properties NVDA registers, they are always
+/// read. Every other property is a miss in a world, and a replay's miss is
+/// what adds one here.
+pub const READ: [&str; 44] = [
+    "RuntimeId",
+    "ProcessId",
+    "ControlType",
+    "Name",
+    "AcceleratorKey",
+    "AccessKey",
+    "HasKeyboardFocus",
+    "IsKeyboardFocusable",
+    "IsEnabled",
+    "AutomationId",
+    "ClassName",
+    "HelpText",
+    "IsControlElement",
+    "IsContentElement",
+    "IsPassword",
+    "NativeWindowHandle",
+    "IsOffscreen",
+    "FrameworkId",
+    "IsRequiredForForm",
+    "IsSelectionItemPatternAvailable",
+    "IsTextPatternAvailable",
+    "ValueIsReadOnly",
+    "SelectionCanSelectMultiple",
+    "GridItemRow",
+    "GridItemColumn",
+    "GridItemRowSpan",
+    "GridItemColumnSpan",
+    "ExpandCollapseExpandCollapseState",
+    "SelectionItemIsSelected",
+    "SelectionItemSelectionContainer",
+    "TableItemRowHeaderItems",
+    "TableItemColumnHeaderItems",
+    "ToggleToggleState",
+    "IsDataValidForForm",
+    "ControllerFor",
+    "DragIsGrabbed",
+    "PositionInSet",
+    "Level",
+    "AnnotationTypes",
+    "FullDescription",
+    "IsSelectionPattern2Available",
+    "IsDialog",
+    // Read by NVDA of `mockapp_dialog`'s buttons (Claude, 2026-12-07).
+    "ValueValue",
+    "RangeValueValue",
+];
+
+/// Every property whose value is an element or a list of elements: what an
+/// element's relations name, whose targets are read with the sender and
+/// the focus (Dickson, 2026-12-03). Read with [`READ`], so that a target is
+/// found from what is read. The legacy selection is a list of MSAA objects,
+/// which UI Automation answers as elements.
+pub const RELATIONS: [&str; 20] = [
+    "LabeledBy",
+    "DescribedBy",
+    "FlowsTo",
+    "FlowsFrom",
+    "ControllerFor",
+    "SelectionSelection",
+    "SelectionItemSelectionContainer",
+    "GridItemContainingGrid",
+    "TableRowHeaders",
+    "TableColumnHeaders",
+    "TableItemRowHeaderItems",
+    "TableItemColumnHeaderItems",
+    "AnnotationObjects",
+    "AnnotationTarget",
+    "SpreadsheetItemAnnotationObjects",
+    "DragGrabbedItems",
+    "Selection2FirstSelectedItem",
+    "Selection2LastSelectedItem",
+    "Selection2CurrentSelectedItem",
+    "LegacyIAccessibleSelection",
+];
+
+/// What comes cached with each event's sender: NVDA's base cache
+/// (`baseCachePropertyIDs` in `source/UIAHandler/__init__.py` 61 to 74),
+/// the window's handle, which NVDA asks for with it, the dialog and toggle
+/// states (Dickson, 2026-12-05), and every property Verbatim's replay reads
+/// of an event's sender, which a test in `verbatim-scenario-replay`'s
+/// `event.rs` holds to Verbatim's table. The header's defaults are only of
+/// these, so that a property never read of a sender is a miss.
+pub const EVENT_CACHE: [&str; 30] = [
+    "FrameworkId",
+    "AutomationId",
+    "ClassName",
+    "ControlType",
+    "ProviderDescription",
+    "ProcessId",
+    "IsTextPatternAvailable",
+    "IsContentElement",
+    "IsControlElement",
+    "Name",
+    "LocalizedControlType",
+    "HasKeyboardFocus",
+    "NativeWindowHandle",
+    "IsDialog",
+    "ToggleToggleState",
+    // Verbatim's: its states, values and changed properties.
+    "IsOffscreen",
+    "IsEnabled",
+    "IsKeyboardFocusable",
+    "IsPassword",
+    "IsRequiredForForm",
+    "IsDataValidForForm",
+    "IsValuePatternAvailable",
+    "ValueValue",
+    "ValueIsReadOnly",
+    "RangeValueValue",
+    "ExpandCollapseExpandCollapseState",
+    "SelectionItemIsSelected",
+    "HelpText",
+    "FullDescription",
+    "ControllerFor",
+];
+
 /// The first text attribute's id.
 pub const FIRST_ATTRIBUTE: i32 = 40000;
 
@@ -284,6 +410,20 @@ pub const EVENTS: [&str; 37] = [
     "ActiveTextPositionChanged",
 ];
 
+/// A property's id, by its name in [`PROPERTIES`].
+#[must_use]
+pub fn property_id(name: &str) -> Option<i32> {
+    let index = PROPERTIES.iter().position(|listed| *listed == name)?;
+    Some(FIRST_PROPERTY + i32::try_from(index).ok()?)
+}
+
+/// An event's id, by its name in [`EVENTS`].
+#[must_use]
+pub fn event_id(name: &str) -> Option<i32> {
+    let index = EVENTS.iter().position(|listed| *listed == name)?;
+    Some(FIRST_EVENT + i32::try_from(index).ok()?)
+}
+
 /// The name of an event, or its number when a newer Windows has given it.
 #[must_use]
 pub fn event(id: i32) -> String {
@@ -317,3 +457,6 @@ pub fn views(props: &BTreeMap<String, Property>) -> Views {
         content: says("IsContentElement"),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,11 +1,14 @@
 //! What is read of UI Automation's tree at each event: the snapshot policy.
 //!
-//! The sender, the focused element and the elements of the windows named,
-//! each with its raw-view ancestors to the root, its children and its
-//! siblings; and what the sender's and the focus's properties name. Every
-//! one with every property.
+//! Each sender with its children, its raw-view ancestors to the first one
+//! read and the nearest one's children, which are its siblings; the focused
+//! element and the elements of the foreground and the focused windows the
+//! same way, only when the focus or the foreground moved; a dialog's
+//! children in the focus's chain, as NVDA's dialog text walks them; and
+//! what the sender's and the focus's relations name. Every one with the
+//! properties read ([`names::READ`] and [`names::RELATIONS`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_world::format::{
     Element, ElementId, Focus, Gone, Hwnd, Line, Link, List, Property, Subject, Value, WorldTime,
@@ -44,11 +47,62 @@ pub struct Found<N> {
 }
 
 impl<N> Found<N> {
+    /// Whether a property read as this.
+    fn says(&self, name: &str, value: &Value) -> bool {
+        let read = self.props.get(name);
+        read.is_some_and(|read| read.plain == *value)
+    }
+
     /// Whether it has text.
     fn has_text(&self) -> bool {
-        let text = self.props.get("IsTextPatternAvailable");
-        text.is_some_and(|text| text.plain == Value::Bool(true))
+        self.says("IsTextPatternAvailable", &Value::Bool(true))
     }
+
+    /// Whether it is a dialog, by UI Automation's own property, which NVDA
+    /// gives a dialog's text by (`NVDAObjects/UIA/__init__.py` 1407 to 1417).
+    fn is_dialog(&self) -> bool {
+        self.says("IsDialog", &Value::Bool(true))
+    }
+
+    /// What NVDA's dialog text does with it as a dialog's child
+    /// (`NVDAObjects/behaviors.py` 93 to 177), by the role its control type
+    /// gives (`UIAControlTypesToNVDARoles`).
+    fn dialog_part(&self) -> Part {
+        /// A custom control, a group, a window and a pane, which are NVDA's
+        /// unknown, grouping, window and pane.
+        const DESCENDED: [i32; 4] = [50025, 50026, 50032, 50033];
+        /// A text and a hyperlink: NVDA's static text and link.
+        const READ: [i32; 2] = [50020, 50005];
+        const EDIT: i32 = 50004;
+        let Some(Property {
+            plain: Value::I4(control_type),
+            ..
+        }) = self.props.get("ControlType")
+        else {
+            return Part::Other;
+        };
+        let read_only = self.says("ValueIsReadOnly", &Value::Bool(true));
+        if DESCENDED.contains(control_type) {
+            Part::Descended
+        } else if (READ.contains(control_type) || (*control_type == EDIT && read_only))
+            && self.has_text()
+        {
+            Part::Read
+        } else {
+            Part::Other
+        }
+    }
+}
+
+/// What NVDA's dialog text does with a dialog's child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// It walks its children.
+    Descended,
+    /// It reads its whole text.
+    Read,
+    /// It passes it by.
+    Other,
 }
 
 /// Why a read has no answer.
@@ -90,7 +144,7 @@ pub trait Tree {
     /// When there is no answer.
     fn focused(&mut self) -> Result<Found<Self::Node>, Failure>;
 
-    /// The element of a window, with its children.
+    /// The element of a window, without its children.
     ///
     /// # Errors
     ///
@@ -99,6 +153,14 @@ pub trait Tree {
 
     /// The element's text, none when it has none.
     fn text(&mut self, node: &Self::Node) -> Option<Self::Text>;
+
+    /// Asks for the events of `focus` and its ancestors, and no longer of
+    /// the focus before, as NVDA does when an element gains the focus.
+    ///
+    /// # Errors
+    ///
+    /// When they cannot be asked for, though the element is there.
+    fn follow(&mut self, focus: &Self::Node) -> Result<(), String>;
 }
 
 /// The events a round of reads answers.
@@ -106,8 +168,12 @@ pub trait Tree {
 pub struct Cause<N> {
     /// The elements that raised them, each with when its first one arrived.
     pub senders: BTreeMap<ElementId, (WorldTime, N)>,
-    /// When the focus or the foreground first changed among them.
+    /// When the focus or the foreground first changed among them, or when
+    /// the first of them arrived.
     pub turned: WorldTime,
+    /// Whether the focus or the foreground changed among them, which alone
+    /// has them read.
+    pub moved: bool,
     /// The foreground window.
     pub front: Option<Hwnd>,
 }
@@ -117,9 +183,11 @@ pub struct Cause<N> {
 pub struct Read<N> {
     /// The lines for what the world did not say yet.
     pub lines: Vec<Line>,
-    /// The focused element and those of the foreground window with text.
-    /// NVDA judges a console by its text area as its window comes forward.
+    /// The texts read with them: the focused element's, the foreground
+    /// window's own, and those NVDA's dialog text reads.
     pub texts: Vec<(ElementId, N)>,
+    /// What could not be done.
+    pub faults: Vec<String>,
 }
 
 /// What tells an element from another that has its runtime id, and that a
@@ -181,12 +249,22 @@ impl<N: Clone> Elements<N> {
         }
     }
 
-    /// Names the sender of an event at `t`.
-    pub fn sender<T: Tree<Node = N>>(&mut self, tree: &mut T, t: WorldTime, sender: &mut Found<N>) {
+    /// Names the sender of an event at `t`. One that may be `read` is read
+    /// again to tell it from an element that went whose runtime id it took;
+    /// otherwise, while a key is held, it is named by its runtime id with no
+    /// call.
+    pub fn sender<T: Tree<Node = N>>(
+        &mut self,
+        tree: &mut T,
+        t: WorldTime,
+        sender: &mut Found<N>,
+        read: bool,
+    ) {
         if sender.runtime_id.is_empty() {
             self.unnamed += 1;
         }
-        self.name(tree, t, sender, &format!("unnamed {}", self.unnamed));
+        let otherwise = format!("unnamed {}", self.unnamed);
+        self.named(tree, t, sender, &otherwise, read);
     }
 
     /// Names what a runtime id does not tell apart. One with none is
@@ -200,6 +278,19 @@ impl<N: Clone> Elements<N> {
         t: WorldTime,
         found: &mut Found<N>,
         otherwise: &str,
+    ) {
+        self.named(tree, t, found, otherwise, true);
+    }
+
+    /// [`Elements::name`], telling an element that took a runtime id from
+    /// the one that had it by a read of that one only when it may `check`.
+    fn named<T: Tree<Node = N>>(
+        &mut self,
+        tree: &mut T,
+        t: WorldTime,
+        found: &mut Found<N>,
+        otherwise: &str,
+        check: bool,
     ) {
         if found.runtime_id.is_empty() {
             found.id = ElementId(otherwise.to_owned());
@@ -215,11 +306,14 @@ impl<N: Clone> Elements<N> {
                     found.id = ElementId(format!("{} {class}", found.id.0));
                 }
             }
-        } else {
+        } else if check {
             self.hold(tree, t, found);
+        } else if let Some(holder) = self.holders.get(&found.id) {
+            found.id.clone_from(&holder.id);
         }
         for (place, child) in found.children.iter_mut().flatten().enumerate() {
-            self.name(tree, t, child, &format!("{} child {place}", found.id.0));
+            let otherwise = format!("{} child {place}", found.id.0);
+            self.named(tree, t, child, &otherwise, check);
         }
         let held = |id: &mut ElementId| {
             if let Some(holder) = self.holders.get(id) {
@@ -258,17 +352,28 @@ impl<N: Clone> Elements<N> {
             telling: telling.clone(),
             count: 1,
         });
-        if !closing && holder.telling != telling {
-            holder.telling = telling;
-            if let Err(Failure::Gone(ended)) = tree.read(&holder.node, false) {
-                let id = holder.id.clone();
-                holder.count += 1;
-                holder.id = ElementId(format!("{} {}", found.id.0, holder.count));
-                holder.node = found.node.clone();
-                found.id.clone_from(&holder.id);
-                self.gone(&id, t, ended);
-                return;
+        // An event's sender comes with fewer properties than a read finds,
+        // so only those both have are compared.
+        let both = holder.telling.iter().zip(&telling);
+        let changed = both
+            .filter_map(|(had, has)| had.as_ref().zip(has.as_ref()))
+            .any(|(had, has)| had != has);
+        for (had, has) in holder.telling.iter_mut().zip(telling) {
+            if has.is_some() {
+                *had = has;
             }
+        }
+        if !closing
+            && changed
+            && let Err(Failure::Gone(ended)) = tree.read(&holder.node, false)
+        {
+            let id = holder.id.clone();
+            holder.count += 1;
+            holder.id = ElementId(format!("{} {}", found.id.0, holder.count));
+            holder.node = found.node.clone();
+            found.id.clone_from(&holder.id);
+            self.gone(&id, t, ended);
+            return;
         }
         found.id.clone_from(&holder.id);
     }
@@ -348,6 +453,7 @@ impl<N: Clone> Elements<N> {
         Read {
             lines: std::mem::take(&mut self.lines),
             texts,
+            faults: Vec::new(),
         }
     }
 
@@ -364,25 +470,30 @@ impl<N: Clone> Elements<N> {
         let later = senders.split_off(senders.partition_point(|sender| sender.0 < t));
         round.senders(cause, senders);
         let mut texts = Vec::new();
-        if let Ok(mut focused) = round.tree.focused() {
+        let mut faults = Vec::new();
+        // The focus and the foreground are read only when one of them moved.
+        let focused = cause.moved.then(|| round.tree.focused());
+        if let Some(Ok(mut focused)) = focused {
             round.name(t, &mut focused, "unnamed, focused");
             let id = focused.id.clone();
             let ended = Some(focused.ended);
-            texts.push((id.clone(), focused.node.clone()));
+            let node = focused.node.clone();
+            texts.push((id.clone(), node.clone()));
             round.whole(focused, t);
             if round.elements.focus.news((), t, id.clone()) {
-                round
-                    .elements
-                    .lines
-                    .push(Line::Focus(Focus { t, ended, id }));
+                round.elements.lines.push(Line::Focus(Focus {
+                    t,
+                    ended,
+                    id: id.clone(),
+                }));
+                faults.extend(round.tree.follow(&node).err());
             }
+            round.dialogs(&id, t, &mut texts);
         }
-        if let Some(front) = cause.front.and_then(|hwnd| round.of_window(hwnd, t)) {
-            let inside = std::iter::once(&front).chain(front.children.iter().flatten());
-            for found in inside.filter(|found| found.has_text()) {
-                if texts.iter().all(|(id, _)| *id != found.id) {
-                    texts.push((found.id.clone(), found.node.clone()));
-                }
+        let front = cause.front.filter(|_| cause.moved);
+        if let Some(front) = front.and_then(|hwnd| round.of_window(hwnd, t)) {
+            if front.has_text() && texts.iter().all(|(id, _)| *id != front.id) {
+                texts.push((front.id.clone(), front.node.clone()));
             }
             round.chain(front, t);
         }
@@ -390,16 +501,34 @@ impl<N: Clone> Elements<N> {
         Read {
             lines: std::mem::take(&mut self.lines),
             texts,
+            faults,
         }
+    }
+
+    /// The focus's chain as written, the focus first: each element's raw
+    /// parent as its last line says.
+    fn ancestry(&self, focus: &ElementId) -> Vec<ElementId> {
+        let mut chain = vec![focus.clone()];
+        while chain.len() < DEEPEST
+            && let Some(Some(element)) = self.last.last(&chain[chain.len() - 1])
+            && let Link::Is(parent) = &element.raw_parent
+            && !chain.contains(parent)
+        {
+            chain.push(parent.clone());
+        }
+        chain
     }
 }
 
 /// A world's defaults, from the desktop's element: what its unsupported
-/// properties and patterns are.
+/// properties and patterns are, among those an event's sender comes with.
+/// A default of another property would answer what was never read of a
+/// sender.
 fn defaults(root: &BTreeMap<String, Property>) -> BTreeMap<String, Property> {
     let unsupported = |(name, property): &(&String, &Property)| {
         // A window is found by its element's, which is always written.
-        *name != "NativeWindowHandle"
+        names::EVENT_CACHE.contains(&name.as_str())
+            && *name != "NativeWindowHandle"
             && (property.ex == Value::NotSupported
                 || (name.ends_with("Available") && property.ex == Value::Bool(false)))
     };
@@ -414,6 +543,8 @@ struct Round<'a, T: Tree> {
     tree: &'a mut T,
     /// What was read with its ancestors, and whether with its children.
     read: BTreeMap<ElementId, bool>,
+    /// What was read that is a dialog, by its own `IsDialog`.
+    dialogs: BTreeMap<ElementId, T::Node>,
 }
 
 impl<'a, T: Tree> Round<'a, T> {
@@ -422,6 +553,47 @@ impl<'a, T: Tree> Round<'a, T> {
             elements,
             tree,
             read: BTreeMap::new(),
+            dialogs: BTreeMap::new(),
+        }
+    }
+
+    /// Reads the children of each dialog in the focus's chain, as NVDA's
+    /// dialog text walks them (`NVDAObjects/behaviors.py` 93 to 194): into
+    /// each that it descends into, and with the text of each whose whole text
+    /// it reads, which goes into `texts`.
+    fn dialogs(&mut self, focus: &ElementId, t: WorldTime, texts: &mut Vec<(ElementId, T::Node)>) {
+        let chain = self.elements.ancestry(focus);
+        let mut waiting: Vec<_> = chain
+            .iter()
+            .filter_map(|id| Some((id.clone(), self.dialogs.get(id)?.clone())))
+            .collect();
+        let mut walked = BTreeSet::new();
+        while let Some((id, node)) = waiting.pop() {
+            if !walked.insert(id.clone()) {
+                continue;
+            }
+            let Ok(mut found) = self.tree.read(&node, true) else {
+                continue;
+            };
+            self.name(t, &mut found, &id.0);
+            found.id = id;
+            for child in found.children.iter().flatten() {
+                match child.dialog_part() {
+                    Part::Descended => waiting.push((child.id.clone(), child.node.clone())),
+                    Part::Read => {
+                        if texts.iter().all(|(id, _)| *id != child.id) {
+                            texts.push((child.id.clone(), child.node.clone()));
+                        }
+                    }
+                    Part::Other => {}
+                }
+            }
+            let parent = self.elements.last.last(&found.id);
+            let parent = parent
+                .and_then(Option::as_ref)
+                .map(|last| last.raw_parent.clone());
+            self.read.insert(found.id.clone(), true);
+            self.write(found, &parent.unwrap_or(Link::Unrecorded), t);
         }
     }
 
@@ -492,6 +664,9 @@ impl<'a, T: Tree> Round<'a, T> {
     /// children, which are `found`'s siblings, for an event at `t`.
     fn chain(&mut self, mut found: Found<T::Node>, t: WorldTime) {
         for above in 0..DEEPEST {
+            if found.is_dialog() {
+                self.dialogs.insert(found.id.clone(), found.node.clone());
+            }
             let children = found.children.is_some();
             if self
                 .read
@@ -566,20 +741,13 @@ impl<'a, T: Tree> Round<'a, T> {
             of: self.elements.windows.get(&found.id).copied(),
             id: found.id.clone(),
         };
-        let last = self.elements.last.last(&element.id);
-        let last = last.and_then(Option::as_ref);
+        // A line answers alone, so one read without its children leaves
+        // them unrecorded from then on: they are read again only where the
+        // policy reads children, never because an earlier read had them
+        // (Claude, 2026-12-07).
         let now = self.elements.last.at(&element.id, t);
         let now = now.and_then(Option::as_ref);
         if now.is_none_or(|last| says_more(&element, last)) {
-            // A line answers alone, so one without the children would take
-            // the known ones from the world.
-            if found.children.is_none()
-                && last.is_some_and(|last| last.raw_children.complete)
-                && let Some(whole) = self.again(&found.id, &found.node, t)
-            {
-                self.write(whole, parent, t);
-                return;
-            }
             let written = Some(element.clone());
             self.elements.last.say(found.id.clone(), t, written);
             self.elements.lines.push(Line::Element(Box::new(element)));

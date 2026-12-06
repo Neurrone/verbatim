@@ -29,9 +29,13 @@ use crate::names;
 use crate::variant::{named, runtime_id, value};
 
 mod events;
+mod mapping;
 mod text;
 
-pub use events::{Raised, Sink, asked, listen};
+pub use events::{
+    GLOBAL_EVENTS, GLOBAL_PROPERTIES, LOCAL_EVENTS, LOCAL_PROPERTIES, Listening, Raised, Sink,
+    listen,
+};
 pub use text::UiaText;
 
 /// The process's timeouts in milliseconds, Verbatim's own
@@ -43,12 +47,21 @@ const TRANSACTION_TIMEOUT: u32 = 10_000;
 pub struct Uia {
     client: IUIAutomation6,
     walker: IUIAutomationTreeWalker,
-    /// Asks for an element with every property.
+    /// Asks for an element with the properties read ([`names::READ`] and
+    /// [`names::RELATIONS`]).
     one: IUIAutomationCacheRequest,
     /// Asks for its children too, in the raw view.
     children: IUIAutomationCacheRequest,
-    /// Every property's id and name.
+    /// Asks for what comes with each event ([`names::EVENT_CACHE`]).
+    base: IUIAutomationCacheRequest,
+    /// Every property's id and name, by which an event's property is named.
     properties: Vec<(UIA_PROPERTY_ID, String)>,
+    /// Those `one` asks for.
+    read: Vec<(UIA_PROPERTY_ID, String)>,
+    /// Those `base` asks for.
+    cached: Vec<(UIA_PROPERTY_ID, String)>,
+    /// The events asked for of the focus, once the events are.
+    listening: Option<Listening>,
     clock: Clock,
     /// [`verbatim_world::format::Header::custom_properties`].
     pub custom_properties: BTreeMap<String, i32>,
@@ -76,18 +89,26 @@ impl Uia {
         unsafe { client.SetTransactionTimeout(TRANSACTION_TIMEOUT) }?;
         // SAFETY: as above.
         let walker = unsafe { client.RawViewWalker() }?;
-        // SAFETY: as above.
-        let one = unsafe { client.CreateCacheRequest() }?;
         let custom_properties = register()?;
         let listed = names::PROPERTIES.iter().zip(names::FIRST_PROPERTY..);
         let listed = listed.map(|(name, id)| (UIA_PROPERTY_ID(id), (*name).to_owned()));
         let own = custom_properties.iter();
         let own = own.map(|(name, id)| (UIA_PROPERTY_ID(*id), name.clone()));
-        let properties: Vec<_> = listed.chain(own).collect();
-        for (property, _) in &properties {
-            // SAFETY: a local call on the live request.
-            unsafe { one.AddProperty(*property) }?;
-        }
+        let properties: Vec<_> = listed.chain(own.clone()).collect();
+        let among = |names: &[&str]| -> Vec<_> {
+            let listed = properties.iter();
+            let listed = listed.filter(|(_, name)| names.contains(&name.as_str()));
+            listed.cloned().collect()
+        };
+        let read: Vec<_> = names::READ
+            .iter()
+            .chain(&names::RELATIONS)
+            .copied()
+            .collect();
+        let read: Vec<_> = among(&read).into_iter().chain(own).collect();
+        let cached = among(&names::EVENT_CACHE);
+        let one = request(&client, &read)?;
+        let base = request(&client, &cached)?;
         // SAFETY: as above.
         let children = unsafe { one.Clone() }?;
         // SAFETY: as above.
@@ -106,7 +127,11 @@ impl Uia {
             walker,
             one,
             children,
+            base,
             properties,
+            read,
+            cached,
+            listening: None,
             clock,
             custom_properties,
             custom_annotations: annotations.collect::<Result<_>>()?,
@@ -146,7 +171,7 @@ impl Uia {
     ) -> std::result::Result<Arrival<IUIAutomationElement>, String> {
         let sender = raised.sender.resolve();
         let sender = sender.map_err(|error| format!("an event's sender was lost: {error}"))?;
-        let found = self.found(raised.t, Ok(sender), false);
+        let found = self.found_with(&self.cached, raised.t, Ok(sender), false);
         Ok(Arrival::Uia {
             t: raised.t,
             signal: raised.signal,
@@ -154,8 +179,20 @@ impl Uia {
         })
     }
 
+    /// What a read found, with the properties read in its cache.
     fn found(
         &self,
+        began: WorldTime,
+        read: Result<IUIAutomationElement>,
+        children: bool,
+    ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
+        self.found_with(&self.read, began, read, children)
+    }
+
+    /// The same, with these properties in its cache.
+    fn found_with(
+        &self,
+        properties: &[(UIA_PROPERTY_ID, String)],
         began: WorldTime,
         read: Result<IUIAutomationElement>,
         children: bool,
@@ -181,7 +218,7 @@ impl Uia {
                 Err(error) => Value::Failed(error.code().0),
             }
         };
-        let props = self.properties.iter().map(|(id, name)| {
+        let props = properties.iter().map(|(id, name)| {
             let property = Property {
                 plain: cached(*id, false),
                 ex: cached(*id, true),
@@ -269,16 +306,35 @@ impl Tree for Uia {
         let hwnd = handle(hwnd);
         let began = self.clock.now();
         // SAFETY: as above; any handle is tolerated, failing.
-        let element = unsafe {
-            self.client
-                .ElementFromHandleBuildCache(hwnd, &self.children)
-        };
-        self.found(began, element, true)
+        let element = unsafe { self.client.ElementFromHandleBuildCache(hwnd, &self.one) };
+        self.found(began, element, false)
     }
 
     fn text(&mut self, node: &IUIAutomationElement) -> Option<UiaText> {
         UiaText::of(node, self.clock)
     }
+
+    fn follow(&mut self, focus: &IUIAutomationElement) -> std::result::Result<(), String> {
+        match self.follow_focus(focus) {
+            // One that went has no events to ask for.
+            Err(error) if is_gone(&error) => Ok(()),
+            followed => followed.map_err(|error| format!("the focus's events: {error}")),
+        }
+    }
+}
+
+/// A cache request for these properties. Local.
+fn request(
+    client: &IUIAutomation6,
+    properties: &[(UIA_PROPERTY_ID, String)],
+) -> Result<IUIAutomationCacheRequest> {
+    // SAFETY: a local call on the live client.
+    let request = unsafe { client.CreateCacheRequest() }?;
+    for (property, _) in properties {
+        // SAFETY: a local call on the live request.
+        unsafe { request.AddProperty(*property) }?;
+    }
+    Ok(request)
 }
 
 /// The custom properties NVDA reads, registered as it registers them
