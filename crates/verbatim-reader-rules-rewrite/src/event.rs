@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{Id, MergeKey, Merged, Running, Tell, Time, Told};
 use verbatim_model::property::{
-    PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
+    Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
 use verbatim_model::request::{MsaaIds, NodeWindow, Probe, ProgramOf, probe_stands};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read, Relation, TellWindow, WindowFacet};
@@ -175,6 +175,156 @@ impl Front {
         facts.root_owner_is_foregrounds = root_owner == self.root_owner;
         facts.active_window = self.active;
         facts.window_to_active = relation(window, root, self.active);
+    }
+}
+
+/// UI Automation's number for the process id, which every event's cache
+/// holds.
+const PROCESS_ID: i32 = 30002;
+
+/// The properties of an event of `kind` its callback reads from the
+/// event's cache, with `changed`, the property whose change it tells.
+fn uia_cached(kind: EventKind, changed: Option<PropertyId>) -> (Vec<PropertyId>, Vec<PropertyId>) {
+    // The check worker reads the parent's id, which is a call.
+    let cached = kind.entry().cached.iter().copied();
+    let cached: Vec<_> = cached
+        .filter(|id| *id != PropertyId::ParentAutomationId)
+        .collect();
+    let all = cached.iter().copied().chain(changed).collect();
+    (cached, all)
+}
+
+/// The cache request of an event of `kind` that tells a change of
+/// `changed`: what its sender is to be cached with for [`uia_heard`].
+#[must_use]
+pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<i32> {
+    let (_, all) = uia_cached(kind, changed);
+    let mut cache = values::cache_for(&all);
+    cache.push(PROCESS_ID);
+    cache
+}
+
+/// What a UI Automation callback posts for an event of `kind` whose sender
+/// is `sender`, cached as [`uia_cache`] asks, and which tells `change`, a
+/// changed property with its new value, for a property-change event:
+/// its runtime id, its own window, its process from the cache, what its
+/// kind caches, and the stamps every event takes ([`stamped`]). `None` for
+/// an event whose runtime id cannot be read, or whose process Windows does
+/// not name.
+///
+/// # Panics
+///
+/// When the sender's cache is gone, which a cache never is.
+pub fn uia_heard<P: Platform>(
+    platform: &mut P,
+    kind: EventKind,
+    sender: P::Element,
+    change: Option<(PropertyId, Value)>,
+) -> Option<Heard<P::Element>> {
+    let (cached, _) = uia_cached(kind, change.as_ref().map(|(property, _)| *property));
+    let runtime_id = platform.runtime_id(&sender).ok()?;
+    let window = values::own_window(platform, &sender);
+    let object = values::Object::Uia(sender.clone());
+    let of = (&object, window.unwrap_or(WindowHandle(0)));
+    let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
+        Ok(Value::I4(pid)) => u32::try_from(pid).ok().map(Pid),
+        _ => None,
+    };
+    let cached = values::read(platform, of, &cached).expect("a cache is never gone");
+    let payload = change.map(|change| property_changed(platform, of, change));
+    let object = Object::Uia {
+        element: Transit::of(sender),
+        runtime_id,
+    };
+    let about = stamped(platform, kind, (process, window), None, cached, payload)?;
+    Some(Heard { about, object })
+}
+
+/// A changed property with its new value. Core's states are made of several
+/// properties, so theirs comes from the event's cache. Whether there are
+/// suggestions is a call, which Core asks for.
+fn property_changed<P: Platform>(
+    platform: &mut P,
+    of: (&values::Object<P>, WindowHandle),
+    (property, value): (PropertyId, Value),
+) -> Payload {
+    let value = match value {
+        _ if property == PropertyId::States => {
+            let states = values::read(platform, of, &[property]);
+            states.ok().and_then(|mut states| states.0.pop()?.value)
+        }
+        Value::Text(text) if !text.is_empty() => Some(PropertyValue::Text(text)),
+        Value::R8(number) => Some(PropertyValue::Number(Number(number))),
+        _ => None,
+    };
+    Payload::PropertyChanged { property, value }
+}
+
+/// What a `WinEvent` callback posts for an event of `kind` naming `ids`, its
+/// window Windows' null handle for none, raised by `thread`: the window it
+/// is taken to name ([`named_window`]), with its facts, what is in front,
+/// and the stamps every event takes ([`stamped`]). `None` for an event with
+/// no window, or whose process Windows does not name.
+pub fn win_heard<P: Platform>(
+    platform: &mut P,
+    kind: EventKind,
+    ids: MsaaIds,
+    thread: u32,
+) -> Option<Heard<P::Element>> {
+    let named = Some(ids.window).filter(|window| window.0 != 0);
+    let (handle, window) = named_window(platform, kind, named)?;
+    let ids = MsaaIds {
+        window: handle,
+        ..ids
+    };
+    let front = Front::read(platform);
+    let object = Object::Msaa(Box::new(Msaa { ids, window, front }));
+    let thread = NonZeroU32::new(thread);
+    let cached = PropertyValues::default();
+    let about = stamped(platform, kind, (None, Some(handle)), thread, cached, None)?;
+    Some(Heard { about, object })
+}
+
+/// What every event is stamped with as it arrives: its process, the one
+/// its window's names when the event names none, what Windows says of that
+/// process, the time, and its window's facts when that window is hung.
+/// `None` for an event whose process Windows does not name, as for a window
+/// that has gone: nothing tells Core of an event of a process it was not
+/// told of.
+fn stamped<P: Platform>(
+    platform: &mut P,
+    kind: EventKind,
+    (process, window): (Option<Pid>, Option<WindowHandle>),
+    thread: Option<NonZeroU32>,
+    cached: PropertyValues,
+    payload: Option<Payload>,
+) -> Option<About> {
+    let process = process.or_else(|| platform.window(window?)?.process)?;
+    let running = platform.running(process);
+    let hung = window.filter(|window| platform.hung(*window));
+    let hung = hung.and_then(|window| match acceptance(platform, window) {
+        TellWindow::Found(facts) => Some(facts),
+        TellWindow::NoWindow | TellWindow::Failed => None,
+    });
+    Some(About {
+        kind,
+        process,
+        running,
+        thread,
+        at: platform.now(),
+        hung,
+        cached,
+        payload: payload.unwrap_or(Payload::None),
+    })
+}
+
+/// The window an outpost's follow judges an event of `sender`, an element
+/// cached with its native window, by: its nearest window's facts.
+pub fn watched_window<P: Platform>(platform: &mut P, sender: &P::Element) -> TellWindow {
+    match nearest_window(platform, sender) {
+        Ok(Some(window)) => acceptance(platform, window),
+        Ok(None) => TellWindow::NoWindow,
+        Err(_) => TellWindow::Failed,
     }
 }
 

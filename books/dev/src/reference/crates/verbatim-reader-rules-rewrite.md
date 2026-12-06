@@ -74,6 +74,14 @@ are looked up as a worker takes it (`Crew::dispatch`).
 `Front` is what is in front as a callback reads it. `Front::judge` says by it
 whether a window is in front or under the window that is, with no call.
 
+`Heard` is what a callback posts, built by one builder for the product's
+callbacks and the replay alike: `uia_heard` from a UI Automation event's sender,
+cached as `uia_cache` asks, and its changed property; `win_heard` from a
+`WinEvent`'s ids and thread; each stamps the event's process, what Windows says
+of it, the time and a hung window's facts. `watched_window` is the window an
+outpost's follow judges an event by. Each side keeps only how it finds the kind
+and the sender.
+
 ## The platform
 
 `Platform` is the calls themselves, as UI Automation, MSAA and the window
