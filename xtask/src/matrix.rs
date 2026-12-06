@@ -2,10 +2,15 @@
 //! (`docs/design/rewrite/scenarios.md`, "Its build check"), on every host:
 //!
 //! - Each `supported <module>` cell names a module of the matrix crate
-//!   (`crates/verbatim-api-matrix/src/<path>.rs` or `<path>/mod.rs`)
-//!   holding a test for each outcome its row's kind requires.
+//!   holding a test for each outcome its row's kind requires. The modules
+//!   are those the crate compiles: each `mod <name>;` from `lib.rs` down,
+//!   in `<name>.rs` or `<name>/mod.rs` beside its parent's file, or in its
+//!   parent's folder for `lib.rs` and `mod.rs`. A module written inline,
+//!   `mod <name> { ... }`, is refused, as its tests are not read.
 //! - Each test in the matrix crate is in a module a cell names, under one
-//!   of that row kind's outcomes.
+//!   of that row kind's outcomes. A test is `#[test]` alone on its line,
+//!   with any other attributes on their own lines, and then `fn <name>(`;
+//!   any other `#[test]` is refused rather than missed.
 //! - Each `live:` line names a heading of
 //!   `books/dev/src/reference/uia-bugs.md`.
 //!
@@ -34,10 +39,11 @@ pub fn check(root: &Path) -> Result<(), String> {
         return Err(problems.join("\n"));
     }
     let crate_root = root.join(CRATE);
-    let mut modules = BTreeMap::new();
-    collect_modules(&crate_root, &crate_root, &mut modules)?;
+    let (modules, mut problems) = crate_modules(&crate_root.join("lib.rs"), &|path| {
+        std::fs::read_to_string(path).ok()
+    });
     let headings = headings(&read(&root.join(BUGS))?);
-    let problems = scan(&rows, &modules, &headings);
+    problems.extend(scan(&rows, &modules, &headings));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -45,42 +51,76 @@ pub fn check(root: &Path) -> Result<(), String> {
     }
 }
 
-/// Reads every source file under `folder` into `modules`, keyed by its
-/// module's path within the crate (`lib.rs` is the empty path).
-fn collect_modules(
-    crate_root: &Path,
-    folder: &Path,
-    modules: &mut BTreeMap<String, String>,
-) -> Result<(), String> {
-    let entries =
-        std::fs::read_dir(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    for entry in entries {
-        let path = entry
-            .map_err(|error| format!("{}: {error}", folder.display()))?
-            .path();
-        if path.is_dir() {
-            collect_modules(crate_root, &path, modules)?;
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            let relative = path
-                .strip_prefix(crate_root)
-                .map_err(|error| format!("{}: {error}", path.display()))?;
-            let mut parts: Vec<String> = relative
-                .with_extension("")
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            if parts
-                .last()
-                .is_some_and(|last| last == "mod" || last == "lib")
-            {
-                parts.pop();
+/// The crate's modules from its root file `lib`, keyed by their paths
+/// within the crate (`lib.rs` is the empty path), each with its source, as
+/// `read` gives a file; and a problem for each declared module with no
+/// file and each inline module.
+fn crate_modules(
+    lib: &Path,
+    read: &dyn Fn(&Path) -> Option<String>,
+) -> (BTreeMap<String, String>, Vec<String>) {
+    let mut modules = BTreeMap::new();
+    let mut problems = Vec::new();
+    let Some(folder) = lib.parent() else {
+        return (modules, vec![format!("{}: no folder", lib.display())]);
+    };
+    let mut pending = vec![(String::new(), lib.to_path_buf(), folder.to_path_buf())];
+    while let Some((path, file, folder)) = pending.pop() {
+        let Some(source) = read(&file) else {
+            problems.push(format!("{}: cannot be read", file.display()));
+            continue;
+        };
+        for (number, line) in source.lines().enumerate() {
+            let Some((name, inline)) = declared(line) else {
+                continue;
+            };
+            if inline {
+                problems.push(format!(
+                    "{}:{}: module `{name}` is written inline, which the scan does not read",
+                    file.display(),
+                    number + 1
+                ));
+                continue;
             }
-            let source = std::fs::read_to_string(&path)
-                .map_err(|error| format!("{}: {error}", path.display()))?;
-            modules.insert(parts.join("::"), source);
+            let child = if path.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{path}::{name}")
+            };
+            let flat = folder.join(format!("{name}.rs"));
+            let nested = folder.join(name).join("mod.rs");
+            let (found, inner) = if read(&flat).is_some() {
+                (flat, folder.join(name))
+            } else if read(&nested).is_some() {
+                (nested, folder.join(name))
+            } else {
+                problems.push(format!(
+                    "{}:{}: module `{name}` has no file",
+                    file.display(),
+                    number + 1
+                ));
+                continue;
+            };
+            pending.push((child, found, inner));
         }
+        modules.insert(path, source);
     }
-    Ok(())
+    (modules, problems)
+}
+
+/// The module a line declares, and whether it is written inline.
+fn declared(line: &str) -> Option<(&str, bool)> {
+    let line = line.trim();
+    let line = ["pub(crate) ", "pub(super) ", "pub "]
+        .iter()
+        .find_map(|visibility| line.strip_prefix(visibility))
+        .unwrap_or(line);
+    let rest = line.strip_prefix("mod ")?;
+    if let Some(name) = rest.strip_suffix(';') {
+        return Some((name.trim(), false));
+    }
+    rest.ends_with('{')
+        .then(|| (rest.trim_end_matches('{').trim(), true))
 }
 
 /// The text of each heading line of a Markdown document.
@@ -94,26 +134,38 @@ fn headings(document: &str) -> Vec<String> {
         .collect()
 }
 
-/// The names of the `#[test]` functions in `source`: each `fn` on the
-/// first line after a `#[test]` that is not another attribute.
-fn tests(source: &str) -> Vec<String> {
+/// The names of the `#[test]` functions in `source`, each `#[test]` alone
+/// on its line and its `fn <name>(` on the first line after it that is not
+/// another attribute; and the line number of each `#[test]` written
+/// otherwise, which the scan refuses rather than miss.
+fn tests(source: &str) -> (Vec<String>, Vec<usize>) {
     let mut found = Vec::new();
-    let mut marked = false;
-    for line in source.lines().map(str::trim) {
+    let mut unread = Vec::new();
+    let mut marked = None;
+    for (number, line) in source.lines().map(str::trim).enumerate() {
         if line == "#[test]" {
-            marked = true;
-        } else if marked && !line.starts_with("#[") {
-            if let Some(name) = line
-                .strip_prefix("fn ")
-                .or_else(|| line.strip_prefix("pub fn "))
-                .and_then(|rest| rest.split('(').next())
-            {
-                found.push(name.trim().to_owned());
+            if let Some(at) = marked.replace(number + 1) {
+                unread.push(at);
             }
-            marked = false;
+        } else if line.contains("#[test]") {
+            unread.push(number + 1);
+        } else if let Some(at) = marked
+            && !line.starts_with("#[")
+        {
+            let name = line
+                .strip_prefix("fn ")
+                .and_then(|rest| rest.split_once('('))
+                .map(|(name, _)| name.trim())
+                .filter(|name| !name.is_empty());
+            match name {
+                Some(name) => found.push(name.to_owned()),
+                None => unread.push(at),
+            }
+            marked = None;
         }
     }
-    found
+    unread.extend(marked);
+    (found, unread)
 }
 
 /// Every problem, one line each, given the rows, the matrix crate's
@@ -136,7 +188,7 @@ fn scan(rows: &[Row], modules: &BTreeMap<String, String>, headings: &[String]) -
                         "{at}: names module `{module}`, which is not in {CRATE}"
                     )),
                     Some(source) => {
-                        let held = tests(source);
+                        let (held, _) = tests(source);
                         for outcome in row.kind.outcomes() {
                             if !held.iter().any(|test| test == outcome) {
                                 problems.push(format!(
@@ -158,18 +210,24 @@ fn scan(rows: &[Row], modules: &BTreeMap<String, String>, headings: &[String]) -
         }
     }
     for (path, source) in modules {
-        for test in tests(source) {
+        let shown = if path.is_empty() {
+            "the crate's root"
+        } else {
+            path
+        };
+        let (held, unread) = tests(source);
+        for test in held {
             let allowed = named.get(path.as_str());
             if !allowed.is_some_and(|outcomes| outcomes.contains(&test.as_str())) {
-                let shown = if path.is_empty() {
-                    "the crate's root"
-                } else {
-                    path
-                };
                 problems.push(format!(
                     "{CRATE}: test `{test}` in `{shown}` is named by no cell of {FILE}"
                 ));
             }
+        }
+        for line in unread {
+            problems.push(format!(
+                "{CRATE}: `{shown}` line {line}: a `#[test]` the scan cannot read; write it alone on its line, then `fn <name>(`"
+            ));
         }
     }
     problems
@@ -287,6 +345,68 @@ mod tests {
             vec![format!(
                 "{FILE}:3: `read UiaProvider`: `live: An unknown fault` names no heading of {BUGS}"
             )]
+        );
+    }
+
+    /// A file no `mod` declares is not compiled, so its tests are not read;
+    /// a declared module with no file, and one written inline, are refused.
+    #[test]
+    fn the_modules_are_those_declared_from_the_crates_root() {
+        let files: BTreeMap<&str, &str> = [
+            ("m/lib.rs", "mod uia;\npub(crate) mod msaa;\nmod gone;\n"),
+            ("m/uia/mod.rs", "pub mod read_name;\nmod inline {\n}\n"),
+            ("m/uia/read_name.rs", READ_TESTS),
+            ("m/msaa.rs", ""),
+            ("m/stray.rs", "#[test]\nfn value() {}\n"),
+        ]
+        .into_iter()
+        .collect();
+        let read = |path: &Path| {
+            let path = path.to_string_lossy().replace('\\', "/");
+            files.get(path.as_str()).map(|&source| source.to_owned())
+        };
+        let (modules, problems) = crate_modules(Path::new("m/lib.rs"), &read);
+        assert_eq!(
+            modules.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["", "msaa", "uia", "uia::read_name"]
+        );
+        assert_eq!(
+            problems,
+            [
+                "m/lib.rs:3: module `gone` has no file".to_owned(),
+                format!(
+                    "{}:2: module `inline` is written inline, which the scan does not read",
+                    Path::new("m").join("uia").join("mod.rs").display()
+                ),
+            ]
+        );
+    }
+
+    /// A `#[test]` written on one line with its function, or before a
+    /// function the scan does not read as a test, is refused, not missed.
+    #[test]
+    fn a_test_the_scan_cannot_read_is_refused() {
+        let source = "#[test] fn value() {}\n#[test]\npub(crate) fn gone() {}\n#[test]\n#[ignore]\nfn missing() {}\n";
+        assert_eq!(tests(source), (vec!["missing".to_owned()], vec![1, 2]));
+        let rows = [row(RowKind::Read, "Name", supported("uia::read_name"), &[])];
+        let problems = scan(&rows, &modules(&[("uia::read_name", source)]), &[]);
+        let unread = |line| {
+            format!(
+                "{CRATE}: `uia::read_name` line {line}: a `#[test]` the scan cannot read; write it alone on its line, then `fn <name>(`"
+            )
+        };
+        assert_eq!(
+            problems,
+            [
+                format!(
+                    "{FILE}:3: `read Name`: module `uia::read_name` has no test `value`, which a read row needs"
+                ),
+                format!(
+                    "{FILE}:3: `read Name`: module `uia::read_name` has no test `gone`, which a read row needs"
+                ),
+                unread(1),
+                unread(2),
+            ]
         );
     }
 

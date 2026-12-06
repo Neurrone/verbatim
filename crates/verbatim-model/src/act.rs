@@ -1,7 +1,10 @@
 //! The acts outside the batch: what Core's shell does to Windows itself,
 //! through no step a reader runs (`docs/design/rewrite/design.md`, "What
 //! Core may ask" and "The replayed Windows"). Each is a row of the real-API
-//! matrix ([`crate::matrix`]).
+//! matrix ([`crate::matrix`]). The rewritten Core's exhaustive match from
+//! each of its effects and shell work to its act, and that match's test,
+//! keep the list to the acts Core makes (`machinery/acts.rs` in
+//! `verbatim-core-rewrite`).
 
 /// Declares the acts and their list together, so the list holds every act.
 macro_rules! acts {
@@ -23,7 +26,13 @@ acts! {
     /// Core's `SendInput` of a held stroke, from its key line, with every
     /// transition deferred behind it.
     SendHeldStroke,
-    /// Forcing the foreground back onto a window after one of Verbatim's
-    /// own popups.
-    ForceForeground,
+    /// Core's `SendInput` of a chord a command emulates: its modifiers, its
+    /// key's press and its release.
+    PressChord,
+    /// Putting text on the clipboard.
+    WriteClipboard,
+    /// Opening a file, folder or address.
+    Open,
+    /// Moving the mouse pointer.
+    MovePointer,
 }

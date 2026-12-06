@@ -101,22 +101,22 @@ fn a_cell_in_another_columns_place_fails_the_check() {
 
 #[test]
 fn a_missing_row_fails_the_check() {
-    let broken = without_row(FILE, "act ForceForeground");
+    let broken = without_row(FILE, "act MovePointer");
     assert_eq!(
         check_with_phases(&broken),
-        vec!["matrix.txt: no row `act ForceForeground`".to_owned()]
+        vec!["matrix.txt: no row `act MovePointer`".to_owned()]
     );
 }
 
 #[test]
 fn a_row_that_is_no_member_fails_the_check() {
-    let broken = with_line(FILE, "act ForceForeground", "act ForceBackground");
-    let at = line_of(FILE, "act ForceForeground");
+    let broken = with_line(FILE, "act MovePointer", "act MovePointers");
+    let at = line_of(FILE, "act MovePointer");
     assert_eq!(
         check_with_phases(&broken),
         vec![
-            "matrix.txt: no row `act ForceForeground`".to_owned(),
-            format!("matrix.txt:{at}: `act ForceBackground` is no member of its list"),
+            "matrix.txt: no row `act MovePointer`".to_owned(),
+            format!("matrix.txt:{at}: `act MovePointers` is no member of its list"),
         ]
     );
 }

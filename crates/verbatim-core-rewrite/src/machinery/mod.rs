@@ -1,6 +1,8 @@
 //! What every feature stands on: the queue, the driver that runs it, the
 //! requests and timers records hold, the peers' links and the key line.
 
+#[cfg(test)]
+mod acts;
 pub(crate) mod applications;
 pub mod commands;
 pub(crate) mod cx;

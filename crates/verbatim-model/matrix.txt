@@ -879,11 +879,38 @@ act SendHeldStroke
   java: not applicable, a keystroke sent by SendInput, through no accessibility API
   office: not applicable, a keystroke sent by SendInput, through no accessibility API
 
-act ForceForeground
-  uia: not applicable, the foreground set by SetForegroundWindow, through no accessibility API
-  uia-remote: not applicable, the foreground set by SetForegroundWindow, through no accessibility API
-  msaa: not applicable, the foreground set by SetForegroundWindow, through no accessibility API
-  messages: planned product
-  ia2: not applicable, the foreground set by SetForegroundWindow, through no accessibility API
-  java: not applicable, the foreground set by SetForegroundWindow, through no accessibility API
-  office: not applicable, the foreground set by SetForegroundWindow, through no accessibility API
+act PressChord
+  uia: not applicable, a keystroke sent by SendInput, through no accessibility API
+  uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API
+  msaa: not applicable, a keystroke sent by SendInput, through no accessibility API
+  messages: planned skeleton
+  ia2: not applicable, a keystroke sent by SendInput, through no accessibility API
+  java: not applicable, a keystroke sent by SendInput, through no accessibility API
+  office: not applicable, a keystroke sent by SendInput, through no accessibility API
+
+act WriteClipboard
+  uia: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
+  uia-remote: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
+  msaa: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
+  messages: planned skeleton
+  ia2: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
+  java: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
+  office: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
+
+act Open
+  uia: not applicable, opened by the Windows shell, through no accessibility API
+  uia-remote: not applicable, opened by the Windows shell, through no accessibility API
+  msaa: not applicable, opened by the Windows shell, through no accessibility API
+  messages: planned skeleton
+  ia2: not applicable, opened by the Windows shell, through no accessibility API
+  java: not applicable, opened by the Windows shell, through no accessibility API
+  office: not applicable, opened by the Windows shell, through no accessibility API
+
+act MovePointer
+  uia: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
+  uia-remote: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
+  msaa: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
+  messages: planned skeleton
+  ia2: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
+  java: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
+  office: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
