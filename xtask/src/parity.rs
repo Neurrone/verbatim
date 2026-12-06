@@ -1,12 +1,9 @@
 //! Each phase's parity with NVDA as one number, computed from its phase
-//! file's checklist under `docs/roadmap/` (`docs/porting/markers.md`, "The
-//! per-item record").
-//!
-//! An NVDA item is a checklist entry, `- [ ]` or `- [x]`, that cites NVDA's
-//! pinned source by a backticked path under `nvda/`, as the port list's
-//! `phases.py` reads the entries that name its items. An item whose text says
-//! "not applicable:" is ruled out of scope with its reason. Parity is the
-//! ticked items in scope against all of them.
+//! file's NVDA entries under `docs/roadmap/`, by the rule
+//! `docs/porting/port-list/readme.md` states ("A phase file's NVDA
+//! entries"), which the port list's `phases.py` reads by too: which lines
+//! are entries, which are done, and which are ruled not applicable. Parity
+//! is the done entries in scope against all of them.
 //!
 //! The tool writes each phase file's `Parity:` line under `## Progress`
 //! (`cargo xtask parity --write`), and `cargo xtask docs` fails where the line
@@ -129,26 +126,40 @@ fn located(root: &Path, file: &Path, problem: &str) -> String {
     )
 }
 
-/// The NVDA items of a phase file's text, counted; or the first checklist
+/// The NVDA entries of a phase file's text, counted; or the first checklist
 /// entry whose box is neither `[ ]` nor `[x]`, with its line.
 fn count(text: &str) -> Result<Parity, String> {
     let mut parity = Parity::default();
     for (index, line) in text.lines().enumerate() {
-        let Some(rest) = line.trim_start().strip_prefix("- [") else {
+        let Some(rest) = line.trim_start().strip_prefix("- ") else {
             continue;
         };
-        let ticked = match rest.get(..2) {
-            Some(" ]") => false,
-            Some("x]") => true,
-            _ if rest.get(1..3) == Some("] ") => {
-                return Err(format!(
-                    "line {}: a checklist box is `[ ]` or `[x]`",
-                    index + 1
-                ));
+        let ticked = if let Some(boxed) = rest.strip_prefix('[') {
+            match boxed.get(..2) {
+                Some(" ]") => Some(false),
+                Some("x]") => Some(true),
+                _ if boxed.chars().nth(1) == Some(']') => {
+                    return Err(format!(
+                        "line {}: a checklist box is `[ ]` or `[x]`",
+                        index + 1
+                    ));
+                }
+                _ => None,
             }
-            _ => continue,
+        } else if rest.strip_prefix("**").is_some_and(|named| {
+            ["`", "Dialog", "Menu item"]
+                .iter()
+                .any(|start| named.starts_with(start))
+        }) {
+            // A named entry has no box: none is done.
+            Some(false)
+        } else {
+            None
         };
-        if !line.contains("`nvda/") {
+        let Some(ticked) = ticked else {
+            continue;
+        };
+        if !cites_source(line) {
             continue;
         }
         if line.to_lowercase().contains("not applicable:") {
@@ -159,6 +170,21 @@ fn count(text: &str) -> Result<Parity, String> {
         }
     }
     Ok(parity)
+}
+
+/// Whether `line` cites a Python file of NVDA's source,
+/// `nvda/source/<path>.py` or `.pyw`, a path being word characters, dots and
+/// slashes.
+fn cites_source(line: &str) -> bool {
+    line.match_indices("nvda/source/").any(|(at, cited)| {
+        let rest = &line[at + cited.len()..];
+        let path: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '/'))
+            .collect();
+        // As a pattern would match it: a `.py` with something before it.
+        path.match_indices(".py").any(|(end, _)| end > 0)
+    })
 }
 
 /// The phase's parity line.
@@ -264,6 +290,54 @@ mod tests {
         assert_eq!(
             line(&parity),
             "Parity: 0 of 1 NVDA items in scope done, with 2 more ruled not applicable."
+        );
+    }
+
+    #[test]
+    fn named_entries_count_and_citations_of_no_python_file_do_not() {
+        let text = phase(
+            "- **Dialog `DonateRequestDialog`** `nvda/source/updateCheck.py:939`. Not applicable: NV Access's.
+             - **Menu item \"Donate\"** `nvda/source/gui/__init__.py:737`.
+             - **`event_show` on `Bar`**: shown. `nvda/source/NVDAObjects/IAccessible/__init__.py:2810`.
+             - **Note**: not an entry, though it cites `nvda/source/a.py:1`.
+             - [ ] Gestures. `nvda/source/locale/en/gestures.ini`.
+             - [x] Measure the sink against `nvda/nvdaHelper/local/wasapi.cpp`.
+             - [x] Command `a`. `nvda/source/globalCommands.pyw:3`.
+",
+            "",
+        );
+        assert_eq!(
+            count(&text).unwrap(),
+            Parity {
+                done: 1,
+                in_scope: 3,
+                not_applicable: 1
+            }
+        );
+    }
+
+    #[test]
+    fn a_stale_parity_line_is_a_violation_of_the_docs_check() {
+        let root = verbatim_test_temp::TempFolder::new("xtask-parity-stale");
+        let folder = root.join(FOLDER);
+        fs::create_dir_all(&folder).unwrap();
+        let items = "- [x] Command `a`. `nvda/source/globalCommands.py:10`.
+";
+        fs::write(
+            folder.join("current.md"),
+            phase(items, "Parity: 1 of 1 NVDA items in scope done."),
+        )
+        .unwrap();
+        fs::write(
+            folder.join("stale.md"),
+            phase(items, "Parity: 0 of 1 NVDA items in scope done."),
+        )
+        .unwrap();
+        assert_eq!(
+            check(&root),
+            Ok(vec![format!(
+                "docs/roadmap/stale.md: its parity line is not \"Parity: 1 of 1 NVDA items in scope done.\", which its checklist gives: run {COMMAND}"
+            )])
         );
     }
 

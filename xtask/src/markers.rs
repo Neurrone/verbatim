@@ -5,7 +5,8 @@
 //!
 //! A marker is `TODO(port): ` or `PERF(port): ` followed by its reason,
 //! opening a line comment (`// `, `/// ` or `//! `). A mention of a marker in
-//! backticks, as a comment naming another's marker writes it, is not one.
+//! backticks, as a comment naming another's marker writes it, is not one,
+//! however much of the marker the backticks hold.
 //! Anything else that reads as a marker, whatever its case or spacing, is
 //! malformed: a reader or a count would miss it. The count may rise, since a
 //! porter flags rather than guesses; the guide sets no ceiling.
@@ -105,7 +106,8 @@ fn scan(line: &str) -> Vec<Found> {
         let written = &line[start..end];
         let before = &line[..start];
         let after = &line[end..];
-        if before.ends_with('`') && after.starts_with('`') {
+        // Inside a code span: an odd number of backticks before it.
+        if before.matches('`').count() % 2 == 1 {
             continue;
         }
         let kind = KINDS.iter().position(|kind| *kind == written);
@@ -170,6 +172,11 @@ mod tests {
     #[test]
     fn a_mention_in_backticks_is_not_a_marker() {
         assert_eq!(scan("/// owed until it speaks (its `TODO(port)`),"), []);
+        assert_eq!(
+            scan("//! a porter writes `TODO(port): needs a step` and goes on"),
+            []
+        );
+        assert_eq!(scan("// `a` then `todo (port) spaced`"), []);
         assert_eq!(scan("// a todo (and a port) are words"), []);
         assert_eq!(scan("fn autodo(port) {}"), []);
     }
@@ -211,6 +218,22 @@ mod tests {
         assert_eq!(
             report(&counts),
             "  verbatim-a: 2 TODO(port), 1 PERF(port)\n  verbatim-b: 3 TODO(port), 0 PERF(port)\n  total: 5 TODO(port), 1 PERF(port)\n"
+        );
+    }
+
+    #[test]
+    fn a_malformed_marker_fails_the_check_naming_its_line() {
+        let root = verbatim_test_temp::TempFolder::new("xtask-markers-malformed");
+        let source = root.join("crates").join("verbatim-a").join("src");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(
+            source.join("lib.rs"),
+            "// TODO(port): a reason.\n// `TODO(port): a mention`\nfn a() {} // TODO (port): spaced\n",
+        )
+        .unwrap();
+        assert_eq!(
+            check(&root),
+            Err("crates/verbatim-a/src/lib.rs:3: malformed port marker: not written `TODO(port)` (docs/porting/markers.md)".to_owned())
         );
     }
 }

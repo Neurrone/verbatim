@@ -7,6 +7,7 @@ use std::fmt;
 use verbatim_input::keys::vk_from_name;
 use verbatim_world::format::{self, Part, WorldTime};
 
+use crate::mockapp::Mode;
 use crate::text;
 
 /// What stands for this run's token in a window's title.
@@ -49,9 +50,9 @@ pub enum Fixture {
     /// File Explorer on a folder of empty files named as those in this
     /// folder beside the scenario.
     ExplorerFolder(String),
-    /// mockapp over UI Automation in one of its scripted modes: the
-    /// fixture of that name in `crates/mockapp/tests/fixtures`.
-    Mockapp(String),
+    /// mockapp over UI Automation in one of its scripted modes, whose
+    /// fixture file the files' check reads ([`crate::mockapp::Tree`]).
+    Mockapp(Mode),
 }
 
 impl Fixture {
@@ -85,7 +86,7 @@ impl Fixture {
             ("explorer-folder", Some(("files", folder))) => {
                 Ok(Self::ExplorerFolder(folder.to_owned()))
             }
-            ("mockapp", Some(("mode", mode))) => Ok(Self::Mockapp(mode.to_owned())),
+            ("mockapp", Some(("mode", mode))) => Mode::parse(mode).map(Self::Mockapp),
             _ if written == "windows-terminal" => Ok(Self::WindowsTerminal),
             _ => Err(format!("{written:?} is no fixture with its argument")),
         }
@@ -485,7 +486,7 @@ hold tab 3
                 Fixture::TextBox(Text::Inline("a b".to_owned())),
                 Fixture::ExplorerFolder("folder".to_owned()),
                 Fixture::WindowsTerminal,
-                Fixture::Mockapp("owned_dialog".to_owned()),
+                Fixture::Mockapp(Mode::parse("owned_dialog").unwrap()),
             ]
         );
         assert_eq!(

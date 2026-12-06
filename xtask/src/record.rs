@@ -37,7 +37,7 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON};
 use windows::Win32::System::Pipes::CreatePipe;
 use windows::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+    CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
     InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
     PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
     TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
@@ -202,7 +202,8 @@ fn record(path: &Path) -> Result<Stream, String> {
         serde_json::from_str(&std::fs::read_to_string(path).map_err(|error| error.to_string())?)
             .map_err(|error| error.to_string())?;
     // A folder of the recording's own, removed with the log once it is read.
-    let folder = verbatim_test_temp::TempFolder::new("xtask-write-log");
+    let folder = verbatim_test_temp::TempFolder::create("xtask-write-log")
+        .map_err(|error| format!("the write log's folder: {error}"))?;
     let log = folder.join("write-log.txt");
     let bin = std::env::current_exe()
         .map_err(|error| error.to_string())?
@@ -286,8 +287,10 @@ fn record(path: &Path) -> Result<Stream, String> {
     if recipe.write_log {
         let text = std::fs::read_to_string(&log)
             .map_err(|error| format!("no write log at {}: {error}", log.display()))?;
+        folder.remove().map_err(|error| error.to_string())?;
         return logged(recipe.about, &text);
     }
+    folder.remove().map_err(|error| error.to_string())?;
     Ok(chunks(recipe.about, &reads, &typed_at, started))
 }
 
@@ -479,6 +482,10 @@ impl Drop for Pseudoconsole {
         if unsafe { WaitForSingleObject(process, 3000) } != WAIT_OBJECT_0 {
             // SAFETY: as above.
             let _ = unsafe { TerminateProcess(process, 1) };
+            // Ending is not ended: the files it holds open, such as its write
+            // log, close once it has exited.
+            // SAFETY: as above.
+            let _ = unsafe { WaitForSingleObject(process, INFINITE) };
         }
     }
 }

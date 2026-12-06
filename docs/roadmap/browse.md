@@ -393,7 +393,7 @@ Every item above checked or ruled; real browsing works day to day in Firefox, Ch
 
 ## Progress
 
-Parity: 0 of 278 NVDA items in scope done.
+Parity: 0 of 275 NVDA items in scope done, with 4 more ruled not applicable.
 
 Absorbed roadmap items: 0 of 15. Document corrections: 0 of 6.
 

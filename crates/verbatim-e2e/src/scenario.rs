@@ -4223,10 +4223,10 @@ fn write_remote_settings(
     exe_dir: &str,
     settings: Settings,
 ) -> io::Result<()> {
-    let local = verbatim_test_temp::TempFolder::new("e2e-settings");
+    let local = verbatim_test_temp::TempFolder::create("e2e-settings")?;
     write_settings(&local, settings)?;
     let contents = fs::read(local.join(ConfigStore::SETTINGS_FILE))?;
-    drop(local);
+    local.remove()?;
     agent.write_file(
         &format!(r"{exe_dir}\{}", ConfigStore::SETTINGS_FILE),
         &contents,

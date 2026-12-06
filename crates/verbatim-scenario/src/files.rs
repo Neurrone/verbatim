@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use verbatim_world::World;
 
-use crate::scenario::Scenario;
+use crate::mockapp;
+use crate::scenario::{Fixture, Scenario};
 use crate::speech::{self, Both, Expected, Line, Steps};
 
 /// The folders whose features hold scenarios, from the repository's root.
@@ -171,6 +172,13 @@ fn check_scenario(root: &Path, found: &Found) -> Vec<String> {
     for file in scenario.files() {
         if !found.beside.join(file).exists() {
             problems.push(format!("no {file:?} is beside it"));
+        }
+    }
+    for fixture in &scenario.fixtures {
+        if let Fixture::Mockapp(mode) = fixture
+            && let Err(error) = mockapp::Tree::load(root, mode)
+        {
+            problems.push(format!("its mockapp fixture: {error}"));
         }
     }
     problems
@@ -455,6 +463,38 @@ press a
         assert_eq!(
             findings("headings", &files),
             ["keys: nvda.txt: its headings are not the scenario's steps"]
+        );
+    }
+
+    #[test]
+    fn a_mockapp_mode_with_no_file_or_no_focus_is_found() {
+        let repository = Repository::new("mockapp", &[]);
+        let feature = format!("{}/caret/scenarios", ROOTS[0]);
+        let scenario =
+            |mode: &str| format!("fixture mockapp mode={mode}\n\nbody\npress a\n  until handled\n");
+        repository.write(&format!("{feature}/gone.scenario"), &scenario("gone"));
+        repository.write(&format!("{feature}/blur.scenario"), &scenario("blur"));
+        repository.write(&format!("{feature}/fine.scenario"), &scenario("fine"));
+        repository.write(
+            "crates/mockapp/tests/fixtures/blur.json",
+            r#"{"name": "x", "children": [{"name": "a"}]}"#,
+        );
+        repository.write(
+            "crates/mockapp/tests/fixtures/fine.json",
+            r#"{"name": "x", "states": ["focused"]}"#,
+        );
+        let findings = repository.findings();
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        assert_eq!(
+            findings[0],
+            "blur: its mockapp fixture: crates/mockapp/tests/fixtures/blur.json: no element is focused"
+        );
+        // The rest is the system's message, in its language.
+        assert!(
+            findings[1].starts_with(
+                "gone: its mockapp fixture: crates/mockapp/tests/fixtures/gone.json: "
+            ),
+            "{findings:?}"
         );
     }
 

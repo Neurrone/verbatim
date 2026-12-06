@@ -24,3 +24,7 @@ The `form` column is empty for an item the source states whole. Any other item i
 - When the `nvda` pin moves, or the generator changes, stage the new pin and run `python -I docs/porting/port-list/generate.py`. It needs the Python version it names, because another version can write an item's name differently. It runs its tests, reads the commit the index pins, and writes `items.tsv` and `stamp.txt`.
 - `cargo xtask docs` fails until that is done, and for each ruling whose item is no longer in the list. Move such a ruling to the item's new name, or delete it if NVDA dropped the item.
 - `python -I docs/porting/port-list/phases.py` adds the phase of each item that a phase file names and that has no row yet. It changes no row, and writes nothing when two rows rule on one item, which it names.
+
+## A phase file's NVDA entries
+
+An NVDA entry of a phase file under `docs/roadmap/` is a list line, indented or not, that starts with a checklist box (`- [ ]` or `- [x]`) or with a bold name that opens with a backticked name, "Dialog" or "Menu item" (`- **`), and that cites a Python file of NVDA's pinned source, `nvda/source/<path>.py` or `.pyw`. A citation of anything else, such as a `gestures.ini` or NVDA's C++ helper, does not make an entry. `phases.py` reads the entries that name the port list's items by this rule, and `cargo xtask parity` counts them by it (`xtask/src/parity.rs`): an entry ticked `[x]` is done, a named entry has no box and is not done, and an entry whose text says "not applicable:" is ruled out of the phase's scope (Claude, 2026-12-07).

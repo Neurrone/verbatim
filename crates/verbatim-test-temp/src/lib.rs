@@ -29,8 +29,35 @@ impl TempFolder {
     /// there already.
     #[must_use]
     pub fn new(name: &str) -> Self {
-        Self::under(&std::env::temp_dir(), name)
+        Self::create(name)
             .unwrap_or_else(|error| panic!("create the test's own temp folder: {error}"))
+    }
+
+    /// [`TempFolder::new`], for code that returns its errors rather than
+    /// failing a test.
+    ///
+    /// # Errors
+    ///
+    /// When the folder cannot be created for any reason but one being there
+    /// already.
+    pub fn create(name: &str) -> io::Result<Self> {
+        Self::under(&std::env::temp_dir(), name)
+    }
+
+    /// Removes the folder with what it holds, returning a failure rather
+    /// than panicking as dropping it does.
+    ///
+    /// # Errors
+    ///
+    /// When the folder or something in it cannot be removed; the folder is
+    /// then left.
+    pub fn remove(mut self) -> io::Result<()> {
+        let path = std::mem::take(&mut self.0);
+        // Dropping it would remove the folder again.
+        std::mem::forget(self);
+        fs::remove_dir_all(&path).map_err(|error| {
+            io::Error::new(error.kind(), format!("remove {}: {error}", path.display()))
+        })
     }
 
     /// The first of `name`'s folders under `parent` that creating makes.
@@ -102,6 +129,36 @@ mod tests {
         fs::write(path.join("inner").join("file"), b"x").expect("writes in it");
         drop(folder);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_folder_is_kept_when_its_test_panics() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let failed = std::thread::spawn(move || {
+            let folder = TempFolder::new("test-temp-kept");
+            sender.send(folder.to_path_buf()).expect("sends");
+            panic!("the test fails");
+        })
+        .join();
+        assert!(failed.is_err());
+        let path = receiver.recv().expect("the folder's path");
+        assert!(path.is_dir(), "{} is kept", path.display());
+        fs::remove_dir_all(&path).expect("removes it");
+    }
+
+    #[test]
+    fn a_folder_removed_by_hand_returns_its_failure() {
+        let folder = TempFolder::create("test-temp-by-hand").expect("creates");
+        let path = folder.to_path_buf();
+        fs::write(path.join("file"), b"x").expect("writes in it");
+        folder.remove().expect("removes it");
+        assert!(!path.exists());
+        let folder = TempFolder::create("test-temp-gone").expect("creates");
+        fs::remove_dir(folder.path()).expect("removes it first");
+        assert_eq!(
+            folder.remove().expect_err("nothing to remove").kind(),
+            io::ErrorKind::NotFound
+        );
     }
 
     #[test]

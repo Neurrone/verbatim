@@ -32,7 +32,11 @@ CITATION = re.compile(r'nvda/source/([\w./]+\.pyw?)(?::(\d+)`?((?:, \d+\b)*))?')
 
 
 def entries(roadmap):
-    """Each list entry that cites NVDA: its phase, its names, and its cited lines by file."""
+    """Each list entry that cites NVDA: its phase, its names, and its cited lines by file.
+
+    Which lines are entries is the rule in readme.md, "A phase file's NVDA entries",
+    which `cargo xtask parity` counts by too.
+    """
     for page in sorted(roadmap.glob('*.md')):
         for line in page.read_text(encoding='utf-8').split('\n'):
             cited = defaultdict(set)

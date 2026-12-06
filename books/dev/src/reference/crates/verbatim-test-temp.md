@@ -15,4 +15,7 @@ alone and failed when a failed run's folder had its name.
 The folder is removed when the value is dropped, and a failure to remove it
 fails the test, as the testing standard's cleanup rule asks, unless the
 test is already failing, when the folder stays. A test that needs a file
-writes it inside its folder.
+writes it inside its folder. Code that returns its errors rather than
+failing a test, such as a test tool's recording, makes its folder with
+`TempFolder::create` and removes it with `TempFolder::remove`, each of which
+returns its failure.

@@ -19,9 +19,8 @@ use crate::scenario::{Scenario, WINDOW_TIMEOUT, harness_marker};
 ///
 /// Panics if `fixture` is not a JSON object, a defect of the scenario.
 pub(crate) fn titled(fixture: &str, title: &str) -> String {
-    let mut root: serde_json::Value = serde_json::from_str(&fixture.replace("{title}", title))
-        .expect("a mockapp fixture is JSON");
-    root["name"] = serde_json::Value::from(title);
+    let root = verbatim_scenario::mockapp::titled(fixture, title)
+        .unwrap_or_else(|error| panic!("a mockapp fixture: {error}"));
     serde_json::to_string_pretty(&root).expect("JSON serializes")
 }
 
