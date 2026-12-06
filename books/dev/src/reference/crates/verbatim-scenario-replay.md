@@ -44,16 +44,24 @@ command needs no change here. A test can set both functions of `Keyboard`:
 
 `speaker.rs` stands in for the speech process. The product's own presenter gives
 each utterance's words, with the built-in theme and no sounds. An utterance lasts
-as long as NVDA's utterance with its words took in the recording (its `speech`
-lines), and starts as the one before it ends; there is no rate to guess a length
-by (Dickson, 2026-12-06). It belongs to the step in which Core says it.
+as long as NVDA's request for speech with its words took in the recording, and
+starts as the one before it ends; there is no rate to guess a length by (Dickson,
+2026-12-06). It belongs to the step in which Core says it.
 
-An utterance matches the first of NVDA's left with exactly its words, any run of
-white space counting as one space and none at either end, as headless NVDA's
-speaker matches NVDA's own. So the second time Verbatim says a text takes the
-second time NVDA did (Claude, 2026-12-06). NVDA's words are what its synthesizer
-was given, after its symbol processing, so a text NVDA rewrote, such as a file
-name, matches nothing Verbatim says. One cut at once takes none.
+An utterance matches the first of NVDA's requests left (its `say` lines) with
+exactly its words, any run of white space counting as one space and none at either
+end. So the second time Verbatim says a text takes the second time NVDA asked for
+it. A request's words are NVDA's before its speech dictionaries and symbol
+processing reword them, as Verbatim's own are, so a file name matches as it is
+written. A request lasts as long as the utterances NVDA's speech manager made of
+it (the `speech` lines whose `of` names it) that were heard took in all, each from
+when its synthesizer was given it to its end: spelling splits one request into
+several, and one more urgent speech interrupted is given again. A request has no
+end unless the utterance that holds its end was heard: one cut off there, one NVDA
+cancelled before that utterance was given, or one dropped before any was given, as
+a focus's expired speech is. An utterance of no request, such as the end of NVDA's
+say-all, times nothing (Claude, 2026-12-06).
+One cut at once takes none.
 
 The recording tells when an utterance began and ended, and nothing between: a mark
 before its words is reached as it starts, one after them as it ends, and one between

@@ -25,7 +25,7 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Recording: `switching_windows`'s second recorded NVDA run (`cargo xtask scenario nvda`, run token `mxbbslpk`, 2026-12-06); the run before it and both runs with NVDA alone that day said the title once.
 - How: in the step that brings Notepad forward, NVDA queued Notepad's window title, then "Text editor document alpha beta", then the title again, all within 10 ms of each other and 44 ms after the window came forward. The second title cut the document's line, so the step's speech was the title twice.
 - Cause: not yet known. NVDA's log is not at debug level and shows only a 0.5 s freeze 30 s earlier, so which event made NVDA say the title again is not shown.
-- Fix: none yet. The run's recording was not kept (the scenario's worlds are runs `mxbahaa3` and `mxbamxp2`); a recurrence is read with NVDA's log at debug level.
+- Fix: none yet. The run's recording was not kept (the scenario's worlds are runs `mxc2qb8f` and `mxc2w7g1`); a recurrence is read with NVDA's log at debug level.
 
 ## `windows_terminal_control_flood`'s command marks steps
 

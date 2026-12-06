@@ -488,15 +488,28 @@ fn a_world_is_refused_rather_than_repaired() {
     let starts = console.replace(r#""starts":[0]"#, r#""starts":[2]"#);
     assert_eq!(refused(&starts), "its Line starts are not in order from 0");
     // An utterance is heard to its end after it was given, or cut off.
-    let speech = r#"{"speech":{"t":20,"text":"alpha","heard":10}}"#;
+    let speech = r#"{"speech":{"t":20,"of":"no_say","text":"alpha","heard":10}}"#;
     assert_eq!(refused(speech), "it ends at 10 before it began, 20");
-    let why = refused(r#"{"speech":{"t":20,"text":"alpha"}}"#);
+    let why = refused(r#"{"speech":{"t":20,"of":"no_say","text":"alpha"}}"#);
     assert!(why.starts_with("missing field `heard`"), "{why}");
-    let cut = format!(
+    // It names the request it was made from, or none, never by a number
+    // that stands for none.
+    let why = refused(r#"{"speech":{"t":20,"text":"alpha","heard":null}}"#);
+    assert!(why.starts_with("missing field `of`"), "{why}");
+    let say = r#"{"say":{"t":10,"n":1,"text":"alpha."}}"#;
+    let cut = r#"{"speech":{"t":20,"of":{"ends":1},"text":"alpha dot","heard":null}}"#;
+    let world = World::load(&format!("{header}\n{say}\n{cut}")).expect("it loads");
+    assert_eq!(world.says().len(), 1);
+    assert_eq!(world.speech().len(), 1);
+    let unknown = format!(
         "{header}\n{}",
-        r#"{"speech":{"t":20,"text":"alpha","heard":null}}"#
+        cut.replace(r#"{"ends":1}"#, r#"{"ends":2}"#)
     );
-    assert!(World::load(&cut).is_ok());
+    let why = "an utterance of say 2, which no say line numbers".to_owned();
+    assert_eq!(World::load(&unknown).err(), Some(LoadError::Speech(why)));
+    let twice = format!("{header}\n{say}\n{say}");
+    let why = "two says numbered 1".to_owned();
+    assert_eq!(World::load(&twice).err(), Some(LoadError::Speech(why)));
 
     let version = header.replace(r#""format":1"#, r#""format":2"#);
     assert_eq!(World::load(&version).err(), Some(LoadError::Version(2)));

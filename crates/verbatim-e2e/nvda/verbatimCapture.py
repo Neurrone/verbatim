@@ -13,7 +13,13 @@ sent is `[count, kind, value]`, with `count` the performance counter:
 - `said`: that speech was heard to its end.
 - `cancel`: NVDA cancelled its speech.
 - `utter`: the synthesizer was given an utterance. Its text, every piece of
-  text in it joined as given, and its last index.
+  text in it joined as given, its last index, and the request the speech
+  manager made it from, as the world's `speech` line names it
+  (`crates/verbatim-world/src/format.rs`, `Of`): `{"ends": n}` for the
+  utterance that holds the end of `say` n, `{"say": n}` for another of its
+  utterances, or `"no_say"` for one made from speech with no text, which has
+  no `say`, such as the end of say-all. An utterance interrupted by more
+  urgent speech is given again with the same indexes, and is told again.
 - `reached`: the synthesizer reached an index, as far as it was heard. The
   index.
 - `silenced`: the synthesizer was cancelled, which cuts off every utterance
@@ -74,6 +80,10 @@ _kernel32 = ctypes.WinDLL("kernel32")
 _connection = None
 _sending = threading.Lock()
 _spoken = 0
+#: The `say` each index the speech manager has given belongs to, its number
+#: and whether the index is the one that ends it. An index stays until the
+#: manager gives its number anew, since an utterance can be given again.
+_sayOfIndex = {}
 
 
 def _now():
@@ -114,6 +124,34 @@ def _onSpeech(speechSequence, **kwargs):
 			_send("say", [item.number, _text(speechSequence)])
 
 
+def _wrapManager():
+	"""Notes which `say` each index the speech manager gives belongs to. The
+	manager turns each call of `speech.speak` into utterances at once, with
+	indexes of their own (`speech/manager.py`, `_processSpeechSequence`), and
+	never puts two calls in one utterance, so an utterance's last index names
+	its `say`."""
+	manager = speech.speech._manager
+	process = manager._processSpeechSequence
+
+	def processed(inSeq):
+		outSeqs = process(inSeq)
+		ends = [item.number for item in inSeq if isinstance(item, _End)]
+		for seq in outSeqs:
+			for item in seq:
+				if isinstance(item, IndexCommand):
+					if ends:
+						# The manager keeps the callback each index stands for.
+						end = isinstance(manager._indexesToCallbacks.get(item.index), _End)
+						_sayOfIndex[item.index] = (ends[0], end)
+					else:
+						# Speech with no text has no `say`, and a number given
+						# anew forgets the one it had before.
+						_sayOfIndex.pop(item.index, None)
+		return outSeqs
+
+	manager._processSpeechSequence = processed
+
+
 def _wrapCancel(synth):
 	"""Tells each time `synth` is cancelled, which the speech manager does
 	directly as well as through `speech.cancelSpeech`."""
@@ -135,7 +173,20 @@ def _onSynthSpeak(speechSequence, **kwargs):
 	# (`speech/manager.py`, `_ensureEndUtterance`), so a `null` here is refused.
 	indexes = [item.index for item in speechSequence if isinstance(item, IndexCommand)]
 	text = "".join(item for item in speechSequence if isinstance(item, str))
-	_send("utter", [text, indexes[-1] if indexes else None])
+	_send("utter", [text, indexes[-1] if indexes else None, _of(indexes)])
+
+
+def _of(indexes):
+	"""The request an utterance with these indexes was made from. Nothing is
+	forgotten here: an utterance more urgent speech interrupted is given again
+	with the same indexes (`speech/manager.py`, `_pushNextSpeech`)."""
+	said = _sayOfIndex.get(indexes[-1]) if indexes else None
+	if said is None:
+		return "no_say"
+	number = said[0]
+	if any(_sayOfIndex.get(index) == (number, True) for index in indexes):
+		return {"ends": number}
+	return {"say": number}
 
 
 def _onIndex(synth=None, index=None, **kwargs):
@@ -312,6 +363,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			_connection = socket.create_connection(("127.0.0.1", int(port.read())))
 		# NVDA gives every socket a timeout at startup, which would end an idle read.
 		_connection.settimeout(None)
+		_wrapManager()
 		filter_speechSequence.register(_markEnd)
 		pre_speech.register(_onSpeech)
 		speechCanceled.register(_onCancel)

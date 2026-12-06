@@ -159,9 +159,12 @@ class World:
 
 	def said(self, *utterances: tuple[str, int]) -> None:
 		"""What NVDA's synthesizer is given in this world, in order: each text as it is given, with how long it takes to
-		be heard to its end, in microseconds, as a recording tells."""
+		be heard to its end, in microseconds, as a recording tells. Each is its own request, as a `say` line, numbered in
+		the order given; headless NVDA's speaker times its utterances by the text its synthesizer was given alone."""
 		for text, length in utterances:
-			self.lines.append({"speech": {"t": 0, "text": text, "heard": length}})
+			number = sum("say" in line for line in self.lines) + 1
+			self.lines.append({"say": {"t": 0, "n": number, "text": text}})
+			self.lines.append({"speech": {"t": 0, "of": {"ends": number}, "text": text, "heard": length}})
 
 	def text(self) -> str:
 		return "\n".join(map(json.dumps, self.lines)) + "\n"

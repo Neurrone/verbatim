@@ -1,7 +1,7 @@
 //! The speech process: what Verbatim's speech says in words, and how much of
 //! it is heard.
 //!
-//! An utterance lasts as long as NVDA's utterance with its words took in the
+//! An utterance lasts as long as NVDA's speech with its words took in the
 //! recording, and one the recording has no length for is a miss, with no rate
 //! to guess one by (Dickson, 2026-12-06).
 
@@ -14,38 +14,64 @@ use verbatim_model::{
 };
 use verbatim_speech::{ActiveTheme, SpeechItem, ThemeHandle, ThemePresenter};
 use verbatim_world::SimTime;
-use verbatim_world::format::Speech;
+use verbatim_world::format::{Of, Say, Speech};
 
-/// How long one of NVDA's recorded utterances took.
+/// How long one of NVDA's recorded requests for speech took to be heard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Length {
-    /// It was heard to its end this many microseconds after its synthesizer
-    /// was given it.
+    /// The utterance that holds its end was heard to it, and the utterances
+    /// it became that were heard took this many microseconds in all, each
+    /// from when its synthesizer was given it.
     Heard(u64),
-    /// It was cut off first, so the recording does not tell.
+    /// The utterance that holds its end was cut off, or never given, as when
+    /// NVDA cancelled its speech partway through the request or dropped the
+    /// request before any of it was given, so the recording does not tell.
     CutOff,
 }
 
-/// NVDA's recorded utterances: by their words, each text's lengths in the
-/// order NVDA said it.
+/// NVDA's recorded requests for speech: by their words, each text's lengths
+/// in the order NVDA asked for it.
 ///
-/// Verbatim's utterance matches the first one left with exactly its words,
-/// any run of white space counting as one space and none at either end, as
-/// the headless NVDA's speaker matches NVDA's own (`tools/nvda-headless/world.py`,
-/// `words`). So the second time Verbatim says a text takes the second time NVDA
-/// did (Claude, 2026-12-06).
+/// Verbatim's utterance matches the first request left with exactly its
+/// words, any run of white space counting as one space and none at either
+/// end, so the second time Verbatim says a text takes the second time NVDA
+/// asked for it. A request is matched before NVDA's speech dictionaries and
+/// symbol processing reword it, as Verbatim's own text is, and lasts as long
+/// as the utterances NVDA's speech manager made of it took, each from when
+/// the synthesizer was given it to its end; spelling splits one request into
+/// several. One more urgent speech interrupted is given again, and only its
+/// giving that was heard counts (Claude, 2026-12-06).
 #[derive(Debug, Default)]
 pub(crate) struct Recording(BTreeMap<String, VecDeque<Length>>);
 
 impl Recording {
-    pub(crate) fn new(speech: &[Speech]) -> Self {
+    pub(crate) fn new(says: &[Say], speech: &[Speech]) -> Self {
         let mut recorded = Self::default();
-        for one in speech {
-            let length = one.heard.map_or(Length::CutOff, |heard| {
-                Length::Heard(heard.0.saturating_sub(one.t.0))
+        for say in says {
+            let made = speech.iter().filter(|one| match one.of {
+                Of::Say(n) | Of::Ends(n) => n == say.n,
+                Of::NoSay => false,
             });
-            let words = words(&one.text);
-            recorded.0.entry(words).or_default().push_back(length);
+            let mut took = 0_u64;
+            // The last giving of the utterance that holds its end: none when
+            // it was dropped or cut before it.
+            let mut ended = None;
+            for one in made {
+                let heard = one.heard.map(|heard| heard.0.saturating_sub(one.t.0));
+                took = took.saturating_add(heard.unwrap_or(0));
+                if one.of == Of::Ends(say.n) {
+                    ended = Some(heard.is_some());
+                }
+            }
+            let length = match ended {
+                Some(true) => Length::Heard(took),
+                Some(false) | None => Length::CutOff,
+            };
+            recorded
+                .0
+                .entry(words(&say.text))
+                .or_default()
+                .push_back(length);
         }
         recorded
     }
@@ -65,9 +91,9 @@ fn words(text: &str) -> String {
 /// How long an utterance being said lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Lasts {
-    /// As long as NVDA's with its words.
+    /// As long as NVDA's request with its words.
     Recorded(Length),
-    /// The recording has no utterance with its words left, so it never ends
+    /// The recording has no request with its words left, so it never ends
     /// of itself.
     Unrecorded,
 }
@@ -75,7 +101,7 @@ enum Lasts {
 /// What Verbatim said that the recording cannot time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpeechMiss {
-    /// Words the recording holds no utterance of, or none left.
+    /// Words the recording holds no request of, or none left.
     Unrecorded(String),
     /// Words still being said when the replay ended, past where the recording
     /// cut NVDA's off.
@@ -85,7 +111,7 @@ pub enum SpeechMiss {
 impl fmt::Display for SpeechMiss {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unrecorded(words) => write!(f, "the recording has no utterance {words:?} left"),
+            Self::Unrecorded(words) => write!(f, "the recording has no request {words:?} left"),
             Self::PastCutOff(words) => {
                 write!(f, "{words:?} goes on past where the recording cut it off")
             }
@@ -337,15 +363,36 @@ mod tests {
     const OLD: KeySeq = KeySeq::new(1);
     const KEY: KeySeq = KeySeq::new(2);
 
-    /// A recording of NVDA's utterances, each with how long it took to be
-    /// heard, or none when it was cut off.
+    /// An utterance of the request `of`, given at `t` and heard `length`
+    /// later, or cut off.
+    fn utterance(t: u64, of: Of, text: &str, length: Option<u64>) -> Speech {
+        Speech {
+            t: WorldTime(t),
+            of,
+            text: text.to_owned(),
+            heard: length.map(|length| WorldTime(t + length)),
+        }
+    }
+
+    fn request(n: u32, text: &str) -> Say {
+        Say {
+            t: WorldTime(0),
+            n,
+            text: text.to_owned(),
+        }
+    }
+
+    /// A recording of NVDA's requests, each made one utterance of its text,
+    /// with how long it took to be heard, or none when it was cut off.
     fn recording(said: &[(&str, Option<u64>)]) -> Recording {
-        let said = said.iter().map(|(text, length)| Speech {
-            t: WorldTime(1_000),
-            text: (*text).to_owned(),
-            heard: length.map(|length| WorldTime(1_000 + length)),
-        });
-        Recording::new(&said.collect::<Vec<_>>())
+        let numbered = (1..).zip(said);
+        let says: Vec<Say> = numbered
+            .clone()
+            .map(|(n, (text, _))| request(n, text))
+            .collect();
+        let speech =
+            numbered.map(|(n, (text, length))| utterance(1_000, Of::Ends(n), text, *length));
+        Recording::new(&says, &speech.collect::<Vec<_>>())
     }
 
     /// A speaker whose recording says `a b` 120 ms long, as often as it is
@@ -436,7 +483,83 @@ mod tests {
         assert_eq!(reached(&mut speaker, 1_000_000), expected);
     }
 
-    /// Words the recording has no utterance of left are a miss, and are
+    /// A request is matched by its words as NVDA asked for them, before its
+    /// symbols were reworded for the synthesizer, and lasts as long as all
+    /// the utterances it became; an utterance of no request times nothing.
+    #[test]
+    fn a_request_lasts_as_long_as_its_utterances_and_is_matched_by_its_own_words() {
+        let says = [request(1, "a.txt b"), request(2, "a b")];
+        let speech = [
+            utterance(0, Of::Say(1), "a dot txt  ", Some(30_000)),
+            utterance(40_000, Of::Ends(1), "b  ", Some(20_000)),
+            utterance(60_000, Of::NoSay, "", Some(1_000)),
+            utterance(70_000, Of::Say(2), "a  ", Some(50_000)),
+            utterance(130_000, Of::Ends(2), "b", Some(70_000)),
+        ];
+        let mut speaker = Speaker::new(Recording::new(&says, &speech));
+        let [a, b] = ["a.txt", "b"].map(UtteranceSegment::text);
+        let spoken = speaker.say(SimTime(0), UtteranceId(1), OLD, &[a, b]);
+        assert_eq!(spoken.expect("no sound").miss, None);
+        say(&mut speaker, 0, 2, OLD);
+        let expected = [
+            ended(50_000, 1),
+            at_mark(50_000, 2, 1),
+            at_mark(170_000, 2, 2),
+            ended(170_000, 2),
+        ];
+        assert_eq!(reached(&mut speaker, 1_000_000), expected);
+        let unseen = [UtteranceSegment::text("a dot txt")];
+        let spoken = speaker.say(SimTime(0), UtteranceId(3), OLD, &unseen);
+        let miss = SpeechMiss::Unrecorded("a dot txt".to_owned());
+        assert_eq!(spoken.expect("no sound").miss, Some(miss));
+    }
+
+    /// A request whose end was cut off, that was dropped before the
+    /// synthesizer was given any of it, or that NVDA cancelled after some of
+    /// it was heard and before its end was given, has no end.
+    #[test]
+    fn a_request_whose_end_was_never_heard_never_ends_of_itself() {
+        let says = [request(1, "a b"), request(2, "a b"), request(3, "a b")];
+        let speech = [
+            utterance(0, Of::Say(1), "a", Some(30_000)),
+            utterance(40_000, Of::Ends(1), "b", None),
+            utterance(50_000, Of::Say(3), "a", Some(30_000)),
+        ];
+        let mut speaker = Speaker::new(Recording::new(&says, &speech));
+        let fences = [
+            (1, OLD, KEY),
+            (2, KEY, KeySeq::new(3)),
+            (3, KeySeq::new(3), KeySeq::new(4)),
+        ];
+        for (utterance, fence, key) in fences {
+            say(&mut speaker, 0, utterance, fence);
+            assert_eq!(
+                reached(&mut speaker, 10_000_000),
+                [at_mark(0, utterance, 1)]
+            );
+            let miss = SpeechMiss::PastCutOff("a b".to_owned());
+            assert_eq!(speaker.past_cut_off(), Some((UtteranceId(utterance), miss)));
+            assert_eq!(speaker.cancel(key), [UtteranceId(utterance)]);
+        }
+    }
+
+    /// An utterance more urgent speech interrupted is given again, and its
+    /// request lasts as long as the givings that were heard took.
+    #[test]
+    fn a_request_given_again_after_an_interruption_lasts_as_its_heard_utterances() {
+        let says = [request(1, "a b")];
+        let speech = [
+            utterance(0, Of::Say(1), "a", Some(30_000)),
+            utterance(40_000, Of::Ends(1), "b", None),
+            utterance(90_000, Of::Ends(1), "b", Some(110_000)),
+        ];
+        let mut speaker = Speaker::new(Recording::new(&says, &speech));
+        say(&mut speaker, 0, 1, OLD);
+        let expected = [at_mark(0, 1, 1), at_mark(140_000, 1, 2), ended(140_000, 1)];
+        assert_eq!(reached(&mut speaker, 1_000_000), expected);
+    }
+
+    /// Words the recording has no request of left are a miss, and are
     /// held, with what follows, until something ends them.
     #[test]
     fn words_with_no_recorded_utterance_left_are_a_miss_and_never_end() {

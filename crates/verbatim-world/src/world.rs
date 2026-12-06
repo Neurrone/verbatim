@@ -1,6 +1,6 @@
 //! A recording, parsed once into what the server looks up.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::clock::{Deed, Gate};
 use crate::format::{
     Clipboard, Desktop, Element, ElementId, Event, EventKind, FORMAT, Foreground, Header, Hwnd,
-    Line, MessageLine, Msaa, ObjectId, Process, Speech, Step, Subject, Thread, Window, WorldTime,
+    Line, MessageLine, Msaa, ObjectId, Of, Process, Say, Speech, Step, Subject, Thread, Window,
+    WorldTime,
 };
 use crate::reads::{DESTROYED, Why, by_element, caret_moved, happened, is_called, window_of};
 use crate::server::What;
@@ -147,6 +148,8 @@ pub struct World {
     /// What the recorded reader did to an application, by time, until the
     /// replay's clock takes it.
     pub(crate) gates: Vec<Gate>,
+    /// What the recorded reader requested, by time.
+    pub(crate) says: Vec<Say>,
     /// What the recorded reader gave its synthesizer, by time.
     pub(crate) speech: Vec<Speech>,
 }
@@ -161,6 +164,8 @@ pub enum LoadError {
     Version(u32),
     /// A line, counted from 1, is not one the format allows.
     Line(usize, String),
+    /// The utterances and the `say` lines disagree.
+    Speech(String),
 }
 
 impl fmt::Display for LoadError {
@@ -169,6 +174,7 @@ impl fmt::Display for LoadError {
             Self::NoHeader => write!(f, "the first line is not a header"),
             Self::Version(found) => write!(f, "format version {found}, where {FORMAT} is read"),
             Self::Line(number, why) => write!(f, "line {number}: {why}"),
+            Self::Speech(why) => write!(f, "speech: {why}"),
         }
     }
 }
@@ -218,6 +224,7 @@ impl World {
             events: Vec::new(),
             script: Vec::new(),
             gates: Vec::new(),
+            says: Vec::new(),
             speech: Vec::new(),
         };
         let lines = lines.map(|(i, line)| Ok((i + 1, parse(i, line)?)));
@@ -238,6 +245,8 @@ impl World {
         world.script.sort_by_key(|entry| entry.0);
         world.gates.sort_by_key(|gate| gate.at);
         world.speech.sort_by_key(|speech| speech.t);
+        world.says.sort_by_key(|say| say.t);
+        world.check_speech()?;
         Ok(world)
     }
 
@@ -339,7 +348,8 @@ impl World {
             Line::Step(line) => self.script.push((line.t, What::Step(line))),
             Line::End(line) => self.script.push((line.t, What::End(line))),
             Line::Reader(line) => self.script.push((line.t, What::Reader(line))),
-            // The world serves no read of it.
+            // The world serves no read of either.
+            Line::Say(line) => self.says.push(line),
             Line::Speech(line) => {
                 if let Some(heard) = line.heard {
                     read_in_order(line.t, heard)?;
@@ -371,6 +381,33 @@ impl World {
     #[must_use]
     pub fn speech(&self) -> &[Speech] {
         &self.speech
+    }
+
+    /// What the recorded reader requested, in order. The utterances its
+    /// synthesizer was given of each are those in [`World::speech`] whose
+    /// `of` names it.
+    #[must_use]
+    pub fn says(&self) -> &[Say] {
+        &self.says
+    }
+
+    /// Each `say` is numbered once, and each utterance names a `say` there
+    /// is.
+    fn check_speech(&self) -> Result<(), LoadError> {
+        let mut numbers = BTreeSet::new();
+        if let Some(twice) = self.says.iter().find(|say| !numbers.insert(say.n)) {
+            return Err(LoadError::Speech(format!("two says numbered {}", twice.n)));
+        }
+        let unknown = self.speech.iter().find_map(|speech| match speech.of {
+            Of::Say(n) | Of::Ends(n) if !numbers.contains(&n) => Some(n),
+            Of::Say(_) | Of::Ends(_) | Of::NoSay => None,
+        });
+        match unknown {
+            Some(n) => Err(LoadError::Speech(format!(
+                "an utterance of say {n}, which no say line numbers"
+            ))),
+            None => Ok(()),
+        }
     }
 
     /// The scenario's steps, in order.

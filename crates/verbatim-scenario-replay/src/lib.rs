@@ -134,7 +134,7 @@ impl Replay {
     /// When its reader was never ready.
     pub fn new(world: &str) -> Result<Self, LoadError> {
         let world = World::load(world)?;
-        let speaker = Speaker::new(Recording::new(world.speech()));
+        let speaker = Speaker::new(Recording::new(world.says(), world.speech()));
         let mut server = Server::new(world);
         let mut now = SimTime(0);
         loop {

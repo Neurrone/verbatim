@@ -45,15 +45,20 @@ thread_local! {
     static NOTEPAD: Cell<Option<NodeWindow>> = const { Cell::new(None) };
 }
 
-/// A recording in which NVDA said `said` before all else, each utterance heard
-/// to its end after as long as given, in microseconds, so that a probe's speech
-/// has its length.
+/// A recording in which NVDA asked for `said` before all else, each request
+/// one utterance heard to its end after as long as given, in microseconds, so
+/// that a probe's speech has its length. They are numbered from 100,000,
+/// past every request of a recording.
 fn spoken(world: &str, said: &[(&str, u64)]) -> String {
     let mut world = world.trim_end().to_owned();
-    for (text, length) in said {
-        let line = format!(r#"{{"speech":{{"t":0,"text":{text:?},"heard":{length}}}}}"#);
+    for (n, (text, length)) in (100_000..).zip(said) {
+        let say = format!(r#"{{"say":{{"t":0,"n":{n},"text":{text:?}}}}}"#);
+        let line = format!(
+            r#"{{"speech":{{"t":0,"of":{{"ends":{n}}},"text":{text:?},"heard":{length}}}}}"#
+        );
         world = format!(
             "{world}
+{say}
 {line}"
         );
     }
@@ -246,16 +251,16 @@ fn a_held_caret_key_moves_the_caret_once_it_is_sent() {
 #[test]
 fn a_key_behind_a_held_one_follows_it() {
     let mut replay = holding(CARET);
-    until(&mut replay, 42_510_000);
+    until(&mut replay, 43_143_000);
     let deferred = |line: &&String| line.contains("Core takes Deferred");
     assert_eq!(replay.trace.iter().filter(deferred).count(), 1);
     let mut passed = Vec::from_iter(replay.trace);
-    passed.retain(|line| line.contains(" passed ") && line.as_str() > "42441172");
+    passed.retain(|line| line.contains(" passed ") && line.as_str() > "43074808");
     let expected = [
-        "42442631 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
-        "42448544 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
-        "42448544 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
-        "42448544 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
+        "43076580 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
+        "43082429 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
+        "43082429 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
+        "43082429 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
     ];
     assert_eq!(passed, expected);
 }
@@ -263,7 +268,7 @@ fn a_key_behind_a_held_one_follows_it() {
 /// The loop never sees the release, which the test takes first.
 #[test]
 fn a_release_that_is_never_passed_fails_its_step() {
-    const RELEASED: SimTime = SimTime(32_022_252);
+    const RELEASED: SimTime = SimTime(32_688_988);
     let mut replay = replay(CARET);
     while let Some(due) = replay.release()
         && !matches!(due.what, What::Key(_))
@@ -286,7 +291,7 @@ fn a_release_that_is_never_passed_fails_its_step() {
 fn each_press_cancels_speech_as_it_comes() {
     let mut replay = replay(CARET);
     while replay.release().is_some() {}
-    let presses = [32_020_248, 42_442_631, 42_443_544, 52_872_125, 63_778_772];
+    let presses = [32_687_126, 43_076_580, 43_077_429, 53_511_660, 64_419_162];
     let cancels = presses.map(SimTime).into_iter().zip((1..).map(KeySeq::new));
     assert_eq!(replay.cancels, Vec::from_iter(cancels));
 }
@@ -344,15 +349,15 @@ fn what_a_focus_is_told_by_replays() {
 #[test]
 fn a_recordings_token_is_found_if_it_has_one() {
     for (world, scenario, expected) in [
-        (SWITCHING, "switching_windows", "mxbahaa3"),
-        (SWITCHING_AGAIN, "switching_windows", "mxbamxp2"),
-        (CARET, "notepad_caret", "mxbb60bw"),
-        (CARET_AGAIN, "notepad_caret", "mxbb9zmo"),
+        (SWITCHING, "switching_windows", "mxc2qb8f"),
+        (SWITCHING_AGAIN, "switching_windows", "mxc2w7g1"),
+        (CARET, "notepad_caret", "mxc1t3c6"),
+        (CARET_AGAIN, "notepad_caret", "mxc1ww6j"),
     ] {
         assert_eq!(token(world, scenario), Ok(expected.to_owned()));
     }
     let both = format!("{CARET}{CARET_AGAIN}");
-    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mxbb60bw\", \"mxbb9zmo\"]")] {
+    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mxc1t3c6\", \"mxc1ww6j\"]")] {
         let error = token(world, "notepad_caret").expect_err("not one");
         assert!(error.ends_with(tokens), "{error}");
     }
@@ -406,7 +411,7 @@ fn nvdas_steps_are_the_recordings() {
 /// cuts the first's last words.
 #[test]
 fn a_step_that_says_something_else_fails_with_both_speeches() {
-    let title = "verbatim-e2e-notepad_caret-mxbb60bw.txt - Notepad";
+    let title = "verbatim-e2e-notepad_caret-mxc1t3c6.txt - Notepad";
     let said = [
         ("setup", 300_000),
         (title, 3_000_000),
@@ -417,8 +422,8 @@ fn a_step_that_says_something_else_fails_with_both_speeches() {
     for (at, said) in [
         (32_000_000, "setup"),
         (33_000_000, title),
-        (42_300_000, "l"),
-        (42_400_000, "long"),
+        (42_900_000, "l"),
+        (43_000_000, "long"),
     ] {
         let job = probe::Job::new("says", move |mut cx: Cx| async move {
             cx.say(said);
@@ -473,7 +478,7 @@ fn speech_equal_to_nvdas_passes() {
 #[test]
 fn speech_the_recording_cannot_time_fails_its_step() {
     let mut replay = replay(CARET);
-    for (at, said) in [(31_000_000, "early"), (32_100_000, "unheard")] {
+    for (at, said) in [(31_000_000, "early"), (32_767_000, "unheard")] {
         let job = probe::Job::new("says", move |mut cx: Cx| async move {
             cx.say(said);
             Ok(())
@@ -484,13 +489,13 @@ fn speech_the_recording_cannot_time_fails_its_step() {
     let nvda = NVDA.replace("say l", "say unheard");
     let report = run(&nvda).judge(&replay, None).expect_err("it fails");
     let expected = "FAILED notepad_caret, world 1, before step 1: speech: \
-                    the recording has no utterance \"early\" left
+                    the recording has no request \"early\" left
 FAILED notepad_caret, world 1, step 1: press rightarrow
 NVDA, run 1:
   say unheard
 Verbatim:
   cut unheard
-speech: the recording has no utterance \"unheard\" left
+speech: the recording has no request \"unheard\" left
 ";
     assert!(report.starts_with(expected), "{report}");
 }
@@ -554,11 +559,11 @@ fn a_miss_fails_its_step_and_a_keys_every_later_one() {
 
     // The loop never sees the release of the third step's key.
     let mut replay = self::replay(CARET);
-    until(&mut replay, 52_872_125);
+    until(&mut replay, 53_511_660);
     while replay
         .server
         .borrow_mut()
-        .next(SimTime(52_873_411))
+        .next(SimTime(53_512_971))
         .is_some()
     {}
     while replay.release().is_some() {}
@@ -571,7 +576,7 @@ fn a_stopped_run_fails_the_step_it_stopped_in() {
     until(&mut replay, 20_000_000);
     let report = silent().judge(&replay, Some("why"));
     assert_eq!(failed(&report), STEPS[..1]);
-    until(&mut replay, 43_000_000);
+    until(&mut replay, 43_500_000);
     let report = silent().judge(&replay, Some("why"));
     assert_eq!(failed(&report), [STEPS[1]]);
     // No later step ran, so none is compared.
@@ -587,16 +592,16 @@ fn a_stopped_run_fails_the_step_it_stopped_in() {
 /// passed.
 #[test]
 fn an_events_sender_always_has_its_runtime_id() {
-    const SELECTED: u64 = 86_760_463;
+    const SELECTED: u64 = 83_934_306;
     let mut replay = replay(SWITCHING);
     until(&mut replay, SELECTED);
     assert_eq!(missed(&replay), []);
-    let sender = ElementId("2848.560859872.0".to_owned());
+    let sender = ElementId("6316.431171456.0".to_owned());
     let id = replay
         .server
         .borrow_mut()
         .runtime_id(SimTime(SELECTED), sender);
-    assert_eq!(id, Ok(vec![2848, 560_859_872, 0]));
+    assert_eq!(id, Ok(vec![6316, 431_171_456, 0]));
 }
 
 /// Each time from `from` on that the trace has a line with `what`.
@@ -647,7 +652,7 @@ fn focus_watched(replay: &Replay, from: u64) -> Vec<Watched> {
     watched.filter(|(at, ..)| *at >= from).collect()
 }
 
-/// Each caret's event comes 7 to 16 ms after its key, through the watch of
+/// Each caret's event comes 6 to 20 ms after its key, through the watch of
 /// the focus Core committed. The clock's name changes meanwhile too, which is
 /// not the text's.
 #[test]
@@ -660,7 +665,7 @@ fn a_watched_text_tells_each_move_of_its_caret_and_nothing_else() {
         let events = focus_watched(&replay, 25_000_000);
         assert_eq!((keys.len(), events.len()), (4, 4), "{events:?}");
         for (key, (at, kind, payload)) in keys.into_iter().zip(events) {
-            assert!((7_000..=16_000).contains(&(at - key)), "{key} {at}");
+            assert!((6_000..=20_000).contains(&(at - key)), "{key} {at}");
             assert_eq!(kind, EventKind::UiaTextSelectionChanged);
             assert_eq!(payload, Payload::None);
         }
@@ -710,13 +715,13 @@ fn a_watch_on_file_explorers_item_replays() {
 /// scrolls to as Down Arrow is held in the folder.
 #[test]
 fn a_changed_property_is_told_with_its_value() {
-    const FROM: u64 = 80_000_000;
+    const FROM: u64 = 75_000_000;
     for (world, bar, told) in [
-        (SWITCHING, 232_523_048, [86_752_336, 87_252_961, 87_335_671]),
+        (SWITCHING, 18_416_406, [83_924_955, 84_434_848, 84_496_002]),
         (
             SWITCHING_AGAIN,
-            41_420_634,
-            [85_643_070, 86_163_538, 86_238_555],
+            15_336_490,
+            [81_245_358, 81_775_925, 81_837_194],
         ),
     ] {
         let mut replay = replay(world);
@@ -847,11 +852,11 @@ fn notepad_caret_commits_notepads_text_once() {
 /// The focus goes from Notepad to a folder's window 3 ms after the question.
 #[test]
 fn calls_are_made_as_they_are_asked_for() {
-    const MOVED: u64 = 31_361_481;
+    const MOVED: u64 = 32_987_296;
     let mut replay = replay(SWITCHING);
     let told = ask_focus(&mut replay, MOVED - 3_000);
     let later = ask_focus(&mut replay, MOVED + 3_000);
-    until(&mut replay, 33_000_000);
+    until(&mut replay, 37_000_000);
     assert_eq!(told.recv(), Ok(Ok(Some("Text editor".to_owned()))));
     assert_ne!(later.recv(), Ok(Ok(Some("Text editor".to_owned()))));
 }
@@ -959,7 +964,7 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
     let mut replay = replay(SWITCHING);
     every_step_replays(&mut replay, 3);
     let ended = |line: &&String| {
-        line.contains("Core takes") && line.contains("end: Msaa(WindowHandle(68157984))")
+        line.contains("Core takes") && line.contains("end: Msaa(WindowHandle(2361460))")
     };
     assert_eq!(replay.trace.iter().filter(ended).count(), 2);
 }
@@ -971,7 +976,7 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
 /// last focus (`switching_windows_commits_each_focus_and_enters_what_it_did_not_meet`).
 #[test]
 fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
-    for (world, box_window) in [(SWITCHING, 212_076_348), (SWITCHING_AGAIN, 136_708_336)] {
+    for (world, box_window) in [(SWITCHING, 2_230_500), (SWITCHING_AGAIN, 6_424_772)] {
         let mut replay = replay(world);
         while let Some(due) = replay.release()
             && !matches!(due.what, What::Step(_))
@@ -1011,4 +1016,50 @@ fn notepad_carets_steps_say_nvdas_speech_with_verbatims_own_commands() {
         let passed = format!("passed notepad_caret, world {number}\n");
         assert_eq!(run.judge(&replay, None), Ok(passed));
     }
+}
+
+const REVIEW: &str = recording!("review/scenarios/review_word/world-1");
+
+/// Has Verbatim say `words` at `at`, and gives when its utterance ended, if
+/// it ended in the replay, and whether it was cut.
+fn heard_for(world: &str, at: u64, words: &'static str) -> (Option<u64>, bool) {
+    let mut replay = replay(world);
+    let job = probe::Job::new("says", move |mut cx: Cx| async move {
+        cx.say(words);
+        Ok(())
+    });
+    replay.probe(SimTime(at), job);
+    until(&mut replay, at + 10_000_000);
+    let said = replay.said.iter().find(|said| said.words == words);
+    let cut = said.expect("it was said").cut;
+    (when(&replay, at, "Ended {").first().copied(), cut)
+}
+
+/// NVDA asked for its window's title as it is written, and its symbol
+/// processing gave its synthesizer "dot txt" for ".txt", so the title lasts
+/// as long as that utterance took, from its giving to its end.
+#[test]
+fn a_request_nvda_reworded_lasts_as_long_as_its_utterance_took() {
+    const AT: u64 = 25_000_000;
+    let title = "verbatim-e2e-notepad_caret-mxc1t3c6.txt - Notepad";
+    let (ended, cut) = heard_for(CARET, AT, title);
+    assert!(!cut);
+    assert_eq!(ended, Some(AT + (20_598_025 - 16_173_571)));
+}
+
+/// NVDA spelt "beta" in five utterances, one a character and the last
+/// empty, all of one request, which lasts as long as they took in all.
+#[test]
+fn a_spelt_request_lasts_as_long_as_all_its_utterances_took() {
+    const AT: u64 = 60_000_000;
+    let (ended, cut) = heard_for(REVIEW, AT, "b e t a");
+    assert!(!cut);
+    let utterances = [
+        49_199_340 - 48_921_689,
+        49_455_155 - 49_214_724,
+        49_739_106 - 49_470_736,
+        50_008_779 - 49_754_764,
+        50_026_658 - 50_024_318,
+    ];
+    assert_eq!(ended, Some(AT + utterances.iter().sum::<u64>()));
 }

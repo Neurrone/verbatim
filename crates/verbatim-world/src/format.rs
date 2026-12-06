@@ -108,6 +108,8 @@ pub enum Line {
     End(StepEnd),
     /// The reader started, became ready, or exited.
     Reader(Reader),
+    /// Speech the reader requested.
+    Say(Say),
     /// An utterance the reader's synthesizer was given.
     Speech(Speech),
     /// The clipboard changed.
@@ -955,6 +957,36 @@ pub enum ReaderEvent {
     Exited,
 }
 
+/// Speech the reader that ran requested, as it asked for it: before its
+/// speech dictionaries and symbol processing reword it for the synthesizer
+/// (Claude, 2026-12-06). It becomes the utterances whose `of` names it, none
+/// when it was dropped before the synthesizer was given it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Say {
+    /// When it was requested.
+    pub t: WorldTime,
+    /// Its number, counted from 1 in the run.
+    pub n: u32,
+    /// Its text: every piece of text in it, joined by a space.
+    pub text: String,
+}
+
+/// The request an utterance was made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Of {
+    /// The `say` of this number, and the utterance that holds its end: it
+    /// was heard in full only if this was. One interrupted by more urgent
+    /// speech is given again, so a request can have this twice.
+    Ends(u32),
+    /// The `say` of this number, an utterance before the one that ends it.
+    Say(u32),
+    /// None: speech with no text, which has no `say`, such as the end of
+    /// NVDA's say-all.
+    NoSay,
+}
+
 /// An utterance the reader that ran gave its synthesizer, with when it was
 /// heard to its end: a reference synthesizer says it for as long as it took
 /// from `t` to `heard` (Claude, 2026-12-06).
@@ -963,6 +995,8 @@ pub enum ReaderEvent {
 pub struct Speech {
     /// When the synthesizer was given it.
     pub t: WorldTime,
+    /// The request it was made from.
+    pub of: Of,
     /// Its text: every piece of text in it, joined as given.
     pub text: String,
     /// When the synthesizer reached its end, `null` when it was cut off

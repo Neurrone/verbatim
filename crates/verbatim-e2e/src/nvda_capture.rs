@@ -18,7 +18,7 @@ use serde::Deserialize;
 use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
 use verbatim_scenario::speech::Line;
 use verbatim_world::format::{
-    Act, Action as WorldAction, Key, Line as WorldLine, Speech, WorldTime,
+    Act, Action as WorldAction, Key, Line as WorldLine, Of, Say, Speech, WorldTime,
 };
 
 use crate::recorder::{Clock, Input};
@@ -46,8 +46,9 @@ pub(crate) enum Did {
     Said(u32),
     /// It cancelled its speech.
     Cancel,
-    /// Its synthesizer was given an utterance: its text and its last index.
-    Utter(String, u32),
+    /// Its synthesizer was given an utterance: its text, its last index, and
+    /// the request it was made from, as the world names it.
+    Utter(String, u32, Of),
     /// Its synthesizer reached an index, as far as it was heard.
     Reached(u32),
     /// Its synthesizer was cancelled.
@@ -257,11 +258,11 @@ impl Utterances {
     /// utterances that it ended.
     fn did(&mut self, t: WorldTime, did: &Did) -> Vec<Speech> {
         match did {
-            Did::Utter(text, last) => {
-                let text = text.clone();
+            Did::Utter(text, last, of) => {
                 let speech = Speech {
                     t,
-                    text,
+                    of: *of,
+                    text: text.clone(),
                     heard: None,
                 };
                 self.0.push((speech, *last));
@@ -430,6 +431,11 @@ impl Nvda {
                                 "NVDA did something to an application that could not be recorded: {why}"
                             )));
                         }
+                        Did::Say(n, text) => recorder.tell(&WorldLine::Say(Say {
+                            t: clock.at(entry.at),
+                            n: *n,
+                            text: text.clone(),
+                        }))?,
                         did => {
                             for speech in utterances.did(clock.at(entry.at), did) {
                                 recorder.tell(&WorldLine::Speech(speech))?;
@@ -686,26 +692,32 @@ mod tests {
             let entry = Entry::parse(line).expect("a line");
             utterances.did(WorldTime(t), &entry.did)
         };
-        let speech = |t, text: &str, heard: Option<u64>| Speech {
+        let speech = |t, of, text: &str, heard: Option<u64>| Speech {
             t: WorldTime(t),
+            of,
             text: text.to_owned(),
             heard: heard.map(WorldTime),
         };
-        assert_eq!(did(10, r#"[1,"utter",["one  ",2]]"#), []);
+        assert_eq!(did(10, r#"[1,"utter",["one  ",2,{"ends":1}]]"#), []);
         assert_eq!(did(20, r#"[2,"reached",1]"#), []);
         // The next utterance can be given before the last index's report.
-        assert_eq!(did(30, r#"[3,"utter",["two  ",4]]"#), []);
+        assert_eq!(did(30, r#"[3,"utter",["two  ",4,{"say":2}]]"#), []);
         assert_eq!(
             did(40, r#"[4,"reached",2]"#),
-            [speech(10, "one  ", Some(40))]
+            [speech(10, Of::Ends(1), "one  ", Some(40))]
         );
-        assert_eq!(did(50, r#"[5,"utter",["",5]]"#), []);
+        // Speech with no text has no request.
+        assert_eq!(did(50, r#"[5,"utter",["",5,"no_say"]]"#), []);
         assert_eq!(
             did(60, r#"[6,"silenced",null]"#),
-            [speech(30, "two  ", None), speech(50, "", None)]
+            [
+                speech(30, Of::Say(2), "two  ", None),
+                speech(50, Of::NoSay, "", None)
+            ]
         );
         assert_eq!(did(70, r#"[7,"reached",4]"#), []);
-        assert!(Entry::parse(r#"[8,"utter",["three",null]]"#).is_err());
+        assert!(Entry::parse(r#"[8,"utter",["three",null,{"ends":3}]]"#).is_err());
+        assert!(Entry::parse(r#"[8,"utter",["three",6,null]]"#).is_err());
     }
 
     #[test]

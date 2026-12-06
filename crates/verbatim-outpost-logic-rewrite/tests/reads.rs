@@ -599,7 +599,7 @@ fn an_edit_controls_text_is_not_built_yet() {
     served.input(Input::Due);
     let edit = Subject::Msaa {
         ids: MsaaIds {
-            window: WindowHandle(212_076_348),
+            window: WindowHandle(2_230_500),
             object: -4,
             child: 0,
         },
@@ -627,7 +627,7 @@ fn an_edit_controls_text_is_not_built_yet() {
 #[test]
 fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
     let list = MsaaIds {
-        window: WindowHandle(131_456),
+        window: WindowHandle(65_810),
         object: -4,
         child: 0,
     };
@@ -664,7 +664,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
             held_child: child,
         }))
     };
-    assert_eq!(read(Redirect::ListChild), (text("Microsoft Edge"), held(2)));
+    assert_eq!(read(Redirect::ListChild), (text("NVDA"), held(3)));
     assert_eq!(read(Redirect::No), (text("Desktop"), held(0)));
 }
 
@@ -677,7 +677,7 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
 /// time out and answer "no provider".
 #[test]
 fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
-    let edit = WindowHandle(81_724_892);
+    let edit = WindowHandle(2_885_946);
     let mut served = Served {
         outpost: Outpost::default(),
         bench: Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
@@ -711,7 +711,7 @@ fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
 /// 84 to 121 and 287 to 293).
 #[test]
 fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
-    let form = WindowHandle(164_365_060);
+    let form = WindowHandle(2_032_598);
     let walk = |verdicts: Vec<Verdict>| {
         let mut served = Served {
             outpost: Outpost::default(),
@@ -721,7 +721,7 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
         served.input(Input::Due);
         let edit = Subject::Msaa {
             ids: MsaaIds {
-                window: WindowHandle(212_076_348),
+                window: WindowHandle(2_230_500),
                 object: -4,
                 child: 0,
             },
@@ -757,7 +757,7 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
     );
     assert!(!probes[0].provider);
     // The edit's window object, then the form's client and window object.
-    let edit = WindowHandle(212_076_348);
+    let edit = WindowHandle(2_230_500);
     assert_eq!(probed_windows, [edit, form, form]);
     let sent = vec![Verdict {
         window: form,
@@ -776,7 +776,7 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
 /// otherwise.
 #[test]
 fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
-    let (edit, form) = (WindowHandle(212_076_348), WindowHandle(164_365_060));
+    let (edit, form) = (WindowHandle(2_230_500), WindowHandle(2_032_598));
     let mut served = Served {
         outpost: Outpost::default(),
         bench: Bench::new(SWITCHING_WINDOWS).expect("the recording loads"),
