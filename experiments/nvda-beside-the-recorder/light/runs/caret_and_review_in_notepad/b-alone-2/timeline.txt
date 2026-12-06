@@ -1,0 +1,20 @@
++0ms nvda Say(1, "Desktop list")
++44ms nvda Say(2, "NVDA not selected 3 of 11")
++840ms nvda Said(1)
++2841ms nvda Said(2)
++12861ms bring a window forward: titled "verbatim-e2e-caret_and_review_in_notepad-mxcdzbht"
++12942ms nvda Cancel
++12944ms nvda Say(3, "verbatim-e2e-caret_and_review_in_notepad-mxcdzbht.txt - Notepad")
++13056ms nvda Say(4, "Text editor document alpha beta gamma\r")
++17773ms nvda Said(3)
++19820ms nvda Said(4)
++29851ms keys [downarrow]
++29856ms nvda Cancel
++29900ms nvda Say(5, "delta epsilon\r")
++30761ms nvda Said(5)
++40786ms keys [numpad8]
++40788ms nvda Cancel
++40791ms nvda Say(6, "delta epsilon\r")
++41643ms nvda Said(6)
++61732ms nvda Cancel
++61912ms nvda Sound("exit")

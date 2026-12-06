@@ -1,0 +1,1429 @@
+[
+    Entry {
+        at: 543849858084,
+        did: Helper(
+            10236,
+        ),
+    },
+    Entry {
+        at: 543849859024,
+        did: Ready(
+            "alpha-58022,732d1ce2",
+        ),
+    },
+    Entry {
+        at: 543849859907,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 543849873213,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 543849884237,
+        did: Event(
+            "foreground",
+            Some(
+                "Program Manager",
+            ),
+        ),
+    },
+    Entry {
+        at: 543849885113,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543849885725,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543849886174,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543849886646,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543849887071,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543849896742,
+        did: Say(
+            1,
+            "Desktop list",
+        ),
+    },
+    Entry {
+        at: 543850302466,
+        did: Utter(
+            "Desktop  list  ",
+            1,
+            Ends(
+                1,
+            ),
+        ),
+    },
+    Entry {
+        at: 543850310005,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543850339263,
+        did: Say(
+            2,
+            "NVDA not selected 3 of 11",
+        ),
+    },
+    Entry {
+        at: 543850348804,
+        did: Event(
+            "gainFocus",
+            Some(
+                "NVDA",
+            ),
+        ),
+    },
+    Entry {
+        at: 543851123059,
+        did: Answer(
+            1,
+            true,
+        ),
+    },
+    Entry {
+        at: 543858098636,
+        did: Reached(
+            1,
+        ),
+    },
+    Entry {
+        at: 543858257801,
+        did: Said(
+            1,
+        ),
+    },
+    Entry {
+        at: 543858260497,
+        did: Utter(
+            "NVDA  not selected  3 of 11  ",
+            2,
+            Ends(
+                2,
+            ),
+        ),
+    },
+    Entry {
+        at: 543878176558,
+        did: Reached(
+            2,
+        ),
+    },
+    Entry {
+        at: 543878331791,
+        did: Said(
+            2,
+        ),
+    },
+    Entry {
+        at: 543978532170,
+        did: Answer(
+            2,
+            false,
+        ),
+    },
+    Entry {
+        at: 543982012633,
+        did: Helper(
+            18776,
+        ),
+    },
+    Entry {
+        at: 543986104535,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986344809,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986345918,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986346311,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986346636,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986347001,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986347353,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986347703,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986400791,
+        did: Silenced,
+    },
+    Entry {
+        at: 543986405182,
+        did: Cancel,
+    },
+    Entry {
+        at: 543986406094,
+        did: Event(
+            "foreground",
+            Some(
+                "verbatim-e2e-terminal_output-windows-terminal-mxccrtjr",
+            ),
+        ),
+    },
+    Entry {
+        at: 543986438950,
+        did: Say(
+            3,
+            "verbatim-e2e-terminal_output-windows-terminal-mxccrtjr window",
+        ),
+    },
+    Entry {
+        at: 543986445807,
+        did: Utter(
+            "verbatim-e 2e-terminal output-windows-terminal-mxccrtjr  window  ",
+            3,
+            Ends(
+                3,
+            ),
+        ),
+    },
+    Entry {
+        at: 543986448481,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986457471,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986465334,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986474356,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 543986507336,
+        did: Say(
+            4,
+            "verbatim-e2e-terminal_output-windows-terminal-mxccrtjr terminal",
+        ),
+    },
+    Entry {
+        at: 543986522526,
+        did: Event(
+            "gainFocus",
+            Some(
+                "verbatim-e2e-terminal_output-windows-terminal-mxccrtjr",
+            ),
+        ),
+    },
+    Entry {
+        at: 543986523464,
+        did: Answer(
+            3,
+            true,
+        ),
+    },
+    Entry {
+        at: 544025172426,
+        did: Reached(
+            3,
+        ),
+    },
+    Entry {
+        at: 544025330242,
+        did: Said(
+            3,
+        ),
+    },
+    Entry {
+        at: 544025333230,
+        did: Utter(
+            "verbatim-e 2e-terminal output-windows-terminal-mxccrtjr  terminal  ",
+            4,
+            Ends(
+                4,
+            ),
+        ),
+    },
+    Entry {
+        at: 544064530081,
+        did: Reached(
+            4,
+        ),
+    },
+    Entry {
+        at: 544064690154,
+        did: Said(
+            4,
+        ),
+    },
+    Entry {
+        at: 544164865850,
+        did: Answer(
+            4,
+            false,
+        ),
+    },
+    Entry {
+        at: 544165521061,
+        did: Event(
+            "textChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 544165546147,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 544165547290,
+        did: Event(
+            "UIA_notification",
+            None,
+        ),
+    },
+    Entry {
+        at: 544165550759,
+        did: Say(
+            5,
+            "ready>",
+        ),
+    },
+    Entry {
+        at: 544165553743,
+        did: Utter(
+            "ready greater  ",
+            5,
+            Ends(
+                5,
+            ),
+        ),
+    },
+    Entry {
+        at: 544165558710,
+        did: Answer(
+            5,
+            true,
+        ),
+    },
+    Entry {
+        at: 544172046702,
+        did: Reached(
+            5,
+        ),
+    },
+    Entry {
+        at: 544172193489,
+        did: Said(
+            5,
+        ),
+    },
+    Entry {
+        at: 544272366993,
+        did: Answer(
+            6,
+            false,
+        ),
+    },
+    Entry {
+        at: 544272404734,
+        did: Key(
+            69,
+            18,
+            16,
+            "e",
+            None,
+            Some(
+                544272415750,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272418030,
+        did: Key(
+            69,
+            18,
+            144,
+            "",
+            None,
+            Some(
+                544272418144,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272439840,
+        did: Key(
+            67,
+            46,
+            16,
+            "c",
+            None,
+            Some(
+                544272444144,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272548406,
+        did: Key(
+            67,
+            46,
+            144,
+            "",
+            None,
+            Some(
+                544272548563,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272555725,
+        did: Key(
+            72,
+            35,
+            16,
+            "h",
+            None,
+            Some(
+                544272559664,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272566037,
+        did: Key(
+            72,
+            35,
+            144,
+            "",
+            None,
+            Some(
+                544272566129,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272575110,
+        did: Key(
+            79,
+            24,
+            16,
+            "o",
+            None,
+            Some(
+                544272579086,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272585480,
+        did: Key(
+            79,
+            24,
+            144,
+            "",
+            None,
+            Some(
+                544272585569,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272592637,
+        did: Key(
+            32,
+            57,
+            16,
+            " ",
+            None,
+            Some(
+                544272596154,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272602278,
+        did: Key(
+            32,
+            57,
+            144,
+            "",
+            None,
+            Some(
+                544272602375,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272610566,
+        did: Key(
+            72,
+            35,
+            16,
+            "h",
+            None,
+            Some(
+                544272614104,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272620991,
+        did: Key(
+            72,
+            35,
+            144,
+            "",
+            None,
+            Some(
+                544272621079,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272686322,
+        did: Key(
+            69,
+            18,
+            16,
+            "e",
+            None,
+            Some(
+                544272692226,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272701861,
+        did: Key(
+            69,
+            18,
+            144,
+            "",
+            None,
+            Some(
+                544272702044,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272711408,
+        did: Key(
+            76,
+            38,
+            16,
+            "l",
+            None,
+            Some(
+                544272715683,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272720810,
+        did: Key(
+            76,
+            38,
+            144,
+            "",
+            None,
+            Some(
+                544272720902,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272729221,
+        did: Key(
+            76,
+            38,
+            16,
+            "l",
+            None,
+            Some(
+                544272732876,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272737778,
+        did: Key(
+            76,
+            38,
+            144,
+            "",
+            None,
+            Some(
+                544272737865,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272744272,
+        did: Key(
+            79,
+            24,
+            16,
+            "o",
+            None,
+            Some(
+                544272747890,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272754242,
+        did: Key(
+            79,
+            24,
+            144,
+            "",
+            None,
+            Some(
+                544272754327,
+            ),
+        ),
+    },
+    Entry {
+        at: 544272806952,
+        did: Silenced,
+    },
+    Entry {
+        at: 544272814266,
+        did: Cancel,
+    },
+    Entry {
+        at: 544272833006,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272834992,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272835555,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272836813,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272837293,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272838198,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272839058,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272839889,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272841433,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544272842098,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544273124564,
+        did: Say(
+            6,
+            "e",
+        ),
+    },
+    Entry {
+        at: 544273127976,
+        did: Utter(
+            "e",
+            6,
+            Say(
+                6,
+            ),
+        ),
+    },
+    Entry {
+        at: 544273134291,
+        did: Say(
+            7,
+            "c",
+        ),
+    },
+    Entry {
+        at: 544273139049,
+        did: Say(
+            8,
+            "h",
+        ),
+    },
+    Entry {
+        at: 544273142119,
+        did: Say(
+            9,
+            "o",
+        ),
+    },
+    Entry {
+        at: 544273189972,
+        did: Say(
+            10,
+            "space",
+        ),
+    },
+    Entry {
+        at: 544273194722,
+        did: Say(
+            11,
+            "h",
+        ),
+    },
+    Entry {
+        at: 544273197600,
+        did: Say(
+            12,
+            "e",
+        ),
+    },
+    Entry {
+        at: 544273203221,
+        did: Say(
+            13,
+            "l",
+        ),
+    },
+    Entry {
+        at: 544273206250,
+        did: Say(
+            14,
+            "l",
+        ),
+    },
+    Entry {
+        at: 544273210341,
+        did: Say(
+            15,
+            "o",
+        ),
+    },
+    Entry {
+        at: 544273211881,
+        did: Event(
+            "textChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 544273213658,
+        did: Event(
+            "textChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 544273300850,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 544273304433,
+        did: Say(
+            16,
+            "echo hello",
+        ),
+    },
+    Entry {
+        at: 544273306980,
+        did: Event(
+            "UIA_notification",
+            None,
+        ),
+    },
+    Entry {
+        at: 544273491499,
+        did: Answer(
+            7,
+            true,
+        ),
+    },
+    Entry {
+        at: 544275407430,
+        did: Reached(
+            6,
+        ),
+    },
+    Entry {
+        at: 544275565992,
+        did: Utter(
+            "",
+            7,
+            Ends(
+                6,
+            ),
+        ),
+    },
+    Entry {
+        at: 544275574023,
+        did: Reached(
+            7,
+        ),
+    },
+    Entry {
+        at: 544275714496,
+        did: Said(
+            6,
+        ),
+    },
+    Entry {
+        at: 544275717268,
+        did: Utter(
+            "c",
+            8,
+            Say(
+                7,
+            ),
+        ),
+    },
+    Entry {
+        at: 544278755681,
+        did: Reached(
+            8,
+        ),
+    },
+    Entry {
+        at: 544278892340,
+        did: Utter(
+            "",
+            9,
+            Ends(
+                7,
+            ),
+        ),
+    },
+    Entry {
+        at: 544278900326,
+        did: Reached(
+            9,
+        ),
+    },
+    Entry {
+        at: 544279050555,
+        did: Said(
+            7,
+        ),
+    },
+    Entry {
+        at: 544279054087,
+        did: Utter(
+            "h",
+            10,
+            Say(
+                8,
+            ),
+        ),
+    },
+    Entry {
+        at: 544282427585,
+        did: Reached(
+            10,
+        ),
+    },
+    Entry {
+        at: 544282443387,
+        did: Utter(
+            "",
+            11,
+            Ends(
+                8,
+            ),
+        ),
+    },
+    Entry {
+        at: 544282453929,
+        did: Reached(
+            11,
+        ),
+    },
+    Entry {
+        at: 544282716044,
+        did: Said(
+            8,
+        ),
+    },
+    Entry {
+        at: 544282718901,
+        did: Utter(
+            "o",
+            12,
+            Say(
+                9,
+            ),
+        ),
+    },
+    Entry {
+        at: 544285408083,
+        did: Reached(
+            12,
+        ),
+    },
+    Entry {
+        at: 544285566322,
+        did: Utter(
+            "",
+            13,
+            Ends(
+                9,
+            ),
+        ),
+    },
+    Entry {
+        at: 544285574682,
+        did: Reached(
+            13,
+        ),
+    },
+    Entry {
+        at: 544285715379,
+        did: Said(
+            9,
+        ),
+    },
+    Entry {
+        at: 544285718400,
+        did: Utter(
+            "space  ",
+            14,
+            Say(
+                10,
+            ),
+        ),
+    },
+    Entry {
+        at: 544289551687,
+        did: Reached(
+            14,
+        ),
+    },
+    Entry {
+        at: 544289695784,
+        did: Utter(
+            "",
+            15,
+            Ends(
+                10,
+            ),
+        ),
+    },
+    Entry {
+        at: 544289705831,
+        did: Reached(
+            15,
+        ),
+    },
+    Entry {
+        at: 544289851350,
+        did: Said(
+            10,
+        ),
+    },
+    Entry {
+        at: 544289854738,
+        did: Utter(
+            "h",
+            16,
+            Say(
+                11,
+            ),
+        ),
+    },
+    Entry {
+        at: 544293101231,
+        did: Reached(
+            16,
+        ),
+    },
+    Entry {
+        at: 544293209125,
+        did: Utter(
+            "",
+            17,
+            Ends(
+                11,
+            ),
+        ),
+    },
+    Entry {
+        at: 544293219199,
+        did: Reached(
+            17,
+        ),
+    },
+    Entry {
+        at: 544293370108,
+        did: Said(
+            11,
+        ),
+    },
+    Entry {
+        at: 544293372805,
+        did: Utter(
+            "e",
+            18,
+            Say(
+                12,
+            ),
+        ),
+    },
+    Entry {
+        at: 544295752620,
+        did: Reached(
+            18,
+        ),
+    },
+    Entry {
+        at: 544295908838,
+        did: Utter(
+            "",
+            19,
+            Ends(
+                12,
+            ),
+        ),
+    },
+    Entry {
+        at: 544295918228,
+        did: Reached(
+            19,
+        ),
+    },
+    Entry {
+        at: 544296068645,
+        did: Said(
+            12,
+        ),
+    },
+    Entry {
+        at: 544296071076,
+        did: Utter(
+            "l",
+            20,
+            Say(
+                13,
+            ),
+        ),
+    },
+    Entry {
+        at: 544298908453,
+        did: Reached(
+            20,
+        ),
+    },
+    Entry {
+        at: 544299067205,
+        did: Utter(
+            "",
+            21,
+            Ends(
+                13,
+            ),
+        ),
+    },
+    Entry {
+        at: 544299077539,
+        did: Reached(
+            21,
+        ),
+    },
+    Entry {
+        at: 544299215570,
+        did: Said(
+            13,
+        ),
+    },
+    Entry {
+        at: 544299218477,
+        did: Utter(
+            "l",
+            22,
+            Say(
+                14,
+            ),
+        ),
+    },
+    Entry {
+        at: 544301932740,
+        did: Reached(
+            22,
+        ),
+    },
+    Entry {
+        at: 544302090838,
+        did: Utter(
+            "",
+            23,
+            Ends(
+                14,
+            ),
+        ),
+    },
+    Entry {
+        at: 544302100415,
+        did: Reached(
+            23,
+        ),
+    },
+    Entry {
+        at: 544302406633,
+        did: Said(
+            14,
+        ),
+    },
+    Entry {
+        at: 544302409461,
+        did: Utter(
+            "o",
+            24,
+            Say(
+                15,
+            ),
+        ),
+    },
+    Entry {
+        at: 544305137858,
+        did: Reached(
+            24,
+        ),
+    },
+    Entry {
+        at: 544305287544,
+        did: Utter(
+            "",
+            25,
+            Ends(
+                15,
+            ),
+        ),
+    },
+    Entry {
+        at: 544305311284,
+        did: Reached(
+            25,
+        ),
+    },
+    Entry {
+        at: 544305447790,
+        did: Said(
+            15,
+        ),
+    },
+    Entry {
+        at: 544305450818,
+        did: Utter(
+            "echo hello  ",
+            26,
+            Ends(
+                16,
+            ),
+        ),
+    },
+    Entry {
+        at: 544311956727,
+        did: Reached(
+            26,
+        ),
+    },
+    Entry {
+        at: 544312111648,
+        did: Said(
+            16,
+        ),
+    },
+    Entry {
+        at: 544412431904,
+        did: Answer(
+            8,
+            false,
+        ),
+    },
+    Entry {
+        at: 544412451316,
+        did: Key(
+            13,
+            0,
+            16,
+            "\r",
+            None,
+            None,
+        ),
+    },
+    Entry {
+        at: 544412465582,
+        did: Key(
+            13,
+            0,
+            144,
+            "",
+            None,
+            None,
+        ),
+    },
+    Entry {
+        at: 544412467960,
+        did: Silenced,
+    },
+    Entry {
+        at: 544412471625,
+        did: Cancel,
+    },
+    Entry {
+        at: 544412475794,
+        did: Resent(
+            13,
+            16,
+        ),
+    },
+    Entry {
+        at: 544412478147,
+        did: Resent(
+            13,
+            144,
+        ),
+    },
+    Entry {
+        at: 544412638583,
+        did: Event(
+            "typedCharacter",
+            None,
+        ),
+    },
+    Entry {
+        at: 544412959079,
+        did: Event(
+            "textChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 544412960324,
+        did: Answer(
+            9,
+            false,
+        ),
+    },
+    Entry {
+        at: 544412988554,
+        did: Say(
+            17,
+            "hello                                                                                                                   ",
+        ),
+    },
+    Entry {
+        at: 544412991465,
+        did: Utter(
+            "hello  ",
+            27,
+            Ends(
+                17,
+            ),
+        ),
+    },
+    Entry {
+        at: 544412994719,
+        did: Say(
+            18,
+            "ready>                                                                                                                  ",
+        ),
+    },
+    Entry {
+        at: 544413246786,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 544413248262,
+        did: Event(
+            "UIA_notification",
+            None,
+        ),
+    },
+    Entry {
+        at: 544416919088,
+        did: Reached(
+            27,
+        ),
+    },
+    Entry {
+        at: 544417068205,
+        did: Said(
+            17,
+        ),
+    },
+    Entry {
+        at: 544417070594,
+        did: Utter(
+            "ready greater  ",
+            28,
+            Ends(
+                18,
+            ),
+        ),
+    },
+    Entry {
+        at: 544423598654,
+        did: Reached(
+            28,
+        ),
+    },
+    Entry {
+        at: 544423759448,
+        did: Said(
+            18,
+        ),
+    },
+    Entry {
+        at: 544524072753,
+        did: Answer(
+            10,
+            false,
+        ),
+    },
+    Entry {
+        at: 544524231783,
+        did: Answer(
+            11,
+            false,
+        ),
+    },
+    Entry {
+        at: 544624529249,
+        did: Answer(
+            12,
+            false,
+        ),
+    },
+]

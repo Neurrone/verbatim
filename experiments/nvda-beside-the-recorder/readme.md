@@ -1,8 +1,11 @@
 # NVDA beside the recorder
 
-The skeleton's disturbance experiment (`docs/roadmap/skeleton.md`, "Verification tooling"): whether NVDA speaks the same, and as soon, with the recorder reading the world beside it. Run on 2026-12-07 on Dickson's x64 machine, Windows 11 build 26300, through the patched NVDA copy, at commit f8f9ff2c3.
+The skeleton's disturbance experiment (`docs/roadmap/skeleton.md`, "Verification tooling"): whether NVDA speaks the same, and as soon, with the recorder reading the world beside it. It was run twice on 2026-12-07 on Dickson's x64 machine, Windows 11 build 26300, through the patched NVDA copy: with the recorder that read a snapshot at every event, at commit f8f9ff2c3, and with the light recorder, which listens as NVDA listens and reads only when the focus moves and at the events of what it read (`books/dev/src/reference/crates/verbatim-capture.md`, "What it listens for and reads"), at commit 9ccf0998b.
 
-Result: **fail.** File Explorer's speech and timing change with the recorder beside NVDA, and Notepad's caret key is slower. The console's output passes.
+Results, judged by the two pass rules: the speech equal and each step's mean time to first speech within NVDA's own spread (`docs/roadmap/skeleton.md`), and Dickson's allowance of about 0.22 s of delay (Dickson, 2026-12-05; `docs/design/rewrite/design.md`, "World capture").
+
+- The snapshot recorder: **fail** under both. File Explorer's speech and timing change with the recorder beside NVDA, by up to 963 ms in a step's mean, and Notepad's caret key is slower. The console's output passes.
+- The light recorder: **fail** under the spread rule and **pass** under the 0.22 s allowance. File Explorer's speech is equal and its steps are 28 to 88 ms slower in the mean, 128 ms in the slowest run; Notepad and the console are within the spread.
 
 ## Setup
 
@@ -14,7 +17,7 @@ Each scenario ran through `cargo xtask scenario nvda <name>`, whose runs are NVD
 
 [`compare.py`](compare.py) reads each run's helper log and timeline, kept under `runs/` with each recorded run's step lines (`steps.jsonl`), and wrote [`results.txt`](results.txt) with `python -I compare.py runs`. Its docstring defines each measure. [`reads.py`](reads.py) counted the recorder's element reads in each step of each recorded run's world into [`reads.txt`](reads.txt); the worlds themselves, about 8 MB each in File Explorer, are not kept. The time to first speech runs from the step's first key reaching NVDA's keyboard hook to NVDA's first request to speak. NVDA logs its caret watch's timeout only at debug level, which the runs do not use, so a caret step is counted as timed out when its speech was asked for 100 ms (`caretMoveTimeoutMs`) or more after NVDA sent its key on.
 
-## Results
+## The snapshot recorder's results
 
 Means of the time to first speech, in milliseconds; the spread is the alone runs' slowest less their fastest.
 
@@ -36,3 +39,26 @@ Means of the time to first speech, in milliseconds; the spread is the alone runs
 - Windows Terminal: the speech was equal, and both steps' differences were within the spread.
 
 The speech of NVDA beside the recorder in File Explorer is therefore not the speech a user hears, and its timing in File Explorer and Notepad is not NVDA's. What to do about it is Dickson's decision.
+
+## The light recorder's results
+
+The same three scenarios and commands, at commit 9ccf0998b: File Explorer's focus steps six runs of each kind, from three invocations, and the Notepad and console scenarios four runs of each kind, from two. Every run passed. The runs, `results.txt` and `reads.txt` are in [`light/`](light/), written by the same scripts with `python -I ../compare.py runs` and `python -I ../reads.py runs` there.
+
+| Step | Speech equal | Alone | Spread | Beside the recorder | Slowest beside | Within the spread |
+|---|---|---|---|---|---|---|
+| Explorer, down arrow to alpha | yes | 91.4 | 20.0 | 128.2 | 140.5 | no |
+| Explorer, down arrow to beta | yes | 89.0 | 40.3 | 117.3 | 127.0 | yes |
+| Explorer, up arrow to alpha | yes | 79.4 | 14.1 | 124.0 | 136.9 | no |
+| Explorer, up arrow to Inner | yes | 69.6 | 9.4 | 111.4 | 124.1 | no |
+| Explorer, Enter into Inner | yes | 303.6 | 35.3 | 391.5 | 431.4 | no |
+| Explorer, Backspace out of Inner | yes | 291.6 | 16.3 | 376.3 | 397.8 | no |
+| Notepad, down arrow | yes | 42.4 | 43.7 | 53.3 | 71.1 | yes |
+| Notepad, review current line | yes | 6.8 | 4.6 | 6.8 | 7.6 | yes |
+| Terminal, typing a command | no | 63.8 | 28.3 | 63.4 | 77.6 | yes |
+| Terminal, Enter and its output | yes | 74.5 | 64.1 | 61.8 | 68.5 | yes |
+
+- File Explorer: every run said the same, "1 of 1" and "1 of 4" included, and none showed "Working on it...". The recorder made 6 to 18 element reads in each step, against 84 to 210 with the snapshot recorder, yet each step stayed 28 to 88 ms slower in the mean, the largest single run 128 ms past the alone runs' mean, in Enter's step. Those steps fail the spread rule and are within the 0.22 s allowance.
+- Notepad: both steps are within the spread, and the caret step's slowest run beside the recorder, 71.1 ms, is under the 100 ms caret watch.
+- Windows Terminal: the timing is within the spread. The typed characters' echo differs between runs, the alone runs included: one alone run said "e c h" and another "e c" before "echo hello", the rest of their echo cut by the next character, where three runs beside the recorder said every character and one all but the last. NVDA's own runs differ here as much as the recorder's do, so the step fails `compare.py`'s speech rule without showing that the recorder changed the speech.
+
+Whether the light recorder's File Explorer delay passes is Dickson's choice of rule.
