@@ -547,7 +547,8 @@ impl<'a> View<'a> {
     }
 
     fn focused(&self) -> Answer<ElementId> {
-        let raised = |t, to, found: &ElementId| self.raised_by(t, to, |kind| focus_left(kind, found));
+        let raised =
+            |t, to, found: &ElementId| self.raised_by(t, to, |kind| focus_left(kind, found));
         let focused = self.world.focus.read(self.when(), raised)?;
         still(&self.element(focused))?;
         Ok(focused.clone())
