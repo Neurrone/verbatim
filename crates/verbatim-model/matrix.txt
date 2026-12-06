@@ -14,7 +14,7 @@
 
 step Read
   uia: supported uia::step_read
-  uia-remote: planned skeleton
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: supported msaa::step_read
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
@@ -23,7 +23,7 @@ step Read
 
 step Test
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: planned product
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
@@ -41,7 +41,7 @@ step Related
 
 step Ancestors
   uia: supported uia::step_ancestors
-  uia-remote: planned skeleton
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: supported msaa::step_ancestors
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
@@ -60,7 +60,7 @@ step Descendants
 
 step IsOneOf
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: planned product
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
@@ -69,7 +69,7 @@ step IsOneOf
 
 step Activate
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: planned product
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
@@ -78,7 +78,7 @@ step Activate
 
 step TakeFocus
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: planned product
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
@@ -96,7 +96,7 @@ step Follow
 
 step Caret
   uia: supported uia::step_caret
-  uia-remote: planned product
+  uia-remote: planned skeleton
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -105,7 +105,7 @@ step Caret
 
 step ReadText
   uia: supported uia::step_read_text
-  uia-remote: planned product
+  uia-remote: planned skeleton
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -114,7 +114,7 @@ step ReadText
 
 step ReadRange
   uia: planned product
-  uia-remote: planned product
+  uia-remote: planned skeleton
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -123,7 +123,7 @@ step ReadRange
 
 step CompareSelection
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -132,7 +132,7 @@ step CompareSelection
 
 step Select
   uia: planned product
-  uia-remote: planned product
+  uia-remote: planned skeleton
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -141,7 +141,7 @@ step Select
 
 step Locate
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -150,7 +150,7 @@ step Locate
 
 step MoveBySentence
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -159,7 +159,7 @@ step MoveBySentence
 
 step WaitForCaret
   uia: planned skeleton
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -168,7 +168,7 @@ step WaitForCaret
 
 step Visible
   uia: planned product
-  uia-remote: planned product
+  uia-remote: planned skeleton
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -177,7 +177,7 @@ step Visible
 
 step Move
   uia: planned product
-  uia-remote: planned product
+  uia-remote: planned skeleton
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -186,7 +186,7 @@ step Move
 
 step FindText
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -195,7 +195,7 @@ step FindText
 
 step ReadColours
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, a terminal's colours are read through UI Automation's text
   messages: not applicable, a terminal's colours are read through UI Automation's text
   ia2: not applicable, a terminal's screen, never an IAccessible2 document
@@ -204,7 +204,7 @@ step ReadColours
 
 step ComparePoints
   uia: planned product
-  uia-remote: planned product
+  uia-remote: planned skeleton
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
   ia2: planned browse
@@ -231,7 +231,7 @@ step Barrier
 
 read Name
   uia: supported uia::read_name
-  uia-remote: planned skeleton
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_name
   messages: planned product
   ia2: planned browse
@@ -240,7 +240,7 @@ read Name
 
 read Role
   uia: supported uia::read_role
-  uia-remote: planned skeleton
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned skeleton
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
@@ -249,7 +249,7 @@ read Role
 
 read Value
   uia: supported uia::read_value
-  uia-remote: planned skeleton
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_value
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
@@ -258,7 +258,7 @@ read Value
 
 read States
   uia: supported uia::read_states
-  uia-remote: planned skeleton
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_states
   messages: planned product
   ia2: planned browse
@@ -267,7 +267,7 @@ read States
 
 read Description
   uia: supported uia::read_description
-  uia-remote: planned skeleton
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_description
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
@@ -276,7 +276,7 @@ read Description
 
 read KeyboardShortcut
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
@@ -285,7 +285,7 @@ read KeyboardShortcut
 
 read PositionInSet
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned product
   ia2: planned browse
@@ -294,7 +294,7 @@ read PositionInSet
 
 read SetSize
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned product
   ia2: planned browse
@@ -303,7 +303,7 @@ read SetSize
 
 read Level
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned product
   ia2: planned browse
@@ -312,7 +312,7 @@ read Level
 
 read Rect
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned product
   messages: planned product
   ia2: planned browse
@@ -321,7 +321,7 @@ read Rect
 
 read ClassName
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
@@ -330,7 +330,7 @@ read ClassName
 
 read AutomationId
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -339,7 +339,7 @@ read AutomationId
 
 read NativeWindow
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
@@ -348,7 +348,7 @@ read NativeWindow
 
 read Process
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
@@ -357,7 +357,7 @@ read Process
 
 read RuntimeId
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -366,7 +366,7 @@ read RuntimeId
 
 read HasKeyboardFocus
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -375,7 +375,7 @@ read HasKeyboardFocus
 
 read HasTextPattern
   uia: supported uia::read_has_text_pattern
-  uia-remote: planned skeleton
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -384,7 +384,7 @@ read HasTextPattern
 
 read RangeValue
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
@@ -393,7 +393,7 @@ read RangeValue
 
 read Cell
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned product
   ia2: planned browse
@@ -402,7 +402,7 @@ read Cell
 
 read TableCounts
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned product
   ia2: planned browse
@@ -411,7 +411,7 @@ read TableCounts
 
 read TextSummary
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
@@ -420,7 +420,7 @@ read TextSummary
 
 read ValueFromSelection
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -429,7 +429,7 @@ read ValueFromSelection
 
 read Suggestions
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -438,7 +438,7 @@ read Suggestions
 
 read HasValuePattern
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -447,7 +447,7 @@ read HasValuePattern
 
 read WindowClass
   uia: planned skeleton
-  uia-remote: planned skeleton
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned skeleton
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
@@ -456,7 +456,7 @@ read WindowClass
 
 read ComboBoxList
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -465,7 +465,7 @@ read ComboBoxList
 
 read ParentAutomationId
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
@@ -501,7 +501,7 @@ read MsaaAddress
 
 read WindowShown
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned product
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
@@ -510,7 +510,7 @@ read WindowShown
 
 read IsContent
   uia: planned product
-  uia-remote: planned product
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property

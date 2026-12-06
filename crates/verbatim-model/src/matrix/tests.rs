@@ -92,9 +92,9 @@ fn a_cell_in_another_columns_place_fails_the_check() {
         check_with_phases(&broken),
         vec![
             format!(
-                "matrix.txt:{at}: row `step Read` has `msaa: planned skeleton` where its `uia-remote` cell goes"
+                "matrix.txt:{at}: row `step Caret` has `msaa: planned skeleton` where its `uia-remote` cell goes"
             ),
-            "matrix.txt: no row `step Read`".to_owned(),
+            "matrix.txt: no row `step Caret`".to_owned(),
         ]
     );
 }
