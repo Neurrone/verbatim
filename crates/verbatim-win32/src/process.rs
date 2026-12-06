@@ -7,12 +7,13 @@
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use windows::Win32::Foundation::{
-    CloseHandle, E_ACCESSDENIED, FILETIME, HANDLE, STILL_ACTIVE, WAIT_FAILED, WAIT_OBJECT_0,
+    CloseHandle, E_ACCESSDENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, FILETIME,
+    HANDLE, STILL_ACTIVE, WAIT_FAILED, WAIT_OBJECT_0,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, SetEvent,
-    WaitForMultipleObjects,
+    CreateEventW, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenProcess,
+    PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, SetEvent, WaitForMultipleObjects,
 };
 use windows::core::PWSTR;
 
@@ -31,17 +32,50 @@ pub enum ProcessRead {
     Refused,
     /// No process has the id, or it has exited.
     Ended,
+    /// A call failed that says nothing of whether it runs: the process may
+    /// still run, so this is no end.
+    Failed(windows::core::Error),
+}
+
+/// What opening a process came to.
+#[derive(Debug)]
+enum Open {
+    Opened(HANDLE),
+    Refused,
+    /// No process has the id: `OpenProcess`'s answer for an id no process
+    /// holds, as for one whose process has gone.
+    NoProcess,
+    Failed(windows::core::Error),
+}
+
+/// Opens process `pid` with `rights`; the caller closes the handle.
+fn open(pid: u32, rights: PROCESS_ACCESS_RIGHTS) -> Open {
+    // SAFETY: OpenProcess fails safely; the caller closes the handle.
+    match unsafe { OpenProcess(rights, false, pid) } {
+        Ok(handle) => Open::Opened(handle),
+        Err(error) => open_failed(error),
+    }
+}
+
+/// An `OpenProcess` failure, parsed by its code.
+fn open_failed(error: windows::core::Error) -> Open {
+    if error.code() == E_ACCESSDENIED {
+        Open::Refused
+    } else if error.code() == ERROR_INVALID_PARAMETER.to_hresult() {
+        Open::NoProcess
+    } else {
+        Open::Failed(error)
+    }
 }
 
 /// What Windows says of process `pid`. Local calls.
 #[must_use]
 pub fn read_process(pid: u32) -> ProcessRead {
-    // SAFETY: OpenProcess with a query-only right fails safely; the handle
-    // is closed below.
-    let handle = match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
-        Ok(handle) => handle,
-        Err(error) if error.code() == E_ACCESSDENIED => return ProcessRead::Refused,
-        Err(_) => return ProcessRead::Ended,
+    let handle = match open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
+        Open::Opened(handle) => handle,
+        Open::Refused => return ProcessRead::Refused,
+        Open::NoProcess => return ProcessRead::Ended,
+        Open::Failed(error) => return ProcessRead::Failed(error),
     };
     let read = read_open(handle);
     // SAFETY: the handle opened above, closed once.
@@ -53,30 +87,63 @@ pub fn read_process(pid: u32) -> ProcessRead {
 fn read_open(handle: HANDLE) -> ProcessRead {
     let mut code = 0u32;
     // SAFETY: an open handle with query access and a local out-parameter.
-    if unsafe { GetExitCodeProcess(handle, &raw mut code) }.is_err()
-        || code != STILL_ACTIVE.0.cast_unsigned()
-    {
+    if let Err(error) = unsafe { GetExitCodeProcess(handle, &raw mut code) } {
+        return ProcessRead::Failed(error);
+    }
+    if code != STILL_ACTIVE.0.cast_unsigned() {
         return ProcessRead::Ended;
     }
+    let created = match created(handle) {
+        Ok(created) => created,
+        Err(error) => return ProcessRead::Failed(error),
+    };
+    match image(handle, MAX_PATH) {
+        Ok(image) => ProcessRead::Running { created, image },
+        Err(error) => ProcessRead::Failed(error),
+    }
+}
+
+/// When the process of `handle` was created, in Windows' count of 100
+/// nanoseconds.
+fn created(handle: HANDLE) -> windows::core::Result<u64> {
     let mut times = [FILETIME::default(); 4];
     let [created, exited, kernel, user] = &mut times;
     // SAFETY: an open handle and four local out-parameters.
-    if unsafe { GetProcessTimes(handle, created, exited, kernel, user) }.is_err() {
-        return ProcessRead::Ended;
-    }
-    let mut image = [0u16; 1024];
-    let mut length = u32::try_from(image.len()).unwrap_or(0);
-    let buffer = PWSTR(image.as_mut_ptr());
-    // SAFETY: an open handle, and a buffer of the length given.
-    if unsafe { QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buffer, &raw mut length) }
-        .is_err()
-    {
-        return ProcessRead::Ended;
-    }
-    let length = usize::try_from(length).unwrap_or(0).min(image.len());
-    ProcessRead::Running {
-        created: u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime),
-        image: String::from_utf16_lossy(&image[..length]),
+    unsafe { GetProcessTimes(handle, created, exited, kernel, user) }?;
+    Ok(u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime))
+}
+
+/// The buffer an image path is first read into, in UTF-16 units.
+const MAX_PATH: usize = 260;
+
+/// The longest path Windows gives, in UTF-16 units.
+const LONGEST_PATH: usize = 32_768;
+
+/// The executable's full path of the process of `handle`, read into a
+/// buffer of `units`, grown while Windows says it is too short.
+fn image(handle: HANDLE, units: usize) -> windows::core::Result<String> {
+    let mut units = units.clamp(1, LONGEST_PATH);
+    loop {
+        let mut image = vec![0u16; units];
+        let mut length = u32::try_from(units).unwrap_or(u32::MAX);
+        let buffer = PWSTR(image.as_mut_ptr());
+        // SAFETY: an open handle, and a buffer of the length given.
+        let read = unsafe {
+            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buffer, &raw mut length)
+        };
+        match read {
+            Ok(()) => {
+                let length = usize::try_from(length).unwrap_or(units).min(units);
+                return Ok(String::from_utf16_lossy(&image[..length]));
+            }
+            Err(error)
+                if error.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult()
+                    && units < LONGEST_PATH =>
+            {
+                units = (units * 2).min(LONGEST_PATH);
+            }
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -87,32 +154,34 @@ pub struct Exiting(OwnedHandle);
 /// What became of opening a process to wait for its exit.
 #[derive(Debug)]
 pub enum Opened {
-    /// It runs, and is the process created at the time asked.
+    /// It is the process created at the time asked, and is waited on: a
+    /// wait on one that has exited since ends at once.
     Running(Exiting),
-    /// It has exited, or its id names a process created since.
+    /// No process has the id, or it names a process created since.
     Exited,
     /// Windows lets this process not open it.
     Refused,
+    /// A call failed that says nothing of whether it runs.
+    Failed(windows::core::Error),
 }
 
 /// Opens process `pid`, created at `created` in Windows' count of 100
-/// nanoseconds, to wait for its exit. Local calls.
+/// nanoseconds, to wait for its exit. Of the process it opens, only the
+/// wait tells the exit. Local calls.
 #[must_use]
 pub fn open_to_wait(pid: u32, created: u64) -> Opened {
-    let rights = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
-    // SAFETY: OpenProcess fails safely; the handle is owned below.
-    let handle = match unsafe { OpenProcess(rights, false, pid) } {
-        Ok(handle) => handle,
-        Err(error) if error.code() == E_ACCESSDENIED => return Opened::Refused,
-        Err(_) => return Opened::Exited,
+    let handle = match open(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION) {
+        Open::Opened(handle) => handle,
+        Open::Refused => return Opened::Refused,
+        Open::NoProcess => return Opened::Exited,
+        Open::Failed(error) => return Opened::Failed(error),
     };
     // SAFETY: a handle just opened, owned by nothing else.
     let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-    match read_open(handle) {
-        ProcessRead::Running { created: now, .. } if now == created => {
-            Opened::Running(Exiting(owned))
-        }
-        ProcessRead::Running { .. } | ProcessRead::Ended | ProcessRead::Refused => Opened::Exited,
+    match self::created(handle) {
+        Ok(now) if now == created => Opened::Running(Exiting(owned)),
+        Ok(_) => Opened::Exited,
+        Err(error) => Opened::Failed(error),
     }
 }
 
@@ -192,17 +261,22 @@ pub fn wait_any(wake: &Wake, processes: &[Exiting]) -> std::io::Result<Waited> {
 }
 
 /// What an application is called, by its executable's path: the file's
-/// name without `.exe`, in lower case, such as `explorer`.
+/// name in lower case, without `.exe` in any case, such as `explorer` for
+/// `Explorer.EXE`, as NVDA names an application's module.
 #[must_use]
 pub fn identity(image: &str) -> String {
-    let file = image.rsplit('\\').next().unwrap_or(image);
-    file.strip_suffix(".exe").unwrap_or(file).to_lowercase()
+    let file = image.rsplit('\\').next().unwrap_or(image).to_lowercase();
+    match file.strip_suffix(".exe") {
+        Some(stem) => stem.to_owned(),
+        None => file,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Opened, ProcessRead, Waited, Wake, identity, open_to_wait, read_process, wait_any,
+        Open, Opened, PROCESS_QUERY_LIMITED_INFORMATION, ProcessRead, Waited, Wake, identity,
+        image, open, open_failed, open_to_wait, read_process, wait_any,
     };
 
     /// This process runs, and its executable is the test binary's.
@@ -219,6 +293,48 @@ mod tests {
     #[test]
     fn an_unused_id_is_ended() {
         assert_eq!(read_process(3), ProcessRead::Ended);
+    }
+
+    /// An image path longer than the buffer first tried is read whole,
+    /// not taken for the process's end.
+    #[test]
+    fn a_path_longer_than_the_buffer_is_read_whole() {
+        let path = std::env::current_exe().expect("this executable");
+        assert!(
+            path.as_os_str().len() > 4,
+            "the path is longer than the buffer tried"
+        );
+        let ProcessRead::Running { image: read, .. } = read_process(std::process::id()) else {
+            panic!("this process does not run");
+        };
+        let Open::Opened(handle) = open(std::process::id(), PROCESS_QUERY_LIMITED_INFORMATION)
+        else {
+            panic!("this process does not open");
+        };
+        let short = image(handle, 4);
+        // SAFETY: the handle opened above, closed once.
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(handle) };
+        assert_eq!(short.expect("the image"), read);
+    }
+
+    /// Only access denied is a refusal and only an id no process holds an
+    /// end; any other failure to open says nothing of whether the process
+    /// runs.
+    #[test]
+    fn an_open_failure_is_parsed_by_its_code() {
+        use windows::Win32::Foundation::{
+            E_ACCESSDENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
+        };
+        let failed = |code| open_failed(windows::core::Error::from_hresult(code));
+        assert!(matches!(failed(E_ACCESSDENIED), Open::Refused));
+        assert!(matches!(
+            failed(ERROR_INVALID_PARAMETER.to_hresult()),
+            Open::NoProcess
+        ));
+        assert!(matches!(
+            failed(ERROR_NOT_ENOUGH_MEMORY.to_hresult()),
+            Open::Failed(_)
+        ));
     }
 
     /// A process is waited on until it exits, and the wake ends a wait
@@ -252,7 +368,10 @@ mod tests {
 
     #[test]
     fn an_identity_is_the_executables_name() {
-        assert_eq!(identity(r"C:\Windows\Explorer.EXE"), "explorer.exe");
+        assert_eq!(identity(r"C:\Windows\Explorer.EXE"), "explorer");
+        assert_eq!(identity(r"C:\Office\WINWORD.EXE"), "winword");
+        assert_eq!(identity(r"C:\Tools\Run.Exe"), "run");
+        assert_eq!(identity(r"C:\Tools\script.cmd"), "script.cmd");
         assert_eq!(identity(r"C:\Windows\notepad.exe"), "notepad");
     }
 }

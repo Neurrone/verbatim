@@ -260,8 +260,8 @@ pub enum Running {
         /// Its executable's name, such as `explorer`.
         identity: String,
     },
-    /// Windows lets no one open it, so its exit is never told and its name
-    /// is not read.
+    /// Windows lets no one open it, or a read of it failed while it may
+    /// run, so its exit is never told and its name is not read.
     Unopenable,
 }
 

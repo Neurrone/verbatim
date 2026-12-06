@@ -528,6 +528,12 @@ impl<M: Programs> Platform for WinPlatform<M> {
                 identity: verbatim_win32::process::identity(&image),
             }),
             ProcessRead::Refused => Some(Running::Unopenable),
+            // The process may run: it is told as one whose facts are not
+            // read, never as ended (Claude, 2026-12-07).
+            ProcessRead::Failed(error) => {
+                tracing::warn!(pid = process.0, %error, "a process could not be read");
+                Some(Running::Unopenable)
+            }
             ProcessRead::Ended => None,
         }
     }

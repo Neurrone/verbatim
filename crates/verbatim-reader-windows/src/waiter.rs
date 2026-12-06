@@ -76,6 +76,12 @@ impl Waiters {
                 );
                 return Ok(());
             }
+            // It may run, so its exit is not told; it is not waited on.
+            Opened::Failed(error) => {
+                tracing::warn!(pid = key.pid.0, %error,
+                    "a process to wait for could not be opened");
+                return Ok(());
+            }
         };
         let with_room = self
             .waiters
