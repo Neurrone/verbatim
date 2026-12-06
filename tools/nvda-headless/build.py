@@ -135,6 +135,10 @@ DESKTOP = 0x10010
 IDLE = {"active": None, "focus": None, "capture": None, "caret": None, "menu_owner": None, "flags": 0}
 
 
+#: How long a character of a hand-written world's utterance takes to say, in microseconds (Claude, 2026-12-04).
+CHARACTER = 60_000
+
+
 class World:
 	"""The lines so far, and the time the next one has, in microseconds."""
 
@@ -156,6 +160,12 @@ class World:
 
 	def add(self, line: str, **fields) -> None:
 		self.lines.append({line: {"t": self.t, **fields}})
+
+	def said(self, *texts: str) -> None:
+		"""What NVDA's synthesizer is given in this world, in order, each text as it is given and lasting as long as
+		its characters take at `CHARACTER`, where a recording tells how long each took."""
+		for text in texts:
+			self.lines.append({"speech": {"t": 0, "text": text, "heard": len(text) * CHARACTER}})
 
 	def text(self) -> str:
 		return "\n".join(map(json.dumps, self.lines)) + "\n"

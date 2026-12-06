@@ -30,6 +30,7 @@ def desktop() -> World:
 	world.element(
 		"progman", "root", "Pane", "Program Manager", NativeWindowHandle=PROGMAN, ProcessId=SHELL, ClassName="Progman",
 	)
+	world.said("Program Manager  ")
 	return world
 
 
@@ -127,6 +128,15 @@ def explorer() -> World:
 	for target in ("this pc", "search", "more", "details", "inbox", "name", "details view", "tab", "new tab"):
 		tab(world)
 		world.focus(target)
+	world.said(
+		"verbatim-e 2e-b 5 - File Explorer  ",
+		"Address Bar  edit  selected C: Users Dickson App Data Local Temp claude c 40fa 9024444163f 990789da-d 197-48da-b 8ce-ec 282be 48107 scratchpad build 5 b 5-output verbatim-e 2e-b 5  ",
+		"4 suggestions  ", "This PC  split button  collapsed  1 of 15  ", "Search verbatim-e 2e-b 5  edit  blank  ",
+		"More options  button  ", "Details  button  Show or hide the details pane.  1 of 1  ", "Items View  list  ",
+		"Inbox  not selected  1 of 3  ", "Name  split button  collapsed  Sorted (Ascending)  ",
+		"Status bar  status bar  ", "View Modes  grouping  ", "tab control  ", "list  ",
+		"verbatim-e 2e-b 5  tab  selected  1 of 1  ", "Add New Tab  button  ",
+	)
 	return world
 
 
@@ -173,6 +183,10 @@ def run_dialog() -> World:
 	world.object(OK, -4, 43, "OK", (OK, 0), states=0x100004)
 	world.foreground(DIALOG, OK)
 	world.win(FOCUS, OK, -4)
+	world.said(
+		"Run  dialog  Type the name of a program, folder, document, or Internet resource, and Windows will open it for you. Open:  ",
+		"OK  button  ",
+	)
 	return world
 
 
@@ -234,6 +248,13 @@ def notepad() -> World:
 		key(name)
 	key("control+end", len(FRUIT) - 1)
 	key("numpad6")
+	world.said(
+		"verbatim-e 2e-review-words dot txt - Notepad  ", "Fruit   Color   Price  ", "Fruit  ", "Color  ", "Price  ",
+		"carriage return  ", "Apple  ", "red  ", "Apple  ", "carriage return  ", "Price  ", "Color  ", "Fruit  ",
+		"Top  ", "Fruit  ", "Top  ", "Fruit  ", "Fruit   Color   Price  ", "F", "", "Apple   red 1.20  ",
+		"carriage return  ", "Price  ", "Color  ", "blank  ", "Banana  yellow  0.50  ", "blank  ", "Bottom  ",
+		"carriage return  ",
+	)
 	return world
 
 
@@ -247,6 +268,7 @@ def typing() -> World:
 	world.event("Text_TextSelectionChanged", "editor")
 	world.step("key", "capslock")
 	world.lock(0x14, 0x3A, True)
+	world.said("typing - Notepad  ", "Text editor  document  blank  ", "A", "", "caps lock on  ")
 	return world
 
 
@@ -259,6 +281,7 @@ def typed_word() -> World:
 	world.press((0xA4, 0x38, 0x20, ""), (0x41, 0x1E, 0x20, "a"))
 	world.step("key", "enter")
 	world.press((0x0D, 0x1C, 0, "\r"))
+	world.said("typing - Notepad  ", "Text editor  document  blank  ", "a", "", "a", "", "aa  ", "a  ")
 	return world
 
 
@@ -283,6 +306,7 @@ def late_caret() -> World:
 		world.t += delay
 		world.document("editor", lines, caret)
 		world.event("Text_TextSelectionChanged", "editor")
+	world.said("late - Notepad  ", "Text editor  document  one  ", "two  ", "two  ")
 	return world
 
 
@@ -303,6 +327,7 @@ def events() -> World:
 		world.change("progress", **{name: value})
 		held = {"text": value} if isinstance(value, str) else {"r8": value}
 		world.uia({"property": {"name": name, "value": held}}, "progress")
+	world.said("events - Notepad  ", "Text editor  document  blank  ", "first  ", "second  ")
 	return world
 
 
@@ -319,12 +344,15 @@ def quick_focus() -> World:
 	world.move("reached")
 	world.t += 50_000
 	world.event("AutomationFocusChanged", "reached")
+	world.said("focus - Notepad  ", "Text editor  document  blank  ", "reached  button  ")
 	return world
 
 
 def french() -> World:
 	"""Notepad in front with a French text."""
-	return editor("french - Notepad", "bonjour\r", culture=1036)
+	world = editor("french - Notepad", "bonjour\r", culture=1036)
+	world.said("french - Notepad  ", "Text editor  document  bonjour  ")
+	return world
 
 
 if __name__ == "__main__":

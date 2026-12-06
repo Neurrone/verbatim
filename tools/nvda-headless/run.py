@@ -73,6 +73,8 @@ def run(text: str, after: int = 2_000_000) -> dict:
 	times = [line for entry in map(json.loads, text.splitlines()[1:]) for line in entry.values()]
 	mainloop.run(max(line.get("t", line.get("t0")) for line in times) + after)
 	world.call(finish=clock.now)
+	if speaker.synthesizer is not None:
+		speaker.synthesizer.unended()
 	for missed in world.call("misses")[_starting:]:
 		misses.setdefault(json.dumps(missed), "the world")
 	return {"said": speaker.said, "misses": misses, "failures": [repr(failure) for failure in clock.failures]}

@@ -7,6 +7,7 @@ import ctypes
 import itertools
 import sys
 import winreg
+import zlib
 
 import clock
 import gate
@@ -340,6 +341,28 @@ standin("nvdahelperlocal", "registerUIAProperty")(_registered("custom_properties
 _annotation = _registered("custom_annotations")
 standin("nvdahelperlocal", "registerUIAAnnotationType")(lambda guid: _annotation(guid, 0, 0))
 
+
+#: The range Windows numbers registered messages in.
+FIRST_REGISTERED, REGISTERED = 0xC000, 0x4000
+
+
+@standin("user32")
+def RegisterWindowMessageW(name):
+	"""A number for a message name, the same in every run (Dickson, 2026-12-06). It cannot change what NVDA says:
+	NVDA only sends the number to an application's window, and the world answers only the messages it recorded, so
+	a number other than the recording machine's is a miss, never another answer."""
+	return FIRST_REGISTERED + zlib.crc32(ctypes.wstring_at(name).encode("utf-16-le")) % REGISTERED
+
+
+@standin("kernel32")
+def SetThreadExecutionState(flags):
+	"""Success, as the previous state with no request held (Dickson, 2026-12-06). It cannot change what NVDA says:
+	the call only keeps the machine and its display awake, and NVDA ignores its answer (`systemUtils.py`,
+	`preventSystemIdle`)."""
+	return ES_CONTINUOUS
+
+
+ES_CONTINUOUS = 0x80000000
 
 #: NVDA's own desktop is the user's, and the input desktop the world's.
 OWN_DESKTOP, INPUT_DESKTOP = 1, 2

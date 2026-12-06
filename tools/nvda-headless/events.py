@@ -203,22 +203,27 @@ def GetMessageW(message, hwnd, first, last):
 	hook = _keyboard[threading.get_ident()]
 	while True:
 		clock.wait(lambda: bool(_keys))
-		key = _keys.popleft()
-		windows.key = key
-		import winInputHook
+		hooked(_keys.popleft(), hook)
 
-		event = winInputHook.KBDLLHOOKSTRUCT(key["vk"], key["scan"], key["flags"], clock.now // 1000, 0)
-		released = bool(key["flags"] & 0x80)
-		if hook(0, 0x101 if released else 0x100, ctypes.addressof(event)) == 0:
-			windows.pressed[key["vk"]] = not released
-			passed = {"vk": key["vk"], "extended": bool(key["flags"] & 1), "released": released}
-			if key["vk"] != VK_NONE:
-				world.did({"pass": passed})
-			if not released:
-				helper.typed(key["chars"])
-		if key["toggled"] is not None:
-			windows.toggled[key["vk"]] = key["toggled"]
-		windows.key = None
+
+def hooked(key: dict, hook) -> None:
+	"""Gives a key to NVDA's keyboard hook, and passes it on to the application where the hook lets it."""
+	# A key NVDA sends comes inside the hook's call for the key it took.
+	before, windows.key = windows.key, key
+	import winInputHook
+
+	event = winInputHook.KBDLLHOOKSTRUCT(key["vk"], key["scan"], key["flags"], clock.now // 1000, 0)
+	released = bool(key["flags"] & 0x80)
+	if hook(0, 0x101 if released else 0x100, ctypes.addressof(event)) == 0:
+		windows.pressed[key["vk"]] = not released
+		passed = {"vk": key["vk"], "extended": bool(key["flags"] & 1), "released": released}
+		if key["vk"] != VK_NONE:
+			world.did({"pass": passed})
+		if not released:
+			helper.typed(key["chars"])
+	if key["toggled"] is not None:
+		windows.toggled[key["vk"]] = key["toggled"]
+	windows.key = before
 
 
 #: The key NVDA sends to change only the state of the keys held, which no application acts on.
@@ -229,7 +234,11 @@ VK_NONE = 0xFF
 def keybd_event(vk, scan, flags, extra):
 	"""A key NVDA sends, such as one its script took first, which passes its own hook on its way."""
 	hook_flags = flags & 1 | (0x80 if flags & 2 else 0) | 0x10
-	_keys.append({"vk": vk, "scan": scan, "flags": hook_flags, "chars": _chars.get(vk, ""), "toggled": None})
+	injected({"vk": vk, "scan": scan, "flags": hook_flags, "chars": _chars.get(vk, ""), "toggled": None})
+
+
+#: Where a key NVDA sends goes: to the hook thread's queue, or to a caller that runs the hook itself.
+injected = _keys.append
 
 
 def start() -> None:

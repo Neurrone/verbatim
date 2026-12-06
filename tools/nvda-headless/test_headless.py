@@ -57,6 +57,8 @@ def probe(code: str, **header) -> tuple:
 	"""What code run inside a started NVDA put in `answer`, with the misses it caused."""
 	world = worlds.desktop()
 	world.lines[0]["header"].update(header)
+	# What the probes have the synthesizer say.
+	world.said("ten", "ten", "twelve")
 	whole = (
 		"run.start(text)\nimport clock, mainloop, speaker\nfrom misses import Miss, misses\nmainloop.run(1_500_000)\n"
 		f"answer = []\n{code}\nprint(json.dumps([answer, list(misses)]))"
@@ -482,6 +484,51 @@ class Rules(unittest.TestCase):
 			with self.subTest(name):
 				answer = _lines("print(json.dumps(run.run(text)))", helped(worlds.childless(name), "registered"))
 				self.assertIn(missed, answer["misses"])
+
+	def test_16_a_registered_message_and_staying_awake_read_no_application(self):
+		answer, misses = probe(
+			"import winUser, systemUtils, winBindings.kernel32\n"
+			"answer.append(winUser.registerWindowMessage('wm_winword_expandToLine'))\n"
+			"answer.append(winUser.registerWindowMessage('wm_winword_expandToLine'))\n"
+			"answer.append(winUser.registerWindowMessage('Handy_Tech_Server'))\n"
+			"systemUtils.preventSystemIdle(persistent=True)\n"
+			"answer.append(winBindings.kernel32.SetThreadExecutionState(0x80000000))",
+		)
+		self.assertEqual((answer, misses), ([0xC476, 0xC476, 0xE44A, 0x80000000], []))
+
+
+class Oracle(unittest.TestCase):
+	"""NVDA in one thread (`oracle.py`), with each event and key fed by the caller."""
+
+	maxDiff = None
+	SCENARIOS = HERE.parents[1] / "crates" / "verbatim-core-rewrite" / "src" / "features"
+
+	def test_the_review_keys_say_what_live_nvda_said_on_both_worlds(self):
+		folder = self.SCENARIOS / "review" / "scenarios" / "review_word"
+		for world in ("world-1.jsonl", "world-2.jsonl"):
+			with self.subTest(world):
+				ran = subprocess.run(
+					[sys.executable, "-X", "utf8", "oracle.py", str(folder / world), str(folder / "nvda.txt")],
+					cwd=HERE, capture_output=True, encoding="utf-8",
+				)
+				self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+				said = ran.stdout.split('{"misses"')[0]
+				self.assertEqual(said, "step 1\n  say alpha\nstep 2\n  say beta\nstep 3\n  cut beta\n  say b e t a\n")
+
+	def test_nvda_starts_no_thread(self):
+		answer = _lines(
+			"import oracle\noracle.start(text)\nimport threading\nfrom misses import Miss\n"
+			"try: threading.Thread(target=print, name='late').start()\n"
+			"except Miss as miss: print(json.dumps(str(miss)))",
+			worlds.desktop().text(),
+		)
+		self.assertEqual(answer, "a thread started: late")
+
+	def test_the_token_is_found_as_written_and_as_spoken(self):
+		import oracle
+
+		self.assertEqual(oracle.without_token("a-mx9djacm.txt, a-mx 9djacm.txt", "mx9djacm"), "a-{run}.txt, a-{run}.txt")
+		self.assertEqual(oracle.token("verbatim-e2e-s-folder-ab1 verbatim-e2e-s-ab1.txt", "s"), "ab1")
 
 
 if __name__ == "__main__":

@@ -57,7 +57,8 @@ def prepare() -> None:
 	monkeyPatches.applyMonkeyPatches()
 
 
-def start() -> None:
+def start(threaded: bool = True) -> None:
+	"""Without `threaded`, NVDA starts no thread: what its threads would run is left to the caller."""
 	import mainloop
 	import windows
 
@@ -95,6 +96,7 @@ def start() -> None:
 	characterProcessing.initialize()
 	import speaker
 
+	speaker.threaded = threaded
 	speaker.install()
 	import speech
 
@@ -115,7 +117,12 @@ def start() -> None:
 	core._initializeObjectCaches()
 	import UIAHandler
 
-	UIAHandler.initialize()
+	if threaded:
+		UIAHandler.initialize()
+	else:
+		# The event limiter of NVDA's native helper runs a thread of its own, so events reach the handler directly.
+		config.conf["UIA"]["enhancedEventProcessing"] = "disabled"
+		_uia_without_thread(UIAHandler)
 	import IAccessibleHandler
 
 	IAccessibleHandler.initialize()
@@ -125,7 +132,14 @@ def start() -> None:
 	import keyboardHandler
 	import watchdog
 
-	keyboardHandler.initialize(watchdog.WatchdogObserver())
+	if threaded:
+		keyboardHandler.initialize(watchdog.WatchdogObserver())
+	else:
+		# `keyboardHandler.initialize` without the hook's thread: the caller runs `winInputHook.keyboardHook`.
+		import winInputHook
+
+		keyboardHandler._watchdogObserver = watchdog.WatchdogObserver()
+		winInputHook.setCallbacks(keyDown=keyboardHandler.internal_keyDownEvent, keyUp=keyboardHandler.internal_keyUpEvent)
 	import globalPluginHandler
 
 	globalPluginHandler.initialize()
@@ -141,7 +155,49 @@ def start() -> None:
 	sessionTracking.initialize()
 	NVDAState._TrackNVDAInitialization.markInitializationComplete()
 	queueHandler.queueFunction(queueHandler.eventQueue, core.postNvdaStartup.notify)
-	events.start()
+	if threaded:
+		events.start()
+
+
+class _Leave(BaseException):
+	"""Ends a thread's function where it would begin to wait for work."""
+
+
+class _Work(list):
+	"""The queue of the UI Automation handler's thread, which the caller empties (`mta`)."""
+
+	put_nowait = list.append
+
+	def get(self):
+		raise _Leave
+
+
+def _uia_without_thread(UIAHandler) -> None:
+	"""`UIAHandler.initialize`, with the start that `MTAThreadFunc` makes run in the caller's thread, and what its
+	thread would run later left in `UIAHandler.handler.MTAThreadQueue`."""
+	import threading
+
+	handler = UIAHandler.UIAHandler.__new__(UIAHandler.UIAHandler)
+	super(UIAHandler.UIAHandler, handler).__init__()
+	# As `UIAHandler.__init__` sets them.
+	handler.globalEventHandlerGroup = handler.localEventHandlerGroup = None
+	handler.localEventHandlerGroupWithTextChanges = None
+	handler._localEventHandlerGroupElements = set()
+	handler.MTAThreadInitEvent, handler.MTAThreadQueue, handler.MTAThreadInitException = threading.Event(), _Work(), None
+	# The thread joins the multithreaded apartment first. Every COM object it reaches is the harness's, in this
+	# process, so the caller's apartment serves.
+	import winBindings.ole32
+
+	joined, winBindings.ole32.CoInitializeEx = winBindings.ole32.CoInitializeEx, lambda *_: 0
+	try:
+		handler.MTAThreadFunc()
+	except _Leave:
+		pass
+	finally:
+		winBindings.ole32.CoInitializeEx = joined
+	if handler.MTAThreadInitException:
+		raise handler.MTAThreadInitException
+	UIAHandler.handler = handler
 
 
 def pump(core) -> type:

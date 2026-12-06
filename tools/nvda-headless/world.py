@@ -31,6 +31,14 @@ pids: dict[int, int] = {}
 hwnds: dict[int, int] = {}
 #: The processes NVDA's in-process helper registered in, at any time, each with its creation time.
 helped: set[tuple[int, int]] = set()
+#: What the recorded reader's synthesizer was given, by its words: how long each took to be heard to its end, in
+#: microseconds from when it was given, or `None` for one cut off first, in order.
+lengths: dict[str, list[int | None]] = {}
+
+
+def words(text: str) -> str:
+	"""A text as an utterance is matched by: its words, one space between them."""
+	return " ".join(text.split())
 
 
 class Gone(ReturnHRESULT):
@@ -59,6 +67,9 @@ def open_world(lines: str) -> None:
 	for process in processes:
 		pids[process["pid"]] = min(process["t"], pids.get(process["pid"], process["t"]))
 	helped.update((each["pid"], each["created"]) for each in processes if each["helper"] == "registered")
+	for speech in sorted((entry["speech"] for entry in entries if "speech" in entry), key=lambda speech: speech["t"]):
+		length = None if speech["heard"] is None else speech["heard"] - speech["t"]
+		lengths.setdefault(words(speech["text"]), []).append(length)
 
 
 def call(name: str | None = None, **request):
