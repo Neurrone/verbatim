@@ -210,3 +210,40 @@ fn a_rows_live_lines_follow_its_cells() {
         ]
     );
 }
+
+/// A read of its window's facts from Windows, and MSAA's provider probe,
+/// cannot miss, so their cells need no `missing`; a read through a call
+/// does, and a step's outcomes are its kind's in every column.
+#[test]
+fn a_read_that_cannot_miss_needs_no_missing_outcome() {
+    let (rows, problems) = parse(FILE);
+    assert_eq!(problems, Vec::<String>::new());
+    let row = |kind: RowKind, name: &str| {
+        rows.iter()
+            .find(|row| row.kind == kind && row.name == name)
+            .unwrap()
+            .clone()
+    };
+    let (uia, msaa) = (0, 2);
+    let outcomes = |kind, name, column| row(kind, name).outcomes(column).to_vec();
+    assert_eq!(
+        outcomes(RowKind::Read, "WindowClass", uia),
+        ["value", "gone"]
+    );
+    assert_eq!(
+        outcomes(RowKind::Read, "WindowClass", msaa),
+        ["value", "gone"]
+    );
+    assert_eq!(
+        outcomes(RowKind::Read, "UiaProvider", msaa),
+        ["value", "gone"]
+    );
+    assert_eq!(
+        outcomes(RowKind::Read, "Name", msaa),
+        ["value", "missing", "gone"]
+    );
+    assert_eq!(
+        outcomes(RowKind::Step, "Read", msaa),
+        ["value", "gone", "hang"]
+    );
+}

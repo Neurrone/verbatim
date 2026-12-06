@@ -2,7 +2,9 @@
 //! (`docs/design/rewrite/scenarios.md`, "Its build check"), on every host:
 //!
 //! - Each `supported <module>` cell names a module of the matrix crate
-//!   holding a test for each outcome its row's kind requires. The modules
+//!   holding a test for each outcome its row's kind requires, which for
+//!   a read that cannot miss through the cell's API has no `missing`
+//!   (`verbatim_model::matrix::Row::outcomes`). The modules
 //!   are those the crate compiles: each `mod <name>;` from `lib.rs` down,
 //!   in `<name>.rs` or `<name>/mod.rs` beside its parent's file, or in its
 //!   parent's folder for `lib.rs` and `mod.rs`. A module written inline,
@@ -177,19 +179,17 @@ fn scan(rows: &[Row], modules: &BTreeMap<String, String>, headings: &[String]) -
     let mut named: BTreeMap<&str, Vec<&'static str>> = BTreeMap::new();
     for row in rows {
         let at = format!("{FILE}:{}: `{} {}`", row.line, row.kind.word(), row.name);
-        for cell in &row.cells {
+        for (column, cell) in row.cells.iter().enumerate() {
             if let Status::Supported { module } = cell {
-                named
-                    .entry(module.as_str())
-                    .or_default()
-                    .extend(row.kind.outcomes());
+                let outcomes = row.outcomes(column);
+                named.entry(module.as_str()).or_default().extend(outcomes);
                 match modules.get(module) {
                     None => problems.push(format!(
                         "{at}: names module `{module}`, which is not in {CRATE}"
                     )),
                     Some(source) => {
                         let (held, _) = tests(source);
-                        for outcome in row.kind.outcomes() {
+                        for outcome in outcomes {
                             if !held.iter().any(|test| test == outcome) {
                                 problems.push(format!(
                                     "{at}: module `{module}` has no test `{outcome}`, which a {} row needs",
@@ -278,6 +278,27 @@ mod tests {
                 &[]
             ),
             Vec::<String>::new()
+        );
+    }
+
+    /// A read that cannot miss through its cell's API holds `value` and
+    /// `gone` alone; a `missing` beside them is a test no cell names.
+    #[test]
+    fn a_read_that_cannot_miss_holds_no_missing_test() {
+        let rows = [row(
+            RowKind::Read,
+            "WindowClass",
+            supported("uia::read_window_class"),
+            &[],
+        )];
+        let source = "#[test]\nfn value() {}\n#[test]\nfn gone() {}\n";
+        let module = |source| modules(&[("", ""), ("uia::read_window_class", source)]);
+        assert_eq!(scan(&rows, &module(source), &[]), Vec::<String>::new());
+        assert_eq!(
+            scan(&rows, &module(READ_TESTS), &[]),
+            vec![format!(
+                "{CRATE}: test `missing` in `uia::read_window_class` is named by no cell of {FILE}"
+            )]
         );
     }
 

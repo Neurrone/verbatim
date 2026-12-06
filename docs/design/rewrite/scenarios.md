@@ -279,7 +279,7 @@ In `cargo xtask ci`, on every host:
 
 The tests are in `crates/verbatim-api-matrix`, a Windows-specific, GPL-tier test crate classed in `xtask/src/tiers.rs`, run by the matrix job on GitHub's Windows runners, x64 and ARM64, and locally under the desktop rules, with no Verbatim running. Each test makes one targeted call through Verbatim's Windows `Platform`, against mockapp's scripted provider for each outcome and against a real application where a supported application uses the cell. The outcomes each row kind requires, one test each:
 
-- A read: `value` (the parsed answer against the target's known value), `missing` (a property not supported parses to its miss variant, never a default) and `gone` (an element no longer available).
+- A read: `value` (the parsed answer against the target's known value), `missing` (a property not supported parses to its miss variant, never a default) and `gone` (an element no longer available). A read that cannot miss through the cell's API, which the property table marks (a read of its window's facts from Windows, and MSAA's provider probe, whose every answer is a value), is absent only when its object is gone, so it needs `value` and `gone` alone (Claude, 2026-12-07).
 - A step: `value`, `gone`, and `hang` where it calls into the application (mockapp's hang mode, ending in the step's timeout outcome).
 - An event: `delivered` (its sender and cached values) and `order` (against the change it reports, recorded, not timed).
 - An act: `effect` (read back by another call) and `gone`.

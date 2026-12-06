@@ -301,6 +301,17 @@ pub enum UiaConversion {
     ControlAndContent,
 }
 
+impl UiaConversion {
+    /// Whether the read can find no value while its element is there:
+    /// false for a read of the nearest window's facts from Windows, absent
+    /// only when that window is gone (`docs/design/rewrite/scenarios.md`,
+    /// "How each supported cell is tested").
+    #[must_use]
+    pub const fn can_miss(self) -> bool {
+        !matches!(self, Self::NearestWindowClass | Self::NearestWindowShown)
+    }
+}
+
 /// How MSAA reads a property: an `IAccessible` call, or a read of the
 /// window the object is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -342,6 +353,26 @@ pub enum MsaaRead {
     WindowShown,
     /// The provider probe of the object's window, with its start.
     UiaProvider,
+}
+
+impl MsaaRead {
+    /// Whether the read can find no value while its object is there: false
+    /// for a read of the object's window from Windows, of the ids it was
+    /// reached at, or of the provider probe, whose every answer is a value,
+    /// so that each is absent only when its object or window is gone
+    /// (`docs/design/rewrite/scenarios.md`, "How each supported cell is
+    /// tested").
+    #[must_use]
+    pub const fn can_miss(self) -> bool {
+        !matches!(
+            self,
+            Self::Window
+                | Self::WindowClass
+                | Self::WindowShown
+                | Self::Address
+                | Self::UiaProvider
+        )
+    }
 }
 
 /// How `IAccessible2` reads a property. Empty until `IAccessible2` is read

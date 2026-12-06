@@ -70,7 +70,7 @@ impl RowKind {
 
     /// The outcomes a supported cell's test module holds one test of each
     /// (`docs/design/rewrite/scenarios.md`, "How each supported cell is
-    /// tested").
+    /// tested"), but for a read that cannot miss ([`Row::outcomes`]).
     #[must_use]
     pub const fn outcomes(self) -> &'static [&'static str] {
         match self {
@@ -119,6 +119,39 @@ pub struct Row {
     /// The headings of `books/dev/src/reference/uia-bugs.md` its `live:`
     /// lines name.
     pub live: Vec<String>,
+}
+
+impl Row {
+    /// The outcomes the test module of its cell in column `column`, an
+    /// index into [`COLUMNS`], holds one test of each: its kind's, but for
+    /// a read that cannot miss through that column's API, which has no
+    /// `missing` ([`crate::property::UiaConversion::can_miss`],
+    /// [`crate::property::MsaaRead::can_miss`]).
+    #[must_use]
+    pub fn outcomes(&self, column: usize) -> &'static [&'static str] {
+        if self.kind == RowKind::Read && !self.can_miss(column) {
+            return &["value", "gone"];
+        }
+        self.kind.outcomes()
+    }
+
+    /// Whether a read row's property can miss through column `column`'s
+    /// API; true where the property table does not say otherwise.
+    fn can_miss(&self, column: usize) -> bool {
+        let Some(entry) = PROPERTIES
+            .iter()
+            .find(|entry| format!("{:?}", entry.id) == self.name)
+        else {
+            return true;
+        };
+        match COLUMNS.get(column) {
+            Some(&("uia" | "uia-remote")) => {
+                entry.uia.is_none_or(|read| read.conversion.can_miss())
+            }
+            Some(&"msaa") => entry.msaa.is_none_or(crate::property::MsaaRead::can_miss),
+            _ => true,
+        }
+    }
 }
 
 /// The four lists' members, in the order the file holds them: the steps,
