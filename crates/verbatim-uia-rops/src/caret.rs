@@ -346,13 +346,22 @@ impl UnitRegisters {
     }
 }
 
-/// A string result, empty for a null one: an empty string may come back
-/// as null.
+/// A text range's text read by a program, a null read as the empty text:
+/// a provider may give the empty string as null.
+///
+/// # Errors
+///
+/// As [`Outcome::get`], and [`Error::ResultType`] when the value is
+/// neither null nor a string.
 pub(crate) fn string_of(outcome: &Outcome, reg: Reg<kind::Str>) -> Result<String, Error> {
-    Ok(match outcome.get(reg.any())? {
-        Value::String(text) => text,
-        _ => String::new(),
-    })
+    match outcome.get(reg.any())? {
+        Value::String(text) => Ok(text),
+        Value::Null => Ok(String::new()),
+        _ => Err(Error::ResultType {
+            operand: reg.id(),
+            error: windows::core::Error::from(windows::Win32::Foundation::E_NOINTERFACE),
+        }),
+    }
 }
 
 /// The registers of the formatting read: the stretches' lengths; one array

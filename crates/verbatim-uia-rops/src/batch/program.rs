@@ -38,7 +38,7 @@ use crate::focus::{
 use crate::instruction::TypeTest;
 use crate::navigate::emit_nearest_window;
 use crate::opcode::{Comparison, NavigationDirection, Status as RunStatus};
-use crate::operation::{Import, Outcome, ProgramCache, Value};
+use crate::operation::{Import, Outcome, ProgramCache, StrRead, Value};
 use crate::text::{
     FoundPoint, Movement, TextFrom, UnitsRegisters, emit_after, emit_between, emit_units,
 };
@@ -525,6 +525,16 @@ struct Plan<'a> {
     imports: Vec<Import>,
     given: Vec<Given<'a>>,
     pre: Vec<Option<Ran>>,
+}
+
+/// A text range's text as a step answers it: a null read as the empty
+/// text, as a provider may give the empty string as null and a step's
+/// answer has no null.
+fn range_text(read: StrRead) -> Vec<u16> {
+    match read {
+        StrRead::Null => Vec::new(),
+        StrRead::Text(text) => text,
+    }
 }
 
 thread_local! {
@@ -2694,7 +2704,7 @@ impl<'a> State<'_, 'a> {
                 _,
             ) => Found::Caret(caret_found(outcome, caret, *point, *at_text_start)?),
             (Regs::ReadText(units), _) => Found::ReadText(units_found(outcome, units)?),
-            (Regs::ReadRange(text), _) => Found::ReadRange(outcome.get_utf16(*text)?),
+            (Regs::ReadRange(text), _) => Found::ReadRange(range_text(outcome.get_utf16(*text)?)),
             (Regs::Select(_), _) => Found::Select,
             (
                 Regs::Compare {
@@ -2734,7 +2744,7 @@ impl<'a> State<'_, 'a> {
                 range: outcome
                     .get(*range)?
                     .ok_or(Error::MissingResult(range.id()))?,
-                text: outcome.get_utf16(*text)?,
+                text: range_text(outcome.get_utf16(*text)?),
                 at_text_start: outcome.get(*at_start)?,
             }),
             (
@@ -2753,7 +2763,7 @@ impl<'a> State<'_, 'a> {
                     range: outcome
                         .get(*range)?
                         .ok_or(Error::MissingResult(range.id()))?,
-                    text: outcome.get_utf16(*text)?,
+                    text: range_text(outcome.get_utf16(*text)?),
                     offset: 0,
                     language: None,
                 }],

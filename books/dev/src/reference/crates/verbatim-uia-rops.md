@@ -292,12 +292,15 @@ A program is built per call, with that call's values as constants, but
 for those a typing user runs most: a batch's programs, keyed by their
 shape, a terminal's screen and colours, and the caret read, whose
 building costs 22 to 78 microseconds against 0.4 to 1.1 milliseconds for
-`Execute`. Those are kept per thread (`ProgramCache`, at most 16 of each
-kind, all forgotten when full) by a key naming everything the program was
+`Execute`. Those are kept in a `ProgramCache` (at most 16 of each kind,
+all forgotten when full) by a key naming everything the program was
 built from but its imports, and a query with the same key runs the kept
-program bound to its own imports (`Program::bind`, which checks they are
-as many and of the same kinds). The cache is per thread
-because a remote operation and its imports are per client and thread. A
+program bound to its own imports (`ProgramCache::operation`, with
+`Program::bind` checking they are as many and of the same kinds, each an
+`Import`). A cache is a public value that the thread running its programs
+owns and passes to each run, never shared between threads, because a
+remote operation and its imports are per client and thread; the request
+list's executors keep theirs in thread-locals until they are deleted. A
 program whose run on the thread found every opcode supported skips the
 support check on later runs; any failed run has the next check again.
 `work::programs_built` and `work::support_checks` count both per thread
@@ -336,9 +339,11 @@ trait each kind implements: `Int` to `i32`, `Uint` to `u32`, `Bool` to
 to `Option<IUIAutomationElement>` (with the cache the program filled),
 `TextRange` to `Option<IUIAutomationTextRange>`, `Array` to `Vec<Value>`,
 and `Any` to a `Value`. `Outcome::has` says whether a register was
-returned, and `Outcome::get_utf16` gives a `Str` register as the
-provider's UTF-16, never decoded, for text the caller trims before it
-decodes it.
+returned, and `Outcome::get_utf16` gives a `Str` register as a
+`StrRead`: `Text` with the provider's UTF-16, never decoded, for text the
+caller trims before it decodes it, or `Null`, which a provider may give
+for an empty string, so the caller says what a null means; a value of
+another type is a `ResultType` error.
 
 ## Layer 3: the focus ancestry
 

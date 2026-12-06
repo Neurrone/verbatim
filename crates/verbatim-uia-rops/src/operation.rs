@@ -28,8 +28,10 @@ use crate::opcode::{Opcode, Status};
 
 /// An element or text range a program starts from.
 #[derive(Clone)]
-pub(crate) enum Import {
+pub enum Import {
+    /// An element.
     Element(IUIAutomationElement),
+    /// A text range.
     TextRange(IUIAutomationTextRange),
 }
 
@@ -93,10 +95,13 @@ const KEPT_PROGRAMS: usize = 16;
 /// program with its own imports ([`Program::bind`]), so the program is not
 /// built, encoded, or checked for support again. A program holds no
 /// objects of UI Automation's, so it may outlive the client and the
-/// imports it was built with; it is kept per thread all the same, as a
-/// remote operation and its imports are per client and thread. At most
-/// [`KEPT_PROGRAMS`]; when full, all are forgotten.
-pub(crate) struct ProgramCache<K, R> {
+/// imports it was built with; it is kept by the thread that runs its
+/// programs all the same, as a remote operation and its imports are per
+/// client and thread, so it is not `Send`. A cache is a plain value its
+/// owner, a reader's worker, holds and passes to each run; the request
+/// list's executors (`batch`) keep theirs in thread-locals until they are
+/// deleted. At most [`KEPT_PROGRAMS`]; when full, all are forgotten.
+pub struct ProgramCache<K, R> {
     programs: RefCell<HashMap<K, (Rc<Program>, R)>>,
 }
 
@@ -111,7 +116,8 @@ impl<K, R> Default for ProgramCache<K, R> {
 impl<K: Eq + Hash, R: Clone> ProgramCache<K, R> {
     /// The program kept for `key`, bound to `imports`, with its registers;
     /// else the program `build` builds, kept for `key`.
-    pub(crate) fn operation(
+    #[must_use]
+    pub fn operation(
         &self,
         key: K,
         imports: impl FnOnce() -> Vec<Import>,
@@ -542,31 +548,57 @@ impl Outcome {
     }
 
     /// A string register's value as the provider gave it, UTF-16, never
-    /// decoded: empty for a null one, as an empty string may come back as
-    /// null.
+    /// decoded, or null.
     ///
     /// # Errors
     ///
     /// [`Error::MissingResult`] when the run produced no value for it, and
     /// [`Error::ResultType`] when the value is neither null nor a string.
-    pub fn get_utf16(&self, reg: Reg<kind::Str>) -> Result<Vec<u16>, Error> {
+    pub fn get_utf16(&self, reg: Reg<kind::Str>) -> Result<StrRead, Error> {
         let operand = reg.id();
         if !self.has(reg) {
             return Err(Error::MissingResult(operand));
         }
         let raw = match self.result.GetOperand(operand_id(operand)) {
-            Ok(raw) => raw,
-            Err(error) if error.code().is_ok() => return Ok(Vec::new()),
+            Ok(raw) => Some(raw),
+            // A null value comes back as a null pointer, which `windows`
+            // reports as an error carrying no failure code.
+            Err(error) if error.code().is_ok() => None,
             Err(error) => return Err(Error::ResultType { operand, error }),
         };
-        let read = || -> windows::core::Result<Vec<u16>> {
-            let value = raw.cast::<IPropertyValue>()?;
-            if value.Type()? != PropertyType::String {
-                return Ok(Vec::new());
-            }
-            Ok(value.GetString()?.to_vec())
+        StrRead::of(raw).map_err(|error| Error::ResultType { operand, error })
+    }
+}
+
+/// A string register's value, UTF-16 as the provider gave it, or null,
+/// which a provider may give for an empty string: the caller says what a
+/// null means where it reads one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StrRead {
+    /// The value was null.
+    Null,
+    /// The string.
+    Text(Vec<u16>),
+}
+
+impl StrRead {
+    /// The value `raw` (`None` for null) read as a string.
+    ///
+    /// # Errors
+    ///
+    /// `E_NOINTERFACE` when it is neither null nor a string, or the COM
+    /// error its read gave.
+    fn of(raw: Option<IInspectable>) -> windows::core::Result<Self> {
+        let Some(raw) = raw else {
+            return Ok(Self::Null);
         };
-        read().map_err(|error| Error::ResultType { operand, error })
+        let value = raw.cast::<IPropertyValue>()?;
+        if value.Type()? != PropertyType::String {
+            return Err(windows::core::Error::from(
+                windows::Win32::Foundation::E_NOINTERFACE,
+            ));
+        }
+        Ok(Self::Text(value.GetString()?.to_vec()))
     }
 }
 
@@ -785,6 +817,45 @@ mod tests {
     use crate::builder::Builder;
     use crate::instruction::{Instruction, OperandId};
     use crate::opcode::Comparison;
+
+    use super::StrRead;
+    use windows::Foundation::PropertyValue;
+    use windows::core::HSTRING;
+
+    /// A null string register reads as null, not as an empty string.
+    #[test]
+    fn a_null_string_reads_as_null() {
+        assert_eq!(StrRead::of(None).expect("a null reads"), StrRead::Null);
+    }
+
+    /// A string register's text reads as its code units, an empty one as
+    /// empty text.
+    #[test]
+    fn a_string_reads_as_its_text() {
+        let text = PropertyValue::CreateString(&HSTRING::from("ab")).expect("a string value");
+        assert_eq!(
+            StrRead::of(Some(text)).expect("a string reads"),
+            StrRead::Text(vec![u16::from(b'a'), u16::from(b'b')])
+        );
+        let empty = PropertyValue::CreateString(&HSTRING::new()).expect("an empty string value");
+        assert_eq!(
+            StrRead::of(Some(empty)).expect("an empty string reads"),
+            StrRead::Text(Vec::new())
+        );
+    }
+
+    /// A value of another type in a string register is an error, never
+    /// read as an empty string.
+    #[test]
+    fn a_value_of_another_type_is_an_error() {
+        let number = PropertyValue::CreateInt32(7).expect("a number value");
+        let error = StrRead::of(Some(number)).expect_err("a number is not a string");
+        assert_eq!(
+            error.code(),
+            windows::Win32::Foundation::E_NOINTERFACE,
+            "{error}"
+        );
+    }
 
     /// The offsets of a jump instruction, none for another.
     fn offsets(instruction: &Instruction) -> Vec<i32> {
