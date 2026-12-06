@@ -31,6 +31,11 @@
 //! that part's properties prefetched and the callback reads them without a
 //! cross-process call. UIA calls the handlers on threads of its own.
 //!
+//! A registration is held either by the value the caller keeps
+//! ([`Registration::with_parts`]), which closes it when dropped, or by the
+//! registering thread under the caller's key ([`Registration::open`]),
+//! which only a close by that key, or by every key, ends.
+//!
 //! Moving a registration ([`Registration::retarget`],
 //! [`Registration::retarget_to`]) is made on the registering thread, so the
 //! caller never waits: removing a UIA handler waits for its running
@@ -71,7 +76,7 @@
 //! (`books/dev/src/reference/uia-bugs.md`, "A registration that times out reports success"),
 //! and the next move waits for it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -378,7 +383,7 @@ pub struct Part {
     subscription: Subscription,
     /// The properties each event's element arrives with: the part's handler
     /// is added to its group with a cache request of exactly these.
-    properties: &'static [UIA_PROPERTY_ID],
+    properties: Arc<[UIA_PROPERTY_ID]>,
     /// Which groups hold the part.
     holders: Holders,
     /// The patterns the cache request also holds, such as the Text
@@ -395,12 +400,29 @@ impl Part {
     pub fn shaped<S: Ungated>(subscription: Subscription<Cached<S>>) -> Self {
         Self {
             subscription: subscription.erase(),
-            properties: S::PROPERTIES,
+            properties: S::PROPERTIES.into(),
             holders: Holders::Shared {
                 extended_only: false,
                 text_events: false,
             },
             patterns: S::PATTERNS,
+        }
+    }
+
+    /// A part every group holds, whose events' elements arrive with
+    /// `properties` cached, each property by UI Automation's id, for a
+    /// caller that reads its elements by those ids (`crate::ById`), such as
+    /// the rewrite's readers, whose event kinds choose what is cached.
+    #[must_use]
+    pub fn by_ids(subscription: Subscription, properties: &[i32]) -> Self {
+        Self {
+            subscription,
+            properties: properties.iter().map(|id| UIA_PROPERTY_ID(*id)).collect(),
+            holders: Holders::Shared {
+                extended_only: false,
+                text_events: false,
+            },
+            patterns: &[],
         }
     }
 
@@ -766,6 +788,81 @@ impl Registration {
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<mpsc::Sender<Command>>> {
         self.commands.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Subscribes to every one of `parts` over `scope`, its elements given
+    /// `group`, as [`with_parts`](Self::with_parts) and
+    /// [`retarget_to`](Self::retarget_to) do, as the caller's registration
+    /// `key`, held by the registering thread rather than by a value the
+    /// caller keeps: so a registration made from a thread that may be
+    /// abandoned to a call that never returns stays working, and another
+    /// thread closes it by its key ([`close_key`](Self::close_key)).
+    /// Returns once registered, as `with_parts` does. Opening a key open
+    /// already adds this registration under it, ended with the others by
+    /// its key, as a follow of several elements registers each.
+    ///
+    /// # Errors
+    ///
+    /// As [`with_parts`](Self::with_parts).
+    pub fn open(
+        key: u64,
+        parts: Vec<Part>,
+        scope: Scope,
+        group: Group,
+    ) -> windows::core::Result<()> {
+        let target = Target {
+            scope,
+            group,
+            also: Vec::new(),
+        };
+        let to = describe(&target.scope);
+        let (ready_tx, ready) = mpsc::channel();
+        let started = Instant::now();
+        send_to_registrar(Command::Open {
+            key,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            parts,
+            target,
+            ready: ready_tx,
+        })?;
+        let result = ready.recv().unwrap_or_else(|_| Err(ended()));
+        let elapsed_ms = started.elapsed().as_millis();
+        tracing::debug!(key, to, result = ?result, elapsed_ms, "a keyed UIA registration");
+        result
+    }
+
+    /// Ends the caller's registration `key`, as [`close`](Self::close)
+    /// ends a registration, and returns once that is done (on the
+    /// registering thread itself, without waiting, as `close` does). A key
+    /// not open, or the registering thread not running, is nothing to do.
+    pub fn close_key(key: u64) {
+        Self::close_keyed(Some(key));
+    }
+
+    /// Ends every registration opened by key ([`open`](Self::open)), as a
+    /// reader's clean end does before it ends its workers, and returns once
+    /// each removal is made: every callback in progress has returned.
+    pub fn close_every_key() {
+        Self::close_keyed(None);
+    }
+
+    fn close_keyed(key: Option<u64>) {
+        let commands = REGISTRAR
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|running| !running.join.is_finished())
+            .map(|running| running.commands.clone());
+        let Some(commands) = commands else {
+            return;
+        };
+        let (done_tx, done_rx) = mpsc::channel();
+        let sent = commands.send(Command::CloseKeyed { key, done: done_tx });
+        drop(commands);
+        if sent.is_ok() && !REGISTERING.with(std::cell::Cell::get) {
+            // A disconnection means the thread ended, removing everything.
+            let _ = done_rx.recv();
+        }
+    }
 }
 
 /// What the registering thread is asked to do, each for one registration
@@ -786,6 +883,21 @@ enum Command {
     Settle { id: u64, done: mpsc::Sender<()> },
     /// Remove what registration `id` registered, and reply.
     Close { id: u64, done: mpsc::Sender<()> },
+    /// Set the caller's registration `key` up as registration `id`, and
+    /// make its first registration, replying once it is made.
+    Open {
+        key: u64,
+        id: u64,
+        parts: Vec<Part>,
+        target: Target,
+        ready: mpsc::Sender<windows::core::Result<()>>,
+    },
+    /// Remove what the caller's registration `key` registered, or every
+    /// keyed one's for `None`, and reply.
+    CloseKeyed {
+        key: Option<u64>,
+        done: mpsc::Sender<()>,
+    },
     /// End the thread ([`end_registering_thread`]).
     End,
 }
@@ -797,8 +909,9 @@ impl Command {
             Self::Start { id, .. }
             | Self::Retarget { id, .. }
             | Self::Settle { id, .. }
-            | Self::Close { id, .. } => Some(*id),
-            Self::End => None,
+            | Self::Close { id, .. }
+            | Self::Open { id, .. } => Some(*id),
+            Self::CloseKeyed { .. } | Self::End => None,
         }
     }
 }
@@ -1064,6 +1177,8 @@ fn serve(ready: &mpsc::Sender<windows::core::Result<()>>, received: &mpsc::Recei
     // failed, still live on the client until `RemoveAllEventHandlers`.
     let mut unremoved: Vec<Follower> = Vec::new();
     let mut queue: VecDeque<Command> = VecDeque::new();
+    // The registrations opened by the caller's key, with their ids.
+    let mut keys: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     'serving: while let Ok(command) = received.recv() {
         queue.push_back(command);
         loop {
@@ -1078,18 +1193,11 @@ fn serve(ready: &mpsc::Sender<windows::core::Result<()>>, received: &mpsc::Recei
                     target,
                     failed_reads,
                     ready,
-                } => match Follower::set_up(&client, id, parts, &target, &failed_reads) {
-                    Ok(mut follower) => {
-                        follower.move_to(&client, &target);
-                        followers.push(follower);
-                        let _ = ready.send(Ok(()));
-                    }
-                    Err((error, live)) => {
-                        unremoved.extend(live.map(|live| *live));
-                        note_kept(unremoved.len());
-                        let _ = ready.send(Err(error));
-                    }
-                },
+                } => {
+                    let held = (&mut followers, &mut unremoved);
+                    let started = start(&client, (id, parts, &target), &failed_reads, held);
+                    let _ = ready.send(started);
+                }
                 Command::Retarget { id, target } => {
                     // Only the newest target matters: one queued behind
                     // it, before a settle or a close that waits for it,
@@ -1113,10 +1221,27 @@ fn serve(ready: &mpsc::Sender<windows::core::Result<()>>, received: &mpsc::Recei
                     let _ = done.send(());
                 }
                 Command::Close { id, done } => {
-                    if let Some(at) = followers.iter().position(|follower| follower.id == id)
-                        && let Some(live) = followers.swap_remove(at).close(&client)
-                    {
-                        unremoved.push(live);
+                    close(&client, id, &mut followers, &mut unremoved);
+                    let _ = done.send(());
+                }
+                Command::Open {
+                    key,
+                    id,
+                    parts,
+                    target,
+                    ready,
+                } => {
+                    let held = (&mut followers, &mut unremoved);
+                    let opened = open(&client, &mut keys, (key, id, parts, &target), held);
+                    let _ = ready.send(opened);
+                }
+                Command::CloseKeyed { key, done } => {
+                    let ids: Vec<u64> = match key {
+                        Some(key) => keys.remove(&key).unwrap_or_default(),
+                        None => std::mem::take(&mut keys).into_values().flatten().collect(),
+                    };
+                    for id in ids {
+                        close(&client, id, &mut followers, &mut unremoved);
                     }
                     note_kept(unremoved.len());
                     let _ = done.send(());
@@ -1205,6 +1330,61 @@ fn log_call(
     }
 }
 
+/// A cache request the parts asking for its properties and patterns share.
+type SharedCache = (
+    Arc<[UIA_PROPERTY_ID]>,
+    &'static [UIA_PATTERN_ID],
+    IUIAutomationCacheRequest,
+);
+
+/// Sets registration `id` up and makes its first registration
+/// ([`Follower::set_up`]), keeping it in `followers`, or what of it is
+/// still live after a failure in `unremoved`.
+fn start(
+    client: &Client,
+    (id, parts, target): (u64, Vec<Part>, &Target),
+    failed_reads: &Arc<AtomicU32>,
+    (followers, unremoved): (&mut Vec<Follower>, &mut Vec<Follower>),
+) -> windows::core::Result<()> {
+    match Follower::set_up(client, id, parts, target, failed_reads) {
+        Ok(mut follower) => {
+            follower.move_to(client, target);
+            followers.push(follower);
+            Ok(())
+        }
+        Err((error, live)) => {
+            unremoved.extend(live.map(|live| *live));
+            note_kept(unremoved.len());
+            Err(error)
+        }
+    }
+}
+
+/// Opens registration `id` ([`start`]) under the caller's `key`, keeping
+/// its id among the key's in `keys`.
+fn open(
+    client: &Client,
+    keys: &mut BTreeMap<u64, Vec<u64>>,
+    (key, id, parts, target): (u64, u64, Vec<Part>, &Target),
+    held: (&mut Vec<Follower>, &mut Vec<Follower>),
+) -> windows::core::Result<()> {
+    let failed_reads = Arc::new(AtomicU32::new(0));
+    start(client, (id, parts, target), &failed_reads, held)?;
+    keys.entry(key).or_default().push(id);
+    Ok(())
+}
+
+/// Closes registration `id`, if `followers` holds it, keeping what of it
+/// is still live after a failed removal in `unremoved`.
+fn close(client: &Client, id: u64, followers: &mut Vec<Follower>, unremoved: &mut Vec<Follower>) {
+    if let Some(at) = followers.iter().position(|follower| follower.id == id)
+        && let Some(live) = followers.swap_remove(at).close(client)
+    {
+        unremoved.push(live);
+    }
+    note_kept(unremoved.len());
+}
+
 impl Follower {
     /// Sets registration `id` up on the registering thread: each part's
     /// handler with its cache request, and any focus handler registered on
@@ -1224,11 +1404,7 @@ impl Follower {
         // Parts asking for the same properties share one cache request, as
         // every one of NVDA's global handlers carries its one base cache
         // request.
-        let mut caches: Vec<(
-            &'static [UIA_PROPERTY_ID],
-            &'static [UIA_PATTERN_ID],
-            IUIAutomationCacheRequest,
-        )> = Vec::new();
+        let mut caches: Vec<SharedCache> = Vec::new();
         let built = parts
             .into_iter()
             .map(|part| {
@@ -1238,13 +1414,13 @@ impl Follower {
                 let cache = if let Some((_, _, cache)) = shared {
                     cache.clone()
                 } else {
-                    let cache = crate::cache::cache_request(uia.client(), part.properties)?;
+                    let cache = crate::cache::cache_request(uia.client(), &part.properties)?;
                     for &pattern in part.patterns {
                         // SAFETY: `cache` is a live cache request; a pattern id
                         // is a plain value.
                         unsafe { cache.AddPattern(pattern) }?;
                     }
-                    caches.push((part.properties, part.patterns, cache.clone()));
+                    caches.push((Arc::clone(&part.properties), part.patterns, cache.clone()));
                     cache
                 };
                 Ok(Built {
@@ -1970,5 +2146,22 @@ mod tests {
         assert!(superseded(&[settle(1), retarget(1)], 1).is_none());
         assert!(superseded(&[close(1), retarget(1)], 1).is_none());
         assert!(superseded(&[], 1).is_none());
+    }
+
+    /// A key takes a second registration while open, and opens anew once
+    /// closed, alone or with every key. That the close ends what each made
+    /// is the real-API matrix's `step Follow` cells' to show.
+    #[test]
+    fn a_key_opens_again_while_open_and_once_closed() {
+        use super::Registration;
+        const KEY: u64 = 0x6b65_7965_6400_0001;
+        let open = || Registration::open(KEY, Vec::new(), Scope::Nothing, Group::Base);
+        open().expect("opened");
+        open().expect("a second under the same key");
+        Registration::close_key(KEY);
+        open().expect("opened again once closed");
+        Registration::close_every_key();
+        open().expect("opened again once every key was closed");
+        Registration::close_key(KEY);
     }
 }

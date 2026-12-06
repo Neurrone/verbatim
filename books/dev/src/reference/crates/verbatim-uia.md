@@ -22,8 +22,10 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   the deadline of the outpost's program it runs in. The connection timeout
   stays UIA's default and NVDA's, since a hung window named in a focus
   `WinEvent` holds every UIA event of the listener for twice it.
-- `Uia`: a per-thread client (one COM apartment, one `IUIAutomation`;
-  nothing COM crosses threads). The coclass is `CUIAutomation8`, as NVDA
+- `Uia`: a client of the multithreaded apartment, one `IUIAutomation`,
+  made per thread, or shared by `share()`, an `AddRef`, with another
+  thread of the apartment, as the rewrite's UI Automation callbacks share
+  their reader's client (`InMta`, below). The coclass is `CUIAutomation8`, as NVDA
   creates, because only its objects implement the newer client
   interfaces such as `IUIAutomation5`. Every client turns on
   `IUIAutomation6`'s event coalescing and connection recovery, as NVDA
@@ -316,7 +318,9 @@ safe to call.
   `set_focus`. Its cached reads are the shape module's by-id shape:
   `Uia::id_request(ids)` is an `IdRequest`, and `focused_by`,
   `window_element_by`, `IdRequest::fill` and `IdRequest::walk` give a
-  `ById`, whose `cached(id)` reads only an id its request held and
+  `ById`, as does `ById::delivered(element, ids)` for an event's element
+  that a handler's cache request of `ids` filled, and whose `cached(id)`
+  reads only an id its request held and
   refuses any other with no read made, the guarantee a shape gives, for ids
   the reader logic chooses per step. `Variant::of` parses
   a `VARIANT` once into what it holds, UI Automation's "not supported"
@@ -396,13 +400,21 @@ subscriptions".
   callback types are `PropertyCallback`, `ElementCallback`,
   `EventCallback`, `NotificationCallback`, `ActiveTextPositionCallback`,
   and `FocusCallback`.
+- `Registration::open(key, parts, scope, group)`, `close_key(key)` and
+  `close_every_key()`: a registration held by the registering thread under
+  the caller's key rather than by a value the caller keeps, for the
+  rewrite's readers, whose registering worker may be abandoned to a call
+  that never returns while its registrations go on working; another
+  thread closes them by key. A key opened again holds both registrations.
 - The subscriptions are registered as an event handler group
   (`IUIAutomationEventHandlerGroup`), as NVDA registers its handlers: each
   handler is added to the local group, which is registered on each
   element of the scope with one `AddEventHandlerGroup` call. Each
   subscription is a `Part` whose events' elements arrive with its shape's
-  properties and patterns prefetched. `Part::shaped::<S>(subscription)`,
-  for a shape with no gates, is the only way to make one; its callbacks
+  properties and patterns prefetched. `Part::by_ids(subscription, ids)`
+  makes one whose elements arrive with the property ids given, for a
+  caller that reads them as `ById`; `Part::shaped::<S>(subscription)`,
+  for a shape with no gates, makes one whose callbacks
   receive each element as a `Cached<S>` (the subscription is
   `Subscription<Cached<S>>`, wrapped inside into one that receives the
   raw element, so a registration holds parts of several shapes), and

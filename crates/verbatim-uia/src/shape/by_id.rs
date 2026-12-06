@@ -160,6 +160,17 @@ impl IdRequest {
 }
 
 impl ById {
+    /// `element` as an event handler receives it, UI Automation having
+    /// filled its cache with `ids`, the handler's own cache request
+    /// ([`crate::Part::by_ids`]).
+    #[must_use]
+    pub fn delivered(element: IUIAutomationElement, ids: &[i32]) -> Self {
+        Self {
+            element,
+            ids: ids.into(),
+        }
+    }
+
     /// The element, for its live calls.
     #[must_use]
     pub const fn element(&self) -> &IUIAutomationElement {

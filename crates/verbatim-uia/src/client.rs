@@ -169,6 +169,17 @@ impl Uia {
         })
     }
 
+    /// Another hold on the same client, an `AddRef`, which COM's proxy
+    /// answers in this process: for a thread of the apartment that makes
+    /// its calls on a client the process shares, such as a UI Automation
+    /// callback, so that no client is created per event.
+    #[must_use]
+    pub fn share(&self) -> Self {
+        Self {
+            client: self.client.clone(),
+        }
+    }
+
     /// Borrows the underlying client for registration modules that need it.
     #[must_use]
     pub fn client(&self) -> &IUIAutomation {
