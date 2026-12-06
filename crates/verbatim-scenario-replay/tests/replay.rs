@@ -231,16 +231,16 @@ fn a_held_caret_key_moves_the_caret_once_it_is_sent() {
 #[test]
 fn a_key_behind_a_held_one_follows_it() {
     let mut replay = holding(CARET);
-    until(&mut replay, 42_800_000);
+    until(&mut replay, 42_510_000);
     let deferred = |line: &&String| line.contains("Core takes Deferred");
     assert_eq!(replay.trace.iter().filter(deferred).count(), 1);
     let mut passed = Vec::from_iter(replay.trace);
-    passed.retain(|line| line.contains(" passed ") && line.as_str() > "42730075");
+    passed.retain(|line| line.contains(" passed ") && line.as_str() > "42440045");
     let expected = [
-        "42731238 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
-        "42737424 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
-        "42737424 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
-        "42737424 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
+        "42441745 passed Pass { vk: 162, extended: false, released: false }: Ok(())",
+        "42448032 passed Pass { vk: 39, extended: true, released: false }: Ok(())",
+        "42448032 passed Pass { vk: 39, extended: true, released: true }: Ok(())",
+        "42448032 passed Pass { vk: 162, extended: false, released: true }: Ok(())",
     ];
     assert_eq!(passed, expected);
 }
@@ -248,7 +248,7 @@ fn a_key_behind_a_held_one_follows_it() {
 /// The loop never sees the release, which the test takes first.
 #[test]
 fn a_release_that_is_never_passed_fails_its_step() {
-    const RELEASED: SimTime = SimTime(32_323_614);
+    const RELEASED: SimTime = SimTime(32_049_505);
     let mut replay = replay(CARET);
     while let Some(due) = replay.release()
         && !matches!(due.what, What::Key(_))
@@ -271,7 +271,7 @@ fn a_release_that_is_never_passed_fails_its_step() {
 fn each_press_cancels_speech_as_it_comes() {
     let mut replay = replay(CARET);
     while replay.release().is_some() {}
-    let presses = [32_319_879, 42_731_238, 42_732_424, 53_168_124, 64_060_593];
+    let presses = [32_047_057, 42_441_745, 42_443_032, 52_857_674, 63_757_357];
     let cancels = presses.map(SimTime).into_iter().zip((1..).map(KeySeq::new));
     assert_eq!(replay.cancels, Vec::from_iter(cancels));
 }
@@ -331,13 +331,13 @@ fn a_recordings_token_is_found_if_it_has_one() {
     for (world, scenario, expected) in [
         (SWITCHING, "switching_windows", "mx9eyr20"),
         (SWITCHING_AGAIN, "switching_windows", "mx9f40xs"),
-        (CARET, "notepad_caret", "mx9djacm"),
-        (CARET_AGAIN, "notepad_caret", "mx9dn69i"),
+        (CARET, "notepad_caret", "mxb7c8sw"),
+        (CARET_AGAIN, "notepad_caret", "mxb7g8rg"),
     ] {
         assert_eq!(token(world, scenario), Ok(expected.to_owned()));
     }
     let both = format!("{CARET}{CARET_AGAIN}");
-    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mx9djacm\", \"mx9dn69i\"]")] {
+    for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mxb7c8sw\", \"mxb7g8rg\"]")] {
         let error = token(world, "notepad_caret").expect_err("not one");
         assert!(error.ends_with(tokens), "{error}");
     }
@@ -396,10 +396,10 @@ fn a_step_that_says_something_else_fails_with_both_speeches() {
         (32_000_000, "setup"),
         (
             33_000_000,
-            "verbatim-e2e-notepad_caret-mx9djacm.txt - Notepad",
+            "verbatim-e2e-notepad_caret-mxb7c8sw.txt - Notepad",
         ),
-        (42_600_000, "l"),
-        (42_700_000, "long"),
+        (42_300_000, "l"),
+        (42_400_000, "long"),
     ] {
         let job = probe::Job::new("says", move |mut cx: Cx| async move {
             cx.say(said);
@@ -484,7 +484,7 @@ fn a_line_that_waits_for_a_piece_of_verbatim_is_printed_as_not_judged() {
 #[test]
 fn a_miss_fails_its_step_and_a_keys_every_later_one() {
     let mut replay = replay(CARET);
-    for now in [20_000_000, 54_000_000] {
+    for now in [20_000_000, 53_700_000] {
         until(&mut replay, now);
         let unread = ElementId("1.2.3".to_owned());
         let mut server = replay.server.borrow_mut();
@@ -495,15 +495,15 @@ fn a_miss_fails_its_step_and_a_keys_every_later_one() {
     assert_eq!(failed(&report), [STEPS[2]]);
     let report = report.expect_err("it fails");
     assert!(report.starts_with("notepad_caret, world 1, before step 1: missing from"));
-    assert!(report.contains("\nmissing from the recording: at 54.000 s, "));
+    assert!(report.contains("\nmissing from the recording: at 53.700 s, "));
 
     // The loop never sees the release of the third step's key.
     let mut replay = self::replay(CARET);
-    until(&mut replay, 53_168_124);
+    until(&mut replay, 52_857_674);
     while replay
         .server
         .borrow_mut()
-        .next(SimTime(53_170_135))
+        .next(SimTime(52_859_941))
         .is_some()
     {}
     while replay.release().is_some() {}
