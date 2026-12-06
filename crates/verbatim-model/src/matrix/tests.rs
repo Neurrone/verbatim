@@ -67,15 +67,19 @@ fn the_file_holds_each_member_of_the_four_lists_once_each_well_formed() {
 
 #[test]
 fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
-    let broken = with_line(FILE, "  uia: planned skeleton", "  uia: plan skeleton");
-    let at = line_of(FILE, "  uia: planned skeleton");
+    let broken = with_line(
+        FILE,
+        "  uia: supported uia::step_read",
+        "  uia: plan skeleton",
+    );
+    let at = line_of(FILE, "  uia: supported uia::step_read");
     assert_eq!(
         check_with_phases(&broken),
         vec![
             format!(
                 "matrix.txt:{at}: the `uia` cell `plan skeleton` is none of `supported <module>`, `supported contract`, `planned <phase>` and `not applicable, <reason>`"
             ),
-            "matrix.txt: no row `step Follow`".to_owned(),
+            "matrix.txt: no row `step Read`".to_owned(),
         ]
     );
 }

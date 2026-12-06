@@ -86,7 +86,7 @@ step TakeFocus
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Follow
-  uia: planned skeleton
+  uia: supported uia::step_follow
   uia-remote: not applicable, an event registration, which no remote operation makes
   msaa: planned skeleton
   messages: not applicable, a step on the accessibility tree, which no window message walks
@@ -158,7 +158,7 @@ step MoveBySentence
   office: planned office
 
 step WaitForCaret
-  uia: planned skeleton
+  uia: supported uia::step_wait_for_caret
   uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
@@ -241,7 +241,7 @@ read Name
 read Role
   uia: supported uia::read_role
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned skeleton
+  msaa: supported msaa::read_role
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
@@ -446,9 +446,9 @@ read HasValuePattern
   office: not applicable, not an object model property
 
 read WindowClass
-  uia: planned skeleton
+  uia: supported uia::read_window_class
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned skeleton
+  msaa: supported msaa::read_window_class
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
@@ -520,7 +520,7 @@ read IsContent
 read UiaProvider
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned skeleton
+  msaa: supported msaa::read_uia_provider
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, a UI Automation property
   java: not applicable, a UI Automation property

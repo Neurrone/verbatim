@@ -9,28 +9,28 @@ use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::batch::WindowOf;
+use verbatim_model::batch::{EffectTest, MAX_BOUND_US, MIN_POLL_US, WindowOf};
 use verbatim_model::peer::Bound;
 use verbatim_model::peer::batch::{
-    Ancestors, Batch, BatchStep, Caret, Done, Op, Point, Read, ReadText, Redirect, Related,
-    Relation, StepOutcome, StepPlace, Subject, WalkEnd,
+    Ancestors, Batch, BatchStep, Caret, CaretWait, Done, Op, Point, Read, ReadText, Redirect,
+    Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd,
 };
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::ids::NamesIds;
+use verbatim_model::peer::ids::{Baseline, IdRef, NamesIds, Node};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::request::MsaaIds;
+use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::{Backend, Role, State, StateSet, TextDetails, TextUnit};
 use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::run::Run;
-use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
-use verbatim_reader_windows::events::Hearing;
+use verbatim_reader_rules_rewrite::run::{Opened, Run};
+use verbatim_reader_rules_rewrite::worker::{Job, Look, Outcome, Registering, Worker};
+use verbatim_reader_windows::events::{Deliver, Hearing};
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
 use verbatim_reader_windows::worker::{Lease, ToWorker, spawn};
 use verbatim_uia::Mta;
 
 /// The longest a test waits for mockapp to answer.
-const WAIT: Duration = Duration::from_secs(10);
+pub const WAIT: Duration = Duration::from_secs(10);
 
 /// The class of mockapp's host window.
 const HOST_CLASS: &str = "VerbatimMockAppWindow";
@@ -209,13 +209,39 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// A worker that keeps nothing yet.
+    /// A worker that keeps nothing yet, and registers nothing.
     pub fn new() -> Self {
+        Self::hearing(quiet)
+    }
+
+    /// A worker that keeps nothing yet, whose registrations' callbacks hand
+    /// what they heard to `deliver`.
+    pub fn delivering(deliver: Deliver) -> Self {
+        Self::hearing(|mta| Hearing::new(mta, deliver).expect("a shared client"))
+    }
+
+    fn hearing(hearing: impl FnOnce(&Mta) -> Hearing) -> Self {
         let mta = Mta::join().expect("the thread joins the apartment");
-        let hearing = quiet(&mta);
+        let hearing = hearing(&mta);
         let platform = WinPlatform::new(mta, CallsOnly, hearing).expect("a platform");
         Self {
             worker: Some(Worker::new(WorkerId(1), platform)),
+        }
+    }
+
+    /// Runs `job` on the worker.
+    pub fn run(&mut self, job: Job<Element>) -> Outcome<Element> {
+        self.worker().run(job, Names::new())
+    }
+
+    /// Looks once for a caret key's effect, the wait that is `steps`'
+    /// first, the look the last of its wait when `last`.
+    pub fn look(&mut self, steps: Vec<Op>, last: bool) -> Vec<StepOutcome> {
+        let run = Run::new(request(1), Bound::Open, batch(steps));
+        let look = Look { word: false, last };
+        match self.run(Job::Look(run, look)) {
+            Outcome::Ran(run) => run.finish(),
+            outcome => panic!("a look's job gave {outcome:?}"),
         }
     }
 
@@ -236,8 +262,16 @@ impl Reader {
     /// Releases what `outcomes` name, and checks that the worker keeps
     /// nothing after.
     pub fn release(&mut self, outcomes: &mut Vec<StepOutcome>) {
+        self.release_all(&mut [outcomes]);
+    }
+
+    /// Releases what each of `sets` names, and checks that the worker
+    /// keeps nothing after.
+    pub fn release_all(&mut self, sets: &mut [&mut Vec<StepOutcome>]) {
         let mut ids = Vec::new();
-        outcomes.names_ids(&mut |named| ids.push(named.id()));
+        for outcomes in sets.iter_mut() {
+            outcomes.names_ids(&mut |named| ids.push(named.id()));
+        }
         self.worker()
             .run(Job::Release(ids, Vec::new()), Names::new());
         assert_eq!(self.worker().kept(), 0, "the worker's arena after the test");
@@ -302,14 +336,14 @@ impl Child {
     }
 }
 
-/// `steps` as a batch, each run when the ones it names are done.
 /// A shared client whose callbacks hand their events to no one, for a
 /// worker that registers nothing.
 fn quiet(mta: &Mta) -> Hearing {
     Hearing::new(mta, std::sync::Arc::new(|_| {})).expect("a shared client")
 }
 
-fn batch(steps: Vec<Op>) -> Batch {
+/// `steps` as a batch, each run when the ones it names are done.
+pub fn batch(steps: Vec<Op>) -> Batch {
     let steps = steps
         .into_iter()
         .map(|op| BatchStep { op, when: None })
@@ -424,7 +458,7 @@ pub fn property(app: &MockApp, child: Child, id: PropertyId) -> Option<PropertyV
 /// The node `child` is, reached by [`reach`] in a job before, under UI
 /// Automation; its MSAA ids under MSAA, which name it with no job.
 /// Gives the job's outcomes too, which name what the worker keeps.
-fn reached(
+pub fn reached(
     app: &MockApp,
     child: Child,
     run: impl FnOnce(Vec<Op>) -> Vec<StepOutcome>,
@@ -452,20 +486,51 @@ pub fn after_gone(app: &mut MockApp, child: Child, op: impl FnOnce(Subject) -> O
     let (subject, mut kept) = reached(app, child, |steps| reader.keep(steps));
     app.apply(&format!("disconnect {}", child.id()));
     let mut outcomes = reader.keep(vec![op(subject)]);
-    reader.release(&mut kept);
-    reader.release(&mut outcomes);
+    reader.release_all(&mut [&mut kept, &mut outcomes]);
     outcomes.pop().expect("the step's outcome")
 }
 
-/// What a worker on a thread of its own answers for `op` on `child` when
+/// What a job of ten steps answers on a worker on a thread of its own when
 /// the root lets go of its lease while mockapp holds the first provider
-/// call `op` makes, as a hung application holds it: the provider method
-/// held, and the step's outcome.
-pub fn hung(
+/// call of its second step, as a hung application holds it: the provider
+/// method held, and the second step's outcome. Its first step reads the
+/// desktop window's client object, which makes no call into mockapp; the
+/// second is `op` on `child`, and so are the eight after it, each of which
+/// makes no call, its first refused by the gate (shells design, section 6).
+pub fn hung(app: &mut MockApp, child: Child, op: impl Fn(Subject) -> Op) -> (String, StepOutcome) {
+    let (held, outcome) = abandoned(app, child, |_, subject| {
+        let mut steps = vec![read(desktop_client(), &[PropertyId::Name])];
+        steps.extend((0..9).map(|_| op(again(&subject))));
+        Job::Steps(Run::new(request(2), Bound::Open, batch(steps)))
+    });
+    let Outcome::Ran(run) = outcome else {
+        panic!("a batch's job gave {outcome:?}");
+    };
+    let mut outcomes = run.finish().into_iter();
+    let first = outcomes.next().expect("the first step's outcome");
+    assert!(
+        matches!(first, StepOutcome::Done(Done::Read(_))),
+        "the first step, before the hold: {first:?}"
+    );
+    let second = outcomes.next().expect("the held step's outcome");
+    let after: Vec<StepOutcome> = outcomes.collect();
+    assert_eq!(after.len(), 8, "the steps after the held one");
+    assert!(
+        after.iter().all(|step| matches!(step, StepOutcome::Failed)),
+        "each step after the held one is refused: {after:?}"
+    );
+    (held, second)
+}
+
+/// What `job` gives on a worker on a thread of its own when the root lets
+/// go of its lease while mockapp holds the job's first provider call: the
+/// provider method held, and the job's outcome. `job` is made once
+/// `child` is reached, given a way to run jobs before it on the worker.
+pub fn abandoned(
     app: &mut MockApp,
     child: Child,
-    op: impl FnOnce(Subject) -> Op,
-) -> (String, StepOutcome) {
+    job: impl FnOnce(&dyn Fn(Job<Element>) -> Outcome<Element>, Subject) -> Job<Element>,
+) -> (String, Outcome<Element>) {
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
@@ -475,31 +540,84 @@ pub fn hung(
     let hearing = quiet(&Mta::join().expect("the apartment"));
     let platform = (CallsOnly, hearing);
     let thread = spawn(WorkerId(2), platform, leased, jobs, send).expect("a worker thread");
-    let run = |steps: Vec<Op>| {
-        let job = Job::Steps(Run::new(request(1), Bound::Open, batch(steps)));
+    let run = |job: Job<Element>| {
         to.send(ToWorker::Job(job, Names::new()))
             .expect("the worker waits");
-        match answered.recv_timeout(WAIT).expect("the worker answers") {
+        answered.recv_timeout(WAIT).expect("the worker answers")
+    };
+    let steps =
+        |steps: Vec<Op>| match run(Job::Steps(Run::new(request(1), Bound::Open, batch(steps)))) {
             Outcome::Ran(run) => run.finish(),
             other => panic!("a batch's job gave {other:?}"),
-        }
-    };
-    let (subject, _reached) = reached(app, child, run);
+        };
+    let (subject, _reached) = reached(app, child, steps);
+    let job = job(&run, subject);
     app.hold();
-    let job = Job::Steps(Run::new(request(2), Bound::Open, batch(vec![op(subject)])));
     to.send(ToWorker::Job(job, Names::new()))
         .expect("the worker waits");
     let held = app.held();
     drop(lease);
     app.release();
-    let outcome = match answered.recv_timeout(WAIT).expect("the worker answers") {
-        Outcome::Ran(run) => run.finish().pop().expect("the step's outcome"),
-        other => panic!("a batch's job gave {other:?}"),
-    };
+    let outcome = answered.recv_timeout(WAIT).expect("the worker answers");
     to.send(ToWorker::End(Outcome::Done))
         .expect("the worker waits");
     thread.join().expect("the worker ends");
     (held, outcome)
+}
+
+/// The desktop window's client object, which a read makes no call into
+/// mockapp for.
+fn desktop_client() -> Subject {
+    Subject::Msaa {
+        ids: MsaaIds {
+            window: WindowHandle::from(verbatim_win32::window::desktop_window()),
+            object: CLIENT,
+            child: 0,
+        },
+        redirect: Redirect::No,
+    }
+}
+
+/// `subject` again, for another step: a node or an MSAA object, as
+/// [`reached`] names a child.
+pub fn again(subject: &Subject) -> Subject {
+    match subject {
+        Subject::Node(node) => Subject::Node(node.clone()),
+        Subject::Msaa { ids, .. } => Subject::Msaa {
+            ids: *ids,
+            redirect: Redirect::No,
+        },
+        other => panic!("a child is reached as a node or an MSAA object, not {other:?}"),
+    }
+}
+
+/// A wait for a caret key's effect on `subject`'s text, against the
+/// selection `from` held, which began at the start of its first line.
+pub fn wait_for_caret(subject: Subject, from: IdRef<Baseline>) -> Op {
+    Op::from(WaitForCaret {
+        subject,
+        wait: CaretWait {
+            from,
+            line: "alpha line".to_owned(),
+            offset: 0,
+            word: None,
+            effect: EffectTest {
+                unit: false,
+                line: false,
+            },
+            poll_us: MIN_POLL_US,
+            bound_us: MAX_BOUND_US,
+            events: false,
+        },
+    })
+}
+
+/// The baseline a caret step's answer holds.
+pub fn baseline(outcome: &StepOutcome) -> IdRef<Baseline> {
+    let StepOutcome::Done(Done::Caret(at)) = outcome else {
+        panic!("not a caret's answer: {outcome:?}");
+    };
+    at.held.clone()
 }
 
 /// The shell's taskbar (`Shell_TrayWnd`), a real application's window:
@@ -638,4 +756,44 @@ pub fn states(states: &[State]) -> Option<PropertyValue> {
         .iter()
         .fold(StateSet::new(), |set, state| set.with(*state));
     Some(PropertyValue::States(set))
+}
+
+/// The request number of a follow's job and its registration.
+pub const FOLLOW: u64 = 5;
+
+/// The node `subject` names, as a job run by `run` reads it under MSAA,
+/// with the job's outcomes, which name what the worker keeps; under UI
+/// Automation [`reached`] names a node already.
+pub fn node_of(
+    run: &mut dyn FnMut(Vec<Op>) -> Vec<StepOutcome>,
+    subject: &Subject,
+) -> (IdRef<Node>, Vec<StepOutcome>) {
+    if let Subject::Node(node) = subject {
+        return (node.clone(), Vec::new());
+    }
+    let outcomes = run(vec![read(again(subject), &[PropertyId::Name])]);
+    let node = match outcomes.last() {
+        Some(StepOutcome::Done(Done::Read(read))) => read.node.clone(),
+        other => panic!("{subject:?} was not read: {other:?}"),
+    };
+    (node, outcomes)
+}
+
+/// The job that follows `node` for the base group's events.
+pub fn follow(node: &IdRef<Node>) -> Job<Element> {
+    let batch = Batch::watching(node, FollowGroup::Base);
+    Job::Steps(Run::new(request(FOLLOW), Bound::Open, batch))
+}
+
+/// The job that registers what a follow's job opened, and the follow's
+/// outcomes.
+pub fn register(outcome: Outcome<Element>) -> (Job<Element>, Vec<StepOutcome>) {
+    let Outcome::Ran(mut run) = outcome else {
+        panic!("the follow's job gave {outcome:?}");
+    };
+    let Some(Opened { elements, group }) = run.opened.take() else {
+        panic!("the follow opened nothing");
+    };
+    let job = Job::Register(request(FOLLOW), Registering::Elements(elements, group));
+    (job, run.finish())
 }
