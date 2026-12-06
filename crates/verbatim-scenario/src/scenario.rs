@@ -49,6 +49,9 @@ pub enum Fixture {
     /// File Explorer on a folder of empty files named as those in this
     /// folder beside the scenario.
     ExplorerFolder(String),
+    /// mockapp over UI Automation in one of its scripted modes: the
+    /// fixture of that name in `crates/mockapp/tests/fixtures`.
+    Mockapp(String),
 }
 
 impl Fixture {
@@ -60,6 +63,7 @@ impl Fixture {
             Self::TextBox(_) => "text-box",
             Self::WindowsTerminal => "windows-terminal",
             Self::ExplorerFolder(_) => "explorer-folder",
+            Self::Mockapp(_) => "mockapp",
         }
     }
 
@@ -81,6 +85,7 @@ impl Fixture {
             ("explorer-folder", Some(("files", folder))) => {
                 Ok(Self::ExplorerFolder(folder.to_owned()))
             }
+            ("mockapp", Some(("mode", mode))) => Ok(Self::Mockapp(mode.to_owned())),
             _ if written == "windows-terminal" => Ok(Self::WindowsTerminal),
             _ => Err(format!("{written:?} is no fixture with its argument")),
         }
@@ -451,6 +456,7 @@ fixture notepad text=words.txt
 fixture text-box text="a b"
 fixture explorer-folder files=folder
 fixture windows-terminal
+fixture mockapp mode=owned_dialog
 
 body
 type " a"
@@ -479,6 +485,7 @@ hold tab 3
                 Fixture::TextBox(Text::Inline("a b".to_owned())),
                 Fixture::ExplorerFolder("folder".to_owned()),
                 Fixture::WindowsTerminal,
+                Fixture::Mockapp("owned_dialog".to_owned()),
             ]
         );
         assert_eq!(

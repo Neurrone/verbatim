@@ -94,7 +94,7 @@ A fixture is a named, common setup, implemented once in the runner in Rust with 
 - `windows-terminal`, and `console` (planned): a shell at its first prompt in a fresh harness folder.
 - `explorer-folder files=<folder>`: a File Explorer window on a harness folder filled from a folder beside the scenario.
 - `settings-page uri=<ms-settings uri>` (planned): a page of the Settings app.
-- `mockapp mode=<mode>` (planned): mockapp in one of its scripted modes.
+- `mockapp mode=<mode>`: mockapp over UI Automation in one of its scripted modes, the fixture of that name in `crates/mockapp/tests/fixtures`, its root named with the window's title, opened after the reader is ready.
 
 A scenario has at most one fixture of each name. Every window the harness opens has a title holding the harness marker and the run's token, as today. Both speech files write the token as `{run}`, found as written and as spoken, so that runs compare.
 

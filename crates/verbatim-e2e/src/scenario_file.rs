@@ -20,7 +20,7 @@ use crate::scenario::{
     Document, Scenario, WINDOW_TIMEOUT, harness_marker, run_token, workspace_root,
 };
 use crate::scenarios::measure::{REPEAT_DELAY_MS, REPEAT_INTERVAL_MS};
-use crate::scenarios::{terminal, text_box};
+use crate::scenarios::{mockapp, terminal, text_box};
 use crate::speech::{Heard, STEP_TIMEOUT};
 
 /// What Verbatim said in a live run, in the snapshot's layout, in its
@@ -166,7 +166,39 @@ fn open_one(
             // placeholder that had the focus before it.
             hear(scenario, first)
         }
+        Fixture::Mockapp(mode) => {
+            let path = workspace_root()
+                .join("crates/mockapp/tests/fixtures")
+                .join(format!("{mode}.json"));
+            let fixture = fs::read_to_string(&path)
+                .map_err(|error| io::Error::other(format!("{}: {error}", path.display())))?;
+            let root: serde_json::Value = serde_json::from_str(&fixture)
+                .map_err(|error| io::Error::other(format!("{}: {error}", path.display())))?;
+            let focused = focused_name(&root).ok_or_else(|| {
+                io::Error::other(format!("{} has no focused element", path.display()))
+            })?;
+            mockapp::open_without_input(scenario, name, &fixture, "uia")?;
+            // NVDA says the window as its focus enters it, then the focused
+            // element (`NVDAObjects/__init__.py`, `event_focusEntered` and
+            // `event_gainFocus`).
+            hear(scenario, focused)
+        }
     }
+}
+
+/// The name of the first element of a mockapp fixture whose states hold
+/// `focused`, its tree walked depth first.
+fn focused_name(element: &serde_json::Value) -> Option<&str> {
+    let focused = element["states"]
+        .as_array()
+        .is_some_and(|states| states.iter().any(|state| state == "focused"));
+    if focused {
+        return element["name"].as_str();
+    }
+    element["children"]
+        .as_array()?
+        .iter()
+        .find_map(focused_name)
 }
 
 /// Adds to `items` the files in `folder`, each by its path under it.
