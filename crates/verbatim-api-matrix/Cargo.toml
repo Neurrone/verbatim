@@ -9,5 +9,13 @@ license.workspace = true
 [dependencies]
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+[dev-dependencies]
+verbatim-model = { workspace = true, features = ["fixtures"] }
+verbatim-reader-rules-rewrite.workspace = true
+verbatim-reader-windows.workspace = true
+verbatim-uia.workspace = true
+verbatim-win32.workspace = true
+windows.workspace = true
+
 [lints]
 workspace = true

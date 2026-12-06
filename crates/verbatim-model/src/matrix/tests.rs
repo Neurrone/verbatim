@@ -75,7 +75,7 @@ fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
             format!(
                 "matrix.txt:{at}: the `uia` cell `plan skeleton` is none of `supported <module>`, `supported contract`, `planned <phase>` and `not applicable, <reason>`"
             ),
-            "matrix.txt: no row `step Read`".to_owned(),
+            "matrix.txt: no row `step Follow`".to_owned(),
         ]
     );
 }

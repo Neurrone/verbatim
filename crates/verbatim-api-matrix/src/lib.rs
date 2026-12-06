@@ -7,5 +7,13 @@
 //! Verbatim's Windows `Platform` on a desktop, with no Verbatim running.
 //! `cargo xtask ci` holds the modules and the cells to each other.
 //!
-//! No cell is supported yet: the Windows `Platform` the tests call through
-//! is not built, so the crate holds no module.
+//! The tests are ignored by default, since they need the desktop, and run
+//! with `cargo test -p verbatim-api-matrix -- --ignored` once
+//! `cargo build -p mockapp` has built the scripted provider.
+
+#[cfg(test)]
+mod common;
+#[cfg(test)]
+mod msaa;
+#[cfg(test)]
+mod uia;

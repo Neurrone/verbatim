@@ -13,9 +13,9 @@
 # the messages column, the column of Windows' own window calls.
 
 step Read
-  uia: planned skeleton
+  uia: supported uia::step_read
   uia-remote: planned skeleton
-  msaa: planned skeleton
+  msaa: supported msaa::step_read
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
@@ -40,9 +40,9 @@ step Related
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Ancestors
-  uia: planned skeleton
+  uia: supported uia::step_ancestors
   uia-remote: planned skeleton
-  msaa: planned skeleton
+  msaa: supported msaa::step_ancestors
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
   java: planned java
@@ -95,7 +95,7 @@ step Follow
   office: not applicable, Office's object models are read for a document's text, not the accessibility tree
 
 step Caret
-  uia: planned skeleton
+  uia: supported uia::step_caret
   uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
@@ -104,7 +104,7 @@ step Caret
   office: planned office
 
 step ReadText
-  uia: planned skeleton
+  uia: supported uia::step_read_text
   uia-remote: planned product
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned product
@@ -230,16 +230,16 @@ step Barrier
   office: not applicable, answered by the reader itself with no call into an application
 
 read Name
-  uia: planned skeleton
+  uia: supported uia::read_name
   uia-remote: planned skeleton
-  msaa: planned skeleton
+  msaa: supported msaa::read_name
   messages: planned product
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Role
-  uia: planned skeleton
+  uia: supported uia::read_role
   uia-remote: planned skeleton
   msaa: planned skeleton
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -248,27 +248,27 @@ read Role
   office: not applicable, not an object model property
 
 read Value
-  uia: planned skeleton
+  uia: supported uia::read_value
   uia-remote: planned skeleton
-  msaa: planned skeleton
+  msaa: supported msaa::read_value
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read States
-  uia: planned skeleton
+  uia: supported uia::read_states
   uia-remote: planned skeleton
-  msaa: planned skeleton
+  msaa: supported msaa::read_states
   messages: planned product
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read Description
-  uia: planned skeleton
+  uia: supported uia::read_description
   uia-remote: planned skeleton
-  msaa: planned skeleton
+  msaa: supported msaa::read_description
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
@@ -374,7 +374,7 @@ read HasKeyboardFocus
   office: not applicable, not an object model property
 
 read HasTextPattern
-  uia: planned skeleton
+  uia: supported uia::read_has_text_pattern
   uia-remote: planned skeleton
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message

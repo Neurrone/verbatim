@@ -1896,6 +1896,12 @@ dependencies = [
 name = "verbatim-api-matrix"
 version = "0.1.0"
 dependencies = [
+ "verbatim-model",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-reader-windows",
+ "verbatim-uia",
+ "verbatim-win32",
+ "windows",
  "workspace-hack",
 ]
 
