@@ -73,17 +73,22 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   drops the focused item.
 - A Settings page (`Scenario::open_settings_page`) opens minimized and
   inactive and is brought forward like the harness's own windows.
-- A window that opens restored and not in front, as msinfo32's does
+- A window that is restored and not in front, as msinfo32's opens
   whatever show state it is given, is brought forward by the agent's
-  `SetForeground`: it minimizes the window without activating another
-  (`SW_SHOWMINNOACTIVE`, since `SW_MINIMIZE` activates the next window in
-  Z order, once the taskbar, whose Start button Verbatim then announced),
-  waits on window events until it is minimized, then restores it and sets
-  it as the foreground, since a window restored from minimized takes the
-  foreground at once. The minimize and restore are posted to the window's
-  thread, so a hung window cannot block the agent, because synchronous
-  `ShowWindow` calls blocked on a hung terminal window and failed its
-  scenario in four of six runs; `SetForeground` then waits for the window to be in front.
+  `SetForeground`. While the agent may set the foreground, the window is
+  set as the foreground as it is, as its taskbar button does, because
+  minimizing it first held Notepad's interface thread for about 0.8 s, so
+  that NVDA's watchdog cancelled its calls and NVDA read the document
+  through MSAA, as "edit". Otherwise it minimizes the window without
+  activating another (`SW_SHOWMINNOACTIVE`, since `SW_MINIMIZE` activates
+  the next window in Z order, once the taskbar, whose Start button
+  Verbatim then announced), waits on window events until it is minimized,
+  then restores it and sets it as the foreground, since a window restored
+  from minimized takes the foreground at once. The minimize and restore
+  are posted to the window's thread, so a hung window cannot block the
+  agent, because synchronous `ShowWindow` calls blocked on a hung terminal
+  window and failed its scenario in four of six runs; `SetForeground` then
+  waits for the window to be in front.
 - Every `SetForeground` logs a "bring forward steps" line at info, with
   the window's title and when each step finished, so a slow switch can be
   explained. A switch takes about 150 to 300 ms and has taken 1.4 s, so a

@@ -335,6 +335,12 @@ impl World {
             Line::Step(line) => self.script.push((line.t, What::Step(line))),
             Line::End(line) => self.script.push((line.t, What::End(line))),
             Line::Reader(line) => self.script.push((line.t, What::Reader(line))),
+            // Only a reference synthesizer reads it.
+            Line::Speech(line) => {
+                if let Some(heard) = line.heard {
+                    read_in_order(line.t, heard)?;
+                }
+            }
             Line::Clipboard(line) => self.clipboard.put(ReadTimes(line.t, line.t), line),
         }
         Ok(())

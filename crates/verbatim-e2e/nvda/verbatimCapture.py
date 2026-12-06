@@ -12,6 +12,12 @@ sent is `[count, kind, value]`, with `count` the performance counter:
 - `say`: speech was requested. Its number and its text, as `pre_speech` sees it.
 - `said`: that speech was heard to its end.
 - `cancel`: NVDA cancelled its speech.
+- `utter`: the synthesizer was given an utterance. Its text, every piece of
+  text in it joined as given, and its last index.
+- `reached`: the synthesizer reached an index, as far as it was heard. The
+  index.
+- `silenced`: the synthesizer was cancelled, which cuts off every utterance
+  it was given and has not finished.
 - `sound` and `tone`: one was played. Its name, or its hertz and milliseconds.
 - `key`: a key reached NVDA's hook. Its virtual key code, its scan code, the
   hook's flags, the characters it types, its lock's state after it, and the
@@ -47,9 +53,10 @@ import keyboardHandler
 import nvwave
 import queueHandler
 import speech.speech
+import synthDriverHandler
 import tones
 import winInputHook
-from speech.commands import CallbackCommand
+from speech.commands import CallbackCommand, IndexCommand
 from speech.extensions import filter_speechSequence, pre_speech, speechCanceled
 
 #: The events whose object a step's evidence names.
@@ -105,6 +112,34 @@ def _onSpeech(speechSequence, **kwargs):
 	for item in speechSequence:
 		if isinstance(item, _End):
 			_send("say", [item.number, _text(speechSequence)])
+
+
+def _wrapCancel(synth):
+	"""Tells each time `synth` is cancelled, which the speech manager does
+	directly as well as through `speech.cancelSpeech`."""
+	if getattr(synth, "_verbatimCapture", False):
+		return
+	cancel = synth.cancel
+
+	def cancelled():
+		_send("silenced")
+		cancel()
+
+	synth.cancel = cancelled
+	synth._verbatimCapture = True
+
+
+def _onSynthSpeak(speechSequence, **kwargs):
+	_wrapCancel(synthDriverHandler.getSynth())
+	# The speech manager ends each utterance with an index
+	# (`speech/manager.py`, `_ensureEndUtterance`), so a `null` here is refused.
+	indexes = [item.index for item in speechSequence if isinstance(item, IndexCommand)]
+	text = "".join(item for item in speechSequence if isinstance(item, str))
+	_send("utter", [text, indexes[-1] if indexes else None])
+
+
+def _onIndex(synth=None, index=None, **kwargs):
+	_send("reached", index)
 
 
 def _onCancel(**kwargs):
@@ -280,6 +315,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		filter_speechSequence.register(_markEnd)
 		pre_speech.register(_onSpeech)
 		speechCanceled.register(_onCancel)
+		synthDriverHandler.pre_synthSpeak.register(_onSynthSpeak)
+		synthDriverHandler.synthIndexReached.register(_onIndex)
 		tones.decide_beep.register(_onBeep)
 		nvwave.decide_playWaveFile.register(_onSound)
 		core.postNvdaStartup.register(_onStarted)

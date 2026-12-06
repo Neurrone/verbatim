@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
 use verbatim_scenario::speech::Line;
-use verbatim_world::format::{Act, Action as WorldAction, Key, Line as WorldLine};
+use verbatim_world::format::{
+    Act, Action as WorldAction, Key, Line as WorldLine, Speech, WorldTime,
+};
 
 use crate::recorder::{Clock, Input};
 use crate::scenario_file::{says, spoken};
@@ -44,6 +46,12 @@ pub(crate) enum Did {
     Said(u32),
     /// It cancelled its speech.
     Cancel,
+    /// Its synthesizer was given an utterance: its text and its last index.
+    Utter(String, u32),
+    /// Its synthesizer reached an index, as far as it was heard.
+    Reached(u32),
+    /// Its synthesizer was cancelled.
+    Silenced,
     /// It played a sound.
     Sound(String),
     /// It played a tone: its hertz and milliseconds.
@@ -239,6 +247,44 @@ impl Log {
     }
 }
 
+/// The utterances NVDA's synthesizer was given and has not finished, each
+/// a world line once it is heard to its end or cut off.
+#[derive(Debug, Default)]
+struct Utterances(Vec<(Speech, u32)>);
+
+impl Utterances {
+    /// Takes what the synthesizer did at `t`, and answers the lines of the
+    /// utterances that it ended.
+    fn did(&mut self, t: WorldTime, did: &Did) -> Vec<Speech> {
+        match did {
+            Did::Utter(text, last) => {
+                let text = text.clone();
+                let speech = Speech {
+                    t,
+                    text,
+                    heard: None,
+                };
+                self.0.push((speech, *last));
+                Vec::new()
+            }
+            // An index inside an utterance ends none.
+            Did::Reached(index) => {
+                let ends = self.0.iter().position(|(_, last)| last == index);
+                let ended = ends.map(|at| self.0.remove(at).0);
+                ended
+                    .map(|speech| Speech {
+                        heard: Some(t),
+                        ..speech
+                    })
+                    .into_iter()
+                    .collect()
+            }
+            Did::Silenced => self.0.drain(..).map(|(speech, _)| speech).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// A recording run's NVDA and its capture's connection, ended when this is
 /// dropped.
 pub(crate) struct Nvda {
@@ -363,6 +409,7 @@ impl Nvda {
             version: String::new(),
         };
         let reader = BufReader::new(reader?);
+        let mut utterances = Utterances::default();
         thread::spawn(move || {
             // A read fails only when the process has ended, as a killed one
             // does, and would fail again.
@@ -383,7 +430,11 @@ impl Nvda {
                                 "NVDA did something to an application that could not be recorded: {why}"
                             )));
                         }
-                        _ => {}
+                        did => {
+                            for speech in utterances.did(clock.at(entry.at), did) {
+                                recorder.tell(&WorldLine::Speech(speech))?;
+                            }
+                        }
                     }
                     Ok(entry)
                 });
@@ -626,6 +677,35 @@ mod tests {
             tone,
         ];
         assert_eq!(log.speech(0..4), expected);
+    }
+
+    #[test]
+    fn an_utterance_is_heard_to_its_last_index_or_cut_off() {
+        let mut utterances = Utterances::default();
+        let mut did = |t, line: &str| {
+            let entry = Entry::parse(line).expect("a line");
+            utterances.did(WorldTime(t), &entry.did)
+        };
+        let speech = |t, text: &str, heard: Option<u64>| Speech {
+            t: WorldTime(t),
+            text: text.to_owned(),
+            heard: heard.map(WorldTime),
+        };
+        assert_eq!(did(10, r#"[1,"utter",["one  ",2]]"#), []);
+        assert_eq!(did(20, r#"[2,"reached",1]"#), []);
+        // The next utterance can be given before the last index's report.
+        assert_eq!(did(30, r#"[3,"utter",["two  ",4]]"#), []);
+        assert_eq!(
+            did(40, r#"[4,"reached",2]"#),
+            [speech(10, "one  ", Some(40))]
+        );
+        assert_eq!(did(50, r#"[5,"utter",["",5]]"#), []);
+        assert_eq!(
+            did(60, r#"[6,"silenced",null]"#),
+            [speech(30, "two  ", None), speech(50, "", None)]
+        );
+        assert_eq!(did(70, r#"[7,"reached",4]"#), []);
+        assert!(Entry::parse(r#"[8,"utter",["three",null]]"#).is_err());
     }
 
     #[test]

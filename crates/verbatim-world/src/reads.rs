@@ -461,12 +461,27 @@ impl<'a> View<'a> {
         let raised = |t, read: &Option<Element>| {
             let began = read.as_ref().and_then(|read| read.began);
             let props = read.as_ref().map(|read| &read.props);
-            let selected = props.and_then(|props| props.get("SelectionItemIsSelected"));
-            let selected = selected.is_some_and(|is| is.plain == Value::Bool(true));
+            let read_true = |name| {
+                let value = props.and_then(|props| props.get(name));
+                value.is_some_and(|is| is.plain == Value::Bool(true))
+            };
+            let (selected, focused) = (
+                read_true("SelectionItemIsSelected"),
+                read_true("HasKeyboardFocus"),
+            );
+            // Whether the focus went to another element since the read.
+            let mut left = false;
             self.raised(began.unwrap_or(t), |kind| {
-                // That it was selected is no news of one that was read as selected.
-                let known = selected && is_called(kind, "SelectionItem_ElementSelected");
-                by_element(kind, id) && !known
+                let focus = is_called(kind, "AutomationFocusChanged");
+                if !by_element(kind, id) {
+                    left |= focus;
+                    return false;
+                }
+                // That it was selected, or gained the focus it has kept since,
+                // is no news of one that was read so.
+                let known = (selected && is_called(kind, "SelectionItem_ElementSelected"))
+                    || (focused && focus && !left);
+                !known
             })
         };
         let elements = &self.world.elements;
@@ -475,7 +490,7 @@ impl<'a> View<'a> {
     }
 
     /// Whether an event from this source came after `t` and by now.
-    fn raised(&self, t: WorldTime, source: impl Fn(&EventKind) -> bool) -> bool {
+    fn raised(&self, t: WorldTime, mut source: impl FnMut(&EventKind) -> bool) -> bool {
         let events = &self.world.events;
         let from = events.partition_point(|event| event.t <= t);
         let mut since = events[from..].iter().take_while(|event| event.t <= self.at);

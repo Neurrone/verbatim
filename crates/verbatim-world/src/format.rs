@@ -108,6 +108,8 @@ pub enum Line {
     End(StepEnd),
     /// The reader started, became ready, or exited.
     Reader(Reader),
+    /// An utterance the reader's synthesizer was given.
+    Speech(Speech),
     /// The clipboard changed.
     Clipboard(Clipboard),
 }
@@ -951,6 +953,22 @@ pub enum ReaderEvent {
     Ready,
     /// It exited.
     Exited,
+}
+
+/// An utterance the reader that ran gave its synthesizer, with when it was
+/// heard to its end: a reference synthesizer says it for as long as it took
+/// from `t` to `heard` (Claude, 2026-12-06).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Speech {
+    /// When the synthesizer was given it.
+    pub t: WorldTime,
+    /// Its text: every piece of text in it, joined as given.
+    pub text: String,
+    /// When the synthesizer reached its end, `null` when it was cut off
+    /// first.
+    #[serde(deserialize_with = "required")]
+    pub heard: Option<WorldTime>,
 }
 
 /// The clipboard's text.

@@ -359,16 +359,20 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
 /// out then, during whatever comes next, so the failure is logged with
 /// that consequence named, and the next call reads the window's state
 /// afresh before doing anything. A restored window that is not already in
-/// front is minimized first, without activating another window
-/// (`SW_SHOWMINNOACTIVE`), and restored once it is. `SW_MINIMIZE` would
-/// activate the next top-level window in Z order: in a local run on
-/// 2026-10-17 that was the taskbar, whose Start button Verbatim then
-/// announced. `SetForegroundWindow` alone succeeds only while the agent
-/// may set the foreground, which it may only after injecting the last
-/// input (`books/dev/src/how-to/troubleshooting.md`, "Windows' foreground lock
-/// keeps launched applications behind"). msinfo32 is such a window: it
-/// ignores the minimized show state it is launched with and opens restored
-/// and inactive (found 2026-10-09). Such a window is logged, at info.
+/// front is set as the foreground as it is, which `SetForegroundWindow`
+/// accepts while the agent may set the foreground: only after it injected
+/// the last input (`books/dev/src/how-to/troubleshooting.md`, "Windows'
+/// foreground lock keeps launched applications behind"). Minimizing it
+/// first held Notepad's interface thread for about 0.8 s, long enough that
+/// NVDA's watchdog cancelled its calls and NVDA read the document through
+/// MSAA, as "edit" (Claude, 2026-12-06). Refused, the window is minimized
+/// first, without activating another window (`SW_SHOWMINNOACTIVE`), and
+/// restored once it is. `SW_MINIMIZE` would activate the next top-level
+/// window in Z order: in a local run on 2026-10-17 that was the taskbar,
+/// whose Start button Verbatim then announced. msinfo32 is such a window:
+/// it ignores the minimized show state it is launched with and opens
+/// restored and inactive (found 2026-10-09). Such a window is logged, at
+/// info.
 ///
 /// The answer is the window in front, or the step that failed. When
 /// `SetForegroundWindow` refuses and the window is not in front, the call
@@ -391,13 +395,28 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
     let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
     // SAFETY: GetForegroundWindow has no preconditions.
     let in_front = unsafe { GetForegroundWindow() } == window;
+    // SAFETY: tolerates any handle; a stale one fails.
+    if !in_front && !is_minimized(window) && unsafe { SetForegroundWindow(window) }.as_bool() {
+        steps.set_foreground = Some(started.elapsed());
+        // SAFETY: GetForegroundWindow has no preconditions.
+        let in_front = wait::until(
+            || unsafe { GetForegroundWindow() } == window,
+            MINIMIZE_LIMIT,
+        );
+        steps.log(window, started, true, in_front);
+        return if in_front {
+            ForegroundOutcome::InFront
+        } else {
+            ForegroundOutcome::NotInFront { limit_ms }
+        };
+    }
     if !in_front && !is_minimized(window) {
         let info = window_info(window);
         tracing::info!(
             class = info.class,
             image = info.image,
             title = info.title,
-            "a window to bring forward was restored and not in front; minimized before it is restored"
+            "a window to bring forward was restored and not in front, and the agent may not set the              foreground; minimized before it is restored"
         );
         // SAFETY: tolerates any handle; the minimize is posted to the
         // window's thread, and false means it was not posted.

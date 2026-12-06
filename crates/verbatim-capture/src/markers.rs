@@ -1,7 +1,7 @@
 //! What drives a recorded run tells the recorder, a line of JSON each: the
 //! recording's markers (`docs/design/rewrite/scenarios.md`, "The recording's
-//! markers"), as the world's own `step`, `end`, `reader`, `key` and `act`
-//! lines with their times on the recording's clock, and `{"helper": pid}`
+//! markers"), as the world's own `step`, `end`, `reader`, `key`, `act` and
+//! `speech` lines with their times on the recording's clock, and `{"helper": pid}`
 //! when the reader's in-process helper registered in a process.
 
 use serde::Deserialize;
@@ -63,7 +63,7 @@ impl Markers {
                 self.acts.push(act);
                 Ok(Vec::new())
             }
-            Line::Key(_) | Line::Reader(_) => Ok(vec![line]),
+            Line::Key(_) | Line::Reader(_) | Line::Speech(_) => Ok(vec![line]),
             _ => Err("the line is the recorder's own".to_owned()),
         }
     }
