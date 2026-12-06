@@ -14,6 +14,7 @@
 //! `slow <ms>`, `slow-patterns <ms>`, `refuse-text <on|off>`,
 //! `flood <count> <interval_ms> [name|text|new-values|repeated-values|new-shows]`,
 //! `answer-property <property id> <fail|empty|usual>`,
+//! `answer-acc-role <fail|empty|usual>`,
 //! `answer-parent <id> <fail|none|usual> [<after>]`,
 //! `slow-parent <id> <ms> [<after>]`, `slow-acc-parent <id> <ms>`,
 //! `fail-acc-parent <id>`, `move <id> <left> <top> <width> <height>`,
@@ -268,6 +269,11 @@ pub(crate) enum Command {
     /// answers as usual again; one property at a time, the last named.
     /// UIA-only.
     AnswerProperty(i32, PropertyAnswer),
+    /// `answer-acc-role fail`, `... empty` or `... usual`: from now on
+    /// every object's `accRole` fails (`E_FAIL`), answers an empty value
+    /// (`VT_EMPTY`), as an object with no role does, or answers as usual
+    /// again: `answer-property`'s counterpart for MSAA's role. MSAA-only.
+    AnswerAccRole(PropertyAnswer),
     /// `answer-parent <id> fail`, `... none` or `... usual`, optionally
     /// followed by a count, `after`: node `id`'s provider answers its next
     /// `after` `Navigate(Parent)` calls as usual, and every one after them
@@ -521,13 +527,18 @@ fn flood(rest: &str) -> Option<Command> {
 /// answered.
 fn answer_property(rest: &str) -> Option<Command> {
     let (property, answer) = rest.split_once(' ')?;
-    let answer = match answer.trim() {
-        "fail" => PropertyAnswer::Fail,
-        "empty" => PropertyAnswer::Empty,
-        "usual" => PropertyAnswer::Usual,
-        _ => return None,
-    };
+    let answer = property_answer(answer)?;
     Some(Command::AnswerProperty(property.parse().ok()?, answer))
+}
+
+/// How a property is answered: `fail`, `empty` or `usual`.
+fn property_answer(word: &str) -> Option<PropertyAnswer> {
+    match word.trim() {
+        "fail" => Some(PropertyAnswer::Fail),
+        "empty" => Some(PropertyAnswer::Empty),
+        "usual" => Some(PropertyAnswer::Usual),
+        _ => None,
+    }
 }
 
 /// `answer-parent`'s arguments, a node's id, how its parent is answered,
@@ -647,6 +658,7 @@ pub(crate) fn parse_command(line: &str) -> Option<Command> {
             _ => None,
         },
         "answer-property" => answer_property(rest),
+        "answer-acc-role" => property_answer(rest).map(Command::AnswerAccRole),
         "answer-parent" => answer_parent(rest),
         "slow-parent" | "slow-acc-parent" | "fail-acc-parent" => parent_step(verb, rest),
         "move" => {

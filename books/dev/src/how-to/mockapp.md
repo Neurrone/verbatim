@@ -186,6 +186,10 @@ parses them.
   answer `VT_EMPTY`, or answer as usual again; one property at a time.
   UIA fills an event's cache after the event's command is acknowledged,
   so a test keeps an answer set until the event has arrived.
+- `answer-acc-role <fail|empty|usual>` (MSAA only) makes every
+  object's `accRole` fail, answer `VT_EMPTY`, as an object with no role
+  does, or answer as usual again: `answer-property`'s counterpart for
+  MSAA's role.
 - `answer-parent <id> <fail|none|usual> [<after>]` (UIA only) makes that
   node's provider answer `Navigate(Parent)` failing with `E_FAIL`, with no
   parent, or as usual again, after first answering `after` such calls as

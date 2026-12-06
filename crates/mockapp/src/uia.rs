@@ -398,6 +398,7 @@ pub(crate) fn apply_command(tree: &SharedTree, hwnd: HWND, command: Command) -> 
         | Command::SlowPatterns(_)
         | Command::RefuseText(_)
         | Command::AnswerProperty(..)
+        | Command::AnswerAccRole(_)
         | Command::Hold
         | Command::HoldMessage(_)
         | Command::Release

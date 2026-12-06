@@ -140,6 +140,18 @@ fn disable_client(tree: &SharedTree, hwnd: HWND) {
     }
 }
 
+/// How every object answers `accRole` (`answer-acc-role`).
+static ROLE_ANSWER: std::sync::Mutex<crate::stdin::PropertyAnswer> =
+    std::sync::Mutex::new(crate::stdin::PropertyAnswer::Usual);
+
+/// Has every object answer `accRole` as `answer` says from now on
+/// (`answer-acc-role`).
+pub(crate) fn answer_acc_role(answer: crate::stdin::PropertyAnswer) {
+    *ROLE_ANSWER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = answer;
+}
+
 /// The custom `idObject` mockapp answers `WM_GETOBJECT` with for `index`,
 /// letting events address any node directly. Always positive, since
 /// negative values are reserved for the standard object identifiers
@@ -435,6 +447,7 @@ pub(crate) fn apply_command(tree: &SharedTree, hwnd: HWND, command: Command) -> 
         | Command::SlowPatterns(_)
         | Command::RefuseText(_)
         | Command::AnswerProperty(..)
+        | Command::AnswerAccRole(_)
         | Command::Hold
         | Command::HoldMessage(_)
         | Command::Release
@@ -745,7 +758,7 @@ mod handler {
     use windows::core::{BSTR, Result as WinResult};
     use windows_core::{Error, implement};
 
-    use super::{role_to_msaa, states_to_msaa};
+    use super::{ROLE_ANSWER, role_to_msaa, states_to_msaa};
     use crate::hits;
     use crate::tree::SharedTree;
 
@@ -960,6 +973,16 @@ mod handler {
             alive(&self.tree, (self.index, self.generation))?;
             let target = resolve_child(&self.tree, self.index, varchild)
                 .ok_or_else(|| Error::from_hresult(S_FALSE))?;
+            match *ROLE_ANSWER
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+            {
+                crate::stdin::PropertyAnswer::Fail => {
+                    return Err(windows::Win32::Foundation::E_FAIL.into());
+                }
+                crate::stdin::PropertyAnswer::Empty => return Ok(VARIANT::default()),
+                crate::stdin::PropertyAnswer::Usual => {}
+            }
             let guard = self
                 .tree
                 .lock()

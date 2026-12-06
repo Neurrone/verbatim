@@ -642,6 +642,11 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         acknowledge("applied");
         return true;
     }
+    if let Command::AnswerAccRole(answer) = command {
+        msaa::answer_acc_role(answer);
+        acknowledge("applied");
+        return true;
+    }
     if let Command::Hold = command {
         hits::hold_next();
         acknowledge("applied");
