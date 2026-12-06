@@ -376,18 +376,26 @@ mod tests {
     use super::*;
 
     /// A folder of one test's own under the system temp folder, named for
-    /// the test and this process, so no two tests or runs share one. It is
-    /// created empty, failing if it already exists, and removed when the
-    /// test ends; a failure to remove it fails the test. A test that failed
-    /// leaves its folder for inspection.
+    /// the test and this process, and removed when the test ends; a failure
+    /// to remove it fails the test. A test that failed leaves its folder for
+    /// inspection, which a later run whose process has the same number
+    /// would meet, so the folder is the first of the test's names, numbered
+    /// from 0, that creating it makes: creating a folder fails if one is
+    /// there, so no two tests or runs ever share one.
     pub(crate) struct TempRoot(PathBuf);
 
     impl TempRoot {
         pub(crate) fn new(name: &str) -> Self {
-            let root =
-                std::env::temp_dir().join(format!("verbatim-config-{name}-{}", std::process::id()));
-            fs::create_dir(&root).expect("create the test's own temp folder");
-            Self(root)
+            let base = format!("verbatim-config-{name}-{}", std::process::id());
+            for number in 0_u32.. {
+                let root = std::env::temp_dir().join(format!("{base}-{number}"));
+                match fs::create_dir(&root) {
+                    Ok(()) => return Self(root),
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) => panic!("create the test's own temp folder: {error}"),
+                }
+            }
+            unreachable!("a run leaves fewer folders than there are numbers")
         }
     }
 
@@ -405,6 +413,16 @@ mod tests {
                 fs::remove_dir_all(&self.0).expect("remove the test's temp folder");
             }
         }
+    }
+
+    /// A folder a failed run left, whose process had this one's number, is
+    /// passed over and kept.
+    #[test]
+    fn a_temp_folder_a_failed_run_left_is_passed_over() {
+        let left = TempRoot::new("left-behind");
+        let next = TempRoot::new("left-behind");
+        assert_ne!(*left, *next);
+        assert!(left.is_dir() && next.is_dir());
     }
 
     fn temp_root(name: &str) -> TempRoot {
