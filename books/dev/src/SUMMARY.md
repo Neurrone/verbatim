@@ -69,6 +69,7 @@
   - [verbatim-reader-rules](reference/crates/verbatim-reader-rules.md)
   - [verbatim-outpost-logic](reference/crates/verbatim-outpost-logic.md)
   - [verbatim-listener-logic](reference/crates/verbatim-listener-logic.md)
+  - [verbatim-api-matrix](reference/crates/verbatim-api-matrix.md)
   - [verbatim-faults](reference/crates/verbatim-faults.md)
   - [verbatim-win32](reference/crates/verbatim-win32.md)
   - [verbatim-uia](reference/crates/verbatim-uia.md)

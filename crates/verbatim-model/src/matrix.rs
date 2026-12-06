@@ -1,0 +1,365 @@
+//! The real-API matrix's file, `matrix.txt` beside this crate
+//! (`docs/design/rewrite/scenarios.md`, "The real-API matrix"): a row per
+//! batch step, read, event and act, each with one cell per interface.
+//!
+//! [`parse`] turns the file into [`Row`]s once; [`check`] holds them to the
+//! four lists they mirror ([`members`]) and to the phase files a planned
+//! cell names. The unit test below runs it on the file itself, and
+//! `cargo xtask ci` reads the parsed rows for the test modules and the live
+//! quirks they name.
+//!
+//! The format, one row a block:
+//!
+//! - A heading line, at the start of a line: the row's kind (`step`,
+//!   `read`, `event` or `act`) and its name as the build names it.
+//! - Seven lines indented by two spaces, one per column in [`COLUMNS`]'
+//!   order, `<column>: <cell>`.
+//! - Then any number of `live: <heading>` lines, also indented.
+//!
+//! A line starting with `#` is a comment; blank lines are ignored.
+
+use crate::act::Act;
+use crate::event_kind::EVENT_KINDS;
+use crate::peer::batch::OpKind;
+use crate::property::PROPERTIES;
+
+/// The columns, in their order in each row.
+pub const COLUMNS: [&str; 7] = [
+    "uia",
+    "uia-remote",
+    "msaa",
+    "messages",
+    "ia2",
+    "java",
+    "office",
+];
+
+/// The column a `supported contract` cell may stand in.
+pub const CONTRACT_COLUMN: &str = "uia-remote";
+
+/// What a row names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RowKind {
+    /// A batch step, by its [`OpKind`].
+    Step,
+    /// A property, by its id in the property table.
+    Read,
+    /// An event kind.
+    Event,
+    /// An act outside the batch, by its [`Act`].
+    Act,
+}
+
+impl RowKind {
+    /// The word a row's heading starts with.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Step => "step",
+            Self::Read => "read",
+            Self::Event => "event",
+            Self::Act => "act",
+        }
+    }
+
+    fn parse(word: &str) -> Option<Self> {
+        [Self::Step, Self::Read, Self::Event, Self::Act]
+            .into_iter()
+            .find(|kind| kind.word() == word)
+    }
+
+    /// The outcomes a supported cell's test module holds one test of each
+    /// (`docs/design/rewrite/scenarios.md`, "How each supported cell is
+    /// tested").
+    #[must_use]
+    pub const fn outcomes(self) -> &'static [&'static str] {
+        match self {
+            Self::Read => &["value", "missing", "gone"],
+            Self::Step => &["value", "gone", "hang"],
+            Self::Event => &["delivered", "order"],
+            Self::Act => &["effect", "gone"],
+        }
+    }
+}
+
+/// One cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Tested by the matrix crate's module of this path, such as
+    /// `uia::read_name`.
+    Supported {
+        /// The module's path in the matrix crate.
+        module: String,
+    },
+    /// Tested by the remote-program contract suite.
+    SupportedContract,
+    /// To be filled in a phase.
+    Planned {
+        /// The phase, a file's stem in `docs/roadmap/`.
+        phase: String,
+    },
+    /// Never filled.
+    NotApplicable {
+        /// Why.
+        reason: String,
+    },
+}
+
+/// One row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    /// What it names.
+    pub kind: RowKind,
+    /// The name, as the build names it.
+    pub name: String,
+    /// Its heading's line, counted from 1.
+    pub line: usize,
+    /// One cell per column, in [`COLUMNS`]' order.
+    pub cells: [Status; 7],
+    /// The headings of `books/dev/src/reference/uia-bugs.md` its `live:`
+    /// lines name.
+    pub live: Vec<String>,
+}
+
+/// The four lists' members, in the order the file holds them: the steps,
+/// the property table, the event kinds and the acts.
+#[must_use]
+pub fn members() -> Vec<(RowKind, String)> {
+    let steps = OpKind::ALL
+        .iter()
+        .map(|kind| (RowKind::Step, format!("{kind:?}")));
+    let reads = PROPERTIES
+        .iter()
+        .map(|entry| (RowKind::Read, format!("{:?}", entry.id)));
+    let events = EVENT_KINDS
+        .iter()
+        .map(|entry| (RowKind::Event, format!("{:?}", entry.kind)));
+    let acts = Act::ALL
+        .iter()
+        .map(|act| (RowKind::Act, format!("{act:?}")));
+    steps.chain(reads).chain(events).chain(acts).collect()
+}
+
+/// A row being read: its heading, and the lines of its block so far.
+struct Block<'a> {
+    heading: &'a str,
+    line: usize,
+    body: Vec<(usize, &'a str)>,
+}
+
+/// The file's rows, and a problem line for each line that does not parse,
+/// `matrix.txt:<line>: <problem>`. A row with a problem is left out.
+#[must_use]
+pub fn parse(text: &str) -> (Vec<Row>, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut blocks: Vec<Block<'_>> = Vec::new();
+    for (number, line) in (1_usize..).zip(text.lines()) {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(body) = line.strip_prefix("  ") {
+            match blocks.last_mut() {
+                Some(block) => block.body.push((number, body)),
+                None => problems.push(format!(
+                    "matrix.txt:{number}: an indented line before any row's heading"
+                )),
+            }
+        } else {
+            blocks.push(Block {
+                heading: line,
+                line: number,
+                body: Vec::new(),
+            });
+        }
+    }
+    let rows = blocks
+        .into_iter()
+        .filter_map(|block| match parse_row(&block) {
+            Ok(row) => Some(row),
+            Err(mut found) => {
+                problems.append(&mut found);
+                None
+            }
+        })
+        .collect();
+    (rows, problems)
+}
+
+fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
+    let at = block.line;
+    let mut problems = Vec::new();
+    let heading = block.heading.split_once(' ').and_then(|(word, name)| {
+        let name_ok = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric());
+        RowKind::parse(word)
+            .filter(|_| name_ok)
+            .map(|kind| (kind, name))
+    });
+    let Some((kind, name)) = heading else {
+        return Err(vec![format!(
+            "matrix.txt:{at}: a row's heading is `step`, `read`, `event` or `act` and a name, not `{}`",
+            block.heading
+        )]);
+    };
+    let mut lines = block.body.iter();
+    let mut cells = Vec::with_capacity(COLUMNS.len());
+    for column in COLUMNS {
+        let Some(&(number, line)) = lines.next() else {
+            problems.push(format!(
+                "matrix.txt:{at}: row `{} {name}` has no `{column}` cell",
+                kind.word()
+            ));
+            break;
+        };
+        match line.split_once(": ") {
+            Some((found, cell)) if found == column => match parse_cell(column, cell) {
+                Ok(cell) => cells.push(cell),
+                Err(problem) => problems.push(format!("matrix.txt:{number}: {problem}")),
+            },
+            _ => problems.push(format!(
+                "matrix.txt:{number}: row `{} {name}` has `{line}` where its `{column}` cell goes",
+                kind.word()
+            )),
+        }
+    }
+    let mut live = Vec::new();
+    for &(number, line) in lines {
+        match line.strip_prefix("live: ") {
+            Some(heading) if !heading.trim().is_empty() => live.push(heading.to_owned()),
+            _ => problems.push(format!(
+                "matrix.txt:{number}: after its seven cells a row holds only `live: <heading>` lines, not `{line}`"
+            )),
+        }
+    }
+    let cells: [Status; 7] = match cells.try_into() {
+        Ok(cells) if problems.is_empty() => cells,
+        _ => return Err(problems),
+    };
+    Ok(Row {
+        kind,
+        name: name.to_owned(),
+        line: at,
+        cells,
+        live,
+    })
+}
+
+fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
+    if let Some(reason) = cell.strip_prefix("not applicable, ") {
+        if reason.trim().is_empty() {
+            return Err(format!("the `{column}` cell gives no reason"));
+        }
+        return Ok(Status::NotApplicable {
+            reason: reason.to_owned(),
+        });
+    }
+    if let Some(phase) = cell.strip_prefix("planned ") {
+        if phase.is_empty() || !phase.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+            return Err(format!(
+                "`{phase}` in the `{column}` cell is not a phase's name"
+            ));
+        }
+        return Ok(Status::Planned {
+            phase: phase.to_owned(),
+        });
+    }
+    if cell == "supported contract" {
+        if column != CONTRACT_COLUMN {
+            return Err(format!(
+                "`supported contract` stands only in the `{CONTRACT_COLUMN}` column, not `{column}`"
+            ));
+        }
+        return Ok(Status::SupportedContract);
+    }
+    if let Some(module) = cell.strip_prefix("supported ") {
+        let path_ok = module.split("::").all(|part| {
+            part.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        });
+        if !path_ok {
+            return Err(format!(
+                "`{module}` in the `{column}` cell is not a module's path"
+            ));
+        }
+        return Ok(Status::Supported {
+            module: module.to_owned(),
+        });
+    }
+    Err(format!(
+        "the `{column}` cell `{cell}` is none of `supported <module>`, `supported contract`, `planned <phase>` and `not applicable, <reason>`"
+    ))
+}
+
+/// Every problem with the file `text`, one line each: a line that does not
+/// parse, a member of the four lists with no row, a row that is no member
+/// or is there twice, rows out of the lists' order, and a planned cell
+/// whose phase is not one of `phases`, the stems of the files in
+/// `docs/roadmap/`.
+#[must_use]
+pub fn check(text: &str, phases: &[&str]) -> Vec<String> {
+    let (rows, mut problems) = parse(text);
+    let members = members();
+    for (kind, name) in &members {
+        if !rows
+            .iter()
+            .any(|row| row.kind == *kind && row.name == *name)
+        {
+            problems.push(format!("matrix.txt: no row `{} {name}`", kind.word()));
+        }
+    }
+    for (place, row) in rows.iter().enumerate() {
+        let key = (row.kind, row.name.clone());
+        if !members.contains(&key) {
+            problems.push(format!(
+                "matrix.txt:{}: `{} {}` is no member of its list",
+                row.line,
+                row.kind.word(),
+                row.name
+            ));
+        }
+        if rows
+            .iter()
+            .take(place)
+            .any(|other| other.kind == row.kind && other.name == row.name)
+        {
+            problems.push(format!(
+                "matrix.txt:{}: `{} {}` is a second row of one member",
+                row.line,
+                row.kind.word(),
+                row.name
+            ));
+        }
+        for (column, cell) in COLUMNS.iter().zip(&row.cells) {
+            if let Status::Planned { phase } = cell
+                && !phases.contains(&phase.as_str())
+            {
+                problems.push(format!(
+                    "matrix.txt:{}: `{} {}`'s `{column}` cell plans phase `{phase}`, which has no file in docs/roadmap/",
+                    row.line,
+                    row.kind.word(),
+                    row.name
+                ));
+            }
+        }
+    }
+    // Once every member has one row and nothing else, a row whose place
+    // holds another member is out of order.
+    if problems.is_empty()
+        && let Some((row, _)) = rows
+            .iter()
+            .zip(&members)
+            .find(|(row, (kind, name))| row.kind != *kind || row.name != *name)
+    {
+        problems.push(format!(
+            "matrix.txt:{}: `{} {}` is out of the lists' order: steps, reads, events and acts, each in its list's order",
+            row.line,
+            row.kind.word(),
+            row.name
+        ));
+    }
+    problems
+}
+
+#[cfg(test)]
+mod tests;

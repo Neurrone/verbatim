@@ -400,6 +400,12 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   they are whole batches, `Batch::desktop` and `Batch::filters`, which Core's
   driver sends.
 
+## The real-API matrix
+
+`matrix.txt`, beside the crate's sources, holds a row per batch step, read, event and act, each with a cell per interface ([the design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/scenarios.md#the-real-api-matrix)). Its rows mirror four lists, each complete by construction or by its table's exhaustive match: `peer::batch::OpKind::ALL`, which the steps' macro writes; the property table, `PROPERTIES`; the event kinds, `EVENT_KINDS`; and the acts outside the batch, `act::Act::ALL`, which its macro writes. A row is named by the variant's own name.
+
+The module `matrix` reads the file: `parse` turns it into `Row`s, each with its `RowKind`, its seven cells, each a `Status`, in `COLUMNS`' order and its `live:` headings, and `check` gives one line per problem: a line that does not parse, a member with no row, a row that is no member or is there twice, rows out of the lists' order, and a planned phase that is not among the phases given. A unit test runs `check` on the file with the phases the roadmap's index links to, each a file in `docs/roadmap/`, since `cargo xtask docs` holds every link to resolve; `cargo xtask ci` reads the rows for the test modules of [verbatim-api-matrix](verbatim-api-matrix.md) and the `live:` headings.
+
 ## Time limits
 
 The limits a slow application is waited for by, in one place for the

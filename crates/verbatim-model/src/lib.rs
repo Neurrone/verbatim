@@ -49,6 +49,7 @@
 // The derive of `peer::NamesIds` names this crate by its own name.
 extern crate self as verbatim_model;
 
+pub mod act;
 pub mod batch;
 mod calls;
 pub mod class;
@@ -59,6 +60,7 @@ pub mod hung;
 mod key_seq;
 mod limits;
 pub mod matcher;
+pub mod matrix;
 pub mod peer;
 pub mod property;
 pub mod protocol;

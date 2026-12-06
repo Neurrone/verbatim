@@ -94,6 +94,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
     (
         Tier::Windows,
         &[
+            // The real-API matrix's tests.
+            "verbatim-api-matrix",
             "verbatim-app",
             "verbatim-audio-wasapi",
             "verbatim-capture",

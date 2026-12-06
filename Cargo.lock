@@ -1892,6 +1892,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-api-matrix"
+version = "0.1.0"
+dependencies = [
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-app"
 version = "0.1.0"
 dependencies = [

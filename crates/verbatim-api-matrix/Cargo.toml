@@ -1,0 +1,13 @@
+[package]
+name = "verbatim-api-matrix"
+description = "The real-API matrix's tests: one targeted call through Verbatim's Windows Platform per outcome of each supported cell"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

@@ -112,6 +112,7 @@ mod coverage;
 mod docs;
 mod items;
 mod ledger;
+mod matrix;
 mod ownership;
 mod plan;
 mod port_list;
@@ -507,6 +508,8 @@ fn ci() -> ExitCode {
     check("long-lived state against its ledger", ledger::check(root));
     println!("xtask ci: sealed records");
     check("sealed records", sealing::check(root));
+    println!("xtask ci: the real-API matrix's test modules");
+    check("the real-API matrix's test modules", matrix::check(root));
     println!("xtask ci: recorded worlds");
     check("recorded worlds", worlds::check(root));
     // The determinism rule needs the covered crates, which only the graph

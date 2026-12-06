@@ -16,6 +16,8 @@ serde_json.workspace = true
 verbatim-world.workspace = true
 # The scenario files' check, and the suite the groups are planned from.
 verbatim-scenario.workspace = true
+# The real-API matrix's file, parsed for its scan.
+verbatim-model.workspace = true
 
 # Everything else is used only by the Windows-only commands, which
 # `src/main.rs` gates on `cfg(windows)`; on any other host xtask builds only
@@ -28,7 +30,6 @@ serde.workspace = true
 verbatim-agent.workspace = true
 verbatim-control.workspace = true
 verbatim-e2e.workspace = true
-verbatim-model.workspace = true
 # The terminal conformance runner (`cargo xtask
 # regenerate-terminal-conformance-expectations`) reads real terminals as
 # Verbatim does, by the batches Core's terminal reader writes

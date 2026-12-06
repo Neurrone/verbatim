@@ -1,6 +1,6 @@
 # Scenarios, recordings and the real-API matrix
 
-The format, the runner's NVDA runs and live runs, and the files' checks are built ([the crate's guide](../../../books/dev/src/reference/crates/verbatim-scenario.md)); the headless replay is built but for `accept`; the converter and the real-API matrix are not, and what else is marked planned below is written with the first scenario that needs it (Claude, 2026-12-04).
+The format, the runner's NVDA runs and live runs, and the files' checks are built ([the crate's guide](../../../books/dev/src/reference/crates/verbatim-scenario.md)); the headless replay is built but for `accept`; the real-API matrix's file, its rows' check and its test crate's scan are built, every cell planned or not applicable; the contract suite's check and the converter are not, and what else is marked planned below is written with the first scenario that needs it (Claude, 2026-12-04).
 
 The skeleton phase's design of the scenario file, the recording's markers, named fixtures, the files a scenario produces, how the runner finds scenarios, how today's scenarios convert, and the real-API matrix's file with its build check. The rules it serves are [the design](design.md)'s "Scenarios and recordings", "World capture", "Verifying extensions" and "Three kinds of test", and [the testing standard](../../../books/dev/src/reference/testing.md); they are not repeated here.
 
@@ -247,7 +247,7 @@ The converter lists a scenario for an agent to finish, naming the log line, when
 
 ### The file
 
-`crates/verbatim-model/matrix.txt` (planned), beside the lists its rows mirror, in the same line-based form. A row per batch step, read, event and act, each a block: a heading line naming its kind and its name as the model names it, then one line per column, in a fixed order:
+`crates/verbatim-model/matrix.txt`, beside the lists its rows mirror, in the same line-based form. A row per batch step, read, event and act, each a block: a heading line naming its kind and its name as the model names it, then one line per column, in a fixed order:
 
 ```text
 read Name
@@ -277,7 +277,7 @@ In `cargo xtask ci`, on every host:
 
 ### How each supported cell is tested
 
-The tests are in `crates/verbatim-api-matrix` (planned), a Windows-specific, GPL-tier test crate classed in `xtask/src/tiers.rs`, run by the matrix job on GitHub's Windows runners, x64 and ARM64, and locally under the desktop rules, with no Verbatim running. Each test makes one targeted call through Verbatim's Windows `Platform`, against mockapp's scripted provider for each outcome and against a real application where a supported application uses the cell. The outcomes each row kind requires, one test each:
+The tests are in `crates/verbatim-api-matrix`, a Windows-specific, GPL-tier test crate classed in `xtask/src/tiers.rs`, run by the matrix job on GitHub's Windows runners, x64 and ARM64, and locally under the desktop rules, with no Verbatim running. Each test makes one targeted call through Verbatim's Windows `Platform`, against mockapp's scripted provider for each outcome and against a real application where a supported application uses the cell. The outcomes each row kind requires, one test each:
 
 - A read: `value` (the parsed answer against the target's known value), `missing` (a property not supported parses to its miss variant, never a default) and `gone` (an element no longer available).
 - A step: `value`, `gone`, and `hang` where it calls into the application (mockapp's hang mode, ending in the step's timeout outcome).

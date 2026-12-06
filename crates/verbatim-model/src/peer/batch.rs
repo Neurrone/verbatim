@@ -344,6 +344,13 @@ macro_rules! steps {
             $( $(#[$doc])* $step($answer), )+
         }
 
+        impl OpKind {
+            /// Every kind, in declaration order, from the one list that
+            /// declares them: the real-API matrix's step rows
+            /// ([`crate::matrix`]).
+            pub const ALL: &'static [OpKind] = &[$( OpKind::$step, )+];
+        }
+
         impl Op {
             /// Its kind.
             #[must_use]
