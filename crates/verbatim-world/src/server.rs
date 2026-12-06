@@ -111,6 +111,12 @@ impl Server {
         &self.misses
     }
 
+    /// The recording served.
+    #[must_use]
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
     /// Logs what the reader never did in the units over by `now`, or in
     /// every unit for `None`.
     fn judge(&mut self, now: SimTime, over_by: Option<SimTime>) {

@@ -34,11 +34,11 @@ const SWITCHING_AGAIN: &str = recording!("focus/scenarios/switching_windows/worl
 const CARET: &str = recording!("editable_text/scenarios/notepad_caret/world-1");
 const CARET_AGAIN: &str = recording!("editable_text/scenarios/notepad_caret/world-2");
 
-/// The one miss of each `notepad_caret` run: Verbatim reads the MSAA client
-/// object of Notepad's document window, which has its own UI Automation
-/// provider. NVDA drops every win event of such a window
-/// (`nvda/source/IAccessibleHandler/__init__.py`, line 577), so the recorder
-/// reads no MSAA object there but the caret's.
+/// The one miss of each `notepad_caret` run, at the MSAA focus event of
+/// Notepad's document window: the readers read the provider fact through the
+/// window's MSAA client object; removed when they read it from the window.
+/// NVDA asks the window itself (`UiaHasServerSideProvider`), and the recorder
+/// reads no MSAA object of a window with a provider but the caret's.
 const CARET_MISSES: [&str; 2] = [
     "notepad_caret, world 1, before step 1: missing from the recording: at 15.909 s, \
      Read(object { object: ObjectId { hwnd: Hwnd(58851466), object: -4, child: 0 } }): \
@@ -83,10 +83,6 @@ fn spoken(world: &str, said: &[(&str, u64)]) -> String {
 /// speech is the only speech after a key.
 fn replay(world: &str) -> Replay {
     let mut replay = Replay::new(world).expect("the recording loads");
-    let loaded = World::load(world).expect("the recording loads");
-    let held = loaded.steps().filter(|step| step.reads_nothing());
-    let held: Vec<_> = held.map(|step| step.n).collect();
-    HELD_STEPS.set(held);
     replay.keyboard.focus_text = |_| FocusTextKind::None;
     replay.keyboard.command = |_, _| Resolved::Refused(Refused::Unbound);
     // Notepad is in front in each recording's setup.
@@ -191,17 +187,14 @@ fn the_setup_of_notepad_caret_replays() {
 /// What the steps missed, but for the held-step limit ([`held_step_limit`]).
 fn missed(replay: &Replay) -> Vec<Miss> {
     let mut misses = replay.misses();
-    let held = HELD_STEPS.with_borrow(Clone::clone);
+    let server = replay.server.borrow();
+    let held = server.world().steps().filter(|step| step.reads_nothing());
+    let held: Vec<_> = held.map(|step| step.n).collect();
     misses.retain(|miss| {
         miss.step.is_some()
             && !(miss.step.is_some_and(|n| held.contains(&n)) && held_step_limit(miss))
     });
     misses
-}
-
-thread_local! {
-    /// The steps of the recording replayed last that hold a key.
-    static HELD_STEPS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Whether a miss in a step that holds a key is of the held-step limit
@@ -908,8 +901,11 @@ fn cuts(replay: &Replay) -> Vec<Option<u32>> {
 
 /// NVDA says the presentable part of what is entered and gained (`nvda.txt`):
 /// the walk meets nothing below the desktop as File Explorer comes forward, so
-/// Core cuts and enters its window; holding Down Arrow enters nothing; Notepad
-/// in front is cut and entered again.
+/// Core cuts and enters its window; Notepad in front is cut and entered
+/// again. The step that holds Down Arrow commits no focus over the converted
+/// worlds, which judge what changed in it stale until it ends, so it is not
+/// judged until the scenario is recorded again (decision 2 of the light
+/// recorder's design, Dickson's).
 #[test]
 fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
     for world in [SWITCHING, SWITCHING_AGAIN] {

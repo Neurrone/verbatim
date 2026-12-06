@@ -154,9 +154,9 @@ pub struct Header {
     /// The same for custom annotation types.
     pub custom_annotations: BTreeMap<String, i32>,
     /// What a property left out of an element's `props` or an event's
-    /// `cached` is. A recorder reads every property each time, and nearly
-    /// all of them are ones the element does not support; a world with none
-    /// here leaves out what was not read.
+    /// `cached` is: the value, read of the desktop's element, of a property
+    /// an event's sender comes with that the element does not support. A
+    /// property left out and not named here was not read.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub defaults: BTreeMap<String, Property>,
 }

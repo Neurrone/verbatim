@@ -1,7 +1,7 @@
 //! UI Automation itself: the client, its elements as one call reads them,
-//! and every event of every application. It makes raw calls of its own,
-//! never through `verbatim-uia`, so that a misreading there is found at
-//! replay rather than recorded.
+//! and the events NVDA registers for, which `uia/events.rs` registers. It
+//! makes raw calls of its own, never through `verbatim-uia`, so that a
+//! misreading there is found at replay rather than recorded.
 
 use std::collections::BTreeMap;
 
