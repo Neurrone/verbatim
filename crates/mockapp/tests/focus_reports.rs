@@ -2345,7 +2345,10 @@ fn a_focused_element_of_another_process_is_not_read_further() {
     other.send("set-focus btn1");
     outpost.read_focus_as(other_client.focused().live().element());
     common::reset_hits(other_hwnd);
-    let (outcome, _) = outpost.current_focus();
+    // This checks a UIA focus read, independently of backend discovery.
+    let (outcome, _, probes) =
+        outpost.current_focus_probed(verbatim_model::request::WindowVerdict::Uia);
+    assert!(probes.is_empty(), "the request carries its UIA verdict");
     assert_eq!(
         outcome,
         common::outpost::FocusOutcome::NotThere,
