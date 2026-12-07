@@ -12,8 +12,8 @@ builds:
 git submodule update --init third_party/espeak-ng
 ```
 
-A new git worktree needs none of this once the hook under
-["Worktrees"](#worktrees) is installed.
+A new git worktree is set up by `tools/worktree-setup.sh` instead
+(["Worktrees"](#worktrees)).
 
 The `nvda` submodule is reference material and stays optional; the
 command above fetches only eSpeak NG. Building eSpeak NG also needs CMake
@@ -363,17 +363,30 @@ scenario made it 9.6 GB.
 
 ### Worktrees
 
-A new worktree builds at once, with no other setup. Git's post-checkout
-hook runs `tools/worktree-setup.sh`, which clones the eSpeak NG submodule
-from the main tree's copy and copies the main tree's builds of third-party
+A new worktree is set up by `sh tools/worktree-setup.sh`, run in it
+before its first build. The script clones the eSpeak NG submodule from
+the main tree's copy and copies the main tree's builds of third-party
 crates, so that Cargo compiles only this repository's own. On a Dev Drive
 the copies take seconds and share their disk space with the originals.
-Install the hook once per clone, by adding this line to
+It is safe to run again at any time, in a worktree or the main checkout:
+the submodule update does nothing once it is checked out, and a worktree whose `target\debug` already holds a build gets no
+copies, because copies laid over a build replace its third-party crates
+under its own crates, which then fail to load (`can't find crate`). A
+build that needs eSpeak NG in a worktree that was never set up fails,
+naming the script.
+
+Git's post-checkout hook runs the script when `git worktree add` checks
+out a new worktree. Install it once per clone, by adding this line to
 `.git/hooks/post-checkout`:
 
 ```
 [ ! -f tools/worktree-setup.sh ] || sh tools/worktree-setup.sh "$@"
 ```
+
+Claude Code's agent worktrees never run it: Claude Code makes each with
+`git worktree add --no-checkout` and fills it with `git reset --hard`, and
+neither runs post-checkout. A subagent in its own worktree therefore runs
+the script itself, first.
 
 wxWidgets and eSpeak NG are built once, in the main tree's `target`, and
 every worktree uses them.

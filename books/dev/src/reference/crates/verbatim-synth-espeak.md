@@ -27,8 +27,8 @@ Everything else is the `SynthDriver` trait.
 
 Building. `build.rs` runs eSpeak NG's own CMake build through the `cmake`
 crate, which needs CMake installed and uses Visual Studio's generator. It
-fails with the `git submodule update --init third_party/espeak-ng`
-command to run when the submodule is missing. Only the C parts are
+fails with the command to run, `sh tools/worktree-setup.sh`, when the
+submodule is missing. Only the C parts are
 built: mbrola, sonic, pcaudio, the C++ speech player, asynchronous
 output, and the tests are off, and the Klatt synthesizer is on, so
 nothing is needed beyond the C runtime the Rust build already uses. The

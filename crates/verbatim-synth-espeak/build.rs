@@ -60,7 +60,7 @@ fn main() {
     let source = manifest.join("../../third_party/espeak-ng");
     assert!(
         source.join("CMakeLists.txt").is_file(),
-        "eSpeak NG's source is missing at {}; run `git submodule update --init third_party/espeak-ng`",
+        "eSpeak NG's source is missing at {}; run `sh tools/worktree-setup.sh` in this checkout",
         source.display()
     );
     for watched in [
