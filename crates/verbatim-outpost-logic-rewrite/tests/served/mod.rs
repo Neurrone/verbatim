@@ -81,6 +81,21 @@ pub struct Served {
     pub now: u64,
 }
 
+impl Drop for Served {
+    /// The test's end: every effect was taken and asserted.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test that already failed is not failed again: a second panic would abort every test"
+    )]
+    fn drop(&mut self) {
+        let unasserted = self.bench.unasserted();
+        assert!(
+            std::thread::panicking() || unasserted.is_empty(),
+            "effects no assertion read: {unasserted:#?}"
+        );
+    }
+}
+
 impl Served {
     pub fn new(now: u64) -> Self {
         Self::over("", now)
@@ -94,7 +109,10 @@ impl Served {
             now,
         };
         served.input(Input::Due);
-        served.bench.did();
+        assert_eq!(
+            shape(&served.bench.effects().take()),
+            ["Started(0)", "Started(1)"]
+        );
         served
     }
 

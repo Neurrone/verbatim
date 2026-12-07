@@ -23,6 +23,7 @@ use std::collections::BTreeSet;
 
 use served::{Served, focus, read_text, shape};
 use verbatim_model::event_kind::EventKind;
+use verbatim_model::peer::batch::NodeRead;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
     Barrier, BatchStep, Descendants, Done, Missing, Op, Ping, Point, Read, Results, StepOutcome,
@@ -32,7 +33,9 @@ use verbatim_model::peer::fixtures::text;
 use verbatim_model::peer::{
     Answer, CancelReason, Id, IdRef, Item, Keeper, Outcome, Part, Token, Told,
 };
-use verbatim_model::{Backend, WindowHandle};
+use verbatim_model::property::PropertyValues;
+use verbatim_model::request::{NodeWindow, ProgramOf};
+use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
 
@@ -113,7 +116,7 @@ fn what_an_answer_does_not_name_is_released_with_it() {
     served.send(1, vec![step(focus()), line()]);
     served.work();
     let did = ["Gave(0, Steps(1))", "sent 1 final"];
-    assert_eq!(shape(&served.bench.did()), did);
+    assert_eq!(shape(&served.bench.effects().take()), did);
     // The node, and where its line starts; not the ends of what was read.
     assert_eq!((held(&served).len(), served.bench.kept(READING)), (2, 2));
 
@@ -125,7 +128,7 @@ fn what_an_answer_does_not_name_is_released_with_it() {
         "sent 2 final",
         "Gave(0, Release(2, 0))",
     ];
-    assert_eq!(shape(&served.bench.did()), did);
+    assert_eq!(shape(&served.bench.effects().take()), did);
     assert_eq!((held(&served).len(), served.bench.kept(READING)), (4, 4));
 }
 
@@ -153,11 +156,21 @@ fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
     served.work();
     served.send(3, vec![step(focus())]);
     served.work();
-    served.bench.did();
+    let did = [
+        &["Gave(0, Steps(20))"][..],
+        &["Gave(1, Register(20))"][..],
+        &["sent 20 item"][..],
+        &["Gave(1, Release(0, 1))"][..],
+        &["sent 20 item"; 62][..],
+        &["Gave(1, Release(0, 1))"; 62][..],
+        &["Gave(0, Steps(3))"][..],
+    ]
+    .concat();
+    assert_eq!(shape(&served.bench.effects().take()), did);
     let cancel = served.bench.cancel(3, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     let released = [Did::Gave(READING, Given::Release(1, 0))];
-    assert_eq!(served.bench.did(), released);
+    assert_eq!(served.bench.effects(), released);
     assert_eq!(held(&served), [node.id()]);
 }
 
@@ -170,7 +183,10 @@ fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root()
     let (worker, ran) = served.bench.run(0).expect("a job");
     served.input(Input::Completed(worker, ran));
     // It waits at its barrier for the second, which hangs.
-    served.bench.did();
+    assert_eq!(
+        shape(&served.bench.effects().take()),
+        ["Gave(0, Steps(1))", "Gave(0, Steps(2))"]
+    );
     let cancel = served.bench.cancel(2, CancelReason::ForegroundStop);
     served.input(Input::Core(cancel));
     let did = [
@@ -178,7 +194,7 @@ fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root()
         Did::Abandoned(READING),
         Did::Gave(NEXT, Given::Steps(1)),
     ];
-    assert_eq!(served.bench.did(), did);
+    assert_eq!(served.bench.effects(), did);
     served.work();
     let steps = outcomes(&mut served);
     let [StepOutcome::Done(Done::Read(node)), barrier, last] = steps.as_slice() else {
@@ -205,13 +221,22 @@ fn an_event_merged_into_a_newer_one_releases_its_element() {
         served.heard(20, EventKind::UiaPropertyChanged);
     }
     served.work();
-    served.bench.did();
+    let did = [
+        &["Gave(0, Steps(20))"][..],
+        &["Gave(1, Register(20))"][..],
+        &["sent 20 item"][..],
+        &["Gave(1, Release(0, 1))"][..],
+        &["sent 20 item"; 62][..],
+        &["Gave(1, Release(0, 1))"; 62][..],
+    ]
+    .concat();
+    assert_eq!(shape(&served.bench.effects().take()), did);
     let caret = EventKind::UiaTextSelectionChanged;
     served.heard(20, caret);
-    assert_eq!(served.bench.did(), []);
+    assert_eq!(served.bench.effects(), []);
     served.heard(20, caret);
     let released = [Did::Gave(REGISTERING, Given::Release(0, 1))];
-    assert_eq!(served.bench.did(), released);
+    assert_eq!(served.bench.effects(), released);
     let ack = served.bench.hold(1, &[node.id()]);
     served.input(Input::Core(ack));
     let [newer] = elements(&mut served).try_into().expect("one event");
@@ -292,7 +317,7 @@ fn no_two_objects_ever_share_an_id() {
     let mut ids: Vec<_> = elements(&mut served).iter().map(IdRef::id).collect();
     assert_eq!(ids.len(), 2);
     // The reading worker, its successor, and the successor's own.
-    for number in [3, 5, 7] {
+    for (number, reading, next) in [(3, 0, 2), (5, 2, 3), (7, 3, 4)] {
         let done = served.ask(number, vec![options(), options()]);
         for done in &done {
             let Done::Descendants(found) = done else {
@@ -306,6 +331,12 @@ fn no_two_objects_ever_share_an_id() {
             .bench
             .cancel(number + 1, CancelReason::ForegroundStop);
         served.input(Input::Core(cancel));
+        let stopped = [
+            Did::Gave(reading, Given::Steps(number + 1)),
+            Did::Started(next),
+            Did::Abandoned(reading),
+        ];
+        assert_eq!(served.bench.effects(), stopped, "{number}");
     }
     let distinct: BTreeSet<_> = ids.iter().collect();
     assert_eq!((ids.len(), distinct.len()), (20, 20));
@@ -330,11 +361,25 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
     served.send(3, vec![read(&old), read(&new)]);
     served.work();
     let steps = outcomes(&mut served);
-    assert!(
-        matches!(
-            steps.as_slice(),
-            [StepOutcome::NotThere(_), StepOutcome::Done(_)]
-        ),
-        "{steps:?}"
-    );
+    // The old one is not there, and the new one is read, named by the
+    // reading worker's next number.
+    let window = NodeWindow {
+        handle: WindowHandle(31),
+        top_level: WindowHandle(30),
+        root_owner: WindowHandle(30),
+        process: Some(Pid(8120)),
+        program: ProgramOf::Owner(Pid(8120)),
+        thread: 8124,
+        desktop: false,
+    };
+    let read = NodeRead {
+        node: IdRef::sent(Id::mint(Keeper::Worker(0), 2), Some(window)),
+        window,
+        values: PropertyValues::default(),
+    };
+    let expected = [
+        StepOutcome::NotThere(Missing::Object),
+        StepOutcome::Done(Done::Read(read)),
+    ];
+    assert_eq!(text(&steps), text(&expected));
 }

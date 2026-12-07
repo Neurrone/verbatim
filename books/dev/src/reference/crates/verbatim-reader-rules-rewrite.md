@@ -138,7 +138,10 @@ only a worker can open, so a root can make no call.
 With the feature `world`, `WorldPlatform` answers the same calls from
 [verbatim-world](verbatim-world.md), and `Bench` runs a root's workers for a
 test, lists every effect, and counts the new connections its platforms make
-(`Bench::connections`, calls of `window_element`). `tests/conformance.rs` holds `WorldPlatform` to a
+(`Bench::connections`, calls of `window_element`). `Bench::effects` hands a
+test the effects so far as an `Effects`, which counts as read once compared;
+`Bench::unasserted` names those dropped unread and any never taken, which
+each rig's end checks is empty. `tests/conformance.rs` holds `WorldPlatform` to a
 recorded world. An element of the world released while its root steps
 (`world::stepping`) panics, as does a recorded process neither refused nor
 given its creation time (`world::running`), a broken record.
