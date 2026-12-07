@@ -133,13 +133,15 @@ prints one line per hit, with the file, the line and the pattern, and
 says whether the hit is exact or a prompt. Exact hits fail it: a
 merge-conflict marker in any tracked file, a catch-all error arm such as
 `Err(_)`, a backticked repository path that does not exist, a dated
-amendment note, and an arrow in prose. Prompts never fail it, since only
+amendment note, and an arrow or a box-drawing character in prose. Prompts never fail it, since only
 a reader can judge them: a default such as `unwrap_or` outside tests,
 expected speech in a `snapshot.txt` or an end-to-end scenario that no
 `nvda.txt` or experiment holds, a backticked symbol no Rust or Python
-file defines, a figure no test or experiment holds, and a citation of a
-crate the roadmap's "Replaced and removed" list deletes. Each hit is
-fixed, or answered in the builder's report. It builds nothing beyond
+file names, a figure no test or experiment holds, and a citation of a
+crate the roadmap's "Replaced and removed" list deletes. An exact hit is
+fixed; a prompt is fixed or answered in the builder's report. A moved
+line counts as added, so moving a file asks its mover to fix what the
+patterns find in it. It builds nothing beyond
 xtask and takes a few seconds.
 
 ### What cargo xtask ci runs

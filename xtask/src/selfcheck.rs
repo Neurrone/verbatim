@@ -23,7 +23,8 @@
 //!   seven of `<`, `>` or `|` followed by a space or the line's end, and a
 //!   line of exactly seven `=` in a file that holds one of those.
 //! - A catch-all error arm: `Err(_)`, `Err(..)` or `Err(_name)` in Rust
-//!   code, outside comments and strings, tests included.
+//!   code, outside comments and strings, tests included, unless the arm
+//!   has a guard.
 //! - A backticked repository path that does not exist, in a Rust comment or
 //!   a Markdown line: a span `cargo xtask docs` reads as a path
 //!   ([`crate::docs::repository_path`]) naming no tracked file or folder and
@@ -33,8 +34,13 @@
 //!   optional `on`, `in`, colon or bracket between), or after `update`,
 //!   `amendment`, `addendum`, `correction` or `note`.
 //! - An arrow in prose: `->`, `<-`, `=>`, a Unicode arrow or a box-drawing
-//!   character outside code spans and fenced blocks, in a Rust comment or
-//!   a Markdown line.
+//!   character outside code spans and fenced blocks (those of a Rust
+//!   file's comments too), in a Rust comment or a Markdown line.
+//!
+//! Only Rust and Markdown files, and `snapshot.txt`, are read for the
+//! patterns of the added lines; another file's comments are not. A moved
+//! line is an added line, so moving a file asks its mover to fix what the
+//! patterns find in it.
 //!
 //! The prompts:
 //!
@@ -44,8 +50,9 @@
 //!   is the builder's answer.
 //! - Expected speech found in no NVDA capture: a `say` or `cut` line added
 //!   to a scenario's `snapshot.txt`, and each literal text of at least
-//!   three characters in a string on an added line of an end-to-end
-//!   scenario (`crates/verbatim-e2e/src/scenarios/`) that calls `expect(`,
+//!   three characters in a string on an added line of a `speech().expect(`
+//!   call, to its closing bracket, in an end-to-end scenario
+//!   (`crates/verbatim-e2e/src/scenarios/`),
 //!   looked for as written in every `nvda.txt` and every file under
 //!   `experiments/`. Speech built from values or by helpers, and the
 //!   message identifiers the rewrite's Core tests assert, are not read.
@@ -302,19 +309,7 @@ pub fn run(rest: &[String]) -> ExitCode {
 fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
     let merge_base = check::merge_base(root, base)?;
     let changed = check::changed_since(root, &merge_base)?;
-    let diff = check::git(
-        root,
-        &[
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "-U0",
-            "--no-renames",
-            "--no-color",
-            "--no-ext-diff",
-            &merge_base,
-        ],
-    )?;
+    let diff = check::git(root, &diff_arguments(&merge_base))?;
     let added = added_lines(&diff);
     let tracked = check::git(root, &["ls-files", "-z"])?;
     let tracked: Vec<&str> = tracked.split('\0').filter(|f| !f.is_empty()).collect();
@@ -334,6 +329,9 @@ fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
         }
         corpus.files.insert(file.clone());
         let Ok(text) = fs::read_to_string(&path) else {
+            println!(
+                "xtask selfcheck: {file} is not UTF-8 text, so only its merge markers are read"
+            );
             continue;
         };
         if is_source(file) {
@@ -417,16 +415,38 @@ fn read_tracked(root: &Path, tracked: &[&str], corpus: &mut Corpus) -> Result<Ve
     Ok(hits)
 }
 
-/// The lines each file gains in `diff`, a `git diff -U0`, by file and
-/// line number in the new file.
+/// The arguments of the `git diff` whose added lines [`added_lines`]
+/// reads: no context, no renames, and the prefixes it reads, whatever the
+/// user's `diff.noprefix` or `diff.mnemonicPrefix` say.
+fn diff_arguments(base: &str) -> [&str; 11] {
+    [
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "-U0",
+        "--no-renames",
+        "--no-color",
+        "--no-ext-diff",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        base,
+        "--",
+    ]
+}
+
+/// The lines each file gains in `diff`, a `git diff -U0` with the
+/// prefixes `a/` and `b/`, by file and line number in the new file. A
+/// file's header runs from its `diff --git` line to its first hunk, so a
+/// changed line whose text starts as a header's does is not read as one.
 fn added_lines(diff: &str) -> BTreeMap<String, BTreeSet<usize>> {
     let mut added: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     let mut file: Option<String> = None;
-    let mut previous = "";
+    let mut in_header = false;
     for line in diff.lines() {
-        let header = previous.starts_with("--- ");
-        previous = line;
-        if header && let Some(path) = line.strip_prefix("+++ ") {
+        if line.starts_with("diff --git ") {
+            in_header = true;
+            file = None;
+        } else if in_header && let Some(path) = line.strip_prefix("+++ ") {
             file = path.strip_prefix("b/").map(str::to_owned);
         } else if let Some(hunk) = line.strip_prefix("@@ ")
             && let Some(file) = &file
@@ -436,6 +456,7 @@ fn added_lines(diff: &str) -> BTreeMap<String, BTreeSet<usize>> {
                 Some((start, count)) => (start.parse::<usize>(), count.parse::<usize>()),
                 None => (new.parse::<usize>(), Ok(1)),
             };
+            in_header = false;
             if let (Ok(start), Ok(count)) = (start, count) {
                 added
                     .entry(file.clone())
@@ -619,12 +640,21 @@ fn file_hits(
     let (lines, judge): (String, Box<Judge<'_>>) = match extension {
         Some("rs") => {
             let test_lines = waits::cfg_test_lines(text);
-            let e2e = file.starts_with(E2E_SCENARIOS);
+            let prose = comment_prose(text);
+            let speech = if file.starts_with(E2E_SCENARIOS) {
+                speech_calls(text)
+            } else {
+                Vec::new()
+            };
             (
                 text.to_owned(),
                 Box::new(move |index, raw| {
-                    let in_test = whole_test || test_lines.get(index).copied().unwrap_or(true);
-                    rust_line(raw, in_test, e2e, cites_doomed, corpus)
+                    let facts = LineFacts {
+                        in_test: whole_test || test_lines.get(index).copied().unwrap_or(true),
+                        in_speech_call: speech.get(index).copied().unwrap_or(false),
+                        prose: prose.get(index).copied().unwrap_or(false),
+                    };
+                    rust_line(raw, facts, cites_doomed, corpus)
                 }),
             )
         }
@@ -674,16 +704,82 @@ fn file_hits(
     hits
 }
 
-/// The hits of one line of Rust, `in_test` when it is test code, from an
-/// end-to-end scenario when `e2e`, and read for citations of the crates
-/// to be deleted when `cites_doomed`.
+/// What a line of Rust is, for [`rust_line`].
+#[derive(Clone, Copy)]
+struct LineFacts {
+    /// It is test code.
+    in_test: bool,
+    /// It is part of an end-to-end scenario's `speech().expect(` call.
+    in_speech_call: bool,
+    /// Its comment is prose, outside a fenced code block of the comments.
+    prose: bool,
+}
+
+/// For each line of Rust `text`, whether its comment is prose: it has a
+/// comment, and the comment is not in, or a fence of, a fenced code block,
+/// read as [`docs::without_fences`] reads Markdown.
+fn comment_prose(text: &str) -> Vec<bool> {
+    let comments: Vec<&str> = text
+        .lines()
+        .map(|raw| {
+            let code = waits::strip_comments(raw);
+            raw[code.len()..].trim_start_matches(['/', '!'])
+        })
+        .collect();
+    let unfenced = docs::without_fences(&comments.join("\n"));
+    let unfenced: Vec<&str> = unfenced.lines().collect();
+    comments
+        .iter()
+        .enumerate()
+        .map(|(index, comment)| {
+            !comment.trim().is_empty() && unfenced.get(index).is_some_and(|line| line == comment)
+        })
+        .collect()
+}
+
+/// For each line of Rust `text`, whether it is part of a
+/// `speech().expect(` call, from that text to the bracket that closes it.
+fn speech_calls(text: &str) -> Vec<bool> {
+    const CALL: &str = "speech().expect(";
+    let mut marks = Vec::new();
+    let mut depth = 0_i64;
+    for raw in text.lines() {
+        let bare = waits::strip_strings(&waits::strip_comments(raw));
+        let mut rest = bare.as_str();
+        let mut marked = depth > 0;
+        if depth == 0
+            && let Some(at) = bare.find(CALL)
+        {
+            rest = &bare[at + CALL.len() - 1..];
+            marked = true;
+        }
+        if marked {
+            for character in rest.chars() {
+                match character {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    _ => {}
+                }
+                if depth <= 0 {
+                    depth = 0;
+                    break;
+                }
+            }
+        }
+        marks.push(marked);
+    }
+    marks
+}
+
+/// The hits of one line of Rust, as `facts` describe it, read for
+/// citations of the crates to be deleted when `cites_doomed`.
 fn rust_line(
     raw: &str,
-    in_test: bool,
-    e2e: bool,
+    facts: LineFacts,
     cites_doomed: bool,
     corpus: &Corpus,
 ) -> Vec<(Pattern, String)> {
+    let in_test = facts.in_test;
     let mut hits = Vec::new();
     let code = waits::strip_comments(raw);
     let comment = raw[code.len()..].trim_start_matches(['/', '!']);
@@ -705,14 +801,14 @@ fn rust_line(
             hits.push((Pattern::DoomedCrate, doomed_detail(name)));
         }
     }
-    if e2e && code.contains("expect(") {
+    if facts.in_speech_call {
         for fragment in string_fragments(&code) {
             if !corpus.captures.contains(fragment) {
                 hits.push((Pattern::UncapturedSpeech, format!("{fragment:?}")));
             }
         }
     }
-    if code.len() < raw.len() {
+    if facts.prose && code.len() < raw.len() {
         let reads = Reads {
             paths: true,
             symbols: true,
@@ -808,7 +904,9 @@ fn catch_all_error_arm(code: &str) -> Option<String> {
                 && binding
                     .chars()
                     .all(|character| character.is_alphanumeric() || character == '_'));
-        if ignored {
+        // A guarded arm matches only the errors its guard names.
+        let guarded = inside[close + 1..].trim_start().starts_with("if ");
+        if ignored && !guarded {
             return Some(format!(
                 "`Err({binding})`: match the errors by name, or pass the error up"
             ));
@@ -1159,6 +1257,28 @@ mod tests {
     }
 
     #[test]
+    fn a_diff3_conflict_is_found_by_its_base_marker() {
+        let conflicted = format!(
+            "{} HEAD\nours\n{} parent of 1234567 (a commit)\nbase\n{}\ntheirs\n{} branch\n",
+            seven('<'),
+            seven('|'),
+            seven('='),
+            seven('>')
+        );
+        let lines: Vec<usize> = merge_markers("docs/roadmap.md", conflicted.as_bytes())
+            .into_iter()
+            .map(|hit| hit.line)
+            .collect();
+        assert_eq!(lines, [1, 3, 7, 5]);
+        // The base marker alone, as a rebase left it on main.
+        let base_only = format!("row\n{} parent of 1234567 (a commit)\nrow\n", seven('|'));
+        assert_eq!(
+            merge_markers("docs/roadmap.md", base_only.as_bytes()).len(),
+            1
+        );
+    }
+
+    #[test]
     fn merge_markers_are_found_in_any_file_and_a_lone_rule_of_equals_signs_is_not() {
         let conflicted = format!(
             "a\n{} HEAD\nours\n{}\ntheirs\n{} branch\n",
@@ -1188,6 +1308,8 @@ mod tests {
             .map(|(line, _)| *line)
             .collect();
         assert_eq!(arms, [2, 3, 4]);
+        let guarded = "fn f() { match r { Err(_) if gone(h) => {} Err(e) => return Err(e) } }\n";
+        assert_eq!(patterns("crates/a/src/lib.rs", guarded, &corpus), []);
         assert!(Pattern::CatchAllErrorArm.exact());
     }
 
@@ -1253,6 +1375,11 @@ mod tests {
             patterns("crates/a/src/lib.rs", source, &corpus),
             [(1, Pattern::Arrow)]
         );
+        let example = "//! A job:\n//!\n//! ```\n//! async fn job(cx: Cx) -> Result<(), GaveUp> {\n//! }\n//! ```\n//! Then a -> b.\nfn f() {}\n";
+        assert_eq!(
+            patterns("crates/a/src/lib.rs", example, &corpus),
+            [(7, Pattern::Arrow)]
+        );
     }
 
     #[test]
@@ -1298,10 +1425,13 @@ mod tests {
             ),
             [(3, Pattern::UncapturedSpeech)]
         );
-        let scenario = "fn s() {\n    scenario.speech().expect(&[\"alpha 2 of 4\"]);\n    scenario.speech().expect(&[&format!(\"{title} window gone\")]);\n}\n";
+        let scenario = "fn s() {\n    scenario.speech().expect(&[\"alpha 2 of 4\"]);\n    scenario.speech().expect(&[&format!(\"{title} window gone\")]);\n    scenario.speech().expect(&[\n        \"zebra on its own line\",\n    ]);\n    keys.send(&[\"tab\"]).expect(\"opens the second text box\");\n}\n";
         assert_eq!(
             patterns("crates/verbatim-e2e/src/scenarios/x.rs", scenario, &corpus),
-            [(3, Pattern::UncapturedSpeech)]
+            [
+                (3, Pattern::UncapturedSpeech),
+                (5, Pattern::UncapturedSpeech)
+            ]
         );
     }
 
@@ -1322,6 +1452,13 @@ mod tests {
             added,
             BTreeMap::from([("x.md".to_owned(), BTreeSet::from([2, 3, 4, 12]))])
         );
+        // A removed line reading `-- x` and an added one reading `++ y`
+        // are changed lines, not a header.
+        let lookalike = "diff --git a/z.md b/z.md\n--- a/z.md\n+++ b/z.md\n@@ -1 +1,2 @@\n--- x\n+++ y\n+z\n@@ -5 +6 @@\n-o\n+n\n";
+        assert_eq!(
+            added_lines(lookalike),
+            BTreeMap::from([("z.md".to_owned(), BTreeSet::from([1, 2, 6]))])
+        );
     }
 
     #[test]
@@ -1337,6 +1474,33 @@ mod tests {
             ]
         );
         assert!(doomed_crates("## Nothing here\n").is_err());
+    }
+
+    /// The added lines are found whatever prefixes the user's git
+    /// configuration gives a diff.
+    #[test]
+    fn the_added_lines_are_found_with_diff_prefixes_configured_away() {
+        let temp = verbatim_test_temp::TempFolder::new("xtask-selfcheck-prefix");
+        let root = temp.path();
+        let run = |git_args: &[&str]| {
+            check::git(root, git_args).unwrap_or_else(|error| panic!("{error}"))
+        };
+        run(&["init", "--quiet", "--initial-branch=main"]);
+        run(&["config", "user.email", "selfcheck@example.invalid"]);
+        run(&["config", "user.name", "selfcheck"]);
+        run(&["config", "commit.gpgsign", "false"]);
+        fs::write(root.join("a.md"), "one\n").expect("write");
+        run(&["add", "."]);
+        run(&["commit", "--quiet", "-m", "base"]);
+        let base = run(&["rev-parse", "HEAD"]);
+        fs::write(root.join("a.md"), "one\ntwo -> three\n").expect("write");
+        let expected = BTreeMap::from([("a.md".to_owned(), BTreeSet::from([2]))]);
+        for (key, value) in [("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true")] {
+            run(&["config", key, value]);
+            let diff = run(&diff_arguments(base.trim()));
+            assert_eq!(added_lines(&diff), expected, "{key}");
+            run(&["config", "--unset", key]);
+        }
     }
 
     /// The roadmap's own list names the crates its items delete, so the
@@ -1361,5 +1525,7 @@ mod tests {
                 .iter()
                 .any(|known| known == "verbatim-app" || known == "verbatim-e2e")
         );
+        // When the deletions land and the list changes, change the names
+        // this test pins to crates the list still deletes.
     }
 }
