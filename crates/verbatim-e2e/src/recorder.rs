@@ -10,6 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use verbatim_capture::clock::ClockFault;
 use verbatim_world::format::WorldTime;
 
 /// How long it may take to start, and to end, which it bounds itself at 60 s.
@@ -17,10 +18,8 @@ const LIMIT: Duration = Duration::from_secs(70);
 
 /// The recording's clock, as the recorder prints it once it records.
 #[derive(Clone, Copy, Debug, Deserialize)]
-pub(crate) struct Clock {
-    origin: i64,
-    frequency: i64,
-}
+#[serde(transparent)]
+pub(crate) struct Clock(verbatim_capture::clock::Clock);
 
 #[derive(Deserialize)]
 struct Ready {
@@ -28,11 +27,16 @@ struct Ready {
 }
 
 impl Clock {
-    /// The time in the world at `count` of the performance counter.
+    /// The time in the world at `count` of the performance counter. NVDA's
+    /// lines read before the recording began are at its start, and none can
+    /// be past what a world holds, which would be after 584,000 years.
     pub(crate) fn at(self, count: i64) -> WorldTime {
-        let since = i128::from(count - self.origin) * 1_000_000 / i128::from(self.frequency);
-        // Before the recording is its start.
-        WorldTime(u64::try_from(since).unwrap_or(0))
+        match self.0.at(count) {
+            Ok(t) => t,
+            Err(ClockFault::TooLate) => WorldTime(u64::MAX),
+            // Before the recording's start, the only other fault `at` answers.
+            Err(_) => WorldTime(0),
+        }
     }
 }
 

@@ -150,7 +150,8 @@ impl Text {
     /// the world issued, and [`Text::keeps`] found it inside this text.
     #[expect(
         clippy::map_err_ignore,
-        reason = "UTF-16 that does not decode says only that the span splits a character"
+        reason = "UTF-16 that does not decode says only that it holds a lone surrogate, which \
+                  a span that splits a character, or a recorded text with one, leaves"
     )]
     pub(crate) fn text(&self, span: Span, most: Option<u32>) -> Result<String, Why> {
         let end = most.map_or(span.1, |most| span.1.min(span.0.saturating_add(most)));

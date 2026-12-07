@@ -132,11 +132,6 @@ impl Live {
 }
 
 impl Objects for Live {
-    #[expect(
-        clippy::map_err_ignore,
-        reason = "a read that fails answers `Failure::Failed`, which carries no cause: the world \
-                  records only that the read failed, and the recorder logs no read's failure"
-    )]
     fn read(&mut self, id: ObjectId) -> std::result::Result<Msaa, Failure> {
         let hwnd = handle(id.hwnd);
         let began = Some(self.clock.now());
@@ -152,10 +147,11 @@ impl Objects for Live {
         let mut child = VARIANT::default();
         let (number, part) = (id.object.cast_unsigned(), id.child.cast_unsigned());
         // SAFETY: two local out-parameters; a stale address fails.
-        unsafe { AccessibleObjectFromEvent(hwnd, number, part, &raw mut object, &raw mut child) }
-            .map_err(|_| Failure::Failed)?;
+        failed(unsafe {
+            AccessibleObjectFromEvent(hwnd, number, part, &raw mut object, &raw mut child)
+        })?;
         let object = object.ok_or(Failure::Failed)?;
-        let own = i32::try_from(&child).map_err(|_| Failure::Failed)?;
+        let own = failed(i32::try_from(&child))?;
         let props = props(&object, &child);
         // SAFETY: a call on a live object.
         let focus = unsafe { object.accFocus() };
@@ -282,6 +278,16 @@ fn string(text: BSTR) -> Value {
     } else {
         Value::Text(String::from_utf16_lossy(&text))
     }
+}
+
+/// A read's failure as the world records it.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a read that fails answers `Failure::Failed`, which carries no cause: the world \
+              records only that the read failed, and the recorder logs no read's failure"
+)]
+fn failed<T, E>(read: std::result::Result<T, E>) -> std::result::Result<T, Failure> {
+    read.map_err(|_| Failure::Failed)
 }
 
 #[cfg(test)]

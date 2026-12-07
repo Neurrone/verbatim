@@ -156,10 +156,6 @@ fn watch_clipboard() -> windows::core::Result<()> {
 ///
 /// Returns a message if the thread cannot start, its priority is refused,
 /// or a hook is refused.
-#[expect(
-    clippy::map_err_ignore,
-    reason = "a failed receive says only that the thread ended, which the message names"
-)]
 pub fn spawn_hook_thread(
     priority: ThreadPriority,
     hooks: Vec<Hook>,
@@ -206,6 +202,12 @@ pub fn spawn_hook_thread(
         .name("verbatim-capture-winevent".to_owned())
         .spawn(run)
         .map_err(|error| format!("could not start the WinEvent thread: {error}"))?;
-    wait.recv()
-        .map_err(|_| "the WinEvent thread ended before it hooked".to_owned())?
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a failed receive says only that the thread ended, which the message names"
+    )]
+    let hooked = wait
+        .recv()
+        .map_err(|_| "the WinEvent thread ended before it hooked".to_owned());
+    hooked?
 }
