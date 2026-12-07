@@ -67,8 +67,7 @@ pub fn header(recorder: String, clock: &Clock) -> Result<Header> {
 
 /// A buffer up to its first null.
 fn string(buffer: &[u16]) -> String {
-    let end = buffer.iter().position(|unit| *unit == 0);
-    String::from_utf16_lossy(&buffer[..end.unwrap_or(buffer.len())])
+    String::from_utf16_lossy(super::until_null(buffer))
 }
 
 /// Where a value that Windows writes goes.
@@ -145,7 +144,7 @@ impl FileVersion {
         let path = HSTRING::from(path);
         // SAFETY: a name that outlives the call.
         let size = unsafe { GetFileVersionInfoSizeW(&path, None) };
-        let mut block = vec![0; size as usize];
+        let mut block = vec![0; crate::widths::count(size)];
         // SAFETY: as above, with a buffer of the size given.
         unsafe { GetFileVersionInfoW(&path, None, size, block.as_mut_ptr().cast()) }.ok()?;
         Some(Self(block))
@@ -181,7 +180,7 @@ impl FileVersion {
             .ok()?;
         let length = if binary { length / 2 } else { length };
         // SAFETY: that many characters of the resource, which `self` keeps.
-        Some(unsafe { std::slice::from_raw_parts(value.cast(), length as usize) })
+        Some(unsafe { std::slice::from_raw_parts(value.cast(), crate::widths::count(length)) })
     }
 }
 

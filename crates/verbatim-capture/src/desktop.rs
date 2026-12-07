@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 use verbatim_world::format::{GuiThread, Helper, Hwnd, Process, ProcessEvent, Window, WorldTime};
 use windows::Win32::Foundation::{
-    E_ACCESSDENIED, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM,
+    E_ACCESSDENIED, E_UNEXPECTED, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, RECT, WAIT_TIMEOUT,
+    WPARAM,
 };
 use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
@@ -43,10 +44,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsWindow, IsWindowVisible,
     SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXT,
 };
-use windows::core::{HRESULT, Owned, PWSTR, Result, s, w};
+use windows::core::{Error, HRESULT, Owned, PWSTR, Result, s, w};
 
 use crate::clock::Clock;
 use crate::facts::{Answer, Front, Windows};
+use crate::widths::{count, narrow, wide, wide_signed};
 
 mod machine;
 
@@ -57,18 +59,14 @@ const TIMEOUT: u32 = 2000;
 
 /// A window's handle.
 #[must_use]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "Verbatim runs on 64-bit Windows alone"
-)]
 pub fn handle(hwnd: Hwnd) -> HWND {
-    HWND(std::ptr::with_exposed_provenance_mut(hwnd.0 as usize))
+    HWND(std::ptr::with_exposed_provenance_mut(narrow(hwnd.0)))
 }
 
 /// A handle as the recording has it, none for a null one.
 #[must_use]
 pub fn window(hwnd: HWND) -> Option<Hwnd> {
-    (!hwnd.0.is_null()).then(|| Hwnd(hwnd.0.expose_provenance() as u64))
+    (!hwnd.0.is_null()).then(|| Hwnd(wide(hwnd.0.expose_provenance())))
 }
 
 /// This machine's Windows.
@@ -152,9 +150,9 @@ impl Windows for Machine {
                 let mut text = vec![0_u16; wparam];
                 let to = text.as_mut_ptr().expose_provenance().cast_signed();
                 let copied = ask(window, msg, wparam, to)?;
-                text.truncate(usize::try_from(copied).ok()? + 1);
+                text.truncate(usize::try_from(copied).ok()?.checked_add(1)?);
                 let bytes = text.iter().flat_map(|unit| unit.to_le_bytes());
-                Some((copied as i64, Some(bytes.collect())))
+                Some((wide_signed(copied), Some(bytes.collect())))
             }
             EM_GETSEL => {
                 let (mut start, mut end) = (0_u32, 0_u32);
@@ -162,9 +160,9 @@ impl Windows for Machine {
                 let to = (&raw mut end).expose_provenance().cast_signed();
                 let packed = ask(window, msg, from, to)?;
                 let selection = [start.to_le_bytes(), end.to_le_bytes()].concat();
-                Some((packed as i64, Some(selection)))
+                Some((wide_signed(packed), Some(selection)))
             }
-            _ => Some((ask(window, msg, wparam, 0)? as i64, None)),
+            _ => Some((wide_signed(ask(window, msg, wparam, 0)?), None)),
         }
     }
 
@@ -239,8 +237,8 @@ fn facts(hwnd: Hwnd, served: bool) -> Option<Window> {
         t: WorldTime(0),
         ended: None,
         hwnd,
-        class: String::from_utf16_lossy(&class[..named]),
-        text: String::from_utf16_lossy(&text[..length]),
+        class: String::from_utf16_lossy(class.get(..named)?),
+        text: String::from_utf16_lossy(text.get(..length)?),
         // SAFETY: as above.
         style: unsafe { GetWindowLongW(it, GWL_STYLE) }.cast_unsigned(),
         // SAFETY: as above.
@@ -303,20 +301,26 @@ fn input_desktop() -> Result<String> {
             None,
         )
     }?;
-    let end = name
-        .iter()
-        .position(|unit| *unit == 0)
-        .unwrap_or(name.len());
-    Ok(String::from_utf16_lossy(&name[..end]))
+    Ok(String::from_utf16_lossy(until_null(&name)))
 }
 
-/// A structure's size, as Windows takes it.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "each structure is a few bytes"
-)]
-fn size_of_it<T>() -> u32 {
-    size_of::<T>() as u32
+/// A buffer up to its first null, the whole of it with none.
+pub(crate) fn until_null(buffer: &[u16]) -> &[u16] {
+    let end = buffer.iter().position(|unit| *unit == 0);
+    buffer.split_at(end.unwrap_or(buffer.len())).0
+}
+
+/// A structure's size, as Windows takes it. A structure of 4 GB or more
+/// fails to build.
+const fn size_of_it<T>() -> u32 {
+    const {
+        let [a, b, c, d, rest @ ..] = size_of::<T>().to_le_bytes();
+        assert!(
+            matches!(rest, [0, 0, 0, 0]),
+            "a structure Windows takes is smaller than 4 GB"
+        );
+        u32::from_le_bytes([a, b, c, d])
+    }
 }
 
 fn gui_thread(tid: u32) -> GuiThread {
@@ -388,7 +392,10 @@ fn process(pid: u32) -> Result<(Owned<HANDLE>, Process)> {
     let buffer = PWSTR(image.as_mut_ptr());
     // SAFETY: a live handle, and a buffer of the length given.
     unsafe { QueryFullProcessImageNameW(*held, PROCESS_NAME_WIN32, buffer, &raw mut length) }?;
-    let image = String::from_utf16_lossy(&image[..length as usize]);
+    let image = image
+        .get(..count(length))
+        .ok_or_else(|| Error::from(E_UNEXPECTED))?;
+    let image = String::from_utf16_lossy(image);
     let mut machine = PROCESS_MACHINE_INFORMATION::default();
     let size = size_of_it::<PROCESS_MACHINE_INFORMATION>();
     // SAFETY: a live handle, and a local out-parameter of the size given.
@@ -464,11 +471,10 @@ fn clipboard_text() -> Result<Option<String>> {
         return Err(windows::core::Error::from_thread());
     }
     // SAFETY: as above.
-    let length = unsafe { GlobalSize(memory) } / size_of::<u16>();
+    let length = unsafe { GlobalSize(memory) } / 2;
     // SAFETY: the memory is locked and this long.
     let text = unsafe { std::slice::from_raw_parts(text, length) };
-    let end = text.iter().position(|unit| *unit == 0).unwrap_or(length);
-    let text = String::from_utf16_lossy(&text[..end]);
+    let text = String::from_utf16_lossy(until_null(text));
     // SAFETY: locked above. It answers an error for the last unlock.
     let _ = unsafe { GlobalUnlock(memory) };
     Ok(Some(text))

@@ -420,20 +420,22 @@ pub const EVENTS: [&str; 37] = [
 #[must_use]
 pub fn property_id(name: &str) -> Option<i32> {
     let index = PROPERTIES.iter().position(|listed| *listed == name)?;
-    Some(FIRST_PROPERTY + i32::try_from(index).ok()?)
+    FIRST_PROPERTY.checked_add(i32::try_from(index).ok()?)
 }
 
 /// An event's id, by its name in [`EVENTS`].
 #[must_use]
 pub fn event_id(name: &str) -> Option<i32> {
     let index = EVENTS.iter().position(|listed| *listed == name)?;
-    Some(FIRST_EVENT + i32::try_from(index).ok()?)
+    FIRST_EVENT.checked_add(i32::try_from(index).ok()?)
 }
 
 /// The name of an event, or its number when a newer Windows has given it.
 #[must_use]
 pub fn event(id: i32) -> String {
-    let index = usize::try_from(id - FIRST_EVENT).ok();
+    let index = id
+        .checked_sub(FIRST_EVENT)
+        .and_then(|index| usize::try_from(index).ok());
     let name = index.and_then(|index| EVENTS.get(index));
     name.map_or_else(|| id.to_string(), |name| (*name).to_owned())
 }

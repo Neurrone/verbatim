@@ -92,9 +92,9 @@ unsafe extern "system" fn deliver(
     tell(|here| {
         let mut hooks = here.hooks.iter();
         Some(Heard::Event(RawEvent {
-            hook: hooks.position(|one| *one == hook.0 as isize)?,
+            hook: hooks.position(|one| *one == hook.0.expose_provenance().cast_signed())?,
             event,
-            hwnd: hwnd.0 as isize,
+            hwnd: hwnd.0.expose_provenance().cast_signed(),
             object,
             child,
             thread,
@@ -121,7 +121,7 @@ fn install(hook: &Hook) -> Result<isize, String> {
     if installed.is_invalid() {
         return Err(format!("SetWinEventHook refused {hook:X?}"));
     }
-    Ok(installed.0 as isize)
+    Ok(installed.0.expose_provenance().cast_signed())
 }
 
 /// Asks for the clipboard's changes, which are posted to this thread.

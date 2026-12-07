@@ -486,7 +486,7 @@ impl<N: Clone> Round<N> {
 
     fn win(&mut self, t: WorldTime, raw: &RawEvent) -> Line {
         let object = ObjectId {
-            hwnd: Hwnd(raw.hwnd.cast_unsigned() as u64),
+            hwnd: Hwnd(crate::widths::wide(raw.hwnd.cast_unsigned())),
             object: raw.object,
             child: raw.child,
         };

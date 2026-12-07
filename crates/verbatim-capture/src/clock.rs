@@ -30,9 +30,11 @@ impl Clock {
     /// The time.
     #[must_use]
     pub fn now(&self) -> WorldTime {
-        let counted = i128::from(counter() - self.origin);
-        let microseconds = counted * 1_000_000 / i128::from(self.frequency);
-        WorldTime(u64::try_from(microseconds).unwrap_or(0))
+        let counted = i128::from(counter().saturating_sub(self.origin));
+        let microseconds = (counted.saturating_mul(1_000_000))
+            .checked_div(i128::from(self.frequency))
+            .and_then(|microseconds| u64::try_from(microseconds).ok());
+        WorldTime(microseconds.unwrap_or(0))
     }
 }
 

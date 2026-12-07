@@ -24,7 +24,7 @@ pub fn unmapped(client: &IUIAutomation6, events: &[(i32, i32)]) -> Result<u32> {
     let table = unsafe { client.ProxyFactoryMapping() }?;
     // SAFETY: as above.
     let count = unsafe { table.Count() }?;
-    let mut changed = 0;
+    let mut changed: u32 = 0;
     for index in 0..count {
         // SAFETY: as above, with an index inside the table.
         let entry = unsafe { table.GetEntry(index) }?;
@@ -54,7 +54,7 @@ pub fn unmapped(client: &IUIAutomation6, events: &[(i32, i32)]) -> Result<u32> {
             unsafe { table.RemoveEntry(index) }?;
             // SAFETY: as above.
             unsafe { table.InsertEntry(index, &entry) }?;
-            changed += 1;
+            changed = changed.saturating_add(1);
         }
     }
     Ok(changed)

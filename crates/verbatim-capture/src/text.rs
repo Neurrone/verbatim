@@ -265,7 +265,7 @@ impl<P: Provider> Asked<'_, P> {
     fn span(&mut self, range: &P::Range) -> Option<Span> {
         let before = self.provider.before(&self.document, range)?;
         let start = length(&self.provider.text(&before)?);
-        let end = start + length(&self.provider.text(range)?);
+        let end = start.checked_add(length(&self.provider.text(range)?))?;
         (end <= self.length).then_some(Span(start, end))
     }
 
@@ -374,7 +374,7 @@ impl<P: Provider> Asked<'_, P> {
     /// Where the characters begin. When the part has as many as it has code
     /// points, each is one, since no character is less.
     fn characters(&mut self, content: &[u16], from: &P::Range, part: Span) -> Option<Boundaries> {
-        let text = content.get(part.0 as usize..part.1 as usize)?;
+        let text = content.get(crate::widths::count(part.0)..crate::widths::count(part.1))?;
         let text = String::from_utf16(text).ok()?;
         let count = i32::try_from(text.chars().count()).ok()?;
         let (all, moved) = self.provider.next(from, Unit::Character, count)?;
@@ -387,12 +387,12 @@ impl<P: Provider> Asked<'_, P> {
         let mut at = part.0;
         let starts = text.chars().map(|character| {
             let start = at;
-            at += u32::from(character.len_utf16() == 2) + 1;
-            start
+            at = at.checked_add(u32::try_from(character.len_utf16()).ok()?)?;
+            Some(start)
         });
         Some(Boundaries::Part {
             span: part,
-            starts: starts.collect(),
+            starts: starts.collect::<Option<_>>()?,
         })
     }
 
@@ -427,7 +427,7 @@ impl<P: Provider> Asked<'_, P> {
                 break;
             }
             found.push((at, of(self.provider, &next)?));
-            at += text;
+            at = at.checked_add(text)?;
             range = next;
         }
         (at <= self.length).then_some((found, at))

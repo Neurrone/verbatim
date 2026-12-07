@@ -2,6 +2,29 @@
 //! run beside another screen reader (`docs/design/rewrite/design.md`, "World
 //! capture").
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+// Its Windows calls are made here until the shared safe wrappers take them
+// (`docs/design/lints-and-unsafe.md`, section 5, "Safe wrappers"), which is
+// open work in the skeleton phase.
+#![allow(unsafe_code)]
+
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -187,6 +210,10 @@ fn hear(uia: &mut Uia, clock: Clock, to: &mpsc::Sender<Message>) -> Result<(), S
 
 /// Passes on the driver's lines until they end, or waits `seconds`, then ends
 /// the process if the recording does not end in time.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "paces a recording without a driver, which records for the seconds asked"
+)]
 fn drive(seconds: Option<u64>, to: &mpsc::Sender<Message>, ended: &mpsc::Receiver<()>) {
     if let Some(seconds) = seconds {
         thread::sleep(Duration::from_secs(seconds));

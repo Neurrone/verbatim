@@ -75,18 +75,22 @@ pub const LOCAL_PROPERTIES: [&str; 8] = [
 /// UI Automation's number for a property's change.
 const PROPERTY_CHANGED: i32 = 20004;
 
-/// The ids of these events.
+/// The ids of these events, each of which UI Automation names, as a test
+/// checks of every list here.
 fn event_ids(events: &[&str]) -> Vec<i32> {
-    let ids = events.iter().map(|name| names::event_id(name));
-    ids.map(|id| id.expect("an event UI Automation names"))
+    events
+        .iter()
+        .filter_map(|name| names::event_id(name))
         .collect()
 }
 
-/// The ids of these properties.
+/// The ids of these properties, each of which UI Automation names, as a
+/// test checks of every list here.
 fn property_ids(properties: &[&str]) -> Vec<i32> {
-    let ids = properties.iter().map(|name| names::property_id(name));
-    ids.map(|id| id.expect("a property UI Automation names"))
-        .collect()
+    let ids = properties
+        .iter()
+        .filter_map(|name| names::property_id(name));
+    ids.collect()
 }
 
 /// Every event asked for, each with its property for a property's change
@@ -380,8 +384,23 @@ mod tests {
 
     use super::{
         CALLS, Call, GLOBAL_EVENTS, GLOBAL_PROPERTIES, GLOBAL_SCOPE, LOCAL_EVENTS,
-        LOCAL_PROPERTIES, LOCAL_SCOPE,
+        LOCAL_PROPERTIES, LOCAL_SCOPE, event_ids, property_ids,
     };
+
+    /// Every name asked for has its id, so that no list loses one.
+    #[test]
+    fn every_name_asked_for_has_an_id() {
+        for events in [&GLOBAL_EVENTS[..], &LOCAL_EVENTS[..]] {
+            assert_eq!(event_ids(events).len(), events.len(), "{events:?}");
+        }
+        for properties in [&GLOBAL_PROPERTIES[..], &LOCAL_PROPERTIES[..]] {
+            assert_eq!(
+                property_ids(properties).len(),
+                properties.len(),
+                "{properties:?}"
+            );
+        }
+    }
 
     // NVDA's registrations, typed from `nvda/source/UIAHandler/__init__.py`
     // at the commit the repository pins (732d1ce2f, checked 2026-12-07),

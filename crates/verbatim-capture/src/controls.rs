@@ -72,7 +72,7 @@ impl Controls {
     fn edit(&mut self, api: &mut impl Windows, hwnd: Hwnd) -> Option<Answers> {
         let last = self.lines.take().filter(|last| last.0 == hwnd);
         let length = api.send(hwnd, WM_GETTEXTLENGTH, 0)?;
-        let size = u64::try_from(length.0).ok()? + 1;
+        let size = u64::try_from(length.0).ok()?.checked_add(1)?;
         let text = api.send(hwnd, WM_GETTEXT, size)?;
         let selection = api.send(hwnd, EM_GETSEL, 0)?;
         let lines = match last {

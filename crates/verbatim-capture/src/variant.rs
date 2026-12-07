@@ -149,7 +149,7 @@ unsafe fn taken<T: Copy>(items: *mut T, count: u32) -> Vec<T> {
         return Vec::new();
     }
     // SAFETY: as the caller promises.
-    let copied = unsafe { std::slice::from_raw_parts(items, count as usize) }.to_vec();
+    let copied = unsafe { std::slice::from_raw_parts(items, crate::widths::count(count)) }.to_vec();
     // SAFETY: as above, freed once.
     unsafe { CoTaskMemFree(Some(items.cast())) };
     copied

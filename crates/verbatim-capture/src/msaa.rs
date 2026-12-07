@@ -57,7 +57,7 @@ impl Live {
             return None;
         }
         // SAFETY: the call allocated `length` bytes there.
-        let bytes = unsafe { std::slice::from_raw_parts(data, length as usize) };
+        let bytes = unsafe { std::slice::from_raw_parts(data, crate::widths::count(length)) };
         let (mut hwnd, mut object, mut child) = (HWND::default(), 0, 0);
         // SAFETY: the identity string and three local out-parameters.
         let named = unsafe {
@@ -71,7 +71,7 @@ impl Live {
         // SAFETY: from COM's allocator, freed once, after its last use.
         unsafe { CoTaskMemFree(Some(data.cast())) };
         named.ok().map(|()| ObjectId {
-            hwnd: Hwnd(hwnd.0.addr() as u64),
+            hwnd: Hwnd(crate::widths::wide(hwnd.0.addr())),
             object: object.cast_signed(),
             child: child.cast_signed(),
         })

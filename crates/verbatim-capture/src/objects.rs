@@ -41,19 +41,18 @@ impl Written {
         objects: &mut impl Objects,
         senders: BTreeMap<ObjectId, (WorldTime, Reach)>,
     ) -> Vec<Line> {
-        let reach: BTreeMap<_, _> = senders
-            .iter()
-            .map(|(id, (_, reach))| (*id, *reach))
-            .collect();
-        let times = senders.into_iter().map(|(id, (t, _))| (id, t)).collect();
+        // Each id is listed once, so they come in the order of their times
+        // and ids alone.
+        let senders = senders.into_iter();
+        let times = senders.map(|(id, (t, reach))| ((id, reach), t)).collect();
         let mut round = Round {
             written: &mut self.0,
             objects,
             read: BTreeMap::new(),
             lines: Vec::new(),
         };
-        for (t, sender) in in_order(times) {
-            match reach[&sender] {
+        for (t, (sender, reach)) in in_order(times) {
+            match reach {
                 Reach::Alone => {
                     round.read(sender, t);
                 }

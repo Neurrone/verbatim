@@ -18,7 +18,7 @@ use verbatim_world::format::{
 };
 
 use crate::names;
-use crate::said::{Said, in_order};
+use crate::said::Said;
 use crate::text::Provider;
 
 /// What a window's element's runtime id begins with.
@@ -278,7 +278,7 @@ impl<N: Clone> Elements<N> {
         read: bool,
     ) {
         if sender.runtime_id.is_empty() {
-            self.unnamed += 1;
+            self.unnamed = self.unnamed.saturating_add(1);
         }
         let otherwise = format!("unnamed {}", self.unnamed);
         self.named(tree, t, sender, &otherwise, read);
@@ -385,7 +385,7 @@ impl<N: Clone> Elements<N> {
             && let Err(Failure::Gone(ended)) = tree.read(&holder.node, false)
         {
             let id = holder.id.clone();
-            holder.count += 1;
+            holder.count = holder.count.saturating_add(1);
             holder.id = ElementId(format!("{} {}", found.id.0, holder.count));
             holder.node = found.node.clone();
             found.id.clone_from(&holder.id);
@@ -481,11 +481,12 @@ impl<N: Clone> Elements<N> {
         cause: &Cause<T::Node>,
     ) -> Read<T::Node> {
         let mut round = Round::new(self, tree);
-        let times = cause.senders.iter().map(|(id, sender)| (id, sender.0));
-        let mut senders = in_order(times.collect());
+        let senders = cause.senders.iter();
+        let mut senders: Vec<_> = senders.map(|(id, (t, node))| (*t, id, node)).collect();
+        senders.sort_by(|one, other| (one.0, one.1).cmp(&(other.0, other.1)));
         let t = cause.at();
         let later = senders.split_off(senders.partition_point(|sender| sender.0 < t));
-        round.senders(cause, senders);
+        round.senders(senders);
         let mut texts = Vec::new();
         let mut faults = Vec::new();
         // The focus and the foreground are read only when one of them moved.
@@ -514,7 +515,7 @@ impl<N: Clone> Elements<N> {
             }
             round.chain(front, t);
         }
-        round.senders(cause, later);
+        round.senders(later);
         Read {
             lines: std::mem::take(&mut self.lines),
             texts,
@@ -527,7 +528,8 @@ impl<N: Clone> Elements<N> {
     fn ancestry(&self, focus: &ElementId) -> Vec<ElementId> {
         let mut chain = vec![focus.clone()];
         while chain.len() < DEEPEST
-            && let Some(Some(element)) = self.last.last(&chain[chain.len() - 1])
+            && let Some(last) = chain.last()
+            && let Some(Some(element)) = self.last.last(last)
             && let Link::Is(parent) = &element.raw_parent
             && !chain.contains(parent)
         {
@@ -649,9 +651,8 @@ impl<'a, T: Tree> Round<'a, T> {
     }
 
     /// Reads those that raised the events.
-    fn senders(&mut self, cause: &Cause<T::Node>, senders: Vec<(WorldTime, &ElementId)>) {
-        for (t, id) in senders {
-            let node = &cause.senders[id].1;
+    fn senders(&mut self, senders: Vec<(WorldTime, &ElementId, &T::Node)>) {
+        for (t, id, node) in senders {
             match self.tree.read(node, *id != self.elements.root) {
                 Ok(mut found) => {
                     self.name(t, &mut found, &id.0);
