@@ -1,0 +1,2231 @@
+[
+    Entry {
+        at: 794498906445,
+        did: Helper(
+            17292,
+        ),
+    },
+    Entry {
+        at: 794498907441,
+        did: Ready(
+            "alpha-58022,732d1ce2",
+        ),
+    },
+    Entry {
+        at: 794498908303,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794498916158,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794498926392,
+        did: Event(
+            "foreground",
+            Some(
+                "Program Manager",
+            ),
+        ),
+    },
+    Entry {
+        at: 794498927204,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794498927793,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794498928236,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794498928707,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794498929123,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794498936448,
+        did: Say(
+            1,
+            "Desktop list",
+        ),
+    },
+    Entry {
+        at: 794499390153,
+        did: Utter(
+            "Desktop  list  ",
+            1,
+            Ends(
+                1,
+            ),
+        ),
+    },
+    Entry {
+        at: 794499393135,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794499407167,
+        did: Say(
+            2,
+            "NVDA not selected 3 of 11",
+        ),
+    },
+    Entry {
+        at: 794499411158,
+        did: Event(
+            "gainFocus",
+            Some(
+                "NVDA",
+            ),
+        ),
+    },
+    Entry {
+        at: 794500128452,
+        did: Answer(
+            1,
+            true,
+        ),
+    },
+    Entry {
+        at: 794507132520,
+        did: Reached(
+            1,
+        ),
+    },
+    Entry {
+        at: 794507286183,
+        did: Said(
+            1,
+        ),
+    },
+    Entry {
+        at: 794507288925,
+        did: Utter(
+            "NVDA  not selected  3 of 11  ",
+            2,
+            Ends(
+                2,
+            ),
+        ),
+    },
+    Entry {
+        at: 794527219125,
+        did: Reached(
+            2,
+        ),
+    },
+    Entry {
+        at: 794527371828,
+        did: Said(
+            2,
+        ),
+    },
+    Entry {
+        at: 794627562849,
+        did: Answer(
+            2,
+            false,
+        ),
+    },
+    Entry {
+        at: 794628774505,
+        did: Helper(
+            16232,
+        ),
+    },
+    Entry {
+        at: 794628776402,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628794834,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628795534,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628795954,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628796331,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628796835,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628797165,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628797459,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628806063,
+        did: Silenced,
+    },
+    Entry {
+        at: 794628809637,
+        did: Cancel,
+    },
+    Entry {
+        at: 794628811740,
+        did: Event(
+            "foreground",
+            Some(
+                "verbatim-e2e-dialog_in_notepad-mxcroocs.txt - Notepad",
+            ),
+        ),
+    },
+    Entry {
+        at: 794628812493,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794628819687,
+        did: Say(
+            3,
+            "verbatim-e2e-dialog_in_notepad-mxcroocs.txt - Notepad",
+        ),
+    },
+    Entry {
+        at: 794628825790,
+        did: Utter(
+            "verbatim-e 2e-dialog in notepad-mxcroocs dot txt - Notepad  ",
+            3,
+            Ends(
+                3,
+            ),
+        ),
+    },
+    Entry {
+        at: 794628827982,
+        did: Event(
+            "gainFocus",
+            Some(
+                "verbatim-e2e-dialog_in_notepad-mxcroocs.txt - Notepad",
+            ),
+        ),
+    },
+    Entry {
+        at: 794629814926,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 794630593926,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794630694388,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794630695744,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794630696542,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794630763812,
+        did: Say(
+            4,
+            "Text editor document alpha beta",
+        ),
+    },
+    Entry {
+        at: 794630773924,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Text editor",
+            ),
+        ),
+    },
+    Entry {
+        at: 794630790783,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 794630791496,
+        did: Answer(
+            3,
+            true,
+        ),
+    },
+    Entry {
+        at: 794664701162,
+        did: Reached(
+            3,
+        ),
+    },
+    Entry {
+        at: 794664857388,
+        did: Said(
+            3,
+        ),
+    },
+    Entry {
+        at: 794664859352,
+        did: Utter(
+            "Text editor  document  alpha beta  ",
+            4,
+            Ends(
+                4,
+            ),
+        ),
+    },
+    Entry {
+        at: 794682880953,
+        did: Reached(
+            4,
+        ),
+    },
+    Entry {
+        at: 794683038460,
+        did: Said(
+            4,
+        ),
+    },
+    Entry {
+        at: 794783337954,
+        did: Answer(
+            4,
+            false,
+        ),
+    },
+    Entry {
+        at: 794783360706,
+        did: Key(
+            162,
+            0,
+            16,
+            "",
+            None,
+            Some(
+                794783371817,
+            ),
+        ),
+    },
+    Entry {
+        at: 794783374000,
+        did: Key(
+            79,
+            0,
+            16,
+            "\u{f}",
+            None,
+            Some(
+                794783378634,
+            ),
+        ),
+    },
+    Entry {
+        at: 794783391773,
+        did: Key(
+            79,
+            0,
+            144,
+            "",
+            None,
+            Some(
+                794783391881,
+            ),
+        ),
+    },
+    Entry {
+        at: 794783567360,
+        did: Key(
+            162,
+            0,
+            144,
+            "",
+            None,
+            Some(
+                794783567655,
+            ),
+        ),
+    },
+    Entry {
+        at: 794784464447,
+        did: Silenced,
+    },
+    Entry {
+        at: 794784470219,
+        did: Cancel,
+    },
+    Entry {
+        at: 794789105237,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794789133421,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794789134272,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794789135776,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794789136435,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794789136961,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794789154277,
+        did: Event(
+            "foreground",
+            Some(
+                "Open",
+            ),
+        ),
+    },
+    Entry {
+        at: 794789155152,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794790964549,
+        did: Say(
+            5,
+            "Open dialog File name:",
+        ),
+    },
+    Entry {
+        at: 794790969934,
+        did: Utter(
+            "Open  dialog  File name:  ",
+            5,
+            Ends(
+                5,
+            ),
+        ),
+    },
+    Entry {
+        at: 794790972261,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Open",
+            ),
+        ),
+    },
+    Entry {
+        at: 794790973253,
+        did: Event(
+            "nameChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794790974102,
+        did: Event(
+            "valueChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794790974979,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791141753,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791143002,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791144016,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791144554,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791151765,
+        did: Say(
+            6,
+            "File name: combo box collapsed",
+        ),
+    },
+    Entry {
+        at: 794791155080,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791155648,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791183308,
+        did: Say(
+            7,
+            "edit Alt+ n blank",
+        ),
+    },
+    Entry {
+        at: 794791187821,
+        did: Event(
+            "gainFocus",
+            Some(
+                "",
+            ),
+        ),
+    },
+    Entry {
+        at: 794791552075,
+        did: Event(
+            "nameChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791553788,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791554629,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791555344,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791556047,
+        did: Event(
+            "nameChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791556713,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791557378,
+        did: Event(
+            "nameChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791557873,
+        did: Answer(
+            5,
+            true,
+        ),
+    },
+    Entry {
+        at: 794791558474,
+        did: Event(
+            "valueChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794791565786,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 794806638621,
+        did: Reached(
+            5,
+        ),
+    },
+    Entry {
+        at: 794806938612,
+        did: Said(
+            5,
+        ),
+    },
+    Entry {
+        at: 794806941476,
+        did: Utter(
+            "File name:  combo box  collapsed  ",
+            6,
+            Ends(
+                6,
+            ),
+        ),
+    },
+    Entry {
+        at: 794827302955,
+        did: Reached(
+            6,
+        ),
+    },
+    Entry {
+        at: 794827460485,
+        did: Said(
+            6,
+        ),
+    },
+    Entry {
+        at: 794827462602,
+        did: Utter(
+            "edit  Alt plus  nblank  ",
+            7,
+            Ends(
+                7,
+            ),
+        ),
+    },
+    Entry {
+        at: 794841943677,
+        did: Reached(
+            7,
+        ),
+    },
+    Entry {
+        at: 794842085667,
+        did: Said(
+            7,
+        ),
+    },
+    Entry {
+        at: 794942319579,
+        did: Answer(
+            6,
+            false,
+        ),
+    },
+    Entry {
+        at: 794942341865,
+        did: Key(
+            9,
+            0,
+            16,
+            "\t",
+            None,
+            Some(
+                794942347790,
+            ),
+        ),
+    },
+    Entry {
+        at: 794942659288,
+        did: Silenced,
+    },
+    Entry {
+        at: 794942664593,
+        did: Cancel,
+    },
+    Entry {
+        at: 794942716098,
+        did: Event(
+            "valueChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942718427,
+        did: Event(
+            "hide",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942720022,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942748868,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942750212,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942751369,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942752415,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942753460,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942754505,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942755790,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794942772626,
+        did: Say(
+            8,
+            "Files of type: combo box Text documents (*.txt) collapsed Alt+ t",
+        ),
+    },
+    Entry {
+        at: 794942780131,
+        did: Utter(
+            "Files of type:  combo box  Text documents ( star  dot txt)  collapsed  Alt plus  t",
+            8,
+            Ends(
+                8,
+            ),
+        ),
+    },
+    Entry {
+        at: 794942837418,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Files of type:",
+            ),
+        ),
+    },
+    Entry {
+        at: 794947346538,
+        did: Key(
+            9,
+            0,
+            16,
+            "\t",
+            None,
+            Some(
+                794947353355,
+            ),
+        ),
+    },
+    Entry {
+        at: 794947491867,
+        did: Silenced,
+    },
+    Entry {
+        at: 794947499732,
+        did: Cancel,
+    },
+    Entry {
+        at: 794947561052,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794947583843,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794947584445,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794947585070,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794947593204,
+        did: Say(
+            9,
+            "Encoding: combo box Auto-Detect collapsed",
+        ),
+    },
+    Entry {
+        at: 794947598171,
+        did: Utter(
+            "Encoding:  combo box  Auto-Detect  collapsed  ",
+            9,
+            Ends(
+                9,
+            ),
+        ),
+    },
+    Entry {
+        at: 794947600253,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Encoding:",
+            ),
+        ),
+    },
+    Entry {
+        at: 794947678086,
+        did: Key(
+            9,
+            0,
+            16,
+            "\t",
+            None,
+            Some(
+                794947683790,
+            ),
+        ),
+    },
+    Entry {
+        at: 794947686101,
+        did: Silenced,
+    },
+    Entry {
+        at: 794947694514,
+        did: Cancel,
+    },
+    Entry {
+        at: 794947818358,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794947848250,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794947849775,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794947851177,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794947859691,
+        did: Say(
+            10,
+            "Open button Alt+ o",
+        ),
+    },
+    Entry {
+        at: 794947865036,
+        did: Utter(
+            "Open  button  Alt plus  o",
+            10,
+            Ends(
+                10,
+            ),
+        ),
+    },
+    Entry {
+        at: 794947867707,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Open",
+            ),
+        ),
+    },
+    Entry {
+        at: 794947870423,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948005980,
+        did: Key(
+            9,
+            0,
+            16,
+            "\t",
+            None,
+            Some(
+                794948012816,
+            ),
+        ),
+    },
+    Entry {
+        at: 794948016292,
+        did: Silenced,
+    },
+    Entry {
+        at: 794948047200,
+        did: Cancel,
+    },
+    Entry {
+        at: 794948115342,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948141739,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948142489,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948143127,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948150065,
+        did: Say(
+            11,
+            "Cancel button",
+        ),
+    },
+    Entry {
+        at: 794948153293,
+        did: Utter(
+            "Cancel  button  ",
+            11,
+            Ends(
+                11,
+            ),
+        ),
+    },
+    Entry {
+        at: 794948155239,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Cancel",
+            ),
+        ),
+    },
+    Entry {
+        at: 794948156202,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948157422,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948344551,
+        did: Silenced,
+    },
+    Entry {
+        at: 794948335599,
+        did: Key(
+            9,
+            0,
+            16,
+            "\t",
+            None,
+            Some(
+                794948345306,
+            ),
+        ),
+    },
+    Entry {
+        at: 794948383829,
+        did: Cancel,
+    },
+    Entry {
+        at: 794948500305,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948665824,
+        did: Key(
+            9,
+            0,
+            16,
+            "\t",
+            None,
+            Some(
+                794948674278,
+            ),
+        ),
+    },
+    Entry {
+        at: 794948915734,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948916768,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948917352,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948918131,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948918581,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948919206,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948919613,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948920180,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948920578,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948922383,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948923007,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948923641,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948924060,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948930747,
+        did: Say(
+            12,
+            "Address: Desktop tool bar",
+        ),
+    },
+    Entry {
+        at: 794948934921,
+        did: Utter(
+            "Address: Desktop  tool bar  ",
+            12,
+            Ends(
+                12,
+            ),
+        ),
+    },
+    Entry {
+        at: 794948936832,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948948259,
+        did: Say(
+            13,
+            "All locations split button",
+        ),
+    },
+    Entry {
+        at: 794948951873,
+        did: Event(
+            "gainFocus",
+            Some(
+                "All locations",
+            ),
+        ),
+    },
+    Entry {
+        at: 794948952889,
+        did: Silenced,
+    },
+    Entry {
+        at: 794948956767,
+        did: Cancel,
+    },
+    Entry {
+        at: 794948983373,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794948992729,
+        did: Key(
+            9,
+            0,
+            16,
+            "\t",
+            None,
+            Some(
+                794949013264,
+            ),
+        ),
+    },
+    Entry {
+        at: 794949024871,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794949025675,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794949026373,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794949026992,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794949027596,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794949029325,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794949183779,
+        did: Say(
+            14,
+            "Address band tool bar",
+        ),
+    },
+    Entry {
+        at: 794949193662,
+        did: Utter(
+            "Address band  tool bar  ",
+            14,
+            Ends(
+                14,
+            ),
+        ),
+    },
+    Entry {
+        at: 794949197848,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794949237590,
+        did: Say(
+            15,
+            "Previous Locations button",
+        ),
+    },
+    Entry {
+        at: 794949241793,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Previous Locations",
+            ),
+        ),
+    },
+    Entry {
+        at: 794949243608,
+        did: Silenced,
+    },
+    Entry {
+        at: 794949247558,
+        did: Cancel,
+    },
+    Entry {
+        at: 794949325402,
+        did: Key(
+            9,
+            0,
+            16,
+            "\t",
+            None,
+            Some(
+                794949342858,
+            ),
+        ),
+    },
+    Entry {
+        at: 794949657702,
+        did: Key(
+            9,
+            0,
+            144,
+            "",
+            None,
+            Some(
+                794949657920,
+            ),
+        ),
+    },
+    Entry {
+        at: 794949932872,
+        did: Answer(
+            7,
+            false,
+        ),
+    },
+    Entry {
+        at: 794949934642,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950074124,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950075169,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950075558,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950075874,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950076234,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950076584,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950076931,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950077273,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950077591,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950077914,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950078239,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950078985,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950079832,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950086565,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950111105,
+        did: Say(
+            16,
+            "Command Module tool bar",
+        ),
+    },
+    Entry {
+        at: 794950115230,
+        did: Utter(
+            "Command Module  tool bar  ",
+            16,
+            Ends(
+                16,
+            ),
+        ),
+    },
+    Entry {
+        at: 794950117364,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950162810,
+        did: Say(
+            17,
+            "Organize button Organize this folder's contents.",
+        ),
+    },
+    Entry {
+        at: 794950168028,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Organize",
+            ),
+        ),
+    },
+    Entry {
+        at: 794950170080,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 794950171022,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 794963181766,
+        did: Reached(
+            16,
+        ),
+    },
+    Entry {
+        at: 794963341303,
+        did: Said(
+            16,
+        ),
+    },
+    Entry {
+        at: 794963343352,
+        did: Utter(
+            "Organize  button  Organize this folder's contents.  ",
+            17,
+            Ends(
+                17,
+            ),
+        ),
+    },
+    Entry {
+        at: 794987943973,
+        did: Reached(
+            17,
+        ),
+    },
+    Entry {
+        at: 794988098506,
+        did: Said(
+            17,
+        ),
+    },
+    Entry {
+        at: 795088376290,
+        did: Answer(
+            8,
+            false,
+        ),
+    },
+    Entry {
+        at: 795088396633,
+        did: Key(
+            164,
+            0,
+            16,
+            "",
+            None,
+            Some(
+                795088401962,
+            ),
+        ),
+    },
+    Entry {
+        at: 795088404071,
+        did: Key(
+            78,
+            0,
+            16,
+            "n",
+            None,
+            Some(
+                795088407532,
+            ),
+        ),
+    },
+    Entry {
+        at: 795088413034,
+        did: Key(
+            78,
+            0,
+            144,
+            "",
+            None,
+            Some(
+                795088413130,
+            ),
+        ),
+    },
+    Entry {
+        at: 795088796875,
+        did: Key(
+            164,
+            0,
+            144,
+            "",
+            None,
+            Some(
+                795088797620,
+            ),
+        ),
+    },
+    Entry {
+        at: 795088905676,
+        did: Silenced,
+    },
+    Entry {
+        at: 795088911254,
+        did: Cancel,
+    },
+    Entry {
+        at: 795089064790,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089181481,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089183490,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089184582,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089185649,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089186708,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089187990,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089189514,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089190633,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089198697,
+        did: Say(
+            18,
+            "File name: combo box collapsed",
+        ),
+    },
+    Entry {
+        at: 795089204338,
+        did: Utter(
+            "File name:  combo box  collapsed  ",
+            18,
+            Ends(
+                18,
+            ),
+        ),
+    },
+    Entry {
+        at: 795089206765,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089207885,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089251846,
+        did: Say(
+            19,
+            "edit Alt+ n blank",
+        ),
+    },
+    Entry {
+        at: 795089256000,
+        did: Event(
+            "gainFocus",
+            Some(
+                "",
+            ),
+        ),
+    },
+    Entry {
+        at: 795089257863,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089259088,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089261784,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 795089502667,
+        did: Answer(
+            9,
+            true,
+        ),
+    },
+    Entry {
+        at: 795089672519,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 795090311495,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 795090951897,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 795109683339,
+        did: Reached(
+            18,
+        ),
+    },
+    Entry {
+        at: 795109840551,
+        did: Said(
+            18,
+        ),
+    },
+    Entry {
+        at: 795109842569,
+        did: Utter(
+            "edit  Alt plus  nblank  ",
+            19,
+            Ends(
+                19,
+            ),
+        ),
+    },
+    Entry {
+        at: 795124367766,
+        did: Reached(
+            19,
+        ),
+    },
+    Entry {
+        at: 795124522647,
+        did: Said(
+            19,
+        ),
+    },
+    Entry {
+        at: 795224700349,
+        did: Answer(
+            10,
+            false,
+        ),
+    },
+    Entry {
+        at: 795224726798,
+        did: Key(
+            37,
+            0,
+            17,
+            "",
+            None,
+            None,
+        ),
+    },
+    Entry {
+        at: 795224738468,
+        did: Key(
+            37,
+            0,
+            145,
+            "",
+            None,
+            None,
+        ),
+    },
+    Entry {
+        at: 795224743248,
+        did: Silenced,
+    },
+    Entry {
+        at: 795224748075,
+        did: Cancel,
+    },
+    Entry {
+        at: 795224754234,
+        did: Resent(
+            37,
+            17,
+        ),
+    },
+    Entry {
+        at: 795224760314,
+        did: Resent(
+            37,
+            145,
+        ),
+    },
+    Entry {
+        at: 795225833870,
+        did: Event(
+            "caretMovementFailed",
+            None,
+        ),
+    },
+    Entry {
+        at: 795225847273,
+        did: Say(
+            20,
+            "blank",
+        ),
+    },
+    Entry {
+        at: 795225850134,
+        did: Utter(
+            "blank  ",
+            20,
+            Ends(
+                20,
+            ),
+        ),
+    },
+    Entry {
+        at: 795225852449,
+        did: Answer(
+            11,
+            true,
+        ),
+    },
+    Entry {
+        at: 795229646963,
+        did: Reached(
+            20,
+        ),
+    },
+    Entry {
+        at: 795229801585,
+        did: Said(
+            20,
+        ),
+    },
+    Entry {
+        at: 795330039191,
+        did: Answer(
+            12,
+            false,
+        ),
+    },
+    Entry {
+        at: 795330065329,
+        did: Key(
+            27,
+            0,
+            16,
+            "\u{1b}",
+            None,
+            Some(
+                795330071139,
+            ),
+        ),
+    },
+    Entry {
+        at: 795330073437,
+        did: Key(
+            27,
+            0,
+            144,
+            "",
+            None,
+            Some(
+                795330073541,
+            ),
+        ),
+    },
+    Entry {
+        at: 795331058219,
+        did: Silenced,
+    },
+    Entry {
+        at: 795331105018,
+        did: Cancel,
+    },
+    Entry {
+        at: 795331386604,
+        did: Event(
+            "stateChange",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331388052,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331523258,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331524096,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331524468,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331524763,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331525123,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331525445,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331525801,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331526147,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331536245,
+        did: Event(
+            "foreground",
+            Some(
+                "verbatim-e2e-dialog_in_notepad-mxcroocs.txt - Notepad",
+            ),
+        ),
+    },
+    Entry {
+        at: 795331537018,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331542705,
+        did: Say(
+            21,
+            "verbatim-e2e-dialog_in_notepad-mxcroocs.txt - Notepad",
+        ),
+    },
+    Entry {
+        at: 795331548007,
+        did: Utter(
+            "verbatim-e 2e-dialog in notepad-mxcroocs dot txt - Notepad  ",
+            21,
+            Ends(
+                21,
+            ),
+        ),
+    },
+    Entry {
+        at: 795331549856,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331550472,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331551302,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331614455,
+        did: Say(
+            22,
+            "Text editor document alpha beta",
+        ),
+    },
+    Entry {
+        at: 795331621532,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Text editor",
+            ),
+        ),
+    },
+    Entry {
+        at: 795331636049,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331653317,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 795331654419,
+        did: Answer(
+            13,
+            true,
+        ),
+    },
+    Entry {
+        at: 795367503743,
+        did: Reached(
+            21,
+        ),
+    },
+    Entry {
+        at: 795367655193,
+        did: Said(
+            21,
+        ),
+    },
+    Entry {
+        at: 795367657152,
+        did: Utter(
+            "Text editor  document  alpha beta  ",
+            22,
+            Ends(
+                22,
+            ),
+        ),
+    },
+    Entry {
+        at: 795385603474,
+        did: Reached(
+            22,
+        ),
+    },
+    Entry {
+        at: 795385766129,
+        did: Said(
+            22,
+        ),
+    },
+    Entry {
+        at: 795485939427,
+        did: Answer(
+            14,
+            false,
+        ),
+    },
+    Entry {
+        at: 795486100384,
+        did: Answer(
+            15,
+            false,
+        ),
+    },
+    Entry {
+        at: 795586362225,
+        did: Answer(
+            16,
+            false,
+        ),
+    },
+]

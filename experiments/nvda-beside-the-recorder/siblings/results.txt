@@ -1,0 +1,77 @@
+# explorer_focus
+
+## step 1: press downarrow, until focus alpha
+
+- a-1 (keys [downarrow]): first speech 141.6 ms; said ['alpha 2 of 4']
+- a-2 (keys [downarrow]): first speech 161.6 ms; said ['alpha 2 of 4']
+- a-alone-1 (keys [downarrow]): first speech 98.9 ms; said ['alpha 2 of 4']
+- a-alone-2 (keys [downarrow]): first speech 131.3 ms; said ['alpha 2 of 4']
+
+speech equal: True; alone mean 115.1 ms, spread 32.5 ms; beside the recorder mean 151.6 ms; difference 36.5 ms; within the spread: False
+
+## step 2: press downarrow, until focus beta
+
+- a-1 (keys [downarrow]): first speech 122.2 ms; said ['beta 3 of 4']
+- a-2 (keys [downarrow]): first speech 119.2 ms; said ['beta 3 of 4']
+- a-alone-1 (keys [downarrow]): first speech 102.2 ms; said ['beta 3 of 4']
+- a-alone-2 (keys [downarrow]): first speech 85.8 ms; said ['beta 3 of 4']
+
+speech equal: True; alone mean 94.0 ms, spread 16.4 ms; beside the recorder mean 120.7 ms; difference 26.7 ms; within the spread: False
+
+## step 3: press uparrow, until focus alpha
+
+- a-1 (keys [uparrow]): first speech 97.2 ms; said ['alpha 2 of 4']
+- a-2 (keys [uparrow]): first speech 134.7 ms; said ['alpha 2 of 4']
+- a-alone-1 (keys [uparrow]): first speech 97.7 ms; said ['alpha 2 of 4']
+- a-alone-2 (keys [uparrow]): first speech 92.2 ms; said ['alpha 2 of 4']
+
+speech equal: True; alone mean 95.0 ms, spread 5.5 ms; beside the recorder mean 115.9 ms; difference 21.0 ms; within the spread: False
+
+## step 4: press uparrow, until focus Inner
+
+- a-1 (keys [uparrow]): first speech 116.7 ms; said ['Inner 1 of 4']
+- a-2 (keys [uparrow]): first speech 129.5 ms; said ['Inner 1 of 4']
+- a-alone-1 (keys [uparrow]): first speech 111.0 ms; said ['Inner 1 of 4']
+- a-alone-2 (keys [uparrow]): first speech 113.2 ms; said ['Inner 1 of 4']
+
+speech equal: True; alone mean 112.1 ms, spread 2.2 ms; beside the recorder mean 123.1 ms; difference 11.0 ms; within the spread: False
+
+## step 5: press enter, until focus delta
+
+- a-1 (keys [enter]): first speech 382.4 ms; said ['Items View list', 'delta not selected 1 of 1']
+- a-2 (keys [enter]): first speech 367.5 ms; said ['Items View list', 'delta not selected 1 of 1']
+- a-alone-1 (keys [enter]): first speech 305.0 ms; said ['Items View list', 'delta not selected 1 of 1']
+- a-alone-2 (keys [enter]): first speech 275.9 ms; said ['Items View list', 'delta not selected 1 of 1']
+
+speech equal: True; alone mean 290.4 ms, spread 29.1 ms; beside the recorder mean 375.0 ms; difference 84.5 ms; within the spread: False
+
+## step 6: press backspace, until focus Inner
+
+- a-1 (keys [backspace]): first speech 377.2 ms; said ['Items View list', 'Inner 1 of 4']
+- a-2 (keys [backspace]): first speech 377.6 ms; said ['Items View list', 'Inner 1 of 4']
+- a-alone-1 (keys [backspace]): first speech 281.4 ms; said ['Items View list', 'Inner 1 of 4']
+- a-alone-2 (keys [backspace]): first speech 274.1 ms; said ['Items View list', 'Inner 1 of 4']
+
+speech equal: True; alone mean 277.7 ms, spread 7.3 ms; beside the recorder mean 377.4 ms; difference 99.7 ms; within the spread: False
+
+# terminal_output
+
+## step 1: type echo hello, until last-line ready> echo hello
+
+- a-1 (text "echo hello"): first speech 60.3 ms; said ['e', 'c', 'h', 'o', 'space', 'h', 'e', 'l', 'l', 'o', 'echo hello']
+- a-2 (text "echo hello"): first speech 63.6 ms; said ['e', 'c', 'h', 'o', 'space', 'h', 'e', 'l', 'l', 'o', 'echo hello']
+- a-alone-1 (text "echo hello"): first speech 40.6 ms; said ['e', 'c', 'h', 'o', 'space', 'h', 'e', 'l', 'l', 'o', 'echo hello']
+- a-alone-2 (text "echo hello"): first speech 50.6 ms; said ['e', 'c', 'h', 'o', 'space', 'h', 'e', 'l', 'l', 'o', 'echo hello']
+
+speech equal: True; alone mean 45.6 ms, spread 9.9 ms; beside the recorder mean 61.9 ms; difference 16.3 ms; within the spread: False
+
+## step 2: press enter, until last-line ready>
+
+- a-1 (keys [enter]): first speech 98.9 ms; said ['hello', 'ready>']
+- a-2 (keys [enter]): first speech 51.3 ms; said ['hello', 'ready>']
+- a-alone-1 (keys [enter]): first speech 67.1 ms; said ['hello', 'ready>']
+- a-alone-2 (keys [enter]): first speech 78.5 ms; said ['hello', 'ready>']
+
+speech equal: True; alone mean 72.8 ms, spread 11.3 ms; beside the recorder mean 75.1 ms; difference 2.3 ms; within the spread: True
+
+FAIL

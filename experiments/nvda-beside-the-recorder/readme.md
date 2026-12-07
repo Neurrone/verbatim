@@ -69,3 +69,19 @@ The same three scenarios and commands, at commit 10c174eed: File Explorer's focu
 Under the 0.22 s rule the light recorder passes.
 
 The experiment departs from the plan its design set: no world is kept, as in the first run, and no measurement isolates the provider gate.
+
+## The Open dialog, with children read without `IsOffscreen`
+
+A later run of `dialog_in_notepad` beside the light recorder found its step 1, Ctrl+O, 2.3 to 3.4 s to first speech against 0.80 to 1.07 s alone. The recorder's read of the Open dialog with its children held Notepad's thread for 1.4 to 2.4 s, almost all of it the first `IsOffscreen` of the dialog's title bar, which NVDA never asks there. The recorder now reads an element that comes only in a children list without `IsOffscreen`, and a child's read never replaces a whole read of the same element that it does not contradict (`books/dev/src/reference/crates/verbatim-capture.md`). The runs below were made on 2026-12-07 with that recorder, as above, with no other build running; they are in [`siblings/`](siblings/).
+
+`dialog_in_notepad`, two invocations of two runs of each kind, timed by [`siblings/first.py`](siblings/first.py) into [`siblings/dialog.txt`](siblings/dialog.txt), since `compare.py` cannot parse this scenario's speech. Step 1's speech was the same in all eight runs ("Open dialog File name:", "File name: combo box collapsed", "edit Alt+ n blank"). Times to first speech, in milliseconds:
+
+| Invocation | Alone | Beside the recorder | Later by |
+|---|---|---|---|
+| d | 871.1, 760.4 | 1092.4, 1004.4 | 232.6 |
+| d2 | 793.6, 842.5 | 1007.8, 988.5 | 180.1 |
+| Both | mean 816.9 | mean 1023.3 | 206.4 |
+
+The dialog's children read took 7 ms, title bar included. Step 1 passes the 0.22 s rule over the eight runs, by the mean difference; the first invocation alone was 13 ms over it. NVDA's time from the dialog's foreground event to its speech stays longer beside the recorder, 359 to 442 ms against 181 to 288 ms alone, which these runs do not explain.
+
+File Explorer's focus steps and the console, once each, with `python -I ../compare.py runs` into [`siblings/results.txt`](siblings/results.txt): every step's speech was equal, and each step was 2 to 100 ms later in the mean beside the recorder, within the 0.22 s rule; File Explorer's Enter and Backspace were the slowest, at 84.5 and 99.7 ms. `caret_and_review_in_notepad` was not run again: the measurement's 20 runs were spent, one of them on a File Explorer window that opened hidden while File Explorer's thread waited on the desktop window manager.

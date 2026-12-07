@@ -1,0 +1,57 @@
++0ms nvda Say(1, "Desktop list")
++47ms nvda Say(2, "NVDA not selected 3 of 11")
++835ms nvda Said(1)
++2843ms nvda Said(2)
++12863ms bring a window forward: titled "verbatim-e2e-dialog_in_notepad-mxcroocs"
++12987ms nvda Cancel
++12988ms nvda Say(3, "verbatim-e2e-dialog_in_notepad-mxcroocs.txt - Notepad")
++13182ms nvda Say(4, "Text editor document alpha beta")
++16592ms nvda Said(3)
++18410ms nvda Said(4)
++28442ms keys [control+o]
++28553ms nvda Cancel
++29202ms nvda Say(5, "Open dialog File name:")
++29221ms nvda Say(6, "File name: combo box collapsed")
++29224ms nvda Say(7, "edit Alt+ n blank")
++30800ms nvda Said(5)
++32853ms nvda Said(6)
++34315ms nvda Said(7)
++44340ms keys [hold tab with 7 repeats]
++44372ms nvda Cancel
++44383ms nvda Say(8, "Files of type: combo box Text documents (*.txt) collapsed Alt+ t")
++44856ms nvda Cancel
++44865ms nvda Say(9, "Encoding: combo box Auto-Detect collapsed")
++44875ms nvda Cancel
++44892ms nvda Say(10, "Open button Alt+ o")
++44911ms nvda Cancel
++44921ms nvda Say(11, "Cancel button")
++44944ms nvda Cancel
++44999ms nvda Say(12, "Address: Desktop tool bar")
++45001ms nvda Say(13, "All locations split button")
++45001ms nvda Cancel
++45025ms nvda Say(14, "Address band tool bar")
++45030ms nvda Say(15, "Previous Locations button")
++45031ms nvda Cancel
++45072ms keys [released tab]
++45117ms nvda Say(16, "Command Module tool bar")
++45122ms nvda Say(17, "Organize button Organize this folder's contents.")
++46440ms nvda Said(16)
++48916ms nvda Said(17)
++58945ms keys [alt+n]
++58997ms nvda Cancel
++59026ms nvda Say(18, "File name: combo box collapsed")
++59031ms nvda Say(19, "edit Alt+ n blank")
++61090ms nvda Said(18)
++62558ms nvda Said(19)
++72578ms keys [leftarrow]
++72581ms nvda Cancel
++72691ms nvda Say(20, "blank")
++73086ms nvda Said(20)
++83112ms keys [escape]
++83216ms nvda Cancel
++83260ms nvda Say(21, "verbatim-e2e-dialog_in_notepad-mxcroocs.txt - Notepad")
++83267ms nvda Say(22, "Text editor document alpha beta")
++86871ms nvda Said(21)
++88682ms nvda Said(22)
++108772ms nvda Cancel
++108939ms nvda Sound("exit")

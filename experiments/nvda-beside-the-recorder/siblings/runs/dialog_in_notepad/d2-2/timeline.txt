@@ -1,0 +1,54 @@
++0ms nvda Say(1, "Desktop list")
++44ms nvda Say(2, "NVDA not selected 3 of 11")
++838ms nvda Said(1)
++2852ms nvda Said(2)
++12882ms bring a window forward: titled "verbatim-e2e-dialog_in_notepad-mxcs26dy"
++13053ms nvda Cancel
++13054ms nvda Say(3, "verbatim-e2e-dialog_in_notepad-mxcs26dy.txt - Notepad")
++13270ms nvda Say(4, "Text editor document alpha beta")
++17445ms nvda Said(3)
++19258ms nvda Said(4)
++29292ms keys [control+o]
++29394ms nvda Cancel
++30282ms nvda Say(5, "Open dialog File name:")
++30310ms nvda Say(6, "File name: combo box collapsed")
++30316ms nvda Say(7, "edit Alt+ n blank")
++31846ms nvda Said(5)
++33906ms nvda Said(6)
++35371ms nvda Said(7)
++45402ms keys [hold tab with 7 repeats]
++45429ms nvda Cancel
++45469ms nvda Say(8, "Files of type: combo box Text documents (*.txt) collapsed Alt+ t")
++45928ms nvda Cancel
++45935ms nvda Say(9, "Encoding: combo box Auto-Detect collapsed")
++45937ms nvda Cancel
++45953ms nvda Say(10, "Open button Alt+ o")
++45979ms nvda Cancel
++45987ms nvda Say(11, "Cancel button")
++46003ms nvda Cancel
++46103ms nvda Say(12, "Address: Desktop tool bar")
++46114ms nvda Say(13, "All locations split button")
++46115ms nvda Cancel
++46134ms keys [released tab]
++46205ms nvda Say(14, "Command Module tool bar")
++46210ms nvda Say(15, "Organize button Organize this folder's contents.")
++47546ms nvda Said(14)
++50023ms nvda Said(15)
++60051ms keys [alt+n]
++60053ms nvda Cancel
++60150ms nvda Say(16, "File name: combo box collapsed")
++60156ms nvda Say(17, "edit Alt+ n blank")
++62205ms nvda Said(16)
++63676ms nvda Said(17)
++73696ms keys [leftarrow]
++73698ms nvda Cancel
++73808ms nvda Say(18, "blank")
++74204ms nvda Said(18)
++84226ms keys [escape]
++84335ms nvda Cancel
++84380ms nvda Say(19, "verbatim-e2e-dialog_in_notepad-mxcs26dy.txt - Notepad")
++84401ms nvda Say(20, "Text editor document alpha beta")
++88780ms nvda Said(19)
++90588ms nvda Said(20)
++110673ms nvda Cancel
++111026ms nvda Sound("exit")

@@ -1,0 +1,6 @@
+{"step":{"t":34930662,"n":1,"part":"body","action":"press","target":"downarrow","until":"focus alpha"}}
+{"step":{"t":46042457,"n":2,"part":"body","action":"press","target":"downarrow","until":"focus beta"}}
+{"step":{"t":57150150,"n":3,"part":"body","action":"press","target":"uparrow","until":"focus alpha"}}
+{"step":{"t":68238182,"n":4,"part":"body","action":"press","target":"uparrow","until":"focus Inner"}}
+{"step":{"t":79191711,"n":5,"part":"body","action":"press","target":"enter","until":"focus delta"}}
+{"step":{"t":92204234,"n":6,"part":"body","action":"press","target":"backspace","until":"focus Inner"}}

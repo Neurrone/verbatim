@@ -1,0 +1,5 @@
+{"step":{"t":31954396,"n":1,"part":"body","action":"press","target":"control+o","until":"focus File name:"}}
+{"step":{"t":48182118,"n":2,"part":"body","action":"hold","target":"tab 8","until":"handled"}}
+{"step":{"t":62845872,"n":3,"part":"body","action":"press","target":"alt+n","until":"focus File name:"}}
+{"step":{"t":76497757,"n":4,"part":"body","action":"press","target":"leftarrow","until":"handled"}}
+{"step":{"t":87030515,"n":5,"part":"body","action":"press","target":"escape","until":"focus Text editor"}}
