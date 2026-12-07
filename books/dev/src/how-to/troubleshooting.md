@@ -111,11 +111,17 @@ running after the harness tabs close, which its remaining windows show;
 the harness then closes those windows by handle (Dickson, 2026-11-03), so
 Notepad saves its session, your tabs and their unsaved text included,
 with the harness tabs already gone, and waits for it to exit. Only if it
-still runs is it killed, which loses unsaved text and fails the scenario,
-since its session may then hold a harness tab: killed straight after its
-tabs closed, Notepad had not yet saved its session, and the next run
-restored the deleted harness document behind a "Cannot find the file"
-dialog. Its windows are not closed when a harness tab failed to close.
+still runs, and the run started it, is it ended, which loses unsaved text
+and fails the scenario, since its session may then hold a harness tab:
+ended straight after its tabs closed, Notepad had not yet saved its
+session, and the next run restored the deleted harness document behind a
+"Cannot find the file" dialog. When a harness tab failed to close, or
+Notepad's window never opened, Notepad is left running with its windows
+and the harness document, which fails the scenario; the next run's start
+closes its harness tabs as tabs. An agent that exits still ends it with
+the agent's jobs, as `cargo xtask scenario` does when it finishes. Notepad
+is one process for all its windows, so a Notepad window you open while a
+run's Notepad is running joins the run's process and is ended with it.
 
 **Notepad starts but opens no window, or opens one 5 s late.** Starting
 `notepad.exe` hands the new window to a Notepad process already running,

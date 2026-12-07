@@ -34,6 +34,12 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// How long it may take to exit by itself.
 const EXIT: Duration = Duration::from_secs(20);
 
+/// NVDA's image, which joins its slave's job.
+pub(crate) const IMAGE: &str = "nvda.exe";
+
+/// How long NVDA may take to join its slave's job once the slave starts.
+pub(crate) const JOIN: Duration = Duration::from_secs(30);
+
 /// What NVDA did, as the capture tells it.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -309,10 +315,15 @@ pub(crate) struct Settled {
     pub(crate) spoke: i64,
 }
 
+/// The path of `name` in the installed NVDA's folder.
+fn installed(name: &str) -> PathBuf {
+    let files = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
+    PathBuf::from(files).join("NVDA").join(name)
+}
+
 /// A program of the installed NVDA.
 fn program(name: &str) -> Command {
-    let files = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
-    let mut command = Command::new(PathBuf::from(files).join("NVDA").join(name));
+    let mut command = Command::new(installed(name));
     command.creation_flags(crate::CREATE_NO_WINDOW);
     command
 }
@@ -326,11 +337,10 @@ pub(crate) fn is_running() -> io::Result<bool> {
 /// The installed NVDA's slave, which starts NVDA: it has UI access, so only
 /// the shell can start it, as its slave asks it to (`nvda_slave.pyw`,
 /// `launchNVDA`). The shell starts it as the slave's child, in the slave's
-/// job.
+/// job, which the run checks as it starts NVDA.
 fn slave() -> io::Result<String> {
-    let files = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
-    let path = PathBuf::from(files).join(r"NVDA\nvda_slave.exe");
-    path.into_os_string()
+    installed("nvda_slave.exe")
+        .into_os_string()
         .into_string()
         .map_err(|path| io::Error::other(format!("{}: not valid UTF-8", path.display())))
 }
@@ -599,10 +609,10 @@ impl Nvda {
 
 impl Drop for Nvda {
     fn drop(&mut self) {
-        // One that exited has no more to end.
-        if let Err(error) = self.exit() {
-            eprintln!("{error}");
-        }
+        // Asks it to exit, without waiting: the run's cleanup waits for its
+        // launch's job and ends it if it still runs. It fails only when the
+        // connection has ended already.
+        let _ = self.stream.shutdown(Shutdown::Write);
     }
 }
 

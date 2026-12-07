@@ -73,8 +73,9 @@ const SHORTEST: Duration = Duration::from_millis(500);
 /// How long for a kind not yet measured, whose run prints its gap.
 const UNMEASURED: Duration = Duration::from_secs(10);
 
-/// A run under way: it owns NVDA and then the recorder, so dropping it ends
-/// both, in that order and each within a bound.
+/// A run under way: it owns NVDA and then the recorder, so dropping it asks
+/// NVDA to exit and then ends the recorder within a bound; the run's
+/// cleanup ends NVDA if it does not exit.
 struct Run {
     nvda: Nvda,
     recorder: Recorder,
@@ -237,11 +238,15 @@ pub fn record(found: &'static Found, run: &str) -> io::Result<()> {
     if let Err(error) = fs::write(dir.join("timeline.txt"), scenario.timeline().render()) {
         problems.push(format!("the timeline: {error}"));
     }
-    recorded?;
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(io::Error::other(problems.join("\n")))
+    match (recorded, problems.is_empty()) {
+        (Ok(()), true) => Ok(()),
+        (Ok(()), false) => Err(io::Error::other(problems.join("\n"))),
+        (Err(error), true) => Err(error),
+        // What the cleanup had to end is reported beside why the run failed.
+        (Err(error), false) => Err(io::Error::other(format!(
+            "{error}\nthen the cleanup: {}",
+            problems.join("\n")
+        ))),
     }
 }
 
@@ -325,7 +330,19 @@ fn recorded(
     let timeline = scenario.timeline().clone();
     let nvda = Nvda::start(
         &dir.join("nvda"),
-        |command, args| scenario.launch_unwindowed(command, args).map(|_| ()),
+        |command, args| {
+            let slave = scenario.launch_unwindowed(command, args)?;
+            // Checked on every run, since cleanup ends NVDA only through
+            // the slave's job.
+            scenario
+                .wait_for_job_process(slave, nvda_capture::IMAGE, nvda_capture::JOIN)
+                .map(|_| ())
+                .map_err(|error| {
+                    io::Error::other(format!(
+                        "NVDA did not start in its slave's job, through which the run's cleanup ends it: {error}"
+                    ))
+                })
+        },
         recorder.input.clone(),
         clock,
         timeline,
@@ -756,7 +773,9 @@ mod tests {
     }
 
     #[test]
-    fn an_nvda_that_does_not_exit_is_an_error_left_to_the_cleanup() {
+    fn an_nvda_that_does_not_exit_is_an_error() {
+        // Only the error: that the cleanup ends NVDA through its launch's job
+        // is the agent's `end_launch`, tested in `verbatim-agent`.
         let folder = TempFolder::new("e2e-nvda-run-quit");
         let (run, plugin) = run(&folder, |_, number| quiet(number));
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");

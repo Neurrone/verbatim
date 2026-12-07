@@ -1555,6 +1555,21 @@ impl Scenario {
         Ok(launch.pid)
     }
 
+    /// Waits up to `timeout` for a process of `image` to be running in the
+    /// job of `pid`, a launch of the run's, and returns its process id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when none has joined by then, naming those running.
+    pub(crate) fn wait_for_job_process(
+        &mut self,
+        pid: u32,
+        image: &str,
+        timeout: Duration,
+    ) -> io::Result<u32> {
+        self.agent.wait_for_job_process(pid, image, &[], timeout)
+    }
+
     /// Creates the named event `name` on the agent's machine, not yet set,
     /// for a process the scenario launched to set and
     /// [`Scenario::wait_for_event`] to wait on.
@@ -3253,9 +3268,14 @@ impl Scenario {
 /// does not close, ends its process when the run started it, which is in
 /// the job of a program the agent launched; a process the run did not
 /// start, such as the owner's own Notepad or the desktop's `explorer.exe`,
-/// is left running. Returns what became of it, for its report.
+/// is left running. A Notepad window is left open: closed, Notepad keeps
+/// its harness tabs for its next session, so Notepad closes only by its
+/// own path ([`close_launch`]). Returns what became of it, for its report.
 fn close_left_window(agent: &mut AgentClient, window: &WindowInfo) -> String {
     let pid = window.pid;
+    if window.class == NOTEPAD_CLASS {
+        return "it was left open, since Notepad closes only by its own path".to_owned();
+    }
     match agent.close_window(window, CLOSE_TIMEOUT) {
         Ok(None) => "it was closed".to_owned(),
         Ok(Some(_)) => match agent.end_launched_process(pid, CLOSE_TIMEOUT) {
@@ -3342,42 +3362,33 @@ fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<String> {
                 Err(error) => problems.push(format!("could not close {title:?}: {error}")),
             },
         }
-        let owners: &[u32] = if launched.closing.owners_exit() {
-            &launched.owners
+        if launched.closing == Closing::NotepadTabs && (!tabs_closed || launched.owners.is_empty())
+        {
+            // Notepad is ended only by `end_notepad`, once its harness
+            // tabs have closed and its process is known (Dickson,
+            // 2026-11-03), never with its launch's job: ended holding a
+            // harness tab, it restores the deleted document next run
+            // behind a "Cannot find the file" dialog.
+            if let Some(left) = leave_notepad(agent, launched.pid, title, tabs_closed) {
+                // Kept, so that the next run's start closes the tab as a
+                // tab, without the dialog.
+                problems.push(left);
+                return problems;
+            }
         } else {
-            &[]
-        };
-        for &owner in owners.iter().chain(&launched.also_exit) {
-            if launched.closing == Closing::NotepadTabs && tabs_closed {
-                problems.extend(end_notepad(agent, owner, title));
-                continue;
-            }
-            match agent.wait_for_exit(owner, CLOSE_TIMEOUT) {
-                Ok(ProcessState::Exited { .. }) => {}
-                Ok(ProcessState::Running) => problems.push(format!(
-                    "process {owner}, which owned or ran in the window titled {title:?}, did not exit within {CLOSE_TIMEOUT:?} of the window closing"
-                )),
-                Err(error) => problems.push(format!(
-                    "could not wait for process {owner} to exit: {error}"
-                )),
-            }
+            problems.extend(end_owners_and_launch(agent, launched, title));
         }
-        let waited = owners.contains(&launched.pid) || launched.also_exit.contains(&launched.pid);
-        problems.extend(end_launch(agent, launched.pid, title, waited));
     } else {
         // Its job, with everything in it: a launcher that started the
         // program as its child and exited, as NVDA's `nvda_slave.exe`
         // does, has the program in its job, so the job is waited on, not
         // the launcher alone.
-        let ended = agent
-            .kill_process(launched.pid)
-            .and_then(|_| agent.wait_for_job_empty(launched.pid, CLOSE_TIMEOUT));
-        if let Err(error) = ended {
-            problems.push(format!(
-                "could not end process {} with everything it started: {error}",
-                launched.pid
-            ));
-        }
+        problems.extend(end_launch(
+            agent,
+            launched.pid,
+            "launched with no window of its own",
+            false,
+        ));
     }
     if let Some(document) = &launched.document
         && let Err(error) = agent.delete_file(document)
@@ -3389,20 +3400,53 @@ fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<String> {
     problems
 }
 
-/// Waits for process `pid`, which the agent launched to open the window
-/// titled `title`, to exit once its windows have closed, for up to the
-/// close timeout, or not at all when `waited`, since it owned the window
-/// and was waited for already; and when it still runs, ends it, with
-/// everything in its job, through the agent's own handles, as
+/// Once the windows of `launched`, titled `title`, have closed: waits for
+/// each process that owned one to exit, or ends Notepad by its own path
+/// ([`end_notepad`]), and then ends the launch with its job
+/// ([`end_launch`]). Returns each failure.
+fn end_owners_and_launch(agent: &mut AgentClient, launched: &Launched, title: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let owners: &[u32] = if launched.closing.owners_exit() {
+        &launched.owners
+    } else {
+        &[]
+    };
+    for &owner in owners.iter().chain(&launched.also_exit) {
+        if launched.closing == Closing::NotepadTabs {
+            problems.extend(end_notepad(agent, owner, title));
+            continue;
+        }
+        match agent.wait_for_exit(owner, CLOSE_TIMEOUT) {
+            Ok(ProcessState::Exited { .. }) => {}
+            Ok(ProcessState::Running) => problems.push(format!(
+                "process {owner}, which owned or ran in the window titled {title:?}, did not exit within {CLOSE_TIMEOUT:?} of the window closing"
+            )),
+            Err(error) => problems.push(format!(
+                "could not wait for process {owner} to exit: {error}"
+            )),
+        }
+    }
+    let waited = owners.contains(&launched.pid) || launched.also_exit.contains(&launched.pid);
+    let launch = format!("launched to open the window titled {title:?}");
+    problems.extend(end_launch(agent, launched.pid, &launch, waited));
+    problems
+}
+
+/// Waits for process `pid`, `launch` (as "launched to open the window
+/// titled ..." says), and everything in its job, to exit once its windows
+/// have closed, for up to the close timeout, or not at all when `waited`,
+/// since it owned the window and was waited for already; and when any of
+/// them still runs, ends the job through the agent's own handles, as
 /// [`AgentClient::end_launched`] ends a launch an earlier run left, and
-/// reports that; a launch the agent no longer holds has exited, and its
-/// pid, which may name another process by then, is never opened. A launch that handed its window to another process
-/// and exited, as `explorer.exe` and a second `WindowsTerminal.exe` do,
-/// has exited long before, so a clean run waits for nothing here. The
-/// job holds only the launch and what it started, never a shared
-/// process such as the desktop's `explorer.exe`, so nothing else is
-/// ended. Returns each failure.
-fn end_launch(agent: &mut AgentClient, pid: u32, title: &str, waited: bool) -> Vec<String> {
+/// reports that, so a run that had to end something fails; a launch the
+/// agent no longer holds has exited, and its pid, which may name another
+/// process by then, is never opened. A launch that handed its window to
+/// another process and exited, as `explorer.exe` and a second
+/// `WindowsTerminal.exe` do, has exited long before, so a clean run waits
+/// for nothing here. The job holds only the launch and what it started,
+/// never a shared process such as the desktop's `explorer.exe`, so
+/// nothing else is ended. Returns each failure.
+fn end_launch(agent: &mut AgentClient, pid: u32, launch: &str, waited: bool) -> Vec<String> {
     let wait = if waited {
         Duration::ZERO
     } else {
@@ -3411,15 +3455,37 @@ fn end_launch(agent: &mut AgentClient, pid: u32, title: &str, waited: bool) -> V
     match agent.end_launch(pid, wait, CLOSE_TIMEOUT) {
         Ok(LaunchEnd::Exited) => Vec::new(),
         Ok(LaunchEnd::Ended) => vec![format!(
-            "process {pid}, launched to open the window titled {title:?}, or a process it started, was still running after its windows closed, so it was ended with everything it started"
+            "process {pid}, {launch}, or a process it started, was still running after {CLOSE_TIMEOUT:?}, so it was ended with everything it started"
         )],
         Ok(LaunchEnd::StillRunning) => vec![format!(
-            "process {pid}, launched to open the window titled {title:?}, did not exit after being ended"
+            "process {pid}, {launch}, or a process it started, did not exit after being ended"
         )],
-        Err(error) => vec![format!(
-            "could not end process {pid}, launched to open the window titled {title:?}: {error}"
-        )],
+        Err(error) => vec![format!("could not end process {pid}, {launch}: {error}")],
     }
+}
+
+/// Waits for the Notepad launch `pid`, opened for the window titled
+/// `title`, and everything in its job to exit, and leaves them running
+/// when they do not: Notepad is never ended while it may hold a harness
+/// tab, and `end_notepad` ends it only once its harness tabs closed and
+/// its process is known. Returns the failure that names what was left,
+/// when anything was.
+fn leave_notepad(
+    agent: &mut AgentClient,
+    pid: u32,
+    title: &str,
+    tabs_closed: bool,
+) -> Option<String> {
+    let why = if tabs_closed {
+        "its window never opened, so its process is not known"
+    } else {
+        "a harness tab did not close"
+    };
+    agent.wait_for_job_empty(pid, CLOSE_TIMEOUT).err().map(|running| {
+        format!(
+            "Notepad, launched as process {pid} for the window titled {title:?}, was left running with its harness document, since {why}: the next run's start closes its harness tabs as tabs: {running}"
+        )
+    })
 }
 
 /// Ends Windows 11 Notepad process `owner` once the harness tabs of its
@@ -3757,7 +3823,7 @@ fn open_document(
         }
     };
     // Recorded at once, so a launch whose window never opens or never
-    // comes forward is ended with the rest of what the start opened.
+    // comes forward is closed with the rest of what the start opened.
     opened.push(Launched {
         pid: launch.pid,
         title: Some(marker.clone()),
@@ -3787,6 +3853,12 @@ fn open_document(
             evidence,
         ));
     };
+    // Its owner, recorded once the window is present, so that a window that
+    // never comes forward is still closed by Notepad's own path
+    // ([`end_notepad`]).
+    if let Some(launched) = opened.last_mut() {
+        launched.owners.push(window.pid);
+    }
     let outcome = agent.set_foreground(window.window)?;
     if !outcome.in_front() {
         return Err(io::Error::other(format!(
@@ -3803,7 +3875,7 @@ fn open_document(
         },
         WINDOW_TIMEOUT,
     )?;
-    let Some(window) = desktop.foreground.clone().filter(|_| met) else {
+    if !met || desktop.foreground.is_none() {
         let evidence = LaunchEvidence::record(agent, run_dir, &desktop, Some(shown), launch.pid);
         return Err(WindowWaitFailure::error(
             format!(
@@ -3812,9 +3884,6 @@ fn open_document(
             ),
             evidence,
         ));
-    };
-    if let Some(launched) = opened.last_mut() {
-        launched.owners.push(window.pid);
     }
     Ok(())
 }
@@ -3900,9 +3969,10 @@ fn close_notepad_tabs(agent: &mut AgentClient, marker: &str) -> io::Result<()> {
 /// Closes what a start opened before it failed, last opened first, as
 /// [`Scenario::clean_up`] closes what a scenario opened
 /// ([`close_launch`]): a harness document's Notepad tab as a tab, so
-/// Notepad does not keep it for its next session, then its launch, ended
-/// with everything in its job when it does not exit, whether its window
-/// opened or not, and the document deleted. Fails naming each problem.
+/// Notepad does not keep it for its next session, then Notepad by its own
+/// path, or left running when a tab did not close or its window never
+/// opened, and every other launch ended with everything in its job when it
+/// does not exit, and the documents deleted. Fails naming each problem.
 fn close_opened(agent: &mut AgentClient, opened: &[Launched]) -> io::Result<()> {
     let problems: Vec<String> = opened
         .iter()
