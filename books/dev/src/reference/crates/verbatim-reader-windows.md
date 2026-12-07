@@ -136,8 +136,10 @@ waits on one completion port for Core's frames, its writes' completions,
 the inbox's items (workers' outcomes, callbacks' events, exits) and the
 root's due time; steps the root once per input in order, with `Due` first
 whenever the root's due has passed, so that no stream of other input holds
-it back; and makes its effects in order. A job for a worker it has no
-channel for, or for an abandoned one, is a defect that ends the process. At
+it back; and makes its effects in order. A job, end or abandonment of a
+worker it has no channel for is a defect that ends the process; whether a
+worker is abandoned is the crew's alone, and a job names only a worker the
+crew posts (reader-rules' `Posted`). At
 the end of Core's pipe, an undecodable frame or a failed write it ends
 cleanly: every worker sent its end and joined, abandoned ones included;
 then every keyed registration closed, so that a `Register` job a worker

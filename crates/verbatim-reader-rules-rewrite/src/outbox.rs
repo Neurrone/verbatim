@@ -148,7 +148,7 @@ mod tests {
     use verbatim_model::property::RuntimeId;
 
     use crate::arena::{Lent, Names};
-    use crate::crew::WorkerId;
+    use crate::crew::{Posted, WorkerId};
     use crate::platform::Transit;
     use crate::reader::{Effect, Reader};
     use crate::worker::Job;
@@ -240,7 +240,7 @@ mod tests {
         let release = Job::Release(Vec::new(), vec![Transit::of("older".to_owned())]);
         let effects = [
             Effect::Send(item(request(1), 1, name_change(&newer))),
-            Effect::Job(WorkerId(0), release, Names::new()),
+            Effect::Job(Posted::at(WorkerId(0)), release, Names::new()),
         ];
         assert_eq!(text(&reader.finish()), text(&effects));
         assert!(reader.ids.reference::<Token>(older.id()).is_none());

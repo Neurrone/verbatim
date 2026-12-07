@@ -8,7 +8,7 @@ use verbatim_model::peer::{
 };
 
 use crate::arena::Names;
-use crate::crew::{Crew, Slot, WorkerId};
+use crate::crew::{Crew, Posted, Slot, WorkerId};
 use crate::ids::Ids;
 use crate::outbox::Outbox;
 use crate::run::Run;
@@ -22,7 +22,7 @@ pub enum Effect<E> {
     /// Start a worker.
     Start(WorkerId),
     /// Give an idle worker a job, with the elements the root lends it.
-    Job(WorkerId, Job<E>, Names<E>),
+    Job(Posted, Job<E>, Names<E>),
     /// End a worker, which releases this and then all it keeps.
     End(WorkerId, Outcome<E>),
     /// The root has abandoned this worker to a call that has not returned:
@@ -179,11 +179,12 @@ mod tests {
         let effects = reader.finish();
         let [
             Effect::Start(WorkerId(0)),
-            Effect::Job(WorkerId(0), Job::Steps(run), _),
+            Effect::Job(posted, Job::Steps(run), _),
         ] = effects.as_slice()
         else {
             panic!("{effects:?}");
         };
+        assert_eq!(posted.worker(), WorkerId(0));
         assert_eq!(run.number, request(1));
         reader
     }
@@ -198,11 +199,12 @@ mod tests {
         let [
             Effect::Start(WorkerId(1)),
             Effect::Abandon(WorkerId(0)),
-            Effect::Job(WorkerId(1), Job::Steps(waiting), _),
+            Effect::Job(posted, Job::Steps(waiting), _),
         ] = effects.as_slice()
         else {
             panic!("{effects:?}");
         };
+        assert_eq!(posted.worker(), WorkerId(1));
         assert_eq!(waiting.number, request(2));
     }
 

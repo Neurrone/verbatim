@@ -21,6 +21,27 @@ pub struct Slot(u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WorkerId(pub u64);
 
+/// A worker the crew gives a job: one at a post, never one it has
+/// abandoned, which it has taken from its post. Only the crew makes one, as
+/// it gives the job, and none is kept or copied, so a job can name no
+/// abandoned worker.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Posted(WorkerId);
+
+impl Posted {
+    /// The worker.
+    #[must_use]
+    pub const fn worker(&self) -> WorkerId {
+        self.0
+    }
+
+    /// The same, made by a test to compare a root's effects with.
+    #[cfg(test)]
+    pub(crate) const fn at(worker: WorkerId) -> Self {
+        Self(worker)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Idle,
@@ -275,7 +296,7 @@ impl<E> Crew<E> {
             if let Some(job) = post.jobs.pop_front() {
                 post.stage = request(&job).map_or(Stage::Busy, Stage::Running);
                 let names = names(&job);
-                effects.push(Effect::Job(post.worker, job, names));
+                effects.push(Effect::Job(Posted(post.worker), job, names));
             } else if post.closing {
                 effects.push(Effect::End(post.worker, Outcome::Done));
                 return false;

@@ -22,8 +22,9 @@ each idle worker its next job.
   when its worker is replaced, and a worker's id is never used twice (Claude,
   2026-12-04). A job for a slot that has ended gets a worker of its own, since
   an object is let go only on a worker. A foreground stop of a running batch
-  abandons its worker (`Effect::Abandon`), which is given no job again, so
-  its shell refuses its further calls (`CallError::Refused`, which every step
+  abandons its worker (`Effect::Abandon`), which is given no job again: a
+  job names its worker as a `Posted`, which only the crew makes, from a post
+  an abandoned worker has left. Its shell refuses its further calls (`CallError::Refused`, which every step
   takes as a failure, never as a missing value). An abandoned worker's late
   answer is logged and the worker ended.
 - `Ids` is the objects Core has references to. A worker keeps the objects its

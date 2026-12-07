@@ -359,13 +359,10 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 }
             }
             Effect::Start(id) => self.start(id),
-            Effect::Job(id, job, names) => {
-                let Some(live) = self.workers.get(&id) else {
+            Effect::Job(posted, job, names) => {
+                let Some(live) = self.workers.get(&posted.worker()) else {
                     defect("a job for a worker the shell has no channel for");
                 };
-                if matches!(live.lease, Leased::Dropped) {
-                    defect("a job for an abandoned worker");
-                }
                 if live.jobs.send(ToWorker::Job(job, names)).is_err() {
                     defect("a job for a worker whose thread has ended");
                 }
