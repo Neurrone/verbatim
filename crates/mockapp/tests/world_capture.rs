@@ -47,6 +47,9 @@ fn the_cache_holds_what_live_reads_answer_and_the_world_replays_it() {
     let top = uia.of_window(hwnd).expect("the window's element");
     let top = uia.read(&top.node, true).expect("the window's children");
     let slider = descendant(&mut uia, &top, "Level").expect("the slider");
+    // Read for itself, since a children list leaves out what is not asked
+    // of a child.
+    let slider = uia.read(&slider.node, false).expect("the slider");
 
     let all = (names::FIRST_PROPERTY..).zip(names::PROPERTIES);
     let read = |name: &&str| names::READ.contains(name) || names::RELATIONS.contains(name);
