@@ -245,14 +245,14 @@ impl<P: Platform> Text<'_, P> {
         let before = self.platform.set_end(&start, End::Finish, at, End::Start)?;
         let before = self
             .platform
-            .text(&before, TextLength::Most(MAX_CHUNK_BYTES))?;
+            .text(&before, TextLength::most(MAX_CHUNK_BYTES)?)?;
         Ok(self.unit_of(start, range)?.at_offset(&before))
     }
 
     fn unit_of(&mut self, start: P::Range, range: P::Range) -> Call<Unit<P::Range>> {
         let units = self
             .platform
-            .text(&range, TextLength::Most(MAX_CHUNK_BYTES + 1))?;
+            .text(&range, TextLength::most(MAX_CHUNK_BYTES + 1)?)?;
         let culture = match self.platform.attribute(&range, uia::CULTURE) {
             Ok(Value::I4(id)) => self.platform.locale(id),
             _ => None,
@@ -311,7 +311,7 @@ impl<P: Platform> Text<'_, P> {
     pub fn range(&mut self, range: &P::Range) -> Call<(String, bool)> {
         let units = self
             .platform
-            .text(range, TextLength::Most(MAX_RANGE_BYTES + 1))?;
+            .text(range, TextLength::most(MAX_RANGE_BYTES + 1)?)?;
         Ok(range_text(&units))
     }
 
@@ -344,11 +344,8 @@ impl<P: Platform> Text<'_, P> {
         for count in counts {
             let count = i32::try_from(count).map_err(|_| CallError::Failed)?;
             let range = self.platform.extend(from, count)?;
-            if self
-                .platform
-                .text(&range, TextLength::Most(units.len().saturating_add(1)))?
-                == units
-            {
+            let most = TextLength::most(units.len().saturating_add(1))?;
+            if self.platform.text(&range, most)? == units {
                 return self.at(&range, End::Finish);
             }
         }

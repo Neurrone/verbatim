@@ -305,29 +305,42 @@ pub(crate) struct Generation {
     pub(super) brought: Vec<Weak<Object>>,
     /// Whether it was logged that Core holds too many.
     pub(super) crowded: bool,
-    /// What its kind of peer alone was last told.
-    pub(super) kind: Kind,
 }
 
-/// What one kind of peer alone is told, as it was last told it.
+/// Which peer a link is to, with what that kind of peer alone is told, as
+/// it was last told it.
 #[derive(Debug)]
 pub(super) enum Kind {
-    /// The listener: what it is to tell Core of, `None` until its watch on
-    /// the desktop is opened.
-    Listener { filters: Option<Filters> },
-    /// The speech process: the profile stack, `None` until it is told one.
+    /// The supervisor.
+    Supervisor,
+    /// The speech process, with the profile stack, `None` until it is told
+    /// one.
     Speech { stack: Option<Stack> },
-    /// Any other peer, which is told neither.
-    Other,
+    /// The listener, with what it is to tell Core of, `None` until its watch
+    /// on the desktop is opened.
+    Listener { filters: Option<Filters> },
+    /// The outpost of an application.
+    Outpost(Pid),
 }
 
 impl Kind {
-    /// What a new generation of `peer` has been told: nothing yet.
+    /// A new generation of `peer`, told nothing yet.
     pub(super) const fn of(peer: Peer) -> Self {
         match peer {
-            Peer::Listener => Self::Listener { filters: None },
+            Peer::Supervisor => Self::Supervisor,
             Peer::Speech => Self::Speech { stack: None },
-            Peer::Supervisor | Peer::Outpost(_) => Self::Other,
+            Peer::Listener => Self::Listener { filters: None },
+            Peer::Outpost(pid) => Self::Outpost(pid),
+        }
+    }
+
+    /// The peer.
+    pub(super) const fn peer(&self) -> Peer {
+        match self {
+            Self::Supervisor => Peer::Supervisor,
+            Self::Speech { .. } => Peer::Speech,
+            Self::Listener { .. } => Peer::Listener,
+            Self::Outpost(pid) => Peer::Outpost(*pid),
         }
     }
 }
@@ -365,7 +378,7 @@ pub(super) enum State {
 /// The driver's link to one generation of a peer.
 #[derive(Debug)]
 pub(crate) struct Link {
-    pub(super) peer: Peer,
+    pub(super) kind: Kind,
     pub(super) state: State,
 }
 
@@ -393,7 +406,16 @@ impl Links {
     pub(super) fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
         self.links
             .iter()
-            .find_map(|(generation, link)| (link.peer == peer).then_some(*generation))
+            .find_map(|(generation, link)| (link.kind.peer() == peer).then_some(*generation))
+    }
+
+    /// What the generation `generation`, once up, was last told.
+    pub(super) fn told(&mut self, generation: PeerGeneration) -> Option<&mut Kind> {
+        let link = self.links.get_mut(&generation)?;
+        match link.state {
+            State::Up(_) => Some(&mut link.kind),
+            State::Starting { .. } => None,
+        }
     }
 
     /// The generation `generation`, once up.

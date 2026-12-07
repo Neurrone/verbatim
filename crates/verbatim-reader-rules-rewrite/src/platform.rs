@@ -33,9 +33,41 @@ pub type Call<T> = Result<T, CallError>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextLength {
     /// At most this many UTF-16 units.
-    Most(usize),
+    Most(UnitCount),
     /// All of it.
     Whole,
+}
+
+impl TextLength {
+    /// At most `count` UTF-16 units.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Failed`] for a count past the most a platform reads at
+    /// once; nothing is read.
+    pub fn most(count: usize) -> Call<Self> {
+        let count = i32::try_from(count).ok().ok_or(CallError::Failed)?;
+        Ok(Self::Most(UnitCount(count)))
+    }
+}
+
+/// A count of UTF-16 units every platform reads at once: from 0 to
+/// `i32::MAX`, the most UI Automation's `GetText` takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitCount(i32);
+
+impl UnitCount {
+    /// The count, as UI Automation takes it.
+    #[must_use]
+    pub const fn signed(self) -> i32 {
+        self.0
+    }
+
+    /// The count.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0.unsigned_abs()
+    }
 }
 
 /// A value as an interface gave it.

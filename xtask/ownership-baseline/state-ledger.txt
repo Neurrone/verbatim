@@ -389,13 +389,13 @@ Generation.withdrawn: Vec<(RequestNumber, About)> -- request-table
 Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
-Generation.kind: Kind -- own-outbound-record
-Kind::Listener.filters: Option<Filters> -- own-outbound-record
 Kind::Speech.stack: Option<Stack> -- own-outbound-record the profile stack the speech process was last told
+Kind::Listener.filters: Option<Filters> -- own-outbound-record
+Kind::Outpost.0: Pid -- owner
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Starting.due: Option<Due> -- handle
 State::Up.0: Generation -- owner
-Link.peer: Peer -- owner
+Link.kind: Kind -- owner
 Link.state: State -- owner
 Links.links: BTreeMap<PeerGeneration, Link> -- request-table
 Links._not_send: NotSend -- handle

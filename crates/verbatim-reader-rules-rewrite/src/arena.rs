@@ -24,13 +24,15 @@ pub struct Lent<E> {
 /// The elements a batch names that its root lends.
 pub type Names<E> = BTreeMap<Id, Lent<E>>;
 
-/// A node, with its nearest window as it was when the node was read.
+/// A node, with its nearest window as it was when the node was read. Its
+/// object and what tells its window from a later one are written only
+/// together, so that each kind of object has its own kind of check.
 #[derive(Debug)]
 pub(crate) struct Node<P: Platform> {
-    pub(crate) object: Object<P>,
+    object: Object<P>,
     pub(crate) window: NodeWindow,
     /// What tells the window it was read in from a later one at its handle.
-    pub(crate) still: Still,
+    still: Still,
 }
 
 /// What tells a node's window from a later one at its handle, which
@@ -67,6 +69,33 @@ impl<P: Platform> Node<P> {
             window,
             still: Still::Element,
         }
+    }
+
+    /// Its object.
+    pub(crate) const fn object(&self) -> &Object<P> {
+        &self.object
+    }
+
+    /// What tells its window from a later one at its handle.
+    pub(crate) const fn still(&self) -> &Still {
+        &self.still
+    }
+
+    /// Its object and window, the node done with.
+    pub(crate) fn into_object(self) -> (Object<P>, NodeWindow) {
+        (self.object, self.window)
+    }
+
+    /// Replaces a UI Automation element by `refresh`'s read of it; an MSAA
+    /// object is kept.
+    pub(crate) fn refresh<E>(
+        &mut self,
+        refresh: impl FnOnce(&P::Element) -> Result<P::Element, E>,
+    ) -> Result<(), E> {
+        if let Object::Uia(element) = &self.object {
+            self.object = Object::Uia(refresh(element)?);
+        }
+        Ok(())
     }
 }
 

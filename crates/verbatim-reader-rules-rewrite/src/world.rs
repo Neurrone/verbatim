@@ -449,7 +449,7 @@ impl Platform for WorldPlatform {
     fn text(&mut self, range: &Range, length: TextLength) -> Call<Vec<u16>> {
         let range = range.clone();
         let most = match length {
-            TextLength::Most(most) => Some(u32::try_from(most).ok().ok_or(CallError::Failed)?),
+            TextLength::Most(most) => Some(most.get()),
             TextLength::Whole => None,
         };
         let text = self.read(|server, now| server.text(now, range, most))?;

@@ -24,7 +24,7 @@ pub(crate) fn text_of<'a, P: Platform>(
     platform: &'a mut P,
     node: &'a Node<P>,
 ) -> Answered<Text<'a, P>> {
-    match &node.object {
+    match node.object() {
         Object::Uia(element) => Ok(Text { platform, element }),
         // TODO(port): an edit control's text (the product phase).
         Object::Msaa(_) => Err(Unanswered::Refused(StepRefusal::NoText)),

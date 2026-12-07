@@ -68,7 +68,7 @@ impl<P: Platform> Imported<P> {
     /// Its object.
     #[must_use]
     pub const fn object(&self) -> &Object<P> {
-        &self.0.object
+        self.0.object()
     }
 
     /// Its nearest window.
@@ -433,7 +433,7 @@ impl<P: Platform> Segment<'_, P> {
     /// Gives `subject` the keyboard focus, by its own API's call.
     fn take_focus(&mut self, platform: &mut P, subject: &Subject) -> Answered<()> {
         let node = self.one(platform, subject)?;
-        match &node.object {
+        match node.object() {
             Object::Uia(element) => platform.set_focus(element)?,
             Object::Msaa(object) => platform.take_focus(object)?,
         }
@@ -506,11 +506,8 @@ impl<P: Platform> Segment<'_, P> {
                 for followed in [Some(node), extra.as_ref()].into_iter().flatten() {
                     // The listener hears the events of an MSAA object, and
                     // of a window's, which is not fetched.
-                    if let Reached::Node(Node {
-                        object: Object::Uia(element),
-                        window,
-                        ..
-                    }) = self.by_id(platform, followed)?
+                    if let Reached::Node(node) = self.by_id(platform, followed)?
+                        && let (Object::Uia(element), window) = node.into_object()
                     {
                         elements.push(FollowedElement {
                             element: Transit::of(element),
@@ -706,9 +703,7 @@ impl<P: Platform> Segment<'_, P> {
                 self.finder(platform).client(&window)?
             }
         };
-        if let Object::Uia(element) = &node.object {
-            node.object = Object::Uia(platform.refresh(element, &cache_for(set))?);
-        }
+        node.refresh(|element| platform.refresh(element, &cache_for(set)))?;
         self.read_cached(platform, node, set, found)
     }
 
@@ -756,7 +751,7 @@ impl<P: Platform> Segment<'_, P> {
         set: &[PropertyId],
         found: &mut Found,
     ) -> Answered<NodeRead> {
-        let source = Source::Object(&node.object, set);
+        let source = Source::Object(node.object(), set);
         let values = values::read(platform, node.window.handle, source)?;
         let window = node.window;
         let id = self.keep(Held::Node(node));
@@ -813,12 +808,10 @@ impl<P: Platform> Segment<'_, P> {
             wanted.extend(matcher.properties());
         }
         let cache = cache_for(&wanted);
-        if at.depth == 0
-            && let Object::Uia(element) = &node.object
-        {
-            node.object = Object::Uia(platform.refresh(element, &cache)?);
+        if at.depth == 0 {
+            node.refresh(|element| platform.refresh(element, &cache))?;
         }
-        let source = Source::Object(&node.object, &wanted);
+        let source = Source::Object(node.object(), &wanted);
         let values = values::read(platform, node.window.handle, source)?;
         if at.depth > 0
             && let Some(prune) = &walk.prune
@@ -859,7 +852,7 @@ impl<P: Platform> Segment<'_, P> {
         cache: &[i32],
     ) -> Answered<Vec<Node<P>>> {
         let mut objects = Vec::new();
-        match &node.object {
+        match node.object() {
             Object::Uia(element) => {
                 let view = match view {
                     View::Raw => platform::Condition::Raw,

@@ -76,7 +76,6 @@ impl Outbox {
                 since.find(|(_, (of, held))| *of == number && held.key().as_ref() == Some(&key));
             let place = older.map(|(place, _)| place);
             if let Some((_, mut older)) = place.and_then(|place| self.waiting.remove(place)) {
-                self.counted.count(Fate::Coalesced);
                 older.ids(|id| ids.unpin(id));
             }
         }
@@ -115,9 +114,8 @@ impl Outbox {
             return None;
         }
         let (number, mut content) = self.waiting.pop_front()?;
-        if let Some(at) = self.counted.count(Fate::Sent) {
-            content.ids(|id| ids.sent(id, at));
-        }
+        let at = self.counted.count(Fate::Sent);
+        content.ids(|id| ids.sent(id, at));
         let part = match content {
             Content::Item(item) => {
                 let last = self.items.get(&number);

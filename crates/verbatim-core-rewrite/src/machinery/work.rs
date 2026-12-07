@@ -110,11 +110,12 @@ pub struct ScreenRect {
 }
 
 impl ScreenRect {
-    /// The rectangle of these edges, `None` when the right edge is left of
-    /// the left or the bottom above the top, which holds no point.
+    /// The rectangle of these edges, the right and bottom ones outside it as
+    /// Windows gives them; `None` when the right edge is not right of the
+    /// left or the bottom not below the top, which holds no point.
     #[must_use]
     pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Option<Self> {
-        if right < left || bottom < top {
+        if right <= left || bottom <= top {
             return None;
         }
         Some(Self {
@@ -243,12 +244,15 @@ works! {
 mod tests {
     use super::{ScreenPoint, ScreenRect};
 
-    /// A rectangle whose edges are reversed holds no point, so it is not
-    /// made; one with edges in order is, and holds its top left corner.
+    /// A rectangle whose edges are reversed or equal holds no point, so it
+    /// is not made; one with edges in order is, and holds its top left
+    /// corner.
     #[test]
     fn a_rectangle_is_made_only_with_its_edges_in_order() {
         assert_eq!(ScreenRect::new(10, 0, 0, 40), None);
         assert_eq!(ScreenRect::new(0, 40, 100, 0), None);
+        assert_eq!(ScreenRect::new(5, 0, 5, 40), None);
+        assert_eq!(ScreenRect::new(0, 7, 100, 7), None);
         let rect = ScreenRect::new(0, 0, 100, 40).expect("edges in order");
         assert!(rect.holds(ScreenPoint::new(0, 0)));
     }

@@ -1,5 +1,8 @@
 //! A reader's count of its own messages to Core, kept on both ends of the
-//! pipe by one table, [`Fate::counts`].
+//! pipe: every message on the pipe counts, at the reader as it is sent and
+//! at Core as it is stepped ([`Fate`]), whatever Core makes of it. A message
+//! the reader replaced while it waited never reaches the pipe, so it is
+//! never counted.
 
 use std::num::NonZeroU64;
 
@@ -15,31 +18,13 @@ pub struct Position(pub NonZeroU64);
 /// may have on its way. Set by the flood measurement of the product phase.
 pub const WINDOW: u64 = 64;
 
-/// What became of a reader's message, on either end.
+/// What became of a reader's message on the pipe, on either end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fate {
     /// The reader wrote it to its pipe.
     Sent,
-    /// The reader replaced it, still waiting, by a newer one of its key.
-    Coalesced,
     /// Core took it, whatever it made of it.
     Stepped,
-}
-
-impl Fate {
-    /// Every fate.
-    pub const ALL: [Self; 3] = [Self::Sent, Self::Coalesced, Self::Stepped];
-
-    /// Whether the message has a position at the end that gave it this
-    /// fate. A message counts once it is on the pipe, and every message on
-    /// the pipe counts, whatever Core makes of it.
-    #[must_use]
-    pub const fn counts(self) -> bool {
-        match self {
-            Self::Sent | Self::Stepped => true,
-            Self::Coalesced => false,
-        }
-    }
 }
 
 /// One end's count of a reader's messages.
@@ -53,18 +38,15 @@ impl Default for Counted {
 }
 
 impl Counted {
-    /// Counts a message by its `fate`: the position it gives the message,
-    /// `None` for a fate that does not count.
-    pub fn count(&mut self, fate: Fate) -> Option<Position> {
-        if !fate.counts() {
-            return None;
-        }
+    /// Counts a message on the pipe, `Sent` or `Stepped` by the end that
+    /// counts it: the position it gives the message.
+    pub fn count(&mut self, _: Fate) -> Position {
         let next = match self.0 {
             Handled::NoneYet => NonZeroU64::MIN,
             Handled::Through(Position(last)) => last.saturating_add(1),
         };
         self.0 = Handled::Through(Position(next));
-        Some(Position(next))
+        Position(next)
     }
 
     /// How far it has counted.

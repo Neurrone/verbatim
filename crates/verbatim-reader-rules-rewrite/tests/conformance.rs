@@ -125,7 +125,9 @@ fn ranges_move_by_the_providers_units() {
     let mut platform = platform(0);
     let document = platform.focused(&[]).expect("a focus");
     let read = |platform: &mut WorldPlatform, range: &_| {
-        let units = platform.text(range, TextLength::Most(100)).expect("text");
+        let units = platform
+            .text(range, TextLength::most(100).expect("a count in range"))
+            .expect("text");
         String::from_utf16(&units).expect("whole characters")
     };
     let whole = platform.document(&document).expect("a text");

@@ -652,8 +652,6 @@ fn both_ends_count_the_same_positions_whatever_becomes_of_each_message() {
                 reader.count(Fate::Sent);
                 core.count(Fate::Stepped);
                 sent += 1;
-            } else {
-                reader.count(Fate::Coalesced);
             }
         }
         assert_eq!(reader.through(), core.through(), "seed {seed}");
@@ -661,16 +659,14 @@ fn both_ends_count_the_same_positions_whatever_becomes_of_each_message() {
     }
 }
 
-/// A count gives the position it counted, the one `through` then names,
-/// and a fate that does not count gives none.
+/// A count gives the position it counted, the one `through` then names.
 #[test]
 fn a_count_gives_the_position_it_counted() {
     let mut counted = Counted::default();
     let first = Position(std::num::NonZeroU64::MIN);
-    assert_eq!(counted.count(Fate::Sent), Some(first));
-    assert_eq!(counted.count(Fate::Coalesced), None);
+    assert_eq!(counted.count(Fate::Sent), first);
     let second = Position(std::num::NonZeroU64::new(2).unwrap());
-    assert_eq!(counted.count(Fate::Sent), Some(second));
+    assert_eq!(counted.count(Fate::Sent), second);
     assert_eq!(counted.through(), Handled::Through(second));
 }
 

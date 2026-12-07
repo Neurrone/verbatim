@@ -496,6 +496,32 @@ fn a_follow_ends_once_as_its_window_goes_at_any_stage() {
     }
 }
 
+/// A follow of an MSAA object registers nothing, since the listener hears
+/// its events, so its cancel owes no `Unregister`.
+#[test]
+fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
+    let mut served = Served::new(0);
+    let window = Op::Read(Box::new(Read {
+        subject: Subject::Window {
+            which: WindowOf::Handle(WindowHandle(31)),
+            backend: Backend::Msaa,
+            visible: false,
+        },
+        set: Vec::new(),
+    }));
+    let done = served.ask(1, vec![step(window)]);
+    let [Done::Read(read)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    served.follow(20, &read.node);
+    assert_eq!(served.bench.registered().count(), 0);
+    served.bench.did();
+    let cancel = served.bench.cancel(20, CancelReason::Withdrawn);
+    served.input(Input::Core(cancel));
+    served.work();
+    assert_eq!(served.bench.did(), []);
+}
+
 #[test]
 fn a_follow_that_cannot_be_registered_ends() {
     let mut served = come_to(Stage::Registers);

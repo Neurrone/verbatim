@@ -322,10 +322,7 @@ impl Shared {
             return;
         };
         let stack = self.core.stack();
-        let Some(up) = self.core.links.up(speech) else {
-            return;
-        };
-        let links::Kind::Speech { stack: told } = &mut up.kind else {
+        let Some(links::Kind::Speech { stack: told }) = self.core.links.told(speech) else {
             return;
         };
         if told.as_ref() == Some(&stack) {
@@ -447,13 +444,13 @@ impl Driver {
         };
         for peer in [Peer::Supervisor, Peer::Speech] {
             let generation = PeerGeneration(shared.core.mint());
-            let mut up = shared.generation(generation, peer);
-            if let links::Kind::Speech { stack } = &mut up.kind {
+            let mut kind = links::Kind::of(peer);
+            if let links::Kind::Speech { stack } = &mut kind {
                 // The speech process starts with the stack Core starts with.
                 *stack = Some(shared.core.stack());
             }
-            let state = State::Up(up);
-            shared.core.links.open(generation, Link { peer, state });
+            let state = State::Up(shared.generation(generation));
+            shared.core.links.open(generation, Link { kind, state });
         }
         if let Some(speech) = shared.core.links.serving(Peer::Speech) {
             shared.post_own(speech, Asked::Listen, Owner::Listen(speech), None);
@@ -1049,7 +1046,7 @@ impl Shared {
         let mut own = named.filter(|object| Some(object.of()) == run);
         let window = own.clone().find_map(|object| object.window());
         let link = run.and_then(|run| self.core.links.get(run));
-        let role = link.and_then(|link| link.peer.role());
+        let role = link.and_then(|link| link.kind.peer().role());
         let program = role.and_then(Role::program);
         let program = program.or_else(|| own.next()?.program());
         let mut out = Out {
@@ -1182,7 +1179,7 @@ impl Shared {
 
     // Peers.
 
-    fn generation(&mut self, generation: PeerGeneration, peer: Peer) -> Generation {
+    fn generation(&mut self, generation: PeerGeneration) -> Generation {
         let at = after(self.core.now, SILENT_FOR);
         Generation {
             out: BTreeMap::new(),
@@ -1192,7 +1189,6 @@ impl Shared {
             cancels: Vec::new(),
             brought: Vec::new(),
             crowded: false,
-            kind: links::Kind::of(peer),
             life: Life::Heard(self.core.timers.at(at, Timed::Silent(generation))),
         }
     }
@@ -1221,7 +1217,8 @@ impl Shared {
             waiting: Vec::new(),
             due: None,
         };
-        self.core.links.open(generation, Link { peer, state });
+        let kind = links::Kind::of(peer);
+        self.core.links.open(generation, Link { kind, state });
         self.post_own(
             supervisor,
             Asked::Serve(role),
@@ -1240,15 +1237,14 @@ impl Shared {
     /// The served process takes requests: it is sent what waited for it.
     fn ready(&mut self, generation: PeerGeneration) {
         let Some(Link {
-            peer,
             state: State::Starting { waiting, .. },
+            ..
         }) = self.core.links.get(generation)
         else {
             return;
         };
-        let peer = *peer;
         let waiting = std::mem::take(waiting);
-        let up = State::Up(self.generation(generation, peer));
+        let up = State::Up(self.generation(generation));
         if let Some(link) = self.core.links.get(generation) {
             link.state = up;
         }
@@ -1267,9 +1263,10 @@ impl Shared {
     /// A peer's generation ended: each request out to it is answered `why`. A
     /// job that names one of its objects runs, and what it asks is not sent.
     fn end_generation(&mut self, generation: PeerGeneration, why: Unanswered) {
-        let Some(Link { peer, state }) = self.core.links.close(generation) else {
+        let Some(Link { kind, state }) = self.core.links.close(generation) else {
             return;
         };
+        let peer = kind.peer();
         self.log(Decision::Ended(peer, generation));
         let out: Vec<(RequestNumber, Out)> = match state {
             State::Up(up) => up.out.into_iter().collect(),
@@ -1406,10 +1403,7 @@ impl Shared {
         let Some(listener) = self.core.links.serving(Peer::Listener) else {
             return;
         };
-        let Some(up) = self.core.links.up(listener) else {
-            return;
-        };
-        let links::Kind::Listener { filters: told } = &mut up.kind else {
+        let Some(links::Kind::Listener { filters: told }) = self.core.links.told(listener) else {
             return;
         };
         if told.as_ref() == Some(&filters) {

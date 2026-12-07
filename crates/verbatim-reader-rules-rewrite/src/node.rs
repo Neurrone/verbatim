@@ -214,7 +214,7 @@ impl<P: Platform> Finder<'_, P> {
     /// Checks that a kept MSAA object's window is the one it was read in:
     /// Windows gives a destroyed window's handle to a new one.
     pub(crate) fn still(&mut self, node: &Node<P>) -> Call<()> {
-        match &node.still {
+        match node.still() {
             Still::Class(class) => self.still_at(&node.window, class),
             Still::Element => Ok(()),
         }
@@ -383,7 +383,7 @@ impl<P: Platform> Finder<'_, P> {
                 Parent::Top | Parent::Msaa(_) | Parent::Plain(_) => Vec::new(),
             });
         }
-        let found = match &node.object {
+        let found = match node.object() {
             Object::Uia(element) => {
                 let walk = match relation {
                     Relation::FirstChild => Walk::FirstChild,
@@ -460,7 +460,7 @@ impl<P: Platform> Finder<'_, P> {
         crossing: &mut Crossing<'_>,
         cache: &[i32],
     ) -> Call<Parent<P>> {
-        match &node.object {
+        match node.object() {
             Object::Uia(element) => {
                 let above = self
                     .platform
@@ -658,8 +658,8 @@ impl<P: Platform> Finder<'_, P> {
     /// node released is not; a fetch that fails otherwise fails the walk,
     /// whatever it compared before.
     fn met(&mut self, node: &Node<P>, until: &mut [Until<'_, P>]) -> Call<Option<u32>> {
-        let runtime_id = self.runtime_id(&node.object);
-        let own = match &node.object {
+        let runtime_id = self.runtime_id(node.object());
+        let own = match node.object() {
             Object::Uia(element) => own_window(self.platform, element),
             Object::Msaa(_) => None,
         };
@@ -691,7 +691,7 @@ impl<P: Platform> Finder<'_, P> {
 
     /// Whether two nodes are the same object, by NVDA's equality.
     pub(crate) fn same(&mut self, one: &Node<P>, other: &Node<P>) -> Call<bool> {
-        match (&one.object, &other.object) {
+        match (one.object(), other.object()) {
             (Object::Uia(one), Object::Uia(other)) => self.platform.same(one, other),
             (Object::Msaa(one), Object::Msaa(other)) => Ok(self.equal(one, other)),
             _ => Ok(false),
@@ -700,7 +700,7 @@ impl<P: Platform> Finder<'_, P> {
 
     /// Whether two nodes are at one address: a runtime id, or an event's ids.
     pub(crate) fn at_address(&mut self, one: &Node<P>, other: &Node<P>) -> Call<bool> {
-        match (&one.object, &other.object) {
+        match (one.object(), other.object()) {
             (Object::Msaa(one), Object::Msaa(other)) => {
                 let event = self.platform.object_ids(one).event;
                 Ok(event.is_some() && event == self.platform.object_ids(other).event)

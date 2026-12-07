@@ -237,11 +237,10 @@ impl Side {
     /// Counts `answer` as sent, keeping the ids it brings; whether its
     /// request was open.
     pub fn send(&mut self, answer: &mut Answer) -> bool {
-        if let Some(sent) = self.counted.count(Fate::Sent) {
-            answer.names_ids(&mut |brought| {
-                self.kept.insert(brought.id(), sent);
-            });
-        }
+        let sent = self.counted.count(Fate::Sent);
+        answer.names_ids(&mut |brought| {
+            self.kept.insert(brought.id(), sent);
+        });
         match answer.part {
             Part::Item { .. } => self.open.contains(&answer.number),
             Part::Final(_) => self.open.remove(&answer.number),
