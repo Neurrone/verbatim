@@ -61,7 +61,7 @@ Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verba
 - Text is UI Automation's only. Text through IAccessibleText, an edit control or the text object model has no line yet; a window's recorded messages are served.
 - Only elements and MSAA objects have `began`, so an event between the one that caused a read and the read's calls can still make a right answer about text, a window, the foreground, the focus or a message a `stale` miss.
 - When a window gives a new element, the recorder writes the old one's last properties again with a new `began`, so an old answer can look fresh.
-- The `review_word` recordings hold no text lines, so no review feature can be replayed over them until they are made again.
+- The `review_word` recordings hold no text lines, since their text box is an edit control, whose text has no line (the first limit above), so no review feature can be replayed over them.
 - Finding text, a point's range, a range's rectangles, and finding elements by condition are not served.
 - A foreground change the recording does not hold is a miss: the design's model of forcing the foreground after a popup waits for the recording its rule must name.
 - `GetParent`'s documentation says it fails for a window whose owner is a pop-up; the server gives the owner.
@@ -70,3 +70,4 @@ Four functions (`crates/verbatim-world/src/c.rs`): `verbatim_world_open`, `verba
 - An action whose target raises no event, as a menu item that closes its menu may not, has until its step's end.
 - What a recording can lose between two actions is in the design's limits of [world capture](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md#world-capture).
 - `switching_windows`' recordings were made before the held-step rule, by a recorder that read throughout its held step, so their replays miss there: `verbatim-scenario-replay`'s `tests/replay.rs` pins those misses (`HELD_STEP_MISSES`).
+- `switching_windows`' recordings name recorder commit a12fca7dc, which is on no branch, and were made with a since-removed rule that judged a child's read against the last line written; they stay until Core's focus job stops carrying its window's verdict across its read (`machinery/focus.rs`, `native`), which stops the replay of the scenario's new recordings, kept in commit 13ec3e71d for that fix to restore.

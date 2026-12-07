@@ -1430,6 +1430,44 @@ mod tests {
         wait_for_job(pid, |job| job.running.is_empty());
     }
 
+    /// A launch whose program has exited, but whose job still holds what it
+    /// started for a moment, as a console program's console host outlives
+    /// it, is waited for at its cleanup and has exited, not been ended. cmd
+    /// starts PowerShell in the background and exits; PowerShell exits once
+    /// it reads a line of the standard input it shares with cmd, which the
+    /// test writes just before the cleanup.
+    #[test]
+    fn ending_a_launch_waits_for_what_it_left_in_its_job_to_exit() {
+        let _launching = crate::process::LAUNCHING
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (pid, _) = launch(
+            "cmd",
+            &[
+                "/C".to_owned(),
+                "start /b powershell -NoProfile -Command [Console]::In.ReadLine()".to_owned(),
+            ],
+            None,
+            &[],
+            None,
+            None,
+            (false, false, true),
+        )
+        .expect("spawns cmd");
+        wait_for_job(pid, |job| {
+            job.exits.iter().any(|exit| exit.image == "cmd.exe")
+                && job
+                    .running
+                    .values()
+                    .any(|(_, image)| image == "powershell.exe")
+        });
+        write_stdin(pid, "done\r\n").expect("writes to PowerShell's stdin");
+        assert_eq!(
+            end_launch(pid, WAIT, WAIT).expect("ends"),
+            LaunchEnd::Exited
+        );
+    }
+
     #[test]
     fn ending_a_pid_the_agent_did_not_launch_leaves_it_running() {
         // This test's own process: running, and never launched by the agent.

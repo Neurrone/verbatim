@@ -3483,8 +3483,9 @@ impl HarnessDocument {
 /// and was waited for already, since what it started can outlive it by a
 /// moment, as the console host a console program such as mockapp is given
 /// does, so a job judged at once after its program exited was ended in
-/// clean runs (2026-12-08); and when any of them still runs, ends the job through the agent's own handles, as
-/// [`AgentClient::end_launched`] ends a launch an earlier run left, and
+/// clean runs; and when any of them still runs, ends the job through the
+/// agent's own handles, as [`AgentClient::end_launched`] ends a launch an
+/// earlier run left, and
 /// reports that, so a run that had to end something fails; a launch the
 /// agent no longer holds has exited, and its pid, which may name another
 /// process by then, is never opened. A launch that handed its window to
