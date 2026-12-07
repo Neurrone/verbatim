@@ -128,15 +128,13 @@ pub struct EventThread {
 impl EventThread {
     /// Starts the thread, with its message queue and handlers and no hook.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// When the thread cannot be spawned.
-    #[must_use]
-    #[expect(
-        clippy::expect_used,
-        reason = "documented to panic when the thread cannot be spawned; its callers in other crates take no error"
-    )]
-    pub fn spawn(kinds: &'static [WinEventKind], make_handlers: MakeHandlers) -> Self {
+    /// The system's error when the thread cannot be spawned.
+    pub fn spawn(
+        kinds: &'static [WinEventKind],
+        make_handlers: MakeHandlers,
+    ) -> std::io::Result<Self> {
         let (id_tx, id_rx) = unbounded::<u32>();
         let (hooked_tx, hooked) = unbounded();
         #[cfg(feature = "sync-marker")]
@@ -149,10 +147,9 @@ impl EventThread {
             .name("verbatim-event".to_owned())
             .spawn(move || {
                 event_thread_main(kinds, (&id_tx, &hooked_tx), &make_handlers, &thread_syncs);
-            })
-            .expect("spawn event thread");
+            })?;
         let thread_id = id_rx.recv().unwrap_or(0);
-        Self {
+        Ok(Self {
             nudger: Nudger {
                 thread_id,
                 #[cfg(feature = "sync-marker")]
@@ -160,7 +157,7 @@ impl EventThread {
                 hooked,
             },
             join: Some(join),
-        }
+        })
     }
 
     /// Installs the thread's hooks ([`Nudger::hook`]).
@@ -342,8 +339,7 @@ impl Nudger {
         let Syncs { synced, tickets } = &self.syncs;
         let (ticket, marker) = {
             let mut tickets = tickets.lock().unwrap_or_else(PoisonError::into_inner);
-            // A sequence number, modular by intent; 64 bits never wrap in
-            // practice.
+            // A u64 counted once per ticket never wraps in practice.
             tickets.last = tickets.last.wrapping_add(1);
             (tickets.last, tickets.marker)
         };
@@ -575,7 +571,7 @@ mod tests {
                 timer: None,
             }
         });
-        let thread = EventThread::spawn(KINDS, make);
+        let thread = EventThread::spawn(KINDS, make).expect("spawn the event thread");
         thread
             .hook(std::process::id())
             .expect("the hooks are installed");
@@ -645,7 +641,7 @@ mod tests {
                 })),
             }
         });
-        let thread = EventThread::spawn(KINDS, make);
+        let thread = EventThread::spawn(KINDS, make).expect("spawn the event thread");
         assert!(thread.nudger().nudge((0, 0)));
         assert_eq!(fired.recv_timeout(WAIT), Ok(()));
     }

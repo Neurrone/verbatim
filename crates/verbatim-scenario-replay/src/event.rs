@@ -11,7 +11,9 @@ use verbatim_model::event_kind::{EVENT_KINDS, EventKind, EventKindEntry, Source,
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::TellWindow;
-use verbatim_reader_rules_rewrite::event::{Heard, acceptance, uia_cache, uia_heard, win_heard};
+use verbatim_reader_rules_rewrite::event::{
+    Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
+};
 use verbatim_reader_rules_rewrite::platform::Value;
 use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform};
 use verbatim_world::format::{Event, EventKind as Recorded, Hwnd, Signal, Value as Changed};
@@ -98,7 +100,8 @@ fn entry(kinds: &BTreeSet<EventKind>, event: &Event) -> Option<&'static EventKin
 /// # Panics
 ///
 /// When the event brings a payload other than a changed property, as a desktop
-/// switch does.
+/// switch does, or a read of its cache is refused, which the world's
+/// platform never does.
 pub(crate) fn heard(
     server: &Rc<RefCell<Server>>,
     now: SimTime,
@@ -121,7 +124,15 @@ pub(crate) fn heard(
             let cache = uia_cache(kind, change.map(|(property, _)| property));
             let sender = platform.event_sender(number, &cache).ok()?;
             let change = change.map(|(property, value)| (property, changed_value(value)));
-            uia_heard(platform, kind, (sender, nearest), change)
+            let heard = uia_heard(platform, kind, (sender, nearest), change);
+            // As the reader's callback: an event whose sender is gone, or
+            // has no runtime id or named process, is not heard.
+            assert_ne!(
+                heard.as_ref().err(),
+                Some(&NotHeard::Refused),
+                "the world's platform refuses no call"
+            );
+            heard.ok()
         }
         Recorded::Win { object, thread, .. } => {
             assert!(!has_payload(kind), "{kind:?} at {}", now.0);

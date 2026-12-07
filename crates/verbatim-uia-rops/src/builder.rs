@@ -250,11 +250,17 @@ impl Builder {
         }
     }
 
+    /// A new register, whose id no other register of the program has.
+    #[expect(
+        clippy::expect_used,
+        reason = "a program's registers are far fewer than `u32::MAX`, its instructions being bounded by the platform's limit; past it a register would share another's id, so the build stops loudly"
+    )]
     fn allocate<K>(&mut self) -> Reg<K> {
         let id = OperandId(self.next_id);
-        // Saturating: a program's registers are far fewer than `u32::MAX`,
-        // its instructions being bounded by the platform's limit.
-        self.next_id = self.next_id.saturating_add(1);
+        self.next_id = self
+            .next_id
+            .checked_add(1)
+            .expect("a program has fewer than u32::MAX registers");
         Reg::new(id)
     }
 
@@ -1321,33 +1327,35 @@ impl Builder {
 
     // Control flow.
 
-    /// Emits `body`, run when `condition` is true.
+    /// Emits `body`, run when `condition` is true, and gives back what
+    /// building it gave, such as the registers it made.
     #[track_caller]
-    pub fn if_(&mut self, condition: Reg<Bool>, body: impl FnOnce(&mut Self)) {
+    pub fn if_<T>(&mut self, condition: Reg<Bool>, body: impl FnOnce(&mut Self) -> T) -> T {
         let section = self.begin(1);
-        body(self);
+        let built = body(self);
         let body = self.end(section);
         self.emit(Instruction::ForkIfFalse {
             condition: condition.id,
             offset: offset([&body], 1),
         });
         self.main.extend(body);
+        built
     }
 
     /// Emits `then`, run when `condition` is true, and `otherwise`, run
-    /// when it is false.
+    /// when it is false, and gives back what building each gave.
     #[track_caller]
-    pub fn if_else(
+    pub fn if_else<T, U>(
         &mut self,
         condition: Reg<Bool>,
-        then: impl FnOnce(&mut Self),
-        otherwise: impl FnOnce(&mut Self),
-    ) {
+        then: impl FnOnce(&mut Self) -> T,
+        otherwise: impl FnOnce(&mut Self) -> U,
+    ) -> (T, U) {
         let section = self.begin(1);
-        then(self);
+        let then_built = then(self);
         let then = self.end(section);
         let section = self.begin(then.len().saturating_add(2));
-        otherwise(self);
+        let otherwise_built = otherwise(self);
         let otherwise = self.end(section);
         self.emit(Instruction::ForkIfFalse {
             condition: condition.id,
@@ -1357,6 +1365,7 @@ impl Builder {
         self.main.extend(then);
         self.emit(Instruction::Fork { offset: skip });
         self.main.extend(otherwise);
+        (then_built, otherwise_built)
     }
 
     /// Emits a loop that evaluates `condition` before each pass and runs

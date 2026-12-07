@@ -584,7 +584,8 @@ impl Listener {
                 })),
             }
         });
-        let event_thread = EventThread::spawn(LISTENER_SUBSCRIPTIONS, make_handlers);
+        let event_thread =
+            EventThread::spawn(LISTENER_SUBSCRIPTIONS, make_handlers).expect("spawn event thread");
         if let Err(error) = event_thread.hook(0) {
             tracing::warn!(error, "failed to install WinEvent hooks");
         }

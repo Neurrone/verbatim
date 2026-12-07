@@ -9,6 +9,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use verbatim_model::event_kind::{EVENT_KINDS, Source as KindSource};
 use verbatim_model::peer::batch::{
     Ancestors, Batch, BatchStep, Done, IsOneOf, Known, Missing, Op, Read, Redirect, Related,
     Relation, Sealed, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
@@ -22,6 +23,7 @@ use verbatim_world::{Range, Server, SimTime, World};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
+use crate::event::{NotHeard, uia_cache, uia_heard};
 use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
     ThreadWindows, Value, Walk, WindowFacts,
@@ -54,6 +56,18 @@ struct Faults {
     /// Whether every node read is gone: an element's cache cannot be
     /// filled, and an MSAA object's calls fail.
     gone: Cell<bool>,
+    /// The error each call into the application about an element meets,
+    /// beyond the reads of its cache: a live property, an element list, a
+    /// walk and a text's ranges.
+    calls: Cell<Option<CallError>>,
+}
+
+impl Faults {
+    /// Fails a call into the application about an element, when the test
+    /// says so.
+    fn call(&self) -> Call<()> {
+        self.calls.get().map_or(Ok(()), Err)
+    }
 }
 
 /// The world's platform with [`Faults`].
@@ -385,6 +399,27 @@ fn a_fetch_for_a_step_on_a_kept_window_answers_its_error() {
     }
 }
 
+/// Every UI Automation event kind's sender is read from its cache alone,
+/// with no call into the application, so its read is never gone nor
+/// refused: with every call failing, each kind's event is still heard.
+#[test]
+fn no_event_kind_reads_its_sender_by_a_call() {
+    let uia = EVENT_KINDS
+        .iter()
+        .filter(|entry| matches!(entry.source, KindSource::Uia(_)));
+    for kind in uia.map(|entry| entry.kind) {
+        for error in [CallError::Gone, CallError::Refused] {
+            let mut reader = Reader::new();
+            let platform = &mut reader.worker.platform;
+            let cache = uia_cache(kind, None);
+            let sender = platform.focused(&cache).expect("the world has a focus");
+            reader.faults.calls.set(Some(error));
+            let heard = uia_heard(platform, kind, (sender, None), None);
+            assert_eq!(heard.err(), None::<NotHeard>, "{kind:?} with {error:?}");
+        }
+    }
+}
+
 impl Platform for Faulty {
     type Element = Element;
     type Range = Range;
@@ -409,9 +444,11 @@ impl Platform for Faulty {
         self.world.cached(element, property, access)
     }
     fn current(&mut self, element: &Element, property: i32, access: Access) -> Call<Value> {
+        self.faults.call()?;
         self.world.current(element, property, access)
     }
     fn elements(&mut self, element: &Element, property: i32) -> Call<Vec<Element>> {
+        self.faults.call()?;
         self.world.elements(element, property)
     }
     fn runtime_id(&mut self, element: &Element) -> Call<RuntimeId> {
@@ -427,15 +464,19 @@ impl Platform for Faulty {
         view: &Condition,
         cache: &[i32],
     ) -> Call<Option<Element>> {
+        self.faults.call()?;
         self.world.walk(from, to, view, cache)
     }
     fn document(&mut self, element: &Element) -> Call<Range> {
+        self.faults.call()?;
         self.world.document(element)
     }
     fn selection(&mut self, element: &Element) -> Call<Vec<Range>> {
+        self.faults.call()?;
         self.world.selection(element)
     }
     fn visible(&mut self, element: &Element) -> Call<Vec<Range>> {
+        self.faults.call()?;
         self.world.visible(element)
     }
     fn text(&mut self, range: &Range, most: usize) -> Call<Vec<u16>> {

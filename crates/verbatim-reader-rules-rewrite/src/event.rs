@@ -18,7 +18,7 @@ use verbatim_model::{Pid, Role, WindowHandle};
 use crate::arena::Names;
 use crate::node::{backend_by_class, nearest_window, place, probe, top};
 use crate::platform::{Access, Ancestor, Condition, Platform, Transit, Value, Walk};
-use crate::values::{self, uia};
+use crate::values::{self, Unread, uia};
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
@@ -211,31 +211,58 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<i32> {
 /// kind caches, and the stamps every event takes ([`stamped`]). A property
 /// of the sender's nearest window is read from `nearest`, a follow's window
 /// ([`crate::run::FollowedElement`]), or else from the sender's own window, and has no value
-/// when the sender has none. `None` for an event whose runtime id cannot be
-/// read, whose process Windows does not name, or whose cache Windows says is
-/// gone.
+/// when the sender has none.
+///
+/// # Errors
+///
+/// [`NotHeard`] for an event that is not told to Core.
 pub fn uia_heard<P: Platform>(
     platform: &mut P,
     kind: EventKind,
     (sender, nearest): (P::Element, Option<WindowHandle>),
     change: Option<(PropertyId, Value)>,
-) -> Option<Heard<P::Element>> {
+) -> Result<Heard<P::Element>, NotHeard> {
     let (cached, _) = uia_cached(kind, change.as_ref().map(|(property, _)| *property));
-    let runtime_id = platform.runtime_id(&sender).ok()?;
+    let runtime_id = platform
+        .runtime_id(&sender)
+        .map_err(|_| NotHeard::Unnamed)?;
     let window = values::own_window(platform, &sender);
     let nearest = nearest.or(window);
     let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().map(Pid),
         _ => None,
     };
-    let cached = values::read_element(platform, &sender, nearest, &cached).ok()?;
+    let cached =
+        values::read_element(platform, &sender, nearest, &cached).map_err(
+            |unread| match unread {
+                Unread::Gone => NotHeard::Gone,
+                Unread::Refused => NotHeard::Refused,
+            },
+        )?;
     let payload = change.map(|change| property_changed(platform, (&sender, nearest), change));
     let object = Object::Uia {
         element: Transit::of(sender),
         runtime_id,
     };
-    let about = stamped(platform, kind, (process, window), None, cached, payload)?;
-    Some(Heard { about, object })
+    let about = stamped(platform, kind, (process, window), None, cached, payload)
+        .ok_or(NotHeard::Unnamed)?;
+    Ok(Heard { about, object })
+}
+
+/// Why a UI Automation event is not told to Core ([`uia_heard`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotHeard {
+    /// Its sender's runtime id could not be read, or Windows names no
+    /// process for it.
+    Unnamed,
+    /// Its sender, or a window read with it, was gone when its cache was
+    /// read: the event is not heard, as NVDA drops an event whose object it
+    /// cannot make (`nvda/source/UIAHandler/__init__.py`,
+    /// `IUIAutomationEventHandler_HandleAutomationEvent`).
+    Gone,
+    /// A read of its cache was refused, which a callback's reads never are:
+    /// a defect.
+    Refused,
 }
 
 /// A changed property with its new value. Core's states are made of several

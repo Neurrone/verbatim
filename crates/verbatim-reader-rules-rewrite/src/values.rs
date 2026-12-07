@@ -119,7 +119,7 @@ pub fn read<P: Platform>(
     window: WindowHandle,
     source: Source<'_, P>,
 ) -> Call<PropertyValues> {
-    match source {
+    let read = match source {
         Source::Object(object, set) => answers(set.iter().map(|&id| (id, id)), |id| match object {
             Object::Uia(element) => Uia {
                 platform,
@@ -140,7 +140,8 @@ pub fn read<P: Platform>(
                 WindowAnswer::Address => Ok(Some(client_address(window))),
             })
         }),
-    }
+    };
+    read.map_err(CallError::from)
 }
 
 /// The properties `set` of a UI Automation element from its cache, as an
@@ -150,13 +151,14 @@ pub fn read<P: Platform>(
 ///
 /// # Errors
 ///
-/// [`CallError::Gone`] when the element is no longer there.
+/// [`Unread`] when the element or a window read is no longer there, or a
+/// call was refused.
 pub fn read_element<P: Platform>(
     platform: &mut P,
     element: &P::Element,
     nearest: Option<WindowHandle>,
     set: &[PropertyId],
-) -> Call<PropertyValues> {
+) -> Result<PropertyValues, Unread> {
     answers(set.iter().map(|&id| (id, id)), |id| {
         Uia {
             platform: &mut *platform,
@@ -167,19 +169,39 @@ pub fn read_element<P: Platform>(
     })
 }
 
+/// Why a set of properties was not read: a property whose read merely
+/// failed has no value instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// What was read is no longer there ([`CallError::Gone`]).
+    Gone,
+    /// A call was not made ([`CallError::Refused`]).
+    Refused,
+}
+
+impl From<Unread> for CallError {
+    fn from(unread: Unread) -> Self {
+        match unread {
+            Unread::Gone => Self::Gone,
+            Unread::Refused => Self::Refused,
+        }
+    }
+}
+
 /// Each property's value by `value`: a read that fails has none, and one
 /// not made fails the whole.
 fn answers<T>(
     items: impl IntoIterator<Item = (PropertyId, T)>,
     mut value: impl FnMut(T) -> Call<Option<PropertyValue>>,
-) -> Call<PropertyValues> {
+) -> Result<PropertyValues, Unread> {
     let mut values = Vec::new();
     for (id, item) in items {
         let value = match value(item) {
             Ok(value) => value,
             Err(CallError::Failed) => None,
             // A call not made says nothing of the value: the read fails.
-            Err(error @ (CallError::Gone | CallError::Refused)) => return Err(error),
+            Err(CallError::Gone) => return Err(Unread::Gone),
+            Err(CallError::Refused) => return Err(Unread::Refused),
         };
         values.push(PropertyAnswer { id, value });
     }

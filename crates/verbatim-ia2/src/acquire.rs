@@ -25,6 +25,8 @@
 //! its request for the foreground, and Core stops waiting at the
 //! request's due time.
 
+use std::num::NonZeroIsize;
+
 use windows::Win32::Foundation::{
     CO_E_OBJNOTCONNECTED, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
 };
@@ -2370,7 +2372,7 @@ pub(crate) fn role_and_states(
     key: MsaaKey,
     role: Role,
     state: Option<i32>,
-) -> (Role, verbatim_model::StateSet, Option<isize>) {
+) -> (Role, verbatim_model::StateSet, Option<NonZeroIsize>) {
     let states = state.map_or_default(|s| states_from_msaa(s.cast_unsigned()));
     let (role, mut states) = adjust_role_and_states(role, states);
     if role == Role::EditableText
@@ -2383,9 +2385,9 @@ pub(crate) fn role_and_states(
     let tree_item =
         (role == Role::TreeItem && acc.child() != CHILDID_SELF && is_systreeview32(key.0))
             .then(|| htreeitem_for_acc_id(key.0, acc.child()))
-            .filter(|&item| item != 0);
+            .and_then(NonZeroIsize::new);
     if let Some(item) = tree_item {
-        add_tree_view_check_states(&mut states, key.0, item);
+        add_tree_view_check_states(&mut states, key.0, item.get());
     }
     (role, states, tree_item)
 }
@@ -2517,7 +2519,7 @@ fn position_of(
     hwnd: isize,
     child_id: i32,
     role: Role,
-    tree_item: Option<isize>,
+    tree_item: Option<NonZeroIsize>,
 ) -> (Option<u32>, Option<u32>) {
     if child_id == CHILDID_SELF || hwnd == 0 {
         return (None, None);
@@ -2532,20 +2534,23 @@ fn position_of(
             )
         }
         (Role::TreeItem, Some(item)) => {
-            let walk = |relation: u32| {
+            // The siblings one way from the item, counted until they and
+            // the item number `MAX_TREE_VIEW_SIBLINGS`.
+            let others = |relation: u32| {
                 let mut count = 0u32;
-                let mut current = item;
-                while current != 0 && count < MAX_TREE_VIEW_SIBLINGS {
+                let mut current = window::tree_view_next_item(hwnd, relation, item.get());
+                while current != 0 && count.saturating_add(1) < MAX_TREE_VIEW_SIBLINGS {
                     count = count.saturating_add(1);
                     current = window::tree_view_next_item(hwnd, relation, current);
                 }
                 count
             };
-            // Counting the item itself both ways.
-            let index = walk(TVGN_PREVIOUS);
-            let after = walk(TVGN_NEXT);
-            // Each walk counts the item itself, unless there is no item.
-            (Some(index), index.saturating_add(after).checked_sub(1))
+            let before = others(TVGN_PREVIOUS);
+            let after = others(TVGN_NEXT);
+            (
+                Some(before.saturating_add(1)),
+                Some(before.saturating_add(after).saturating_add(1)),
+            )
         }
         _ => (None, None),
     }

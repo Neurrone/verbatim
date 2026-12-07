@@ -887,7 +887,8 @@ impl Outpost {
                 timer: None,
             }
         });
-        let event_thread = EventThread::spawn(CONSOLE_SUBSCRIPTIONS, make_handlers);
+        let event_thread =
+            EventThread::spawn(CONSOLE_SUBSCRIPTIONS, make_handlers).expect("spawn event thread");
         let _ = context.event_thread.set(event_thread.nudger());
         Self {
             context,

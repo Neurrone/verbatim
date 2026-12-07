@@ -108,8 +108,8 @@ impl<E: Clone> Ids<E> {
     /// Keeps an event's element with the root, for `slot` to release.
     pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: RuntimeId) -> IdRef<Token> {
         let id = Id::mint(Keeper::Root, self.kept);
-        // An id's number is a sequence, modular by intent; a u64 does not
-        // wrap in practice.
+        // Each id is unique: a u64 counted once per element kept never
+        // wraps in practice.
         self.kept = self.kept.wrapping_add(1);
         let window = Some(lent.window);
         let backing = Backing::Lent(slot, lent.element, runtime_id);

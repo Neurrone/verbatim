@@ -78,8 +78,8 @@ const fn request<E>(job: &Job<E>) -> Option<RequestNumber> {
 impl<E> Crew<E> {
     fn start(&mut self) -> WorkerId {
         let worker = WorkerId(self.next);
-        // A worker's number is a sequence, modular by intent; a u64 does
-        // not wrap in practice.
+        // Each worker's number is unique: a u64 counted once per worker
+        // started never wraps in practice.
         self.next = self.next.wrapping_add(1);
         self.effects.push(Effect::Start(worker));
         worker

@@ -188,34 +188,6 @@ fn unit(b: &mut Builder, unit: RangeUnit) -> Number {
     )
 }
 
-/// `Builder::if_`, giving back what `body` built.
-fn if_then<T>(b: &mut Builder, condition: Flag, body: impl FnOnce(&mut Builder) -> T) -> T {
-    let mut built = None;
-    b.if_(condition, |b| built = Some(body(b)));
-    once(built)
-}
-
-/// `Builder::if_else`, giving back what `otherwise` built.
-fn if_else_then<T>(
-    b: &mut Builder,
-    condition: Flag,
-    then: impl FnOnce(&mut Builder),
-    otherwise: impl FnOnce(&mut Builder) -> T,
-) -> T {
-    let mut built = None;
-    b.if_else(condition, then, |b| built = Some(otherwise(b)));
-    once(built)
-}
-
-/// What a branch's body built, which the builder builds before it returns.
-#[expect(
-    clippy::expect_used,
-    reason = "`Builder::if_` and `Builder::if_else` build each branch's body once before they return, so its value is always there"
-)]
-fn once<T>(built: Option<T>) -> T {
-    built.expect("the branch's body is built at once")
-}
-
 /// The program for `shapes`, one text's steps, its element at `element`
 /// and the ranges it imports at `ranges`.
 pub fn program(
@@ -237,17 +209,14 @@ pub fn program(
     // Each step's flag, which the steps that start from its points need
     // set, is made before the text's branch, so that it holds false for
     // a text with none.
-    let mut steps: Vec<Step> = Vec::new();
-    let mut emitted = None;
-    b.if_(text, |b| {
+    let steps = b.if_(text, |b| {
         let mut done: Vec<Step> = Vec::new();
         for shape in shapes {
             let step = emit_step(b, cx, ranges, &done, shape);
             done.push(step);
         }
-        emitted = Some(done);
+        done
     });
-    steps.extend(emitted.into_iter().flatten());
     Registers { text, steps }
 }
 
@@ -279,7 +248,7 @@ fn emit_step(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &S
     };
     let ran = b.new_bool(false);
     let ran = b.add_to_results(ran);
-    let read = if_then(b, needed, |b| {
+    let read = b.if_(needed, |b| {
         let read = emit(b, cx, ranges, done, shape);
         let yes = b.bool(true);
         b.set(ran, yes);
@@ -520,7 +489,7 @@ fn caret(b: &mut Builder, cx: Cx, char_offset: bool) -> CaretRegisters {
     let size = b.array_size(ranges);
     let none = b.uint(0);
     let some = b.not_equal(size, none);
-    if_then(b, some, |b| {
+    b.if_(some, |b| {
         let yes = b.bool(true);
         b.set(has, yes);
         let range = b.array_get_at(ranges, none).assume::<kind::TextRange>();
@@ -612,15 +581,14 @@ fn units(
         let next_found = b.add_to_results(next_found);
         let no_next = b.new_bool(false);
         let no_next = b.add_to_results(no_next);
-        let next = if_then(b, going, |b| {
+        let next = b.if_(going, |b| {
             let movement = Movement {
                 unit: unit_of_range(by),
                 count: 1,
             };
             let (to, went) = moved(b, cx, last_start, movement);
             let stopped = b.equal(went, cx.zero);
-            if_else_then(
-                b,
+            let ((), next) = b.if_else(
                 stopped,
                 |b| {
                     let yes = b.bool(true);
@@ -634,7 +602,8 @@ fn units(
                     b.set(next_found, yes);
                     next
                 },
-            )
+            );
+            next
         });
         found.push(next_found);
         ended.push(no_next);

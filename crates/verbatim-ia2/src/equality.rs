@@ -41,17 +41,25 @@ use crate::registry::{Facts, Interning, MsaaKey};
 /// first, the newest focus's line after Core's.
 #[derive(Debug, Default)]
 pub struct Candidates {
-    lines: Vec<Vec<NodeId>>,
     scan: RefCell<Scan>,
 }
 
 /// What a walk has learned while comparing ([`Candidates`]).
 #[derive(Debug, Default)]
 struct Scan {
-    /// Per line, the first entry still scanned.
-    floors: Vec<usize>,
+    /// The lines, each with the first entry still scanned.
+    lines: Vec<Line>,
     /// Each candidate's live reads, made at most once per walk.
     live: HashMap<NodeId, Live>,
+}
+
+/// One line of candidates ([`Scan::lines`]).
+#[derive(Debug)]
+struct Line {
+    /// Its node ids, innermost first.
+    ids: Vec<NodeId>,
+    /// The first entry still scanned.
+    floor: usize,
 }
 
 /// A candidate's live reads ([`Scan::live`]).
@@ -76,11 +84,12 @@ impl Candidates {
     /// The candidates of `lines`, node ids each innermost first.
     #[must_use]
     pub fn new(lines: Vec<Vec<NodeId>>) -> Self {
-        let floors = vec![0; lines.len()];
         Self {
-            lines,
             scan: RefCell::new(Scan {
-                floors,
+                lines: lines
+                    .into_iter()
+                    .map(|ids| Line { ids, floor: 0 })
+                    .collect(),
                 ..Scan::default()
             }),
         }
@@ -136,11 +145,10 @@ pub(crate) fn equal_candidate(
     let mine = sighting.facts;
     let mut location = sighting.location;
     let mut scan = candidates.scan.borrow_mut();
-    let Scan { floors, live } = &mut *scan;
-    // `floors` holds one entry per line, made beside them.
+    let Scan { lines, live } = &mut *scan;
     let found = 'scan: {
-        for (ids, &floor) in candidates.lines.iter().zip(floors.iter()) {
-            for &id in ids.iter().skip(floor) {
+        for line in lines.iter() {
+            for &id in line.ids.iter().skip(line.floor) {
                 let Some(kept) = registry.facts_of(id) else {
                     continue;
                 };
@@ -203,9 +211,9 @@ pub(crate) fn equal_candidate(
     // 9. Equal: the node gives its id, and only the entries outward of it,
     // in every line that has it, are scanned from now on, so it gives its
     // id at most once.
-    for (ids, floor) in candidates.lines.iter().zip(floors.iter_mut()) {
-        if let Some(at) = ids.iter().position(|&other| other == found) {
-            *floor = (*floor).max(at.saturating_add(1));
+    for line in lines.iter_mut() {
+        if let Some(at) = line.ids.iter().position(|&other| other == found) {
+            line.floor = line.floor.max(at.saturating_add(1));
         }
     }
     registry.reissue(found, mine.name.clone());

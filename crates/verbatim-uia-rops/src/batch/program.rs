@@ -4,6 +4,7 @@
 //! its own imports ([`ProgramCache`]); the shape emitted, each step in a
 //! try block with a status of its own; and its answer read back.
 
+use std::num::NonZeroUsize;
 use std::ops::Range;
 
 use windows::Win32::UI::Accessibility::{
@@ -1830,7 +1831,9 @@ impl Emit<'_> {
         let Regs::Visible { range, .. } = self.regs(screen) else {
             unreachable_import()
         };
-        let width = usize::try_from(width).unwrap_or(usize::MAX);
+        let Some(width) = usize::try_from(width).ok().and_then(NonZeroUsize::new) else {
+            panic!("a fusable width is at least one cell");
+        };
         Regs::Colours(super::colours::emit_from(b, *range, false, (rows, width)))
     }
 
@@ -2251,19 +2254,21 @@ impl Emit<'_> {
             b.set(point, copy);
         };
         match which {
-            PointOf::SelectionStart | PointOf::SelectionEnd => b.if_else(
-                caret.has_selection,
-                |b| {
-                    let copy = b.text_range_clone(caret.selection);
-                    if which == PointOf::SelectionEnd {
-                        b.text_range_move_endpoint_by_range(copy, c.start, copy, c.end);
-                    } else {
-                        b.text_range_move_endpoint_by_range(copy, c.end, copy, c.start);
-                    }
-                    b.set(point, copy);
-                },
-                at_caret,
-            ),
+            PointOf::SelectionStart | PointOf::SelectionEnd => {
+                let ((), ()) = b.if_else(
+                    caret.has_selection,
+                    |b| {
+                        let copy = b.text_range_clone(caret.selection);
+                        if which == PointOf::SelectionEnd {
+                            b.text_range_move_endpoint_by_range(copy, c.start, copy, c.end);
+                        } else {
+                            b.text_range_move_endpoint_by_range(copy, c.end, copy, c.start);
+                        }
+                        b.set(point, copy);
+                    },
+                    at_caret,
+                );
+            }
             PointOf::Caret
             | PointOf::ChunkStart
             | PointOf::VisibleStart
@@ -2787,7 +2792,11 @@ impl<'a> State<'_, 'a> {
                 if size != read_at {
                     return Ok(super::calls::run(self, index));
                 }
-                let width = usize::try_from(size.1).unwrap_or(usize::MAX);
+                // A screen of no width has no colours a program reads: the
+                // calls read it.
+                let Some(width) = usize::try_from(size.1).ok().and_then(NonZeroUsize::new) else {
+                    return Ok(super::calls::run(self, index));
+                };
                 Found::Colours(super::colours::finish(
                     outcome,
                     *registers,

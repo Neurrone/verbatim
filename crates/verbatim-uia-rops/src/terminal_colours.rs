@@ -29,6 +29,9 @@
 //! program once the screen's size is known ([`crate::batch`]), so an
 //! ordinary screen costs no round trip of its own.
 
+use std::num::NonZeroUsize;
+use std::ops::Range;
+
 use windows::Win32::UI::Accessibility::{
     IUIAutomationTextRange, TextUnit_Character, TextUnit_Line, UIA_BackgroundColorAttributeId,
     UIA_ForegroundColorAttributeId,
@@ -80,13 +83,42 @@ type Colours = (u32, u32);
 /// What a colour that is not a number reads as.
 const NOT_A_NUMBER: u32 = u32::MAX;
 
-/// The chunks of a row `width` cells wide, each its first column and its
-/// length.
-fn chunks(width: usize) -> Vec<(usize, usize)> {
-    (0..width)
+/// [`COLOUR_CHUNK`], which is not zero.
+const CHUNK: NonZeroUsize = NonZeroUsize::MIN.saturating_add(COLOUR_CHUNK - 1);
+
+/// A stretch of a row's cells: from `column` up to `to`, which is past it.
+#[derive(Clone, Copy)]
+struct Chunk {
+    column: usize,
+    to: NonZeroUsize,
+}
+
+impl Chunk {
+    /// Its cells' columns.
+    fn cells(self) -> Range<usize> {
+        self.column..self.to.get()
+    }
+
+    /// Its cells' columns but the last.
+    fn all_but_last(self) -> Range<usize> {
+        self.column..last_cell(self.to)
+    }
+}
+
+/// The column of the last of the cells before column `to`.
+fn last_cell(to: NonZeroUsize) -> usize {
+    // `to` is at least 1, so its distance from 1 is `to - 1`.
+    to.get().abs_diff(1)
+}
+
+/// The chunks of a row `width` cells wide.
+fn chunks(width: NonZeroUsize) -> Vec<Chunk> {
+    (0..width.get())
         .step_by(COLOUR_CHUNK)
-        // `column` is below `width`, so the subtraction never saturates.
-        .map(|column| (column, COLOUR_CHUNK.min(width.saturating_sub(column))))
+        .map(|column| Chunk {
+            column,
+            to: CHUNK.saturating_add(column).min(width),
+        })
         .collect()
 }
 
@@ -124,7 +156,7 @@ fn colour_of(value: &Value) -> u32 {
 fn decode(
     flags: &[Value],
     values: &[Value],
-    width: usize,
+    width: NonZeroUsize,
     rows: &mut Vec<Vec<ColourRun>>,
 ) -> Option<()> {
     let mut flags = flags.iter().map(|flag| matches!(flag, Value::Bool(true)));
@@ -133,13 +165,13 @@ fn decode(
     while let Some(whole) = flags.next() {
         let mut runs = Vec::new();
         if whole {
-            push(&mut runs, 0, width, pair()?);
+            push(&mut runs, 0, width.get(), pair()?);
         } else {
-            for (column, length) in chunks(width) {
+            for chunk in chunks(width) {
                 if flags.next()? {
-                    push(&mut runs, column, length, pair()?);
+                    push(&mut runs, chunk.column, chunk.cells().len(), pair()?);
                 } else {
-                    for cell in (column..).take(length) {
+                    for cell in chunk.cells() {
                         push(&mut runs, cell, 1, pair()?);
                     }
                 }
@@ -231,16 +263,14 @@ struct Checked {
 fn emit_check(
     b: &mut Builder,
     c: &Constants,
-    (row, stretch, to): (Reg<kind::TextRange>, Reg<kind::TextRange>, usize),
+    (row, stretch, to): (Reg<kind::TextRange>, Reg<kind::TextRange>, NonZeroUsize),
     whole: Option<Reg<kind::Bool>>,
     (flags, values): (Reg<kind::Array>, Reg<kind::Array>),
 ) -> Checked {
     let last = b.text_range_clone(row);
-    let end = int(b, to);
+    let end = int(b, to.get());
     let _ = b.text_range_move_endpoint_by_unit(last, c.end, c.character, end);
-    // Rows are at least one cell wide: no row of no width is read
-    // (`batch::colours`), so this never saturates.
-    let start = int(b, to.saturating_sub(1));
+    let start = int(b, last_cell(to));
     let _ = b.text_range_move_endpoint_by_unit(last, c.start, c.character, start);
     let foreground = b.text_range_get_attribute_value(stretch, c.foreground);
     let background = b.text_range_get_attribute_value(stretch, c.background);
@@ -287,14 +317,14 @@ fn emit_row(
     c: &Constants,
     (row, spent): (Reg<kind::TextRange>, Reg<kind::Int>),
     (flags, values): (Reg<kind::Array>, Reg<kind::Array>),
-    width: usize,
+    width: NonZeroUsize,
     costs: &Costs,
 ) -> Costs {
     let mut measured = Costs::default();
     let row_cost = int(b, costs.row);
     b.add_assign(spent, row_cost);
     let whole = b.text_range_clone(row);
-    let cells = int(b, width);
+    let cells = int(b, width.get());
     let moved = b.text_range_move_endpoint_by_unit(whole, c.end, c.character, cells);
     let full = b.compare(moved, cells, Comparison::Equal);
     let checked = emit_check(b, c, (row, whole, width), Some(full), (flags, values));
@@ -302,26 +332,20 @@ fn emit_row(
     let chunks = chunks(width);
     let count = chunks.len();
     b.if_(several, |b| {
-        for (index, (column, length)) in chunks.into_iter().enumerate() {
+        for (index, cells) in chunks.into_iter().enumerate() {
+            let Chunk { column, to } = cells;
             let begun = b.emitted_count();
             let chunk = b.text_range_clone(row);
-            // Columns within a row and counts of a program's instructions
-            // are far below `usize::MAX`: the saturating sums below are
-            // exact.
-            let end = int(b, column.saturating_add(length));
+            let end = int(b, to.get());
             let _ = b.text_range_move_endpoint_by_unit(chunk, c.end, c.character, end);
             if column > 0 {
                 let start = int(b, column);
                 let _ = b.text_range_move_endpoint_by_unit(chunk, c.start, c.character, start);
             }
+            // Counts of chunks and of a program's instructions are far
+            // below `usize::MAX`: the saturating sums below are exact.
             let last_chunk = (index.saturating_add(1) == count).then_some(full);
-            let checked = emit_check(
-                b,
-                c,
-                (row, chunk, column.saturating_add(length)),
-                last_chunk,
-                (flags, values),
-            );
+            let checked = emit_check(b, c, (row, chunk, to), last_chunk, (flags, values));
             let fork = b.emitted_count().saturating_add(1);
             b.if_else(
                 checked.uniform,
@@ -336,18 +360,19 @@ fn emit_row(
                     let walked = b.emitted_count();
                     // Every cell but the last by moving one cell at a
                     // time; the last as the check read it.
-                    if length > 1 {
+                    let walked_cells = cells.all_but_last();
+                    if !walked_cells.is_empty() {
                         let cell = b.text_range_clone(chunk);
                         b.text_range_move_endpoint_by_range(cell, c.end, cell, c.start);
                         let _ = b.text_range_move_endpoint_by_unit(cell, c.end, c.character, c.one);
-                        for at in 0..length.saturating_sub(1) {
+                        for (at, _) in walked_cells.enumerate() {
+                            if at > 0 {
+                                let _ = b.text_range_move(cell, c.character, c.one);
+                            }
                             let foreground = b.text_range_get_attribute_value(cell, c.foreground);
                             let background = b.text_range_get_attribute_value(cell, c.background);
                             b.array_append(values, foreground);
                             b.array_append(values, background);
-                            if at.saturating_add(2) < length {
-                                let _ = b.text_range_move(cell, c.character, c.one);
-                            }
                         }
                     }
                     b.array_append(values, checked.last.0);
@@ -373,7 +398,7 @@ pub(crate) fn emit_rows(
     b: &mut Builder,
     row: Reg<kind::TextRange>,
     limit: Reg<kind::TextRange>,
-    width: usize,
+    width: NonZeroUsize,
 ) -> ColourRegisters {
     let costs = {
         // A first pass, into a builder of its own, measures what each part
@@ -438,7 +463,7 @@ fn emit_loop(
     c: &Constants,
     (row, limit): (Reg<kind::TextRange>, Reg<kind::TextRange>),
     (flags, values, spent): (Reg<kind::Array>, Reg<kind::Array>, Reg<kind::Int>),
-    width: usize,
+    width: NonZeroUsize,
     costs: &Costs,
     report: &mut dyn FnMut(usize, Costs),
 ) -> Reg<kind::Bool> {
@@ -480,7 +505,7 @@ fn emit_loop(
 
 thread_local! {
     /// The colour programs that go on from a row, one for each width.
-    static GO_ON: ProgramCache<usize, ColourRegisters> = ProgramCache::default();
+    static GO_ON: ProgramCache<NonZeroUsize, ColourRegisters> = ProgramCache::default();
 }
 
 /// What one colour program answered, and where a classic read or the next
@@ -497,7 +522,7 @@ impl ColourRegisters {
     pub(crate) fn read(
         &self,
         outcome: &Outcome,
-        width: usize,
+        width: NonZeroUsize,
         rows: &mut Vec<Vec<ColourRun>>,
     ) -> Result<ColourBatch, Error> {
         let flags = outcome.get(self.flags)?;
@@ -541,7 +566,7 @@ const fn injected_failure(_: usize) -> Result<(), Error> {
 pub(crate) fn go_on_remote(
     mut batch: ColourBatch,
     limit: &IUIAutomationTextRange,
-    (width, height): (usize, usize),
+    (width, height): (NonZeroUsize, usize),
     rows: &mut Vec<Vec<ColourRun>>,
 ) -> Result<(), Error> {
     while !batch.done && rows.len() < height {
@@ -616,12 +641,11 @@ fn cell_classic(
 fn check_classic(
     row: &IUIAutomationTextRange,
     stretch: &IUIAutomationTextRange,
-    to: usize,
+    to: NonZeroUsize,
     whole: bool,
 ) -> Result<(Option<Colours>, Colours), Error> {
     let colours = colours_classic(stretch)?;
-    // Rows are at least one cell wide, as for `emit_check`.
-    let last = colours_classic(&cell_classic(row, to.saturating_sub(1))?)?;
+    let last = colours_classic(&cell_classic(row, last_cell(to))?)?;
     let uniform = colours.filter(|_| whole && colours == last);
     Ok((uniform, last.unwrap_or((NOT_A_NUMBER, NOT_A_NUMBER))))
 }
@@ -633,7 +657,7 @@ fn check_classic(
 pub(crate) fn classic_rows(
     row: &IUIAutomationTextRange,
     limit: &IUIAutomationTextRange,
-    width: usize,
+    width: NonZeroUsize,
     height: usize,
 ) -> Result<Vec<Vec<ColourRun>>, Error> {
     let count = |cells: usize| i32::try_from(cells).unwrap_or(i32::MAX);
@@ -642,19 +666,17 @@ pub(crate) fn classic_rows(
     {
         let mut runs = Vec::new();
         let whole = row.clone_range()?;
-        let full = whole.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, count(width))?
-            == count(width);
+        let cells = count(width.get());
+        let full = whole.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, cells)? == cells;
         if let (Some(colours), _) = check_classic(row, &whole, width, full)? {
-            push(&mut runs, 0, width, colours);
+            push(&mut runs, 0, width.get(), colours);
         } else {
             let chunks = chunks(width);
-            let last_chunk = chunks.len().saturating_sub(1);
-            for (index, (column, length)) in chunks.into_iter().enumerate() {
-                // Columns within a row: the saturating sums are exact, and
-                // a chunk is at least one cell long (`chunks`).
-                let end = column.saturating_add(length);
+            let count_of_chunks = chunks.len();
+            for (index, cells) in chunks.into_iter().enumerate() {
+                let Chunk { column, to } = cells;
                 let chunk = row.clone_range()?;
-                chunk.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, count(end))?;
+                chunk.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, count(to.get()))?;
                 if column > 0 {
                     chunk.move_endpoint_by_unit(
                         Endpoint::Start,
@@ -662,25 +684,29 @@ pub(crate) fn classic_rows(
                         count(column),
                     )?;
                 }
-                let (uniform, last) = check_classic(row, &chunk, end, full || index < last_chunk)?;
+                // A count of chunks is far below `usize::MAX`: the sum is
+                // exact.
+                let last_chunk = index.saturating_add(1) == count_of_chunks;
+                let (uniform, last) = check_classic(row, &chunk, to, full || !last_chunk)?;
                 if let Some(colours) = uniform {
-                    push(&mut runs, column, length, colours);
+                    push(&mut runs, column, cells.cells().len(), colours);
                     continue;
                 }
-                if length > 1 {
+                let walked_cells = cells.all_but_last();
+                if !walked_cells.is_empty() {
                     let cell = chunk.clone_range()?;
                     cell.move_endpoint_to(Endpoint::End, &cell, Endpoint::Start)?;
                     cell.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, 1)?;
-                    for at in column..end.saturating_sub(1) {
+                    for (index, at) in walked_cells.enumerate() {
+                        if index > 0 {
+                            cell.move_by(TextUnit_Character, 1)?;
+                        }
                         let colours =
                             colours_classic(&cell)?.unwrap_or((NOT_A_NUMBER, NOT_A_NUMBER));
                         push(&mut runs, at, 1, colours);
-                        if at.saturating_add(2) < end {
-                            cell.move_by(TextUnit_Character, 1)?;
-                        }
                     }
                 }
-                push(&mut runs, end.saturating_sub(1), 1, last);
+                push(&mut runs, last_cell(to), 1, last);
             }
         }
         rows.push(runs);
@@ -713,7 +739,8 @@ mod tests {
         }
         values.extend([int(3), int(0)]);
         let mut rows = Vec::new();
-        decode(&flags, &values, 20, &mut rows).expect("a well-formed answer");
+        let width = std::num::NonZeroUsize::new(20).expect("a width");
+        decode(&flags, &values, width, &mut rows).expect("a well-formed answer");
         let run = |column, length, foreground| ColourRun {
             column,
             length,

@@ -30,7 +30,9 @@ use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::TellWindow;
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::event::{Heard, acceptance, uia_cache, uia_heard, win_heard};
+use verbatim_reader_rules_rewrite::event::{
+    Heard, NotHeard, acceptance, uia_cache, uia_heard, win_heard,
+};
 use verbatim_reader_rules_rewrite::platform::Value;
 use verbatim_uia::{ById, Group, InMta, Mta, Part, Scope, Subscription, Uia};
 use verbatim_win32::calls::{self, Charge};
@@ -199,8 +201,21 @@ fn heard_uia(
         }
     };
     platform.end().leave();
-    if let Some(delivered) = delivered {
-        hearing.deliver(delivered);
+    match delivered {
+        Ok(delivered) => hearing.deliver(delivered),
+        Err(NotHeard::Unnamed) => {
+            tracing::debug!(
+                ?kind,
+                "an event's sender has no runtime id or named process"
+            );
+        }
+        Err(NotHeard::Gone) => {
+            tracing::debug!(?kind, "an event's sender was gone as its cache was read");
+        }
+        Err(NotHeard::Refused) => {
+            tracing::error!(target: DEFECT_TARGET, ?kind,
+                "a read of an event's cache was refused; the event is dropped");
+        }
     }
 }
 
@@ -422,7 +437,8 @@ impl Hooks {
                 timer: None,
             }
         });
-        let thread = verbatim_ia2::event_thread::EventThread::spawn(kinds, make);
+        let thread = verbatim_ia2::event_thread::EventThread::spawn(kinds, make)
+            .map_err(|error| format!("the hook thread could not start: {error}"))?;
         thread.hook(process)?;
         Ok(Self { _thread: thread })
     }

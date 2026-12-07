@@ -269,6 +269,10 @@ impl NodeIdRegistry {
     /// then, if the object was acquired at `key`, a kept node acquired at the
     /// same address.
     #[must_use]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every id in `by_key` is a kept node's; old-path code, deleted with the old outpost"
+    )]
     pub fn find(
         &self,
         key: MsaaKey,
@@ -290,11 +294,7 @@ impl NodeIdRegistry {
         let Some(&id) = inner.by_key.get(&key) else {
             return Found::Nothing;
         };
-        // As for an object above, a key whose node is not kept finds
-        // nothing.
-        let Some(node) = inner.nodes.get(&id) else {
-            return Found::Nothing;
-        };
+        let node = &inner.nodes[&id];
         let role = match &node.issued {
             Issued::Window => None,
             Issued::Object { role, .. } => Some(*role),

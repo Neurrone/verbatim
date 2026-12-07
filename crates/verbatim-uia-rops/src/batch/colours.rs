@@ -15,6 +15,8 @@
 //! them otherwise. A batch names no size, so the text's reader keeps the
 //! last one.
 
+use std::num::NonZeroUsize;
+
 use windows::Win32::UI::Accessibility::{IUIAutomationTextRange, TextUnit_Line};
 
 use verbatim_uia::text::{Endpoint, TextRangeExt};
@@ -60,7 +62,7 @@ pub(super) fn emit_from(
     b: &mut Builder,
     top: Reg<kind::TextRange>,
     at_end: bool,
-    (count, width): (u32, usize),
+    (count, width): (u32, NonZeroUsize),
 ) -> FirstRows {
     let line = b.int(TextUnit_Line.0);
     let (start, end) = (b.int(0), b.int(1));
@@ -92,7 +94,7 @@ pub(super) fn emit_from(
 pub(super) fn finish(
     outcome: &Outcome,
     (registers, limit): FirstRows,
-    (count, width): (u32, usize),
+    (count, width): (u32, NonZeroUsize),
 ) -> Result<Vec<Vec<ColourRun>>, Error> {
     let height = usize::try_from(count).unwrap_or(usize::MAX);
     let mut rows = Vec::new();
@@ -117,12 +119,12 @@ pub(crate) fn row_colours(
     (count, width): (u32, usize),
     remote: bool,
 ) -> Result<(Vec<Vec<ColourRun>>, Path), Error> {
-    if width == 0 || count == 0 {
+    let (Some(width), true) = (NonZeroUsize::new(width), count > 0) else {
         return Ok((
             Vec::new(),
             if remote { Path::Remote } else { Path::Classic },
         ));
-    }
+    };
     if remote {
         match row_colours_remote(top, (count, width)) {
             Ok(rows) => return Ok((rows, Path::Remote)),
@@ -154,7 +156,7 @@ fn row_bounds_classic(
 /// The rows' colours the classic way.
 fn row_colours_classic(
     top: &FoundPoint,
-    (count, width): (u32, usize),
+    (count, width): (u32, NonZeroUsize),
 ) -> Result<Vec<Vec<ColourRun>>, Error> {
     let (row, limit) = row_bounds_classic(top, count)?;
     let at_end = row.compare_endpoints(Endpoint::Start, &limit, Endpoint::Start)? == 0;
@@ -182,12 +184,12 @@ thread_local! {
 /// each later one goes on from where the last stopped.
 fn row_colours_remote(
     top: &FoundPoint,
-    (count, width): (u32, usize),
+    (count, width): (u32, NonZeroUsize),
 ) -> Result<Vec<Vec<ColourRun>>, Error> {
     let at_end = top.endpoint == Endpoint::End;
     let (operation, registers) = ROW_COLOURS.with(|programs| {
         programs.operation(
-            (width, count, at_end),
+            (width.get(), count, at_end),
             || vec![Import::TextRange(top.range.clone())],
             |b| {
                 let top = b.import_text_range(&top.range);
