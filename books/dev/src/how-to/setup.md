@@ -92,8 +92,11 @@ every untracked file git does not ignore; `--base <commit>` measures it
 from another commit. A stale `origin/main` gives an older merge base, so
 `check` reaches more, never less; fetching narrows it.
 
-Only a change to a package's own Rust source or manifest is followed
-through the dependency graph. Any other changed file, such as a document,
+Only a change to a package's own Rust source is followed through the
+dependency graph. A change to any manifest runs the whole of `ci`, since a
+member's features reach every package sharing the dependency they turn on,
+through cargo's feature unification, which no edge shows. Any other
+changed file, such as a document,
 a scenario, a recorded world, a fixture or a `build-support` module, may
 be read by any package's tests through a path no tool can follow, so it
 runs the whole of `ci`, as a change to the root `Cargo.toml`,
@@ -106,14 +109,13 @@ of edge and every package that runs a reached one's program. A package
 whose code starts another package's program declares it in its manifest,
 for example `[package.metadata.verbatim] runs = ["mockapp"]`, since no
 cargo edge records it; the repository check "the programs each package
-runs" fails when a package names another's program as `<program>.exe`
-without declaring it, or declares a name that is no other package's
+runs" fails when a package names another's program as `<program>.exe`,
+alone or as the last part of a path, without declaring it, or declares a name that is no other package's
 program.
 
 `check` prints the reached packages first, then runs the repository
 checks below and these steps, printing each one's time:
 
-- the workspace-hack checks, when a package's manifest changed;
 - rustfmt, Clippy and Clippy of the rewrite's Core without the simulator
   (when Core is reached) as `ci` runs them, which check only what changed,
   since cargo keeps the rest;

@@ -5,12 +5,12 @@
 //! The change is every file that differs from the merge base with
 //! `origin/main` (or with the commit `--base` names), committed, staged or
 //! not, and every untracked file that git does not ignore. A change to one
-//! of the workspace's build settings, or to any file that is not a
-//! package's own Rust source or manifest, runs the whole of `ci`
+//! of the workspace's build settings, any manifest among them, or to any
+//! file that is not a package's own Rust source, runs the whole of `ci`
 //! ([`reach::plan`]). Otherwise it prints the reached packages, runs the
 //! repository checks as `ci` does, and then `ci`'s cargo steps with the
-//! tests narrowed to the reached packages: the workspace-hack checks when a
-//! manifest changed, rustfmt and Clippy as `ci` runs them, the unit tests
+//! tests narrowed to the reached packages: rustfmt and Clippy as `ci` runs
+//! them, the unit tests
 //! of the reached packages, the doctests as `ci` runs them, and the fault
 //! steps of the reached fault crates. Every cargo call keeps `ci`'s package
 //! selection, so no package's features change and nothing `ci` built is
@@ -63,7 +63,7 @@ pub fn run(rest: &[String]) -> ExitCode {
                         println!("xtask check: a build setting changed: {file}");
                     }
                     Whole::NotSource(file) => println!(
-                        "xtask check: not a package's Rust source or manifest, so any test may read it: {file}"
+                        "xtask check: not a package's Rust source, so any test may read it: {file}"
                     ),
                 }
             }
@@ -151,6 +151,10 @@ fn git(root: &Path, git_args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
         .args(git_args)
         .current_dir(root)
+        // A hook's own repository, which these name, is not `root`'s.
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
         .output()
         .map_err(|error| format!("could not run git: {error}"))?;
     if !output.status.success() {
@@ -172,18 +176,6 @@ fn steps(reach: &Reach) -> Vec<Step> {
         return Vec::new();
     }
     let mut steps = Vec::new();
-    let manifest_changed = reach
-        .changed
-        .values()
-        .flatten()
-        .any(|file| file.ends_with("/Cargo.toml"));
-    if manifest_changed {
-        steps.push(("workspace-hack", args(&["hakari", "generate", "--diff"])));
-        steps.push((
-            "workspace-hack dependencies",
-            args(&["hakari", "manage-deps", "--dry-run"]),
-        ));
-    }
     steps.push(("rustfmt", args(&["fmt", "--all", "--check"])));
     steps.push((
         "clippy",
@@ -259,8 +251,8 @@ mod tests {
 
     /// rustfmt, Clippy and the doctests run exactly as `ci` runs them, the
     /// unit tests narrowed to the reached packages by a filter over the
-    /// whole workspace, and the workspace-hack checks only when a manifest
-    /// changed.
+    /// whole workspace; the workspace-hack checks are left to `ci`, which a
+    /// manifest's change runs.
     #[test]
     fn the_steps_are_cis_with_the_tests_narrowed_to_the_reached_packages() {
         let ci = windows_steps();
@@ -310,11 +302,10 @@ mod tests {
         assert_eq!(named(&leaf, "fault tests").len(), 0);
 
         let manifest = steps(&reach(
-            &[("verbatim-audio", "crates/verbatim-audio/Cargo.toml")],
+            &[("verbatim-audio", "crates/verbatim-audio/src/lib.rs")],
             &["verbatim-audio", "mockapp"],
         ));
-        assert_eq!(named(&manifest, "workspace-hack").len(), 1);
-        assert_eq!(named(&manifest, "workspace-hack dependencies").len(), 1);
+        assert_eq!(named(&manifest, "workspace-hack").len(), 0);
         assert_eq!(named(&manifest, "clippy without the simulator").len(), 0);
         let fault_packages: BTreeSet<&str> = named(&manifest, "fault clippy")
             .into_iter()

@@ -2,8 +2,11 @@
 //! a branch's changed files belong to, and every workspace package that
 //! depends on those, by an edge cargo knows or by running their programs.
 //!
-//! Only a change to a package's own Rust source or manifest is followed
-//! through the graph. Any other changed file (a document, a scenario, a
+//! Only a change to a package's own Rust source is followed through the
+//! graph. A change to any manifest runs the whole of `ci`, because a
+//! member's features reach every package sharing the dependency they turn
+//! on, through cargo's feature unification, which no edge shows. Any other
+//! changed file (a document, a scenario, a
 //! recorded world, a fixture, a sound, anything outside every package's
 //! folder such as `build-support`) may be read by any package's tests at
 //! run time, through a path no tool can follow, so it runs the whole of
@@ -208,9 +211,9 @@ fn slashes(path: &str) -> String {
 /// Why a change runs the whole of `ci`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Whole {
-    /// A build setting, one of [`WHOLE_RUN`], changed.
+    /// A build setting, one of [`WHOLE_RUN`] or any manifest, changed.
     Setting(String),
-    /// A file that is not a package's own Rust source or manifest changed,
+    /// A file that is not a package's own Rust source changed,
     /// which any package's tests may read.
     NotSource(String),
 }
@@ -248,10 +251,15 @@ pub fn plan(workspace: &Workspace, includes: &[Include], changed: &[String]) -> 
     let because: Vec<Whole> = changed
         .iter()
         .filter_map(|file| {
-            let setting = WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
-                Some(dir) => is_at_or_under(file, dir),
-                None => file.as_str() == *entry,
-            });
+            // Any manifest: a member's features reach every package that
+            // shares the dependency they turn on, through cargo's feature
+            // unification over the workspace, which no edge shows.
+            let manifest = file == "Cargo.toml" || file.ends_with("/Cargo.toml");
+            let setting = manifest
+                || WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
+                    Some(dir) => is_at_or_under(file, dir),
+                    None => file.as_str() == *entry,
+                });
             if setting {
                 Some(Whole::Setting(file.clone()))
             } else if is_package_source(workspace, file) {
@@ -294,20 +302,10 @@ pub fn plan(workspace: &Workspace, includes: &[Include], changed: &[String]) -> 
     Plan::Reached(reach)
 }
 
-/// Whether `file` is a member's manifest or a Rust file in a member's
-/// folder.
+/// Whether `file` is a Rust file in a member's folder.
 fn is_package_source(workspace: &Workspace, file: &str) -> bool {
-    let Some(package) = workspace.package_of(file) else {
-        return false;
-    };
-    let dir = &workspace.dirs[package];
-    let manifest = if dir.is_empty() {
-        "Cargo.toml".to_owned()
-    } else {
-        format!("{dir}/Cargo.toml")
-    };
-    file == manifest
-        || Path::new(file)
+    workspace.package_of(file).is_some()
+        && Path::new(file)
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"))
 }
@@ -389,7 +387,8 @@ pub fn includes_of(package: &str, dir: &str, sources: &[(String, String)]) -> Ve
 }
 
 /// The programs another member owns that `sources`, `package`'s files,
-/// name as `<program>.exe` in a string literal.
+/// name as `<program>.exe` in a string literal, alone or as the last part
+/// of a path (`r"{dir}\mockapp.exe"`).
 pub fn named_programs(
     workspace: &Workspace,
     package: &str,
@@ -404,7 +403,12 @@ pub fn named_programs(
     sources
         .iter()
         .flat_map(|(_, text)| literals(text))
-        .filter_map(|(literal, _)| literal.strip_suffix(".exe"))
+        .filter_map(|(literal, _)| {
+            literal
+                .rsplit(['/', '\\'])
+                .next()
+                .and_then(|last| last.strip_suffix(".exe"))
+        })
         .filter(|name| others.contains(&(*name).to_owned()))
         .map(str::to_owned)
         .collect()
@@ -666,10 +670,11 @@ mod tests {
         assert_eq!(workspace.programs["mock"], set(&["mockapp"]));
     }
 
-    /// A change to a build setting, or to any file but a member's Rust
-    /// source and manifest, runs everything: a document a test reads, a
-    /// scenario file, a world, a `build-support` module (the reviewer's
-    /// cases).
+    /// A change to a build setting, any manifest among them, or to any
+    /// file but a member's Rust source, runs everything: a member's
+    /// manifest whose features reach other packages, a document a test
+    /// reads, a scenario file, a world, a `build-support` module (the
+    /// reviewer's cases).
     #[test]
     fn a_build_setting_or_a_file_no_graph_follows_runs_everything() {
         let workspace = workspace();
@@ -679,6 +684,7 @@ mod tests {
             ".config/nextest.toml",
             "xtask/src/main.rs",
             "crates/workspace-hack/Cargo.toml",
+            "crates/leaf/Cargo.toml",
         ] {
             assert_eq!(
                 plan(
@@ -709,8 +715,8 @@ mod tests {
         }
     }
 
-    /// A member's Rust file and manifest reach it and its dependents, and a
-    /// Rust file another member compiles as a module reaches that member.
+    /// A member's Rust file reaches it and its dependents, and a Rust file
+    /// another member compiles as a module reaches that member.
     #[test]
     fn a_source_reaches_its_member_and_the_members_that_compile_it() {
         let workspace = workspace();
@@ -718,13 +724,13 @@ mod tests {
         let reach = reach(
             &workspace,
             &includes,
-            &["crates/core/Cargo.toml", "crates/core/tests/support.rs"],
+            &["crates/core/src/lib.rs", "crates/core/tests/support.rs"],
         );
         assert_eq!(
             reach.changed,
             BTreeMap::from([(
                 "core".to_owned(),
-                files(&["crates/core/Cargo.toml", "crates/core/tests/support.rs"])
+                files(&["crates/core/src/lib.rs", "crates/core/tests/support.rs"])
             )])
         );
         assert_eq!(
@@ -757,8 +763,8 @@ mod tests {
         assert_eq!(resolve("crates/app", "../../.."), None);
     }
 
-    /// A program named as `<program>.exe` must be declared, and a declared
-    /// program must be another member's.
+    /// A program named as `<program>.exe`, alone or at the end of a path,
+    /// must be declared, and a declared program must be another member's.
     #[test]
     fn a_member_declares_every_program_it_names_and_only_those() {
         let workspace = workspace();
@@ -769,12 +775,22 @@ mod tests {
                 "core".to_owned(),
                 source(r#"let a = "mockapp.exe"; let b = "mockapp";"#),
             ),
+            (
+                "leaf".to_owned(),
+                source(r#"Command::new(format!(r"{dir}\mockapp.exe"));"#),
+            ),
+            (
+                "gen".to_owned(),
+                source(r#"format!("{}/mockapp.exe", dir)"#),
+            ),
             ("app".to_owned(), source(r#"let own = "app.exe";"#)),
         ]);
         assert_eq!(
             undeclared_runs(&workspace, &sources),
             [
-                "core names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs"
+                "core names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs",
+                "gen names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs",
+                "leaf names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs",
             ]
         );
         let mut workspace = workspace;
@@ -787,6 +803,8 @@ mod tests {
                 "app declares that it runs app, which is no other package's program",
                 "app declares that it runs nothing, which is no other package's program",
                 "core names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs",
+                "gen names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs",
+                "leaf names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs",
             ]
         );
     }
