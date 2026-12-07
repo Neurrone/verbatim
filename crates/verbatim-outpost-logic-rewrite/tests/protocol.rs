@@ -72,7 +72,7 @@ fn following() -> (Served, Id) {
     let node = served.focus(1);
     served.follow(20, &node);
     assert_eq!(
-        shape(&served.bench.effects().take()),
+        shape(&served.bench.did()),
         ["Gave(0, Steps(20))", "Gave(1, Register(20))"]
     );
     (served, node.id())
@@ -92,7 +92,7 @@ fn a_follow_registers_its_element_with_the_window_its_read_found() {
         Did::Gave(READING, Given::Steps(20)),
         Did::Gave(REGISTERING, Given::Register(20)),
     ];
-    assert_eq!(served.bench.effects(), opened);
+    assert_eq!(served.bench.did(), opened);
     // The document's own window, its nearest.
     let window = WindowHandle(31);
     let registered: Vec<_> = served
@@ -141,7 +141,7 @@ fn a_follow_of_an_element_with_no_window_registers_its_nearest() {
         Did::Gave(READING, Given::Steps(20)),
         Did::Gave(REGISTERING, Given::Register(20)),
     ];
-    assert_eq!(served.bench.effects(), opened);
+    assert_eq!(served.bench.did(), opened);
     let registered: Vec<_> = served
         .bench
         .registered()
@@ -158,7 +158,7 @@ fn an_element_is_kept_until_core_has_its_id_and_names_it_no_more() {
     let hold = |served: &mut Served, stepped, ids: &[Id]| {
         let ack = served.bench.hold(stepped, ids);
         served.input(Input::Core(ack));
-        served.bench.effects()
+        served.bench.did()
     };
     assert_eq!(hold(&mut served, 0, &[]), []);
     assert_eq!(hold(&mut served, 1, &[node.id()]), []);
@@ -168,7 +168,7 @@ fn an_element_is_kept_until_core_has_its_id_and_names_it_no_more() {
     served.send(2, vec![step(read(&node))]);
     served.work();
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [Did::Gave(READING, Given::Steps(2)), not_there(2)]
     );
 }
@@ -183,7 +183,7 @@ fn a_cancelled_batch_that_waits_is_dropped() {
     served.work();
     // Only the first batch is given to a worker and answered.
     let did = ["Gave(0, Steps(1))", "sent 1 final"];
-    assert_eq!(shape(&served.bench.effects().take()), did);
+    assert_eq!(shape(&served.bench.did()), did);
 }
 
 #[test]
@@ -192,13 +192,10 @@ fn a_cancelled_batch_that_runs_releases_what_it_brought_and_is_not_answered() {
     served.send(1, vec![step(focus())]);
     let cancel = served.bench.cancel(1, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
-    assert_eq!(
-        served.bench.effects(),
-        [Did::Gave(READING, Given::Steps(1))]
-    );
+    assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(1))]);
     served.work();
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [Did::Gave(READING, Given::Release(1, 0))]
     );
 }
@@ -209,13 +206,13 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     let node = served.focus(1);
     served.send(2, vec![step(read(&node))]);
     let (worker, late) = served.bench.run(0).expect("a job");
-    assert_eq!(shape(&served.bench.effects().take()), ["Gave(0, Steps(2))"]);
+    assert_eq!(shape(&served.bench.did()), ["Gave(0, Steps(2))"]);
     served.send(3, vec![step(read(&node))]);
     let cancel = served.bench.cancel(2, CancelReason::ForegroundStop);
     served.input(Input::Core(cancel));
     // What waited goes to the new worker, which has no such element.
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [
             Did::Started(NEXT),
             Did::Abandoned(READING),
@@ -224,7 +221,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     );
     assert_eq!(served.outpost.dump().ids, [(node.id(), true)]);
     served.work();
-    assert_eq!(served.bench.effects(), [not_there(3)]);
+    assert_eq!(served.bench.did(), [not_there(3)]);
 
     let both = |served: &mut Served, number| {
         let steps = vec![step(Ping {}.into()), step(Barrier {}.into())];
@@ -233,7 +230,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     assert_eq!(both(&mut served, 4), text(&[vitals(1), Done::Barrier(())]));
     served.input(Input::Completed(worker, late));
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [
             Did::Ended(READING),
             Did::Logged("an abandoned worker's answer")
@@ -244,7 +241,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     let ack = served.bench.hold(1, &[]);
     served.input(Input::Core(ack));
     // Its record goes, and no worker is asked to release it.
-    assert_eq!(served.bench.effects(), []);
+    assert_eq!(served.bench.did(), []);
     assert_eq!(served.outpost.dump().ids, []);
 }
 
@@ -263,7 +260,7 @@ fn a_foreground_stop_abandons_the_worker_of_a_request_withdrawn_before() {
     }
     served.send(3, vec![step(focus())]);
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [
             Did::Gave(READING, Given::Steps(1)),
             Did::Started(NEXT),
@@ -322,17 +319,17 @@ fn a_hung_window_is_reported_and_its_event_told() {
 fn a_follow_tells_its_events_until_its_window_goes() {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    served.bench.effects().nothing();
+    assert_eq!(served.bench.did(), []);
     served.follow(20, &node);
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [
             Did::Gave(READING, Given::Steps(20)),
             Did::Gave(REGISTERING, Given::Register(20)),
         ]
     );
     served.heard(20, EventKind::UiaTextChanged);
-    let did = served.bench.effects().take();
+    let did = served.bench.did();
     let [
         Did::Sent(told),
         Did::Gave(REGISTERING, Given::Release(0, 1)),
@@ -357,7 +354,7 @@ fn a_follow_tells_its_events_until_its_window_goes() {
     served.input(Input::Destroyed(WindowHandle(31)));
     let over = Outcome::Ended(EndReason::FollowEnded);
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [
             Did::Sent(ended(request(20), over)),
             Did::Gave(READING, Given::Release(1, 0)),
@@ -366,7 +363,7 @@ fn a_follow_tells_its_events_until_its_window_goes() {
     );
     served.heard(20, EventKind::UiaTextChanged);
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [Did::Logged("an event of a follow that has ended")]
     );
 }
@@ -377,7 +374,7 @@ fn a_cancelled_follow_tells_no_more() {
     let cancel = served.bench.cancel(20, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [Did::Gave(REGISTERING, Given::Unregister(20))]
     );
     served.heard(20, EventKind::UiaTextChanged);
@@ -424,7 +421,7 @@ fn come_to(stage: Stage) -> Served {
             vec![reads(Given::Steps(20)), registers(Given::Register(20))]
         }
     };
-    assert_eq!(served.bench.effects(), given, "{stage:?}");
+    assert_eq!(served.bench.did(), given, "{stage:?}");
     served
 }
 
@@ -453,7 +450,7 @@ fn a_follow_goes_on_from_each_stage_until_it_is_open() {
     for (stage, did) in STAGES.into_iter().zip(stages) {
         let mut served = come_to(stage);
         served.work();
-        assert_eq!(served.bench.effects(), did, "{stage:?}");
+        assert_eq!(served.bench.did(), did, "{stage:?}");
         served.heard(20, EventKind::UiaTextChanged);
         assert_eq!(served.bench.sent().len(), 1, "{stage:?}");
     }
@@ -489,9 +486,9 @@ fn a_dropped_follow_sends_nothing_at_any_stage() {
             let mut served = come_to(stage);
             let cancel = served.bench.cancel(20, reason);
             served.input(Input::Core(cancel));
-            assert_eq!(served.bench.effects(), at_once, "{reason:?} {stage:?}");
+            assert_eq!(served.bench.did(), at_once, "{reason:?} {stage:?}");
             served.work();
-            assert_eq!(served.bench.effects(), then, "{reason:?} {stage:?}");
+            assert_eq!(served.bench.did(), then, "{reason:?} {stage:?}");
         }
     }
 }
@@ -519,9 +516,9 @@ fn a_follow_ends_once_as_its_window_goes_at_any_stage() {
     for (stage, (at_once, then)) in STAGES.into_iter().zip(stages) {
         let mut served = come_to(stage);
         served.input(Input::Destroyed(WindowHandle(31)));
-        assert_eq!(served.bench.effects(), at_once, "{stage:?}");
+        assert_eq!(served.bench.did(), at_once, "{stage:?}");
         served.work();
-        assert_eq!(served.bench.effects(), then, "{stage:?}");
+        assert_eq!(served.bench.did(), then, "{stage:?}");
     }
 }
 
@@ -550,7 +547,7 @@ fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
     let cancel = served.bench.cancel(20, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     served.work();
-    assert_eq!(served.bench.effects(), []);
+    assert_eq!(served.bench.did(), []);
 }
 
 #[test]
@@ -561,7 +558,7 @@ fn a_follow_that_cannot_be_registered_ends() {
     served.input(Input::Completed(worker, failed));
     let over = Outcome::Ended(EndReason::FollowEnded);
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [
             Did::Sent(ended(request(20), over)),
             registers(Given::Unregister(20))
@@ -575,16 +572,13 @@ fn a_follow_whose_node_has_gone_ends_as_not_there() {
     let node = served.focus(1);
     served.input(Input::Destroyed(WindowHandle(31)));
     served.work();
-    assert_eq!(
-        shape(&served.bench.effects().take()),
-        ["Gave(0, Release(1, 0))"]
-    );
+    assert_eq!(shape(&served.bench.did()), ["Gave(0, Release(1, 0))"]);
     served.follow(20, &node);
     let gone = Did::Sent(ended(request(20), Outcome::NotThere));
-    assert_eq!(served.bench.effects(), [reads(Given::Steps(20)), gone]);
+    assert_eq!(served.bench.did(), [reads(Given::Steps(20)), gone]);
     // It has no record left to end.
     served.input(Input::Destroyed(WindowHandle(31)));
-    assert_eq!(served.bench.effects(), []);
+    assert_eq!(served.bench.did(), []);
 }
 
 #[test]
@@ -597,16 +591,10 @@ fn an_outpost_follows_no_desktop() {
     let mut served = Served::new(0);
     served.send(1, follow(desktop));
     let refused = Outcome::Refused(Refusal::Unsupported);
-    assert_eq!(
-        served.bench.effects(),
-        [Did::Sent(ended(request(1), refused))]
-    );
+    assert_eq!(served.bench.did(), [Did::Sent(ended(request(1), refused))]);
     served.send(2, follow(Followed::Filters(Filters::default())));
     let refused = StepOutcome::Refused(StepRefusal::Unsupported);
-    assert_eq!(
-        served.bench.effects(),
-        [Did::Sent(result(request(2), refused))]
-    );
+    assert_eq!(served.bench.did(), [Did::Sent(result(request(2), refused))]);
 }
 
 #[test]
@@ -657,7 +645,7 @@ fn an_event_replaces_none_from_before_a_barriers_answer() {
         &["Gave(1, Release(0, 1))"; 64][..],
     ]
     .concat();
-    assert_eq!(shape(&served.bench.effects().take()), did);
+    assert_eq!(shape(&served.bench.did()), did);
     let ack = served.bench.hold(64, &[node]);
     served.input(Input::Core(ack));
     let sent = served.bench.sent().into_iter();
@@ -670,21 +658,18 @@ fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     let mut served = Served::new(0);
     let node = served.focus(5);
     served.send(20, vec![step(follow(&node))]);
-    assert_eq!(
-        shape(&served.bench.effects().take()),
-        ["Gave(0, Steps(20))"]
-    );
+    assert_eq!(shape(&served.bench.did()), ["Gave(0, Steps(20))"]);
     served.send(2, vec![step(Barrier {}.into())]);
     served.send(3, vec![step(Ping {}.into())]);
-    assert_eq!(served.bench.effects(), [answered(3, vitals(0))]);
+    assert_eq!(served.bench.did(), [answered(3, vitals(0))]);
     let (worker, read) = served.bench.run(0).expect("a read");
     served.input(Input::Completed(worker, read));
     assert_eq!(
-        served.bench.effects(),
+        served.bench.did(),
         [Did::Gave(REGISTERING, Given::Register(20))]
     );
     served.work();
-    assert_eq!(served.bench.effects(), [answered(2, Done::Barrier(()))]);
+    assert_eq!(served.bench.did(), [answered(2, Done::Barrier(()))]);
 }
 
 #[test]
@@ -696,34 +681,31 @@ fn a_barrier_waits_for_no_cancelled_call_and_releases_what_it_held_once_cancelle
     served.input(Input::Completed(worker, read));
     served.send(3, vec![step(Barrier {}.into())]);
     assert_eq!(
-        shape(&served.bench.effects().take()),
+        shape(&served.bench.did()),
         ["Gave(0, Steps(1))", "Gave(0, Steps(2))"]
     );
     let cancel = |served: &mut Served, number| {
         let cancel = served.bench.cancel(number, CancelReason::Withdrawn);
         served.input(Input::Core(cancel));
-        served.bench.effects()
+        served.bench.did()
     };
     assert_eq!(cancel(&mut served, 1), []);
     assert_eq!(cancel(&mut served, 2), [answered(3, Done::Barrier(()))]);
     served.work();
     // What each had read.
     let released = || Did::Gave(READING, Given::Release(1, 0));
-    assert_eq!(served.bench.effects(), [released(), released()]);
+    assert_eq!(served.bench.did(), [released(), released()]);
 }
 
 #[test]
 fn a_batch_answers_once_its_steps_are_done() {
     let mut served = Served::new(0);
     let node = served.focus(5);
-    served.bench.effects().nothing();
+    assert_eq!(served.bench.did(), []);
     let steps = vec![step(Ping {}.into()), step(read(&node))];
     served.send(1, steps);
     served.input(Input::Stalled(true));
-    assert_eq!(
-        served.bench.effects(),
-        [Did::Gave(READING, Given::Steps(1))]
-    );
+    assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(1))]);
     served.work();
     let done = served.bench.result(1);
     let [pinged, Done::Read(read)] = done.as_slice() else {
@@ -735,18 +717,11 @@ fn a_batch_answers_once_its_steps_are_done() {
     assert_eq!(read.node.id(), Id::mint(Keeper::Worker(READING), 1));
 }
 
-/// The bench's own check: an effect taken and never read, or never taken,
-/// fails the test at its end.
+/// The rig's own check: an effect never taken fails the test at its end.
+/// One taken and discarded is refused when the test is built, since the
+/// bench's `did` must be used.
 #[test]
-#[should_panic(expected = "effects no assertion read")]
-fn an_effect_taken_and_never_read_fails_the_test() {
-    let mut served = Served::new(0);
-    served.send(1, vec![step(focus())]);
-    drop(served.bench.effects());
-}
-
-#[test]
-#[should_panic(expected = "never taken: [Gave(0, Steps(1))]")]
+#[should_panic(expected = "effects never taken: [Gave(0, Steps(1))]")]
 fn an_effect_never_taken_fails_the_test() {
     let mut served = Served::new(0);
     served.send(1, vec![step(focus())]);

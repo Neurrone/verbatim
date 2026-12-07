@@ -88,10 +88,10 @@ impl Drop for Served {
         reason = "a test that already failed is not failed again: a second panic would abort every test"
     )]
     fn drop(&mut self) {
-        let unasserted = self.bench.unasserted();
+        let untaken = self.bench.untaken();
         assert!(
-            std::thread::panicking() || unasserted.is_empty(),
-            "effects no assertion read: {unasserted:#?}"
+            std::thread::panicking() || untaken.is_empty(),
+            "effects never taken: {untaken:?}"
         );
     }
 }
@@ -109,10 +109,7 @@ impl Served {
             now,
         };
         served.input(Input::Due);
-        assert_eq!(
-            shape(&served.bench.effects().take()),
-            ["Started(0)", "Started(1)"]
-        );
+        assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
         served
     }
 

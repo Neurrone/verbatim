@@ -307,7 +307,7 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
     served.heard(20, EventKind::UiaPropertyChanged);
     assert_eq!(served.outpost.next_due(), Some(Time(110_000)));
     assert_eq!(
-        shape(&served.bench.effects().take()),
+        shape(&served.bench.did()),
         [
             "Gave(0, Steps(20))",
             "Gave(1, Register(20))",
@@ -355,7 +355,7 @@ fn an_event_of_another_followed_node_brings_no_look_forward() {
         "Gave(0, Look(3))",
         "Gave(1, Release(0, 1))",
     ];
-    assert_eq!(shape(&served.bench.effects().take()), looked);
+    assert_eq!(shape(&served.bench.did()), looked);
 }
 
 #[test]
@@ -370,7 +370,7 @@ fn a_watched_node_that_is_read_again_still_brings_its_looks_forward() {
         served.heard(20, EventKind::UiaTextSelectionChanged);
         served.work();
         let jobs = ["sent 20 item", "Gave(0, Look(3))"];
-        assert_eq!(shape(&served.bench.effects().take()), jobs);
+        assert_eq!(shape(&served.bench.did()), jobs);
         assert_eq!(served.outpost.next_due(), Some(Time(now + 10_000)));
     }
 }
@@ -402,13 +402,13 @@ fn a_watch_cancelled_between_two_looks_releases_what_its_batch_kept() {
     served.send(2, vec![step(focus()), step(wait)]);
     served.work();
     let looks = [Did::Gave(0, Given::Steps(2)), Did::Gave(0, Given::Look(2))];
-    assert_eq!(served.bench.effects(), looks);
+    assert_eq!(served.bench.did(), looks);
     assert_eq!(served.outpost.next_due(), Some(Time(10_000)));
     assert_eq!(served.bench.kept(0), held + 1);
     let cancel = served.bench.cancel(2, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     served.work();
-    assert_eq!(served.bench.effects(), [Did::Gave(0, Given::Release(1, 0))]);
+    assert_eq!(served.bench.did(), [Did::Gave(0, Given::Release(1, 0))]);
     assert_eq!(served.bench.kept(0), held);
 }
 
@@ -417,7 +417,7 @@ fn a_barrier_waits_for_a_caret_watch() {
     let mut served = Served::new(0);
     watching(&mut served, 100_000, Some("no word of the line"), 1);
     assert_eq!(
-        shape(&served.bench.effects().take()),
+        shape(&served.bench.did()),
         [
             "Gave(0, Steps(20))",
             "Gave(1, Register(20))",
@@ -425,7 +425,7 @@ fn a_barrier_waits_for_a_caret_watch() {
         ]
     );
     served.send(4, vec![step(Barrier {}.into())]);
-    assert_eq!(served.bench.effects(), []);
+    assert_eq!(served.bench.did(), []);
     served.now = 101_000;
     served.heard(20, EventKind::UiaTextChanged);
     served.work();

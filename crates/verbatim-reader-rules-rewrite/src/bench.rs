@@ -11,9 +11,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fmt;
 use std::num::NonZeroU64;
-use std::panic::Location;
 use std::rc::Rc;
 
 use verbatim_model::WindowHandle;
@@ -92,82 +90,6 @@ impl Given {
     }
 }
 
-/// Effects taken from a bench, which a test asserts: comparing them, or
-/// taking them for a check of their own, counts as reading them, and those
-/// dropped unread with any effect are noted for [`Bench::unasserted`]
-/// (`books/dev/src/reference/testing.md`, "Reducer tests assert every effect
-/// an input produces").
-#[must_use = "the effects are asserted"]
-pub struct Effects {
-    did: Vec<Did>,
-    asserted: Cell<bool>,
-    at: &'static Location<'static>,
-    unasserted: Rc<RefCell<Vec<String>>>,
-}
-
-impl Effects {
-    /// Asserts there were none.
-    ///
-    /// # Panics
-    ///
-    /// When there were.
-    #[track_caller]
-    pub fn nothing(self) {
-        assert_eq!(self, []);
-    }
-
-    /// The effects, for a check of the test's own, which it then makes.
-    #[must_use]
-    pub fn take(mut self) -> Vec<Did> {
-        self.asserted.set(true);
-        std::mem::take(&mut self.did)
-    }
-
-    fn is(&self, expected: &[Did]) -> bool {
-        self.asserted.set(true);
-        self.did == expected
-    }
-}
-
-impl Drop for Effects {
-    fn drop(&mut self) {
-        if !self.asserted.get() && !self.did.is_empty() {
-            let line = format!("{}: {:?}", self.at, self.did);
-            self.unasserted.borrow_mut().push(line);
-        }
-    }
-}
-
-impl fmt::Debug for Effects {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.did.fmt(f)
-    }
-}
-
-impl<const N: usize> PartialEq<[Did; N]> for Effects {
-    fn eq(&self, expected: &[Did; N]) -> bool {
-        self.is(expected)
-    }
-}
-
-impl PartialEq<[Did]> for Effects {
-    fn eq(&self, expected: &[Did]) -> bool {
-        self.is(expected)
-    }
-}
-
-impl PartialEq<&[Did]> for Effects {
-    fn eq(&self, expected: &&[Did]) -> bool {
-        self.is(expected)
-    }
-}
-
-impl PartialEq<Vec<Did>> for Effects {
-    fn eq(&self, expected: &Vec<Did>) -> bool {
-        self.is(expected)
-    }
-}
-
 /// A step that always runs.
 #[must_use]
 pub const fn step(op: Op) -> BatchStep {
@@ -190,9 +112,6 @@ pub struct Bench {
     workers: BTreeMap<WorkerId, Worker<WorldPlatform>>,
     jobs: VecDeque<(WorkerId, Job<Element>, Names<Element>)>,
     did: Vec<Did>,
-    /// The [`Effects`] dropped with effects no assertion read, each with
-    /// where it was taken.
-    unasserted: Rc<RefCell<Vec<String>>>,
 }
 
 impl Bench {
@@ -220,7 +139,6 @@ impl Bench {
             workers: BTreeMap::new(),
             jobs: VecDeque::new(),
             did: Vec::new(),
-            unasserted: Rc::default(),
         }
     }
 
@@ -268,32 +186,18 @@ impl Bench {
         }
     }
 
-    /// Every effect since this was last asked.
+    /// Every effect since this was last asked, for a test to assert.
+    #[must_use = "a test asserts every effect"]
     pub fn did(&mut self) -> Vec<Did> {
         std::mem::take(&mut self.did)
     }
 
-    /// Every effect since the last were taken, for a test to assert: those
-    /// dropped unread are named by [`Bench::unasserted`].
-    #[track_caller]
-    pub fn effects(&mut self) -> Effects {
-        Effects {
-            did: self.did(),
-            asserted: Cell::new(false),
-            at: Location::caller(),
-            unasserted: Rc::clone(&self.unasserted),
-        }
-    }
-
-    /// The effects taken by [`Bench::effects`] that no assertion read, and
-    /// any not taken: what a test's end checks is empty.
+    /// The effects not yet taken, which a test's end checks are none
+    /// (`books/dev/src/reference/testing.md`, "Reducer tests assert every
+    /// effect an input produces").
     #[must_use]
-    pub fn unasserted(&self) -> Vec<String> {
-        let mut unasserted = self.unasserted.borrow().clone();
-        if !self.did.is_empty() {
-            unasserted.push(format!("never taken: {:?}", self.did));
-        }
-        unasserted
+    pub fn untaken(&self) -> &[Did] {
+        &self.did
     }
 
     /// Runs the job given first, at `now`, and says what its worker posts.

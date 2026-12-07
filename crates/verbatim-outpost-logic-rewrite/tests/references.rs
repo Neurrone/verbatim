@@ -116,7 +116,7 @@ fn what_an_answer_does_not_name_is_released_with_it() {
     served.send(1, vec![step(focus()), line()]);
     served.work();
     let did = ["Gave(0, Steps(1))", "sent 1 final"];
-    assert_eq!(shape(&served.bench.effects().take()), did);
+    assert_eq!(shape(&served.bench.did()), did);
     // The node, and where its line starts; not the ends of what was read.
     assert_eq!((held(&served).len(), served.bench.kept(READING)), (2, 2));
 
@@ -128,7 +128,7 @@ fn what_an_answer_does_not_name_is_released_with_it() {
         "sent 2 final",
         "Gave(0, Release(2, 0))",
     ];
-    assert_eq!(shape(&served.bench.effects().take()), did);
+    assert_eq!(shape(&served.bench.did()), did);
     assert_eq!((held(&served).len(), served.bench.kept(READING)), (4, 4));
 }
 
@@ -166,11 +166,11 @@ fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
         &["Gave(0, Steps(3))"][..],
     ]
     .concat();
-    assert_eq!(shape(&served.bench.effects().take()), did);
+    assert_eq!(shape(&served.bench.did()), did);
     let cancel = served.bench.cancel(3, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     let released = [Did::Gave(READING, Given::Release(1, 0))];
-    assert_eq!(served.bench.effects(), released);
+    assert_eq!(served.bench.did(), released);
     assert_eq!(held(&served), [node.id()]);
 }
 
@@ -184,7 +184,7 @@ fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root()
     served.input(Input::Completed(worker, ran));
     // It waits at its barrier for the second, which hangs.
     assert_eq!(
-        shape(&served.bench.effects().take()),
+        shape(&served.bench.did()),
         ["Gave(0, Steps(1))", "Gave(0, Steps(2))"]
     );
     let cancel = served.bench.cancel(2, CancelReason::ForegroundStop);
@@ -194,7 +194,7 @@ fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root()
         Did::Abandoned(READING),
         Did::Gave(NEXT, Given::Steps(1)),
     ];
-    assert_eq!(served.bench.effects(), did);
+    assert_eq!(served.bench.did(), did);
     served.work();
     let steps = outcomes(&mut served);
     let [StepOutcome::Done(Done::Read(node)), barrier, last] = steps.as_slice() else {
@@ -230,13 +230,13 @@ fn an_event_merged_into_a_newer_one_releases_its_element() {
         &["Gave(1, Release(0, 1))"; 62][..],
     ]
     .concat();
-    assert_eq!(shape(&served.bench.effects().take()), did);
+    assert_eq!(shape(&served.bench.did()), did);
     let caret = EventKind::UiaTextSelectionChanged;
     served.heard(20, caret);
-    assert_eq!(served.bench.effects(), []);
+    assert_eq!(served.bench.did(), []);
     served.heard(20, caret);
     let released = [Did::Gave(REGISTERING, Given::Release(0, 1))];
-    assert_eq!(served.bench.effects(), released);
+    assert_eq!(served.bench.did(), released);
     let ack = served.bench.hold(1, &[node.id()]);
     served.input(Input::Core(ack));
     let [newer] = elements(&mut served).try_into().expect("one event");
@@ -336,7 +336,7 @@ fn no_two_objects_ever_share_an_id() {
             Did::Started(next),
             Did::Abandoned(reading),
         ];
-        assert_eq!(served.bench.effects(), stopped, "{number}");
+        assert_eq!(served.bench.did(), stopped, "{number}");
     }
     let distinct: BTreeSet<_> = ids.iter().collect();
     assert_eq!((ids.len(), distinct.len()), (20, 20));
