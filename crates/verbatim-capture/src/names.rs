@@ -248,8 +248,8 @@ pub const READ: [&str; 44] = [
 
 /// The properties of [`READ`] not asked of an element that comes only in a
 /// children list. The first `IsOffscreen` of the Open dialog's title bar
-/// held Notepad's thread 1.6 to 2.0 s, and NVDA, beside the recorder,
-/// with it; NVDA never asked for it there (Claude, 2026-12-07).
+/// took 1.6 and 2.0 s in two probes, where NVDA never asked for it
+/// (Claude, 2026-12-07; `experiments/nvda-beside-the-recorder/open-dialog/`).
 pub const NOT_OF_SIBLINGS: [&str; 1] = ["IsOffscreen"];
 
 /// Every property whose value is an element or a list of elements: what an

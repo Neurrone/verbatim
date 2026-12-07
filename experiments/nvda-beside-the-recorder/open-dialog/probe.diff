@@ -1,0 +1,315 @@
+diff --git a/crates/verbatim-capture/src/capture.rs b/crates/verbatim-capture/src/capture.rs
+index dc989b013..e055ee9c1 100644
+--- a/crates/verbatim-capture/src/capture.rs
++++ b/crates/verbatim-capture/src/capture.rs
+@@ -145,7 +145,9 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
+         let mut lines = Vec::new();
+         if !self.holding() {
+             if let Some(focus) = self.elements.focus().cloned() {
+-                lines.extend(self.text(&focus, None, None));
++                if !crate::elements::has("notext") {
++                    lines.extend(self.text(&focus, None, None));
++                }
+             }
+             let now = self.api.now();
+             lines.extend(self.control(now));
+@@ -298,7 +300,7 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
+         let unfound = focused.filter(|id| texts.iter().all(|one| one.0 != *id));
+         let unfound = unfound.filter(|id| caret.is_some() && self.texts.contains_key(id));
+         lines.extend(self.texts(texts, &cause, caret, &round.texts));
+-        if let Some(id) = unfound {
++        if let Some(id) = unfound.filter(|_| !crate::elements::has("notext")) {
+             lines.extend(self.text(&id, caret, round.texts.get(&id).copied()));
+         }
+         let asked = caret.into_iter().chain(round.turned).min();
+diff --git a/crates/verbatim-capture/src/desktop.rs b/crates/verbatim-capture/src/desktop.rs
+index d29462f4e..cd1d3750f 100644
+--- a/crates/verbatim-capture/src/desktop.rs
++++ b/crates/verbatim-capture/src/desktop.rs
+@@ -261,7 +261,10 @@ fn facts(hwnd: Hwnd, served: bool) -> Option<Window> {
+         rect: [rect.left, rect.top, rect.right, rect.bottom],
+         hung,
+         // SAFETY: a message to a window that answers.
+-        uia_server_side: served || (!hung && unsafe { UiaHasServerSideProvider(it) }.as_bool()),
++        uia_server_side: served
++            || (!hung
++                && !crate::elements::has("noprobe")
++                && unsafe { UiaHasServerSideProvider(it) }.as_bool()),
+         ghost: ghost(it),
+     })
+ }
+diff --git a/crates/verbatim-capture/src/elements.rs b/crates/verbatim-capture/src/elements.rs
+index 8447af53f..5c205243b 100644
+--- a/crates/verbatim-capture/src/elements.rs
++++ b/crates/verbatim-capture/src/elements.rs
+@@ -130,6 +130,15 @@ pub trait Tree {
+     /// When there is no answer.
+     fn read(&mut self, node: &Self::Node, children: bool) -> Result<Found<Self::Node>, Failure>;
+ 
++    /// Experiment only: a dialog's read for the dialog rule.
++    ///
++    /// # Errors
++    ///
++    /// When there is no answer.
++    fn read_dialog(&mut self, node: &Self::Node) -> Result<Found<Self::Node>, Failure> {
++        self.read(node, true)
++    }
++
+     /// The element's parent in the raw view.
+     ///
+     /// # Errors
+@@ -487,16 +496,25 @@ impl<N: Clone> Elements<N> {
+             let ended = Some(focused.ended);
+             let node = focused.node.clone();
+             texts.push((id.clone(), node.clone()));
+-            round.whole(focused, t);
++            if has("nochain") {
++                round.read.insert(focused.id.clone(), false);
++                round.write(focused, &Link::Unrecorded, t);
++            } else {
++                round.whole(focused, t);
++            }
+             if round.elements.focus.news((), t, id.clone()) {
+                 round.elements.lines.push(Line::Focus(Focus {
+                     t,
+                     ended,
+                     id: id.clone(),
+                 }));
+-                faults.extend(round.tree.follow(&node).err());
++                if !has("nofollow") {
++                    faults.extend(round.tree.follow(&node).err());
++                }
++            }
++            if !has("off") {
++                round.dialogs(&id, t, &mut texts);
+             }
+-            round.dialogs(&id, t, &mut texts);
+         }
+         let front = cause.front.filter(|_| cause.turned.is_some());
+         if let Some(front) = front.and_then(|hwnd| round.of_window(hwnd, t)) {
+@@ -580,7 +598,7 @@ impl<'a, T: Tree> Round<'a, T> {
+             if !walked.insert(id.clone()) {
+                 continue;
+             }
+-            let Ok(mut found) = self.tree.read(&node, true) else {
++            let Ok(mut found) = self.tree.read_dialog(&node) else {
+                 continue;
+             };
+             self.name(t, &mut found, &id.0);
+@@ -782,3 +800,14 @@ fn says_more(new: &Element, last: &Element) -> bool {
+ 
+ #[cfg(test)]
+ pub(crate) mod tests;
++
++/// Experiment only: which rule is changed (`VERBATIM_EXP_DIALOG`).
++pub(crate) fn experiment() -> String {
++    std::env::var("VERBATIM_EXP_DIALOG").unwrap_or_default()
++}
++
++/// Experiment only: whether `VERBATIM_EXP_DIALOG`'s comma-separated flags
++/// hold `flag`.
++pub(crate) fn has(flag: &str) -> bool {
++    experiment().split(',').any(|one| one == flag)
++}
+diff --git a/crates/verbatim-capture/src/uia.rs b/crates/verbatim-capture/src/uia.rs
+index 3a811b81a..160c77431 100644
+--- a/crates/verbatim-capture/src/uia.rs
++++ b/crates/verbatim-capture/src/uia.rs
+@@ -54,6 +54,10 @@ pub struct Uia {
+     children: IUIAutomationCacheRequest,
+     /// Asks for what comes with each event ([`names::EVENT_CACHE`]).
+     base: IUIAutomationCacheRequest,
++    /// Experiment only: a dialog with its children and only what the
++    /// dialog rule judges.
++    minimal: IUIAutomationCacheRequest,
++    minimal_read: Vec<(UIA_PROPERTY_ID, String)>,
+     /// Every property's id and name, by which an event's property is named.
+     properties: Vec<(UIA_PROPERTY_ID, String)>,
+     /// Those `one` asks for.
+@@ -109,6 +113,32 @@ impl Uia {
+         let cached = among(&names::EVENT_CACHE);
+         let one = request(&client, &read)?;
+         let base = request(&client, &cached)?;
++        let mut wanted: Vec<String> = [
++            "RuntimeId",
++            "ControlType",
++            "IsTextPatternAvailable",
++            "ValueIsReadOnly",
++            "IsDialog",
++        ]
++        .map(str::to_owned)
++        .to_vec();
++        let mut with_custom = false;
++        for name in std::env::var("VERBATIM_EXP_PROPS").unwrap_or_default().split(',') {
++            match name {
++                "" => {}
++                "READ" => wanted.extend(names::READ.map(str::to_owned)),
++                "RELATIONS" => wanted.extend(names::RELATIONS.map(str::to_owned)),
++                "CUSTOM" => with_custom = true,
++                other => wanted.push(other.to_owned()),
++            }
++        }
++        let wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
++        let mut minimal_read = among(&wanted);
++        if with_custom {
++            let custom = custom_properties.iter();
++            minimal_read.extend(custom.map(|(name, id)| (UIA_PROPERTY_ID(*id), name.clone())));
++        }
++        let minimal = request(&client, &minimal_read)?;
+         // SAFETY: as above.
+         let children = unsafe { one.Clone() }?;
+         // SAFETY: as above.
+@@ -118,6 +148,10 @@ impl Uia {
+         let both = TreeScope(TreeScope_Element.0 | TreeScope_Children.0);
+         // SAFETY: as above.
+         unsafe { children.SetTreeScope(both) }?;
++        // SAFETY: as above.
++        unsafe { minimal.SetTreeFilter(&raw) }?;
++        // SAFETY: as above.
++        unsafe { minimal.SetTreeScope(both) }?;
+         let annotations = ANNOTATIONS.iter().map(|guid| {
+             let registered = CoreAutomationRegistrar::RegisterAnnotationType(*guid)?;
+             Ok((name(guid), registered.LocalId))
+@@ -128,6 +162,8 @@ impl Uia {
+             one,
+             children,
+             base,
++            minimal,
++            minimal_read,
+             properties,
+             read,
+             cached,
+@@ -232,7 +268,7 @@ impl Uia {
+             props: props.collect(),
+             named: names,
+             children: if children {
+-                self.cached_children(began, &element)
++                self.cached_children(properties, began, &element)
+             } else {
+                 None
+             },
+@@ -245,6 +281,7 @@ impl Uia {
+     /// The children read with an element, none when they cannot be had.
+     fn cached_children(
+         &self,
++        properties: &[(UIA_PROPERTY_ID, String)],
+         began: WorldTime,
+         element: &IUIAutomationElement,
+     ) -> Option<Vec<Found<IUIAutomationElement>>> {
+@@ -260,12 +297,58 @@ impl Uia {
+         let children = (0..length).map(|index| {
+             // SAFETY: as above, with an index inside it.
+             let child = unsafe { array.GetElement(index) };
+-            self.found(began, child, false).ok()
++            self.found_with(properties, began, child, false).ok()
+         });
+         children.collect()
+     }
+ }
+ 
++impl Uia {
++    /// Experiment only: reads `node` with its children by the minimal
++    /// request, then times each read property alone on each title bar among
++    /// the children, into the file `VERBATIM_EXP_LOG` names.
++    fn probe(
++        &mut self,
++        node: &IUIAutomationElement,
++    ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
++        use std::io::Write as _;
++        let began = self.clock.now();
++        // SAFETY: a call on a live element with a live request.
++        let read = unsafe { node.BuildUpdatedCache(&self.minimal) };
++        let found = self.found_with(&self.minimal_read, began, read, true)?;
++        let mut properties = self.read.clone();
++        if std::env::var("VERBATIM_EXP_ORDER").is_ok_and(|order| order == "rev") {
++            properties.reverse();
++        }
++        let path = std::env::var("VERBATIM_EXP_LOG").unwrap_or_default();
++        let mut log = std::fs::OpenOptions::new().create(true).append(true).open(path).ok();
++        for child in found.children.iter().flatten() {
++            let title_bar = child.props.get("ControlType").is_some_and(|ct| ct.plain == Value::I4(50037));
++            if !title_bar {
++                continue;
++            }
++            for (id, name) in &properties {
++                // SAFETY: a local call on the live client.
++                let Ok(request) = (unsafe { self.client.CreateCacheRequest() }) else {
++                    continue;
++                };
++                // SAFETY: a local call on the live request.
++                if unsafe { request.AddProperty(*id) }.is_err() {
++                    continue;
++                }
++                let start = std::time::Instant::now();
++                // SAFETY: a call on a live element with a live request.
++                let answered = unsafe { child.node.BuildUpdatedCache(&request) }.is_ok();
++                let took = start.elapsed().as_micros();
++                if let Some(log) = log.as_mut() {
++                    let _ = writeln!(log, "{} {took} {name} {answered}", self.clock.now().0);
++                }
++            }
++        }
++        Ok(found)
++    }
++}
++
+ impl Tree for Uia {
+     type Node = IUIAutomationElement;
+     type Text = UiaText;
+@@ -275,6 +358,36 @@ impl Tree for Uia {
+         node: &IUIAutomationElement,
+         children: bool,
+     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
++        if children && crate::elements::has("probe") {
++            return self.probe(node);
++        }
++        if children && crate::elements::has("minimal") {
++            let began = self.clock.now();
++            // SAFETY: a call on a live element with a live request.
++            let read = unsafe { node.BuildUpdatedCache(&self.minimal) };
++            return self.found_with(&self.minimal_read, began, read, true);
++        }
++        if children && crate::elements::has("walk") {
++            let began = self.clock.now();
++            // SAFETY: as below.
++            let read = unsafe { node.BuildUpdatedCache(&self.one) };
++            let mut found = self.found(began, read, false)?;
++            let mut children = Vec::new();
++            let mut child_began = self.clock.now();
++            // SAFETY: a call on a live element with a live request.
++            let mut next = unsafe { self.walker.GetFirstChildElementBuildCache(node, &self.one) };
++            while let Ok(child) = next {
++                let Ok(read) = self.found(child_began, Ok(child.clone()), false) else {
++                    break;
++                };
++                children.push(read);
++                child_began = self.clock.now();
++                // SAFETY: as above.
++                next = unsafe { self.walker.GetNextSiblingElementBuildCache(&child, &self.one) };
++            }
++            found.children = Some(children);
++            return Ok(found);
++        }
+         let request = if children { &self.children } else { &self.one };
+         let began = self.clock.now();
+         // SAFETY: a call on a live element with a live request.
+@@ -282,6 +395,19 @@ impl Tree for Uia {
+         self.found(began, read, children)
+     }
+ 
++    fn read_dialog(
++        &mut self,
++        node: &IUIAutomationElement,
++    ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
++        if !crate::elements::has("minimal") {
++            return self.read(node, true);
++        }
++        let began = self.clock.now();
++        // SAFETY: a call on a live element with a live request.
++        let read = unsafe { node.BuildUpdatedCache(&self.minimal) };
++        self.found_with(&self.minimal_read, began, read, true)
++    }
++
+     fn parent(
+         &mut self,
+         node: &IUIAutomationElement,
