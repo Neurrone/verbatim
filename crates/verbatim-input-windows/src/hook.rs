@@ -26,7 +26,7 @@ use verbatim_input::state::{
 };
 use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
-use verbatim_model::{FocusTextKind, HookForeground, KeySeq, TraceId};
+use verbatim_model::{HookForeground, KeySeq, TraceId};
 
 use crate::typed::Typed;
 use crate::{
@@ -180,12 +180,15 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
 /// catches up with a change, no key is held or deferred. A window whose
 /// process has higher integrity than Verbatim's is one where keys may not
 /// be held, since Windows would drop a key sent again to it
-/// ([`ForegroundView`]). Enter is held only in a text field other than a
-/// terminal, as NVDA binds its new-line script only where a new line is
-/// announced, never in a terminal (NVDA's `script_caret_newLine`, `editableText.py` 208 to 238), and not while an input method or a keyboard text service
-/// composes typing in the window in front (`composes`), where NVDA's
-/// focus is the composition, which has no new-line script
-/// (`NVDAHelper/__init__.py` 419 to 427): there it may only be deferred.
+/// ([`ForegroundView`]). With the view's window in front, which keys are
+/// held is [`HoldPermit::in_front`]'s rule: Enter is held only in a text
+/// field other than a terminal, as NVDA binds its new-line script only
+/// where a new line is announced, never in a terminal (NVDA's
+/// `script_caret_newLine`, `editableText.py` 208 to 238), and not while an
+/// input method or a keyboard text service composes typing in the window
+/// in front (`composes`), where NVDA's focus is the composition, which has
+/// no new-line script (`NVDAHelper/__init__.py` 419 to 427): there it may
+/// only be deferred.
 fn permit(
     view: Option<HookForeground>,
     (outstanding, vk): (bool, u16),
@@ -199,13 +202,7 @@ fn permit(
     };
     let window = front();
     let permit = if typed::window_handle(window) == view.window {
-        match view.focus_text {
-            FocusTextKind::Field if vk != VK_ENTER || !composes(window) => HoldPermit::HoldAndDefer,
-            FocusTextKind::Terminal if vk != VK_ENTER => HoldPermit::HoldAndDefer,
-            FocusTextKind::Field | FocusTextKind::Terminal | FocusTextKind::None => {
-                HoldPermit::Defer
-            }
-        }
+        HoldPermit::in_front(view.focus_text, vk, || composes(window))
     } else {
         HoldPermit::None
     };
@@ -227,9 +224,6 @@ fn key_permit(
         |window| state.typing.composes(window, view),
     )
 }
-
-/// Enter's virtual-key code, the main keyboard's and the numpad's.
-const VK_ENTER: u16 = 0x0D;
 
 /// Reports what a key press that reaches the application, now or once
 /// deferred, did: the text it types, or, for a key that types nothing and
@@ -496,10 +490,13 @@ mod tests {
 
     use verbatim_input::GestureMap;
     use verbatim_input::state::DecisionConfig;
-    use verbatim_model::{GestureId, HookForeground, WindowHandle};
+    use verbatim_model::{FocusTextKind, GestureId, HookForeground, WindowHandle};
 
     use super::*;
     use crate::{PASSED_ON_TAG, passed_on_info};
+
+    /// Enter's virtual-key code, the main keyboard's and the numpad's.
+    const VK_ENTER: u16 = 0x0D;
 
     /// The Verbatim modifier down when Core handles a switch away from
     /// the user's input desktop gets no release: the first key after the

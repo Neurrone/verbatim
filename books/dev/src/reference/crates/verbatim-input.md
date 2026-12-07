@@ -36,8 +36,9 @@ Public API:
   from a user typing numbers; the `source`, `User` or `Own` (the keys
   Verbatim injects for itself); and the `permit` Core's view of the window
   in front gives, `None`, `Defer` or `HoldAndDefer`, the last when the
-  focus also has text (for Enter, a field's other than a terminal's, which
-  the hook judges); and `may_mask`, whether that view lets keys be
+  focus also has text (for Enter, a field's other than a terminal's, while
+  no input method composes: `HoldPermit::in_front`, the one rule the hook
+  and the recordings' replay both apply); and `may_mask`, whether that view lets keys be
   held in the window it names, read without checking the window is still
   in front. A `Decision` carries `speech`, the transition's effect on
   speech, if any; `modifier`, whether a press is of a modifier, the

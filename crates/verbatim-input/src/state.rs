@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
-use verbatim_model::{CaretKey, GestureId, TraceId, VerbatimKeys};
+use verbatim_model::{CaretKey, FocusTextKind, GestureId, TraceId, VerbatimKeys};
 
 use crate::keys;
 use crate::map::GestureMap;
@@ -140,6 +140,27 @@ pub enum HoldPermit {
     Defer,
     /// Hold a caret key, and defer behind it: the focus has text.
     HoldAndDefer,
+}
+
+impl HoldPermit {
+    /// What a focus whose text is `text` lets the machine do with the key
+    /// of virtual-key code `vk`, while the window Core's view names is in
+    /// front and lets keys be held there: a caret key is held in a text
+    /// field or a terminal, and Enter only in a text field, and there not
+    /// while an input method or a keyboard text service composes in that
+    /// window (`composes`, asked only then), where it may only be deferred
+    /// (`books/dev/src/explanation/design/key-holding.md`, "The hook"). A
+    /// focus with no text holds nothing. The hook applies this
+    /// and the replay of recordings applies it too, so the two cannot
+    /// differ.
+    #[must_use]
+    pub fn in_front(text: FocusTextKind, vk: u16, composes: impl FnOnce() -> bool) -> Self {
+        match text {
+            FocusTextKind::Field if vk != VK_RETURN || !composes() => Self::HoldAndDefer,
+            FocusTextKind::Terminal if vk != VK_RETURN => Self::HoldAndDefer,
+            FocusTextKind::Field | FocusTextKind::Terminal | FocusTextKind::None => Self::Defer,
+        }
+    }
 }
 
 /// One key transition with everything the machine decides it by, gathered
@@ -1114,6 +1135,23 @@ mod tests {
     /// `n` milliseconds, in microseconds.
     const fn ms(n: u64) -> u64 {
         n * 1_000
+    }
+
+    /// A caret key is held in a field and a terminal, Enter only in a field
+    /// where no input method composes, and a focus with no text holds
+    /// nothing.
+    #[test]
+    fn a_field_holds_caret_keys_and_enter_and_a_terminal_all_but_enter() {
+        const RIGHT: u16 = 0x27;
+        let permits = |text, composes: bool| {
+            [RIGHT, VK_RETURN].map(|vk| HoldPermit::in_front(text, vk, || composes))
+        };
+        let (defer, hold) = (HoldPermit::Defer, HoldPermit::HoldAndDefer);
+        assert_eq!(permits(FocusTextKind::None, false), [defer, defer]);
+        assert_eq!(permits(FocusTextKind::Field, false), [hold, hold]);
+        assert_eq!(permits(FocusTextKind::Field, true), [hold, defer]);
+        assert_eq!(permits(FocusTextKind::Terminal, false), [hold, defer]);
+        assert_eq!(permits(FocusTextKind::Terminal, true), [hold, defer]);
     }
 
     fn machine(config: DecisionConfig, ids: &[&str]) -> DecisionMachine {

@@ -34,18 +34,6 @@ impl Default for Keyboard {
     }
 }
 
-/// What the hook may do with the key `vk`, as `permit` in
-/// `crates/verbatim-input-windows/src/hook.rs` decides it, but for the
-/// conditions that the crate's guide lists under "Limits".
-fn permit(text: FocusTextKind, vk: u16) -> HoldPermit {
-    const ENTER: u16 = 0x0D;
-    match text {
-        FocusTextKind::Field => HoldPermit::HoldAndDefer,
-        FocusTextKind::Terminal if vk != ENTER => HoldPermit::HoldAndDefer,
-        FocusTextKind::Terminal | FocusTextKind::None => HoldPermit::Defer,
-    }
-}
-
 /// What a press of the key `vk` comes to, named `gesture` by the hook if it
 /// names one, as `command` resolves it.
 fn resolve(
@@ -86,7 +74,8 @@ impl Replay {
             now: self.now.0,
             num_lock: false,
             source: KeySource::User,
-            permit: permit(text, event.vk),
+            // No input method composes in a recording.
+            permit: HoldPermit::in_front(text, event.vk, || false),
             may_mask: false,
         });
         if event.pressed {
@@ -233,16 +222,5 @@ mod tests {
             "(Press {{ key: {key:?}, held: None, at: Time({at}), speech: Cancels, modifier: true }}, Refused(Passes))"
         );
         assert_eq!(pressed, [press]);
-    }
-
-    #[test]
-    fn a_text_lets_caret_keys_be_held_and_a_terminal_all_but_enter() {
-        const ENTER: u16 = 13;
-        const RIGHT: u16 = 39;
-        let permits = |text| [RIGHT, ENTER].map(|vk| permit(text, vk));
-        let (defer, hold) = (HoldPermit::Defer, HoldPermit::HoldAndDefer);
-        assert_eq!(permits(FocusTextKind::None), [defer, defer]);
-        assert_eq!(permits(FocusTextKind::Field), [hold, hold]);
-        assert_eq!(permits(FocusTextKind::Terminal), [hold, defer]);
     }
 }
