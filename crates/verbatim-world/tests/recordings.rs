@@ -24,7 +24,7 @@ fn switching_windows(down: Option<u64>) -> Server {
 /// The file `alpha` gains the focus after the event that its read is dated
 /// by came, and before that read's calls began.
 #[test]
-fn an_event_before_a_reads_calls_leaves_it_fresh() {
+fn file_explorers_item_read_after_its_focus_event_is_fresh() {
     let mut server = switching_windows(Some(83_627_775));
     let mut focused = |now| {
         let alpha = ElementId("6316.431171456.0".to_owned());
@@ -39,10 +39,23 @@ fn an_event_before_a_reads_calls_leaves_it_fresh() {
 /// Down Arrow moves the focus to the file `alpha`, whose read is dated by an
 /// event before its focus event.
 #[test]
-fn the_focus_is_still_where_its_own_event_says_it_is() {
+fn file_explorers_focus_is_on_the_item_its_own_event_names() {
     let mut server = switching_windows(Some(83_629_036));
     let alpha = ElementId("6316.431171456.0".to_owned());
     assert_eq!(server.focused(SimTime(83_871_500)), Ok(alpha));
+}
+
+/// File Explorer's item `alpha` has a newer read than the one that counts
+/// as it raises an event, since that read spans a key this reader has still
+/// to pass, and the event's sender still has its runtime id.
+#[test]
+fn an_events_sender_always_has_its_runtime_id() {
+    const SELECTED: u64 = 83_934_306;
+    let mut server = switching_windows(Some(83_627_775));
+    let sender = ElementId("6316.431171456.0".to_owned());
+    let id = server.runtime_id(SimTime(SELECTED), sender);
+    assert_eq!(id, Ok(vec![6316, 431_171_456, 0]));
+    assert_eq!(server.misses(), []);
 }
 
 /// The window in front hides 6 ms before it is destroyed, and 2 ms before

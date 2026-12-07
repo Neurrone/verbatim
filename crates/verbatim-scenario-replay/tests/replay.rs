@@ -16,7 +16,6 @@ use verbatim_model::tell::Payload;
 use verbatim_model::{Backend, FocusTextKind, KeySeq, Pid, WindowHandle};
 use verbatim_scenario_replay::Replay;
 use verbatim_scenario_replay::report::{Run, token};
-use verbatim_world::format::ElementId;
 use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why};
 
 macro_rules! recording {
@@ -480,22 +479,6 @@ fn a_line_that_waits_for_a_piece_of_verbatim_is_printed_as_not_judged() {
                     comes forward\n";
     assert!(report.starts_with(expected), "{report}");
     assert_eq!(report.matches("not judged").count(), 1, "{report}");
-}
-
-/// The element has a newer read, which does not count until the next key is
-/// passed.
-#[test]
-fn an_events_sender_always_has_its_runtime_id() {
-    const SELECTED: u64 = 83_934_306;
-    let mut replay = replay(SWITCHING);
-    until(&mut replay, SELECTED);
-    assert_eq!(missed(&replay), []);
-    let sender = ElementId("6316.431171456.0".to_owned());
-    let id = replay
-        .server
-        .borrow_mut()
-        .runtime_id(SimTime(SELECTED), sender);
-    assert_eq!(id, Ok(vec![6316, 431_171_456, 0]));
 }
 
 /// Each time from `from` on that the trace has a line with `what`.
