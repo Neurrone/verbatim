@@ -60,6 +60,8 @@ struct Faults {
     /// beyond the reads of its cache: a live property, an element list, a
     /// walk and a text's ranges.
     calls: Cell<Option<CallError>>,
+    /// The reads of a process's program made.
+    program_reads: Cell<u32>,
 }
 
 impl Faults {
@@ -180,6 +182,44 @@ fn walk_end(outcomes: &[StepOutcome]) -> &WalkEnd {
         panic!("{outcomes:?}");
     };
     &above.end
+}
+
+/// An answer reads each process it names at most once, however many of its
+/// windows it places (`docs/design/protocol.md`, change 19): here reads of
+/// "Fruit" and of the tree's window, and a walk to the top, every window of
+/// which is Notepad's.
+#[test]
+fn an_answer_reads_each_process_once() {
+    let mut reader = Reader::new();
+    let walk = step(Op::Ancestors(Box::new(Ancestors {
+        subject: item(5),
+        set: Vec::new(),
+        until: Vec::new(),
+        depth: 8,
+        include_subject: false,
+        verdicts: Vec::new(),
+    })));
+    let outcomes = reader.ask(vec![
+        read(item(5), Vec::new()),
+        read(tree(), Vec::new()),
+        walk,
+    ]);
+    let mut processes = std::collections::BTreeSet::new();
+    for outcome in &outcomes {
+        let StepOutcome::Done(done) = outcome else {
+            panic!("{outcomes:?}");
+        };
+        let windows: Vec<_> = match done {
+            Done::Read(read) => vec![read.window.clone()],
+            Done::Ancestors(above) => above.ancestors.iter().map(|it| it.window.clone()).collect(),
+            other => panic!("{other:?}"),
+        };
+        for window in windows {
+            processes.extend(window.process.key().map(|key| key.pid()));
+        }
+    }
+    assert_eq!(processes.len(), 1, "{processes:?}");
+    assert_eq!(reader.faults.program_reads.get(), 1);
 }
 
 /// A read of any one property of a node that has gone is not there:
@@ -515,6 +555,9 @@ impl Platform for Faulty {
         Some(facts)
     }
     fn program(&mut self, process: Pid) -> Option<Program> {
+        self.faults
+            .program_reads
+            .set(self.faults.program_reads.get() + 1);
         self.world.program(process)
     }
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {

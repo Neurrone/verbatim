@@ -865,7 +865,6 @@ fn changed() -> Outcome {
     })
 }
 
-/// What `asked` opens or changes of the watch on the desktop.
 /// Why each request a cancel names was cancelled.
 fn reasons(cancel: &verbatim_model::peer::Cancel) -> String {
     let reasons = cancel.cancelled.iter().map(|(_, reason)| reason);
@@ -880,6 +879,7 @@ fn watched(runs: &[ProcessRun]) -> String {
     runs.collect::<Vec<_>>().join(", ")
 }
 
+/// What `asked` opens or changes of the watch on the desktop.
 fn of_desktop(asked: &Asked) -> Option<&Followed> {
     let Asked::Batch(batch) = asked else {
         return None;

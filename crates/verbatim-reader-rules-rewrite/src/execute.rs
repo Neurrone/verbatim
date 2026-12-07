@@ -403,9 +403,10 @@ impl<P: Platform> Segment<'_, P> {
         }
     }
 
-    fn finder<'b>(&'b self, platform: &'b mut P) -> Finder<'b, P> {
+    fn finder<'b>(&'b mut self, platform: &'b mut P) -> Finder<'b, P> {
         Finder {
             platform,
+            reads: &mut self.run.reads,
             arena: self.arena,
             names: self.names,
         }

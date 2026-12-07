@@ -31,7 +31,9 @@ state, `Request`:
 A batch Core withdrew while it ran is released and not answered. A withdrawal
 because the foreground left its window abandons the worker, even for a batch
 withdrawn before. An event from a hung window is told after a report of the
-hang.
+hang. An event is told under its program's key, read as it is heard; one
+whose program had ended by then is dropped and logged, since no key names
+it.
 
 `tests/protocol.rs` has a test for each rule, and `tests/reads.rs` the reads
 of a focus, a caret key, a review key, say-all and terminal output.

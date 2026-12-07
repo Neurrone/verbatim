@@ -1241,7 +1241,9 @@ impl Shared {
         }
         if self.core.links.serving(Peer::Listener) == Some(generation) {
             // Its watch on the desktop opens before the runs it is to watch,
-            // so that each exit it tells is carried.
+            // so that each exit it tells is carried. Change 4 queues the
+            // watch at the listener's `Launched`, which change 1 builds;
+            // until then it is queued here, at its readiness.
             self.tell_filters();
             let watch = applications::Job(applications::Told::Listening);
             self.queue(watch.into());

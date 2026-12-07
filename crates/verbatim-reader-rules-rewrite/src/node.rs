@@ -3,8 +3,10 @@
 
 use verbatim_model::request::ProviderAnswer;
 
+use std::collections::BTreeMap;
 use verbatim_model::peer::batch::{Known, Redirect, Relation, Route, Verdict, WalkEnd, WindowOf};
-use verbatim_model::peer::{NodeWindow, ProgramOf, ServedBy};
+
+use verbatim_model::peer::{NodeWindow, Program, ProgramOf, ServedBy};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, Probe, RouteStep};
 use verbatim_model::{Backend, Pid, WindowHandle};
@@ -109,27 +111,51 @@ pub(crate) fn top<P: Platform>(
     above.or_else(|| platform.desktop().filter(|desktop| *desktop == window))
 }
 
+/// The programs one answer has read, by process id, so that it reads each
+/// process at most once however many of its windows it places
+/// (`docs/design/protocol.md`, change 19, "Read once, by the reader that
+/// names it"). It is the answer's own scratch, made with the answer and
+/// dropped with it, never a record of a program: no later answer meets it,
+/// so a process id used again is read afresh. A read that found the process
+/// ended is kept as `None` for the rest of the answer.
+// TODO(port): when change 2's `Assign` lands, an outpost's starts with its
+// assigned run, so that its own process is never read.
+#[derive(Debug, Default)]
+pub struct ProgramReads(BTreeMap<Pid, Option<Program>>);
+
+impl ProgramReads {
+    /// One that holds `program`, already read, as process `process`.
+    #[must_use]
+    pub fn seeded(process: Pid, program: Option<Program>) -> Self {
+        Self(BTreeMap::from([(process, program)]))
+    }
+
+    /// Process `process`'s program, read from `platform` unless this answer
+    /// has read it.
+    fn program<P: Platform>(&mut self, platform: &mut P, process: Pid) -> Option<Program> {
+        let read = self.0.entry(process);
+        read.or_insert_with(|| platform.program(process)).clone()
+    }
+}
+
 /// A window's place among others, and its class, with the process that
-/// serves it and its program each read as a message names it: once when they
-/// are the same process, as for every window but a console's.
+/// serves it and its program each read as a message names it, each process
+/// once in the answer `reads` holds.
 ///
 /// # Errors
 ///
 /// [`CallError::Gone`] when it does not exist.
-pub fn place<P: Platform>(platform: &mut P, handle: WindowHandle) -> Call<(NodeWindow, String)> {
+pub fn place<P: Platform>(
+    platform: &mut P,
+    reads: &mut ProgramReads,
+    handle: WindowHandle,
+) -> Call<(NodeWindow, String)> {
     let facts = platform.window(handle).ok_or(CallError::Gone)?;
     let mut above = |which| top(platform, handle, which).ok_or(CallError::Gone);
     let top_level = above(Ancestor::Root)?;
     let root_owner = above(Ancestor::RootOwner)?;
-    let program = facts.program.and_then(|pid| platform.program(pid));
-    let process = match facts.process {
-        Some(pid) if facts.program == Some(pid) => {
-            program.as_ref().map_or(ServedBy::Unreadable, |program| {
-                ServedBy::Process(program.key)
-            })
-        }
-        process => served(platform, process),
-    };
+    let program = facts.program.and_then(|pid| reads.program(platform, pid));
+    let process = served(platform, reads, facts.process);
     let window = NodeWindow {
         handle,
         top_level,
@@ -144,8 +170,12 @@ pub fn place<P: Platform>(platform: &mut P, handle: WindowHandle) -> Call<(NodeW
 
 /// The process `process` names as a message names it: unreadable when
 /// Windows named none or it had ended.
-pub(crate) fn served<P: Platform>(platform: &mut P, process: Option<Pid>) -> ServedBy {
-    let program = process.and_then(|pid| platform.program(pid));
+pub(crate) fn served<P: Platform>(
+    platform: &mut P,
+    reads: &mut ProgramReads,
+    process: Option<Pid>,
+) -> ServedBy {
+    let program = process.and_then(|pid| reads.program(platform, pid));
     program.map_or(ServedBy::Unreadable, |program| {
         ServedBy::Process(program.key)
     })
@@ -213,6 +243,8 @@ pub fn probe<P: Platform>(platform: &mut P, window: WindowHandle) -> Call<Probe>
 /// Finds the objects steps name.
 pub(crate) struct Finder<'a, P: Platform> {
     pub(crate) platform: &'a mut P,
+    /// The programs its answer has read.
+    pub(crate) reads: &'a mut ProgramReads,
     pub(crate) arena: &'a Arena<P>,
     pub(crate) names: &'a Names<P::Element>,
 }
@@ -228,7 +260,7 @@ impl<P: Platform> Finder<'_, P> {
     }
 
     fn node_in(&mut self, object: Object<P>, window: WindowHandle) -> Call<Node<P>> {
-        let (window, class) = place(self.platform, window)?;
+        let (window, class) = place(self.platform, self.reads, window)?;
         Ok(Node::read(object, window, class))
     }
 
@@ -243,7 +275,7 @@ impl<P: Platform> Finder<'_, P> {
 
     /// Checks that a window read through MSAA is the one at its handle now.
     pub(crate) fn still_at(&mut self, was: &NodeWindow, class: &str) -> Call<()> {
-        let (window, now) = place(self.platform, was.handle)?;
+        let (window, now) = place(self.platform, self.reads, was.handle)?;
         let same = window.process == was.process && window.thread == was.thread && now == class;
         if same { Ok(()) } else { Err(CallError::Gone) }
     }
@@ -344,7 +376,7 @@ impl<P: Platform> Finder<'_, P> {
                     Reached::Node(self.node_in(Object::Uia(element), window)?)
                 }
                 Backend::Msaa => {
-                    let (window, class) = place(self.platform, window)?;
+                    let (window, class) = place(self.platform, self.reads, window)?;
                     Reached::Window(WindowNode { window, class })
                 }
             })
@@ -632,7 +664,7 @@ impl<P: Platform> Finder<'_, P> {
                 Parent::Msaa(at) | Parent::Plain(at) => {
                     let facts = self.platform.window(*at);
                     let process = facts.and_then(|facts| facts.process);
-                    (served(self.platform, process), false)
+                    (served(self.platform, self.reads, process), false)
                 }
             };
             if desktop {
@@ -837,6 +869,7 @@ mod api_tests {
         let (arena, names) = (Arena::new(WorkerId(1)), Names::new());
         let mut finder = Finder {
             platform: &mut platform,
+            reads: &mut super::ProgramReads::default(),
             arena: &arena,
             names: &names,
         };

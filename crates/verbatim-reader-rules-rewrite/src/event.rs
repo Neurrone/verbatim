@@ -18,7 +18,7 @@ use verbatim_model::tell::{AcceptanceFacts, Payload, Read, Relation, TellWindow,
 use verbatim_model::{Pid, Role, WindowHandle};
 
 use crate::arena::Names;
-use crate::node::{backend_by_class, nearest_window, place, probe, top};
+use crate::node::{ProgramReads, backend_by_class, nearest_window, place, probe, top};
 use crate::platform::{Access, Ancestor, CallError, Condition, Platform, Transit, Value, Walk};
 use crate::values::{self, Unread, uia};
 
@@ -440,7 +440,11 @@ impl<E: Clone> EventCheck<E> {
             found.kept = kept.collect();
         }
         found.window = acceptance(platform, window);
-        found.place = place(platform, window).ok().map(|(window, _)| window);
+        // The event's process was read as it was stamped.
+        let mut reads = ProgramReads::seeded(self.about.process, self.about.program.clone());
+        found.place = place(platform, &mut reads, window)
+            .ok()
+            .map(|(window, _)| window);
         if let Some(place) = &found.place {
             named_programs(&mut found.programs, place);
         }
