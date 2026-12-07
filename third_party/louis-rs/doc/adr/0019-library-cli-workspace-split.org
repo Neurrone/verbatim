@@ -1,0 +1,261 @@
+#+options: todo:t
+#+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
+#+language: en
+
+* ACCEPTED ADR-0019: Split the library and the CLI into a two-crate workspace
+- Deciders :: CE
+- Date :: [2026-11-06 Fri]
+
+Technical Story: came out of a review of the public API against the
+[[https://rust-lang.github.io/api-guidelines/][Rust API Guidelines]] and chapter 3 of /Rust for Rustaceans/.
+Implemented on [2026-11-11 Wed], after the 0.3.1 release.
+
+** Context and Problem Statement
+
+The ~louis~ binary does not depend on the ~louis~ library. ~src/main.rs~
+re-declares ~mod parser; mod translator; mod hyphenation; mod test; mod
+yaml; mod metadata;~ and so compiles its own second copy of the whole
+crate. That is how it reaches internals the library does not export
+(~TranslationPipeline~, ~TranslationStage~, ~ResolvedTranslation~,
+~AnchoredRule~, ~DisplayTable~, ~RuleParser~).
+
+Because both targets share one ~[dependencies]~ list, every library user
+also compiles the CLI and test-harness dependencies: ~clap~, ~rayon~,
+~tabled~, ~env_logger~, ~saphyr-parser~. Worse, ~Direction~ derives
+~clap::ValueEnum~ (~src/parser.rs~), which makes clap part of the
+library's semver surface.
+
+Should the library and the CLI become separate crates, with the CLI
+depending on the library like any other user?
+
+** Decision Drivers
+
+- Library users should only compile what translation needs.
+- No CLI dependency may appear in the library's public API.
+- The CLI's ~parse~, ~trace~, ~check~ and ~query~ subcommands need
+  internals that ordinary users shouldn't come to rely on.
+- The library API is not stable yet. Splitting the crates first makes
+  it clear what is actually public before anything gets stabilized.
+
+** Considered Options
+
+1. Keep one package, and gate the CLI dependencies behind a ~cli~
+   feature with ~required-features~ on the ~[[bin]]~.
+2. A workspace with two crates, ~louis~ (lib) and ~louis-cli~ (bin),
+   where the CLI uses the library through ~#[doc(hidden)] pub mod
+   internals~ (or an ~unstable~ feature).
+3. Option 2, but replace the internals with a designed public tracing
+   and rule-inspection API.
+
+** Decision Outcome
+
+Option 2. It fixes the dependency leak for good and makes
+the CLI an honest user of the library. Option 3 can follow later if
+library users ask for ~trace~-style access.
+
+Sketch. The library stays at the repository root, so ~src/~, the fuzz
+crate's ~path = ".."~, the doc links and the git history of the
+library files do not move. Only the CLI moves into a member crate:
+
+#+begin_example
+louis-rs/            (workspace root) package louis-rs, lib "louis"
+│                    deps: thiserror, search_path, enumset, smallvec, log
+└── louis-cli/       package louis-cli, bin "louis": main, test, yaml, metadata
+                     deps: louis-rs, clap, rayon, tabled, env_logger, saphyr-parser
+#+end_example
+
+~test.rs~, ~yaml.rs~ and ~metadata.rs~ move to the CLI crate: they make
+up the test harness and the ~query~ command, not translation. Nothing
+in the library uses them, and the benches and fuzz targets already use
+only ~louis::{Translator, Direction}~.
+
+*** Positive Consequences
+
+- The library drops five dependencies, and clap leaves its public API.
+- The crate is compiled once, not twice, so builds are faster and
+  dead-code warnings mean the same thing in every target.
+- Every internal the CLI uses becomes an explicit, visible decision.
+
+*** Negative Consequences
+
+- One mechanical pass over the ~crate::~ paths in the moved modules.
+- The ~cargo install~ instructions, README and release process change.
+  The crates.io name ~louis-rs~ stays with the library, and the CLI is
+  published separately (e.g. ~louis-cli~).
+- The benches and the in-crate unit tests that use the YAML harness
+  may need to move or be split.
+
+** Pros and Cons of the Options
+
+*** Option 1: feature-gated single package
+
+- Good, because it is the smallest change.
+- Bad, because the binary still re-compiles the modules and reaches
+  internals sideways, so the public/internal line stays blurry.
+- Bad, because ~cargo test~ and the benches need the feature enabled,
+  which is easy to get wrong.
+
+*** Option 2: workspace, CLI uses hidden internals
+
+- Good, because the dependency split is enforced by Cargo, not by
+  convention.
+- Good, because ~doc(hidden)~ internals are a common, honest pattern
+  (serde, tokio).
+- Bad, because the internals are still reachable, and some user will
+  depend on them anyway.
+
+*** Option 3: workspace, designed public tracing API
+
+- Good, because table authors debugging a table could use it too.
+- Bad, because it means designing and stabilizing an API nobody has
+  asked for yet.
+
+** Implementation plan
+
+Checked against the code on [2026-11-11 Wed] (~597cab9~).
+
+*** Internals the CLI uses today
+
+| Caller              | Uses                                                                                                                                                                                                      |
+|---------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| ~main.rs~ (check-table, translate, trace) | ~parser::{table_expanded_in, AnchoredRule, TableError}~, ~TranslationPipeline::{compile, with_display, trace}~, ~TranslationStage~, ~ResolvedTranslation~, ~DisplayTable~, ~translator::TranslationError~ |
+| ~test.rs~ (check)   | ~parser::{table, expand_includes, table_expanded_in}~, ~TranslationPipeline~, ~DisplayTable~, ~PositionMap~                                                                                                 |
+| ~yaml.rs~           | ~parser::{unescape, EscapingContext, ParseError}~, ~TranslationMode(s)~                                                                                                                                    |
+
+The only CLI dependency in library code is the ~clap::ValueEnum~ derive
+on ~Direction~ (~src/parser.rs~).
+
+*** Steps
+
+1. *Workspace.* Add ~[workspace] members = ["louis-cli"]~ and
+   ~default-members = [".", "louis-cli"]~ to the root ~Cargo.toml~, so
+   that a plain ~cargo run~ / ~cargo test~ keep working (verify this).
+2. *Drop clap from the library.* Remove the ~clap::ValueEnum~ derive
+   from ~Direction~; the CLI gets a small enum of its own that maps
+   onto it.
+3. *Hidden internals.* Add ~#[doc(hidden)] pub mod internals~ to
+   ~lib.rs~, re-exporting exactly the items in the table above and
+   nothing more. In the moved modules, ~crate::parser::…~ becomes
+   ~louis::internals::…~.
+4. *Move and split.* ~git mv~ ~main.rs~, ~test.rs~, ~yaml.rs~ and
+   ~metadata.rs~ to ~louis-cli/src/~; their unit tests move with them,
+   the tests in ~lib.rs~ stay. Move ~clap~, ~rayon~, ~tabled~,
+   ~env_logger~ and ~saphyr-parser~ to the CLI's ~Cargo.toml~.
+5. *Tooling and docs.* CI (~rust.yml~) runs ~cargo test --workspace~;
+   adapt ~release.toml~ (cargo-release) to the workspace; check
+   ~deny.toml~ and the sbom workflow. README: ~cargo install louis-rs~
+   becomes ~cargo install louis-cli~. Update the commands in
+   ~CLAUDE.md~. The CHANGELOG notes that ~louis-rs~ is library-only
+   from the next release on.
+6. *Verify.* ~cargo tree -p louis-rs -e normal~ lists only the five
+   library dependencies; the full YAML suite gives identical results;
+   the benches and the fuzz crate still build.
+
+*** Follow-up: shrink the internals
+
+Most of what the ~check~ harness needs is reasonable public API
+anyway: a display table on ~Translator~, inline table source with
+includes resolved against a search path, and the positions (already
+public). Once those are public, ~internals~ only has to cover ~trace~
+(~AnchoredRule~, ~trace~, ~ResolvedTranslation~, ~TranslationStage~).
+
+The ~parse~ subcommand, which dumped the parsed rules and had a REPL
+that parsed each line typed, was only ever a way to test the parser.
+It was replaced by ~check-table~, which does what liblouis's
+~lou_checktable~ does, so ~RuleParser~ left the internals.
+
+*** Open questions
+
+- ~metadata.rs~ needs no extra dependencies, and liblouis exposes the
+  same feature publicly (~lou_findTable~). It moves to the CLI for now
+  and can be promoted when a library user asks for it.
+  - Settled [2026-11-11 Wed]: it is public library API
+    (~louis::metadata~), as liblouis means to move away from table file
+    names towards metadata queries in the long run. The API stays;
+    only the matching is to improve, ranking tables by how well they
+    match like ~lou_findTables~ rather than requiring every pair. The
+    process-wide cache over ~LOUIS_TABLE_PATH~ stays in the CLI.
+- The API-review findings below are separate work and are not part of
+  the split.
+
+** Related API-review findings (do alongside or after the split) [18/18]
+
+From the same review. Most of these become easier once the public
+surface is explicit. The first nine were done on [2026-11-11 Wed], the
+rest in a second pass on [2026-11-12 Thu].
+
+- [X] ~backwards_compatibility~ is a non-additive default feature (it
+  changes rule selection). It should be a runtime option. /Done:/
+  deleted instead; louis-rs always behaves like liblouis (first
+  definition wins). A ~base~ rule whose base character is not defined
+  in either direction is a ~CompileError~, not ignored as in liblouis.
+- [X] ~parser::TableError~, ~parser::ParseError~ and
+  ~translator::TranslationError~ are pub-in-private: users can see them
+  but can't name them. Re-export them, and rename the two
+  ~TranslationError~ types (e.g. a top-level ~Error~). /Done:/ the
+  constructors return ~louis::Error~ (~Table~ or ~Compile~), with
+  ~TableError~ and ~CompileError~ public. ~ParseError~ stays internal:
+  it exposes ~Opcode~, ~Constraints~ and four nested error enums, so
+  ~TableError~ carries an opaque ~SyntaxError~ (a message, no
+  variants). ~translate~ and ~translate_with_options~ cannot fail and
+  no longer return a ~Result~.
+- [X] Add ~#[non_exhaustive]~ to the public enums and to
+  ~TranslationResult~. /Done/, except ~Direction~, which will only ever
+  have two. ~TranslationResult~ later got private fields instead (see
+  below), which also leaves room to add fields.
+- [X] ~TranslationResult~: ~emphasis~ is always ~None~, and the
+  position vectors are always ~Some~. /Done:/ the positions are no
+  longer ~Option~s. ~emphasis~ was first documented as not implemented;
+  since [2026-11-12 Thu] it holds the typeform of a back-translation.
+- [X] Document that positions and ~cursor_pos~ are char indices, not
+  bytes. Add ~# Errors~ sections, and fill in the ~-W missing_docs~
+  gaps (~30 items). /Done/ for the public API; the remaining gaps are
+  in ~internals~.
+- [X] ~TranslationModes~: add ~PartialEq~ / ~Eq~ / ~BitOr~ /
+  ~FromIterator~. ~CompbrlAtCursor~ / ~CompbrlLeftCursor~ are accepted
+  but silently ignored. /Done/ (~PartialEq~, ~Eq~, ~FromIterator~).
+  Only ~NoUndefined~ is implemented; the other modes are documented as
+  ignored.
+- [X] ~TranslationMode~ and ~Direction~ derive enumset's ~EnumSetType~,
+  which gives them a ~|~ that returns an ~enumset::EnumSet~. That puts
+  enumset in the public API, so a major enumset release would be a
+  breaking change for us. /Done:/ both derive it with
+  ~#[enumset(no_ops)]~, so neither has the ~|~; a set of modes is built
+  with ~insert~ or ~collect~. ~EnumSetType~ stays implemented, a small,
+  deliberate leak: enumset 1.x is stable, and the sets inside louis-rs
+  keep using it.
+- [X] Add a static assertion that ~Translator: Send + Sync~ (true
+  today), and run ~cargo-semver-checks~ in CI once the API is declared
+  stable. /Done/ (the assertion, as a unit test like the API
+  guidelines' C-SEND-SYNC). No semver checks in CI: on main they would
+  fail between releases whenever it has breaking changes. Instead,
+  ~release.toml~ says to run ~cargo semver-checks~ before picking the
+  release level.
+- [X] The typeform as a type: an ~Emphasis~ holds a text's
+  ~EmphasisSpan~s in one order, merged, so that two compare equal when
+  they emphasize the same; ~with_emphasis~ takes one and the result
+  returns one.
+- [X] No public fields: ~TranslationResult~ and ~EmphasisSpan~ have
+  private fields with getters, which the crate uses too.
+- [X] Names: ~MetadataError~ (not ~MetaDataError~) with ~Io~ (not
+  ~IoError~), and ~TableError::Syntax~ (not ~ParseError~).
+- [X] ~Translator::with_search_path~ and ~Index::with_search_path~ take
+  any list of paths, not only a ~Vec<PathBuf>~.
+- [X] ~Index::find~ borrows the ~Query~.
+- [X] Common traits: ~TranslationResult~ is ~Clone~, ~PartialEq~ and
+  ~Eq~, ~TranslationOptions~ ~PartialEq~ and ~Eq~, ~Index~ ~Clone~; a
+  ~Query~ is parsed with ~FromStr~.
+- [X] Error messages follow the Rust convention: lowercase, no trailing
+  full stop.
+- [X] A ~CompileError~ says where: it is a struct with ~path()~ and
+  ~line()~ of the rule, and ~kind()~, a ~#[non_exhaustive]~
+  ~CompileErrorKind~ for what is wrong. The location is the struct's, so
+  the kinds don't each have to carry it.
+- [X] ~translate_with_options~ borrows its ~TranslationOptions~.
+- [X] ~Query~ is collected from ~(key, value)~ pairs (~FromIterator~),
+  not converted from a ~&HashMap~, which was a convenience for the CLI.
+
+** Links
+
+- [[https://rust-lang.github.io/api-guidelines/checklist.html][Rust API Guidelines checklist]]
+- Jon Gjengset, /Rust for Rustaceans/, ch. 3 "Designing Interfaces"

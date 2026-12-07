@@ -1,0 +1,52 @@
+#+options: todo:t
+#+TODO: DRAFT PROPOSED | ACCEPTED REJECTED DEPRECATED SUPERSEDED
+#+language: en
+
+* ACCEPTED ADR-0013: Don't infer ~DisplayTable~ entries from a table's own character definitions
+- Deciders :: CE
+- Date :: [2026-08-25 Tue]
+
+** Context and Problem Statement
+
+~DisplayTable::compile~ (~src/translator.rs~) only populates its map
+from explicit ~display~ rules. Many liblouis YAML tests (e.g.
+~numericmode.yaml~, ~nonumsign.yaml~) instead rely on liblouis's real
+behavior: when no separate display table is given, it defaults to
+compiling one from the *same* table file
+(~lou_translateString.c:1199~), which incidentally lets that file's
+own ~letter~/~digit~/~base~ definitions double as display entries.
+
+** Decision Outcome
+
+Don't add that fallback. The user relayed that Bert Frees (liblouis
+co-maintainer) considers display tables coupling to translation
+tables a design wart, not something worth replicating. ~DisplayTable~
+is also currently only used by the YAML test harness, not real
+translation output.
+
+Consequence: YAML tests relying on the implicit same-file fallback
+keep failing under ~check~ even when translation itself is correct
+(at least ~nonumsign.yaml~/~numericmode.yaml~, possibly more of the
+~41~ liblouis YAML files declaring ~display~). Treated as a known
+test-harness limitation, not a ~TODO.org~ item, since fixing it the
+obvious way is what this ADR declines to do.
+
+Update [2026-11-25 Wed]: Bert confirmed that tables and display tables
+should stay separate, so the liblouis YAML tests are changed instead
+to name their display table with a ~display:~ key: [[https://github.com/liblouis/liblouis/pull/2102][liblouis #2102]]
+(three files) and [[https://github.com/liblouis/liblouis/pull/2216][liblouis #2216]] (twelve files). With [[https://github.com/liblouis/liblouis/pull/2216][#2216]], no test
+in liblouis's suite depends on the fallback any more.
+
+Update [2026-12-03 Thu]: the previous update overstates it. With
+#2216 merged, about 190 failures in 13 files still come from the
+fallback: the translation is right, but the expected text is written
+with the table's own definitions or ~display~ rules, and no ~display:~
+key names a display table. In some files the inline table has
+~display~ rules of its own (~numericmode.yaml~, ~capsword.yaml~,
+~repword.yaml~, ~nonumsign.yaml~, ~undefined.yaml~); in others there are
+none and liblouis takes the character definitions
+(~squash_space.yaml~, ~mixed-case.yaml~, ~multipass-negation.yaml~,
+~multipass.yaml~, ~issue-615.yaml~, ~input-length.yaml~,
+~issue-479.yaml~, ~pass0_typebuf.yaml~). #2255 adds ~display:~ keys
+to all of them except ~pass0_typebuf.yaml~, whose one failure is not
+about the display.
