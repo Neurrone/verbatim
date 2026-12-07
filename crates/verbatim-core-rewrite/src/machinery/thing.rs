@@ -107,9 +107,10 @@ impl From<&Event> for Thing {
 }
 
 /// An event's window, served by the event's process: the tell names the
-/// process that serves its object. A window whose thread Windows did not
-/// name is none; the tell's facts are shared with the old crates, which
-/// read a thread as a bare number.
+/// process that serves its object. The driver refuses a tell whose found
+/// window names thread 0 as it arrives (`Event::well_formed`), so the
+/// thread's parse here, of facts shared with the old crates as a bare
+/// number, always holds.
 fn window_of(event: &Event) -> Option<NodeWindow> {
     match event.window() {
         TellWindow::Found(facts) => Some(NodeWindow {

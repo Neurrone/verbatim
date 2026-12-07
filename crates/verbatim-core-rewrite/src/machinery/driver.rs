@@ -771,8 +771,8 @@ impl Shared {
         carrier: Carrier,
         tell: Box<Tell>,
     ) {
-        if !Event::agrees(&tell) {
-            self.log(Decision::Malformed(from, Some(Malformed::Kind)));
+        if let Err(broken) = Event::well_formed(&tell) {
+            self.log(Decision::Malformed(from, Some(broken)));
             return;
         }
         if let Payload::DesktopSwitch {

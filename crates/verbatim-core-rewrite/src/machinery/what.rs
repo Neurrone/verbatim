@@ -754,7 +754,7 @@ impl What {
             Becomes::Bare(what) => return Some((told_behaviours(cx, event), what(made))),
             Becomes::Notification => {
                 // The driver refuses a notification with no payload as it
-                // arrives (`Event::agrees`).
+                // arrives (`Event::well_formed`).
                 let data = notification(event.payload())?;
                 return Some((told_behaviours(cx, event), Self::Notification(data)));
             }

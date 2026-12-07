@@ -5,7 +5,10 @@
 //! [`Cx::read_event`]: crate::Cx::read_event
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Checked, IdRef, Identity, ProcessKey, Tell, Time, Token, Told};
+use verbatim_model::peer::batch::Malformed;
+use verbatim_model::peer::{
+    Checked, IdRef, Identity, ProcessKey, Tell, ThreadId, Time, Token, Told,
+};
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::MsaaIds;
 use verbatim_model::tell::{Payload, TellWindow};
@@ -136,9 +139,26 @@ impl<O> Event<O> {
 }
 
 impl Event {
-    /// Whether `tell`'s payload is the one its kind brings: a broken message
-    /// otherwise, refused as it arrives.
-    pub(crate) const fn agrees(tell: &Tell) -> bool {
+    /// Why `tell` is a broken message, refused as it arrives: its payload
+    /// is not the one its kind brings ([`Event::agrees`]), or its found
+    /// window names thread 0. A reader reads the thread with the window
+    /// (`ThreadId`), so a 0 is a reader's defect, not a window it did not
+    /// find; the tell's facts, shared with the old crates, hold it as a
+    /// bare number.
+    pub(crate) fn well_formed(tell: &Tell) -> Result<(), Malformed> {
+        if !Self::agrees(tell) {
+            return Err(Malformed::Kind);
+        }
+        match &tell.window {
+            TellWindow::Found(facts) if ThreadId::new(facts.window.thread).is_none() => {
+                Err(Malformed::Window)
+            }
+            TellWindow::Found(_) | TellWindow::NoWindow | TellWindow::Failed => Ok(()),
+        }
+    }
+
+    /// Whether `tell`'s payload is the one its kind brings.
+    const fn agrees(tell: &Tell) -> bool {
         matches!(
             (tell.kind, &tell.payload),
             (

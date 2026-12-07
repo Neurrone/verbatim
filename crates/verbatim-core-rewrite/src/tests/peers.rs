@@ -12,6 +12,7 @@ use verbatim_model::peer::{
     EndReason, Id, Item, Keeper, Outcome, PeerGeneration, ProcessKey, ProcessRun, Refusal,
     RequestNumber, Unanswered, fixtures,
 };
+use verbatim_model::tell::TellWindow;
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
 use super::Did;
@@ -832,6 +833,28 @@ fn an_item_its_request_does_not_carry_is_refused() {
     assert_eq!(
         std::mem::take(&mut rig.decisions),
         [malformed.clone(), malformed]
+    );
+}
+
+/// A found window names the thread that owns it, which a reader reads with
+/// the window: a tell whose found window names thread 0 is a broken
+/// message, refused as it arrives, not a tell with no window.
+#[test]
+fn an_event_whose_found_window_names_no_thread_is_refused() {
+    let (mut rig, follow) = super::focus::rig();
+    super::focus::first(&mut rig, follow);
+    rig.decisions.clear();
+    let listener = rig.generation(Peer::Listener);
+    let mut threadless = fixtures::tell(EventKind::UiaFocus, 9);
+    let TellWindow::Found(facts) = &mut threadless.window else {
+        unreachable!("a UI Automation focus's fixture names its window");
+    };
+    facts.window.thread = 0;
+    rig.item(Peer::Listener, follow, Item::Event(Box::new(threadless)))
+        .nothing();
+    assert_eq!(
+        std::mem::take(&mut rig.decisions),
+        [Decision::Malformed(listener, Some(Malformed::Window))]
     );
 }
 
