@@ -452,7 +452,9 @@ impl World {
         let Some(step) = step.filter(|step| step.reads_nothing()) else {
             return false;
         };
-        self.resumed.get(&step.n).is_none_or(|resumed| at < *resumed)
+        self.resumed
+            .get(&step.n)
+            .is_none_or(|resumed| at < *resumed)
     }
 
     /// Each read at a step's end is of a step that read nothing, and begins

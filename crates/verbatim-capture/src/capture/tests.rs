@@ -203,7 +203,10 @@ fn a_held_key_is_read_for_once_its_step_ends() {
         t: WorldTime(5000),
         n: 1,
     };
-    assert!(matches!(&ended[0], Line::Resumed(line) if *line == resumed), "{ended:?}");
+    assert!(
+        matches!(&ended[0], Line::Resumed(line) if *line == resumed),
+        "{ended:?}"
+    );
     lines.extend(ended);
     assert!(!capture.holding());
     let mut server = server(&capture, &lines);

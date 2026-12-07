@@ -363,7 +363,9 @@ trace: target/scenario-replay/notepad_caret/world-1.log
     /// Verbatim's run that said `CARETS` in the steps in turn.
     fn carets() -> Vec<Said> {
         let steps = (1..).zip(CARETS);
-        steps.map(|(step, words)| said(Some(step), words, false)).collect()
+        steps
+            .map(|(step, words)| said(Some(step), words, false))
+            .collect()
     }
 
     #[test]

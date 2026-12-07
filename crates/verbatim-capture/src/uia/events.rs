@@ -265,8 +265,8 @@ mod handler {
         IUIAutomationFocusChangedEventHandler, IUIAutomationFocusChangedEventHandler_Impl,
         IUIAutomationNotificationEventHandler, IUIAutomationNotificationEventHandler_Impl,
         IUIAutomationPropertyChangedEventHandler, IUIAutomationPropertyChangedEventHandler_Impl,
-        IUIAutomationTextRange, NotificationKind, NotificationProcessing,
-        UIA_EVENT_ID, UIA_PROPERTY_ID,
+        IUIAutomationTextRange, NotificationKind, NotificationProcessing, UIA_EVENT_ID,
+        UIA_PROPERTY_ID,
     };
     use windows::core::{AgileReference, BSTR, Ref, Result, implement};
 
@@ -423,8 +423,11 @@ mod tests {
     /// The UI Automation name a line of NVDA's names, if any.
     fn name(line: &str) -> Option<&str> {
         let (_, id) = line.split_once("UIA.UIA_")?;
-        let id = id.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next()?;
-        id.strip_suffix("EventId").or_else(|| id.strip_suffix("PropertyId"))
+        let id = id
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .next()?;
+        id.strip_suffix("EventId")
+            .or_else(|| id.strip_suffix("PropertyId"))
     }
 
     /// The scopes that NVDA's code names, each line as it is written.
@@ -439,7 +442,10 @@ mod tests {
 
     /// Each line of NVDA's that the groups are made by, as it is written.
     fn holds(source: &str, line: &str) {
-        assert!(source.lines().any(|one| one == line), "NVDA no longer has {line:?}");
+        assert!(
+            source.lines().any(|one| one == line),
+            "NVDA no longer has {line:?}"
+        );
     }
 
     /// NVDA's global group asks for the events of `UIAEventIdsToNVDAEventNames`
@@ -501,7 +507,10 @@ mod tests {
             .expect("NVDA's local group");
         let (local, _) = local.split_once("\tdef ").expect("the next method");
         let calls = [
-            (Call::Focus, "self.clientObject.AddFocusChangedEventHandler("),
+            (
+                Call::Focus,
+                "self.clientObject.AddFocusChangedEventHandler(",
+            ),
             (
                 Call::Notification,
                 "self.globalEventHandlerGroup.AddNotificationEventHandler(",
@@ -516,7 +525,10 @@ mod tests {
             .map(|(call, text)| (global.find(text).expect(text), *call))
             .collect();
         at.sort_unstable_by_key(|(at, _)| *at);
-        assert_eq!(CALLS.to_vec(), at.into_iter().map(|(_, call)| call).collect::<Vec<_>>());
+        assert_eq!(
+            CALLS.to_vec(),
+            at.into_iter().map(|(_, call)| call).collect::<Vec<_>>()
+        );
         assert_eq!(scopes(global), BTreeSet::from(["UIA.TreeScope_Subtree,"]));
         let near = "UIA.TreeScope_Ancestors | UIA.TreeScope_Element,";
         assert_eq!(scopes(local), BTreeSet::from([near]));

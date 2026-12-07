@@ -139,8 +139,8 @@ fn converted_from_2(text: &str) -> Result<Option<String>, String> {
     let text = format!(r#"{{"header":{{"format":3,{rest}"#);
     let mut parsed = Vec::new();
     for (number, line) in text.lines().enumerate() {
-        let line: serde_json::Value = serde_json::from_str(line)
-            .map_err(|error| format!("line {}: {error}", number + 1))?;
+        let line: serde_json::Value =
+            serde_json::from_str(line).map_err(|error| format!("line {}: {error}", number + 1))?;
         let Some((kind, fields)) = line.as_object().and_then(|line| line.iter().next()) else {
             return Err(format!("line {}: no kind", number + 1));
         };
