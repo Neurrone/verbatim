@@ -10,7 +10,6 @@ use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_capture::clock::ClockFault;
 use verbatim_world::format::WorldTime;
 
 /// How long it may take to start, and to end, which it bounds itself at 60 s.
@@ -27,16 +26,17 @@ struct Ready {
 }
 
 impl Clock {
-    /// The time in the world at `count` of the performance counter. NVDA's
-    /// lines read before the recording began are at its start, and none can
-    /// be past what a world holds, which would be after 584,000 years.
-    pub(crate) fn at(self, count: i64) -> WorldTime {
-        match self.0.at(count) {
-            Ok(t) => t,
-            Err(ClockFault::TooLate) => WorldTime(u64::MAX),
-            // Before the recording's start, the only other fault `at` answers.
-            Err(_) => WorldTime(0),
-        }
+    /// The time in the world at `count` of the performance counter.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `count` is before the recording's start, or past
+    /// what a world holds, since a run whose times are wrong has no
+    /// recording.
+    pub(crate) fn at(self, count: i64) -> io::Result<WorldTime> {
+        self.0.at(count).map_err(|fault| {
+            io::Error::other(format!("the performance counter read {count}: {fault}"))
+        })
     }
 }
 
@@ -146,7 +146,40 @@ mod tests {
     fn a_time_in_the_world_is_the_microseconds_since_its_origin() {
         let line = r#"{"ready":{"origin":1000,"frequency":10000000}}"#;
         let ready: Ready = serde_json::from_str(line).expect("the recorder's line");
-        assert_eq!(ready.ready.at(21_000), WorldTime(2_000));
-        assert_eq!(ready.ready.at(900), WorldTime(0));
+        assert_eq!(ready.ready.at(21_000).expect("a time"), WorldTime(2_000));
+    }
+
+    #[test]
+    fn a_count_before_the_recordings_start_is_an_error() {
+        let line = r#"{"ready":{"origin":1000,"frequency":10000000}}"#;
+        let ready: Ready = serde_json::from_str(line).expect("the recorder's line");
+        assert_eq!(
+            ready.ready.at(900).map_err(|error| error.to_string()),
+            Err(
+                "the performance counter read 900: the counter ran back past the recording's start"
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn a_count_past_what_a_world_holds_is_an_error() {
+        // One count a second passes `u64::MAX` microseconds at this count.
+        let line = r#"{"ready":{"origin":0,"frequency":1}}"#;
+        let ready: Ready = serde_json::from_str(line).expect("the recorder's line");
+        assert_eq!(
+            ready.ready.at(18_446_744_073_709).expect("a time"),
+            WorldTime(18_446_744_073_709_000_000)
+        );
+        assert_eq!(
+            ready
+                .ready
+                .at(18_446_744_073_710)
+                .map_err(|error| error.to_string()),
+            Err(
+                "the performance counter read 18446744073710: the time is past what a world holds"
+                    .to_owned()
+            )
+        );
     }
 }

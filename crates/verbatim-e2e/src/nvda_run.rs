@@ -86,12 +86,12 @@ struct Run {
 }
 
 impl Run {
-    fn now(&self) -> WorldTime {
+    fn now(&self) -> io::Result<WorldTime> {
         self.clock.at(verbatim_process::clock::counter())
     }
 
     fn tell_reader(&self, event: ReaderEvent) -> io::Result<()> {
-        let reader = reader(self.clock, event);
+        let reader = reader(self.clock, event)?;
         self.recorder.input.tell(&reader)
     }
 
@@ -130,10 +130,10 @@ impl Run {
     ) -> io::Result<Range<usize>> {
         self.refuse_late_speech()?;
         let from = self.from;
-        let marker = WorldLine::Step(step.marker(self.now()));
+        let marker = WorldLine::Step(step.marker(self.now()?));
         self.recorder.input.tell(&marker)?;
         act(step, &mut self.nvda)?;
-        let evidence_t = self.now();
+        let evidence_t = self.now()?;
         let verb = step.then.last().unwrap_or(&step.action).verb();
         let kind = step.until.kind();
         let measured = SETTLE
@@ -147,9 +147,9 @@ impl Run {
             .log
             .keys(from..self.nvda.log.0.len(), self.clock)?;
         let settled = settled?;
-        let handled_t = self.clock.at(settled.handled);
+        let handled_t = self.clock.at(settled.handled)?;
         if measured.is_none() {
-            let spoke = self.clock.at(settled.spoke).0.saturating_sub(handled_t.0) / 1_000;
+            let spoke = self.clock.at(settled.spoke)?.0.saturating_sub(handled_t.0) / 1_000;
             println!(
                 "settle time of {verb} until {kind}: NVDA last spoke {spoke} ms after it handled the step"
             );
@@ -159,7 +159,7 @@ impl Run {
             self.recorder.input.tell(&key)?;
         }
         self.recorder.input.tell(&WorldLine::End(StepEnd {
-            t: self.now(),
+            t: self.now()?,
             n: step.n,
             evidence_t,
             handled_t,
@@ -211,12 +211,12 @@ impl Run {
 }
 
 /// The world's line for what happens to NVDA now.
-fn reader(clock: Clock, event: ReaderEvent) -> WorldLine {
-    WorldLine::Reader(Reader {
-        t: clock.at(verbatim_process::clock::counter()),
+fn reader(clock: Clock, event: ReaderEvent) -> io::Result<WorldLine> {
+    Ok(WorldLine::Reader(Reader {
+        t: clock.at(verbatim_process::clock::counter())?,
         reader: "nvda".to_owned(),
         event,
-    })
+    }))
 }
 
 /// Runs `found`'s scenario with NVDA, as `run` of [`RUNS`].
@@ -321,7 +321,7 @@ fn recorded(
         command.arg("--nothing");
     }
     let (recorder, clock) = Recorder::start(&mut command)?;
-    recorder.input.tell(&reader(clock, ReaderEvent::Started))?;
+    recorder.input.tell(&reader(clock, ReaderEvent::Started)?)?;
     let timeline = scenario.timeline().clone();
     let nvda = Nvda::start(
         &dir.join("nvda"),

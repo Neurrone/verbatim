@@ -208,14 +208,14 @@ impl Log {
         for entry in &self.0[range] {
             match &entry.did {
                 Did::Key(vk, scan, flags, chars, toggled, passed) => keys.push(Key {
-                    t: clock.at(entry.at),
+                    t: clock.at(entry.at)?,
                     vk: *vk,
                     scan: *scan,
                     flags: *flags,
                     injected: flags & 0x10 != 0,
                     chars: chars.clone(),
                     toggled: *toggled,
-                    passed: passed.map(|passed| clock.at(passed)),
+                    passed: passed.map(|passed| clock.at(passed)).transpose()?,
                 }),
                 Did::Resent(vk, flags) => {
                     let same = |key: &&mut Key| {
@@ -224,7 +224,7 @@ impl Log {
                     let kept = keys.iter_mut().find(same);
                     let was_kept = kept.is_some();
                     if let Some(key) = kept {
-                        key.passed = Some(clock.at(entry.at));
+                        key.passed = Some(clock.at(entry.at)?);
                     }
                     // NVDA releases each key it presses, and a held key was
                     // kept many times but released once.
@@ -420,7 +420,7 @@ impl Nvda {
                             recorder.tell(&serde_json::json!({ "helper": helper }))?;
                         }
                         Did::Act(action) => recorder.tell(&WorldLine::Act(Act {
-                            t: clock.at(entry.at),
+                            t: clock.at(entry.at)?,
                             action: action.clone(),
                             event: None,
                         }))?,
@@ -430,12 +430,12 @@ impl Nvda {
                             )));
                         }
                         Did::Say(n, text) => recorder.tell(&WorldLine::Say(Say {
-                            t: clock.at(entry.at),
+                            t: clock.at(entry.at)?,
                             n: *n,
                             text: text.clone(),
                         }))?,
                         did => {
-                            for speech in utterances.did(clock.at(entry.at), did) {
+                            for speech in utterances.did(clock.at(entry.at)?, did) {
                                 recorder.tell(&WorldLine::Speech(speech))?;
                             }
                         }
