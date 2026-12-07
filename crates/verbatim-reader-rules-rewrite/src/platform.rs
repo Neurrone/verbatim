@@ -29,6 +29,15 @@ pub enum CallError {
 /// A call's answer.
 pub type Call<T> = Result<T, CallError>;
 
+/// How much of a range's text a read takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextLength {
+    /// At most this many UTF-16 units.
+    Most(usize),
+    /// All of it.
+    Whole,
+}
+
 /// A value as an interface gave it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -243,8 +252,8 @@ pub trait Platform: Sized {
     fn selection(&mut self, element: &Self::Element) -> Call<Vec<Self::Range>>;
     /// The visible ranges.
     fn visible(&mut self, element: &Self::Element) -> Call<Vec<Self::Range>>;
-    /// A range's text, cut to `most` UTF-16 units.
-    fn text(&mut self, range: &Self::Range, most: usize) -> Call<Vec<u16>>;
+    /// A range's text, cut to `length`.
+    fn text(&mut self, range: &Self::Range, length: TextLength) -> Call<Vec<u16>>;
     /// How far `end` of a range is past `other_end` of another, negative
     /// when before it.
     fn compare(

@@ -9,7 +9,7 @@ use verbatim_model::{
     LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, TextMovement, TextUnit,
 };
 
-use crate::platform::{Call, CallError, End, Platform, RangeUnit, Value};
+use crate::platform::{Call, CallError, End, Platform, RangeUnit, TextLength, Value};
 use crate::values::uia;
 
 /// Why a text read gave nothing.
@@ -243,12 +243,16 @@ impl<P: Platform> Text<'_, P> {
         let range = self.platform.expand(at, range_unit(unit)?)?;
         let start = self.at(&range, End::Start)?;
         let before = self.platform.set_end(&start, End::Finish, at, End::Start)?;
-        let before = self.platform.text(&before, MAX_CHUNK_BYTES)?;
+        let before = self
+            .platform
+            .text(&before, TextLength::Most(MAX_CHUNK_BYTES))?;
         Ok(self.unit_of(start, range)?.at_offset(&before))
     }
 
     fn unit_of(&mut self, start: P::Range, range: P::Range) -> Call<Unit<P::Range>> {
-        let units = self.platform.text(&range, MAX_CHUNK_BYTES + 1)?;
+        let units = self
+            .platform
+            .text(&range, TextLength::Most(MAX_CHUNK_BYTES + 1))?;
         let culture = match self.platform.attribute(&range, uia::CULTURE) {
             Ok(Value::I4(id)) => self.platform.locale(id),
             _ => None,
@@ -305,7 +309,9 @@ impl<P: Platform> Text<'_, P> {
 
     /// The text of a range, and whether it was cut.
     pub fn range(&mut self, range: &P::Range) -> Call<(String, bool)> {
-        let units = self.platform.text(range, MAX_RANGE_BYTES + 1)?;
+        let units = self
+            .platform
+            .text(range, TextLength::Most(MAX_RANGE_BYTES + 1))?;
         Ok(range_text(&units))
     }
 
@@ -316,7 +322,7 @@ impl<P: Platform> Text<'_, P> {
         // PERF(port): the text before the point crosses to be counted, by
         // calls and by a remote program alike; a program could count it
         // where the text is.
-        let units = self.platform.text(&before, usize::MAX)?;
+        let units = self.platform.text(&before, TextLength::Whole)?;
         Ok(char_count(&units))
     }
 
@@ -338,7 +344,11 @@ impl<P: Platform> Text<'_, P> {
         for count in counts {
             let count = i32::try_from(count).map_err(|_| CallError::Failed)?;
             let range = self.platform.extend(from, count)?;
-            if self.platform.text(&range, units.len().saturating_add(1))? == units {
+            if self
+                .platform
+                .text(&range, TextLength::Most(units.len().saturating_add(1)))?
+                == units
+            {
                 return self.at(&range, End::Finish);
             }
         }

@@ -24,7 +24,7 @@ use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::Segment;
 use verbatim_reader_rules_rewrite::platform::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
-    ThreadWindows, Value, Walk, WindowFacts,
+    TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use verbatim_uia::text::{Endpoint, TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CallFailure, IdRequest, InMta, Mta, Step, Uia, Variant};
@@ -397,10 +397,13 @@ impl<M: Programs> Platform for WinPlatform<M> {
         pattern.visible_ranges().map_err(|error| uia(&error))
     }
 
-    fn text(&mut self, range: &IUIAutomationTextRange, most: usize) -> Call<Vec<u16>> {
-        // A length past the type's end is no limit, which UI Automation
-        // takes as -1.
-        let most = i32::try_from(most).unwrap_or(-1);
+    fn text(&mut self, range: &IUIAutomationTextRange, length: TextLength) -> Call<Vec<u16>> {
+        // UI Automation takes -1 as no limit; a limit past `i32` is a
+        // caller's defect, failed rather than read whole.
+        let most = match length {
+            TextLength::Most(most) => i32::try_from(most).ok().ok_or(CallError::Failed)?,
+            TextLength::Whole => -1,
+        };
         range.text(most).map_err(|error| uia(&error))
     }
 

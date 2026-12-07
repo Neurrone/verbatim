@@ -21,7 +21,7 @@ use verbatim_world::{
 
 use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
-    ThreadWindows, Value, Walk, WindowFacts,
+    TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::values::uia;
 use verbatim_model::peer::Running;
@@ -446,10 +446,12 @@ impl Platform for WorldPlatform {
         self.read(|server, now| server.visible_ranges(now, id))
     }
 
-    fn text(&mut self, range: &Range, most: usize) -> Call<Vec<u16>> {
+    fn text(&mut self, range: &Range, length: TextLength) -> Call<Vec<u16>> {
         let range = range.clone();
-        // A length past the type's end is no limit.
-        let most = u32::try_from(most).ok();
+        let most = match length {
+            TextLength::Most(most) => Some(u32::try_from(most).ok().ok_or(CallError::Failed)?),
+            TextLength::Whole => None,
+        };
         let text = self.read(|server, now| server.text(now, range, most))?;
         Ok(text.encode_utf16().collect())
     }

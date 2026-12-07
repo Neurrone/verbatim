@@ -25,8 +25,8 @@ use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::Bench;
 use verbatim_reader_rules_rewrite::platform::{
-    Access, Ancestor, CallError, Condition, End, Field, Platform, RangeUnit, ThreadWindows, Value,
-    Walk, WindowFacts,
+    Access, Ancestor, CallError, Condition, End, Field, Platform, RangeUnit, TextLength,
+    ThreadWindows, Value, Walk, WindowFacts,
 };
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_reader_rules_rewrite::world::WorldPlatform;
@@ -125,7 +125,7 @@ fn ranges_move_by_the_providers_units() {
     let mut platform = platform(0);
     let document = platform.focused(&[]).expect("a focus");
     let read = |platform: &mut WorldPlatform, range: &_| {
-        let units = platform.text(range, 100).expect("text");
+        let units = platform.text(range, TextLength::Most(100)).expect("text");
         String::from_utf16(&units).expect("whole characters")
     };
     let whole = platform.document(&document).expect("a text");

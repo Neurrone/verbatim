@@ -26,7 +26,7 @@ use crate::crew::WorkerId;
 use crate::event::{NotHeard, uia_cache, uia_heard};
 use crate::platform::{
     Access, Ancestor, Call, CallError, Condition, End, Field, Platform, RangeUnit, Source,
-    ThreadWindows, Value, Walk, WindowFacts,
+    TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::run::Run;
 use crate::worker::{Job, Outcome, Worker};
@@ -479,8 +479,8 @@ impl Platform for Faulty {
         self.faults.call()?;
         self.world.visible(element)
     }
-    fn text(&mut self, range: &Range, most: usize) -> Call<Vec<u16>> {
-        self.world.text(range, most)
+    fn text(&mut self, range: &Range, length: TextLength) -> Call<Vec<u16>> {
+        self.world.text(range, length)
     }
     fn compare(&mut self, range: &Range, end: End, other: &Range, other_end: End) -> Call<i64> {
         self.world.compare(range, end, other, other_end)
