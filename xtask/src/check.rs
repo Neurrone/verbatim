@@ -3,8 +3,8 @@
 //! the full run, which GitHub Actions makes.
 //!
 //! The change is every file that differs from the merge base with
-//! `origin/main`, committed, staged or not, and every untracked file that
-//! git does not ignore. A change to one of the workspace's build settings
+//! `origin/main` (or with the commit `--base` names), committed, staged or
+//! not, and every untracked file that git does not ignore. A change to one of the workspace's build settings
 //! ([`reach::WHOLE_RUN`]) runs the whole of `ci`. Otherwise it prints the
 //! reached packages, runs the repository checks as `ci` does, and then, for
 //! the reached packages: the workspace-hack checks when a manifest
@@ -25,11 +25,19 @@ use crate::{
     tiers, without_the_simulator,
 };
 
-/// The branch a change is measured from.
+/// The commit a change is measured from, unless `--base` names another.
 const BASE: &str = "origin/main";
 
-/// Runs the check.
-pub fn run() -> ExitCode {
+/// Runs the check: `cargo xtask check [--base <commit>]`.
+pub fn run(rest: &[String]) -> ExitCode {
+    let base = match rest {
+        [] => BASE,
+        [flag, base] if flag == "--base" => base.as_str(),
+        _ => {
+            eprintln!("usage: cargo xtask check [--base <commit>]");
+            return ExitCode::from(2);
+        }
+    };
     let started = Instant::now();
     let root = crate::workspace_root();
     let metadata = match tiers::metadata(root) {
@@ -40,7 +48,7 @@ pub fn run() -> ExitCode {
         }
     };
     let planned = Workspace::from_metadata(&metadata).and_then(|workspace| {
-        let changed = changed_files(root)?;
+        let changed = changed_files(root, base)?;
         let reads = reach::reads(root, &workspace)?;
         Ok((reach::plan(&workspace, &reads, &changed), workspace))
     });
@@ -104,10 +112,10 @@ fn print_reach(reach: &Reach) {
 
 /// The changed files under `root`, from the workspace root with `/`
 /// between their parts: every file whose working tree or index differs
-/// from the merge base with [`BASE`], a renamed file under both its names,
-/// and every untracked file git does not ignore.
-fn changed_files(root: &Path) -> Result<Vec<String>, String> {
-    let base = git(root, &["merge-base", "HEAD", BASE])?;
+/// from HEAD's merge base with `base`, a renamed file under both its
+/// names, and every untracked file git does not ignore.
+fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
+    let base = git(root, &["merge-base", "HEAD", base])?;
     let base = base.trim();
     let mut files = BTreeSet::new();
     for listing in [

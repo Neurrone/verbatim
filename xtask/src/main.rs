@@ -253,7 +253,7 @@ fn main() -> ExitCode {
         Some("ownership") => ownership_command(&args[1..]),
         Some("worlds") => worlds::run(&args[1..]),
         #[cfg(windows)]
-        Some("check") => check::run(),
+        Some("check") => check::run(&args[1..]),
         #[cfg(windows)]
         Some("faults") => faults(),
         #[cfg(windows)]
@@ -329,7 +329,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  check  ci's steps over only the packages the branch's change reaches since its merge base with origin/main, or the whole of ci when a build setting changed (xtask/src/check.rs)"
+        "  check  ci's steps over only the packages the branch's change reaches since its merge base with origin/main, or the whole of ci when a build setting changed (cargo xtask check [--base <commit>]; xtask/src/check.rs)"
     );
     #[cfg(windows)]
     eprintln!(
