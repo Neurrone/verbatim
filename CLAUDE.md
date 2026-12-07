@@ -154,4 +154,6 @@ Code reaches no fallback that could only be a logic bug: a miss is removed by co
 
 `cargo xtask ci` is the standard check, exactly what GitHub Actions runs: the tier check (`xtask/src/tiers.rs`), the generated `crates/workspace-hack` crate (after adding a package or changing a third-party dependency, run `cargo hakari generate` and `cargo hakari manage-deps`), `cargo xtask docs` (every document's links and backticked repository paths resolve), rustfmt, Clippy (pedantic, warnings denied) and unit tests, for the host's architecture into `target/debug`.
 
+`cargo xtask check` is the fast local check: `ci`'s steps over only what the branch's change reaches, run before handing back a branch; `ci` runs before landing and on GitHub.
+
 The end-to-end suite, parking the desktop and landing work are in the [main session](.claude/skills/orchestrate/references/main-session.md) reference.
