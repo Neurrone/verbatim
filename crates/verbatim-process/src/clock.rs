@@ -25,9 +25,37 @@ pub type ObservationClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// The environment variable a launching process hands its offset on in.
 pub const OFFSET_VARIABLE: &str = "VERBATIM_CLOCK_OFFSET_US";
 
-/// The offset from the performance counter's microseconds to the Unix
-/// epoch's.
-static OFFSET: OnceLock<u64> = OnceLock::new();
+/// This process's reading of the run's clock, taken once.
+struct Clock {
+    /// The performance counter's frequency, in counts a second, fixed at
+    /// the system's start.
+    frequency: NonZeroU64,
+    /// The offset from the performance counter's microseconds to the Unix
+    /// epoch's.
+    offset: u64,
+}
+
+/// The clock, read once: the counter's frequency, and the offset handed on
+/// by the process that launched this one, or else taken from the system's
+/// clock.
+fn clock() -> &'static Clock {
+    static CLOCK: OnceLock<Clock> = OnceLock::new();
+    CLOCK.get_or_init(|| {
+        let frequency = read_frequency();
+        let offset = std::env::var(OFFSET_VARIABLE)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or_else(|| {
+                let wall = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |since| {
+                        u64::try_from(since.as_micros()).unwrap_or(u64::MAX)
+                    });
+                wall.saturating_sub(counter_us(frequency))
+            });
+        Clock { frequency, offset }
+    })
+}
 
 /// The performance counter, which every process reads alike.
 #[must_use]
@@ -39,13 +67,6 @@ pub fn counter() -> i64 {
         let _ = QueryPerformanceCounter(&raw mut count);
     }
     count
-}
-
-/// The performance counter's frequency, in counts a second, read once:
-/// it is fixed at the system's start.
-fn frequency() -> NonZeroU64 {
-    static FREQUENCY: OnceLock<NonZeroU64> = OnceLock::new();
-    *FREQUENCY.get_or_init(read_frequency)
 }
 
 /// Reads the performance counter's frequency.
@@ -66,11 +87,12 @@ fn read_frequency() -> NonZeroU64 {
         .expect("a performance counter frequency above zero")
 }
 
-/// The performance counter in microseconds since the system started.
-fn counter_us() -> u64 {
+/// The performance counter in microseconds since the system started, at
+/// its `frequency`.
+fn counter_us(frequency: NonZeroU64) -> u64 {
     // The counter counts from the system's start, so it is never negative.
     let count = u128::try_from(counter()).unwrap_or(0);
-    let frequency = std::num::NonZeroU128::from(frequency());
+    let frequency = std::num::NonZeroU128::from(frequency);
     u64::try_from(count.saturating_mul(1_000_000) / frequency).unwrap_or(u64::MAX)
 }
 
@@ -78,25 +100,14 @@ fn counter_us() -> u64 {
 /// one, or else taken now from the system's clock.
 #[must_use]
 pub fn offset() -> u64 {
-    *OFFSET.get_or_init(|| {
-        std::env::var(OFFSET_VARIABLE)
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or_else(|| {
-                let wall = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |since| {
-                        u64::try_from(since.as_micros()).unwrap_or(u64::MAX)
-                    });
-                wall.saturating_sub(counter_us())
-            })
-    })
+    clock().offset
 }
 
 /// Now, in microseconds since the Unix epoch on this run's clock.
 #[must_use]
 pub fn now_us() -> u64 {
-    offset().saturating_add(counter_us())
+    let clock = clock();
+    clock.offset.saturating_add(counter_us(clock.frequency))
 }
 
 /// Hands this run's offset on to every process launched from now on.
