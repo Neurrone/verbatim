@@ -19,7 +19,7 @@ impl<P: Platform> Segment<'_, P> {
     pub(crate) fn look(mut self, platform: &mut P, look: Look) -> Option<StepOutcome> {
         let batch = std::sync::Arc::clone(&self.run.batch);
         let next = batch.steps().get(self.run.place());
-        let Some(Op::WaitForCaret(step)) = next.map(|step| &step.op) else {
+        let Some(Op::WaitForCaret(step)) = next else {
             return Some(StepOutcome::Failed);
         };
         let shown = self.one(platform, &step.subject).and_then(|node| {

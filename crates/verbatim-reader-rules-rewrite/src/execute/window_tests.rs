@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use verbatim_model::event_kind::{EVENT_KINDS, Source as KindSource};
 use verbatim_model::peer::batch::{
-    Ancestors, Batch, BatchStep, Done, IsOneOf, Known, Missing, Op, Read, Redirect, Related,
-    Relation, Sealed, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
+    Ancestors, Batch, BatchStep, Candidates, Done, IsOneOf, Known, Missing, Op, Read, Redirect,
+    Related, Relation, Sealed, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{Bound, IdRef, Node as NodeKind, Program, Time};
@@ -101,7 +101,7 @@ impl Reader {
         }
     }
 
-    fn ask(&mut self, steps: Vec<BatchStep>) -> Vec<StepOutcome> {
+    fn ask(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
         self.asked += 1;
         let batch = Batch::new(steps).expect("a well-formed batch");
         let run = Run::new(request(self.asked), Bound::Open, batch);
@@ -119,10 +119,6 @@ impl Reader {
         };
         read.node.clone()
     }
-}
-
-const fn step(op: Op) -> BatchStep {
-    BatchStep { op, when: None }
 }
 
 /// The tree's window read through MSAA.
@@ -145,36 +141,35 @@ const fn item(child: i32) -> Subject {
     }
 }
 
-fn read(subject: Subject, set: Vec<PropertyId>) -> BatchStep {
-    step(Op::Read(Box::new(Read { subject, set })))
+fn read(subject: Subject, set: Vec<PropertyId>) -> Op {
+    Op::Read(BatchStep::boxed(Read { subject, set }))
 }
 
-fn is_one_of(subject: Subject, known: IdRef<NodeKind>) -> BatchStep {
-    step(Op::IsOneOf(Box::new(IsOneOf {
+fn is_one_of(subject: Subject, known: IdRef<NodeKind>) -> Op {
+    Op::IsOneOf(BatchStep::boxed(IsOneOf {
         subject,
-        equal: Some(known),
-        at_address: Vec::new(),
-    })))
+        candidates: Candidates::Equal(known, Vec::new()),
+    }))
 }
 
 /// A walk up from "Fruit" until the kept node.
-fn up_to(known: IdRef<NodeKind>) -> BatchStep {
-    step(Op::Ancestors(Box::new(Ancestors {
+fn up_to(known: IdRef<NodeKind>) -> Op {
+    Op::Ancestors(BatchStep::boxed(Ancestors {
         subject: item(5),
         set: Vec::new(),
         until: vec![Known::Node(known)],
         depth: 8,
         include_subject: false,
         verdicts: Vec::new(),
-    })))
+    }))
 }
 
-fn first_child(subject: Subject) -> BatchStep {
-    step(Op::Related(Box::new(Related {
+fn first_child(subject: Subject) -> Op {
+    Op::Related(BatchStep::boxed(Related {
         subject,
         relation: Relation::FirstChild,
         set: Vec::new(),
-    })))
+    }))
 }
 
 fn walk_end(outcomes: &[StepOutcome]) -> &WalkEnd {
@@ -191,14 +186,14 @@ fn walk_end(outcomes: &[StepOutcome]) -> &WalkEnd {
 #[test]
 fn an_answer_reads_each_process_once() {
     let mut reader = Reader::new();
-    let walk = step(Op::Ancestors(Box::new(Ancestors {
+    let walk = Op::Ancestors(BatchStep::boxed(Ancestors {
         subject: item(5),
         set: Vec::new(),
         until: Vec::new(),
         depth: 8,
         include_subject: false,
         verdicts: Vec::new(),
-    })));
+    }));
     let outcomes = reader.ask(vec![
         read(item(5), Vec::new()),
         read(tree(), Vec::new()),
@@ -310,7 +305,7 @@ fn a_walk_that_ends_before_comparing_a_kept_window_fetches_none() {
         include_subject: false,
         verdicts: Vec::new(),
     };
-    let outcomes = reader.ask(vec![step(Op::Ancestors(Box::new(walk)))]);
+    let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(walk))]);
     assert_eq!(walk_end(&outcomes), &WalkEnd::Met(0));
     assert_eq!(reader.faults.fetches.get(), before);
 }

@@ -26,18 +26,20 @@ use verbatim_model::batch::EffectTest;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::batch::{
-    Ancestors, Barrier, BatchStep, Caret, CaretWait, Check, Chunks, Condition as When, Done, Holds,
-    IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Redirect, Related, Relation, Select,
-    StepOutcome, StepPlace, StepRefusal, Subject, Verdict, Visible, WaitForCaret, Waited, WalkEnd,
-    WindowOf,
+    Ancestors, Barrier, BatchStep, Candidates, Caret, CaretWait, Check, Chunks, Condition as When,
+    Done, Holds, IsOneOf, Known, Missing, Move, Op, Point, PointOf, Read, Redirect, Related,
+    Relation, Select, StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, TextCondition,
+    Verdict, Visible, WaitForCaret, Waited, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::{request, text};
-use verbatim_model::peer::{Bound, CancelReason, Item, Outcome, Part, Time, ToPeer, Told};
+use verbatim_model::peer::{
+    Bound, CancelReason, Item, NonEmpty, Outcome, Part, Time, ToPeer, Told,
+};
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValues, TextSummary};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Backend, Role, TextMovement, TextUnit, WindowHandle};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
 use verbatim_reader_rules_rewrite::platform::{Condition, Platform, Walk};
 use verbatim_world::format::{Action, ElementId, Span};
 use verbatim_world::{Deed, SimTime};
@@ -59,7 +61,7 @@ fn value(values: &PropertyValues, id: PropertyId) -> Option<&PropertyValue> {
 }
 
 fn caret(subject: Subject) -> Op {
-    Op::Caret(Box::new(Caret {
+    Op::Caret(BatchStep::boxed(Caret {
         subject,
         adopt: None,
         char_offset: true,
@@ -71,18 +73,18 @@ fn a_focus_is_read_with_its_ancestors() {
     let mut served = Served::new(0);
     let set = vec![PropertyId::Name, PropertyId::Role];
     let steps = vec![
-        step(Op::Read(Box::new(Read {
+        Op::Read(BatchStep::boxed(Read {
             subject: Subject::Focus(Sealed::fixture()),
             set: set.clone(),
-        }))),
-        step(Op::Ancestors(Box::new(Ancestors {
+        })),
+        Op::Ancestors(BatchStep::boxed(Ancestors {
             subject: Subject::Result(StepPlace(0)),
             set,
             until: Vec::new(),
             depth: 8,
             include_subject: false,
             verdicts: Vec::new(),
-        }))),
+        })),
     ];
     let done = served.ask(1, steps);
     let [Done::Read(read), Done::Ancestors(above)] = done.as_slice() else {
@@ -117,11 +119,7 @@ fn a_caret_key_is_read_once_its_effect_shows() {
         )
     };
     let first = StepPlace(0);
-    let steps = vec![
-        step(focus()),
-        step(caret(Subject::Result(first))),
-        step(line(first)),
-    ];
+    let steps = vec![focus(), caret(Subject::Result(first)), line(first)];
     let done = served.ask(1, steps);
     let [Done::Read(node), Done::Caret(start), Done::ReadText(before)] = done.as_slice() else {
         panic!("{done:?}");
@@ -147,15 +145,12 @@ fn a_caret_key_is_read_once_its_effect_shows() {
     };
     let subject = || Subject::from(&node);
     let steps = vec![
-        step(Op::WaitForCaret(Box::new(WaitForCaret {
+        Op::WaitForCaret(BatchStep::boxed(WaitForCaret {
             subject: subject(),
             wait,
-        }))),
-        step(caret(subject())),
-        step(read_text(
-            subject(),
-            Point::Of(StepPlace(1), PointOf::Caret),
-        )),
+        })),
+        caret(subject()),
+        read_text(subject(), Point::Of(StepPlace(1), PointOf::Caret)),
     ];
     served.send(2, steps);
     served.work();
@@ -190,7 +185,7 @@ fn a_caret_key_is_read_once_its_effect_shows() {
 /// selection, in a batch of number 3 that watches `times` times.
 fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) {
     let first = Subject::Result(StepPlace(0));
-    let steps = vec![step(focus()), step(caret(first))];
+    let steps = vec![focus(), caret(first)];
     let done = served.ask(1, steps);
     let [Done::Read(node), Done::Caret(start)] = done.as_slice() else {
         panic!("{done:?}");
@@ -213,7 +208,7 @@ fn watching(served: &mut Served, at: u64, word: Option<&str>, times: usize) {
             events: true,
         };
         let subject = Subject::from(&node);
-        step(Op::WaitForCaret(Box::new(WaitForCaret { subject, wait })))
+        Op::WaitForCaret(BatchStep::boxed(WaitForCaret { subject, wait }))
     };
     served.send(3, std::iter::repeat_with(wait).take(times).collect());
     served.work();
@@ -281,7 +276,7 @@ const NO_SELECTION: &str = r#"{"text":{"t0":2500000,"t1":2500000,"element":"docu
 #[test]
 fn a_text_with_no_selection_has_no_caret() {
     let mut served = Served::over(NO_SELECTION, 2_500_000);
-    served.send(1, vec![step(caret(Subject::Focus(Sealed::fixture())))]);
+    served.send(1, vec![caret(Subject::Focus(Sealed::fixture()))]);
     served.work();
     let sent = served.answer(1);
     let Part::Final(Outcome::Result(results)) = sent.part else {
@@ -295,11 +290,11 @@ fn a_text_with_no_selection_has_no_caret() {
 #[test]
 fn a_text_with_no_selection_is_summed_up_by_its_first_line() {
     let mut served = Served::over(NO_SELECTION, 2_500_000);
-    let read = Op::Read(Box::new(Read {
+    let read = Op::Read(BatchStep::boxed(Read {
         subject: Subject::Focus(Sealed::fixture()),
         set: vec![PropertyId::TextSummary],
     }));
-    let done = served.ask(1, vec![step(read)]);
+    let done = served.ask(1, vec![read]);
     let [Done::Read(read)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -362,12 +357,12 @@ fn an_event_of_the_texts_caret_or_content_brings_the_next_look_forward() {
 #[test]
 fn an_event_of_another_followed_node_brings_no_look_forward() {
     let mut served = Served::new(0);
-    let parent = Op::Related(Box::new(Related {
+    let parent = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Result(StepPlace(0)),
         relation: Relation::Parent,
         set: Vec::new(),
     }));
-    let done = served.ask(5, vec![step(focus()), step(parent)]);
+    let done = served.ask(5, vec![focus(), parent]);
     let [Done::Read(_), Done::Related(parent)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -426,7 +421,7 @@ fn a_watched_node_that_is_read_again_still_brings_its_looks_forward() {
 fn a_watch_cancelled_between_two_looks_releases_what_its_batch_kept() {
     let mut served = Served::new(0);
     let first = Subject::Result(StepPlace(0));
-    let done = served.ask(1, vec![step(focus()), step(caret(first))]);
+    let done = served.ask(1, vec![focus(), caret(first)]);
     let [Done::Read(node), Done::Caret(start)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -445,8 +440,8 @@ fn a_watch_cancelled_between_two_looks_releases_what_its_batch_kept() {
         events: true,
     };
     let subject = Subject::from(&node.node);
-    let wait = Op::WaitForCaret(Box::new(WaitForCaret { subject, wait }));
-    served.send(2, vec![step(focus()), step(wait)]);
+    let wait = Op::WaitForCaret(BatchStep::boxed(WaitForCaret { subject, wait }));
+    served.send(2, vec![focus(), wait]);
     served.work();
     let looks = [Did::Gave(0, Given::Steps(2)), Did::Gave(0, Given::Look(2))];
     assert_eq!(served.bench.did(), looks);
@@ -471,7 +466,7 @@ fn a_barrier_waits_for_a_caret_watch() {
             "Gave(0, Look(3))"
         ]
     );
-    served.send(4, vec![step(Barrier {}.into())]);
+    served.send(4, vec![Barrier {}.into()]);
     assert_eq!(served.bench.did(), []);
     served.now = 101_000;
     served.heard(20, EventKind::UiaTextChanged);
@@ -486,15 +481,15 @@ fn a_barrier_waits_for_a_caret_watch() {
 fn an_act_past_its_due_time_fails() {
     let mut served = Served::new(3_100_000);
     let select = || {
-        step(Op::Select(Box::new(Select {
+        Op::Select(BatchStep::boxed(Select {
             subject: Subject::Focus(Sealed::fixture()),
             start: Point::End,
             end: Point::End,
             through: None,
-        })))
+        }))
     };
     for (number, late) in [(1, true), (2, false)] {
-        let steps = vec![select(), step(focus())];
+        let steps = vec![select(), focus()];
         let mut batch = served.bench.batch(number, steps);
         if let ToPeer::Ask(ask) = &mut batch {
             ask.due = Bound::At(Time(3_100_000 - u64::from(late)));
@@ -526,26 +521,39 @@ fn kinds(steps: &[StepOutcome]) -> Vec<&'static str> {
 /// So Core takes a step not run for a false condition, and nothing else.
 #[test]
 fn a_step_is_skipped_for_its_condition_alone() {
-    let when = |op, test, negated| BatchStep {
-        op,
-        when: Some(When { test, negated }),
+    // A step with no text tests an earlier step alone.
+    let when = |step: Read, test, negated| {
+        let when = Some(When { test, negated });
+        Op::from(BatchStep { step, when })
     };
-    let found = |on| Holds::Step {
+    let found = |on| StepHolds {
         on: StepPlace(on),
         check: Check::Found,
     };
+    // A text step, a caret's read of the focus, also compares points.
+    let when_caret = |test, negated| {
+        let when = Some(TextCondition { test, negated });
+        let step = Caret {
+            subject: Subject::Focus(Sealed::fixture()),
+            adopt: None,
+            char_offset: true,
+        };
+        Op::from(BatchStep { step, when })
+    };
     let order = |point, than| Holds::NotAfter { point, than };
     let caret_of = |step| Point::Of(StepPlace(step), PointOf::Caret);
-    let read = |subject| {
-        let set = Vec::new();
-        Op::Read(Box::new(Read { subject, set }))
+    let read_step = |subject| Read {
+        subject,
+        set: Vec::new(),
     };
+    let read = |subject| Op::from(read_step(subject));
+    let focus_read = || read_step(Subject::Focus(Sealed::fixture()));
     let none = Subject::Item {
         of: StepPlace(0),
         index: 9,
     };
     let mut served = Served::new(0);
-    let done = served.ask(1, vec![step(caret(Subject::Focus(Sealed::fixture())))]);
+    let done = served.ask(1, vec![caret(Subject::Focus(Sealed::fixture()))]);
     let [Done::Caret(start)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -555,42 +563,36 @@ fn a_step_is_skipped_for_its_condition_alone() {
         offset: 99,
     };
     let steps = vec![
-        (step(focus()), "Done"),
-        (step(read(none)), "NotThere"),
-        (when(focus(), found(1), false), "Skipped"),
-        (when(focus(), found(1), true), "Done"),
+        (focus(), "Done"),
+        (read(none), "NotThere"),
+        (when(focus_read(), found(1), false), "Skipped"),
+        (when(focus_read(), found(1), true), "Done"),
         // Each names the answer of a step that was not run.
-        (step(read(Subject::Result(StepPlace(2)))), "NotThere"),
+        (read(Subject::Result(StepPlace(2))), "NotThere"),
         (
-            when(read(Subject::Result(StepPlace(2))), found(0), false),
+            when(read_step(Subject::Result(StepPlace(2))), found(0), false),
             "NotThere",
         ),
-        (step(caret(Subject::Focus(Sealed::fixture()))), "Done"),
+        (caret(Subject::Focus(Sealed::fixture())), "Done"),
+        (when_caret(Holds::Step(found(1)), false), "Skipped"),
         (
-            when(caret(Subject::Focus(Sealed::fixture())), found(1), false),
-            "Skipped",
-        ),
-        (
-            when(focus(), order(caret_of(7), Point::End), false),
+            when_caret(order(caret_of(7), Point::End), false),
             "NotThere",
         ),
         // A comparison that fails, which a negated condition is no answer to.
         (
-            when(focus(), order(outside.clone(), Point::End), false),
+            when_caret(order(outside.clone(), Point::End), false),
             "Refused",
         ),
-        (when(focus(), order(outside, Point::End), true), "Refused"),
+        (when_caret(order(outside, Point::End), true), "Refused"),
+        (when_caret(order(Point::Start, Point::End), false), "Done"),
         (
-            when(focus(), order(Point::Start, Point::End), false),
-            "Done",
-        ),
-        (
-            when(focus(), order(Point::End, Point::Start), false),
+            when_caret(order(Point::End, Point::Start), false),
             "Skipped",
         ),
         // Nothing is known of a test that was refused, so "unless" is no
         // answer to it either.
-        (when(focus(), found(9), true), "Skipped"),
+        (when(focus_read(), found(9), true), "Skipped"),
     ];
     let (steps, expected): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
     served.send(2, steps);
@@ -619,20 +621,20 @@ fn an_msaa_objects_ancestors_are_met_by_nvdas_equality() {
     let mut served = Served::new(0);
     let up = |until| {
         let subject = Subject::Result(StepPlace(0));
-        step(Op::Ancestors(Box::new(Ancestors {
+        Op::Ancestors(BatchStep::boxed(Ancestors {
             subject,
             set: vec![PropertyId::Name],
             until,
             depth: 8,
             include_subject: false,
             verdicts: Vec::new(),
-        })))
+        }))
     };
     let read = || {
-        step(Op::Read(Box::new(Read {
+        Op::Read(BatchStep::boxed(Read {
             subject: item(5),
             set: vec![PropertyId::Name],
-        })))
+        }))
     };
     let done = served.ask(1, vec![read(), up(Vec::new())]);
     let [Done::Read(fruit), Done::Ancestors(above)] = done.as_slice() else {
@@ -660,21 +662,24 @@ fn an_msaa_objects_ancestors_are_met_by_nvdas_equality() {
 fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     let mut served = Served::new(0);
     let read = |child| {
-        step(Op::Read(Box::new(Read {
+        Op::Read(BatchStep::boxed(Read {
             subject: item(child),
             set: Vec::new(),
-        })))
+        }))
     };
     let done = served.ask(1, vec![read(5)]);
     let [Done::Read(fruit)] = done.as_slice() else {
         panic!("{done:?}");
     };
     let is = |child, equal: bool| {
-        step(Op::IsOneOf(Box::new(IsOneOf {
+        Op::IsOneOf(BatchStep::boxed(IsOneOf {
             subject: item(child),
-            equal: equal.then(|| fruit.node.clone()),
-            at_address: Vec::from_iter((!equal).then(|| fruit.node.clone())),
-        })))
+            candidates: if equal {
+                Candidates::Equal(fruit.node.clone(), Vec::new())
+            } else {
+                Candidates::AtAddress(NonEmpty::one(fruit.node.clone()))
+            },
+        }))
     };
     for (number, child, which) in [(2, 5, Some(0)), (3, 6, None)] {
         let done = served.ask(number, vec![is(child, true), is(child, false)]);
@@ -703,7 +708,7 @@ fn an_edit_controls_text_is_not_built_yet() {
         },
         redirect: Redirect::No,
     };
-    served.send(1, vec![step(caret(edit))]);
+    served.send(1, vec![caret(edit)]);
     served.work();
     let sent = served.answer(1);
     let Part::Final(Outcome::Result(results)) = sent.part else {
@@ -739,13 +744,13 @@ fn a_focus_on_a_list_at_child_0_is_read_as_its_focused_item() {
         assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
         let done = served.ask(
             1,
-            vec![step(Op::Read(Box::new(Read {
+            vec![Op::Read(BatchStep::boxed(Read {
                 subject: Subject::Msaa {
                     ids: list,
                     redirect,
                 },
                 set: vec![PropertyId::Name, PropertyId::MsaaAddress],
-            })))],
+            }))],
         );
         served.bench.no_misses();
         let [Done::Read(read)] = done.as_slice() else {
@@ -787,10 +792,10 @@ fn the_programs_focus_is_read_through_ui_automation_when_its_window_is_busy() {
     assert_eq!(shape(&served.bench.did()), ["Started(0)", "Started(1)"]);
     let done = served.ask(
         1,
-        vec![step(Op::Read(Box::new(Read {
+        vec![Op::Read(BatchStep::boxed(Read {
             subject: Subject::Focus(Sealed::fixture()),
             set: vec![PropertyId::Name, PropertyId::MsaaAddress],
-        })))],
+        }))],
     );
     served.bench.no_misses();
     let [Done::Read(read)] = done.as_slice() else {
@@ -830,14 +835,14 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
         };
         let done = served.ask(
             1,
-            vec![step(Op::Ancestors(Box::new(Ancestors {
+            vec![Op::Ancestors(BatchStep::boxed(Ancestors {
                 subject: edit,
                 set: vec![PropertyId::Name],
                 until: Vec::new(),
                 depth: 8,
                 include_subject: false,
                 verdicts,
-            })))],
+            }))],
         );
         served.bench.no_misses();
         let [Done::Ancestors(walked)] = done.as_slice() else {
@@ -895,7 +900,7 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
     };
     let done = served.ask(
         1,
-        vec![step(Op::Ancestors(Box::new(Ancestors {
+        vec![Op::Ancestors(BatchStep::boxed(Ancestors {
             subject: Subject::Msaa {
                 ids: ids(edit, -4),
                 redirect: Redirect::No,
@@ -905,7 +910,7 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
             depth: 8,
             include_subject: false,
             verdicts: Vec::new(),
-        })))],
+        }))],
     );
     served.bench.no_misses();
     let [Done::Ancestors(walked)] = done.as_slice() else {
@@ -938,7 +943,7 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
 fn a_review_key_reads_on_from_the_point_core_holds() {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    let steps = vec![step(read_text(Subject::from(&node), Point::Start))];
+    let steps = vec![read_text(Subject::from(&node), Point::Start)];
     let done = served.ask(2, steps);
     let [Done::ReadText(line)] = done.as_slice() else {
         panic!("{done:?}");
@@ -946,7 +951,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     let start = line.chunks[0].start.clone();
     let subject = || Subject::from(&node);
     let steps = vec![
-        step(Op::Move(Box::new(Move {
+        Op::Move(BatchStep::boxed(Move {
             subject: subject(),
             at: Point::Held {
                 anchor: start,
@@ -957,11 +962,8 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
                 count: 1,
             },
             char_offset: true,
-        }))),
-        step(read_text(
-            subject(),
-            Point::Of(StepPlace(0), PointOf::Moved),
-        )),
+        })),
+        read_text(subject(), Point::Of(StepPlace(0), PointOf::Moved)),
     ];
     let done = served.ask(3, steps);
     let [Done::Move(moved), Done::ReadText(line)] = done.as_slice() else {
@@ -980,7 +982,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     if let Op::ReadText(read) = &mut read {
         read.count = 8;
     }
-    let done = served.ask(2, vec![step(read)]);
+    let done = served.ask(2, vec![read]);
     let [Done::ReadText(lines)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -993,13 +995,13 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         anchor: lines.chunks[2].start.clone(),
         offset: 0,
     };
-    let select = Op::Select(Box::new(Select {
+    let select = Op::Select(BatchStep::boxed(Select {
         subject: Subject::from(&node),
         start: point.clone(),
         end: point,
         through: None,
     }));
-    let done = served.ask(3, vec![step(select)]);
+    let done = served.ask(3, vec![select]);
     assert_eq!(text(&done), text(&[Done::Select(Time(3_100_000))]));
     served.bench.no_misses();
 }
@@ -1007,7 +1009,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 #[test]
 fn a_terminals_screen_is_read_as_its_changes_are_told() {
     let mut served = Served::new(0);
-    let window = Op::Read(Box::new(Read {
+    let window = Op::Read(BatchStep::boxed(Read {
         subject: Subject::Window {
             which: WindowOf::Handle(WindowHandle(40)),
             backend: Backend::Uia,
@@ -1015,12 +1017,12 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
         },
         set: Vec::new(),
     }));
-    let child = Op::Related(Box::new(Related {
+    let child = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Result(StepPlace(0)),
         relation: Relation::FirstChild,
         set: Vec::new(),
     }));
-    let steps = vec![step(window), step(child)];
+    let steps = vec![window, child];
     let done = served.ask(1, steps);
     let [Done::Read(_), Done::Related(screen)] = done.as_slice() else {
         panic!("{done:?}");
@@ -1030,9 +1032,9 @@ fn a_terminals_screen_is_read_as_its_changes_are_told() {
     let opened = ["Gave(0, Steps(20))", "Gave(1, Register(20))"];
     assert_eq!(shape(&served.bench.did()), opened);
     let visible = || {
-        step(Op::Visible(Box::new(Visible {
+        Op::Visible(BatchStep::boxed(Visible {
             subject: screen.into(),
-        })))
+        }))
     };
     let done = served.ask(3, vec![visible()]);
     let [Done::Visible(shown)] = done.as_slice() else {
@@ -1081,8 +1083,8 @@ fn msaa_window(window: u64) -> Subject {
     }
 }
 
-fn read_of(subject: Subject, set: Vec<PropertyId>) -> BatchStep {
-    step(Op::Read(Box::new(Read { subject, set })))
+fn read_of(subject: Subject, set: Vec<PropertyId>) -> Op {
+    Op::Read(BatchStep::boxed(Read { subject, set }))
 }
 
 /// A property of the window's object itself fetches the object.
@@ -1104,11 +1106,11 @@ fn a_windows_own_property_is_read_from_its_msaa_object() {
 #[test]
 fn a_kept_windows_object_is_fetched_by_the_step_that_needs_it() {
     let mut served = Served::new(0);
-    let child = step(Op::Related(Box::new(Related {
+    let child = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Result(StepPlace(0)),
         relation: Relation::FirstChild,
         set: vec![PropertyId::Name],
-    })));
+    }));
     let done = served.ask(1, vec![read_of(msaa_window(33), Vec::new()), child]);
     let [Done::Read(window), Done::Related(children)] = done.as_slice() else {
         panic!("{done:?}");
@@ -1119,11 +1121,10 @@ fn a_kept_windows_object_is_fetched_by_the_step_that_needs_it() {
         .map(|read| value(&read.values, PropertyId::Name))
         .collect();
     assert_eq!(names, [Some(&PropertyValue::Text("Fruit".to_owned()))]);
-    let is = step(Op::IsOneOf(Box::new(IsOneOf {
+    let is = Op::IsOneOf(BatchStep::boxed(IsOneOf {
         subject: item(0),
-        equal: Some(window.node.clone()),
-        at_address: Vec::new(),
-    })));
+        candidates: Candidates::Equal(window.node.clone(), Vec::new()),
+    }));
     let done = served.ask(2, vec![is]);
     assert_eq!(text(&done), text(&[Done::IsOneOf(Some(0))]));
     served.bench.no_misses();

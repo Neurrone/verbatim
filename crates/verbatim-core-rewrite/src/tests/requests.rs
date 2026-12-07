@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
+    Candidates, Done, MAX_NODES, Malformed, Relation, Results, Sealed, StepOutcome, Subject,
 };
 use verbatim_model::peer::{
     AbortedBy, Checked, EndReason, Id, IdRef, Item, Keeper, NotRead, Outcome, Plan, Refusal,
@@ -745,8 +745,7 @@ fn a_question_can_mention_another_readers_object() {
             let second = node_of(&mut cx, OTHER).await;
             let which = step::IsOneOf {
                 subject: Subject::Focus(Sealed::fixture()),
-                equal: Some(first),
-                at_address: vec![second],
+                candidates: Candidates::Equal(first, vec![second]),
             };
             let _ = cx.ask(&at(OTHER, 1), which).await;
             Ok(())

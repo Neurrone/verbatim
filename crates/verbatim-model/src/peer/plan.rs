@@ -8,8 +8,8 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    Batch, BatchStep, CaretWait, Condition, Holds, Known, Malformed, Op, Point, PointOf, Redirect,
-    Results, Sealed, StepOutcome, StepPlace, Subject, Verdict, WindowOf,
+    Batch, CaretWait, Guard, Known, Malformed, Op, Point, PointOf, Redirect, Results, Sealed,
+    StepOutcome, StepPlace, Subject, Verdict, WindowOf,
 };
 use super::failure::{NotRead, StepFailed, Unanswered};
 use super::ids::{IdRef, Token};
@@ -33,7 +33,7 @@ type PlanMark = Arc<()>;
 #[derive(Debug, Default)]
 pub struct Plan {
     mark: PlanMark,
-    steps: Vec<BatchStep>,
+    steps: Vec<Op>,
     /// Each step's parse, with the step its condition tests.
     parse: Vec<(ParseStep, Option<StepPlace>)>,
 }
@@ -94,24 +94,18 @@ impl Plan {
         self.add_when(step, None)
     }
 
-    /// Adds `step`, run only when `condition` holds: it answers `None` when
-    /// that does not. A step that names its answer needs the same condition.
-    pub fn add_if<S: Step>(&mut self, step: S, condition: Condition) -> Handle<If<S>> {
+    /// Adds `step`, run only when `condition`, of the kind its step takes,
+    /// holds: it answers `None` when that does not. A step that names its
+    /// answer needs the same condition.
+    pub fn add_if<S: Step>(&mut self, step: S, condition: S::Condition) -> Handle<If<S>> {
         self.add_when(If(step), Some(condition))
     }
 
-    fn add_when<S: Step>(&mut self, step: S, when: Option<Condition>) -> Handle<S> {
+    fn add_when<S: Step>(&mut self, step: S, when: Option<S::Condition>) -> Handle<S> {
         // A place kept for a step written later is counted.
         let place = self.parse.len();
-        let tested = when.as_ref().and_then(|when| match when.test {
-            Holds::Step { on, .. } => Some(on),
-            // One that compares points is refused with its own step.
-            Holds::NotAfter { .. } => None,
-        });
-        self.steps.push(BatchStep {
-            op: step.op(),
-            when,
-        });
+        let tested = when.as_ref().and_then(Guard::tested);
+        self.steps.push(step.op(when));
         self.parse.push((parse_boxed::<S>, tested));
         Handle {
             mark: Arc::clone(&self.mark),
@@ -152,7 +146,7 @@ impl AfterKey {
     }
 
     /// Adds `step` behind the watch, as [`Plan::add_if`] does.
-    pub fn add_if<S: Step>(&mut self, step: S, condition: Condition) -> Handle<If<S>> {
+    pub fn add_if<S: Step>(&mut self, step: S, condition: S::Condition) -> Handle<If<S>> {
         self.plan.add_if(step, condition)
     }
 
@@ -178,10 +172,7 @@ impl AfterKey {
     #[must_use]
     pub fn prepare(self, subject: Subject) -> Prepared<Answers> {
         let Self { wait, mut plan } = self;
-        let watch = BatchStep {
-            op: CaretWatch(WaitForCaret { subject, wait }).op(),
-            when: None,
-        };
+        let watch = CaretWatch(WaitForCaret { subject, wait }).op(None);
         plan.steps.insert(0, watch);
         plan.prepare()
     }
@@ -241,7 +232,7 @@ pub type Parse<A, F> = Box<dyn FnOnce(Results, Misread) -> Result<Result<A, F>, 
 /// let Prepared { steps, .. } = focus_of::<()>();
 /// ```
 pub struct Prepared<A, F = Unanswered> {
-    pub(super) steps: Vec<BatchStep>,
+    pub(super) steps: Vec<Op>,
     pub(super) parse: Parse<A, F>,
 }
 
@@ -262,7 +253,7 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
     /// second ends while the request waits is held by no job.
     #[must_use]
     pub fn with_verdicts(mut self, standing: impl FnOnce() -> Vec<Verdict>) -> Self {
-        let mut walks = self.steps.iter_mut().filter_map(|step| match &mut step.op {
+        let mut walks = self.steps.iter_mut().filter_map(|step| match step {
             Op::Ancestors(walk) => Some(walk),
             _ => None,
         });
@@ -520,10 +511,7 @@ impl<S: Step> Asks for S {
 
     fn prepare(self) -> Prepared<Self::Answer, NotRead> {
         Prepared {
-            steps: vec![BatchStep {
-                op: self.op(),
-                when: None,
-            }],
+            steps: vec![self.op(None)],
             parse: Box::new(|results, _misread| {
                 let answer = outcome::<S>(lone(results)?, None)?;
                 Ok(answer.map_err(NotRead::Step))

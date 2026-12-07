@@ -8,16 +8,19 @@
 
 use std::collections::BTreeSet;
 
+use std::fmt;
+
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
-use super::ids::{Anchor, Baseline, IdRef, Node, Token, names_no_ids};
+use super::ids::{Anchor, Baseline, IdRef, NamesIds, Node, SeenRef, Token, names_no_ids};
 use super::message::Time;
-use super::program::NodeWindow;
+use super::program::{NodeWindow, NonEmpty};
 pub use crate::batch::{
     Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
     MAX_FIND_MATCHES, MAX_NODES, MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, RangeText,
-    Relation, StepRefusal, View, Waited, WindowOf,
+    Relation, StepRefusal, View, Waited,
 };
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
@@ -69,6 +72,26 @@ pub enum Subject {
         /// The node's place in its list.
         index: u32,
     },
+}
+
+/// Which window a [`Subject::Window`] names. A window found by a path of
+/// classes comes with the shell phase (`docs/design/protocol.md`, change 7).
+///
+/// ```compile_fail,E0599
+/// use verbatim_model::peer::batch::WindowOf;
+///
+/// let _ = WindowOf::ClassPath(Vec::new());
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WindowOf {
+    /// This window.
+    Handle(WindowHandle),
+    /// The top-level window of this window (`GA_ROOT`).
+    TopLevelOf(WindowHandle),
+    /// The window with the keyboard focus.
+    Focused,
+    /// The foreground window.
+    Foreground,
 }
 
 /// Whether a [`Subject::Msaa`] is read with NVDA's redirect of a focus event.
@@ -295,7 +318,7 @@ pub struct Filters {
 macro_rules! steps {
     ($(
         $(#[$doc:meta])*
-        $step:ident {
+        $step:ident [$guard:ty] {
             $( $(#[$field_doc:meta])* $field:ident : $type:ty ),* $(,)?
         } => $answer:ty
     ),+ $(,)?) => {
@@ -305,12 +328,20 @@ macro_rules! steps {
             pub struct $step {
                 $( $(#[$field_doc])* pub $field: $type, )*
             }
+
+            impl Conditioned for $step {
+                type Condition = $guard;
+
+                fn op(step: BatchStep<Self>) -> Op {
+                    Op::$step(Box::new(step))
+                }
+            }
         )+
 
-        /// A step's operation.
+        /// A step's operation, with the condition its kind takes.
         #[derive(Debug, Serialize, Deserialize, NamesIds)]
         pub enum Op {
-            $( $(#[$doc])* $step(Box<$step>), )+
+            $( $(#[$doc])* $step(Box<BatchStep<$step>>), )+
         }
 
         /// The kinds of step.
@@ -338,12 +369,18 @@ macro_rules! steps {
             pub const fn kind(&self) -> OpKind {
                 match self { $( Self::$step(_) => OpKind::$step, )+ }
             }
+
+            /// When it runs.
+            #[must_use]
+            pub fn when(&self) -> When<'_> {
+                match self { $( Self::$step(step) => Guard::view(step.when.as_ref()), )+ }
+            }
         }
 
         $(
             impl From<$step> for Op {
                 fn from(step: $step) -> Self {
-                    Self::$step(Box::new(step))
+                    Self::$step(BatchStep::boxed(step))
                 }
             }
         )+
@@ -352,21 +389,21 @@ macro_rules! steps {
 
 steps! {
     /// The subject's properties.
-    Read {
+    Read [Condition] {
         /// The object.
         subject: Subject,
         /// The properties.
         set: Vec<PropertyId>,
     } => NodeRead,
     /// Whether the subject matches.
-    Test {
+    Test [Condition] {
         /// The object.
         subject: Subject,
         /// The test.
         matcher: Matcher,
     } => Tested,
     /// The objects one step away from the subject.
-    Related {
+    Related [Condition] {
         /// The object.
         subject: Subject,
         /// Which way.
@@ -375,7 +412,7 @@ steps! {
         set: Vec<PropertyId>,
     } => Vec<NodeRead>,
     /// The subject's ancestors, nearest first.
-    Ancestors {
+    Ancestors [Condition] {
         /// The object.
         subject: Subject,
         /// Where the walk stops; empty walks to the top.
@@ -390,7 +427,7 @@ steps! {
         set: Vec<PropertyId>,
     } => Ancestry,
     /// The subject's descendants, in tree order.
-    Descendants {
+    Descendants [Condition] {
         /// Where the walk starts.
         subject: Subject,
         /// How it walks.
@@ -398,17 +435,16 @@ steps! {
         /// The properties of each.
         set: Vec<PropertyId>,
     } => Descended,
-    /// Which of the nodes Core names the subject is.
-    IsOneOf {
+    /// Which of the nodes Core names the subject is, by its place among
+    /// them.
+    IsOneOf [Condition] {
         /// The object.
         subject: Subject,
-        /// The node met by NVDA's equality.
-        equal: Option<IdRef<Node>>,
-        /// The nodes met only at their addresses.
-        at_address: Vec<IdRef<Node>>,
+        /// The nodes, at least one.
+        candidates: Candidates,
     } => Option<u32>,
     /// The subject's default action.
-    Activate {
+    Activate [Condition] {
         /// The object.
         subject: Subject,
     } => Option<ActionName>,
@@ -416,18 +452,18 @@ steps! {
     /// or MSAA's `accSelect` with `SELFLAG_TAKEFOCUS`, as NVDA's `setFocus`
     /// does (Dickson, 2026-12-05). The focus event it causes is told as any
     /// other.
-    TakeFocus {
+    TakeFocus [Condition] {
         /// The object.
         subject: Subject,
     } => (),
     /// Follow something, or change what is followed: the one step of its
     /// batch.
-    Follow {
+    Follow [Unconditioned] {
         /// What it follows.
         of: Followed,
     } => (),
     /// The caret and the selection.
-    Caret {
+    Caret [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// The element of a caret tell, adopted when the node's own has no
@@ -437,7 +473,7 @@ steps! {
         char_offset: bool,
     } => CaretAt,
     /// Units of text from a point.
-    ReadText {
+    ReadText [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// Where it starts.
@@ -459,7 +495,7 @@ steps! {
         char_offset: bool,
     } => Chunks,
     /// The text between two points.
-    ReadRange {
+    ReadRange [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// One end.
@@ -472,7 +508,7 @@ steps! {
         trim: bool,
     } => RangeText,
     /// How the selection an earlier [`Caret`] read differs from another.
-    CompareSelection {
+    CompareSelection [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// The earlier one.
@@ -482,7 +518,7 @@ steps! {
     } => SelectionDifference,
     /// Select the text between two points; two equal ones move the caret.
     /// Answers when the selection began.
-    Select {
+    Select [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// One end.
@@ -493,14 +529,14 @@ steps! {
         through: Option<Through>,
     } => Time,
     /// Where a point is.
-    Locate {
+    Locate [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// The point.
         at: Point,
     } => Located,
     /// Move the caret by sentence.
-    MoveBySentence {
+    MoveBySentence [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// The starting point.
@@ -511,7 +547,7 @@ steps! {
         details: TextDetails,
     } => SentenceMoved,
     /// Wait for a key's effect on the caret.
-    WaitForCaret {
+    WaitForCaret [Condition] {
         /// The text subject.
         subject: Subject,
         /// How it waits.
@@ -519,12 +555,12 @@ steps! {
     } => Waited,
     /// The text shown on screen, the whole text when the provider shows
     /// none.
-    Visible {
+    Visible [TextCondition] {
         /// The text subject.
         subject: Subject,
     } => VisibleText,
     /// Move a point by units.
-    Move {
+    Move [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// Where it starts.
@@ -535,7 +571,7 @@ steps! {
         char_offset: bool,
     } => Moved,
     /// Search the text from a point, the nearest match first.
-    FindText {
+    FindText [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// Where it starts.
@@ -554,7 +590,7 @@ steps! {
         calls: u8,
     } => Vec<FoundText>,
     /// A terminal's colours, by its screen's rows.
-    ReadColours {
+    ReadColours [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// The [`Visible`] of the screen.
@@ -563,7 +599,7 @@ steps! {
         top: StepPlace,
     } => Vec<Vec<TerminalColourRun>>,
     /// Whether a point lies before, at or after another.
-    ComparePoints {
+    ComparePoints [TextCondition] {
         /// The text subject.
         subject: Subject,
         /// The point.
@@ -572,9 +608,41 @@ steps! {
         than: Point,
     } => Order,
     /// Answer at once how the peer is.
-    Ping {} => Vitals,
+    Ping [Unconditioned] {} => Vitals,
     /// Answer once the peer has no work left.
-    Barrier {} => (),
+    Barrier [Unconditioned] {} => (),
+}
+
+/// The nodes an [`IsOneOf`] names, at least one, so that it cannot ask about
+/// none (`docs/design/protocol.md`, change 7):
+///
+/// ```compile_fail,E0560
+/// use verbatim_model::peer::batch::{IsOneOf, Subject};
+/// use verbatim_model::peer::{IdRef, Node};
+///
+/// fn none(node: &IdRef<Node>) -> IsOneOf {
+///     IsOneOf { subject: Subject::Node(node.clone()), equal: None, at_address: Vec::new() }
+/// }
+/// ```
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+pub enum Candidates {
+    /// The node met by NVDA's equality, at place 0, then those met only at
+    /// their addresses.
+    Equal(IdRef<Node>, Vec<IdRef<Node>>),
+    /// Only nodes met at their addresses.
+    AtAddress(NonEmpty<IdRef<Node>>),
+}
+
+impl Candidates {
+    /// Each node in its place, with whether it is met only at its address.
+    pub fn iter(&self) -> impl Iterator<Item = (&IdRef<Node>, bool)> {
+        let (equal, at_address): (Option<&IdRef<Node>>, Vec<&IdRef<Node>>) = match self {
+            Self::Equal(equal, at_address) => (Some(equal), at_address.iter().collect()),
+            Self::AtAddress(at_address) => (None, at_address.iter().collect()),
+        };
+        let equal = equal.into_iter().map(|node| (node, false));
+        equal.chain(at_address.into_iter().map(|node| (node, true)))
+    }
 }
 
 /// A walk down the tree.
@@ -854,16 +922,20 @@ pub struct Vitals {
     pub abandoned: u32,
 }
 
-/// What a [`Condition`] tests.
+/// What an earlier step found, as a condition tests it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepHolds {
+    /// The step.
+    pub on: StepPlace,
+    /// What of it.
+    pub check: Check,
+}
+
+/// What a [`TextCondition`] tests.
 #[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
 pub enum Holds {
     /// What an earlier step found.
-    Step {
-        /// The step.
-        on: StepPlace,
-        /// What of it.
-        check: Check,
-    },
+    Step(StepHolds),
     /// Whether `point` lies at or before `than` in this step's text.
     NotAfter {
         /// The point.
@@ -873,22 +945,204 @@ pub enum Holds {
     },
 }
 
-/// What must hold, or when `negated` must not, for a step to run.
-#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
+/// What must hold, or when `negated` must not, for a step with no text to
+/// run: only what an earlier step found, since it has no text to compare
+/// points in (`docs/design/protocol.md`, change 7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Condition {
+    /// The test.
+    pub test: StepHolds,
+    /// Whether it must not hold.
+    pub negated: bool,
+}
+
+/// What must hold, or when `negated` must not, for a text step to run:
+/// what an earlier step found, or how two points of its text lie.
+#[derive(Clone, Debug, Serialize, Deserialize, NamesIds)]
+pub struct TextCondition {
     /// The test.
     pub test: Holds,
     /// Whether it must not hold.
     pub negated: bool,
 }
 
-/// One step of a batch.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct BatchStep {
-    /// Its operation.
-    pub op: Op,
+impl From<Condition> for TextCondition {
+    fn from(condition: Condition) -> Self {
+        Self {
+            test: Holds::Step(condition.test),
+            negated: condition.negated,
+        }
+    }
+}
+
+/// The condition of a step that takes none: [`Follow`], [`Ping`] and
+/// [`Barrier`], which stand alone. It has no value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Unconditioned {}
+
+impl NamesIds for Unconditioned {
+    fn names_ids(&mut self, _seen: &mut SeenRef<'_>) {
+        match *self {}
+    }
+}
+
+/// When a step runs, as its kind's condition says.
+#[derive(Clone, Copy, Debug)]
+pub enum When<'a> {
+    /// Whenever the steps it names are done.
+    Always,
+    /// A step with no text, under this condition.
+    Step(&'a Condition),
+    /// A text step, under this condition.
+    Text(&'a TextCondition),
+}
+
+/// The kinds of condition: [`Condition`], [`TextCondition`] and
+/// [`Unconditioned`]. Only they are.
+pub trait Guard:
+    Clone + fmt::Debug + Serialize + DeserializeOwned + NamesIds + guard::Sealed
+{
+    /// When a step under `when` runs.
+    fn view(when: Option<&Self>) -> When<'_>;
+
+    /// The earlier step it tests, `None` for one that compares points.
+    fn tested(&self) -> Option<StepPlace>;
+}
+
+mod guard {
+    /// What only the kinds of condition are.
+    pub trait Sealed {}
+}
+
+impl guard::Sealed for Condition {}
+impl guard::Sealed for TextCondition {}
+impl guard::Sealed for Unconditioned {}
+
+impl Guard for Condition {
+    fn view(when: Option<&Self>) -> When<'_> {
+        when.map_or(When::Always, When::Step)
+    }
+
+    fn tested(&self) -> Option<StepPlace> {
+        Some(self.test.on)
+    }
+}
+
+impl Guard for TextCondition {
+    fn view(when: Option<&Self>) -> When<'_> {
+        when.map_or(When::Always, When::Text)
+    }
+
+    fn tested(&self) -> Option<StepPlace> {
+        match &self.test {
+            Holds::Step(holds) => Some(holds.on),
+            Holds::NotAfter { .. } => None,
+        }
+    }
+}
+
+impl Guard for Unconditioned {
+    fn view(when: Option<&Self>) -> When<'_> {
+        match when {
+            Some(never) => match *never {},
+            None => When::Always,
+        }
+    }
+
+    fn tested(&self) -> Option<StepPlace> {
+        match *self {}
+    }
+}
+
+/// A step that travels, with the kind of condition it takes.
+pub trait Conditioned: Sized {
+    /// The condition it takes.
+    type Condition: Guard;
+
+    /// The operation of `step`.
+    fn op(step: BatchStep<Self>) -> Op;
+}
+
+/// One step of a batch, with the condition its own kind takes, so that a
+/// condition no step of its kind can run under cannot be written: a step
+/// with no text compares no points,
+///
+/// ```compile_fail,E0308
+/// use verbatim_model::peer::batch::{BatchStep, Holds, Point, Read, Subject, TextCondition};
+/// use verbatim_model::peer::{IdRef, Node};
+///
+/// fn read(node: &IdRef<Node>) -> BatchStep<Read> {
+///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
+///     let when = TextCondition { test, negated: false };
+///     let step = Read { subject: Subject::Node(node.clone()), set: Vec::new() };
+///     BatchStep { step, when: Some(when) }
+/// }
+/// ```
+///
+/// and a step that stands alone takes no condition:
+///
+/// ```compile_fail,E0308
+/// use verbatim_model::peer::batch::{BatchStep, Check, Condition, Ping, StepHolds, StepPlace};
+///
+/// let test = StepHolds { on: StepPlace(0), check: Check::Found };
+/// let _ = BatchStep { step: Ping {}, when: Some(Condition { test, negated: false }) };
+/// ```
+///
+/// A text step compares points:
+///
+/// ```
+/// use verbatim_model::peer::batch::{BatchStep, Holds, Point, Subject, TextCondition, Visible};
+/// use verbatim_model::peer::{IdRef, Node};
+///
+/// fn visible(node: &IdRef<Node>) -> BatchStep<Visible> {
+///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
+///     let when = TextCondition { test, negated: false };
+///     BatchStep { step: Visible { subject: Subject::Node(node.clone()) }, when: Some(when) }
+/// }
+/// ```
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>"))]
+pub struct BatchStep<S: Conditioned> {
+    /// The step.
+    pub step: S,
     /// When it runs; `None` whenever the steps it names are done.
-    pub when: Option<Condition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<S::Condition>,
+}
+
+impl<S: Conditioned> BatchStep<S> {
+    /// `step`, run whenever the steps it names are done.
+    #[must_use]
+    pub fn boxed(step: S) -> Box<Self> {
+        Box::new(Self { step, when: None })
+    }
+}
+
+impl<S: Conditioned> std::ops::Deref for BatchStep<S> {
+    type Target = S;
+
+    fn deref(&self) -> &S {
+        &self.step
+    }
+}
+
+impl<S: Conditioned> std::ops::DerefMut for BatchStep<S> {
+    fn deref_mut(&mut self) -> &mut S {
+        &mut self.step
+    }
+}
+
+impl<S: Conditioned + NamesIds> NamesIds for BatchStep<S> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        self.step.names_ids(seen);
+        self.when.names_ids(seen);
+    }
+}
+
+impl<S: Conditioned> From<BatchStep<S>> for Op {
+    fn from(step: BatchStep<S>) -> Self {
+        S::op(step)
+    }
 }
 
 /// A batch as it travels. One that breaks a rule of [`Batch::new`] does not
@@ -896,13 +1150,13 @@ pub struct BatchStep {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 #[serde(try_from = "BatchFields")]
 pub struct Batch {
-    steps: Vec<BatchStep>,
+    steps: Vec<Op>,
 }
 
 /// A [`Batch`] before its rules are checked.
 #[derive(Deserialize)]
 struct BatchFields {
-    steps: Vec<BatchStep>,
+    steps: Vec<Op>,
 }
 
 impl TryFrom<BatchFields> for Batch {
@@ -950,14 +1204,14 @@ impl Batch {
     /// When it has no steps or too many, a [`Follow`] is not its only step, a
     /// step is out of its bounds, or one names a later step or a kind of answer an earlier one does not
     /// give.
-    pub fn new(steps: Vec<BatchStep>) -> Result<Self, Malformed> {
-        let follows = steps.iter().any(|step| matches!(step.op, Op::Follow(_)));
+    pub fn new(steps: Vec<Op>) -> Result<Self, Malformed> {
+        let follows = steps.iter().any(|step| matches!(step, Op::Follow(_)));
         let most = if follows { 1 } else { MAX_STEPS };
         if steps.is_empty() || steps.len() > most {
             return Err(Malformed::StepCount);
         }
         for (place, step) in steps.iter().enumerate() {
-            if !step.op.within_bounds() {
+            if !step.within_bounds() {
                 return Err(Malformed::Bounds);
             }
             if !step.names_earlier(steps.get(..place).unwrap_or_default()) {
@@ -1000,16 +1254,13 @@ impl Batch {
 
     fn lone(step: impl Into<Op>) -> Self {
         Self {
-            steps: vec![BatchStep {
-                op: step.into(),
-                when: None,
-            }],
+            steps: vec![step.into()],
         }
     }
 
     /// The steps.
     #[must_use]
-    pub fn steps(&self) -> &[BatchStep] {
+    pub fn steps(&self) -> &[Op] {
         &self.steps
     }
 
@@ -1017,7 +1268,7 @@ impl Batch {
     /// and its one ending comes as the follow ends or cannot be opened.
     #[must_use]
     pub fn watch(&self) -> Option<&Followed> {
-        match self.steps.first().map(|step| &step.op) {
+        match self.steps.first() {
             Some(Op::Follow(step)) => match &step.of {
                 of @ (Followed::Object { .. } | Followed::Desktop { .. }) => Some(of),
                 Followed::Filters(_) => None,
@@ -1107,23 +1358,28 @@ impl Op {
     }
 }
 
-impl BatchStep {
+impl Op {
     /// Whether each answer it names is one a step of `earlier` gives.
     fn names_earlier(&self, earlier: &[Self]) -> bool {
-        let kind = |place: StepPlace| earlier.get(usize::from(place.0)).map(|step| step.op.kind());
-        let mut points = self.op.points();
-        let mut holds = match self.when.as_ref().map(|when| &when.test) {
-            Some(Holds::Step { on, check }) => kind(*on).is_some_and(|kind| kind.answers(*check)),
-            Some(Holds::NotAfter { point, than }) => {
-                points.extend([point, than]);
-                true
-            }
-            None => true,
+        let kind = |place: StepPlace| earlier.get(usize::from(place.0)).map(Self::kind);
+        let answers =
+            |holds: &StepHolds| kind(holds.on).is_some_and(|kind| kind.answers(holds.check));
+        let mut points = self.points();
+        let mut holds = match self.when() {
+            When::Always => true,
+            When::Step(when) => answers(&when.test),
+            When::Text(when) => match &when.test {
+                Holds::Step(holds) => answers(holds),
+                Holds::NotAfter { point, than } => {
+                    points.extend([point, than]);
+                    true
+                }
+            },
         };
-        if let Some(Subject::Result(of) | Subject::Item { of, .. }) = self.op.subject() {
+        if let Some(Subject::Result(of) | Subject::Item { of, .. }) = self.subject() {
             holds &= kind(*of).is_some_and(OpKind::gives_nodes);
         }
-        match &self.op {
+        match self {
             Op::ReadColours(step) => {
                 holds &= kind(step.screen) == Some(OpKind::Visible)
                     && kind(step.top) == Some(OpKind::ReadText);
@@ -1204,6 +1460,8 @@ pub struct Results {
 
 names_no_ids!(
     Check,
+    Condition,
+    StepHolds,
     Filters,
     FoundText,
     Located,

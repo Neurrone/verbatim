@@ -397,7 +397,14 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   `Handle`, which reads that step's answer, of that step's type, once, and by
   which a later step names it. The
   list of steps in `batch.rs` generates the step, the kind and the answer
-  together, so a step and its answer cannot disagree.
+  together, so a step and its answer cannot disagree. It also gives each step
+  the kind of condition it takes (`Conditioned::Condition`), so a batch step,
+  `BatchStep<S>`, cannot hold one its step could not run: a step that stands
+  alone (`Follow`, `Ping`, `Barrier`) takes none (`Unconditioned`), a step
+  with no text tests an earlier step (`Condition`), and only a text step may
+  also compare two points of its text (`TextCondition`). The `compile_fail`
+  examples on `BatchStep`, `IsOneOf`'s `Candidates` (at least one node) and
+  the peer's own `WindowOf` (no class path) pin these.
 - `Step` and `Asks` are sealed, so a feature asks only what `step.rs` declares.
   The follow of the desktop and the changes of its filters are not among them:
   they are whole batches, `Batch::desktop` and `Batch::filters`, which Core's

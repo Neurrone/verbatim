@@ -200,21 +200,24 @@ impl<E: Clone> Outpost<E> {
                 self.reader.crew.give(self.reading, Job::Steps(run));
                 return;
             }
-            let outcome = match (run.unrun(), op) {
-                (Some(outcome), _) => outcome,
-                (None, Op::WaitForCaret(step)) => {
-                    let watch = Watch::new(step, now);
-                    let waiting = Request::Waiting(watch, Box::new(run));
-                    self.requests.insert(number, waiting);
-                    return;
+            let outcome = match op {
+                Op::WaitForCaret(step) => {
+                    if let Some(outcome) = run.unless(step.when.as_ref()) {
+                        outcome
+                    } else {
+                        let watch = Watch::new(step, now);
+                        let waiting = Request::Waiting(watch, Box::new(run));
+                        self.requests.insert(number, waiting);
+                        return;
+                    }
                 }
-                (None, Op::Ping(_)) => StepOutcome::Done(Done::Ping(self.reader.vitals())),
-                (None, Op::Barrier(_)) => {
+                Op::Ping(_) => StepOutcome::Done(Done::Ping(self.reader.vitals())),
+                Op::Barrier(_) => {
                     self.requests.insert(number, Request::Held(Box::new(run)));
                     return;
                 }
                 // A change of the desktop's follow, which is the listener's.
-                (None, _) => StepOutcome::Refused(StepRefusal::Unsupported),
+                _ => StepOutcome::Refused(StepRefusal::Unsupported),
             };
             run.answer(outcome);
         }

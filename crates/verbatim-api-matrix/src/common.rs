@@ -9,11 +9,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::batch::{EffectTest, MAX_BOUND_US, MIN_POLL_US, WindowOf};
+use verbatim_model::batch::{EffectTest, MAX_BOUND_US, MIN_POLL_US};
 use verbatim_model::peer::Bound;
 use verbatim_model::peer::batch::{
-    Ancestors, Batch, BatchStep, Caret, CaretWait, Done, Op, Point, Read, ReadText, Redirect,
-    Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd,
+    Ancestors, Batch, Caret, CaretWait, Done as StepDone, Op, Point, Read, ReadText, Redirect,
+    Related, Relation, StepOutcome, StepPlace, Subject, WaitForCaret, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::ids::{Baseline, IdRef, NamesIds, Node};
@@ -26,7 +26,7 @@ use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{Job, Look, Outcome, Registering, Worker};
 use verbatim_reader_windows::events::{Deliver, Hearing};
 use verbatim_reader_windows::platform::{CallsOnly, Element, WinPlatform};
-use verbatim_reader_windows::worker::{Lease, ToWorker, spawn};
+use verbatim_reader_windows::worker::{Done, Lease, ToWorker, spawn};
 use verbatim_uia::Mta;
 
 /// The longest a test waits for mockapp to answer.
@@ -344,10 +344,6 @@ fn quiet(mta: &Mta) -> Hearing {
 
 /// `steps` as a batch, each run when the ones it names are done.
 pub fn batch(steps: Vec<Op>) -> Batch {
-    let steps = steps
-        .into_iter()
-        .map(|op| BatchStep { op, when: None })
-        .collect();
     Batch::new(steps).expect("a batch the model accepts")
 }
 
@@ -443,7 +439,7 @@ pub fn property(app: &MockApp, child: Child, id: PropertyId) -> Option<PropertyV
     steps.push(read(subject, &[id]));
     let mut outcomes = reader.keep(steps);
     let node = match outcomes.last() {
-        Some(StepOutcome::Done(Done::Read(node))) => node,
+        Some(StepOutcome::Done(StepDone::Read(node))) => node,
         other => panic!("not a read's answer: {other:?}"),
     };
     let answer = node.values.answer(id);
@@ -469,7 +465,7 @@ pub fn reached(
     }
     let outcomes = run(steps);
     let subject = match outcomes.last() {
-        Some(StepOutcome::Done(Done::Related(nodes))) => match nodes.as_slice() {
+        Some(StepOutcome::Done(StepDone::Related(nodes))) => match nodes.as_slice() {
             [node] => Subject::Node(node.node.clone()),
             nodes => panic!("{child:?} was reached as {nodes:?}"),
         },
@@ -510,7 +506,7 @@ pub fn hung(app: &mut MockApp, child: Child, op: impl Fn(Subject) -> Op) -> (Str
     let mut outcomes = run.finish().into_iter();
     let first = outcomes.next().expect("the first step's outcome");
     assert!(
-        matches!(first, StepOutcome::Done(Done::Read(_))),
+        matches!(first, StepOutcome::Done(StepDone::Read(_))),
         "the first step, before the hold: {first:?}"
     );
     let second = outcomes.next().expect("the held step's outcome");
@@ -535,8 +531,9 @@ pub fn abandoned(
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
-    let send = move |_: WorkerId, outcome: Outcome<Element>| {
-        answers.send(outcome).expect("the test waits");
+    let send = move |_: WorkerId, done: Done| match done {
+        Done::Ran(outcome) => answers.send(outcome).expect("the test waits"),
+        Done::Unstarted(error) => panic!("the worker did not start: {error}"),
     };
     let hearing = quiet(&Mta::join().expect("the apartment"));
     let platform = (CallsOnly, hearing);
@@ -615,7 +612,7 @@ pub fn wait_for_caret(subject: Subject, from: IdRef<Baseline>) -> Op {
 
 /// The baseline a caret step's answer holds.
 pub fn baseline(outcome: &StepOutcome) -> IdRef<Baseline> {
-    let StepOutcome::Done(Done::Caret(at)) = outcome else {
+    let StepOutcome::Done(StepDone::Caret(at)) = outcome else {
         panic!("not a caret's answer: {outcome:?}");
     };
     at.held.clone()
@@ -694,7 +691,7 @@ pub fn lines(subject: Subject) -> Op {
 /// When the step did not answer a read.
 pub fn values(outcome: &StepOutcome) -> Vec<Option<PropertyValue>> {
     match outcome {
-        StepOutcome::Done(Done::Read(node)) => node
+        StepOutcome::Done(StepDone::Read(node)) => node
             .values
             .0
             .iter()
@@ -712,7 +709,7 @@ pub fn values(outcome: &StepOutcome) -> Vec<Option<PropertyValue>> {
 /// When the step did not answer a walk.
 pub fn ancestry(outcome: &StepOutcome) -> (Vec<Vec<Option<PropertyValue>>>, WalkEnd) {
     match outcome {
-        StepOutcome::Done(Done::Ancestors(ancestry)) => (
+        StepOutcome::Done(StepDone::Ancestors(ancestry)) => (
             ancestry
                 .ancestors
                 .iter()
@@ -775,7 +772,7 @@ pub fn node_of(
     }
     let outcomes = run(vec![read(again(subject), &[PropertyId::Name])]);
     let node = match outcomes.last() {
-        Some(StepOutcome::Done(Done::Read(read))) => read.node.clone(),
+        Some(StepOutcome::Done(StepDone::Read(read))) => read.node.clone(),
         other => panic!("{subject:?} was not read: {other:?}"),
     };
     (node, outcomes)

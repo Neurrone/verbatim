@@ -14,7 +14,7 @@ use verbatim_model::request::FollowGroup;
 use verbatim_model::tell::{AcceptanceFacts, Payload, TellWindow};
 use verbatim_model::{Pid, TextDetails, TextUnit};
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
 use verbatim_reader_rules_rewrite::event::{About, Heard, Object};
 use verbatim_reader_rules_rewrite::platform::{Platform, Transit};
 use verbatim_reader_rules_rewrite::world::{Element, stepping};
@@ -55,7 +55,7 @@ const MOST_JOBS: usize = 1_000;
 
 /// Reads the line at a point.
 pub fn read_text(subject: Subject, at: Point) -> Op {
-    Op::ReadText(Box::new(ReadText {
+    Op::ReadText(BatchStep::boxed(ReadText {
         subject,
         at,
         movement: None,
@@ -70,14 +70,14 @@ pub fn read_text(subject: Subject, at: Point) -> Op {
 
 /// Reads the focus for a reference to it alone.
 pub fn focus() -> Op {
-    Op::Read(Box::new(Read {
+    Op::Read(BatchStep::boxed(Read {
         subject: Subject::Focus(Sealed::fixture()),
         set: Vec::new(),
     }))
 }
 
 pub fn follow(node: &IdRef) -> Op {
-    Op::Follow(Box::new(Follow {
+    Op::Follow(BatchStep::boxed(Follow {
         of: Followed::Object {
             node: node.clone(),
             group: FollowGroup::Base,
@@ -146,7 +146,7 @@ impl Served {
         self.work();
     }
 
-    pub fn send(&mut self, number: u64, steps: Vec<BatchStep>) {
+    pub fn send(&mut self, number: u64, steps: Vec<Op>) {
         let batch = self.bench.batch(number, steps);
         self.input(Input::Core(batch));
     }
@@ -155,7 +155,7 @@ impl Served {
     /// job of its steps and the answer.
     #[must_use = "a test asserts every effect"]
     #[track_caller]
-    pub fn ask(&mut self, number: u64, steps: Vec<BatchStep>) -> Vec<Done> {
+    pub fn ask(&mut self, number: u64, steps: Vec<Op>) -> Vec<Done> {
         let (done, rest) = self.ask_and(number, steps);
         its_job(number, &rest);
         done
@@ -178,7 +178,7 @@ impl Served {
     /// the job of its steps among them, for the test to assert.
     #[must_use = "a test asserts every effect"]
     #[track_caller]
-    pub fn ask_and(&mut self, number: u64, steps: Vec<BatchStep>) -> (Vec<Done>, Vec<Did>) {
+    pub fn ask_and(&mut self, number: u64, steps: Vec<Op>) -> (Vec<Done>, Vec<Did>) {
         self.send(number, steps);
         self.work();
         self.bench.result_and(number)
@@ -207,7 +207,7 @@ impl Served {
     #[must_use = "a test asserts every effect"]
     #[track_caller]
     pub fn focus_and(&mut self, number: u64) -> (IdRef, Vec<Did>) {
-        let (mut done, rest) = self.ask_and(number, vec![step(focus())]);
+        let (mut done, rest) = self.ask_and(number, vec![focus()]);
         match done.pop() {
             Some(Done::Read(read)) if done.is_empty() => (read.node, rest),
             read => panic!("{read:?} after {done:?}"),
@@ -216,7 +216,7 @@ impl Served {
 
     /// Opens the follow `number` of `node`.
     pub fn follow(&mut self, number: u64, node: &IdRef) {
-        self.send(number, vec![step(follow(node))]);
+        self.send(number, vec![follow(node)]);
         self.work();
     }
 

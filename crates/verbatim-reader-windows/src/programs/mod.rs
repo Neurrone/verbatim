@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
-use verbatim_model::peer::batch::{Batch, BatchStep, Op, Point, Subject};
+use verbatim_model::peer::batch::{Batch, Op, Point, Subject, When};
 use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::text_range_unit;
 use verbatim_reader_rules_rewrite::execute::{Imported, Raw, Segment};
@@ -222,7 +222,7 @@ fn plan_and_run<M: Programs>(
         }
         last = Some(place);
         // A program ends after an act.
-        if matches!(step.op, Op::Select(_)) {
+        if matches!(step, Op::Select(_)) {
             break;
         }
     }
@@ -231,7 +231,7 @@ fn plan_and_run<M: Programs>(
     };
     // As the calls do: an act once its request's due has passed fails it
     // and every step after it.
-    if matches!(step.op, Op::Select(_)) && !segment.may_act(platform) {
+    if matches!(step, Op::Select(_)) && !segment.may_act(platform) {
         return Some(Next::Calls(first));
     }
     Some(Next::Program(Box::new(plan.run(
@@ -243,11 +243,11 @@ fn plan_and_run<M: Programs>(
 }
 
 /// The subject of a step a program may run, if it is one.
-fn fusable(step: &BatchStep) -> Option<&Subject> {
-    if step.when.is_some() || table::row(step.op.kind()).is_none() {
+fn fusable(step: &Op) -> Option<&Subject> {
+    if !matches!(step.when(), When::Always) || table::row(step.kind()).is_none() {
         return None;
     }
-    match &step.op {
+    match step {
         // PERF(port): a caret read that adopts another element when its
         // own has no text runs by calls.
         Op::Caret(caret) => caret.adopt.is_none().then_some(&caret.subject),
@@ -321,13 +321,13 @@ impl Plan {
         platform: &mut WinPlatform<M>,
         segment: &mut Segment<'_, WinPlatform<M>>,
         of: &Imported<WinPlatform<M>>,
-        step: &BatchStep,
+        step: &Op,
     ) -> bool {
-        let Some(row) = table::row(step.op.kind()) else {
+        let Some(row) = table::row(step.kind()) else {
             return false;
         };
         let ranges = self.ranges.len();
-        let shape = self.shape(platform, segment, of, &step.op);
+        let shape = self.shape(platform, segment, of, step);
         let cost = shape.map(|shape| self.cost.saturating_add(row.worst(shape.units())));
         match (shape, cost) {
             (Some(shape), Some(cost)) if cost <= table::LIMIT => {

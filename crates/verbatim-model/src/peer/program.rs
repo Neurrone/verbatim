@@ -1,9 +1,11 @@
 //! A program as every message names it: by its run, read once by the reader
 //! that names it (`docs/design/protocol.md`, change 19).
 
+use std::num::NonZeroUsize;
+
 use serde::{Deserialize, Serialize};
 
-use super::ids::names_no_ids;
+use super::ids::{NamesIds, SeenRef, names_no_ids};
 use crate::{Pid, WindowHandle};
 
 /// One run of a process: its id and its creation time, which tells it from a
@@ -170,26 +172,55 @@ pub struct NodeWindow {
 
 names_no_ids!(NodeWindow);
 
-/// A list with at least one item.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<T>", into = "Vec<T>")]
-pub struct NonEmpty<T: Clone>(Vec<T>);
+/// A list with at least one item. On the wire it is a list, whose empty form
+/// does not decode (`docs/design/protocol.md`, change 16).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "Vec<T>")]
+pub struct NonEmpty<T> {
+    first: T,
+    rest: Vec<T>,
+}
 
-impl<T: Clone> NonEmpty<T> {
+impl<T> NonEmpty<T> {
     /// `items`, `None` when there are none.
     #[must_use]
     pub fn new(items: Vec<T>) -> Option<Self> {
-        (!items.is_empty()).then_some(Self(items))
+        let mut items = items.into_iter();
+        let first = items.next()?;
+        Some(Self {
+            first,
+            rest: items.collect(),
+        })
     }
 
-    /// The items.
+    /// The one item of a list of one.
     #[must_use]
-    pub fn items(&self) -> &[T] {
-        &self.0
+    pub const fn one(first: T) -> Self {
+        Self {
+            first,
+            rest: Vec::new(),
+        }
+    }
+
+    /// The first item.
+    #[must_use]
+    pub const fn first(&self) -> &T {
+        &self.first
+    }
+
+    /// The items, in order.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        std::iter::once(&self.first).chain(&self.rest)
+    }
+
+    /// How many items it has, at least 1.
+    #[must_use]
+    pub fn len(&self) -> NonZeroUsize {
+        NonZeroUsize::MIN.saturating_add(self.rest.len())
     }
 }
 
-impl<T: Clone> TryFrom<Vec<T>> for NonEmpty<T> {
+impl<T> TryFrom<Vec<T>> for NonEmpty<T> {
     type Error = &'static str;
 
     fn try_from(items: Vec<T>) -> Result<Self, Self::Error> {
@@ -197,8 +228,24 @@ impl<T: Clone> TryFrom<Vec<T>> for NonEmpty<T> {
     }
 }
 
-impl<T: Clone> From<NonEmpty<T>> for Vec<T> {
+impl<T> From<NonEmpty<T>> for Vec<T> {
     fn from(list: NonEmpty<T>) -> Self {
-        list.0
+        let mut items = Vec::with_capacity(list.rest.len().saturating_add(1));
+        items.push(list.first);
+        items.extend(list.rest);
+        items
+    }
+}
+
+impl<T: Serialize> Serialize for NonEmpty<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
+    }
+}
+
+impl<T: NamesIds> NamesIds for NonEmpty<T> {
+    fn names_ids(&mut self, seen: &mut SeenRef<'_>) {
+        self.first.names_ids(seen);
+        self.rest.names_ids(seen);
     }
 }

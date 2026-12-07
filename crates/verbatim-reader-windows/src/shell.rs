@@ -488,7 +488,11 @@ fn exit_code(ending: &Ending) -> ReaderEnd {
             ReaderEnd::Defect
         }
         Ending::WorkerUnstarted(worker, error) => {
-            tracing::error!(worker = worker.0, error, "a worker could not start; the reader ends");
+            tracing::error!(
+                worker = worker.0,
+                error,
+                "a worker could not start; the reader ends"
+            );
             ReaderEnd::StartFailed
         }
     }

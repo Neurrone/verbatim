@@ -17,9 +17,8 @@ use verbatim_model::matcher::Matcher;
 use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::Point;
 use verbatim_model::peer::batch::{
-    Ancestry, Batch, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
-    NodeRead, Op, Order, StepOutcome, StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk,
-    WalkEnd,
+    Ancestry, Batch, Descendant, Descended, Done, Followed, Holds, Missing, NodeRead, Op, Order,
+    StepOutcome, StepPlace, StepRefusal, Subject, Tested, Verdict, View, Walk, WalkEnd, When,
 };
 use verbatim_model::peer::{Bound, Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
@@ -146,7 +145,7 @@ impl<R> ProgramReads<R> {
     ///
     /// The first [`Misread`] found; then nothing is taken.
     pub(crate) fn parse(
-        steps: &[BatchStep],
+        steps: &[Op],
         next: usize,
         (first, last): (usize, usize),
         reads: Vec<Raw<R>>,
@@ -173,10 +172,7 @@ impl<R> ProgramReads<R> {
             });
         }
         let places = (first..).zip(taken.iter().zip(&reads));
-        if let Some((place, _)) = places
-            .into_iter()
-            .find(|(_, (step, raw))| !raw.reads(&step.op))
-        {
+        if let Some((place, _)) = places.into_iter().find(|(_, (step, raw))| !raw.reads(step)) {
             return Err(Misread::OtherKind(place));
         }
         Ok(Self { reads })
@@ -248,11 +244,11 @@ const UNSUPPORTED: Unanswered = Unanswered::Refused(StepRefusal::Unsupported);
 
 impl<P: Platform> Segment<'_, P> {
     /// The steps it runs.
-    pub fn steps(&self) -> impl Iterator<Item = &BatchStep> {
+    pub fn steps(&self) -> impl Iterator<Item = &Op> {
         let steps = self.run.batch.steps().iter().skip(self.run.place());
         steps.enumerate().map_while(|(place, step)| {
-            let begins = place > 0 && acts(&step.op);
-            (of_worker(&step.op) && !begins).then_some(step)
+            let begins = place > 0 && acts(step);
+            (of_worker(step) && !begins).then_some(step)
         })
     }
 
@@ -294,7 +290,7 @@ impl<P: Platform> Segment<'_, P> {
         let batch = Arc::clone(&self.run.batch);
         let steps = batch.steps().iter().skip(self.run.place());
         for step in steps.take(count) {
-            if acts(&step.op) && !self.may_act(platform) {
+            if acts(step) && !self.may_act(platform) {
                 self.run.fail_rest();
                 return;
             }
@@ -368,7 +364,7 @@ impl<P: Platform> Segment<'_, P> {
         let steps = batch.steps().iter().skip(first);
         for (step, raw) in steps.zip(reads.reads) {
             let mut found = Found::default();
-            let outcome = match self.assemble(&step.op, of.0.window.clone(), raw, &mut found) {
+            let outcome = match self.assemble(step, of.0.window.clone(), raw, &mut found) {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unanswered) => unanswered.into(),
             };
@@ -389,7 +385,7 @@ impl<P: Platform> Segment<'_, P> {
         let batch = Arc::clone(&self.run.batch);
         let step = batch.steps().get(self.run.place());
         let step = step.ok_or(Unfound(Unanswered::Skipped))?;
-        self.gather(platform, &step.op)
+        self.gather(platform, step)
             .map(|(_, raw)| raw)
             .map_err(Unfound)
     }
@@ -413,21 +409,26 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// Whether a step's condition lets it run.
-    fn runs(&mut self, platform: &mut P, op: &Op, when: &Condition) -> Answered<bool> {
-        let holds = match &when.test {
-            Holds::Step { on, .. } => match self.run.holds(*on) {
-                Some(holds) => holds,
-                None => return Ok(false),
+    fn runs(&mut self, platform: &mut P, op: &Op) -> Answered<bool> {
+        let (holds, negated) = match op.when() {
+            When::Always => return Ok(true),
+            When::Step(when) => (self.run.holds(when.test.on), when.negated),
+            When::Text(when) => match &when.test {
+                Holds::Step(test) => (self.run.holds(test.on), when.negated),
+                Holds::NotAfter { point, than } => {
+                    // Only a text step takes this test, and each names its text.
+                    let Some(subject) = op.subject() else {
+                        return Err(UNSUPPORTED);
+                    };
+                    let node = self.one(platform, subject)?;
+                    let order = self.order(platform, &node, (point, than))?;
+                    (Some(order != Order::After), when.negated)
+                }
             },
-            Holds::NotAfter { point, than } => {
-                let Some(subject) = op.subject() else {
-                    return Err(UNSUPPORTED);
-                };
-                let node = self.one(platform, subject)?;
-                self.order(platform, &node, (point, than))? != Order::After
-            }
         };
-        Ok(holds != when.negated)
+        // Nothing is known of a step refused, failed or skipped, so neither
+        // its test nor its negation holds.
+        Ok(holds.is_some_and(|holds| holds != negated))
     }
 
     /// Gives `subject` the keyboard focus, by its own API's call.
@@ -440,13 +441,11 @@ impl<P: Platform> Segment<'_, P> {
         Ok(())
     }
 
-    fn step(&mut self, platform: &mut P, step: &BatchStep, found: &mut Found) -> Answered<Done> {
-        if let Some(when) = &step.when
-            && !self.runs(platform, &step.op, when)?
-        {
+    fn step(&mut self, platform: &mut P, op: &Op, found: &mut Found) -> Answered<Done> {
+        if !self.runs(platform, op)? {
             return Err(Unanswered::Skipped);
         }
-        Ok(match &step.op {
+        Ok(match op {
             Op::Read(step) => {
                 let subject = self.one_reached(platform, &step.subject)?;
                 Done::Read(self.read(platform, subject, &step.set, found)?)
@@ -532,9 +531,7 @@ impl<P: Platform> Segment<'_, P> {
         step: &verbatim_model::peer::batch::IsOneOf,
     ) -> Answered<Option<u32>> {
         let node = self.one(platform, &step.subject)?;
-        let equal = step.equal.iter().map(|name| (name, false));
-        let names = equal.chain(step.at_address.iter().map(|name| (name, true)));
-        for (place, (name, at_address)) in (0..).zip(names) {
+        for (place, (name, at_address)) in (0..).zip(step.candidates.iter()) {
             // A node no longer kept, or a window's object gone, is none the
             // subject is; a fetch not made fails the step, which compared
             // nothing.
@@ -634,33 +631,30 @@ impl<P: Platform> Segment<'_, P> {
                 which,
                 backend,
                 visible,
-            } => {
-                let found = self.finder(platform).window(which, *backend, *visible);
-                found.ok_or(UNSUPPORTED)?
-            }
+            } => self.finder(platform).window(*which, *backend, *visible),
             Subject::Focus(_) => self.finder(platform).focus().map(Reached::Node),
         };
         Ok(vec![found?])
     }
 
-    /// What a kept id names, checked to be still there; a window's own
-    /// object is checked by its window's place, as an MSAA node is, and not
-    /// fetched. One whose check fails, however it fails, names nothing now.
-    #[expect(
-        clippy::map_err_ignore,
-        reason = "the existing rule: a kept id whose window check fails, gone, failed or refused, is answered as an id no longer there"
-    )]
+    /// What a kept id names now, checked to still be there; a window's own
+    /// object is not fetched. A check that found it gone names nothing now;
+    /// one that failed or was refused learnt nothing, so the step fails.
     fn by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Reached<P>> {
+        let kept = |error| match error {
+            CallError::Gone => GONE,
+            CallError::Failed | CallError::Refused => Unanswered::Failed,
+        };
         let reached = match self.held(name.id()) {
             Some(Held::Node(node)) => {
-                self.finder(platform).still(&node).map_err(|_| GONE)?;
+                self.finder(platform).still(&node).map_err(kept)?;
                 Reached::Node(node)
             }
             Some(Held::Window(window)) => {
                 let still = self
                     .finder(platform)
                     .still_at(&window.window, &window.class);
-                still.map_err(|_| GONE)?;
+                still.map_err(kept)?;
                 Reached::Window(window)
             }
             _ => return Err(GONE),

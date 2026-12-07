@@ -8,7 +8,7 @@ use std::num::NonZeroU64;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Batch, BatchStep, Done, Followed, Missing, NodeRead, Op, Results, StepOutcome, Subject, Vitals,
+    Batch, Done, Followed, Missing, NodeRead, Op, Results, StepOutcome, Subject, Vitals,
 };
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
@@ -119,7 +119,7 @@ pub(crate) enum Does {
 }
 
 fn follows(batch: &Batch) -> bool {
-    matches!(batch.steps(), [BatchStep { op, .. }] if matches!(op, Op::Follow(_)))
+    matches!(batch.steps(), [Op::Follow(_)])
 }
 
 /// The object the step `op` names.
@@ -462,13 +462,13 @@ impl Fake {
     }
 
     fn ask(&mut self, number: RequestNumber, batch: Batch) {
-        let pings = matches!(batch.steps(), [BatchStep { op, .. }] if matches!(op, Op::Ping(_)));
+        let pings = matches!(batch.steps(), [Op::Ping(_)]);
         if pings && !self.is(Wrong::PingsItsWorker) {
             self.ran(number, &batch, false);
         } else if follows(&batch) {
             self.begin(Place::Registering, Job::Batch(number, batch));
         } else {
-            let mut named = batch.steps().iter().filter_map(|step| names(&step.op));
+            let mut named = batch.steps().iter().filter_map(names);
             let of = named.find_map(|id| self.elements.get(&id));
             let place = Place::Reading(of.map_or(Pid(0), |(_, pid)| *pid));
             self.begin(place, Job::Batch(number, batch));
@@ -507,7 +507,7 @@ impl Fake {
             self.does.push(Does::Send(again));
         }
         let steps = batch.steps().iter();
-        let steps = steps.map(|step| self.did_step(&step.op, gone)).collect();
+        let steps = steps.map(|step| self.did_step(step, gone)).collect();
         self.send(fixtures::ended(number, Outcome::Result(Results { steps })));
     }
 

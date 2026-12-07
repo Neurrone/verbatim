@@ -395,7 +395,7 @@ impl Replay {
     fn reader(&mut self, id: PeerGeneration, given: Given) {
         if let Given::Message(ToPeer::Ask(ask)) = &given
             && let Asked::Batch(batch) = &ask.ask
-            && let Some(Op::Follow(step)) = batch.steps().first().map(|step| &step.op)
+            && let Some(Op::Follow(step)) = batch.steps().first()
         {
             self.watch(id, &step.of);
         }
@@ -642,12 +642,7 @@ impl Replay {
             }
             Asked::Listen => {}
             Asked::Batch(batch) => {
-                let [Op::Ping(_)] = batch
-                    .steps()
-                    .iter()
-                    .map(|step| &step.op)
-                    .collect::<Vec<_>>()[..]
-                else {
+                let [Op::Ping(_)] = batch.steps() else {
                     self.stop(batch);
                 };
                 let well = Done::Ping(Vitals {

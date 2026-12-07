@@ -6,8 +6,8 @@
 use std::marker::PhantomData;
 
 use super::batch::{
-    self, Ancestry, CaretAt, Chunks, Descended, Done, Malformed, Moved, NodeRead, Op, Order,
-    SentenceMoved, Tested, VisibleText, Walk, WalkEnd,
+    self, Ancestry, BatchStep, CaretAt, Chunks, Conditioned, Descended, Done, Guard, Malformed,
+    Moved, NodeRead, Op, Order, SentenceMoved, Tested, VisibleText, Walk, WalkEnd,
 };
 use super::failure::StepFailed;
 use super::identity::Identity;
@@ -43,8 +43,9 @@ pub(super) mod sealed {
 ///
 /// impl Step for Mine {
 ///     type Answer = ();
+///     type Condition = verbatim_model::peer::batch::Condition;
 ///
-///     fn op(self) -> Op {
+///     fn op(self, _when: Option<Self::Condition>) -> Op {
 ///         self.0
 ///     }
 ///
@@ -57,8 +58,11 @@ pub trait Step: Sized + sealed::Sealed {
     /// What it answers.
     type Answer: Send + 'static;
 
-    /// The step as it travels.
-    fn op(self) -> Op;
+    /// The condition its kind takes.
+    type Condition: Guard;
+
+    /// The step as it travels, run when `when` holds.
+    fn op(self, when: Option<Self::Condition>) -> Op;
 
     /// Its answer, parsed once.
     ///
@@ -83,9 +87,10 @@ impl<S> sealed::Sealed for If<S> {}
 
 impl<S: Step> Step for If<S> {
     type Answer = Option<S::Answer>;
+    type Condition = S::Condition;
 
-    fn op(self) -> Op {
-        self.0.op()
+    fn op(self, when: Option<Self::Condition>) -> Op {
+        self.0.op(when)
     }
 
     fn parse(done: Done) -> Result<Option<S::Answer>, Malformed> {
@@ -105,9 +110,10 @@ impl sealed::Sealed for CaretWatch {}
 
 impl Step for CaretWatch {
     type Answer = batch::Waited;
+    type Condition = <WaitForCaret as Conditioned>::Condition;
 
-    fn op(self) -> Op {
-        self.0.into()
+    fn op(self, when: Option<Self::Condition>) -> Op {
+        BatchStep { step: self.0, when }.into()
     }
 
     fn parse(done: Done) -> Result<batch::Waited, Malformed> {
@@ -126,9 +132,10 @@ macro_rules! plain {
 
             impl Step for $step {
                 type Answer = $answer;
+                type Condition = <$step as Conditioned>::Condition;
 
-                fn op(self) -> Op {
-                    self.into()
+                fn op(self, when: Option<Self::Condition>) -> Op {
+                    BatchStep { step: self, when }.into()
                 }
 
                 fn parse(done: Done) -> Result<$answer, Malformed> {
@@ -189,13 +196,14 @@ impl<S> sealed::Sealed for Read<S> {}
 
 impl<S: PropertySet> Step for Read<S> {
     type Answer = S;
+    type Condition = <batch::Read as Conditioned>::Condition;
 
-    fn op(self) -> Op {
-        batch::Read {
+    fn op(self, when: Option<Self::Condition>) -> Op {
+        let step = batch::Read {
             subject: self.subject,
             set: with_identity::<S>(),
-        }
-        .into()
+        };
+        BatchStep { step, when }.into()
     }
 
     fn parse(done: Done) -> Result<S, Malformed> {
@@ -211,9 +219,10 @@ impl<S> sealed::Sealed for ReadNode<S> {}
 
 impl<S: PropertySet> Step for ReadNode<S> {
     type Answer = Found<S>;
+    type Condition = <Read<S> as Step>::Condition;
 
-    fn op(self) -> Op {
-        self.0.op()
+    fn op(self, when: Option<Self::Condition>) -> Op {
+        self.0.op(when)
     }
 
     fn parse(done: Done) -> Result<Found<S>, Malformed> {
@@ -289,15 +298,16 @@ macro_rules! walks {
 
             impl<S: PropertySet> Step for $step<S> {
                 type Answer = $answer;
+                type Condition = <batch::$step as Conditioned>::Condition;
 
-                fn op(self) -> Op {
-                    batch::$step {
+                fn op(self, when: Option<Self::Condition>) -> Op {
+                    let step = batch::$step {
                         subject: self.subject,
                         $( $field: self.$field, )+
                         $($( $sent: Vec::new(), )+)?
                         set: with_identity::<S>(),
-                    }
-                    .into()
+                    };
+                    BatchStep { step, when }.into()
                 }
 
                 fn parse(done: Done) -> Result<$answer, Malformed> {

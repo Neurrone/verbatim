@@ -89,7 +89,7 @@ fn compare(
         stopped,
     } = ran;
     let batch = segment.batch();
-    let kind = |place: usize| batch.steps()[place].op.kind();
+    let kind = |place: usize| batch.steps()[place].kind();
     let kinds = (first..=last).map(kind).collect();
     seen.programs.push((
         kinds,

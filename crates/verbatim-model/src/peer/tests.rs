@@ -3,8 +3,8 @@
 mod steps;
 
 use super::batch::{
-    self, Ancestry, BatchStep, Check, Condition, Done, Holds, Malformed, Point, PointOf, Sealed,
-    StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
+    self, Ancestry, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, Sealed,
+    StepHolds, StepOutcome, StepPlace, StepRefusal, Subject, WalkEnd,
 };
 use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
 use super::plan::{Asks, Plan};
@@ -110,15 +110,15 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     let until = r#""until":[{"Node":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}]"#;
     let walk = |include| {
         format!(
-            r#""depth":6,"include_subject":{include},"verdicts":[{{"window":9,"backend":"Msaa"}}],{set}}}}},"when":null}}]}}"#
+            r#""depth":6,"include_subject":{include},"verdicts":[{{"window":9,"backend":"Msaa"}}],{set}}}}}}}]}}"#
         )
     };
     let completion_text = format!(
-        r#"{{"steps":[{{"op":{{"Read":{{"subject":"Focus",{set}}}}},"when":null}},{{"op":{{"Ancestors":{{"subject":{{"Window":{{"which":{{"Handle":5}},"backend":"Msaa","visible":false}}}},{until},{}"#,
+        r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus",{set}}}}}}},{{"Ancestors":{{"step":{{"subject":{{"Window":{{"which":{{"Handle":5}},"backend":"Msaa","visible":false}}}},{until},{}"#,
         walk(true)
     );
     let object_text = format!(
-        r#"{{"steps":[{{"op":{{"Read":{{"subject":{{"Msaa":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},{set}}}}},"when":null}},{{"op":{{"Ancestors":{{"subject":{{"Result":0}},{until},{}"#,
+        r#"{{"steps":[{{"Read":{{"step":{{"subject":{{"Msaa":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},{set}}}}}}},{{"Ancestors":{{"step":{{"subject":{{"Result":0}},{until},{}"#,
         walk(false)
     );
     let parts = [
@@ -339,7 +339,7 @@ fn a_step_with_a_condition_answers_none_only_when_that_does_not_hold() {
         let mut plan = Plan::new();
         let ask = || step::Read::<Named>::of(Subject::Focus(Sealed::fixture()));
         let found = |on| Condition {
-            test: Holds::Step {
+            test: StepHolds {
                 on,
                 check: Check::Found,
             },
@@ -430,20 +430,15 @@ fn a_follow_is_alone_in_its_batch() {
     for of in follows {
         let follow = || batch::Op::from(batch::Follow { of: of() });
         let ping = || batch::Op::from(batch::Ping {});
-        assert!(batch::Batch::new(ops(vec![follow()])).is_ok());
+        assert!(batch::Batch::new(vec![follow()]).is_ok());
         for both in [vec![follow(), ping()], vec![ping(), follow()]] {
-            assert_eq!(refused(ops(both)), Malformed::StepCount);
+            assert_eq!(refused(both), Malformed::StepCount);
         }
     }
 }
 
-fn refused(steps: Vec<BatchStep>) -> Malformed {
+fn refused(steps: Vec<batch::Op>) -> Malformed {
     batch::Batch::new(steps).unwrap_err()
-}
-
-fn ops(ops: Vec<batch::Op>) -> Vec<BatchStep> {
-    let step = |op| BatchStep { op, when: None };
-    ops.into_iter().map(step).collect()
 }
 
 #[test]
@@ -451,7 +446,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
     let barrier = || batch::Op::from(batch::Barrier {});
     assert_eq!(refused(Vec::new()), Malformed::StepCount);
     assert_eq!(
-        refused(ops((0..17).map(|_| barrier()).collect())),
+        refused((0..17).map(|_| barrier()).collect()),
         Malformed::StepCount
     );
     let depth = batch::Ancestors {
@@ -462,7 +457,7 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
         verdicts: Vec::new(),
         set: Vec::new(),
     };
-    assert_eq!(refused(ops(vec![depth.into()])), Malformed::Bounds);
+    assert_eq!(refused(vec![depth.into()]), Malformed::Bounds);
     // A step's own answer, and one that gives no nodes.
     let after = |of| {
         batch::Op::from(batch::Activate {
@@ -473,28 +468,75 @@ fn a_batch_that_breaks_a_rule_is_never_made() {
         subject: Subject::Result(StepPlace(0)),
         set: Vec::new(),
     };
-    assert_eq!(refused(ops(vec![own.into()])), Malformed::StepNamed);
-    assert_eq!(
-        refused(ops(vec![barrier(), after(0)])),
-        Malformed::StepNamed
-    );
+    assert_eq!(refused(vec![own.into()]), Malformed::StepNamed);
+    assert_eq!(refused(vec![barrier(), after(0)]), Malformed::StepNamed);
     let locate = batch::Locate {
         subject: Subject::Focus(Sealed::fixture()),
         at: Point::Of(StepPlace(0), PointOf::ChunkEnd),
     };
     assert_eq!(
-        refused(ops(vec![barrier(), locate.into()])),
+        refused(vec![barrier(), locate.into()]),
         Malformed::StepNamed
     );
-    let mut conditional = ops(vec![barrier(), barrier()]);
-    conditional[1].when = Some(Condition {
-        test: Holds::Step {
+    // A barrier answers no test's match.
+    let when = Some(Condition {
+        test: StepHolds {
             on: StepPlace(0),
             check: Check::Matched,
         },
         negated: false,
     });
+    let step = batch::Read {
+        subject: Subject::Focus(Sealed::fixture()),
+        set: Vec::new(),
+    };
+    let conditional = vec![barrier(), BatchStep { step, when }.into()];
     assert_eq!(refused(conditional), Malformed::StepNamed);
+}
+
+/// A condition its step's kind does not take, a comparison of points on a
+/// step with no text or any condition on a step that stands alone, does not
+/// decode, as it cannot be written (`docs/design/protocol.md`, change 7).
+#[test]
+fn a_condition_its_step_does_not_take_does_not_decode() {
+    let not_after = r#"{"test":{"NotAfter":{"point":"Start","than":"End"}},"negated":false}"#;
+    let found = r#"{"test":{"Step":{"on":0,"check":"Found"}},"negated":false}"#;
+    let step = |op: &str, step: &str, when: &str| {
+        format!(
+            r#"{{"steps":[{{"Read":{{"step":{{"subject":{{"Focus":null}},"set":[]}}}}}},{{"{op}":{{"step":{step},"when":{when}}}}}]}}"#
+        )
+    };
+    let focus = r#"{"subject":{"Focus":null}}"#;
+    let read = r#"{"subject":{"Focus":null},"set":[]}"#;
+    // The same conditions on a text step decode.
+    for when in [not_after, found] {
+        let text = step("Visible", focus, when);
+        let decoded = serde_json::from_str::<batch::Batch>(&text);
+        assert!(decoded.is_ok(), "{text}: {decoded:?}");
+    }
+    for (op, step_text, when) in [
+        ("Read", read, not_after),
+        ("Read", read, found),
+        (
+            "Barrier",
+            "{}",
+            r#"{"test":{"on":0,"check":"Found"},"negated":false}"#,
+        ),
+    ] {
+        let text = step(op, step_text, when);
+        assert!(
+            serde_json::from_str::<batch::Batch>(&text).is_err(),
+            "{text}"
+        );
+    }
+    // A step with no text takes a test of an earlier step alone.
+    let text = step(
+        "Read",
+        read,
+        r#"{"test":{"on":0,"check":"Found"},"negated":false}"#,
+    );
+    let decoded = serde_json::from_str::<batch::Batch>(&text);
+    assert!(decoded.is_ok(), "{text}: {decoded:?}");
 }
 
 #[test]
@@ -746,9 +788,9 @@ fn a_question_after_a_key_begins_with_its_watch_about_the_subject_given() {
     assert_eq!(question.place(&watch), StepPlace(0));
     assert_eq!(question.place(&caret), StepPlace(1));
     let prepared = question.prepare((&node).into());
-    let kinds: Vec<_> = prepared.steps.iter().map(|step| step.op.kind()).collect();
+    let kinds: Vec<_> = prepared.steps.iter().map(batch::Op::kind).collect();
     assert_eq!(format!("{kinds:?}"), "[WaitForCaret, Caret]");
-    let watched = match &prepared.steps[0].op {
+    let watched = match &prepared.steps[0] {
         batch::Op::WaitForCaret(watch) => encoded(&watch.subject),
         other => panic!("{other:?}"),
     };

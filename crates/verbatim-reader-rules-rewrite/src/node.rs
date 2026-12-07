@@ -347,23 +347,21 @@ impl<P: Platform> Finder<'_, P> {
         self.node(Object::Uia(element))
     }
 
-    /// A window's own object; `None` for a kind of name not served. One
-    /// read through MSAA is not fetched until a step needs it.
+    /// A window's own object. One read through MSAA is not fetched until a
+    /// step needs it.
     pub(crate) fn window(
         &mut self,
-        which: &WindowOf,
+        which: WindowOf,
         backend: Backend,
         visible: bool,
-    ) -> Option<Call<Reached<P>>> {
+    ) -> Call<Reached<P>> {
         let window = match which {
-            WindowOf::Handle(window) => Some(*window),
-            WindowOf::TopLevelOf(window) => self.platform.ancestor(*window, Ancestor::Root),
+            WindowOf::Handle(window) => Some(window),
+            WindowOf::TopLevelOf(window) => self.platform.ancestor(window, Ancestor::Root),
             WindowOf::Focused => self.platform.foreground_thread().and_then(|all| all.focus),
             WindowOf::Foreground => self.platform.foreground(),
-            // TODO(port): windows found by their classes (the shell phase).
-            WindowOf::ClassPath(_) => return None,
         };
-        Some(window.ok_or(CallError::Gone).and_then(|window| {
+        window.ok_or(CallError::Gone).and_then(|window| {
             let facts = self.platform.window(window).ok_or(CallError::Gone)?;
             if visible && !facts.visible {
                 return Err(CallError::Gone);
@@ -380,7 +378,7 @@ impl<P: Platform> Finder<'_, P> {
                     Reached::Window(WindowNode { window, class })
                 }
             })
-        }))
+        })
     }
 
     /// An element's runtime id, `None` for one with none.

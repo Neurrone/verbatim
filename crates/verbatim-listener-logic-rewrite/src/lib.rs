@@ -279,7 +279,7 @@ impl<E: Clone> Listener<E> {
             }
             ToPeer::Ack(held) => self.reader.held(&held),
             ToPeer::Watch(runs) => {
-                for run in runs.items() {
+                for run in runs.iter() {
                     // A second watch of a run does nothing.
                     if self.watched.insert(*run) {
                         self.reader.effect(Effect::Await(*run));
@@ -307,14 +307,15 @@ impl<E: Clone> Listener<E> {
                 self.reader.end(run.number, ending);
                 return self.reader.crew.discard(slot, run);
             }
-            let outcome = match (run.unrun(), op) {
-                (None, Op::Follow(step)) => self.change(step),
-                (None, Op::Ping(_)) => Some(StepOutcome::Done(Done::Ping(self.reader.vitals()))),
-                (None, Op::Barrier(_)) => {
+            let outcome = match op {
+                Op::Follow(step) => self.change(step),
+                Op::Ping(_) => Some(StepOutcome::Done(Done::Ping(self.reader.vitals()))),
+                Op::Barrier(_) => {
                     let works = self.pending.until().is_some() || self.reader.crew.unfinished();
                     (!works).then_some(StepOutcome::Done(Done::Barrier(())))
                 }
-                (outcome, _) => outcome.or(Some(StepOutcome::Refused(StepRefusal::Unsupported))),
+                // The caret's watch, which is an outpost's.
+                _ => Some(StepOutcome::Refused(StepRefusal::Unsupported)),
             };
             let Some(outcome) = outcome else {
                 self.waiting.insert(run.number, (slot, run));

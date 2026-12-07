@@ -15,7 +15,7 @@ use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_model::WindowHandle;
-use verbatim_model::peer::batch::{Batch, BatchStep, Done, Op, StepOutcome};
+use verbatim_model::peer::batch::{Batch, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
     Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, Outcome as Ending,
@@ -88,12 +88,6 @@ impl Given {
             Job::Release(ids, elements) => Self::Release(ids.len(), elements.len()),
         }
     }
-}
-
-/// A step that always runs.
-#[must_use]
-pub const fn step(op: Op) -> BatchStep {
-    BatchStep { op, when: None }
 }
 
 /// A reader's workers, and what its root asked for.
@@ -234,7 +228,7 @@ impl Bench {
     ///
     /// When it is malformed.
     #[must_use]
-    pub fn batch(&self, number: u64, steps: Vec<BatchStep>) -> ToPeer {
+    pub fn batch(&self, number: u64, steps: Vec<Op>) -> ToPeer {
         ToPeer::Ask(Ask {
             number: request(number),
             due: Bound::Open,

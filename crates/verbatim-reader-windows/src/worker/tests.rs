@@ -2,7 +2,7 @@ use std::sync::mpsc;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::Bound;
-use verbatim_model::peer::batch::{Batch, BatchStep, Op, Read, Redirect, StepOutcome, Subject};
+use verbatim_model::peer::batch::{Batch, Op, Read, Redirect, StepOutcome, Subject};
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::MsaaIds;
@@ -30,15 +30,14 @@ fn reads() -> Job<crate::platform::Element> {
         object: OBJID_CLIENT,
         child: 0,
     };
-    let read = || BatchStep {
-        op: Op::Read(Box::new(Read {
+    let read = || {
+        Op::from(Read {
             subject: Subject::Msaa {
                 ids,
                 redirect: Redirect::No,
             },
             set: vec![PropertyId::Name],
-        })),
-        when: None,
+        })
     };
     let batch = Batch::new(vec![read(), read()]).expect("a batch");
     Job::Steps(Run::new(request(1), Bound::Open, batch))

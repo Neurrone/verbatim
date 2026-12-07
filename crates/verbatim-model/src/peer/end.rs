@@ -129,14 +129,8 @@ mod tests {
     #[test]
     fn other_codes_are_core_s_a_crash_or_unknown() {
         assert_eq!(ChildEnd::parse(ENDED_BY_CORE), ChildEnd::EndedByCore);
-        assert_eq!(
-            ChildEnd::parse(0xC000_0005),
-            ChildEnd::Crashed(0xC000_0005)
-        );
-        assert_eq!(
-            ChildEnd::parse(0x8000_0003),
-            ChildEnd::Crashed(0x8000_0003)
-        );
+        assert_eq!(ChildEnd::parse(0xC000_0005), ChildEnd::Crashed(0xC000_0005));
+        assert_eq!(ChildEnd::parse(0x8000_0003), ChildEnd::Crashed(0x8000_0003));
         assert_eq!(ChildEnd::parse(1), ChildEnd::Unknown(1));
         assert_eq!(ChildEnd::parse(2), ChildEnd::Unknown(2));
         assert_eq!(ChildEnd::parse(101), ChildEnd::Unknown(101));

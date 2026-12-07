@@ -2,12 +2,12 @@
 //! earlier answers it may name.
 
 use super::super::batch::{
-    Activate, Ancestors, Barrier, Batch, BatchStep, Before, Caret, CaretWait, Check, ComparePoints,
-    CompareSelection, Condition, Descendants, EffectTest, FindText, Holds, IsOneOf, Locate,
-    MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS,
+    Activate, Ancestors, Barrier, Batch, BatchStep, Before, Candidates, Caret, CaretWait, Check,
+    ComparePoints, CompareSelection, Condition, Descendants, EffectTest, FindText, Holds, IsOneOf,
+    Locate, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_NODES, MAX_UNITS,
     MAX_WHOLE_UNITS, MIN_POLL_US, Malformed, Move, MoveBySentence, Op, Point, PointOf, Read,
-    ReadColours, ReadRange, ReadText, Related, Sealed, Select, StepPlace, Subject, Test, Through,
-    View, Visible, WaitForCaret, Walk,
+    ReadColours, ReadRange, ReadText, Related, Sealed, Select, StepHolds, StepPlace, Subject, Test,
+    TextCondition, Through, View, Visible, WaitForCaret, Walk,
 };
 use super::super::fixtures::sent;
 use super::super::{Anchor, Baseline, IdRef};
@@ -126,10 +126,9 @@ fn earlier() -> Vec<Op> {
     ]
 }
 
-/// The batch of `op` after the earlier steps, run when `when` holds.
-fn after_them(op: Op, when: Option<Condition>) -> Result<Batch, Malformed> {
-    let earlier = earlier().into_iter().map(|op| BatchStep { op, when: None });
-    let steps = earlier.chain([BatchStep { op, when }]);
+/// The batch of `op` after the earlier steps.
+fn after_them(op: Op) -> Result<Batch, Malformed> {
+    let steps = earlier().into_iter().chain([op]);
     Batch::new(steps.collect())
 }
 
@@ -170,8 +169,7 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
         .into(),
         IsOneOf {
             subject: subject(),
-            equal: None,
-            at_address: Vec::new(),
+            candidates: Candidates::Equal(sent(9, 1), Vec::new()),
         }
         .into(),
         Activate { subject: subject() }.into(),
@@ -254,11 +252,11 @@ fn a_subject_is_an_earlier_answer_of_nodes() {
     assert_eq!(kinds.len(), 20, "every kind with a subject");
     for op in with_subject(READ) {
         let kind = op.kind();
-        assert_eq!(after_them(op, None).err(), None, "{kind:?}");
+        assert_eq!(after_them(op).err(), None, "{kind:?}");
     }
     for op in with_subject(BARRIER) {
         let kind = op.kind();
-        let refused = after_them(op, None).err();
+        let refused = after_them(op).err();
         assert_eq!(refused, Some(Malformed::StepNamed), "{kind:?}");
     }
 }
@@ -268,12 +266,12 @@ fn every_point_a_step_names_is_one_its_earlier_step_answers() {
     let caret = Point::Of(CARET, PointOf::Caret);
     for op in with_points(READ, &caret, &Point::Start) {
         let label = format!("{op:?}");
-        assert_eq!(after_them(op, None).err(), None, "{label}");
+        assert_eq!(after_them(op).err(), None, "{label}");
     }
     let none = Point::Of(BARRIER, PointOf::Caret);
     for op in with_points(READ, &none, &Point::Start) {
         let label = format!("{op:?}");
-        let refused = after_them(op, None).err();
+        let refused = after_them(op).err();
         assert_eq!(refused, Some(Malformed::StepNamed), "{label}");
     }
 }
@@ -295,7 +293,7 @@ fn each_point_comes_from_one_kind_of_step() {
                 subject: Subject::Focus(Sealed::fixture()),
                 at: Point::Of(place, point),
             };
-            let made = after_them(locate.into(), None).is_ok();
+            let made = after_them(locate.into()).is_ok();
             assert_eq!(made, place == of, "{point:?} of {place:?}");
         }
     }
@@ -309,7 +307,7 @@ fn a_comparison_and_a_colour_read_name_the_steps_they_need() {
             before,
             after,
         };
-        after_them(op.into(), None).err()
+        after_them(op.into()).err()
     };
     let colours = |screen, top| {
         let op = ReadColours {
@@ -317,7 +315,7 @@ fn a_comparison_and_a_colour_read_name_the_steps_they_need() {
             screen,
             top,
         };
-        after_them(op.into(), None).err()
+        after_them(op.into()).err()
     };
     let refused = Some(Malformed::StepNamed);
     assert_eq!(compare(Before::SelectionOf(CARET), CARET), None);
@@ -331,11 +329,14 @@ fn a_comparison_and_a_colour_read_name_the_steps_they_need() {
 #[test]
 fn a_condition_tests_an_earlier_answer_that_can_hold() {
     let when = |test| {
-        let condition = Condition {
+        let when = Some(TextCondition {
             test,
             negated: false,
+        });
+        let step = Visible {
+            subject: Subject::Focus(Sealed::fixture()),
         };
-        after_them(Barrier {}.into(), Some(condition)).err()
+        after_them(BatchStep { step, when }.into()).err()
     };
     let refused = Some(Malformed::StepNamed);
     for (on, check, expected) in [
@@ -345,8 +346,19 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
         (BARRIER, Check::Found, refused),
         (READ, Check::Matched, refused),
     ] {
-        let found = when(Holds::Step { on, check });
+        let found = when(Holds::Step(StepHolds { on, check }));
         assert_eq!(found, expected, "{on:?} {check:?}");
+        // A step with no text tests an earlier answer by the same rule.
+        let test = StepHolds { on, check };
+        let when = Some(Condition {
+            test,
+            negated: false,
+        });
+        let step = Activate {
+            subject: Subject::Focus(Sealed::fixture()),
+        };
+        let found = after_them(BatchStep { step, when }.into()).err();
+        assert_eq!(found, expected, "{on:?} {check:?}, with no text");
     }
     let caret = Point::Of(CARET, PointOf::Caret);
     let none = Point::Of(READ, PointOf::Caret);
@@ -417,8 +429,8 @@ fn a_step_past_a_bound_is_refused() {
         (finds(1, 1, MAX_FIND_CALLS), finds(1, 1, MAX_FIND_CALLS + 1)),
     ] {
         let label = format!("{past:?}");
-        assert_eq!(after_them(at, None).err(), None, "{label}");
-        let refused = after_them(past, None).err();
+        assert_eq!(after_them(at).err(), None, "{label}");
+        let refused = after_them(past).err();
         assert_eq!(refused, Some(Malformed::Bounds), "{label}");
     }
 }

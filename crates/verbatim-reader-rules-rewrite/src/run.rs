@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{
-    Batch, Followed, Holds, Op, PointOf, StepOutcome, StepPlace, StepRefusal,
+    Batch, Condition, Followed, Op, PointOf, StepOutcome, StepPlace,
 };
 use verbatim_model::peer::{Bound, Id, NamesIds, RequestNumber};
 use verbatim_model::request::FollowGroup;
@@ -143,7 +143,7 @@ impl<E> Run<E> {
     #[must_use]
     pub fn next(&self) -> Option<&Op> {
         let step = self.batch.steps().get(self.answered.len())?;
-        Some(&step.op)
+        Some(step)
     }
 
     /// Whether a step has an outcome.
@@ -164,19 +164,16 @@ impl<E> Run<E> {
         }
     }
 
-    /// The outcome its condition gives the next step without a run, for the
-    /// steps a root answers.
+    /// The outcome `when`, the condition of a step a root answers, gives it
+    /// without a run: skipped when it does not hold. Such a step has no
+    /// text, so its condition tests an earlier step alone.
     #[must_use]
-    pub fn unrun(&self) -> Option<StepOutcome> {
-        let when = self.batch.steps().get(self.place())?.when.as_ref()?;
-        match &when.test {
-            Holds::Step { on, .. } => {
-                let runs = self.holds(*on).is_some_and(|holds| holds != when.negated);
-                (!runs).then_some(StepOutcome::Skipped)
-            }
-            // Such a step has no text to compare points in.
-            Holds::NotAfter { .. } => Some(StepOutcome::Refused(StepRefusal::Unsupported)),
-        }
+    pub fn unless(&self, when: Option<&Condition>) -> Option<StepOutcome> {
+        let when = when?;
+        let runs = self
+            .holds(when.test.on)
+            .is_some_and(|holds| holds != when.negated);
+        (!runs).then_some(StepOutcome::Skipped)
     }
 
     /// The place of its next step.

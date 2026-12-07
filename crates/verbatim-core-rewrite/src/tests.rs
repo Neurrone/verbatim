@@ -42,9 +42,9 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, Node, NodeWindow, Outcome,
-    PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Time, ToPeer,
-    fixtures, step,
+    Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, Node, NodeWindow, NonEmpty,
+    Outcome, PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy,
+    Time, ToPeer, fixtures, step,
 };
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::FollowGroup;
@@ -249,7 +249,7 @@ impl Rig {
                         let what = of.map_or_else(|| kind(&ask.ask), |of| format!("{of:?}"));
                         if let Asked::Batch(batch) = &mut ask.ask {
                             for step in batch.steps() {
-                                if let Op::Ancestors(walk) = &step.op {
+                                if let Op::Ancestors(walk) = step {
                                     self.until = Some(format!("{:?}", walk.until));
                                     self.verdicts = Some(format!("{:?}", walk.verdicts));
                                 }
@@ -269,7 +269,7 @@ impl Rig {
                     }
                     ToPeer::Cancel(cancel) => format!("cancel {peer} {}", reasons(&cancel)),
                     ToPeer::Ack(_) => format!("ack {peer}"),
-                    ToPeer::Watch(runs) => format!("watch {peer} {}", watched(runs.items())),
+                    ToPeer::Watch(runs) => format!("watch {peer} {}", watched(&runs)),
                 }
             }
             Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
@@ -873,7 +873,7 @@ fn reasons(cancel: &verbatim_model::peer::Cancel) -> String {
 }
 
 /// The runs a listener is to watch, as a test names them.
-fn watched(runs: &[ProcessRun]) -> String {
+fn watched(runs: &NonEmpty<ProcessRun>) -> String {
     let runs = runs.iter();
     let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
     runs.collect::<Vec<_>>().join(", ")
@@ -884,7 +884,7 @@ fn of_desktop(asked: &Asked) -> Option<&Followed> {
     let Asked::Batch(batch) = asked else {
         return None;
     };
-    match &batch.steps()[0].op {
+    match &batch.steps()[0] {
         Op::Follow(step) if !matches!(step.of, Followed::Object { .. }) => Some(&step.of),
         _ => None,
     }
@@ -893,7 +893,7 @@ fn of_desktop(asked: &Asked) -> Option<&Followed> {
 fn kind(asked: &Asked) -> String {
     match asked {
         Asked::Batch(batch) => {
-            let kinds = batch.steps().iter().map(|step| step.op.kind());
+            let kinds = batch.steps().iter().map(Op::kind);
             let kinds: Vec<_> = kinds.map(|kind| format!("{kind:?}")).collect();
             kinds.join(" ")
         }

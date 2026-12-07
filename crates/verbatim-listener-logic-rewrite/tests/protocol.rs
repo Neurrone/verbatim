@@ -39,7 +39,7 @@ use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId};
 use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given};
 use verbatim_reader_rules_rewrite::event::{
     About, Front, Heard, Msaa, Object, acceptance, named_window,
 };
@@ -157,7 +157,7 @@ impl Served {
         }
     }
 
-    fn send(&mut self, number: u64, steps: Vec<BatchStep>) {
+    fn send(&mut self, number: u64, steps: Vec<Op>) {
         let batch = self.bench.batch(number, steps);
         self.input(Input::Core(batch));
     }
@@ -346,17 +346,17 @@ fn filters(kinds: &[EventKind], ignored: &[Pid]) -> Filters {
     }
 }
 
-fn follow(kinds: &[EventKind], ignored: &[Pid]) -> BatchStep {
+fn follow(kinds: &[EventKind], ignored: &[Pid]) -> Op {
     let of = Followed::Desktop {
         filters: filters(kinds, ignored),
     };
-    step(Op::Follow(Box::new(Follow { of })))
+    Op::Follow(BatchStep::boxed(Follow { of }))
 }
 
 /// Changes the kinds of event followed.
-fn change(kinds: &[EventKind]) -> BatchStep {
+fn change(kinds: &[EventKind]) -> Op {
     let of = Followed::Filters(filters(kinds, &[]));
-    step(Op::Follow(Box::new(Follow { of })))
+    Op::Follow(BatchStep::boxed(Follow { of }))
 }
 
 /// The element an event names.
@@ -367,11 +367,11 @@ fn token(tell: &Tell) -> IdRef<Token> {
     }
 }
 
-fn read(token: &IdRef<Token>) -> BatchStep {
-    step(Op::Read(Box::new(Read {
+fn read(token: &IdRef<Token>) -> Op {
+    Op::Read(BatchStep::boxed(Read {
         subject: Subject::Token(token.clone(), Sealed::fixture()),
         set: Vec::new(),
-    })))
+    }))
 }
 
 /// The listener tells its follow of the desktop, as item `seq`, of the
@@ -896,8 +896,8 @@ fn msaa_events_wait_for_their_foreground() {
     let mut served = Served::following(&[]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
-    served.send(2, vec![step(Barrier {}.into())]);
-    served.send(3, vec![step(Ping {}.into())]);
+    served.send(2, vec![Barrier {}.into()]);
+    served.send(3, vec![Ping {}.into()]);
     let process = [told_process(1, 1), answered(3, Done::Ping(VITALS))];
     assert_eq!(served.bench.did(), process);
     assert_eq!(served.listener.next_due(), Some(Time(FOREGROUND_HOLD_US)));
@@ -934,8 +934,8 @@ fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
         [Did::Gave(REGISTERING, Given::Register(10))]
     );
     let both = |served: &mut Served, number| {
-        served.send(number, vec![step(Barrier {}.into())]);
-        served.send(number + 1, vec![step(Ping {}.into())]);
+        served.send(number, vec![Barrier {}.into()]);
+        served.send(number + 1, vec![Ping {}.into()]);
         let ping = answered(number + 1, Done::Ping(VITALS));
         assert_eq!(served.bench.did(), [ping]);
         served.work();
@@ -972,7 +972,7 @@ fn a_barrier_waits_for_no_call_core_has_cancelled() {
             served.bench.did(),
             [Did::Gave(READING, Given::Steps(number))]
         );
-        served.send(number + 1, vec![step(Barrier {}.into())]);
+        served.send(number + 1, vec![Barrier {}.into()]);
         assert_eq!(served.bench.did(), []);
         served.cancel(number, reason);
         // A foreground stop also starts the worker that replaces the one
@@ -1059,7 +1059,7 @@ fn no_other_input_ends_a_hold_by_time() {
     let mut served = Served::following(&[]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.now = FOREGROUND_HOLD_US;
-    served.send(2, vec![step(Ping {}.into())]);
+    served.send(2, vec![Ping {}.into()]);
     let (kinds, rest) = served.kinds_and();
     assert_eq!(kinds, Vec::new());
     assert_eq!(rest, ["sent 10 process 8120 created 1", "sent 2 final"]);
@@ -1114,10 +1114,10 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
 #[test]
 fn it_reads_only_what_it_heard() {
     let mut served = Served::following(&[]);
-    let focus = step(Op::Read(Box::new(Read {
+    let focus = Op::Read(BatchStep::boxed(Read {
         subject: Subject::Focus(Sealed::fixture()),
         set: Vec::new(),
-    })));
+    }));
     served.send(2, vec![focus]);
     let refused = Outcome::Refused(Refusal::Unsupported);
     assert_eq!(served.bench.did(), [Did::Sent(ended(request(2), refused))]);
@@ -1490,18 +1490,18 @@ fn it_follows_no_object_and_drops_a_cancelled_barrier() {
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&FIRST_EVENT));
-    let object = step(Op::Follow(Box::new(Follow {
+    let object = Op::Follow(BatchStep::boxed(Follow {
         of: Followed::Object {
             node: verbatim_model::peer::fixtures::sent(0, 1),
             group: FollowGroup::Base,
             extra: None,
         },
-    })));
+    }));
     served.send(2, vec![object]);
     let refused = Outcome::Refused(Refusal::Unsupported);
     assert_eq!(served.bench.did(), [Did::Sent(ended(request(2), refused))]);
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
-    served.send(3, vec![read(&token), step(Barrier {}.into())]);
+    served.send(3, vec![read(&token), Barrier {}.into()]);
     served.work();
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(3))]);
     served.cancel(3, CancelReason::Withdrawn);
@@ -1531,7 +1531,7 @@ fn the_focus_walk_from_a_token_makes_no_new_connection() {
         verdicts: Vec::new(),
         set: vec![PropertyId::Name],
     };
-    served.send(2, vec![step(walk.into())]);
+    served.send(2, vec![walk.into()]);
     served.work();
     // It runs on the application's reading worker.
     let (done, rest) = served.bench.result_and(2);

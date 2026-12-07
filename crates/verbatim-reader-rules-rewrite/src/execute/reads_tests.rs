@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use verbatim_model::batch::WindowOf;
+use verbatim_model::peer::batch::WindowOf;
 use verbatim_model::peer::batch::{BatchStep, ComparePoints, Op, Point, Subject, Visible};
 use verbatim_model::{Backend, WindowHandle};
 
@@ -19,17 +19,14 @@ fn subject() -> Subject {
 }
 
 /// A `Visible` at 0 and a `ComparePoints` at 1.
-fn steps() -> Vec<BatchStep> {
-    let visible = Op::Visible(Box::new(Visible { subject: subject() }));
-    let compare = Op::ComparePoints(Box::new(ComparePoints {
+fn steps() -> Vec<Op> {
+    let visible = Op::Visible(BatchStep::boxed(Visible { subject: subject() }));
+    let compare = Op::ComparePoints(BatchStep::boxed(ComparePoints {
         subject: subject(),
         point: Point::Start,
         than: Point::End,
     }));
-    [visible, compare]
-        .into_iter()
-        .map(|op| BatchStep { op, when: None })
-        .collect()
+    vec![visible, compare]
 }
 
 fn visible() -> Raw<()> {

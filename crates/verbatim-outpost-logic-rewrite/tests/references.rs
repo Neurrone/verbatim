@@ -43,23 +43,23 @@ const NOTEPAD: ProcessKey = ProcessKey::Run(ProcessRun {
 use verbatim_model::property::PropertyValues;
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
-use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
+use verbatim_reader_rules_rewrite::bench::{Did, Given};
 
 /// The reading worker, the registering one, and the first to replace one.
 const READING: u64 = 0;
 const REGISTERING: u64 = 1;
 const NEXT: u64 = 2;
 
-fn read(subject: impl Into<Subject>) -> BatchStep {
-    step(Op::Read(Box::new(Read {
+fn read(subject: impl Into<Subject>) -> Op {
+    Op::Read(BatchStep::boxed(Read {
         subject: subject.into(),
         set: Vec::new(),
-    })))
+    }))
 }
 
 /// Reads the options' pane and what is in it.
-fn options() -> BatchStep {
-    step(Op::Descendants(Box::new(Descendants {
+fn options() -> Op {
+    Op::Descendants(BatchStep::boxed(Descendants {
         subject: Subject::Window {
             which: WindowOf::Handle(WindowHandle(34)),
             backend: Backend::Uia,
@@ -75,12 +75,12 @@ fn options() -> BatchStep {
             limit: 8,
             nodes: 8,
         },
-    })))
+    }))
 }
 
 /// Of the focus's first line.
-fn line() -> BatchStep {
-    step(read_text(Subject::Result(StepPlace(0)), Point::Start))
+fn line() -> Op {
+    read_text(Subject::Result(StepPlace(0)), Point::Start)
 }
 
 /// The ids Core may hold.
@@ -123,7 +123,7 @@ fn elements(served: &mut Served) -> (Vec<IdRef<Token>>, Vec<String>) {
 fn what_an_answer_does_not_name_is_released_with_it() {
     // The worker does it when it answers the last step.
     let mut served = Served::new(0);
-    served.send(1, vec![step(focus()), line()]);
+    served.send(1, vec![focus(), line()]);
     served.work();
     let did = ["Gave(0, Steps(1))", "sent 1 final"];
     assert_eq!(shape(&served.bench.did()), did);
@@ -131,7 +131,7 @@ fn what_an_answer_does_not_name_is_released_with_it() {
     assert_eq!((held(&served).len(), served.bench.kept(READING)), (2, 2));
 
     // The root gives it the release when it answers the last step itself.
-    served.send(2, vec![step(focus()), line(), step(Ping {}.into())]);
+    served.send(2, vec![focus(), line(), Ping {}.into()]);
     served.work();
     let did = [
         "Gave(0, Steps(2))",
@@ -166,7 +166,7 @@ fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
         served.heard(20, EventKind::UiaPropertyChanged);
     }
     served.work();
-    served.send(3, vec![step(focus())]);
+    served.send(3, vec![focus()]);
     served.work();
     let did = [
         &["Gave(0, Steps(20))"][..],
@@ -190,8 +190,8 @@ fn a_cancelled_answer_that_waits_to_be_sent_releases_what_it_brought() {
 fn an_abandoned_workers_elements_are_lost_to_a_question_that_waits_at_the_root() {
     let mut served = Served::new(0);
     let earlier = || read(Subject::Result(StepPlace(0)));
-    served.send(1, vec![step(focus()), step(Barrier {}.into()), earlier()]);
-    served.send(2, vec![step(focus())]);
+    served.send(1, vec![focus(), Barrier {}.into(), earlier()]);
+    served.send(2, vec![focus()]);
     let (worker, ran) = served.bench.run(0).expect("a job");
     served.input(Input::Completed(worker, ran));
     // It waits at its barrier for the second, which hangs.
@@ -266,7 +266,7 @@ fn an_event_merged_into_a_newer_one_releases_its_element() {
 #[test]
 fn a_reference_to_what_was_released_or_is_of_the_wrong_sort_is_not_there() {
     let mut served = Served::new(0);
-    let done = served.ask(1, vec![step(focus()), line()]);
+    let done = served.ask(1, vec![focus(), line()]);
     let [Done::Read(node), Done::ReadText(text_read)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -279,7 +279,7 @@ fn a_reference_to_what_was_released_or_is_of_the_wrong_sort_is_not_there() {
         offset: 0,
     };
     served.send(2, vec![read(&wrong)]);
-    served.send(3, vec![step(read_text((&node.node).into(), place))]);
+    served.send(3, vec![read_text((&node.node).into(), place)]);
     // Both are released by now.
     let ack = served.bench.hold(3, &[]);
     let given = ["Gave(0, Steps(2))"];
@@ -319,7 +319,7 @@ fn a_reference_to_what_another_reader_keeps_is_not_there() {
         anchor: IdRef::sent(id, None),
         offset: 0,
     };
-    let about_place = step(read_text(Subject::Focus(Sealed::fixture()), place));
+    let about_place = read_text(Subject::Focus(Sealed::fixture()), place);
     served.send(
         1,
         vec![
@@ -377,7 +377,7 @@ fn no_two_objects_ever_share_an_id() {
             assert_eq!(found.nodes.len(), 3);
             ids.extend(found.nodes.iter().map(|found| found.node.node.id()));
         }
-        served.send(number + 1, vec![step(focus())]);
+        served.send(number + 1, vec![focus()]);
         let cancel = served
             .bench
             .cancel(number + 1, CancelReason::ForegroundStop);

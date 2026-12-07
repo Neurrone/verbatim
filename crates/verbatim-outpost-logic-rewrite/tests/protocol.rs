@@ -21,8 +21,8 @@ mod served;
 use served::{Served, focus, follow, shape};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Barrier, Done, Filters, Follow, Followed, Missing, Op, Ping, Read, Related, Relation,
-    StepOutcome, StepRefusal, Subject, Vitals, WindowOf,
+    Barrier, BatchStep, Done, Filters, Follow, Followed, Missing, Op, Ping, Read, Related,
+    Relation, StepOutcome, StepRefusal, Subject, Vitals, WindowOf,
 };
 use verbatim_model::peer::fixtures::{ended, request, result, text};
 use verbatim_model::peer::{
@@ -33,7 +33,7 @@ use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::TellWindow;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
-use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
+use verbatim_reader_rules_rewrite::bench::{Did, Given};
 use verbatim_reader_rules_rewrite::event::acceptance;
 use verbatim_reader_rules_rewrite::platform::{CallError, Platform};
 use verbatim_reader_rules_rewrite::worker::Outcome as Worked;
@@ -44,7 +44,7 @@ const REGISTERING: u64 = 1;
 const NEXT: u64 = 2;
 
 fn read(node: &IdRef) -> Op {
-    Op::Read(Box::new(Read {
+    Op::Read(BatchStep::boxed(Read {
         subject: node.into(),
         set: Vec::new(),
     }))
@@ -118,7 +118,7 @@ fn a_follow_registers_its_element_with_the_window_its_read_found() {
 fn a_follow_of_an_element_with_no_window_registers_its_nearest() {
     let mut served = Served::new(0);
     let pane = WindowHandle(34);
-    let first_child = Op::Related(Box::new(Related {
+    let first_child = Op::Related(BatchStep::boxed(Related {
         subject: Subject::Window {
             which: WindowOf::Handle(pane),
             backend: Backend::Uia,
@@ -127,7 +127,7 @@ fn a_follow_of_an_element_with_no_window_registers_its_nearest() {
         relation: Relation::FirstChild,
         set: Vec::new(),
     }));
-    let done = served.ask(1, vec![step(first_child)]);
+    let done = served.ask(1, vec![first_child]);
     let [Done::Related(reached)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -165,7 +165,7 @@ fn an_element_is_kept_until_core_has_its_id_and_names_it_no_more() {
     let released = [Did::Gave(READING, Given::Release(1, 0))];
     assert_eq!(hold(&mut served, 1, &[]), released);
     served.work();
-    served.send(2, vec![step(read(&node))]);
+    served.send(2, vec![read(&node)]);
     served.work();
     assert_eq!(
         served.bench.did(),
@@ -176,8 +176,8 @@ fn an_element_is_kept_until_core_has_its_id_and_names_it_no_more() {
 #[test]
 fn a_cancelled_batch_that_waits_is_dropped() {
     let mut served = Served::new(0);
-    served.send(1, vec![step(focus())]);
-    served.send(2, vec![step(focus())]);
+    served.send(1, vec![focus()]);
+    served.send(2, vec![focus()]);
     let cancel = served.bench.cancel(2, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     served.work();
@@ -189,7 +189,7 @@ fn a_cancelled_batch_that_waits_is_dropped() {
 #[test]
 fn a_cancelled_batch_that_runs_releases_what_it_brought_and_is_not_answered() {
     let mut served = Served::new(0);
-    served.send(1, vec![step(focus())]);
+    served.send(1, vec![focus()]);
     let cancel = served.bench.cancel(1, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(1))]);
@@ -204,10 +204,10 @@ fn a_cancelled_batch_that_runs_releases_what_it_brought_and_is_not_answered() {
 fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     let mut served = Served::new(0);
     let node = served.focus(1);
-    served.send(2, vec![step(read(&node))]);
+    served.send(2, vec![read(&node)]);
     let (worker, late) = served.bench.run(0).expect("a job");
     assert_eq!(shape(&served.bench.did()), ["Gave(0, Steps(2))"]);
-    served.send(3, vec![step(read(&node))]);
+    served.send(3, vec![read(&node)]);
     let cancel = served.bench.cancel(2, CancelReason::ForegroundStop);
     served.input(Input::Core(cancel));
     // What waited goes to the new worker, which has no such element.
@@ -224,7 +224,7 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
     assert_eq!(served.bench.did(), [not_there(3)]);
 
     let both = |served: &mut Served, number| {
-        let steps = vec![step(Ping {}.into()), step(Barrier {}.into())];
+        let steps = vec![Ping {}.into(), Barrier {}.into()];
         // The root answers both, with no job.
         let (done, rest) = served.ask_and(number, steps);
         assert_eq!(rest, []);
@@ -251,8 +251,8 @@ fn a_foreground_stop_abandons_the_worker_and_loses_its_elements() {
 #[test]
 fn a_foreground_stop_abandons_the_worker_of_a_request_withdrawn_before() {
     let mut served = Served::new(0);
-    served.send(1, vec![step(focus())]);
-    served.send(2, vec![step(focus())]);
+    served.send(1, vec![focus()]);
+    served.send(2, vec![focus()]);
     for (number, reason) in [
         (1, CancelReason::Withdrawn),
         (2, CancelReason::ForegroundStop),
@@ -261,7 +261,7 @@ fn a_foreground_stop_abandons_the_worker_of_a_request_withdrawn_before() {
         let cancel = served.bench.cancel(number, reason);
         served.input(Input::Core(cancel));
     }
-    served.send(3, vec![step(focus())]);
+    served.send(3, vec![focus()]);
     assert_eq!(
         served.bench.did(),
         [
@@ -413,11 +413,11 @@ fn come_to(stage: Stage) -> Served {
     let mut served = Served::new(0);
     let node = served.focus(1);
     if stage == Stage::Waits {
-        served.send(2, vec![step(read(&node))]);
+        served.send(2, vec![read(&node)]);
         let cancel = served.bench.cancel(2, CancelReason::Withdrawn);
         served.input(Input::Core(cancel));
     }
-    served.send(20, vec![step(follow(&node))]);
+    served.send(20, vec![follow(&node)]);
     if matches!(stage, Stage::Registers | Stage::Open) {
         let (worker, found) = served.bench.run(0).expect("a search");
         served.input(Input::Completed(worker, found));
@@ -544,7 +544,7 @@ fn a_follow_ends_once_as_its_window_goes_at_any_stage() {
 #[test]
 fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
     let mut served = Served::new(0);
-    let window = Op::Read(Box::new(Read {
+    let window = Op::Read(BatchStep::boxed(Read {
         subject: Subject::Window {
             which: WindowOf::Handle(WindowHandle(31)),
             backend: Backend::Msaa,
@@ -552,7 +552,7 @@ fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
         },
         set: Vec::new(),
     }));
-    let done = served.ask(1, vec![step(window)]);
+    let done = served.ask(1, vec![window]);
     let [Done::Read(read)] = done.as_slice() else {
         panic!("{done:?}");
     };
@@ -602,7 +602,7 @@ fn an_outpost_follows_no_desktop() {
     let desktop = Followed::Desktop {
         filters: Filters::default(),
     };
-    let follow = |of| vec![step(Op::Follow(Box::new(Follow { of })))];
+    let follow = |of| vec![Op::Follow(BatchStep::boxed(Follow { of }))];
     let mut served = Served::new(0);
     served.send(1, follow(desktop));
     let refused = Outcome::Refused(Refusal::Unsupported);
@@ -662,7 +662,7 @@ fn an_event_replaces_none_from_before_a_barriers_answer() {
     }
     served.heard(20, EventKind::UiaTextChanged);
     served.work();
-    served.send(2, vec![step(Barrier {}.into())]);
+    served.send(2, vec![Barrier {}.into()]);
     served.heard(20, EventKind::UiaTextChanged);
     let did = [
         &["sent 20 item"][..],
@@ -683,10 +683,10 @@ fn an_event_replaces_none_from_before_a_barriers_answer() {
 fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     let mut served = Served::new(0);
     let node = served.focus(5);
-    served.send(20, vec![step(follow(&node))]);
+    served.send(20, vec![follow(&node)]);
     assert_eq!(shape(&served.bench.did()), ["Gave(0, Steps(20))"]);
-    served.send(2, vec![step(Barrier {}.into())]);
-    served.send(3, vec![step(Ping {}.into())]);
+    served.send(2, vec![Barrier {}.into()]);
+    served.send(3, vec![Ping {}.into()]);
     assert_eq!(served.bench.did(), [answered(3, vitals(0))]);
     let (worker, read) = served.bench.run(0).expect("a read");
     served.input(Input::Completed(worker, read));
@@ -701,11 +701,11 @@ fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
 #[test]
 fn a_barrier_waits_for_no_cancelled_call_and_releases_what_it_held_once_cancelled() {
     let mut served = Served::new(0);
-    served.send(1, vec![step(focus()), step(Barrier {}.into())]);
-    served.send(2, vec![step(focus())]);
+    served.send(1, vec![focus(), Barrier {}.into()]);
+    served.send(2, vec![focus()]);
     let (worker, read) = served.bench.run(0).expect("a read");
     served.input(Input::Completed(worker, read));
-    served.send(3, vec![step(Barrier {}.into())]);
+    served.send(3, vec![Barrier {}.into()]);
     assert_eq!(
         shape(&served.bench.did()),
         ["Gave(0, Steps(1))", "Gave(0, Steps(2))"]
@@ -728,7 +728,7 @@ fn a_batch_answers_once_its_steps_are_done() {
     let mut served = Served::new(0);
     let node = served.focus(5);
     assert_eq!(served.bench.did(), []);
-    let steps = vec![step(Ping {}.into()), step(read(&node))];
+    let steps = vec![Ping {}.into(), read(&node)];
     served.send(1, steps);
     served.input(Input::Stalled(true));
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(1))]);
@@ -750,5 +750,5 @@ fn a_batch_answers_once_its_steps_are_done() {
 #[should_panic(expected = "effects never taken: [Gave(0, Steps(1))]")]
 fn an_effect_never_taken_fails_the_test() {
     let mut served = Served::new(0);
-    served.send(1, vec![step(focus())]);
+    served.send(1, vec![focus()]);
 }
