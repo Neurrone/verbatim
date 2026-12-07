@@ -386,7 +386,8 @@ mod tests {
     // NVDA's registrations, typed from `nvda/source/UIAHandler/__init__.py`
     // at the commit the repository pins (732d1ce2f, checked 2026-12-07),
     // each with its line there. The copy is checked against the source
-    // again whenever the pin moves, since the test does not read NVDA.
+    // again whenever the pin moves (`docs/porting/port-list/readme.md`,
+    // "Making it again"), since the test does not read NVDA.
 
     /// NVDA's calls of their own, in `_registerGlobalEventHandlers`, each
     /// with its line.
