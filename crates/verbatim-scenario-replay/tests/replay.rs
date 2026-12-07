@@ -933,3 +933,77 @@ fn notepad_carets_provider_probe_reads_no_msaa_object() {
         assert!(misses.is_empty(), "{misses:?}");
     }
 }
+
+/// What a replay of a recording gives in its steps, as `cargo xtask scenario
+/// replay` runs it, with Verbatim's own keyboard: the steps that ended, the
+/// words said in each step, the misses of the steps and the message the run
+/// stopped with, if it stopped.
+type Gave = (
+    Vec<u32>,
+    Vec<(u32, String)>,
+    Vec<(u64, String)>,
+    Option<String>,
+);
+
+fn gave(world: &str) -> Gave {
+    let mut replay = Replay::new(world).expect("the recording loads");
+    let mut ended = Vec::new();
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        while let Some(due) = replay.release() {
+            if let What::End(end) = due.what {
+                ended.push(end.n);
+            }
+        }
+    }));
+    let stopped = ran.err().map(|panic| match panic.downcast::<String>() {
+        Ok(text) => *text,
+        Err(panic) => (*panic.downcast::<&str>().expect("a message")).to_owned(),
+    });
+    let said = replay.said.iter();
+    let said = said.filter_map(|said| Some((said.step?, said.words.clone())));
+    let misses = replay
+        .misses()
+        .into_iter()
+        .filter(|miss| miss.step.is_some());
+    let misses = Vec::from_iter(misses.map(|miss| pinned(&miss)));
+    (ended, said.collect(), misses, stopped)
+}
+
+/// The scenarios whose replays do not yet say NVDA's speech, pinned as they
+/// replay today so that any change to what they give fails here: File
+/// Explorer's list and the terminal's shell say nothing in any step, and the
+/// dialog's replay says nothing and stops in its second step, Shift+Tab,
+/// at the speech pause that its Shift asks for, which a replay cannot give.
+#[test]
+fn the_recordings_verbatim_does_not_yet_speak_replay_as_they_do_today() {
+    let silent = |steps: u32| (Vec::from_iter(1..=steps), vec![], vec![], None);
+    let stops = |text: &str| (vec![1], vec![], vec![], Some(text.to_owned()));
+    for (world, expected) in [
+        (
+            recording!("focus/scenarios/explorer_focus/world-1"),
+            silent(6),
+        ),
+        (
+            recording!("focus/scenarios/explorer_focus/world-2"),
+            silent(6),
+        ),
+        (
+            recording!("terminal/scenarios/terminal_output/world-1"),
+            silent(2),
+        ),
+        (
+            recording!("terminal/scenarios/terminal_output/world-2"),
+            silent(2),
+        ),
+        (
+            recording!("focus/scenarios/mockapp_dialog/world-1"),
+            stops("stopped at 41147757 in step 2: TogglePause"),
+        ),
+        (
+            recording!("focus/scenarios/mockapp_dialog/world-2"),
+            stops("stopped at 41324470 in step 2: TogglePause"),
+        ),
+    ] {
+        assert_eq!(gave(world), expected);
+    }
+}
