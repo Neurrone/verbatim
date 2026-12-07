@@ -27,7 +27,8 @@
 //!
 //! On Windows `ci` ends with the fault step, [`faults`]. Every step runs
 //! whichever fails before it, and `ci` fails at the end naming each step
-//! that failed.
+//! that failed. The tier check and the scans, which build nothing, run at
+//! once, each on a thread of its own ([`repository_checks`]).
 //!
 //! `e2e-plan`, on every host, prints how many groups the CI `e2e` job
 //! runs the end-to-end suite in, as the job's matrix. See
@@ -48,6 +49,10 @@
 //! links nothing outside itself. See `xtask/src/docs.rs`.
 //!
 //! The commands below exist on Windows only.
+//!
+//! `check` is the fast local check: `ci`'s steps over only the packages a
+//! branch's change reaches, or the whole of `ci` when a build setting
+//! changed. See `xtask/src/check.rs` and `xtask/src/reach.rs`.
 //!
 //! `faults` builds and runs the fault tests (`books/dev/src/reference/testing.md`, and
 //! `books/dev/src/reference/crates/verbatim-faults.md`, "Failure paths"): clippy
@@ -122,8 +127,9 @@
 use std::env;
 use std::process::{Command, ExitCode};
 use std::str;
-#[cfg(windows)]
 use std::time::{Duration, Instant};
+
+use serde_json::Value;
 
 #[cfg(windows)]
 use windows::Media::SpeechSynthesis::SpeechSynthesizer;
@@ -157,6 +163,8 @@ mod worlds;
 #[cfg(windows)]
 mod agent;
 #[cfg(windows)]
+mod check;
+#[cfg(windows)]
 mod conformance;
 #[cfg(windows)]
 mod contain;
@@ -176,6 +184,8 @@ mod nvda;
 mod park;
 #[cfg(windows)]
 mod perf;
+#[cfg(windows)]
+mod reach;
 #[cfg(windows)]
 mod record;
 #[cfg(windows)]
@@ -242,6 +252,8 @@ fn main() -> ExitCode {
         Some("coverage") => coverage::run(&args[1..]),
         Some("ownership") => ownership_command(&args[1..]),
         Some("worlds") => worlds::run(&args[1..]),
+        #[cfg(windows)]
+        Some("check") => check::run(),
         #[cfg(windows)]
         Some("faults") => faults(),
         #[cfg(windows)]
@@ -314,6 +326,10 @@ fn usage() {
     );
     eprintln!(
         "  scenario replay  replay scenarios' recordings to Verbatim, headless, and fail where it does not say what NVDA said (cargo xtask scenario replay [<name>...])"
+    );
+    #[cfg(windows)]
+    eprintln!(
+        "  check  ci's steps over only the packages the branch's change reaches since its merge base with origin/main, or the whole of ci when a build setting changed (xtask/src/check.rs)"
     );
     #[cfg(windows)]
     eprintln!(
@@ -503,75 +519,14 @@ fn ownership_command(rest: &[String]) -> ExitCode {
 /// every failure; the run fails at the end, naming each failed step.
 fn ci() -> ExitCode {
     let root = workspace_root();
-    let mut failed: Vec<&'static str> = Vec::new();
-    let mut check = |name: &'static str, result: Result<(), String>| {
-        if let Err(error) = result {
-            eprintln!("xtask ci: step failed: {name}\n{error}");
-            failed.push(name);
-        }
-    };
+    let metadata = tiers::metadata(root);
+    ci_after_metadata(root, metadata.as_ref())
+}
 
-    println!("xtask ci: crate tiers");
-    let covered = match tiers::check(root) {
-        Ok((covered, offences)) => {
-            if !offences.is_empty() {
-                check(
-                    "crate tiers",
-                    Err(format!(
-                        "the crate tiers are broken (see the NVDA provenance section of CLAUDE.md):\n  {}",
-                        offences.join("\n  ")
-                    )),
-                );
-            }
-            Some(covered)
-        }
-        Err(error) => {
-            check("crate tiers", Err(error));
-            None
-        }
-    };
-    println!("xtask ci: waits in test code");
-    check("waits in test code", waits::check(root));
-    println!("xtask ci: UIA cached reads through shapes");
-    check("UIA cached reads through shapes", shapes::check(root));
-    println!("xtask ci: pure owners' names");
-    check("pure owners' names", ownership::check(root));
-    println!("xtask ci: shared state against its baseline");
-    check(
-        "shared state against its baseline",
-        shared_state::check(root),
-    );
-    println!("xtask ci: long-lived state against its ledger");
-    check("long-lived state against its ledger", ledger::check(root));
-    println!("xtask ci: sealed records");
-    check("sealed records", sealing::check(root));
-    println!("xtask ci: the real-API matrix's test modules");
-    check("the real-API matrix's test modules", matrix::check(root));
-    println!("xtask ci: port markers");
-    check("port markers", markers::check(root));
-    println!("xtask ci: recorded worlds");
-    check("recorded worlds", worlds::check(root));
-    // The determinism rule needs the covered crates, which only the graph
-    // the tier step read names.
-    if let Some(covered) = covered {
-        println!("xtask ci: determinism of the crates on a reducer's path");
-        check(
-            "determinism of the crates on a reducer's path",
-            ownership::determinism(root, &covered),
-        );
-    }
-    println!("xtask ci: scenario files");
-    check(
-        "scenario files",
-        verbatim_scenario::files::check(root).map_err(|problems| problems.join("\n")),
-    );
-    println!("xtask ci: documents' links and paths");
-    if docs::run() != ExitCode::SUCCESS {
-        check(
-            "documents' links and paths",
-            Err("its findings are printed above".to_owned()),
-        );
-    }
+/// `ci` on the workspace at `root` with its `cargo metadata` already read,
+/// which `check` hands it when a change reaches everything.
+fn ci_after_metadata(root: &std::path::Path, metadata: Result<&Value, &String>) -> ExitCode {
+    let mut failed = repository_checks("ci", root, metadata);
 
     // No step names a target: everything builds for the host's own
     // architecture, x64 on an x64 machine and ARM64 on an ARM64 one, into
@@ -605,9 +560,123 @@ fn ci() -> ExitCode {
     }
 }
 
+/// One of the repository checks: its name and what it found, `Err` holding
+/// the findings.
+type Finding = (&'static str, Result<(), String>);
+
+/// The repository checks, which read the sources and documents and build
+/// nothing, each on a thread of its own, for `command_name` (`ci` or
+/// `check`) on the workspace at `root` with its `cargo metadata`: the
+/// crate tiers, then the determinism rule over the crates they cover, on
+/// one thread, since the rule needs them, and every other scan on its own.
+/// Each check's result and time are printed in a fixed order once all have
+/// ended, so the output does not depend on which ended first; returns the
+/// name of each check that failed.
+fn repository_checks(
+    command_name: &str,
+    root: &std::path::Path,
+    metadata: Result<&Value, &String>,
+) -> Vec<&'static str> {
+    type Check<'a> = Box<dyn FnOnce() -> Vec<Finding> + Send + 'a>;
+    let one = |name: &'static str, check: fn(&std::path::Path) -> Result<(), String>| -> Check {
+        Box::new(move || vec![(name, check(root))])
+    };
+    let checks: Vec<Check> = vec![
+        Box::new(move || tiers_and_determinism(root, metadata)),
+        one("waits in test code", waits::check),
+        one("UIA cached reads through shapes", shapes::check),
+        one("pure owners' names", ownership::check),
+        one("shared state against its baseline", shared_state::check),
+        one("long-lived state against its ledger", ledger::check),
+        one("sealed records", sealing::check),
+        one("the real-API matrix's test modules", matrix::check),
+        one("port markers", markers::check),
+        one("recorded worlds", worlds::check),
+        one("scenario files", |root| {
+            verbatim_scenario::files::check(root).map_err(|problems| problems.join("\n"))
+        }),
+        one("documents' links and paths", |root| {
+            let violations = docs::violations(root)?;
+            if violations.is_empty() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{}\n{} violations",
+                    violations.join("\n"),
+                    violations.len()
+                ))
+            }
+        }),
+    ];
+    let started = Instant::now();
+    let ended: Vec<(Vec<Finding>, Duration)> = std::thread::scope(|scope| {
+        let running: Vec<_> = checks
+            .into_iter()
+            .map(|check| {
+                scope.spawn(move || {
+                    let started = Instant::now();
+                    let findings = check();
+                    (findings, started.elapsed())
+                })
+            })
+            .collect();
+        running
+            .into_iter()
+            .map(|thread| match thread.join() {
+                Ok(ended) => ended,
+                Err(panic) => std::panic::resume_unwind(panic),
+            })
+            .collect()
+    });
+    let mut failed = Vec::new();
+    for (findings, took) in ended {
+        for (name, result) in findings {
+            println!("xtask {command_name}: {name} ({:.1} s)", took.as_secs_f64());
+            if let Err(error) = result {
+                eprintln!("xtask {command_name}: step failed: {name}\n{error}");
+                failed.push(name);
+            }
+        }
+    }
+    println!(
+        "xtask {command_name}: the repository checks took {:.1} s",
+        started.elapsed().as_secs_f64()
+    );
+    failed
+}
+
+/// The crate tiers over `metadata`, then the determinism rule over the
+/// crates they cover, which only the graph the tier check read names.
+fn tiers_and_determinism(
+    root: &std::path::Path,
+    metadata: Result<&Value, &String>,
+) -> Vec<Finding> {
+    let tiers = metadata.map_err(Clone::clone).and_then(tiers::check);
+    match tiers {
+        Ok((covered, offences)) => {
+            let tiers = if offences.is_empty() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "the crate tiers are broken (see the NVDA provenance section of CLAUDE.md):\n  {}",
+                    offences.join("\n  ")
+                ))
+            };
+            vec![
+                ("crate tiers", tiers),
+                (
+                    "determinism of the crates on a reducer's path",
+                    ownership::determinism(root, &covered),
+                ),
+            ]
+        }
+        Err(error) => vec![("crate tiers", Err(error))],
+    }
+}
+
 /// Runs each of `steps` in turn as `command_name`'s, through `run`, which
-/// returns why a step failed, going on after a failure; returns the name of
-/// each step that failed.
+/// returns why a step failed, going on after a failure, and prints each
+/// step's time; returns the name of each step that failed.
 fn run_steps(
     command_name: &str,
     steps: &[Step],
@@ -616,7 +685,13 @@ fn run_steps(
     let mut failed = Vec::new();
     for (name, cargo_args) in steps {
         println!("xtask {command_name}: {name}");
-        if let Err(error) = run(cargo_args) {
+        let started = Instant::now();
+        let result = run(cargo_args);
+        println!(
+            "xtask {command_name}: {name} took {:.1} s",
+            started.elapsed().as_secs_f64()
+        );
+        if let Err(error) = result {
             eprintln!("xtask {command_name}: step failed: {name} ({error})");
             failed.push(*name);
         }

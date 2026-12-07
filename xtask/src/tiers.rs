@@ -523,14 +523,13 @@ fn tier_name(tier: Option<Tier>) -> &'static str {
     }
 }
 
-/// Runs the check on the workspace at `root`, returning the crates the
-/// determinism rule covers and every offence against the tiers' rules, each
-/// naming its path.
+/// `cargo metadata`'s JSON for the workspace at `root`, all features on and
+/// no platform filter, which the tier check and `check`'s reach read.
 ///
 /// # Errors
 ///
 /// When `cargo metadata` fails or its output cannot be read.
-pub fn check(root: &Path) -> Result<(BTreeSet<String>, Vec<String>), String> {
+pub fn metadata(root: &Path) -> Result<Value, String> {
     let output = Command::new(env!("CARGO"))
         .args(["metadata", "--format-version", "1", "--all-features"])
         .current_dir(root)
@@ -543,9 +542,19 @@ pub fn check(root: &Path) -> Result<(BTreeSet<String>, Vec<String>), String> {
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    let metadata: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("cargo metadata's output is not JSON: {error}"))?;
-    let graph = Graph::from_metadata(&metadata)?;
+    serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("cargo metadata's output is not JSON: {error}"))
+}
+
+/// Runs the check on the workspace's `metadata` ([`metadata`]), returning
+/// the crates the determinism rule covers and every offence against the
+/// tiers' rules, each naming its path.
+///
+/// # Errors
+///
+/// When the metadata is not `cargo metadata`'s.
+pub fn check(metadata: &Value) -> Result<(BTreeSet<String>, Vec<String>), String> {
+    let graph = Graph::from_metadata(metadata)?;
     let covered = covered(&graph, REDUCERS);
     let mut offences = offences(&graph, TIERS, ROLES);
     offences.extend(third_party_offences(
@@ -553,7 +562,7 @@ pub fn check(root: &Path) -> Result<(BTreeSet<String>, Vec<String>), String> {
         &covered,
         DETERMINISTIC_THIRD_PARTY,
     ));
-    offences.extend(test_feature_offences(&metadata, TIERS));
+    offences.extend(test_feature_offences(metadata, TIERS));
     Ok((covered, offences))
 }
 

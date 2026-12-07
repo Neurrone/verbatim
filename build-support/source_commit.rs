@@ -9,8 +9,13 @@ use std::process::Command;
 /// rev-parse HEAD`) and `VERBATIM_UNCOMMITTED_CHANGES` to whether its
 /// working tree has uncommitted changes (`git status --porcelain` prints
 /// anything), or to `unknown` and `false` when git cannot answer, as in a
-/// source archive. Reruns when HEAD, the ref it points to, the packed refs
-/// or the index change, so a commit does not leave a stale hash.
+/// source archive. Reruns when HEAD, the ref it points to or the packed
+/// refs change, so a commit or a checkout does not leave a stale hash; a
+/// ref kept only in the packed refs has no file yet, so its folder is
+/// watched instead, which the commit that writes it changes. The index is
+/// not watched, because git rewrites it on nearly every command, which
+/// rebuilt this script's crates and everything after them each time; so
+/// the uncommitted-changes flag is as it was when HEAD last moved.
 pub fn source_commit(manifest_dir: &Path) {
     let git = |args: &[&str]| -> Option<String> {
         let output = Command::new("git")
@@ -32,19 +37,22 @@ pub fn source_commit(manifest_dir: &Path) {
     println!("cargo:rustc-env=VERBATIM_COMMIT={commit}");
     println!("cargo:rustc-env=VERBATIM_UNCOMMITTED_CHANGES={uncommitted_changes}");
 
-    let mut watched = vec![
-        "HEAD".to_owned(),
-        "index".to_owned(),
-        "packed-refs".to_owned(),
-    ];
-    watched.extend(git(&["symbolic-ref", "-q", "HEAD"]));
-    for name in watched {
-        // A path that does not exist would rerun this script on every build.
-        if let Some(path) = git(&["rev-parse", "--git-path", &name])
-            .map(|path| manifest_dir.join(path))
-            .filter(|path| path.exists())
-        {
-            println!("cargo:rerun-if-changed={}", path.display());
+    let path_of =
+        |name: &str| git(&["rev-parse", "--git-path", name]).map(|path| manifest_dir.join(path));
+    // A path that does not exist would rerun this script on every build.
+    let mut watched: Vec<_> = ["HEAD", "packed-refs"]
+        .into_iter()
+        .filter_map(path_of)
+        .filter(|path| path.exists())
+        .collect();
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]).and_then(|name| path_of(&name)) {
+        if branch.exists() {
+            watched.push(branch);
+        } else if let Some(folder) = branch.parent().filter(|folder| folder.exists()) {
+            watched.push(folder.to_path_buf());
         }
+    }
+    for path in watched {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
 }

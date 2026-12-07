@@ -357,8 +357,10 @@ Themes and earcons are wired here too
   HEAD` and `VERBATIM_UNCOMMITTED_CHANGES` to whether `git status
   --porcelain` printed anything, `unknown` and `false` when git cannot
   answer, which `flight_dump` writes into the dump's header; it reruns when
-  HEAD, the ref it names, the packed refs or the index change, so editing
-  a file without staging it leaves the recorded state as it was.
+  HEAD, the ref it names or the packed refs change, and not on git's
+  index, which nearly every git command rewrites, so the recorded state of
+  uncommitted changes is as it was when HEAD last moved
+  (`build-support/source_commit.rs`).
 - `error_sound` is a tracing layer: every event logged at error level, on
   any thread, posts `Input::ErrorLogged` to the reducer thread, whose
   reducer plays the error sound, as NVDA's test versions do; NVDA's

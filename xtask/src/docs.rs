@@ -129,12 +129,7 @@ pub fn run() -> ExitCode {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("xtask lives in the workspace root");
-    let found = check(root).and_then(|mut violations| {
-        violations.extend(crate::port_list::check(root)?);
-        violations.extend(crate::parity::check(root)?);
-        Ok(violations)
-    });
-    match found {
+    match violations(root) {
         Ok(violations) if violations.is_empty() => {
             println!("xtask docs: no violations");
             ExitCode::SUCCESS
@@ -151,6 +146,19 @@ pub fn run() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Every violation of the documents under `root`: their links and paths,
+/// the port list's and the phase files' parity lines, as `run` prints them.
+///
+/// # Errors
+///
+/// When a document cannot be read.
+pub fn violations(root: &Path) -> Result<Vec<String>, String> {
+    let mut violations = check(root)?;
+    violations.extend(crate::port_list::check(root)?);
+    violations.extend(crate::parity::check(root)?);
+    Ok(violations)
 }
 
 /// Reads every checked document under `root` and returns the violations.
