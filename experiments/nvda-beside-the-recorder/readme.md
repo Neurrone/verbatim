@@ -1,6 +1,6 @@
 # NVDA beside the recorder
 
-The skeleton's disturbance experiment (`docs/roadmap/skeleton.md`, "Verification tooling"): whether NVDA speaks the same, and as soon, with the recorder reading the world beside it. It was run twice on 2026-12-07 on Dickson's x64 machine, Windows 11 build 26300, through the patched NVDA copy: with the recorder that read a snapshot at every event, at commit f8f9ff2c3, and with the light recorder, which listens as NVDA listens and reads only when the focus moves and at the events of what it read (`books/dev/src/reference/crates/verbatim-capture.md`, "What it listens for and reads"), at commit 9ccf0998b.
+The skeleton's disturbance experiment (`docs/roadmap/skeleton.md`, "Verification tooling"): whether NVDA speaks the same, and as soon, with the recorder reading the world beside it. It was run twice on 2026-12-07 on Dickson's x64 machine, Windows 11 build 26300, through the patched NVDA copy: with the recorder that read a snapshot at every event, at commit f8f9ff2c3, and with the light recorder, which listens as NVDA listens and reads only when the focus moves and at the events of what it read (`books/dev/src/reference/crates/verbatim-capture.md`, "What it listens for and reads"), at commit 10c174eed.
 
 Each step is judged by two pass rules. The 0.22 s rule is the experiment's (Dickson, 2026-12-07); the spread rule, the roadmap item's first, is kept for comparison:
 
@@ -47,7 +47,7 @@ The speech of NVDA beside the recorder in File Explorer is therefore not the spe
 
 ## The light recorder's results
 
-The same three scenarios and commands, at commit 9ccf0998b: File Explorer's focus steps six runs of each kind, from three invocations, and the Notepad and console scenarios four runs of each kind, from two. Every run passed. The runs, `results.txt` and `reads.txt` are in [`light/`](light/), written by the same scripts with `python -I ../compare.py runs` and `python -I ../reads.py runs` there. [`light/counts.py`](light/counts.py) counted, in each step of each recorded run, the UI Automation events and their senders, the `WinEvent`s, and the MSAA objects and elements read, into [`light/counts.txt`](light/counts.txt). As in the first run, the worlds are not kept.
+The same three scenarios and commands, at commit 10c174eed: File Explorer's focus steps six runs of each kind, from three invocations, and the Notepad and console scenarios four runs of each kind, from two. Every run passed. The runs, `results.txt` and `reads.txt` are in [`light/`](light/), written by the same scripts with `python -I ../compare.py runs` and `python -I ../reads.py runs` there. [`light/counts.py`](light/counts.py) counted, in each step of each recorded run, the UI Automation events and their senders, the `WinEvent`s, and the MSAA objects and elements read, into [`light/counts.txt`](light/counts.txt). As in the first run, the worlds are not kept.
 
 | Step | Speech equal | Alone | Spread | Beside the recorder | Slowest beside | Spread rule | 0.22 s rule |
 |---|---|---|---|---|---|---|---|
