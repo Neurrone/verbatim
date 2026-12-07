@@ -3411,7 +3411,7 @@ fn end_launch(agent: &mut AgentClient, pid: u32, title: &str, waited: bool) -> V
     match agent.end_launch(pid, wait, CLOSE_TIMEOUT) {
         Ok(LaunchEnd::Exited) => Vec::new(),
         Ok(LaunchEnd::Ended) => vec![format!(
-            "process {pid}, launched to open the window titled {title:?}, was still running after its windows closed, so it was ended with everything it started"
+            "process {pid}, launched to open the window titled {title:?}, or a process it started, was still running after its windows closed, so it was ended with everything it started"
         )],
         Ok(LaunchEnd::StillRunning) => vec![format!(
             "process {pid}, launched to open the window titled {title:?}, did not exit after being ended"
@@ -3479,16 +3479,16 @@ fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> Vec<String> 
     let ending = match agent.end_launched_process(owner, CLOSE_TIMEOUT) {
         Ok(LaunchedProcessEnd::Exited) => return problems,
         Ok(LaunchedProcessEnd::Ended) => format!(
-            "Notepad, process {owner}, which owned the window titled {title:?}, was ended: it              was still running {CLOSE_TIMEOUT:?} after its harness tabs and its {} remaining              Notepad window(s) were closed, so its session may hold a harness tab: {}",
+            "Notepad, process {owner}, which owned the window titled {title:?}, was ended: it was still running {CLOSE_TIMEOUT:?} after its harness tabs and its {} remaining Notepad window(s) were closed, so its session may hold a harness tab: {}",
             windows.len(),
             foreground_report(agent)
         ),
         Ok(LaunchedProcessEnd::StillRunning) => format!(
-            "Notepad, process {owner}, which owned the window titled {title:?}, did not exit              within {CLOSE_TIMEOUT:?} of being ended: {}",
+            "Notepad, process {owner}, which owned the window titled {title:?}, did not exit within {CLOSE_TIMEOUT:?} of being ended: {}",
             foreground_report(agent)
         ),
         Ok(LaunchedProcessEnd::NotLaunched) => format!(
-            "Notepad, process {owner}, which owned the window titled {title:?}, was still              running {CLOSE_TIMEOUT:?} after its harness tabs and its {} remaining Notepad              window(s) were closed, and was left running: the run did not start it: {}",
+            "Notepad, process {owner}, which owned the window titled {title:?}, was still running {CLOSE_TIMEOUT:?} after its harness tabs and its {} remaining Notepad window(s) were closed, and was left running: the run did not start it: {}",
             windows.len(),
             foreground_report(agent)
         ),

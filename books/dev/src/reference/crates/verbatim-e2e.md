@@ -529,8 +529,9 @@ it opened: a File Explorer window (`open_folder`), since File Explorer
 retitles it as it navigates, closed and waited for until it has gone
 before the harness folders are deleted, and a second window of the
 harness's running Windows Terminal. Then the process the agent launched
-must have exited too; one still running after the close timeout is ended,
-with everything it started, through the agent's own handles for it
+must have exited too, with everything it started, as the packaged Notepad
+the System32 one starts; one still running after the close timeout is
+ended, with everything it started, through the agent's own handles for it
 (`EndLaunch`), as at a run's start, and that fails the run; a launch the
 agent no longer holds has exited, and its pid, which Windows may have
 reused, is never opened. A launch that handed its window to

@@ -1092,11 +1092,14 @@ pub enum KillOutcome {
 /// Answer to [`Request::EndLaunch`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LaunchEnd {
-    /// It exited by itself within the wait, or had exited before.
+    /// It and everything in its job exited by themselves within the wait,
+    /// or had exited before.
     Exited,
-    /// It still ran after the wait, and ended once its job was terminated.
+    /// It or a process in its job still ran after the wait, and its job
+    /// emptied once terminated.
     Ended,
-    /// It still ran after its job was terminated and the second wait.
+    /// A process in its job still ran after the job was terminated and the
+    /// second wait.
     StillRunning,
 }
 

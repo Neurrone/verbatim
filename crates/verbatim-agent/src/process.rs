@@ -732,33 +732,39 @@ pub fn kill(pid: u32) -> io::Result<KillOutcome> {
 }
 
 /// Ends launch `pid` at cleanup ([`crate::protocol::Request::EndLaunch`]):
-/// waits up to `wait` for it to exit, and if it still runs, terminates its
-/// job and waits up to `ended_wait` for it to go, on copies of the entry's own
-/// handles, so the lock is not held while waiting and `pid` is never
-/// opened afresh. With no entry, it is [`LaunchEnd::Exited`]: an entry is
-/// dropped only five minutes after its child exited and its job emptied
-/// ([`FINISHED_KEPT`]), so a pid without one may name another process.
+/// waits up to `wait` for every process in its job to exit, and if any
+/// still runs, terminates the job and waits up to `ended_wait` for it to
+/// empty, on a copy of the entry's own job handle, so the lock is not held
+/// while waiting and `pid` is never opened afresh. The job, not the child
+/// alone, is waited on, since a launch can exit leaving what it started,
+/// as the System32 Notepad leaves the packaged Notepad. With no entry, it
+/// is [`LaunchEnd::Exited`]: an entry is dropped only five minutes after
+/// its child exited and its job emptied ([`FINISHED_KEPT`]), so a pid
+/// without one may name another process.
 ///
 /// # Errors
 ///
-/// Returns an error if a handle cannot be copied, or a wait or the
-/// termination fails.
+/// Returns an error if the handle cannot be copied, or the termination
+/// fails.
 pub fn end_launch(pid: u32, wait: Duration, ended_wait: Duration) -> io::Result<LaunchEnd> {
-    let (child, job) = {
+    let job = {
         let launched = LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(entry) = launched.get(&pid) else {
             return Ok(LaunchEnd::Exited);
         };
-        (entry.child.try_clone()?, entry.job.try_clone()?)
+        entry.job.try_clone()?
     };
-    let child = HANDLE(child.as_raw_handle());
-    if wait_on(child, wait)? {
+    // Windows does not guarantee the job's notifications, so a wait that
+    // runs out reads the job once more, as [`end_launched`] does.
+    let emptied =
+        |timeout| crate::jobs::wait_until_empty(pid, timeout).is_ok() || !job_has_processes(&job);
+    if emptied(wait) {
         return Ok(LaunchEnd::Exited);
     }
     // SAFETY: `job` is an open job handle, owned until the end of this
     // function.
     unsafe { TerminateJobObject(HANDLE(job.as_raw_handle()), 1) }.map_err(io::Error::other)?;
-    Ok(if wait_on(child, ended_wait)? {
+    Ok(if emptied(ended_wait) {
         LaunchEnd::Ended
     } else {
         LaunchEnd::StillRunning
@@ -1088,7 +1094,8 @@ pub fn end_launched(timeout: Duration) -> io::Result<u32> {
 
 /// Held for reading by every test that launches a child, and for writing
 /// by the test that ends every launched child, so that test ends no other
-/// test's child.
+/// test's child, and by the test that spawns through the standard library,
+/// whose child would inherit another test's inheritable handle.
 #[cfg(test)]
 pub(crate) static LAUNCHING: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
@@ -1373,6 +1380,40 @@ mod tests {
     }
 
     #[test]
+    fn ending_a_launch_that_exited_ends_what_it_left_in_its_job() {
+        let _launching = crate::process::LAUNCHING
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        // cmd starts PowerShell in the background and exits, as the
+        // System32 Notepad starts the packaged one and exits.
+        let (pid, _) = launch(
+            "cmd",
+            &[
+                "/C".to_owned(),
+                "start /b powershell -NoProfile -Command Wait-Event".to_owned(),
+            ],
+            None,
+            &[],
+            None,
+            None,
+            (false, false, false),
+        )
+        .expect("spawns cmd");
+        wait_for_job(pid, |job| {
+            job.exits.iter().any(|exit| exit.image == "cmd.exe")
+                && job
+                    .running
+                    .values()
+                    .any(|(_, image)| image == "powershell.exe")
+        });
+        assert_eq!(
+            end_launch(pid, Duration::ZERO, WAIT).expect("ends"),
+            LaunchEnd::Ended
+        );
+        wait_for_job(pid, |job| job.running.is_empty());
+    }
+
+    #[test]
     fn ending_a_pid_the_agent_did_not_launch_leaves_it_running() {
         // This test's own process: running, and never launched by the agent.
         let pid = std::process::id();
@@ -1424,6 +1465,12 @@ mod tests {
 
     #[test]
     fn a_process_the_agent_did_not_launch_is_not_ended() {
+        // Alone, since the standard library's spawn passes on every
+        // inheritable handle, such as the socket of the test that checks a
+        // capture file's child inherits none, which then fails.
+        let _launching = crate::process::LAUNCHING
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
         // Started by the test, outside every job the agent made.
         let mut own = std::process::Command::new("powershell")
             .args(["-NoProfile", "-Command", "Wait-Event"])

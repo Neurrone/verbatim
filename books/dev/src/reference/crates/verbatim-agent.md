@@ -34,8 +34,8 @@ Public API:
     messages and up to the time the request gives, for every process of
     each job it ended to have exited, so a staged file one of them held
     can be copied over once it answers, and answers with an error naming
-    those still running when the wait runs out), `EndLaunch` (one launch at cleanup, waited for and if still running ended with
-    its job, only through the handles kept from its launch; a pid the agent
+    those still running when the wait runs out), `EndLaunch` (one launch at cleanup, its job waited on until empty and, if
+    any process in it still runs, ended, only through the handles kept from its launch; a pid the agent
     no longer holds a launch for is reported exited and never opened, since
     it may name another process by then), `EndLaunchedProcess` (one
     process alone, such as the owner of a window a scenario left open,
