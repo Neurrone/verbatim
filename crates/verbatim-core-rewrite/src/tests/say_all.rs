@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use verbatim_model::KeySeq;
+use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::WalkEnd;
 use verbatim_model::peer::step::{Activate, Caret};
@@ -41,7 +41,7 @@ pub(super) fn reading(rig: &mut Rig) {
         let node = focus.keep();
         cx.change(move |core| core.features.say_all.start(SayAllMode::Caret, node, reader));
         cx.due_in(MINUTE, || says("unspoken"))
-            .keep(|core, ticket| core.features.say_all.keep(1, ticket));
+            .keep(|core, ticket| core.features.say_all.keep(UtteranceId(1), ticket));
         Ok(())
     });
     assert_eq!(rig.took(), ["ask 40 Caret"]);
@@ -133,7 +133,7 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
 fn takes_another(rig: &mut Rig) -> bool {
     rig.probe(|mut cx: Cx| async move {
         cx.due_in(SECOND, || says("another"))
-            .keep(|core, ticket| core.features.say_all.keep(2, ticket));
+            .keep(|core, ticket| core.features.say_all.keep(UtteranceId(2), ticket));
         Ok(())
     });
     rig.pass(SECOND);

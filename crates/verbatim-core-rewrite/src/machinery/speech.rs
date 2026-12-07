@@ -231,7 +231,7 @@ enum Sent {
 #[derive(Debug, Default)]
 pub(crate) struct Utterances {
     last: u64,
-    sent: BTreeMap<u64, Sent>,
+    sent: BTreeMap<UtteranceId, Sent>,
     _not_send: NotSend,
 }
 
@@ -244,19 +244,19 @@ impl Utterances {
 
     /// Awaits the marks of `utterance`.
     pub(super) fn expect(&mut self, utterance: UtteranceId, marks: Marks) {
-        self.sent.insert(utterance.0, Sent::Plain(marks));
+        self.sent.insert(utterance, Sent::Plain(marks));
     }
 
     /// Keeps which control `utterance` announced, until it ends.
     pub(super) fn about(&mut self, utterance: UtteranceId, subject: Subject) {
-        self.sent.insert(utterance.0, Sent::Focus(subject));
+        self.sent.insert(utterance, Sent::Focus(subject));
     }
 
     /// Takes the next job that is due once speech has reached `mark`. A voice
     /// can skip a mark with no text before the next one, so every mark up to
     /// it is reached, as in NVDA's `_handleIndex` (`speech/manager.py`).
     pub(super) fn reached(&mut self, utterance: UtteranceId, mark: u32) -> Option<Job> {
-        let Some(Sent::Plain(marks)) = self.sent.get_mut(&utterance.0) else {
+        let Some(Sent::Plain(marks)) = self.sent.get_mut(&utterance) else {
             return None;
         };
         let due = marks.pop_front_if(|(each, _)| *each <= mark);
@@ -265,14 +265,14 @@ impl Utterances {
 
     /// Forgets `utterance`, which ended.
     pub(super) fn ended(&mut self, utterance: UtteranceId) {
-        self.sent.remove(&utterance.0);
+        self.sent.remove(&utterance);
     }
 
     /// Forgets `utterance`, whose marks' ticket was dropped. Only a plain
     /// utterance has marks, so a ticket.
     pub(super) fn unwanted(&mut self, utterance: UtteranceId) {
-        if let Some(Sent::Plain(_)) = self.sent.get(&utterance.0) {
-            self.sent.remove(&utterance.0);
+        if let Some(Sent::Plain(_)) = self.sent.get(&utterance) {
+            self.sent.remove(&utterance);
         }
     }
 
@@ -284,7 +284,7 @@ impl Utterances {
             Sent::Plain(_) => None,
         });
         let expired = focus.filter(|(_, subject)| !current(subject));
-        expired.map(|(id, _)| UtteranceId(*id)).collect()
+        expired.map(|(id, _)| *id).collect()
     }
 
     /// How many utterances Core keeps a record of.

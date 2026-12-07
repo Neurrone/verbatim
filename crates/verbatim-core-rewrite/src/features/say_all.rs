@@ -7,6 +7,8 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_model::UtteranceId;
+
 use crate::core::NotSend;
 use crate::machinery::commands::{SayAllAtPress, SayAllMode};
 use crate::machinery::focus::KeptNode;
@@ -33,14 +35,14 @@ enum State {
         node: KeptNode,
         #[expect(dead_code, reason = "read by say-all's reading, built next")]
         reader: HeldRange,
-        spoken: BTreeMap<u64, Ticket>,
+        spoken: BTreeMap<UtteranceId, Ticket>,
     },
     /// It has read the last unit, and waits for the utterances not yet
     /// spoken.
     Finishing {
         mode: SayAllMode,
         node: KeptNode,
-        spoken: BTreeMap<u64, Ticket>,
+        spoken: BTreeMap<UtteranceId, Ticket>,
     },
 }
 
@@ -56,11 +58,11 @@ impl SayAll {
         };
     }
 
-    /// Keeps the ticket of its utterance `number` while it runs; otherwise
+    /// Keeps the ticket of `utterance` while it runs; otherwise
     /// the ticket is dropped.
-    pub fn keep(&mut self, number: u64, ticket: Ticket) {
+    pub fn keep(&mut self, utterance: UtteranceId, ticket: Ticket) {
         if let State::Running { spoken, .. } = &mut self.state {
-            spoken.insert(number, ticket);
+            spoken.insert(utterance, ticket);
         }
     }
 
