@@ -104,6 +104,7 @@ What the slice's focus and caret key build on, in the Core lane's row from 2026-
 
 ### Recorder, trace and simulator
 
+- [ ] Logging and latency, designed before the protocol build so its messages carry what they need (Dickson, 2026-12-07): one logging setup for every process, with its files, levels and the defect channel that fails an end-to-end run, and Core's shell writing the reducer's decisions; each announcement carrying its cause's time and one trace id from the key's hook or the event's report through Core and the outpost's reads (with their calls and time) to speech queued and the first audio frame, as the old app's latency ledger does, so that `cargo xtask measure` and `verbatim-inspect latency` run against the rewrite and compare builds stage by stage; each fact recorded once between the logs, the latency record and the trace.
 - [ ] One recorder in Verbatim's readers, one format, two levels: the trace always on in every process's root, world capture when wanted (design.md, "World capture", "The trace").
 - [ ] The trace's ring bounded at 64 MiB with no bound on the number of inputs (Dickson, 2026-11-19); a dump never blocks a root.
 - [ ] A dump replays across all processes in the simulator, and becomes a permanent replay test at once.
