@@ -1127,12 +1127,14 @@ Pending::Set.0: Indication -- owner
 Pending::Set.1: IndicationSetting -- owner
 Pending::AddSound.0: Indication -- owner
 Pending::AddSound.1: PathBuf -- owner
-Selection::Installed.0: usize -- owner
-Selection::InstalledBesideMissing.0: usize -- owner
+ThemeList::Installed.before: Vec<LoadedTheme> -- owner
+ThemeList::Installed.chosen: Box<LoadedTheme> -- owner
+ThemeList::Installed.after: Vec<LoadedTheme> -- owner
+ThemeList::Installed.configured: Configured -- owner
+ThemeList::Missing.0: Vec<LoadedTheme> -- owner
 ThemePanel.host: Arc<dyn ThemeHost> -- handle
 ThemePanel.labels: ThemeLabels -- owner
-ThemePanel.themes: Vec<LoadedTheme> -- owner
-ThemePanel.selected: Selection -- owner
+ThemePanel.list: ThemeList -- owner
 ThemePanel.shown_sounds: Vec<SoundChoice> -- owner
 ThemePanel.edited: BTreeMap<String, Theme> -- owner
 ThemePanel.options: ThemeOptions -- configuration

@@ -137,7 +137,8 @@ impl SpeechControls {
     /// Numbers a change of `id` to `value` about to be sent, and keeps it
     /// as outstanding until answered.
     pub(crate) fn sent(&mut self, id: &SettingId, value: &SettingValue) -> u64 {
-        // A change's number is a sequence; a u64 does not wrap in practice.
+        // A u64 counted once per change never wraps in practice, so each
+        // change's number is unique.
         self.last_change = self.last_change.wrapping_add(1);
         let change = self.last_change;
         self.outstanding.retain(|(pending, _, _)| pending != id);

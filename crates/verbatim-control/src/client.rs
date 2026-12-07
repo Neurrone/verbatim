@@ -103,8 +103,8 @@ impl Sender {
     /// Returns an error if writing fails.
     pub fn send(&mut self, request: Request) -> io::Result<u64> {
         let id = self.next_id;
-        // A request's id is a sequence, modular by intent; a u64 does not
-        // wrap in practice.
+        // A u64 counted once per request never wraps in practice, so each
+        // request's id is unique.
         self.next_id = self.next_id.wrapping_add(1);
         write_message(&mut self.writer, &RequestEnvelope { id, request })?;
         Ok(id)

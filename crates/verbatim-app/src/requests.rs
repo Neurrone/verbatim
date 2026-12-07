@@ -87,8 +87,8 @@ pub(crate) struct Outside {
 impl Outside {
     /// Keeps `asker` and returns the token its request is asked under.
     pub(crate) fn begin(&mut self, asker: Asker) -> u64 {
-        // A token is a sequence number, modular by intent; a u64 does not
-        // wrap in practice.
+        // A u64 counted once per request never wraps in practice, so each
+        // token is unique.
         self.next = self.next.wrapping_add(1);
         self.waiting.insert(self.next, asker);
         self.next

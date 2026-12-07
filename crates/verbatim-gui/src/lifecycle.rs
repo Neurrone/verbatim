@@ -159,9 +159,13 @@ impl Lifecycle {
     /// to do with the frame.
     pub(crate) fn message_box_closed(&mut self) -> Frame {
         // The native layer's guard pairs each return with its show; a
-        // return with none counted is logged and leaves the count at zero.
+        // return with none counted is a defect, logged, and leaves the count
+        // at zero.
         self.message_boxes = self.message_boxes.checked_sub(1).unwrap_or_else(|| {
-            tracing::warn!("a native box returned that was not counted as shown");
+            tracing::error!(
+                target: verbatim_model::DEFECT_TARGET,
+                "a native box returned that was not counted as shown"
+            );
             0
         });
         self.frame_after_popup()

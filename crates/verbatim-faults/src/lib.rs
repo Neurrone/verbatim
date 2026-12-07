@@ -162,8 +162,8 @@ pub fn arm<S: Any>(
 ) -> Guard {
     let mut table = table();
     let id = table.next;
-    // An arming's id is a sequence, modular by intent; a u64 does not wrap
-    // in practice.
+    // A u64 counted once per arming never wraps in practice, so each
+    // arming's id is unique.
     table.next = table.next.wrapping_add(1);
     table.armed.push(Armed {
         id,
