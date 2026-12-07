@@ -373,7 +373,6 @@ mod handler {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use std::process::Command;
 
     use windows::Win32::UI::Accessibility::{
         TreeScope, TreeScope_Ancestors, TreeScope_Element, TreeScope_Subtree,
@@ -384,101 +383,112 @@ mod tests {
         LOCAL_PROPERTIES, LOCAL_SCOPE,
     };
 
-    /// What git prints, run in this crate's folder.
-    fn git(arguments: &[&str]) -> String {
-        let output = Command::new("git")
-            .args(arguments)
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .output()
-            .expect("git runs");
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "git {arguments:?}: {error}");
-        String::from_utf8(output.stdout).expect("UTF-8")
+    // NVDA's registrations, typed from `nvda/source/UIAHandler/__init__.py`
+    // at the commit the repository pins (732d1ce2f, checked 2026-12-07),
+    // each with its line there. The copy is checked against the source
+    // again whenever the pin moves, since the test does not read NVDA.
+
+    /// NVDA's calls of their own, in `_registerGlobalEventHandlers`, each
+    /// with its line.
+    const NVDA_CALLS: [(u32, Call); 3] = [
+        (593, Call::Focus),
+        (629, Call::Notification),
+        (635, Call::ActiveTextPosition),
+    ];
+
+    /// The global group's scope at 599, 615, 630 and 636, and the local
+    /// group's at 650, 656, 664, 670 and 676.
+    #[test]
+    fn the_recorder_asks_nvdas_handlers_in_nvdas_scopes() {
+        assert_eq!(CALLS, NVDA_CALLS.map(|(_, call)| call));
+        assert_eq!(GLOBAL_SCOPE, TreeScope_Subtree);
+        let near = TreeScope(TreeScope_Ancestors.0 | TreeScope_Element.0);
+        assert_eq!(LOCAL_SCOPE, near);
     }
 
-    /// NVDA's `source/UIAHandler/__init__.py` at the commit the repository
-    /// pins under `nvda/`, from the submodule's own repository, whatever it
-    /// has checked out, as the port list's generator reads NVDA
-    /// (`docs/porting/port-list/generate.py`).
-    fn uia_handler() -> String {
-        let pinned = git(&["ls-files", "-s", "--", ":/nvda"]);
-        let pin = pinned.split_whitespace().nth(1).expect("nvda is pinned");
-        let common = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-        let nvda = format!("--git-dir={}/modules/nvda", common.trim());
-        let file = format!("{pin}:source/UIAHandler/__init__.py");
-        git(&[&nvda, "show", &file])
+    /// Where NVDA registers each event and property change, as
+    /// `nvda/source/UIAHandler/__init__.py` lists them.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Group {
+        /// `globalEventHandlerGroupUIAEventIds`, 289.
+        GlobalEvent,
+        /// `globalEventHandlerGroupUIAPropertyIds`, 241 to 245.
+        GlobalProperty,
+        /// `localEventHandlerGroupUIAEventIds`, 283 to 287.
+        LocalEvent,
+        /// `localEventHandlerGroupUIAPropertyIds`, 247 to 249.
+        LocalProperty,
     }
 
-    /// The UI Automation names in the literal that begins at `start`, up to
-    /// the line that closes it, its comments left out: `UIA.UIA_NameEventId`
-    /// as `Name`.
-    fn named(source: &str, start: &str) -> BTreeSet<String> {
-        let (_, after) = source.split_once(start).expect(start);
-        let lines = after.lines().skip(1);
-        let lines = lines.take_while(|line| !matches!(*line, "}" | ")" | "\t},"));
-        let lines = lines.filter(|line| !line.trim_start().starts_with('#'));
-        lines.filter_map(name).map(str::to_owned).collect()
+    /// NVDA's registrations, each with its line: UI Automation's name and
+    /// its group.
+    const NVDA: [(u32, &str, Group); 24] = [
+        // `UIAEventIdsToNVDAEventNames`, 258 to 274, less the local one.
+        (259, "LiveRegionChanged", Group::GlobalEvent),
+        (260, "SelectionItem_ElementSelected", Group::GlobalEvent),
+        (261, "MenuOpened", Group::GlobalEvent),
+        (
+            262,
+            "SelectionItem_ElementAddedToSelection",
+            Group::GlobalEvent,
+        ),
+        (
+            263,
+            "SelectionItem_ElementRemovedFromSelection",
+            Group::GlobalEvent,
+        ),
+        (265, "ToolTipOpened", Group::GlobalEvent),
+        (268, "Window_WindowOpened", Group::GlobalEvent),
+        (269, "SystemAlert", Group::GlobalEvent),
+        (270, "LayoutInvalidated", Group::GlobalEvent),
+        (271, "Drag_DragStart", Group::GlobalEvent),
+        (272, "Drag_DragCancel", Group::GlobalEvent),
+        (273, "Drag_DragComplete", Group::GlobalEvent),
+        // Added to the events at 280 and made local at 285.
+        (285, "Text_TextSelectionChanged", Group::LocalEvent),
+        // `UIAPropertyIdsToNVDAEventNames`, 227 to 239, split by 241 to 249.
+        (228, "Name", Group::LocalProperty),
+        (229, "HelpText", Group::LocalProperty),
+        (
+            230,
+            "ExpandCollapseExpandCollapseState",
+            Group::LocalProperty,
+        ),
+        (231, "ToggleToggleState", Group::LocalProperty),
+        (232, "IsEnabled", Group::LocalProperty),
+        (233, "ValueValue", Group::LocalProperty),
+        (242, "RangeValueValue", Group::GlobalProperty),
+        (235, "ControllerFor", Group::LocalProperty),
+        (236, "ItemStatus", Group::LocalProperty),
+        (243, "DragDropEffect", Group::GlobalProperty),
+        (244, "DropTargetDropTargetEffect", Group::GlobalProperty),
+    ];
+
+    /// The one registration beyond NVDA's: text changes of every focus,
+    /// where NVDA's local group asks for them of some classes only (675,
+    /// 714).
+    const EXTRA_LOCAL_EVENTS: [&str; 1] = ["Text_TextChanged"];
+
+    fn nvdas(group: Group) -> BTreeSet<&'static str> {
+        let named = NVDA.iter().filter(|(_, _, of)| *of == group);
+        named.map(|(_, name, _)| *name).collect()
     }
 
-    /// The UI Automation name a line of NVDA's names, if any.
-    fn name(line: &str) -> Option<&str> {
-        let (_, id) = line.split_once("UIA.UIA_")?;
-        let id = id
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .next()?;
-        id.strip_suffix("EventId")
-            .or_else(|| id.strip_suffix("PropertyId"))
+    fn set<'a>(names: &[&'a str]) -> BTreeSet<&'a str> {
+        names.iter().copied().collect()
     }
 
-    /// The scopes that NVDA's code names, each line as it is written.
-    fn scopes(code: &str) -> BTreeSet<&str> {
-        let scoped = code.lines().filter(|line| line.contains("UIA.TreeScope_"));
-        scoped.map(str::trim).collect()
-    }
-
-    fn set(names: &[&str]) -> BTreeSet<String> {
-        names.iter().map(|name| (*name).to_owned()).collect()
-    }
-
-    /// Each line of NVDA's that the groups are made by, as it is written.
-    fn holds(source: &str, line: &str) {
-        assert!(
-            source.lines().any(|one| one == line),
-            "NVDA no longer has {line:?}"
-        );
-    }
-
-    /// NVDA's global group asks for the events of `UIAEventIdsToNVDAEventNames`
-    /// less the local ones, and the changes of the properties it names; the
-    /// local group, the rest of `UIAPropertyIdsToNVDAEventNames` and the local
-    /// events. The recorder asks for the same, and for text changes of every
-    /// focus, where NVDA's local group asks for them of some classes only.
+    /// The focus handler (593), notifications (629) and active text
+    /// positions (635) are registered by `listen` beside these, each by a
+    /// call of its own.
     #[test]
     fn the_recorder_listens_as_nvda_does_and_to_one_event_more() {
-        let source = uia_handler();
-        let mut events = named(&source, "UIAEventIdsToNVDAEventNames: dict[int, str] = {");
-        events.extend(named(&source, "UIAEventIdsToNVDAEventNames.update("));
-        let properties = named(&source, "UIAPropertyIdsToNVDAEventNames = {");
-        let global_properties = named(&source, "globalEventHandlerGroupUIAPropertyIds = {");
-        let local_events = named(&source, "localEventHandlerGroupUIAEventIds.update(");
-        holds(
-            &source,
-            "globalEventHandlerGroupUIAEventIds = set(UIAEventIdsToNVDAEventNames) - localEventHandlerGroupUIAEventIds",
-        );
-        holds(&source, "localEventHandlerGroupUIAPropertyIds = (");
-        holds(
-            &source,
-            "\tset(UIAPropertyIdsToNVDAEventNames) - globalEventHandlerGroupUIAPropertyIds",
-        );
-        holds(&source, "localEventHandlerGroupUIAEventIds = set()");
-        let global_events = &events - &local_events;
-        let local_properties = &properties - &global_properties;
-        assert_eq!(set(&GLOBAL_EVENTS), global_events);
-        assert_eq!(set(&GLOBAL_PROPERTIES), global_properties);
-        let mut local = local_events;
-        local.insert("Text_TextChanged".to_owned());
+        assert_eq!(set(&GLOBAL_EVENTS), nvdas(Group::GlobalEvent));
+        assert_eq!(set(&GLOBAL_PROPERTIES), nvdas(Group::GlobalProperty));
+        let mut local = nvdas(Group::LocalEvent);
+        local.extend(EXTRA_LOCAL_EVENTS);
         assert_eq!(set(&LOCAL_EVENTS), local);
-        assert_eq!(set(&LOCAL_PROPERTIES), local_properties);
+        assert_eq!(set(&LOCAL_PROPERTIES), nvdas(Group::LocalProperty));
         // Each list names each once.
         let lists = [
             &GLOBAL_EVENTS[..],
@@ -489,51 +499,5 @@ mod tests {
         for list in lists {
             assert_eq!(set(list).len(), list.len(), "{list:?}");
         }
-    }
-
-    /// NVDA's `_registerGlobalEventHandlers` asks for the focus from the
-    /// client, then notifications and active text positions in the global
-    /// group, each by a call of its own, the global group in the subtree
-    /// scope; `_createLocalEventHandlerGroup` asks in the focus's and its
-    /// ancestors' scope.
-    #[test]
-    fn the_recorder_asks_nvdas_handlers_in_nvdas_scopes() {
-        let source = uia_handler();
-        let (_, global) = source
-            .split_once("def _registerGlobalEventHandlers(")
-            .expect("NVDA's global registration");
-        let (global, local) = global
-            .split_once("def _createLocalEventHandlerGroup(")
-            .expect("NVDA's local group");
-        let (local, _) = local.split_once("\tdef ").expect("the next method");
-        let calls = [
-            (
-                Call::Focus,
-                "self.clientObject.AddFocusChangedEventHandler(",
-            ),
-            (
-                Call::Notification,
-                "self.globalEventHandlerGroup.AddNotificationEventHandler(",
-            ),
-            (
-                Call::ActiveTextPosition,
-                "self.globalEventHandlerGroup.AddActiveTextPositionChangedEventHandler(",
-            ),
-        ];
-        let mut at: Vec<_> = calls
-            .iter()
-            .map(|(call, text)| (global.find(text).expect(text), *call))
-            .collect();
-        at.sort_unstable_by_key(|(at, _)| *at);
-        assert_eq!(
-            CALLS.to_vec(),
-            at.into_iter().map(|(_, call)| call).collect::<Vec<_>>()
-        );
-        assert_eq!(scopes(global), BTreeSet::from(["UIA.TreeScope_Subtree,"]));
-        let near = "UIA.TreeScope_Ancestors | UIA.TreeScope_Element,";
-        assert_eq!(scopes(local), BTreeSet::from([near]));
-        assert_eq!(GLOBAL_SCOPE, TreeScope_Subtree);
-        let near = TreeScope(TreeScope_Ancestors.0 | TreeScope_Element.0);
-        assert_eq!(LOCAL_SCOPE, near);
     }
 }

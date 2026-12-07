@@ -3,13 +3,11 @@
 # job below); a Linux runner lints and tests the platform-neutral tier and
 # xtask (the ci-linux job).
 #
-# The nvda/ submodule is reference material only. The jobs that run the
-# Windows workspace's unit tests (ci, ci-arm64) fetch its pinned commit,
-# because the recorder's tests read NVDA's event registrations from it
-# (crates/verbatim-capture/src/uia/events.rs); no job builds anything from it.
+# The nvda/ submodule is reference material only and is deliberately not
+# checked out here (actions/checkout does not fetch submodules by default).
 # The third_party/espeak-ng submodule is fetched by each job that builds
 # the Windows workspace (ci, ci-arm64, e2e): eSpeak NG is built from it.
-# ci-linux, docs and changes build no crate that needs either.
+# ci-linux, docs and changes build no crate that needs it.
 
 name: CI
 
@@ -107,8 +105,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Fetch eSpeak NG's source
         run: git submodule update --init --depth 1 third_party/espeak-ng
-      - name: Fetch NVDA's pinned source
-        run: git submodule update --init --depth 1 nvda
       # rust-toolchain.toml pins the toolchain, installed on the first cargo
       # invocation; everything builds for the runner's own architecture.
       # A coverage run's build cache has a key of its own, so its
@@ -176,8 +172,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Fetch eSpeak NG's source
         run: git submodule update --init --depth 1 third_party/espeak-ng
-      - name: Fetch NVDA's pinned source
-        run: git submodule update --init --depth 1 nvda
       - name: Install rustup if the image lacks it
         shell: pwsh
         run: |

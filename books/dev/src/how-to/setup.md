@@ -15,11 +15,8 @@ git submodule update --init third_party/espeak-ng
 A new git worktree needs none of this once the hook under
 ["Worktrees"](#worktrees) is installed.
 
-The `nvda` submodule is reference material, and the command above
-fetches only eSpeak NG. On Windows, `cargo xtask ci` also needs NVDA's
-pinned commit in the submodule's repository, since the recorder's tests read
-NVDA's event registrations from it: `git submodule update --init nvda`, once
-in the main checkout, which every worktree shares. Building eSpeak NG also needs CMake
+The `nvda` submodule is reference material and stays optional; the
+command above fetches only eSpeak NG. Building eSpeak NG also needs CMake
 on `PATH` (Visual Studio's own copy, or a standalone install); the
 `cmake` crate drives eSpeak NG's CMake build with Visual Studio's
 generator. The first build of `verbatim-gui` (and so of `verbatim-app`)
