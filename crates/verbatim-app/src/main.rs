@@ -58,7 +58,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, unbounded};
 use verbatim_audio::{AudioDevice, Lane, MixerBuilder, SilentDevice, WavRecorder};
 use verbatim_audio_wasapi::WasapiDevice;
 use verbatim_config::ConfigStore;
@@ -226,6 +226,10 @@ fn check_interactive_session() -> Result<(), String> {
 #[allow(
     clippy::too_many_lines,
     reason = "the composition root wires every subsystem together in one place; splitting it would scatter the startup order this function exists to make legible"
+)]
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the control server's slot refuses a second server only by handing it back"
 )]
 fn run(
     config: ConfigStore,
@@ -2344,6 +2348,10 @@ struct ControlHandlersConfig {
 }
 
 /// Builds the control-plane handlers over the app's live pieces.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a send fails only because its receiver has ended, which the error says"
+)]
 fn control_handlers(config: ControlHandlersConfig) -> ServerHandlers {
     let ControlHandlersConfig {
         own_pid,
@@ -2403,7 +2411,14 @@ fn control_handlers(config: ControlHandlersConfig) -> ServerHandlers {
                 .map_err(|_| "the reducer is gone".to_owned())?;
             reply_rx
                 .recv_timeout(DUMP_FOCUS_TIMEOUT)
-                .map_err(|_| format!("the reducer did not answer within {DUMP_FOCUS_TIMEOUT:?}"))
+                .map_err(|error| match error {
+                    RecvTimeoutError::Timeout => {
+                        format!("the reducer did not answer within {DUMP_FOCUS_TIMEOUT:?}")
+                    }
+                    RecvTimeoutError::Disconnected => {
+                        "the reducer dropped the request unanswered".to_owned()
+                    }
+                })
         }),
     }
 }
@@ -2418,6 +2433,10 @@ const DUMP_FOCUS_TIMEOUT: Duration = Duration::from_secs(5);
 /// request table, then waits for the answer with a timeout, withdrawing the
 /// dump when it expires. Every request has its own id, so a late answer to
 /// one that timed out can never satisfy a newer one.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a send fails only because its receiver has ended, which the error says"
+)]
 fn request_dump_tree(command_tx: &Commands, locations: bool) -> DumpTreeResult {
     let ticket = DumpTicket::mint();
     let (reply_tx, reply_rx) = bounded(1);
@@ -2526,10 +2545,10 @@ mod tests {
     fn a_past_deadline_is_judged_after_every_waiting_command() {
         let (command_tx, mut command_rx) = port_queue().expect("a port");
         for input in 1..=3 {
-            command_tx
-                .send(ShellCommand::InputHandled(input))
-                .map_err(|_| "refused")
-                .expect("the receiver is held");
+            assert!(
+                command_tx.send(ShellCommand::InputHandled(input)).is_ok(),
+                "the receiver is held"
+            );
         }
         let mut order = Order::default();
         assert!(pass(&mut command_rx, Some(Instant::now()), &mut order));
@@ -2550,10 +2569,10 @@ mod tests {
             })
             .is_ok()
         );
-        command_tx
-            .send(ShellCommand::InputHandled(7))
-            .map_err(|_| "refused")
-            .expect("the receiver is held");
+        assert!(
+            command_tx.send(ShellCommand::InputHandled(7)).is_ok(),
+            "the receiver is held"
+        );
         assert!(
             sink.send(OutpostMessage::ApplicationExited {
                 target_pid: Pid(2),

@@ -121,7 +121,8 @@ fn record(output: &Path, commit: String, seconds: Option<u64>) -> Result<(), Str
     let (messages, waiting) = mpsc::channel();
     let tree = Uia::new(clock).map_err(refused)?;
     let root = tree.root();
-    let root = root.map_err(|_| "the desktop's element does not answer".to_owned())?;
+    let root =
+        root.map_err(|failure| format!("the desktop's element does not answer: {failure:?}"))?;
     let mut header = header(commit, &clock).map_err(refused)?;
     header.custom_properties = tree.custom_properties.clone();
     header.custom_annotations = tree.custom_annotations.clone();

@@ -680,6 +680,10 @@ pub fn search_batch(node: NodeId, ask: &SearchAsk) -> (Sent<Search>, SearchSteps
 /// [`history_of`] reads it, and otherwise the failure of the first step
 /// not done, a move refused because the start lies past the text's end
 /// among them.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a row count that does not fit an i32 says only that it is too large"
+)]
 pub fn search_of(
     answers: &Answers<Search>,
     steps: &SearchSteps,

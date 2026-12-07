@@ -561,7 +561,11 @@ impl<P: Platform> Segment<'_, P> {
 
     /// What a kept id names, checked to be still there; a window's own
     /// object is checked by its window's place, as an MSAA node is, and not
-    /// fetched.
+    /// fetched. One whose check fails, however it fails, names nothing now.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "the existing rule: a kept id whose window check fails, gone, failed or refused, is answered as an id no longer there"
+    )]
     fn by_id<K>(&mut self, platform: &mut P, name: &IdRef<K>) -> Answered<Reached<P>> {
         let reached = match self.held(name.id()) {
             Some(Held::Node(node)) => {
@@ -699,6 +703,10 @@ impl<P: Platform> Segment<'_, P> {
     }
 
     /// Visits a node and what is under it.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a place past `u32` is all a `TryFromIntError` says"
+    )]
     fn descend(
         &mut self,
         platform: &mut P,

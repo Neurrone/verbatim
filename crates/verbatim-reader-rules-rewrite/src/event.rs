@@ -17,7 +17,7 @@ use verbatim_model::{Pid, Role, WindowHandle};
 
 use crate::arena::Names;
 use crate::node::{backend_by_class, nearest_window, place, probe, top};
-use crate::platform::{Access, Ancestor, Condition, Platform, Transit, Value, Walk};
+use crate::platform::{Access, Ancestor, CallError, Condition, Platform, Transit, Value, Walk};
 use crate::values::{self, Unread, uia};
 
 /// An event, as the callback that heard it posts it. The callback reads
@@ -225,7 +225,7 @@ pub fn uia_heard<P: Platform>(
     let (cached, _) = uia_cached(kind, change.as_ref().map(|(property, _)| *property));
     let runtime_id = platform
         .runtime_id(&sender)
-        .map_err(|_| NotHeard::Unnamed)?;
+        .map_err(NotHeard::NoRuntimeId)?;
     let window = values::own_window(platform, &sender);
     let nearest = nearest.or(window);
     let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
@@ -245,16 +245,17 @@ pub fn uia_heard<P: Platform>(
         runtime_id,
     };
     let about = stamped(platform, kind, (process, window), None, cached, payload)
-        .ok_or(NotHeard::Unnamed)?;
+        .ok_or(NotHeard::NoProcess)?;
     Ok(Heard { about, object })
 }
 
 /// Why a UI Automation event is not told to Core ([`uia_heard`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotHeard {
-    /// Its sender's runtime id could not be read, or Windows names no
-    /// process for it.
-    Unnamed,
+    /// Its sender's runtime id could not be read, for this error.
+    NoRuntimeId(CallError),
+    /// Windows names no process for it.
+    NoProcess,
     /// Its sender, or a window read with it, was gone when its cache was
     /// read: the event is not heard, as NVDA drops an event whose object it
     /// cannot make (`nvda/source/UIAHandler/__init__.py`,

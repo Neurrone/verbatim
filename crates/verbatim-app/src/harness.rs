@@ -19,7 +19,7 @@
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use crossbeam_channel::{Sender, bounded};
+use crossbeam_channel::{RecvTimeoutError, Sender, bounded};
 use verbatim_gui::GuiHandle;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
@@ -201,6 +201,10 @@ impl IdleLine {
     /// stays in the barrier's line until a round takes it, which is once
     /// input `after_input` or a later one has been handled, and the
     /// reducer's answer then goes nowhere.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a send fails only because its receiver has ended, which the error says"
+    )]
     pub(crate) fn wait(
         &self,
         commands: &crate::Commands,
@@ -214,14 +218,15 @@ impl IdleLine {
                 reply,
             }))
             .map_err(|_| "the reducer is gone".to_owned())?;
-        answered.recv_timeout(timeout).map_err(|_| {
-            format!(
+        answered.recv_timeout(timeout).map_err(|error| match error {
+            RecvTimeoutError::Timeout => format!(
                 "Verbatim was not idle within {timeout:?}{}: {}",
                 after_input.map_or_else(String::new, |input| format!(" after input {input}")),
                 self.outstanding
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-            )
+            ),
+            RecvTimeoutError::Disconnected => "the reducer dropped the wait unanswered".to_owned(),
         })
     }
 }

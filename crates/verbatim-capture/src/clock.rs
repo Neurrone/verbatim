@@ -87,6 +87,11 @@ impl Clock {
     }
 
     /// The time when the counter reads `read`.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a failed integer conversion says only that the count is out of range, which \
+                  the fault names"
+    )]
     fn at(&self, read: i64) -> Result<WorldTime, ClockFault> {
         let since = read.checked_sub(self.origin).ok_or(ClockFault::RanBack)?;
         let counted = u128::try_from(since).map_err(|_| ClockFault::RanBack)?;

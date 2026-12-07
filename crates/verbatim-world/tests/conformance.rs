@@ -235,7 +235,10 @@ fn both_interfaces_answer_alike() {
 fn a_bad_world_and_a_bad_call_say_why() {
     let (server, error) = open("{}");
     assert!(server.is_null());
-    assert_eq!(error, "the first line is not a header");
+    assert_eq!(
+        error,
+        "the first line is not a header: missing field `header` at line 1 column 2"
+    );
 
     let reply = Both::new().call(r#"{"read":[0,{"colour":{}}]}"#);
     let why = reply["bad_call"].as_str().expect("a bad call");

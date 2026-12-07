@@ -156,6 +156,10 @@ fn watch_clipboard() -> windows::core::Result<()> {
 ///
 /// Returns a message if the thread cannot start, its priority is refused,
 /// or a hook is refused.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a failed receive says only that the thread ended, which the message names"
+)]
 pub fn spawn_hook_thread(
     priority: ThreadPriority,
     hooks: Vec<Hook>,

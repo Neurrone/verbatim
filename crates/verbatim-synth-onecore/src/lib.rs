@@ -398,7 +398,9 @@ impl SynthDriver for OneCoreSynth {
         }
         let stream = outcome
             .recv()
-            .map_err(|_| SynthError::Synthesis("synthesis ended without a result".to_owned()))?
+            .map_err(|error| {
+                SynthError::Synthesis(format!("synthesis ended without a result: {error}"))
+            })?
             .map_err(|error| synthesis("finish synthesis", &error))?;
         let marks = read_marks(&stream)?;
         let wav = read_stream(&stream)?;
@@ -564,7 +566,7 @@ fn read_stream(
         .Size()
         .map_err(|error| synthesis("stream size", &error))?;
     let size = u32::try_from(size)
-        .map_err(|_| SynthError::Synthesis("synthesized stream too large".to_owned()))?;
+        .map_err(|error| SynthError::Synthesis(format!("synthesized stream too large: {error}")))?;
     let input = stream
         .GetInputStreamAt(0)
         .map_err(|error| synthesis("stream input", &error))?;
@@ -629,7 +631,9 @@ fn parse_wav(bytes: &[u8]) -> Result<(PcmFormat, Vec<i16>), SynthError> {
         .map(|(head, after)| (*head, after))
     {
         let chunk_size = usize::try_from(u32::from_le_bytes([size_0, size_1, size_2, size_3]))
-            .map_err(|_| SynthError::Synthesis("a chunk too large to address".to_owned()))?;
+            .map_err(|error| {
+                SynthError::Synthesis(format!("a chunk too large to address: {error}"))
+            })?;
         match &[id_0, id_1, id_2, id_3] {
             b"fmt " => {
                 channels = read_u16(after, 2);

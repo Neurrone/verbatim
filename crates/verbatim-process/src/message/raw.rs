@@ -399,6 +399,10 @@ impl<'s> Section<'s> {
     }
 
     /// The text at `range`, copied out.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "simdutf8's basic error carries no position or cause: that the bytes are not UTF-8 is its whole content"
+    )]
     fn text(&mut self, range: Range) -> io::Result<String> {
         let bytes = self.bytes(range)?;
         simdutf8::basic::from_utf8(bytes)

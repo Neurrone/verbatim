@@ -390,6 +390,10 @@ impl EditText {
     /// `EditTextInfo._getLineOffsets` reads it, branch for branch
     /// (`nvda/source/NVDAObjects/window/edit.py` 623 to 644), so that a
     /// text changing between the messages gives the line NVDA would read.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "the start's conversion fails only for the -1 of a line the control does not name, which the message names"
+    )]
     fn line(&mut self, offset: u32) -> TextResult<Line> {
         // 624 to 627: the line's number, `EM_LINEINDEX`'s raw answer for
         // it (-1 for a line the control does not name), and

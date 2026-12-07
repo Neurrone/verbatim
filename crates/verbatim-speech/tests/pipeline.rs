@@ -239,8 +239,10 @@ impl ControlSynth {
             sink.on_cancel(Box::new(move || {
                 let _ = woken_tx.try_send(());
             }));
-            return woken.recv_timeout(STEP_TIMEOUT).map_err(|_| {
-                SynthError::Synthesis("the cancel did not wake the control synth".to_owned())
+            return woken.recv_timeout(STEP_TIMEOUT).map_err(|error| {
+                SynthError::Synthesis(format!(
+                    "the cancel did not wake the control synth: {error}"
+                ))
             });
         }
         let chunk = [1_000i16; 16];

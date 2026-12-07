@@ -582,6 +582,10 @@ impl<M: Programs> Platform for WinPlatform<M> {
         verbatim_win32::window::hang_state(isize::from(window)).is_hung()
     }
 
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "an answer past `i64` is all a `TryFromIntError` says"
+    )]
     fn message(&mut self, window: WindowHandle, message: u32, w: u64, l: i64) -> Call<i64> {
         let Some(sent) = IntegerMessage::of(message) else {
             tracing::error!(target: DEFECT_TARGET, message,

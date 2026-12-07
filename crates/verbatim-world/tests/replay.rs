@@ -598,7 +598,12 @@ fn a_world_is_refused_rather_than_repaired() {
 
     let version = header.replace(r#""format":4"#, r#""format":3"#);
     assert_eq!(World::load(&version).err(), Some(LoadError::Version(3)));
-    assert_eq!(World::load("").err(), Some(LoadError::NoHeader));
+    assert_eq!(
+        World::load("").err(),
+        Some(LoadError::NoHeader(
+            "EOF while parsing a value at line 1 column 0".to_owned()
+        ))
+    );
 }
 
 #[test]

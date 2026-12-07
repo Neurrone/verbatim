@@ -445,7 +445,7 @@ fn transport_child(
                 .map_err(|error| io::Error::other(format!("an answer: {error:?}")))?;
             answered
                 .send(request.round)
-                .map_err(|_| io::Error::other("the producer ended"))?;
+                .map_err(|error| io::Error::other(format!("the producer ended: {error}")))?;
             Ok(Serving::Continue)
         })
         .unwrap_or_else(|error| fail(&format!("serving: {error}")));
@@ -849,6 +849,10 @@ struct Relayed {
     at: i64,
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a refused post gives back only the item, which carries no cause: Core's queue was dropped"
+)]
 fn relay_core(
     settings: &Settings,
     core: &mut Core,

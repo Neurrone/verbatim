@@ -355,7 +355,7 @@ fn unavailable(detail: impl Into<String>) -> SynthError {
 
 fn c_string(text: &str) -> Result<CString, SynthError> {
     CString::new(text)
-        .map_err(|_| SynthError::Synthesis("text contains a NUL character".to_owned()))
+        .map_err(|error| SynthError::Synthesis(format!("the text has a NUL character: {error}")))
 }
 
 /// Reads a C string eSpeak NG owns, lossily.
@@ -452,8 +452,11 @@ impl EspeakSynth {
         }
         // eSpeak NG reads its path with narrow `fopen`, so it must be
         // representable; it accepts the data directory itself.
-        let path = c_string(&data.to_string_lossy())
-            .map_err(|_| unavailable("the eSpeak NG data path is not representable"))?;
+        let path = c_string(&data.to_string_lossy()).map_err(|error| {
+            unavailable(format!(
+                "the eSpeak NG data path is not representable: {error}"
+            ))
+        })?;
         // eSpeak NG copies the path, with "/espeak-ng-data" appended, into a
         // buffer of `_MAX_PATH` bytes, NUL included. A longer path would be
         // cut short, fail its check, and send eSpeak NG on to the other

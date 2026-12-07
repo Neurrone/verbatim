@@ -148,6 +148,10 @@ impl Text {
 
     /// The text in `span`, at most `most` UTF-16 units of it. The span is one
     /// the world issued, and [`Text::keeps`] found it inside this text.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "UTF-16 that does not decode says only that the span splits a character"
+    )]
     pub(crate) fn text(&self, span: Span, most: Option<u32>) -> Result<String, Why> {
         let end = most.map_or(span.1, |most| span.1.min(span.0.saturating_add(most)));
         String::from_utf16(self.issued(Span(span.0, end))).map_err(|_| Why::SplitsCharacter)

@@ -161,6 +161,10 @@ impl Parsed {
 /// # Errors
 ///
 /// [`Malformed`], the first defect found; the batch is refused whole.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a step's place that does not fit a byte says only that the batch is too long"
+)]
 pub fn parse(batch: Batch, reader: ReaderKind) -> Result<Parsed, Malformed> {
     if batch.steps.is_empty() {
         return Err(Malformed::Empty);

@@ -45,7 +45,12 @@ pub fn header(recorder: String, clock: &Clock) -> Result<Header> {
     unsafe { GetUserDefaultLocaleName(&mut locale) };
     Ok(Header {
         format: FORMAT,
-        windows_build: build.parse().map_err(|_| Error::empty())?,
+        windows_build: build.parse().map_err(|error| {
+            Error::new(
+                Error::empty().code(),
+                format!("the build {build:?}: {error}"),
+            )
+        })?,
         display_version: registry_text(w!("DisplayVersion"))?,
         revision,
         uia_core: core.ok_or_else(|| Error::from(ERROR_FILE_NOT_FOUND))?,

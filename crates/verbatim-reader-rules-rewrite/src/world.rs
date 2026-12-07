@@ -16,7 +16,7 @@ use verbatim_world::format::{
 };
 use verbatim_world::{
     Access as Reading, Ancestor as Above, CacheRequest, Cached, Condition as View, Deed, Endpoint,
-    Range, Refusal, Server, SimTime, Walk as Step,
+    Range, Refusal, Server, SimTime, Walk as Step, Why,
 };
 
 use crate::platform::{
@@ -172,6 +172,15 @@ pub struct WorldPlatform {
     /// that share this count have made: calls of `window_element`, UI
     /// Automation's `ElementFromHandle`.
     pub connections: Rc<Cell<u32>>,
+}
+
+/// A deed's answer: one the recording lacks fails, as the call would.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the server's `did` already logs the missed deed with its why, which fails the replay"
+)]
+fn deed_answer(done: Result<(), Why>) -> Call<()> {
+    done.map_err(|_| CallError::Failed)
 }
 
 fn refused(refusal: &Refusal) -> CallError {
@@ -494,19 +503,19 @@ impl Platform for WorldPlatform {
             span: range.span,
         });
         let done = self.server.borrow_mut().did(self.now, deed);
-        done.map_err(|_| CallError::Failed)
+        deed_answer(done)
     }
 
     fn set_focus(&mut self, element: &Element) -> Call<()> {
         let deed = Deed::Act(Action::SetFocus(Subject::Element(element.id.clone())));
         let done = self.server.borrow_mut().did(self.now, deed);
-        done.map_err(|_| CallError::Failed)
+        deed_answer(done)
     }
 
     fn take_focus(&mut self, object: &Object) -> Call<()> {
         let deed = Deed::Act(Action::SetFocus(Subject::Object(object.id)));
         let done = self.server.borrow_mut().did(self.now, deed);
-        done.map_err(|_| CallError::Failed)
+        deed_answer(done)
     }
 
     fn register(&mut self, number: RequestNumber, source: Source<'_, Element>) -> Call<()> {

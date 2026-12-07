@@ -203,11 +203,11 @@ fn heard_uia(
     platform.end().leave();
     match delivered {
         Ok(delivered) => hearing.deliver(delivered),
-        Err(NotHeard::Unnamed) => {
-            tracing::debug!(
-                ?kind,
-                "an event's sender has no runtime id or named process"
-            );
+        Err(NotHeard::NoRuntimeId(error)) => {
+            tracing::debug!(?kind, ?error, "an event's sender's runtime id was not read");
+        }
+        Err(NotHeard::NoProcess) => {
+            tracing::debug!(?kind, "Windows names no process for an event's sender");
         }
         Err(NotHeard::Gone) => {
             tracing::debug!(?kind, "an event's sender was gone as its cache was read");

@@ -117,6 +117,10 @@ impl SettingsHost {
     }
 
     /// Posts `event` to the speech queue.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a post fails only because the speech queue has ended, handing the event back"
+    )]
     fn post(&self, event: QueueEvent) -> Result<(), SynthError> {
         crate::inbox::post(&*self.queue_tx, event)
             .map_err(|_| SynthError::Unavailable("speech pipeline stopped".to_owned()))

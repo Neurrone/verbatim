@@ -462,6 +462,10 @@ impl Uia {
     ///
     /// Returns the COM error if the request cannot be copied or a search
     /// fails.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a TryFromIntError's whole content is that the handle is wider than 32 bits, which the new error says"
+    )]
     pub fn window_element_from_root<S: crate::Shape>(
         &self,
         hwnd: isize,
@@ -1108,6 +1112,10 @@ fn give_back_mta_usage(cookie: usize) {
 /// Returns the COM error if the apartment, the first client, or its cache
 /// request cannot be set up; the hold a failed setup took is given back,
 /// and the next call tries again.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the setup thread's panic payload was already printed by the panic hook; the join's error says only that it panicked"
+)]
 pub(crate) fn ensure_ready() -> windows::core::Result<()> {
     let mut setup = SETUP
         .lock()
@@ -1132,7 +1140,9 @@ pub(crate) fn ensure_ready() -> windows::core::Result<()> {
                 }
                 Ok(mta_usage)
             })
-            .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+            .map_err(|error| {
+                windows::core::Error::new(windows::Win32::Foundation::E_FAIL, error.to_string())
+            })?;
         let mta_usage = thread
             .join()
             .map_err(|_| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))??;

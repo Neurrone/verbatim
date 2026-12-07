@@ -599,8 +599,9 @@ impl AudioDevice for WasapiDevice {
             // not return a pointer to copy into.
             return Ok(());
         }
-        let frame_count = u32::try_from(frames)
-            .map_err(|_| AudioError::Stream("write larger than the buffer".to_owned()))?;
+        let frame_count = u32::try_from(frames).map_err(|error| {
+            AudioError::Stream(format!("write larger than the buffer: {error}"))
+        })?;
         // At most `samples.len()` floats, which already fit in memory.
         let bytes = frames
             .saturating_mul(stream.channels)

@@ -332,6 +332,7 @@ mod tests {
     }
 
     /// Counts its drops.
+    #[derive(Debug)]
     struct Counted(Arc<AtomicUsize>);
 
     impl Drop for Counted {
@@ -344,10 +345,7 @@ mod tests {
     fn items_never_taken_are_dropped_with_the_queue() {
         let dropped = Arc::new(AtomicUsize::new(0));
         let (poster, queue) = port_queue::<Counted>().expect("a queue");
-        poster
-            .send(Counted(Arc::clone(&dropped)))
-            .map_err(|_| "refused")
-            .expect("posted");
+        poster.send(Counted(Arc::clone(&dropped))).expect("posted");
         drop(queue);
         drop(poster);
         assert_eq!(dropped.load(Ordering::SeqCst), 1);

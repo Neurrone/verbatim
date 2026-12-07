@@ -323,6 +323,10 @@ impl<P: Platform> Text<'_, P> {
     /// The point just past `passed`, the text from `from`. A provider's
     /// character may be a UTF-16 unit, a code point or a grapheme cluster,
     /// so each count is tried until the text passed is the one asked.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a count past `i32` is all a `TryFromIntError` says"
+    )]
     pub fn past(&mut self, from: &P::Range, passed: &str) -> Call<P::Range> {
         if passed.is_empty() {
             return Ok(from.clone());

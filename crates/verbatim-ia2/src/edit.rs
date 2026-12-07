@@ -502,6 +502,10 @@ fn int_answer(result: isize) -> i32 {
 
 /// The line `EM_LINEFROMCHAR` or `EM_EXLINEFROMCHAR` answered `answer`
 /// holds `offset`: a negative answer names no line, and fails.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the conversion fails only for a negative answer, which the message names"
+)]
 fn line_of(answer: isize, offset: u32) -> EditResult<u32> {
     u32::try_from(int_answer(answer))
         .map_err(|_| EditError::Failed(format!("no line holds offset {offset}")))

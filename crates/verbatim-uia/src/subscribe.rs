@@ -507,6 +507,10 @@ struct Registrar {
 /// while the thread's slot is locked, so an end asked for meanwhile
 /// ([`end_registering_thread`]) comes after it, never between the start
 /// and the command. Returns the way to the thread, for later commands.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a SendError's only meaning is that the registering thread's receiver ended, which `ended` says"
+)]
 fn send_to_registrar(command: Command) -> windows::core::Result<mpsc::Sender<Command>> {
     let mut registrar = REGISTRAR.lock().unwrap_or_else(PoisonError::into_inner);
     let commands = match registrar.as_ref() {

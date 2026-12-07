@@ -94,7 +94,10 @@ pub(crate) fn locate(
         Some((object, child)) => object
             .resolve()
             .map(|acc| (Accessible::new(acc, child), key, at_address))
-            .map_err(|_| AcquireError::Gone),
+            .map_err(|error| {
+                tracing::debug!(%error, "a kept object no longer resolves");
+                AcquireError::Gone
+            }),
         None => Accessible::from_event(key.0, key.1, key.2)
             .map(|acc| (acc, key, at_address))
             .ok_or(AcquireError::Gone),

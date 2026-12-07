@@ -242,6 +242,10 @@ unimplemented = "deny"
 unreachable = "deny"
 unwrap_in_result = "deny"
 unwrap_used = "deny"
+# An error dropped in `map_err` keeps its cause: the source is carried or
+# logged where it is dropped, or an item-level `expect` says why its kind
+# is its whole content (`docs/design/lints-and-unsafe.md`, section 1).
+map_err_ignore = "deny"
 
 # The audio mixer's resampler runs on every utterance in real time; an
 # unoptimized build of it takes about a tenth of real time, enough to run

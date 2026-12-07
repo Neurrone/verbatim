@@ -297,6 +297,10 @@ impl Nudger {
     ///
     /// Returns why the hooks are not in: a hook failed to install, the
     /// thread already has its hooks, or the thread has ended.
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a receive fails only when the event thread has ended, which the message names"
+    )]
     pub fn hook(&self, target_pid: u32) -> Result<(), String> {
         let word = usize::try_from(target_pid).map_err(|error| error.to_string())?;
         // SAFETY: posting a message with no pointer parameters; the call

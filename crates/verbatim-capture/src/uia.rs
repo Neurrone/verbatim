@@ -181,7 +181,8 @@ impl Uia {
         Ok(Arrival::Uia {
             t: raised.t,
             signal: raised.signal,
-            sender: found.map_err(|_| "an event's sender has no cache".to_owned())?,
+            sender: found
+                .map_err(|failure| format!("an event's sender has no cache: {failure:?}"))?,
         })
     }
 

@@ -32,6 +32,7 @@
     clippy::exit,
     clippy::expect_used,
     clippy::indexing_slicing,
+    clippy::map_err_ignore,
     clippy::panic,
     clippy::panic_in_result_fn,
     clippy::string_slice,

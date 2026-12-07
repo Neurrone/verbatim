@@ -213,8 +213,8 @@ pub struct World {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LoadError {
-    /// The first line is not a header.
-    NoHeader,
+    /// The first line is not a header, and why.
+    NoHeader(String),
     /// The header names another format version.
     Version(u32),
     /// A line, counted from 1, is not one the format allows.
@@ -228,7 +228,7 @@ pub enum LoadError {
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoHeader => write!(f, "the first line is not a header"),
+            Self::NoHeader(why) => write!(f, "the first line is not a header: {why}"),
             Self::Version(found) => write!(f, "format version {found}, where {FORMAT} is read"),
             Self::Line(number, why) => write!(f, "line {number}: {why}"),
             Self::Speech(why) => write!(f, "speech: {why}"),
@@ -259,12 +259,13 @@ impl World {
     pub fn load(text: &str) -> Result<Self, LoadError> {
         let mut lines = text.lines().enumerate();
         let first = lines.next().map_or("", |line| line.1);
-        let any: AnyHeader = serde_json::from_str(first).map_err(|_| LoadError::NoHeader)?;
+        let any: AnyHeader =
+            serde_json::from_str(first).map_err(|error| LoadError::NoHeader(error.to_string()))?;
         if any.header.format != FORMAT {
             return Err(LoadError::Version(any.header.format));
         }
         let Line::Header(header) = parse(0, first)? else {
-            return Err(LoadError::NoHeader);
+            return Err(LoadError::NoHeader("it is another kind of line".to_owned()));
         };
         let mut world = Self {
             header: *header,

@@ -132,6 +132,11 @@ impl Live {
 }
 
 impl Objects for Live {
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "a read that fails answers `Failure::Failed`, which carries no cause: the world \
+                  records only that the read failed, and the recorder logs no read's failure"
+    )]
     fn read(&mut self, id: ObjectId) -> std::result::Result<Msaa, Failure> {
         let hwnd = handle(id.hwnd);
         let began = Some(self.clock.now());
