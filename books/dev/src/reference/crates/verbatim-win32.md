@@ -166,8 +166,12 @@ Public API:
   and `identity(image)`, an application's name by its executable; and the
   wait for exits: `open_to_wait(pid, created)`, the process opened to wait
   on if it is the one created then, or `Exited`, `Refused`, or `Failed`
-  with a call's error, and `wait_any(wake, processes)`, which waits on a
-  `Wake` and up to `MOST_WAITED` (63) processes. The readers tell a
+  with a call's error, and `ExitWait::start(process, told)`, a wait on
+  Windows' thread pool (`CreateThreadpoolWait`) that calls `told` once at
+  the exit, on a pool thread; its drop disarms the wait, waits out its
+  callbacks and cancels those not begun, then closes it and frees `told`,
+  so nothing is told after the drop returns (`docs/design/protocol.md`,
+  change 17). The readers tell a
   process whose read failed as one they cannot open
   (`verbatim_model::peer::ProcessKey::Unopenable`), whose exit is never told.
 

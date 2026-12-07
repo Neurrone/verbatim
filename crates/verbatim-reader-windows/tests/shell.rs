@@ -1,5 +1,6 @@
 //! The reader shell, run as the real listener executable over real pipes
-//! from a test's end of Core's: its start, a ping its root answers, its
+//! from a test's end of Core's: its start, a ping its root answers, a watched
+//! run's exit, its
 //! clean end at the end of Core's pipe, and its end at a frame it cannot
 //! decode, each told by its exit code
 //! (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The shell
@@ -26,15 +27,17 @@ use std::io::{BufReader, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{Batch, Done, StepOutcome};
+use verbatim_model::Pid;
+use verbatim_model::peer::batch::{Batch, Done, Filters, StepOutcome};
 use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_model::peer::message::{Answer, Ask, Asked, Handled, HeldView, Part, ToPeer};
-use verbatim_model::peer::{Outcome, RequestNumber};
+use verbatim_model::peer::message::{Answer, Ask, Asked, Handled, HeldView, Item, Part, ToPeer};
+use verbatim_model::peer::{NonEmpty, Outcome, ProcessRun, RequestNumber};
 use verbatim_process::arguments::{ListenerArguments, Pipes};
 use verbatim_process::link::{decode, encode};
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
+use verbatim_win32::process::{ProcessRead, read_process};
 
 /// How long the test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(20);
@@ -136,6 +139,52 @@ fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
     assert_eq!(ping.number, request(1));
     let ping = only_step(ping);
     assert!(matches!(ping, StepOutcome::Done(Done::Ping(_))), "{ping:?}");
+    assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
+}
+
+/// A run the listener is told to watch is told exited once its process
+/// exits, through the shell's wait on it: the child, Windows' `sort`, runs
+/// until the test closes its input.
+#[test]
+fn a_watched_runs_exit_is_told() {
+    let mut sort = std::process::Command::new("sort.exe")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("a child");
+    let ProcessRead::Running { created, .. } = read_process(sort.id()) else {
+        panic!("the child does not run");
+    };
+    let run = ProcessRun {
+        pid: Pid(sort.id()),
+        created,
+    };
+    let mut started = start("shell-test-watch");
+    started.send(&ask(1, Batch::desktop(Filters::default())));
+    let runs = NonEmpty::new(vec![run]).expect("one run");
+    started.send(&ToPeer::Watch(runs));
+    drop(sort.stdin.take());
+    sort.wait().expect("the child ends");
+    // Read on a thread of its own, so that an exit never told fails the
+    // test at the bound rather than holding it.
+    let (read, frame) = std::sync::mpsc::channel();
+    let mut messages = started.messages;
+    std::thread::spawn(move || {
+        let answer = read_frame(&mut messages)
+            .expect("read")
+            .map(|frame| decode::<Answer>(frame.parts()).expect("an answer"));
+        let _ = read.send((answer, messages));
+    });
+    let (told, messages) = frame.recv_timeout(BOUND).expect("the exit is told in time");
+    started.messages = messages;
+    let told = told.expect("a frame before the pipe's end");
+    let Part::Item { item, .. } = told.part else {
+        panic!("{told:?}");
+    };
+    assert!(
+        matches!(item, Item::ProcessExited(exited) if exited == run),
+        "{item:?}"
+    );
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
 }
 
