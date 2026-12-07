@@ -14,7 +14,7 @@ use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::tell::Payload;
 use verbatim_model::{Backend, FocusTextKind, KeySeq, Pid, WindowHandle};
-use verbatim_scenario_replay::Replay;
+use verbatim_scenario_replay::{Replay, SpeechMiss};
 use verbatim_scenario_replay::report::{Run, token};
 use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why};
 
@@ -997,4 +997,22 @@ fn the_recordings_verbatim_does_not_yet_speak_replay_with_no_miss() {
     ] {
         assert_eq!(gave(world), expected);
     }
+}
+
+/// Words NVDA never said are kept with the step they were said in, or with
+/// none before the first step, for the judge to fail.
+#[test]
+fn speech_the_recording_cannot_time_is_kept_with_its_step() {
+    let mut replay = replay(CARET);
+    for (at, said) in [(31_000_000, "early"), (32_767_000, "unheard")] {
+        let job = probe::Job::new("says", move |mut cx: Cx| async move {
+            cx.say(said);
+            Ok(())
+        });
+        replay.probe(SimTime(at), job);
+    }
+    while replay.release().is_some() {}
+    let unrecorded = |words: &str| SpeechMiss::Unrecorded(words.to_owned());
+    let expected = [(None, unrecorded("early")), (Some(1), unrecorded("unheard"))];
+    assert_eq!(replay.speech_misses, expected);
 }
