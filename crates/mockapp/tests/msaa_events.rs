@@ -355,7 +355,7 @@ fn collapsing_a_tree_items_parent_says_nothing_until_its_focus() {
     // state change last; the focus, in the same top-level window, does not
     // cut speech.
     let collapse = common::core_driver::win_events(
-        app.pid(),
+        app.raiser(),
         || {
             common::tree_view::send(tree, TVM_EXPAND, TVE_COLLAPSE.0 as usize, hardware);
         },

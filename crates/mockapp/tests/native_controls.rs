@@ -446,7 +446,7 @@ fn moving_to_a_tree_items_parent_says_only_the_parent() {
     );
     // The control's focus on the parent, as the selection raises it.
     let raised = common::core_driver::win_events(
-        app.pid(),
+        app.raiser(),
         || {
             common::tree_view::send(
                 tree,

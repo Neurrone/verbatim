@@ -625,10 +625,10 @@ fn msaa_tree_view_costs_exactly() {
 
     let _ = common::tree_view::focus_item(&mut core, tree, "Software");
     let software = common::tree_view::item(tree, "Software");
-    let pid = app.pid();
+    let raiser = app.raiser();
     let mut state_change = |action: u32| {
         let events = common::core_driver::win_events(
-            pid,
+            raiser,
             || {
                 common::tree_view::send(tree, TVM_EXPAND, action as usize, software);
             },

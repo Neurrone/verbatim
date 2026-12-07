@@ -443,9 +443,9 @@ impl CoreDriver {
         kinds: &[WinEventKind],
         count: usize,
     ) -> Step {
-        let pid = app.pid();
+        let raiser = app.raiser();
         let events = win_events(
-            pid,
+            raiser,
             || {
                 for line in lines {
                     app.send(line);
@@ -475,9 +475,9 @@ impl CoreDriver {
         lines: &[&str],
         kinds: &[WinEventKind],
     ) -> Step {
-        let pid = app.pid();
+        let raiser = app.raiser();
         let events = win_events_raised(
-            pid,
+            raiser,
             || {
                 for line in lines {
                     app.send(line);
@@ -535,9 +535,9 @@ impl CoreDriver {
         kinds: &[WinEventKind],
         count: usize,
     ) -> Step {
-        let pid = app.pid();
+        let raiser = app.raiser();
         let events = win_events(
-            pid,
+            raiser,
             || {
                 for line in lines {
                     app.send(line);
@@ -1222,11 +1222,30 @@ impl CoreDriver {
     }
 }
 
-/// The `count` `WinEvent`s of `kinds` mockapp, process `pid`, raised while
+/// mockapp's process, which a hook is scoped to, and the thread of its
+/// window, which raises every event a command of mockapp's causes: Windows
+/// and the modules it loads, such as text services, can make windows of
+/// their own in mockapp's process on threads mockapp never started, and
+/// raise events on them, which are not the test's.
+#[derive(Clone, Copy, Debug)]
+pub struct Raiser {
+    pub pid: u32,
+    pub thread: u32,
+}
+
+impl Raiser {
+    /// Whether `event` is mockapp's own, raised on its window's thread.
+    #[must_use]
+    pub fn raised(&self, event: &WinEvent) -> bool {
+        event.thread == self.thread
+    }
+}
+
+/// The `count` `WinEvent`s of `kinds` mockapp, `raiser`, raised while
 /// `cause` ran, in the order a hook on this thread heard them, as the
 /// listener's hook hears them.
 pub fn win_events(
-    pid: u32,
+    raiser: Raiser,
     cause: impl FnOnce(),
     kinds: &[WinEventKind],
     count: usize,
@@ -1234,12 +1253,14 @@ pub fn win_events(
     let seen = Arc::new(Mutex::new(Vec::<WinEvent>::new()));
     let sink = Arc::clone(&seen);
     let hook = WinEventHook::install(
-        pid,
+        raiser.pid,
         kinds,
         Box::new(move |event: WinEvent, _class: Option<&str>| {
-            sink.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(event);
+            if raiser.raised(&event) {
+                sink.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(event);
+            }
         }),
     )
     .expect("a hook of mockapp's events");
@@ -1253,25 +1274,31 @@ pub fn win_events(
     events
 }
 
-/// The `WinEvent`s of `kinds` mockapp, process `pid`, raised while `cause`
+/// The `WinEvent`s of `kinds` mockapp, `raiser`, raised while `cause`
 /// ran, in the order a hook on this thread heard them, as the listener's
 /// hook hears them. It waits for a sync marker raised once `cause` has
 /// returned, whose arrival is the evidence that every event raised before
 /// it was delivered (`verbatim_ia2::SyncMarker`), rather than for a number
 /// of events: Windows can raise events of the same kinds for mockapp's
 /// window meanwhile, which the hook names as mockapp's own.
-pub fn win_events_raised(pid: u32, cause: impl FnOnce(), kinds: &[WinEventKind]) -> Vec<WinEvent> {
+pub fn win_events_raised(
+    raiser: Raiser,
+    cause: impl FnOnce(),
+    kinds: &[WinEventKind],
+) -> Vec<WinEvent> {
     let seen = Arc::new(Mutex::new(Vec::<WinEvent>::new()));
     let sink = Arc::clone(&seen);
     let delivered = Arc::new(Mutex::new(false));
     let arrived = Arc::clone(&delivered);
     let (hook, marker) = WinEventHook::install_with_sync_marker(
-        pid,
+        raiser.pid,
         kinds,
         Box::new(move |event: WinEvent, _class: Option<&str>| {
-            sink.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(event);
+            if raiser.raised(&event) {
+                sink.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(event);
+            }
         }),
         Box::new(move |_ticket| {
             *arrived.lock().unwrap_or_else(PoisonError::into_inner) = true;
