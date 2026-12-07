@@ -27,8 +27,8 @@ use std::sync::Arc;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
-use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{Batch, BatchStep, Op, Point, Subject};
+use verbatim_model::{DEFECT_TARGET, WindowHandle};
 use verbatim_reader_rules_rewrite::execute::text_range_unit;
 use verbatim_reader_rules_rewrite::execute::{Imported, Raw, Segment};
 use verbatim_reader_rules_rewrite::platform::Platform as _;
@@ -138,12 +138,11 @@ pub fn next<M: Programs<Cache = RemoteCache>>(
     next
 }
 
-/// Answers the steps `ran` read, and runs the rest of its steps by calls,
-/// logging each that a program failed to read.
-#[expect(
-    clippy::unreachable,
-    reason = "each read is of the segment's next step, the one its program planned, so the segment takes it"
-)]
+/// Answers the steps `ran` read, each the segment's next, and runs the rest
+/// of its steps by calls, logging each that a program failed to read. A
+/// read the segment does not take, of another kind than its step, is a
+/// defect of the program's plan: logged, and that step and the rest are
+/// run by calls.
 pub fn answer<M: Programs>(
     platform: &mut WinPlatform<M>,
     segment: &mut Segment<'_, WinPlatform<M>>,
@@ -151,17 +150,19 @@ pub fn answer<M: Programs>(
 ) {
     let Ran {
         of,
-        first,
         last,
         reads,
         stopped,
         ..
     } = ran;
-    for (place, raw) in (first..).zip(reads) {
-        if let Err(not) = segment.take_raw(platform, place, &of, raw) {
-            unreachable!(
-                "the step at {place} is the next and reads what its program read: {not:?}"
-            );
+    for raw in reads {
+        if segment.place() > last {
+            break;
+        }
+        if let Err(not) = segment.take_raw(platform, &of, raw) {
+            tracing::error!(target: DEFECT_TARGET, place = segment.place(), ?not,
+                "a program's read is not of its step; the rest run by calls");
+            break;
         }
     }
     if let Some(Stopped::Failed(error)) = &stopped {

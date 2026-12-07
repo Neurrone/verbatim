@@ -59,7 +59,7 @@ call path; a remote program fills the same `Raw` through the segment's seam:
 `import_point` a point in its text; `run_calls` answers by calls the steps up
 to and through a place, and `by_calls` all of them; `take_raw` answers the
 next step from a program's `Raw` by the same assembly, refusing one of another
-kind or place (`NotTaken`). `take_raw` checks neither a step's condition nor
+kind, or one past the last step (`NotTaken`). `take_raw` checks neither a step's condition nor
 an act's due, as the call path does, so the program path checks both before it
 runs a step: `batch` gives the segment's batch, whose steps from `place` on are
 its own, and `may_act` whether an act's due has not passed. `read_by_calls`

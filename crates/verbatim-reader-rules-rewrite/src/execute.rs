@@ -90,9 +90,9 @@ impl From<Unfound> for StepOutcome {
 /// Why [`Segment::take_raw`] answered nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotTaken {
-    /// The place given is not the next step's.
-    NotNext,
-    /// The step is not of the kind the read was for.
+    /// Every step of the segment has its outcome.
+    NoStep,
+    /// The next step is not of the kind the read was for.
     OtherKind,
 }
 
@@ -258,26 +258,24 @@ impl<P: Platform> Segment<'_, P> {
         self.point(platform, &of.0, point).map_err(Unfound)
     }
 
-    /// Answers the text step at `place`, the next, from what a remote
-    /// program read of the text of `of`, by the assembly its calls' read
-    /// takes ([`Raw`]).
+    /// Answers the next step, a text step, from what a remote program read
+    /// of the text of `of`, by the assembly its calls' read takes ([`Raw`]).
     ///
     /// # Errors
     ///
-    /// [`NotTaken`] when `place` is not the next step's, or that step is
-    /// not of the kind `raw` was read for; nothing is answered.
+    /// [`NotTaken`] when there is no next step, or it is not of the kind
+    /// `raw` was read for; nothing is answered.
     pub fn take_raw(
         &mut self,
         platform: &mut P,
-        place: usize,
         of: &Imported<P>,
         raw: Raw<P::Range>,
     ) -> Result<(), NotTaken> {
-        if place != self.run.place() {
-            return Err(NotTaken::NotNext);
-        }
         let batch = Arc::clone(&self.run.batch);
-        let step = batch.steps().get(place).ok_or(NotTaken::NotNext)?;
+        let step = batch
+            .steps()
+            .get(self.run.place())
+            .ok_or(NotTaken::NoStep)?;
         if !raw.reads(&step.op) {
             return Err(NotTaken::OtherKind);
         }
