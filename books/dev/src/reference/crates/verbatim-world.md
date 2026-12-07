@@ -8,7 +8,7 @@ A world is JSON Lines. `crates/verbatim-world/src/format.rs` defines it, one typ
 
 A capture reads the same properties of every element each time, so the header may hold the value of those of an event's cache left out (`defaults`), and a long text may have its units in one part only. The few fields a line may leave out are listed at the top of `format.rs`.
 
-The format is at version 2, in which a step that holds a key reads nothing until it ends. `cargo xtask worlds` loads every world in the tree, and `cargo xtask worlds --convert` moves each world of version 1 to version 2 one way, changing only its header's version, since the first version's lines say the same in the second.
+The format is at version 2, in which a step that holds a key reads nothing until it ends. `cargo xtask worlds` loads every world in the tree, and `cargo xtask worlds --convert` moves each world of version 1 to version 2 one way, changing only its header's version: the second version's rule for a held step can only turn the first version's answer into a miss, never a miss into an answer, so the lines stay as they are, though a converted world misses where it answered before (the 48 misses of `switching_windows` that `crates/verbatim-scenario-replay/tests/replay.rs` pins).
 
 An element is named by its runtime id. One with no runtime id has a name of its own, and one that raises events under its window's runtime id is named by its class too. One that took the runtime id of an element that went is named by that id and a number, and the server still gives the runtime id of the element that went, as UI Automation does. `of` says which element a window's handle gives.
 
