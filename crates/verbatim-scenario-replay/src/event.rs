@@ -134,14 +134,14 @@ pub(crate) fn heard(
             );
             heard.ok()
         }
-        Recorded::Win { object, thread, .. } => {
+        Recorded::Win { object, .. } => {
             assert!(!has_payload(kind), "{kind:?} at {}", now.0);
             let ids = MsaaIds {
                 window: WindowHandle(object.hwnd.0),
                 object: object.object,
                 child: object.child,
             };
-            win_heard(platform, kind, ids, *thread)
+            win_heard(platform, kind, ids)
         }
     }
 }

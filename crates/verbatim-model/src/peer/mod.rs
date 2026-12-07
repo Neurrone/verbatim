@@ -34,7 +34,8 @@ pub use message::{
 pub use plan::{AfterKey, Answers, Asks, Handle, Misread, Plan};
 pub use position::{Counted, Position, WINDOW};
 pub use program::{
-    AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
+    AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf,
+    ServedBy, ThreadId,
 };
 pub use set::{PropertySet, property_set, props};
 pub use tell::{Checked, Kept, MergeKey, Merged, Tell, Told};

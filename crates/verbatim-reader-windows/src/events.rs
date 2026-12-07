@@ -459,7 +459,7 @@ fn heard_win(
                 object: event.id_object,
                 child: event.id_child,
             };
-            win_heard(platform, kind, ids, event.thread).map(Delivered::Desktop)
+            win_heard(platform, kind, ids).map(Delivered::Desktop)
         }
         Hooked::Outpost(_) => {
             // A window's own destruction, not an object's within it.

@@ -424,7 +424,7 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
             key: NOTEPAD,
             name: AppName::of("notepad"),
         }),
-        thread: 8124,
+        thread: verbatim_model::peer::fixtures::thread(8124),
         desktop: false,
     };
     let read = NodeRead {

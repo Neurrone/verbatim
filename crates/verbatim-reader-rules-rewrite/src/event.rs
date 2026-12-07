@@ -4,7 +4,6 @@
 //! find.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU32;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::{
@@ -44,8 +43,6 @@ pub struct About {
     /// root has taken since.
     // PERF(port): read again for each event, as the callback keeps nothing.
     pub program: Option<Program>,
-    /// The thread that raised it, when one is known.
-    pub thread: Option<NonZeroU32>,
     /// When it arrived.
     pub at: Time,
     /// Its window, if that was hung then.
@@ -79,7 +76,6 @@ impl About {
         Tell {
             kind: self.kind,
             process,
-            thread: self.thread,
             at: self.at,
             object,
             cached: self.cached,
@@ -246,8 +242,8 @@ pub fn uia_heard<P: Platform>(
         element: Transit::of(sender),
         runtime_id,
     };
-    let about = stamped(platform, kind, (process, window), None, cached, payload)
-        .ok_or(NotHeard::NoProcess)?;
+    let about =
+        stamped(platform, kind, (process, window), cached, payload).ok_or(NotHeard::NoProcess)?;
     Ok(Heard { about, object })
 }
 
@@ -289,7 +285,7 @@ fn property_changed<P: Platform>(
 }
 
 /// What a `WinEvent` callback posts for an event of `kind` naming `ids`, its
-/// window Windows' null handle for none, raised by `thread`: the window it
+/// window Windows' null handle for none: the window it
 /// is taken to name ([`named_window`]), with its facts, what is in front,
 /// and the stamps every event takes ([`stamped`]). `None` for an event with
 /// no window, or whose process Windows does not name.
@@ -297,7 +293,6 @@ pub fn win_heard<P: Platform>(
     platform: &mut P,
     kind: EventKind,
     ids: MsaaIds,
-    thread: u32,
 ) -> Option<Heard<P::Element>> {
     let named = Some(ids.window).filter(|window| window.0 != 0);
     let (handle, window) = named_window(platform, kind, named)?;
@@ -307,9 +302,8 @@ pub fn win_heard<P: Platform>(
     };
     let front = Front::read(platform);
     let object = Object::Msaa(Box::new(Msaa { ids, window, front }));
-    let thread = NonZeroU32::new(thread);
     let cached = PropertyValues::default();
-    let about = stamped(platform, kind, (None, Some(handle)), thread, cached, None)?;
+    let about = stamped(platform, kind, (None, Some(handle)), cached, None)?;
     Some(Heard { about, object })
 }
 
@@ -323,7 +317,6 @@ fn stamped<P: Platform>(
     platform: &mut P,
     kind: EventKind,
     (process, window): (Option<Pid>, Option<WindowHandle>),
-    thread: Option<NonZeroU32>,
     cached: PropertyValues,
     payload: Option<Payload>,
 ) -> Option<About> {
@@ -338,7 +331,6 @@ fn stamped<P: Platform>(
         kind,
         process,
         program,
-        thread,
         at: platform.now(),
         hung,
         cached,
@@ -380,8 +372,6 @@ pub struct CheckedEvent<E> {
     pub keyboard_focus: Option<Read<bool>>,
     /// Whether each kept element still has it.
     pub kept: Vec<(Id, Read<bool>)>,
-    /// Whether it has a previous sibling, when read.
-    pub previous_sibling: Option<Read<bool>>,
 }
 
 impl<E> EventCheck<E> {
@@ -418,7 +408,6 @@ impl<E: Clone> EventCheck<E> {
             probe: None,
             keyboard_focus: None,
             kept: Vec::new(),
-            previous_sibling: None,
         };
         let window = match nearest_window(platform, &element) {
             Ok(Some(window)) => window,
@@ -479,7 +468,6 @@ impl<E: Clone> EventCheck<E> {
                 Ok(sibling) => Read::Answered(sibling.is_some()),
                 Err(_) => Read::Failed,
             };
-            found.previous_sibling = Some(sibling);
             // NVDA's placeholder, whose focus is allowed with no read.
             if sibling != Read::Answered(true) {
                 return;
@@ -528,7 +516,7 @@ fn facet<P: Platform>(platform: &mut P, handle: WindowHandle) -> Option<WindowFa
         handle,
         class: facts.class,
         process: facts.process,
-        thread: facts.thread,
+        thread: facts.thread.get(),
     })
 }
 

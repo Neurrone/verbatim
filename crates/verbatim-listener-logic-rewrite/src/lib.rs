@@ -25,7 +25,6 @@
 mod foreground;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU32;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
@@ -506,7 +505,7 @@ impl<E: Clone> Listener<E> {
     /// Tells Core an event whose calls are made.
     fn checked(&mut self, slot: Slot, checked: CheckedEvent<E>, now: Time) {
         let CheckedEvent {
-            mut about,
+            about,
             runtime_id,
             element,
             place: of,
@@ -515,7 +514,6 @@ impl<E: Clone> Listener<E> {
             probe,
             keyboard_focus,
             kept,
-            previous_sibling,
         } = checked;
         let passes = self.passes(about.kind, about.process).is_some();
         let app = self.apps.get_mut(&about.process);
@@ -546,14 +544,10 @@ impl<E: Clone> Listener<E> {
         let kept = kept.into_iter();
         let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
         let kept = kept.collect();
-        if let TellWindow::Found(facts) = &window {
-            about.thread = NonZeroU32::new(facts.window.thread);
-        }
         let checked = Checked {
             probe,
             keyboard_focus,
             kept,
-            previous_sibling,
         };
         self.know_programs(programs);
         self.tell(Tell {

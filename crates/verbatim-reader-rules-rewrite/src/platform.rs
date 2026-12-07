@@ -5,7 +5,7 @@
 
 use std::fmt::Debug;
 
-use verbatim_model::peer::{RequestNumber, Time};
+use verbatim_model::peer::{RequestNumber, ThreadId, Time};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
@@ -170,7 +170,7 @@ pub struct WindowFacts {
     /// when it cannot be read.
     pub program: Option<Pid>,
     /// The thread that owns it.
-    pub thread: u32,
+    pub thread: ThreadId,
     /// Whether it is visible.
     pub visible: bool,
     /// Whether it is topmost.

@@ -178,7 +178,6 @@ impl Served {
             kind,
             process: self.process.0,
             program: self.process.1.clone(),
-            thread: NonZeroU32::new(8124),
             at: Time(self.now),
             hung: None,
             cached: PropertyValues::default(),
@@ -561,7 +560,7 @@ fn edit_node_read(worker: u64) -> NodeRead {
         root_owner: NOTEPAD,
         process: ServedBy::Process(KEY),
         program: ProgramOf::Owner(running(1)),
-        thread: 8124,
+        thread: verbatim_model::peer::fixtures::thread(8124),
         desktop: false,
     };
     let node = IdRef::sent(Id::mint(Keeper::Worker(worker), 0), Some(window.clone()));
@@ -686,10 +685,7 @@ fn a_focus_event_is_told_with_its_element_and_what_nvdas_handler_reads() {
         panic!("{told:?}");
     };
     assert_eq!(facts.window.handle, WindowHandle(31));
-    assert_eq!(
-        (told.thread, &told.cached.0),
-        (NonZeroU32::new(8124), &Vec::new())
-    );
+    assert_eq!(told.cached.0, Vec::new());
     let checked = told.checked.expect("its calls");
     let probe = Probe {
         window: WindowHandle(31),

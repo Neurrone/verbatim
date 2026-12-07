@@ -11,7 +11,9 @@ use super::message::{
     Answer, Asked, Handled, HeldView, Item, ItemSeq, Outcome, Part, RequestNumber, Time, ToPeer,
 };
 use super::position::{Counted, Position, WINDOW};
-use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
+use super::program::{
+    AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy, ThreadId,
+};
 use super::tell::{Tell, Told};
 use crate::event_kind::EventKind;
 use crate::property::{PropertyAnswer, PropertyValues};
@@ -54,9 +56,16 @@ pub fn window(handle: u64) -> NodeWindow {
         root_owner: WindowHandle(handle),
         process: ServedBy::Process(ProcessKey::Run(RUN)),
         program: ProgramOf::Owner(program(RUN)),
-        thread: u32::try_from(handle).unwrap_or(u32::MAX),
+        thread: thread(handle),
         desktop: false,
     }
+}
+
+/// Thread `id`, the last thread for 0 or an id past a thread's.
+#[must_use]
+pub fn thread(id: u64) -> ThreadId {
+    let id = u32::try_from(id).ok().and_then(NonZeroU32::new);
+    ThreadId::from(id.unwrap_or(NonZeroU32::MAX))
 }
 
 /// A reference a reader sends, to its object `number` in window `handle`.
@@ -117,7 +126,6 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
     Tell {
         kind,
         process: ProcessKey::Run(RUN),
-        thread: NonZeroU32::new(41),
         at: Time(0),
         object: Told::Element {
             token: sent(token, 1),

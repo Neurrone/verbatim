@@ -4,8 +4,8 @@
 //! job waits for, and which calls are in the way of a newer one
 //! (`docs/design/rewrite/design.md`, "The front window").
 
-use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{CancelReason, RequestNumber, Time, Unanswered};
+use verbatim_model::peer::{NodeWindow, ThreadId};
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 
 use super::{CHECK, Decision, Effect, Shared};
@@ -18,7 +18,7 @@ use crate::machinery::tickets::{Due, Timed, after};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InUse {
     root_owner: WindowHandle,
-    thread: u32,
+    thread: ThreadId,
 }
 
 impl InUse {
@@ -26,7 +26,7 @@ impl InUse {
     /// a ghost taken as the hung window it stands for, and `thread` the thread
     /// with the keyboard focus, or that window's own when no window has it.
     #[must_use]
-    pub const fn new(root_owner: WindowHandle, thread: u32) -> Self {
+    pub const fn new(root_owner: WindowHandle, thread: ThreadId) -> Self {
         Self { root_owner, thread }
     }
 
@@ -170,5 +170,27 @@ impl Shared {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::WindowHandle;
+    use verbatim_model::peer::ThreadId;
+    use verbatim_model::peer::fixtures::window;
+
+    use super::InUse;
+
+    /// A window is in use by its root owner or its thread, which Windows
+    /// always names: two windows whose threads it did not name were once
+    /// taken for one thread's.
+    #[test]
+    fn a_window_is_in_use_by_its_root_owner_or_its_named_thread() {
+        let thread = |id| ThreadId::new(id).expect("a thread");
+        let mut other = window(7);
+        other.thread = thread(3);
+        assert!(!InUse::new(WindowHandle(9), thread(4)).holds(&other));
+        assert!(InUse::new(WindowHandle(9), thread(3)).holds(&other));
+        assert!(InUse::new(WindowHandle(7), thread(4)).holds(&other));
     }
 }

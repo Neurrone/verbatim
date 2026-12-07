@@ -246,7 +246,6 @@ impl Served {
                     kind,
                     process: Pid(8120),
                     program,
-                    thread: std::num::NonZeroU32::new(8124),
                     at: Time(self.now),
                     hung,
                     cached: PropertyValues::default(),

@@ -165,7 +165,7 @@ fn windows_answer_with_no_call_into_them() {
         class: "RichEditD2DPT".to_owned(),
         process: Some(Pid(8120)),
         program: Some(Pid(8120)),
-        thread: 8124,
+        thread: verbatim_model::peer::fixtures::thread(8124),
         visible: true,
         topmost: false,
         hidden_frame: false,

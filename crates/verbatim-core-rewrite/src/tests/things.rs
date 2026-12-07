@@ -138,7 +138,7 @@ fn an_events_window_is_the_one_it_was_found_in() {
         })),
         // A tell's window facts name no program.
         program: ProgramOf::NotRead,
-        thread: 41,
+        thread: verbatim_model::peer::fixtures::thread(41),
         desktop: false,
     };
     let about = format!("{:?}", Thing::from(&tell));

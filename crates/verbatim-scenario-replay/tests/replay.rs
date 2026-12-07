@@ -91,7 +91,8 @@ fn in_front(replay: &Replay, at: u64) -> NodeWindow {
         root_owner: handle,
         process: ServedBy::Process(program.key),
         program: ProgramOf::Owner(program),
-        thread: facts.tid,
+        thread: verbatim_model::peer::ThreadId::new(facts.tid)
+            .expect("a recorded window names its thread"),
         desktop: false,
     }
 }

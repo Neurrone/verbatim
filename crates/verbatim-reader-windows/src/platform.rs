@@ -17,7 +17,9 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
-use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, RequestNumber, Time};
+use verbatim_model::peer::{
+    AppName, ProcessKey, ProcessRun, Program, RequestNumber, ThreadId, Time,
+};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, ProgramOf, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
@@ -511,9 +513,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
         // class was read has no owner thread, and is none.
         let class = reads.class(handle);
         let node = node_window(&reads, handle);
-        if node.thread == 0 {
-            return None;
-        }
+        let thread = ThreadId::new(node.thread)?;
         let program = match node.program {
             ProgramOf::Owner(pid) => Some(pid),
             ProgramOf::Unreadable | ProgramOf::NotRead => None,
@@ -522,7 +522,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
             class,
             process: node.process,
             program,
-            thread: node.thread,
+            thread,
             visible: verbatim_win32::window::window_is_visible(handle),
             topmost: reads.topmost(handle),
             hidden_frame: reads.hidden_frame(handle),

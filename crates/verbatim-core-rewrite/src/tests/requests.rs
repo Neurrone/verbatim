@@ -275,7 +275,6 @@ fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
         probe: None,
         keyboard_focus: Some(Read::Answered(false)),
         kept: std::iter::empty().collect(),
-        previous_sibling: None,
     });
     rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
         .nothing();

@@ -2,7 +2,7 @@
 //! window (`docs/design/rewrite/design.md`, "Core").
 
 use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
-use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
+use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy, ThreadId};
 use verbatim_model::tell::TellWindow;
 
 use super::event::{Event, EventObject};
@@ -107,7 +107,9 @@ impl From<&Event> for Thing {
 }
 
 /// An event's window, served by the event's process: the tell names the
-/// process that serves its object.
+/// process that serves its object. A window whose thread Windows did not
+/// name is none; the tell's facts are shared with the old crates, which
+/// read a thread as a bare number.
 fn window_of(event: &Event) -> Option<NodeWindow> {
     match event.window() {
         TellWindow::Found(facts) => Some(NodeWindow {
@@ -118,7 +120,7 @@ fn window_of(event: &Event) -> Option<NodeWindow> {
             // A tell's window facts name no program; this window only
             // routes a request, by its serving process.
             program: ProgramOf::NotRead,
-            thread: facts.window.thread,
+            thread: ThreadId::new(facts.window.thread)?,
             desktop: facts.desktop,
         }),
         TellWindow::NoWindow | TellWindow::Failed => None,

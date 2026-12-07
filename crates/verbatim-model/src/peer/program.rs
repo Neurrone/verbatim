@@ -1,7 +1,7 @@
 //! A program as every message names it: by its run, read once by the reader
 //! that names it (`docs/design/protocol.md`, change 19).
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU32, NonZeroUsize};
 
 use serde::{Deserialize, Serialize};
 
@@ -163,7 +163,7 @@ pub struct NodeWindow {
     pub program: ProgramOf,
     /// The thread Windows names as its owner, which keys its backend
     /// verdict.
-    pub thread: u32,
+    pub thread: ThreadId,
     /// Whether the window is the desktop window (`GetDesktopWindow`), so
     /// the node is the desktop's own. Left out of the message when `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -171,6 +171,52 @@ pub struct NodeWindow {
 }
 
 names_no_ids!(NodeWindow);
+
+/// A thread Windows names, never 0, which Windows gives for none: a window
+/// whose owner thread it does not name is a window not found
+/// (`docs/design/protocol.md`, change 16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct ThreadId(NonZeroU32);
+
+impl ThreadId {
+    /// The thread `id` names, `None` for 0.
+    #[must_use]
+    pub const fn new(id: u32) -> Option<Self> {
+        match NonZeroU32::new(id) {
+            Some(id) => Some(Self(id)),
+            None => None,
+        }
+    }
+
+    /// Its id.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0.get()
+    }
+}
+
+impl TryFrom<u32> for ThreadId {
+    type Error = &'static str;
+
+    fn try_from(id: u32) -> Result<Self, Self::Error> {
+        Self::new(id).ok_or("a thread is never 0")
+    }
+}
+
+impl From<NonZeroU32> for ThreadId {
+    fn from(id: NonZeroU32) -> Self {
+        Self(id)
+    }
+}
+
+impl From<ThreadId> for u32 {
+    fn from(thread: ThreadId) -> Self {
+        thread.get()
+    }
+}
+
+names_no_ids!(ThreadId);
 
 /// A list with at least one item. On the wire it is a list, whose empty form
 /// does not decode (`docs/design/protocol.md`, change 16).

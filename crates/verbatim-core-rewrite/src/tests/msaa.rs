@@ -160,7 +160,6 @@ fn uia_tell(
         probe,
         keyboard_focus: None,
         kept: std::iter::empty().collect(),
-        previous_sibling: None,
     };
     let tell = Tell {
         object: Told::Element {

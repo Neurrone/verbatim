@@ -1380,8 +1380,9 @@ NodeWindow.top_level: WindowHandle -- cache-of-application-data
 NodeWindow.root_owner: WindowHandle -- cache-of-application-data
 NodeWindow.process: ServedBy -- cache-of-application-data
 NodeWindow.program: ProgramOf -- cache-of-application-data
-NodeWindow.thread: u32 -- cache-of-application-data
+NodeWindow.thread: ThreadId -- cache-of-application-data
 NodeWindow.desktop: bool -- cache-of-application-data
+ThreadId.0: NonZeroU32 -- cache-of-application-data
 NonEmpty.first: T -- owner
 NonEmpty.rest: Vec<T> -- owner
 
@@ -1400,7 +1401,6 @@ ElementKey.0: RuntimeId -- owner
 Checked.probe: Option<Probe> -- owner the provider probe of a told element's nearest window
 Checked.keyboard_focus: Option<Read<bool>> -- owner whether a told element had the keyboard focus at delivery
 Checked.kept: Kept -- owner the elements the listener keeps with a told element's runtime id
-Checked.previous_sibling: Option<Read<bool>> -- owner whether a told element had a previous sibling at delivery
 Kept.0: Vec<(IdRef<Token>, Read<bool>)> -- owner each kept element with whether it still had the keyboard focus
 
 ## crates/verbatim-outpost-logic-rewrite/src/lib.rs
@@ -1638,7 +1638,6 @@ Crew.effects: Vec<Effect<E>> -- owner
 About.kind: EventKind -- owner
 About.process: Pid -- owner
 About.program: Option<Program> -- cache-of-application-data
-About.thread: Option<NonZeroU32> -- owner
 About.at: Time -- owner
 About.hung: Option<Box<AcceptanceFacts>> -- cache-of-application-data
 About.cached: PropertyValues -- cache-of-application-data
@@ -1656,7 +1655,6 @@ CheckedEvent.window: TellWindow -- cache-of-application-data
 CheckedEvent.probe: Option<Probe> -- cache-of-application-data
 CheckedEvent.keyboard_focus: Option<Read<bool>> -- cache-of-application-data
 CheckedEvent.kept: Vec<(Id, Read<bool>)> -- cache-of-application-data
-CheckedEvent.previous_sibling: Option<Read<bool>> -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/ids.rs
 Backing::Kept.0: Slot -- handle

@@ -412,7 +412,6 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
         probe: None,
         keyboard_focus: Some(Read::Answered(false)),
         kept: std::iter::empty().collect(),
-        previous_sibling: None,
     };
     let repeated = Checked {
         probe: None,
@@ -420,7 +419,6 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
         kept: [(fixtures::sent(1, 1), Read::Answered(true))]
             .into_iter()
             .collect(),
-        previous_sibling: None,
     };
     for (number, checked) in [(4, unfocused), (1, repeated)] {
         let (mut rig, follow) = rig();
@@ -456,7 +454,6 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
         kept: [(fixtures::sent(1, 1), Read::Answered(true))]
             .into_iter()
             .collect(),
-        previous_sibling: None,
     };
     let back = focus_tell(1, 1, Some(still));
     rig.item(Peer::Listener, follow, Item::Event(Box::new(back)))

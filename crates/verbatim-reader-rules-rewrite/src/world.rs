@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use verbatim_model::peer::{RequestNumber, Time};
+use verbatim_model::peer::{RequestNumber, ThreadId, Time};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds};
 use verbatim_model::{Pid, WindowHandle};
@@ -549,7 +549,7 @@ impl Platform for WorldPlatform {
             // A recorded window's process is its owner's, as
             // `GetWindowThreadProcessId` answers.
             program: Some(Pid(facts.pid)),
-            thread: facts.tid,
+            thread: ThreadId::new(facts.tid)?,
             visible: facts.visible,
             topmost: facts.exstyle & TOPMOST != 0,
             // Verbatim does not run as a world is recorded.

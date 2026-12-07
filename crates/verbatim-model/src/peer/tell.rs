@@ -1,8 +1,6 @@
 //! The tell: an event a reader heard, as an item of the follow it was heard
 //! under (`docs/design/rewrite/design.md`, "Items").
 
-use std::num::NonZeroU32;
-
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
@@ -24,8 +22,6 @@ pub struct Tell {
     /// The program that serves the object, as the reader's record of its
     /// process names it.
     pub process: ProcessKey,
-    /// The thread that raised it, when one is known.
-    pub thread: Option<NonZeroU32>,
     /// When the reader received it.
     pub at: Time,
     /// The object it names.
@@ -163,8 +159,6 @@ pub struct Checked {
     pub keyboard_focus: Option<Read<bool>>,
     /// Of the elements kept with the event's runtime id.
     pub kept: Kept,
-    /// Whether it has a previous sibling, when read.
-    pub previous_sibling: Option<Read<bool>>,
 }
 
 /// For each element the listener keeps with an event's runtime id, whether it
