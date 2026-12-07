@@ -10,6 +10,7 @@
 //! only when a timer is due or something is appended
 //! (`books/dev/src/explanation/design/wake-ups.md`, item 3).
 
+use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Instant;
 
@@ -26,18 +27,13 @@ pub struct Alarm {
     event: OwnedHandle,
 }
 
-impl Default for Alarm {
+impl Alarm {
     /// A timer that is not set and an event that is not set.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if Windows cannot make either, which means the process is out
-    /// of kernel resources, as a thread that cannot be spawned does.
-    #[expect(
-        clippy::expect_used,
-        reason = "`Default` has no error path and the outpost shell derives its own over the alarm; a process out of kernel handles cannot run its reducer either"
-    )]
-    fn default() -> Self {
+    /// Returns the error if Windows cannot make either.
+    pub fn new() -> io::Result<Self> {
         // SAFETY: an unnamed, unsecured high-resolution synchronization
         // timer; the handle returned is owned below.
         let timer = unsafe {
@@ -48,16 +44,18 @@ impl Default for Alarm {
                 TIMER_ALL_ACCESS.0,
             )
         }
-        .expect("a waitable timer for an alarm");
+        .map_err(crate::overlapped::win32_error)?;
+        // SAFETY: a valid handle just returned, owned by nothing else, so
+        // it is closed if the event below cannot be made.
+        let timer = unsafe { OwnedHandle::from_raw_handle(timer.0) };
         // SAFETY: an unnamed auto-reset event, not set; owned below.
-        let event =
-            unsafe { CreateEventW(None, false, false, None) }.expect("an event for an alarm");
-        Self {
-            // SAFETY: valid handles just returned, owned by nothing else.
-            timer: unsafe { OwnedHandle::from_raw_handle(timer.0) },
-            // SAFETY: as above.
+        let event = unsafe { CreateEventW(None, false, false, None) }
+            .map_err(crate::overlapped::win32_error)?;
+        Ok(Self {
+            timer,
+            // SAFETY: a valid handle just returned, owned by nothing else.
             event: unsafe { OwnedHandle::from_raw_handle(event.0) },
-        }
+        })
     }
 }
 

@@ -71,13 +71,21 @@ pub(super) enum Posted {
 
 /// The mailbox: an append-only queue under one lock, which every producer
 /// appends to and only the shell drains.
-#[derive(Default)]
 pub(super) struct Mailbox {
     state: Lock<MailboxState>,
     /// The shell's wait: its event ends the wait when something is
     /// appended, and its high-resolution timer when the reducer's next
     /// timer comes.
     alarm: Alarm,
+}
+
+impl Default for Mailbox {
+    fn default() -> Self {
+        Self {
+            state: Lock::default(),
+            alarm: Alarm::new().expect("an alarm for the outpost's shell"),
+        }
+    }
 }
 
 #[derive(Default)]

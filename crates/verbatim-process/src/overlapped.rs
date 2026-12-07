@@ -1026,4 +1026,166 @@ mod tests {
         assert_eq!(slot.complete(&ours, &completion).expect("read"), 4);
         assert_eq!(slot.data().expect("finished"), b"two\n");
     }
+
+    /// Asserts `error` is the one a slot with an operation in flight
+    /// answers with.
+    fn assert_busy(error: &io::Error) {
+        assert_eq!(error.kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(
+            error.to_string(),
+            "the slot has an operation in flight: one operation at a time"
+        );
+    }
+
+    /// Asserts `error` is the one cancelling a slot's write answers with.
+    fn assert_write_in_flight(error: &io::Error) {
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert_eq!(
+            error.to_string(),
+            "only a read is ever cancelled, and a write is in flight"
+        );
+    }
+
+    /// A write far larger than its pipe's buffer, which waits until the
+    /// other end reads it.
+    const LARGE: usize = 64 * 1024;
+
+    /// A slot whose read is in flight refuses a read, a read of a given
+    /// size, a write and its data, touching nothing, and its read then
+    /// completes as if they had never been asked for.
+    #[test]
+    fn a_slot_with_a_read_in_flight_refuses_every_other_operation_and_keeps_its_read() {
+        let port = Port::new().expect("a port");
+        let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
+        let ours = port.associate(ours, 3).expect("associated");
+        let mut slot = PipeIo::new(64);
+        assert!(matches!(slot.read(&ours), Started::Pending));
+        let Started::Failed(read) = slot.read(&ours) else {
+            panic!("a second read is refused");
+        };
+        assert_busy(&read);
+        let Started::Failed(sized) = slot.read_up_to(&ours, 8) else {
+            panic!("a sized read is refused");
+        };
+        assert_busy(&sized);
+        let Started::Failed(write) = slot.write(&ours, b"no") else {
+            panic!("a write is refused");
+        };
+        assert_busy(&write);
+        let mut put_called = false;
+        let Ok(Started::Failed(put)) = slot.write_with(&ours, |_| {
+            put_called = true;
+            Ok::<(), io::Error>(())
+        }) else {
+            panic!("a write of put bytes is refused");
+        };
+        assert_busy(&put);
+        assert!(
+            !put_called,
+            "nothing is put in the buffer of a read in flight"
+        );
+        assert_busy(&slot.data().expect_err("the read has not finished"));
+        assert!(slot.in_flight(), "the read is still in flight");
+        File::from(theirs).write_all(b"four").expect("written");
+        let mut completions = Completions::with_capacity(4);
+        assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
+        let completion = completions.iter().next().expect("one completion");
+        assert_eq!(slot.complete(&ours, &completion).expect("read"), 4);
+        assert_eq!(slot.data().expect("finished"), b"four");
+    }
+
+    /// A completion that is not the slot's operation's, or comes with
+    /// nothing in flight, is refused, and the slot is left as it was.
+    #[test]
+    fn a_completion_not_of_the_slots_operation_in_flight_is_refused() {
+        let port = Port::new().expect("a port");
+        let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
+        let ours = port.associate(ours, 4).expect("associated");
+        let mut slot = PipeIo::new(64);
+        port.post(4).expect("posted");
+        let mut completions = Completions::with_capacity(4);
+        assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
+        let posted = completions.iter().next().expect("one completion");
+        let idle = slot
+            .complete(&ours, &posted)
+            .expect_err("nothing is in flight");
+        assert_eq!(idle.kind(), io::ErrorKind::Other);
+        assert_eq!(
+            idle.to_string(),
+            "a completion for no operation of this slot's in flight"
+        );
+        assert!(!slot.in_flight());
+        assert!(matches!(slot.read(&ours), Started::Pending));
+        let foreign = slot
+            .complete(&ours, &posted)
+            .expect_err("the completion is not the read's");
+        assert_eq!(foreign.kind(), io::ErrorKind::Other);
+        assert!(slot.in_flight(), "the read is still in flight");
+        File::from(theirs).write_all(b"five!").expect("written");
+        assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
+        let completion = completions.iter().next().expect("one completion");
+        assert_eq!(slot.complete(&ours, &completion).expect("read"), 5);
+        assert_eq!(slot.data().expect("finished"), b"five!");
+    }
+
+    /// Polling or waiting on a slot with nothing in flight is an error,
+    /// and leaves nothing in flight.
+    #[test]
+    fn polling_a_slot_with_nothing_in_flight_is_an_error() {
+        let (ours, _theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
+        let file = EventFile::new(ours).expect("an event file");
+        let mut slot = PipeIo::new(64);
+        for error in [
+            slot.poll(&file)
+                .expect("an answer")
+                .expect_err("nothing in flight"),
+            slot.wait(&file).expect_err("nothing in flight"),
+        ] {
+            assert_eq!(error.kind(), io::ErrorKind::Other);
+            assert_eq!(error.to_string(), "the slot has no operation in flight");
+        }
+        assert!(!slot.in_flight());
+    }
+
+    /// Cancelling a read on a slot whose write is in flight cancels
+    /// nothing, and the write still finishes whole.
+    #[test]
+    fn a_write_in_flight_is_never_cancelled() {
+        let (ours, theirs) = pipe(Flow::Outbound, 0, End::Synchronous).expect("a pipe");
+        let file = EventFile::new(ours).expect("an event file");
+        let mut slot = PipeIo::new(0);
+        let bytes = vec![7u8; LARGE];
+        assert!(matches!(slot.write(&file, &bytes), Started::Pending));
+        assert_write_in_flight(&slot.cancel_read(&file).expect_err("a write is in flight"));
+        assert!(slot.in_flight(), "the write is still in flight");
+        let mut read = vec![0u8; LARGE];
+        File::from(theirs).read_exact(&mut read).expect("read");
+        assert_eq!(read, bytes);
+        assert_eq!(slot.wait(&file).expect("written"), LARGE);
+    }
+
+    /// The same on a port: cancelling a read while a write is in flight
+    /// cancels nothing, and the write completes through the port.
+    #[test]
+    fn a_write_in_flight_on_a_port_is_never_cancelled() {
+        let port = Port::new().expect("a port");
+        let (ours, theirs) = pipe(Flow::Outbound, 0, End::Synchronous).expect("a pipe");
+        let ours = port.associate(ours, 5).expect("associated");
+        let mut slot = PipeIo::new(0);
+        let bytes = vec![9u8; LARGE];
+        assert!(matches!(slot.write(&ours, &bytes), Started::Pending));
+        assert_write_in_flight(
+            &slot
+                .cancel_read_on_port(&ours)
+                .expect_err("a write is in flight"),
+        );
+        assert!(slot.in_flight(), "the write is still in flight");
+        let mut read = vec![0u8; LARGE];
+        File::from(theirs).read_exact(&mut read).expect("read");
+        assert_eq!(read, bytes);
+        let mut completions = Completions::with_capacity(4);
+        assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
+        let completion = completions.iter().next().expect("one completion");
+        assert_eq!(slot.complete(&ours, &completion).expect("written"), LARGE);
+    }
 }

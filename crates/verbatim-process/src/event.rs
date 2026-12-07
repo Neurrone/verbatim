@@ -139,4 +139,19 @@ mod tests {
         assert_eq!(wait_milliseconds(Duration::from_micros(1_001)), 2);
         assert_eq!(wait_milliseconds(Duration::MAX), u32::MAX - 1);
     }
+
+    /// A wait on no events, or on more than the system's limit of 64, is
+    /// refused before it waits.
+    #[test]
+    fn a_wait_on_no_events_or_more_than_64_is_refused() {
+        let events: Vec<Event> = (0..65).map(|_| Event::new().unwrap()).collect();
+        let all: Vec<&Event> = events.iter().collect();
+        for refused in [&all[..0], &all[..]] {
+            let error = wait_any(refused, None).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(error.to_string(), "a wait takes one to 64 events");
+        }
+        events[63].set();
+        assert_eq!(wait_any(&all[..64], None).unwrap(), Some(63));
+    }
 }

@@ -11,6 +11,7 @@
 //! its times still name the moment they were taken closely enough for
 //! logs and for the end-to-end harness to match them with its own.
 
+use std::num::NonZeroU64;
 use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -40,18 +41,36 @@ pub fn counter() -> i64 {
     count
 }
 
+/// The performance counter's frequency, in counts a second, read once:
+/// it is fixed at the system's start.
+fn frequency() -> NonZeroU64 {
+    static FREQUENCY: OnceLock<NonZeroU64> = OnceLock::new();
+    *FREQUENCY.get_or_init(read_frequency)
+}
+
+/// Reads the performance counter's frequency.
+#[expect(
+    clippy::expect_used,
+    reason = "QueryPerformanceFrequency always succeeds and answers a frequency above zero on \
+              Windows XP and later (Microsoft's documentation), and `now_us`, which a reading \
+              of every process's clock calls, has no error path"
+)]
+fn read_frequency() -> NonZeroU64 {
+    let mut frequency = 0;
+    // SAFETY: a valid out-pointer for the call.
+    unsafe { QueryPerformanceFrequency(&raw mut frequency) }
+        .expect("the performance counter's frequency");
+    u64::try_from(frequency)
+        .ok()
+        .and_then(NonZeroU64::new)
+        .expect("a performance counter frequency above zero")
+}
+
 /// The performance counter in microseconds since the system started.
 fn counter_us() -> u64 {
-    let mut frequency = 0;
-    // SAFETY: as in `counter`.
-    unsafe {
-        let _ = QueryPerformanceFrequency(&raw mut frequency);
-    }
-    let (count, frequency) = (
-        u128::try_from(counter()).unwrap_or(0),
-        std::num::NonZeroU128::new(u128::try_from(frequency).unwrap_or(1))
-            .unwrap_or(std::num::NonZeroU128::MIN),
-    );
+    // The counter counts from the system's start, so it is never negative.
+    let count = u128::try_from(counter()).unwrap_or(0);
+    let frequency = std::num::NonZeroU128::from(frequency());
     u64::try_from(count.saturating_mul(1_000_000) / frequency).unwrap_or(u64::MAX)
 }
 

@@ -375,3 +375,35 @@ fn only_a_dropped_port_is_core_gone() {
     assert!(handed::<u8>(Err(Unposted::Wake(io::Error::other("refused")))).is_ok());
     assert!(matches!(handed(Err(Unposted::Gone(1u8))), Err(CoreGone)));
 }
+
+/// A completion that comes while no write is in flight is refused, and the
+/// writer, left as it was, goes on writing.
+#[test]
+fn a_completion_with_no_write_in_flight_is_refused_and_the_writer_goes_on() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    port.port()
+        .post(writer.key().expect("a key"))
+        .expect("posted");
+    let Woke::Io(completion) = port.wait(Some(BOUND)).expect("waited") else {
+        panic!("the posted completion");
+    };
+    let refused = writer
+        .complete(&completion)
+        .expect_err("no write is in flight");
+    assert_eq!(refused.kind(), io::ErrorKind::Other);
+    assert_eq!(
+        refused.to_string(),
+        "a write's completion with no write in flight"
+    );
+    assert_eq!(writer.state(), WriterState::Idle);
+    let reading = read_all(theirs);
+    writer.send(framed(b"after")).expect("sent");
+    finish(&mut port, &mut writer).expect("written");
+    writer.close();
+    assert_eq!(
+        reading.join().expect("joined").expect("read"),
+        vec![b"after".to_vec()]
+    );
+}
