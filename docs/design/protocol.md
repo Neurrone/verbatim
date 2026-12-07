@@ -607,6 +607,7 @@ Rulings it reverses, all by Dickson's rulings of 2026-12-07:
 | The supervisor keeps the ignored processes and reads the integrity level (Dickson, 2026-12-07) | skeleton.md 50; product.md | Core's shell |
 | The listener's desktop subscription is a `Follow` opened when the listener is ready (Claude, 2026-12-05); the filters changed in place by a `Follow` of `Filters` (Dickson, 2026-12-04 and 2026-11-28) | design.md 189, 190 | the listener's start registrations and `SetFilters` (change 4) |
 | A process not ready a due time after its `Started` is ended (Dickson, 2026-12-05) | design.md 185 | kept, `Started` read as the `Launch` effect |
+| A panicked job answers `Ended(EndReason::Panicked)` (Dickson, 2026-12-04) | containment.md, "Decided" | plain `Ended`, the panic in the reader's log as a defect (Dickson, 2026-12-07) |
 
 Design text, by document (each line found by grep for "supervisor", "speech process", "registering worker", "desktop" follow or `Bound`; the build rewrites each to this design):
 

@@ -209,4 +209,4 @@ Measured before and after: `measure_keys_notepad`'s wake-ups and processor time 
 
 ## Decided
 
-- A panicked job, in a reader's worker or a synthesizer host's utterance, answers `Ended(EndReason::Panicked)`, a reason on the existing ended outcome (Dickson, 2026-12-04).
+- A panicked job, in a reader's worker or a synthesizer host's utterance, is answered plain `Ended`, with no reason, and the panic is written to the reader's log as a defect (Dickson, 2026-12-07).
