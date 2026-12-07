@@ -225,17 +225,6 @@ impl Served {
         self.input(Input::Heard(heard));
     }
 
-    /// The events told, which were every effect.
-    #[must_use = "a test asserts every effect"]
-    #[track_caller]
-    fn told(&mut self) -> Vec<Tell> {
-        let told = self.bench.sent().into_iter().map(|answer| {
-            let text = format!("{answer:?}");
-            event(answer).unwrap_or_else(|| panic!("an effect other than an event: {text}"))
-        });
-        told.collect()
-    }
-
     /// The events told, and the shape of every other effect in order, for
     /// the test to assert.
     #[must_use = "a test asserts every effect"]
@@ -268,18 +257,8 @@ impl Served {
         told.remove(0)
     }
 
-    /// The MSAA events told, each by its kind and window, which were every
-    /// effect.
-    #[must_use = "a test asserts every effect"]
-    #[track_caller]
-    fn kinds(&mut self) -> Vec<(EventKind, u64)> {
-        let (kinds, rest) = self.kinds_and();
-        assert_eq!(rest, [""; 0], "effects beside the events");
-        kinds
-    }
-
-    /// The same, and the shape of every other effect in order, for the test
-    /// to assert.
+    /// The MSAA events told, each by its kind and window, and the shape of
+    /// every other effect in order, for the test to assert.
     #[must_use = "a test asserts every effect"]
     fn kinds_and(&mut self) -> (Vec<(EventKind, u64)>, Vec<String>) {
         let (told, rest) = self.told_and();
@@ -1036,7 +1015,7 @@ fn a_foreground_that_never_comes_is_told_after_its_wait() {
     served.now = FOREGROUND_HOLD_US - 1;
     served.input(Input::Due(front_of(NOTEPAD)));
     let (kinds, rest) = served.kinds_and();
-    assert!(kinds.is_empty());
+    assert_eq!(kinds, Vec::new());
     assert_eq!(
         rest,
         [
@@ -1101,7 +1080,7 @@ fn no_other_input_ends_a_hold_by_time() {
     served.now = FOREGROUND_HOLD_US;
     served.send(2, vec![step(Ping {}.into())]);
     let (kinds, rest) = served.kinds_and();
-    assert!(kinds.is_empty());
+    assert_eq!(kinds, Vec::new());
     assert_eq!(
         rest,
         [

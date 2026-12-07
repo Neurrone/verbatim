@@ -966,7 +966,7 @@ fn a_full_window_is_acknowledged() {
     let kept = format!("{:?}", side.kept);
     assert_eq!(
         kept,
-        r#"{Id { keeper: Root, number: 63 }: Position(63), Id { keeper: Root, number: 64 }: Position(64)}"#,
+        "{Id { keeper: Root, number: 63 }: Position(63), Id { keeper: Root, number: 64 }: Position(64)}",
         "the record names the last two alone"
     );
 }
