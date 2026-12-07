@@ -161,11 +161,15 @@ Public API:
   process's mandatory integrity level, which the listener reads for each
   application and Core for itself.
 - `process` — `read_process(pid)`: whether a process runs, with its
-  creation time and executable, refuses this one, or has ended; and
-  `identity(image)`, an application's name by its executable; and the wait
-  for exits: `open_to_wait(pid, created)`, the process opened to wait on if
-  it is the one created then, and `wait_any(wake, processes)`, which waits
-  on a `Wake` and up to `MOST_WAITED` (63) processes.
+  creation time and executable, refuses this one, or has ended, or
+  `Failed` with the error of a call that says nothing of whether it runs;
+  and `identity(image)`, an application's name by its executable; and the
+  wait for exits: `open_to_wait(pid, created)`, the process opened to wait
+  on if it is the one created then, or `Exited`, `Refused`, or `Failed`
+  with a call's error, and `wait_any(wake, processes)`, which waits on a
+  `Wake` and up to `MOST_WAITED` (63) processes. The readers tell a
+  process whose read failed as one they cannot open
+  (`verbatim_model::peer::Running::Unopenable`), whose exit is never told.
 
 Tests: the window queries against message-only windows this test
 process makes, on one thread and on two, and the console tests against a
