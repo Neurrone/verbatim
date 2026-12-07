@@ -198,7 +198,7 @@ The Core lane has no slack: a row whose Core work overruns moves every later Cor
 - **Check.** When a row ends, its cost is measured the same way and the dates after it are derived again.
 - **Evidence.**
   - L and M were measured on four pieces on 2026-12-05, by their agents' timestamps.
-  - A process-level item's rate, the lane rate (60 to 70 measured), the share (61 percent measured) and the hours a day (18.5 to 24 measured on 2026-12-04 to 2026-12-06) come from the agent transcripts of the session of 2026-12-07, against `git log`.
+  - A process-level item's rate, the lane rate (60 to 70 measured), the share (61 percent measured) and the hours a day (18.5 to 24 measured on 2026-12-04 to 2026-12-06) come from the agent transcripts of the session of 2026-12-07, against `git log`; the measurements and their scripts are in [the schedule rates experiment](../experiments/schedule-rates/readme.md).
 
 ### Decisions the schedule waits on
 
