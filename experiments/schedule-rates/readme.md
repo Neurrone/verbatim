@@ -9,7 +9,7 @@ The measurements behind [the roadmap](../../docs/roadmap.md), "How loads and dat
   - `pieces.py`: the per-piece table of `estimates.md`, in agent span and in active minutes, with the waits for builds, the desktop and others;
   - `gaps.py <agent id>`: one agent's waits of 5 minutes or more, with the command before each and what ended it;
   - `main.py`: the main session's span and active minutes;
-  - `days.py`: the hours a day with any transcript event, across every session's transcripts;
+  - `days.py <hours ahead of UTC>`: the hours a day with any transcript event, each day counted in that time zone, across every session's transcripts;
   - `first.py` and `msgs.py <agent id>`: the briefs and the coordinator's messages, used to match agents to pieces.
 
 The transcripts themselves are not kept: they hold the session's whole conversation.
