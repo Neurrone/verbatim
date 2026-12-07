@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU32;
 
 use verbatim_model::peer::{
-    Answer, Counted, Fate, Handled, Id, Item, ItemSeq, MergeKey, NamesIds, Outcome, Part,
-    RequestNumber, WINDOW,
+    Answer, Counted, Handled, Id, Item, ItemSeq, MergeKey, NamesIds, Outcome, Part, RequestNumber,
+    WINDOW,
 };
 
 use crate::ids::Ids;
@@ -114,7 +114,7 @@ impl Outbox {
             return None;
         }
         let (number, mut content) = self.waiting.pop_front()?;
-        let at = self.counted.count(Fate::Sent);
+        let at = self.counted.count();
         content.ids(|id| ids.sent(id, at));
         let part = match content {
             Content::Item(item) => {

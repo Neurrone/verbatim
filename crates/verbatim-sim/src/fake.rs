@@ -12,8 +12,8 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
-    AbortedBy, Answer, Asked, CancelReason, EndReason, Fate, Id, IdRef, Item, Keeper, Node,
-    Outcome, Part, PeerGeneration, Position, RequestNumber, Role, Tell, Time, ToPeer, Told,
+    AbortedBy, Answer, Asked, CancelReason, EndReason, Id, IdRef, Item, Keeper, Node, Outcome,
+    Part, PeerGeneration, Position, RequestNumber, Role, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
@@ -419,7 +419,7 @@ impl Fake {
         }
         self.side.send(&mut answer);
         if self.is(Wrong::Miscounts) {
-            self.side.counted.count(Fate::Sent);
+            self.side.counted.count();
         }
         self.does.push(Does::Send(answer));
     }

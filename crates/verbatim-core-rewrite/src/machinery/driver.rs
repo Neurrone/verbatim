@@ -13,7 +13,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, Results, StepOutcome};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Fate, Handled,
+    AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Handled,
     HeldView, IdRef, Item, Node, Outcome, Part, PeerGeneration, ProcessKey, RequestNumber, Role,
     Tell, Time, ToPeer, Unanswered, WINDOW,
 };
@@ -660,7 +660,7 @@ impl Shared {
         let Some(up) = self.core.links.up(from) else {
             return;
         };
-        up.counted.count(Fate::Stepped);
+        up.counted.count();
         match &mut up.life {
             Life::Heard(due) => *due = self.core.timers.at(silent, Timed::Silent(from)),
             Life::Probed(ping) => {

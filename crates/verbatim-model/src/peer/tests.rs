@@ -639,24 +639,20 @@ fn a_set_answered_twice_for_one_property_is_refused() {
     assert_eq!(built.name(), None);
 }
 
-/// Every order in which a reader coalesces or sends five messages: both ends
-/// count the same position, and a message coalesced away has none.
+/// Both ends give each message on the pipe the same position, the reader as
+/// it sends it and Core as it steps it, and `beyond` counts the messages
+/// after a handled one.
 #[test]
-fn both_ends_count_the_same_positions_whatever_becomes_of_each_message() {
-    for seed in 0..1 << 5 {
-        let mut reader = Counted::default();
-        let mut core = Counted::default();
-        let mut sent = 0;
-        for place in 0..5 {
-            if seed >> place & 1 == 1 {
-                reader.count(Fate::Sent);
-                core.count(Fate::Stepped);
-                sent += 1;
-            }
-        }
-        assert_eq!(reader.through(), core.through(), "seed {seed}");
-        assert_eq!(reader.beyond(Handled::NoneYet), sent, "seed {seed}");
+fn both_ends_count_each_message_at_the_same_position() {
+    let mut reader = Counted::default();
+    let mut core = Counted::default();
+    for _ in 0..5 {
+        assert_eq!(reader.count(), core.count());
     }
+    assert_eq!(reader.through(), core.through());
+    assert_eq!(reader.beyond(Handled::NoneYet), 5);
+    let second = Position(std::num::NonZeroU64::new(2).unwrap());
+    assert_eq!(reader.beyond(Handled::Through(second)), 3);
 }
 
 /// A count gives the position it counted, the one `through` then names.
@@ -664,9 +660,9 @@ fn both_ends_count_the_same_positions_whatever_becomes_of_each_message() {
 fn a_count_gives_the_position_it_counted() {
     let mut counted = Counted::default();
     let first = Position(std::num::NonZeroU64::MIN);
-    assert_eq!(counted.count(Fate::Sent), first);
+    assert_eq!(counted.count(), first);
     let second = Position(std::num::NonZeroU64::new(2).unwrap());
-    assert_eq!(counted.count(Fate::Sent), second);
+    assert_eq!(counted.count(), second);
     assert_eq!(counted.through(), Handled::Through(second));
 }
 

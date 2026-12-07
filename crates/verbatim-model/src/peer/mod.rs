@@ -31,6 +31,6 @@ pub use message::{
     ToPeer,
 };
 pub use plan::{AfterKey, Answers, Asks, Handle, Misread, Plan};
-pub use position::{Counted, Fate, Position, WINDOW};
+pub use position::{Counted, Position, WINDOW};
 pub use set::{PropertySet, property_set, props};
 pub use tell::{Checked, Kept, MergeKey, Merged, Tell, Told};

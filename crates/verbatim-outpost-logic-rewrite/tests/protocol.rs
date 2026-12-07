@@ -515,7 +515,9 @@ fn a_cancelled_follow_of_an_msaa_object_unregisters_nothing() {
     };
     served.follow(20, &read.node);
     assert_eq!(served.bench.registered().count(), 0);
-    served.bench.did();
+    // Open: it was sent no ending.
+    let sent = served.bench.sent();
+    assert!(sent.is_empty(), "{sent:?}");
     let cancel = served.bench.cancel(20, CancelReason::Withdrawn);
     served.input(Input::Core(cancel));
     served.work();

@@ -1,6 +1,6 @@
 //! A reader's count of its own messages to Core, kept on both ends of the
 //! pipe: every message on the pipe counts, at the reader as it is sent and
-//! at Core as it is stepped ([`Fate`]), whatever Core makes of it. A message
+//! at Core as it is stepped, whatever Core makes of it. A message
 //! the reader replaced while it waited never reaches the pipe, so it is
 //! never counted.
 
@@ -18,15 +18,6 @@ pub struct Position(pub NonZeroU64);
 /// may have on its way. Set by the flood measurement of the product phase.
 pub const WINDOW: u64 = 64;
 
-/// What became of a reader's message on the pipe, on either end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Fate {
-    /// The reader wrote it to its pipe.
-    Sent,
-    /// Core took it, whatever it made of it.
-    Stepped,
-}
-
 /// One end's count of a reader's messages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counted(Handled);
@@ -38,9 +29,9 @@ impl Default for Counted {
 }
 
 impl Counted {
-    /// Counts a message on the pipe, `Sent` or `Stepped` by the end that
-    /// counts it: the position it gives the message.
-    pub fn count(&mut self, _: Fate) -> Position {
+    /// Counts a message on the pipe, as the reader sends it or as Core
+    /// steps it: the position it gives the message.
+    pub fn count(&mut self) -> Position {
         let next = match self.0 {
             Handled::NoneYet => NonZeroU64::MIN,
             Handled::Through(Position(last)) => last.saturating_add(1),

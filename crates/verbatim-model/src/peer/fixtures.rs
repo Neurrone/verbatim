@@ -10,7 +10,7 @@ use super::ids::{Id, IdRef, Keeper, NamesIds};
 use super::message::{
     Answer, Asked, Handled, HeldView, Item, ItemSeq, Outcome, Part, RequestNumber, Time, ToPeer,
 };
-use super::position::{Counted, Fate, Position, WINDOW};
+use super::position::{Counted, Position, WINDOW};
 use super::tell::{Tell, Told};
 use crate::event_kind::EventKind;
 use crate::property::{PropertyAnswer, PropertyValues};
@@ -237,7 +237,7 @@ impl Side {
     /// Counts `answer` as sent, keeping the ids it brings; whether its
     /// request was open.
     pub fn send(&mut self, answer: &mut Answer) -> bool {
-        let sent = self.counted.count(Fate::Sent);
+        let sent = self.counted.count();
         answer.names_ids(&mut |brought| {
             self.kept.insert(brought.id(), sent);
         });
