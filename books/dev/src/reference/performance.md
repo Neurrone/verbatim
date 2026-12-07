@@ -522,6 +522,23 @@ and for its deadline.
   cache, and one element lookup and one registration per foreground
   change.
 
+### An event a rewrite reader's callback hears
+
+A callback of `verbatim-reader-windows` makes no call into an application:
+its sender's properties come from the event's cache, and a follow's
+window is the one its registration was given
+([verbatim-reader-windows](crates/verbatim-reader-windows.md), "Callbacks
+and hooks"). Each event still costs two things, measured on this machine
+on 2026-12-07 in a release build, each over 20,000 repetitions after
+1,000 to warm up:
+
+- Its process is read again (`verbatim_win32::process::read_process`:
+  `OpenProcess`, `GetExitCodeProcess`, `GetProcessTimes`,
+  `QueryFullProcessImageNameW` and `CloseHandle`, all local calls), about
+  27 µs per event, read of the test's own process.
+- A UI Automation callback makes its platform from the shared client,
+  one lock of its mutex and an `AddRef`, about 18 ns.
+
 ### Speech only the reducer makes
 
 Every utterance and earcon comes from the reducer
