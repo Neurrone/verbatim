@@ -4,7 +4,6 @@
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Subject, WaitForCaret};
 use verbatim_model::peer::{Id, Time};
-use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::Look;
 
 /// How long after a watch began an event of the text is the key's effect.
@@ -16,8 +15,6 @@ const WORD_US: u64 = 30_000;
 /// A watch for a key's effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Watch {
-    /// The place of its step.
-    pub(crate) step: usize,
     began: Time,
     poll_us: u64,
     ends: Time,
@@ -36,14 +33,13 @@ const fn after(time: Time, by: u64) -> Time {
 
 impl Watch {
     /// A watch that looks at once.
-    pub(crate) fn new<E>(step: &WaitForCaret, run: &Run<E>, now: Time) -> Self {
+    pub(crate) fn new(step: &WaitForCaret, now: Time) -> Self {
         let wait = &step.wait;
         let node = match &step.subject {
             Subject::Node(node) if wait.events => Some(node.id()),
             _ => None,
         };
         Self {
-            step: run.place(),
             began: now,
             poll_us: u64::from(wait.poll_us),
             ends: after(now, u64::from(wait.bound_us)),

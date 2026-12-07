@@ -66,12 +66,26 @@ pub enum Input<E> {
 enum Request<E> {
     /// A batch between two looks for a key's effect.
     Waiting(Watch, Box<Run<E>>),
-    /// A batch whose look is given or running.
-    Looking(Watch),
+    /// A batch whose look is given or running, from the place of its step.
+    Looking(Watch, usize),
     /// A batch at its `Barrier`.
     Held(Box<Run<E>>),
     /// A follow of this node, from when it arrives.
-    Following(Id),
+    Following(Id, Follow),
+}
+
+/// Where a follow stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Follow {
+    /// The batch that opens it runs: nothing is registered.
+    Opening,
+    /// Its registration is given to the worker, so its end owes an
+    /// `Unregister`, which the worker takes after it: even one that failed
+    /// may have registered some of its elements.
+    Registered,
+    /// It follows an MSAA object, whose events the listener hears: nothing
+    /// is registered.
+    Unheard,
 }
 
 /// An outpost's root.
@@ -147,7 +161,7 @@ impl<E: Clone> Outpost<E> {
                             Some(Followed::Object { node, .. }) => {
                                 // Core holds the node as long as the follow
                                 // lasts.
-                                let following = Request::Following(node.id());
+                                let following = Request::Following(node.id(), Follow::Opening);
                                 self.requests.insert(number, following);
                             }
                             // The desktop's, which is the listener's.
@@ -187,7 +201,7 @@ impl<E: Clone> Outpost<E> {
             let outcome = match (run.unrun(), op) {
                 (Some(outcome), _) => outcome,
                 (None, Op::WaitForCaret(step)) => {
-                    let watch = Watch::new(step, &run, now);
+                    let watch = Watch::new(step, now);
                     let waiting = Request::Waiting(watch, Box::new(run));
                     self.requests.insert(number, waiting);
                     return;
@@ -209,12 +223,15 @@ impl<E: Clone> Outpost<E> {
     /// found nothing.
     fn opened(&mut self, mut run: Run<E>) {
         let number = run.number;
-        if !self.requests.contains_key(&number) {
+        let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
             return self.reader.crew.discard(self.reading, run);
-        }
+        };
         if let Some(Opened { elements, group }) = run.opened.take() {
             // An MSAA object has none: the listener hears its events.
-            if !elements.is_empty() {
+            if elements.is_empty() {
+                *follow = Follow::Unheard;
+            } else {
+                *follow = Follow::Registered;
                 let on = Registering::Elements(elements, group);
                 let job = Job::Register(number, on);
                 self.reader.crew.give(self.registering, job);
@@ -259,7 +276,8 @@ impl<E: Clone> Outpost<E> {
         for number in due.collect::<Vec<_>>() {
             if let Some(Request::Waiting(mut watch, run)) = self.requests.remove(&number) {
                 let look = watch.look(now);
-                self.requests.insert(number, Request::Looking(watch));
+                let step = run.place();
+                self.requests.insert(number, Request::Looking(watch, step));
                 self.reader.crew.give(self.reading, Job::Look(*run, look));
             }
         }
@@ -270,7 +288,7 @@ impl<E: Clone> Outpost<E> {
             Outcome::Ran(run) if run.watch().is_some() => self.opened(run),
             Outcome::Ran(run) => match self.requests.remove(&run.number) {
                 // The key has shown no effect yet.
-                Some(Request::Looking(watch)) if run.place() == watch.step => {
+                Some(Request::Looking(watch, step)) if run.place() == step => {
                     let number = run.number;
                     let waiting = Request::Waiting(watch, Box::new(run));
                     self.requests.insert(number, waiting);
@@ -278,7 +296,7 @@ impl<E: Clone> Outpost<E> {
                 _ => self.advance(run, now),
             },
             Outcome::Registered(number, Err(_)) => {
-                if matches!(self.requests.get(&number), Some(Request::Following(_))) {
+                if matches!(self.requests.get(&number), Some(Request::Following(..))) {
                     self.end_follow(number);
                 }
             }
@@ -294,11 +312,14 @@ impl<E: Clone> Outpost<E> {
     }
 
     fn unfollow(&mut self, number: RequestNumber) {
-        if let Some(Request::Following(_)) = self.requests.get(&number) {
+        if let Some(Request::Following(_, follow)) = self.requests.get(&number) {
+            let owed = *follow == Follow::Registered;
             self.requests.remove(&number);
-            self.reader
-                .crew
-                .give(self.registering, Job::Unregister(number));
+            if owed {
+                self.reader
+                    .crew
+                    .give(self.registering, Job::Unregister(number));
+            }
         }
     }
 
@@ -314,7 +335,7 @@ impl<E: Clone> Outpost<E> {
     fn destroyed(&mut self, window: WindowHandle) {
         let requests = self.requests.iter();
         let ended = requests.filter_map(|(number, request)| match request {
-            Request::Following(node) => {
+            Request::Following(node, _) => {
                 let of = self.reader.ids.window(*node);
                 of.is_some_and(|of| of.handle == window).then_some(*number)
             }
@@ -332,7 +353,7 @@ impl<E: Clone> Outpost<E> {
     fn heard(&mut self, follow: RequestNumber, window: TellWindow, heard: Heard<E>) {
         let Heard { about, object } = heard;
         let node = match self.requests.get(&follow) {
-            Some(Request::Following(node)) => self.reader.ids.reference(*node),
+            Some(Request::Following(node, _)) => self.reader.ids.reference(*node),
             _ => None,
         };
         let Some(node) = node else {
@@ -347,7 +368,7 @@ impl<E: Clone> Outpost<E> {
             self.reader.tell(follow, Item::Event(Box::new(hang)));
         }
         for request in self.requests.values_mut() {
-            if let Request::Waiting(watch, _) | Request::Looking(watch) = request {
+            if let Request::Waiting(watch, _) | Request::Looking(watch, _) = request {
                 watch.heard(about.kind, node.id(), about.at);
             }
         }

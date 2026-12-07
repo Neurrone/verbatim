@@ -437,18 +437,19 @@ type LetGo = (Vec<Did>, Vec<Did>);
 #[test]
 fn a_dropped_follow_sends_nothing_at_any_stage() {
     let unregister = || registers(Given::Unregister(20));
+    // A follow not yet registered owes no `Unregister`.
     let dropped = |finding: LetGo| -> [LetGo; 4] {
         [
-            (vec![unregister()], vec![reads(Given::Release(1, 0))]),
+            (vec![], vec![reads(Given::Release(1, 0))]),
             finding,
             (vec![], vec![unregister()]),
             (vec![unregister()], vec![]),
         ]
     };
-    let withdrawn = (vec![unregister()], vec![reads(Given::Release(0, 1))]);
+    let withdrawn = (vec![], vec![reads(Given::Release(0, 1))]);
     let abandoned = Did::Logged("an abandoned worker's answer");
     let stopped = (
-        vec![Did::Started(NEXT), Did::Abandoned(READING), unregister()],
+        vec![Did::Started(NEXT), Did::Abandoned(READING)],
         vec![Did::Ended(READING), abandoned],
     );
     for (reason, finding) in [
@@ -475,13 +476,14 @@ fn a_follow_ends_once_as_its_window_goes_at_any_stage() {
     let unregister = || registers(Given::Unregister(20));
     let node = || reads(Given::Release(1, 0));
     let found = || reads(Given::Release(0, 1));
+    // A follow not yet registered owes no `Unregister`.
     let stages: [LetGo; 4] = [
         (
-            vec![over(), unregister()],
+            vec![over()],
             // The first is what the call for no one had read.
             vec![reads(Given::Steps(20)), node(), node(), found()],
         ),
-        (vec![over(), unregister()], vec![node(), found()]),
+        (vec![over()], vec![node(), found()]),
         (vec![over(), node()], vec![unregister()]),
         (vec![over(), node(), unregister()], vec![]),
     ];
