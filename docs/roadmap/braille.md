@@ -222,7 +222,7 @@ One item per driver: its display's keys bound to NVDA's global commands, carried
 - [ ] At least one hardware display verified when hardware is available.
 - [ ] Remote's braille forwarding, from the remote phase.
 - [ ] A theme without sounds, beside the default theme, for braille users who want no earcons (decided 2026-10-07).
-- [ ] [NVDA's braille](../nvda/braille.md) corrected against the pinned source: each cell's text position comes from the region's raw-to-cell maps (`nvda/source/braille/regions/base.py:63`, `nvda/source/braille/regions/base.py:122`) resolved through `nvda/source/braille/regions/textInfo.py:358`, while `regions/_routing.py` holds only the caret-routing setting test (lines 25 to 27 of the document); a message is dismissed by the next content write only if a key was pressed since it was shown (`nvda/source/braille/brailleHandler.py:829`, `nvda/source/braille/brailleHandler.py:884`; lines 34 to 35); the handler subscribes to nothing, the object event handlers call it (`nvda/source/NVDAObjects/__init__.py:1355`; lines 45 to 46); `source/brailleInput.py` is a deprecation shim and the handler is `nvda/source/braille/input/inputHandler.py` (line 56).
+- [x] [NVDA's braille](../nvda/braille.md) corrected against the pinned source: routing maps, message dismissal, event delivery and the input-handler location.
 
 ## Verification
 
@@ -241,8 +241,15 @@ One item per driver: its display's keys bound to NVDA's global commands, carried
 
 ## Progress
 
-Parity: 0 of 151 NVDA items in scope done.
+The translation and cell-window foundation is implemented in
+[`verbatim-braille`](../../books/dev/src/reference/crates/verbatim-braille.md),
+with a terminal diagnostic and Rust-only translation tests. It is not linked
+to the product and implements no driver, so no complete NVDA item below is
+counted as done. All display models and their supported transports remain
+in scope; physical verification is separate from protocol-contract tests.
 
-Verbatim's own: 0 of 5 done.
+Parity: 0 of 150 NVDA items in scope done.
+
+Verbatim's own: 1 of 5 done.
 
 Out of scope: 0 rows of this phase (no discontinued application, add-on store or usage statistics row falls in it).

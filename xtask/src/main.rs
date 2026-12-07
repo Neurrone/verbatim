@@ -211,6 +211,7 @@ mod trace;
 /// (`books/dev/src/reference/crates/readme.md`). Every crate here
 /// must build on Linux, which GitHub's `ci-linux` job proves.
 const LINUX_CRATES: &[&str] = &[
+    "verbatim-braille",
     "verbatim-model",
     "verbatim-names-ids",
     "verbatim-core",

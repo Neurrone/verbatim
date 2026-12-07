@@ -22,17 +22,21 @@ and braille input.
   buffer cells to display-sized *windows*, and supports scrolling
   (`scrollForward`/`Back`), with config for word wrap and how much
   ancestor context shows ("focus context presentation").
-- **Cursor routing**: each cell remembers the text position it came
-  from (`regions/_routing.py`); routing keys route to click/caret
-  placement at that position.
+- **Cursor routing**: regions retain both raw-to-cell and cell-to-raw
+  position maps (`regions/base.py:63`, `regions/base.py:122`).
+  `TextInfoRegion.getTextInfoForBraillePos` resolves a cell through the
+  region's content offsets into a TextInfo (`regions/textInfo.py:358`).
+  `regions/_routing.py` only decides whether review routing moves the
+  system caret; it does not hold the position maps.
 - **Flash messages**: transient announcements (`ui.message` output,
   mode switches) render on a *second buffer* — `BrailleHandler.message`
   (`braille/brailleHandler.py`) switches the display to a dedicated
   `messageBuffer`, separate from the steady-state `mainBuffer`, then
   auto-dismisses back after `braille.messageTimeout` (or holds
   indefinitely per the `showMessages` setting). Scrolling the message
-  resets the timer; a routing key press or the next content write
-  dismisses it immediately (`_resetMessageTimer`, `_dismissMessage`).
+  resets the timer; a routing key press dismisses it. A content update
+  dismisses the message only when a key has been pressed since it was
+  shown (`brailleHandler.py:829`, `brailleHandler.py:884`).
   The dual-buffer structure is easy to miss: a braille implementation
   that only renders steady state has nowhere to put announcements.
 
@@ -41,11 +45,12 @@ and braille input.
 `BrailleHandler.setTether` / `getTether`
 (`braille/brailleHandler.py`): the display follows *focus* or
 *review* ([Review modes](review-modes.md)), with auto-tether (default) switching
-to whichever the user last moved. Event integration: the handler
-subscribes to focus, caret, and property-change NVDA events
-(`handleGainFocus`, `handleCaretMove`, `handleUpdate` — called from
-event handling and the core pump; [Main loop and watchdog](main-loop-and-watchdog.md)
-lists `braille.pumpAll` in the cycle) and re-renders the affected
+to whichever the user last moved. Object event handlers call
+`handleGainFocus`, `handleCaretMove` and `handleUpdate`; the braille
+handler does not subscribe to those events itself
+(`source/NVDAObjects/__init__.py:1355`). Event handling and the core pump
+deliver the updates; [Main loop and watchdog](main-loop-and-watchdog.md)
+lists `braille.pumpAll` in the cycle. The handler re-renders the affected
 region rather than the world.
 
 ## Translation
@@ -54,7 +59,8 @@ Text-to-cells goes through liblouis (`source/louisHelper.py`,
 bundled `louis` module) with the user's table
 (`source/brailleTables/` — contracted and uncontracted, many
 languages); input (typing on a braille keyboard) goes the reverse
-direction (`source/brailleInput.py`), including contracted-braille
+direction (`source/braille/input/inputHandler.py`; `source/brailleInput.py`
+is a deprecation shim), including contracted-braille
 back-translation with correct handling of partial words (cells held
 until a word terminator). Unicode braille and per-table quirks are
 absorbed here.

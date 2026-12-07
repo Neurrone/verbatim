@@ -46,6 +46,7 @@
   - [verbatim-text](reference/crates/verbatim-text.md)
   - [verbatim-audio](reference/crates/verbatim-audio.md)
   - [verbatim-audio-wasapi](reference/crates/verbatim-audio-wasapi.md)
+  - [verbatim-braille](reference/crates/verbatim-braille.md)
   - [verbatim-speech](reference/crates/verbatim-speech.md)
   - [verbatim-synth-onecore](reference/crates/verbatim-synth-onecore.md)
   - [verbatim-synth-espeak](reference/crates/verbatim-synth-espeak.md)
