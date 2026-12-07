@@ -14,8 +14,8 @@ use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::request::{FollowGroup, NodeWindow};
 use verbatim_model::tell::Payload;
 use verbatim_model::{Backend, FocusTextKind, KeySeq, Pid, WindowHandle};
-use verbatim_scenario_replay::{Replay, SpeechMiss};
 use verbatim_scenario_replay::report::{Run, token};
+use verbatim_scenario_replay::{Replay, SpeechMiss};
 use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why};
 
 macro_rules! recording {
@@ -1013,6 +1013,9 @@ fn speech_the_recording_cannot_time_is_kept_with_its_step() {
     }
     while replay.release().is_some() {}
     let unrecorded = |words: &str| SpeechMiss::Unrecorded(words.to_owned());
-    let expected = [(None, unrecorded("early")), (Some(1), unrecorded("unheard"))];
+    let expected = [
+        (None, unrecorded("early")),
+        (Some(1), unrecorded("unheard")),
+    ];
     assert_eq!(replay.speech_misses, expected);
 }
