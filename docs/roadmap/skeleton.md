@@ -54,7 +54,7 @@ The shells come before the rest of the skeleton's work, which builds on a live f
 - [ ] The control plane's requests into the new Core: `AwaitIdle` with the agent's numbered key, `InputHandled`, `OpenMenu`, `SendKeys`, `Quit` and `DumpFocus`, carried by Core's inputs and its key record from the hook's report of the number, built with the hook's wiring (Dickson, 2026-12-07).
 - [ ] The test harness's environment variables in the new shells: `VERBATIM_READY_EVENT`, `VERBATIM_TEST_AUDIO` and `VERBATIM_RECORD_AUDIO`, the ready event's setter decided with the guardian's build (Dickson, 2026-12-07).
 - [ ] Who writes `settings.toml` in the rewrite, a short ownership design before its build, saving every change as the guardian design relies on (Dickson, 2026-12-07).
-- [ ] Core's thread at `Highest` priority (Dickson, 2026-11-14), carried into the rewrite's shell (Dickson, 2026-12-07).
+- [ ] The old app's thread priorities matched in the rewrite (Dickson, 2026-12-07): `Highest` for Core's thread (Dickson, 2026-11-14), the keyboard hook's thread, the threads that move messages between processes (Core's shell I/O and each reader's pipe I/O) and the IAccessible2 event thread, and MMCSS "Pro Audio" for the audio render thread, each set through `verbatim_process::scheduling::prioritize_role` as the readers' root already is.
 - [ ] The tray icon and its menu kept when the rewrite's shell takes over `verbatim-gui`, named here so the GUI's rewiring does not drop it (Dickson, 2026-12-07).
 
 ### Placement and machinery
