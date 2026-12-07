@@ -11,6 +11,7 @@ use verbatim_model::property::{Number, PropertyAnswer, PropertyId, PropertyValue
 use verbatim_model::tell::Payload;
 use verbatim_model::{State, StateSet};
 
+use super::Did;
 use super::Rig;
 use super::focus::hears;
 use crate::machinery::events::{Control, Entry, HookAnswer, Hooked, Then, run_list};
@@ -25,7 +26,6 @@ use crate::{
 fn rig(scripts: &[EntryScript]) -> (Rig, RequestNumber) {
     let mut rig = Rig::new();
     let follow = rig.listening();
-    rig.took();
     probe::script(scripts.iter().copied());
     (rig, follow)
 }
@@ -97,7 +97,7 @@ async fn fails(_cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
 #[test]
 fn a_told_event_runs_its_list_from_the_top() {
     let (mut rig, follow) = rig(&[]);
-    rig.tell(follow, EventKind::Show, 1);
+    rig.tell(follow, EventKind::Show, 1).nothing();
     assert_eq!(ran(&mut rig), top(1));
 }
 
@@ -109,7 +109,7 @@ fn a_direct_call_skips_the_programs_entries_and_an_executed_event_runs_them() {
         Ok(Verdict::Pass)
     }
     let (mut rig, follow) = rig(&[|cx, on, data| Box::pin(both(cx, on, data))]);
-    rig.tell(follow, EventKind::Show, 1);
+    rig.tell(follow, EventKind::Show, 1).nothing();
     let [rules, hooks, _] = top(1);
     let [nested_rules, nested_hooks, nested_probe] = top(3);
     let expected = [
@@ -127,57 +127,38 @@ fn a_direct_call_skips_the_programs_entries_and_an_executed_event_runs_them() {
 }
 
 #[test]
-fn a_stop_inside_an_executed_event_ends_only_that_event() {
+fn a_stop_or_a_failure_inside_an_executed_event_ends_only_that_event_logged_once() {
     async fn runs_hide(cx: &mut Cx, on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
         cx.run_event::<Hide>(on).await?;
         Ok(Verdict::Pass)
     }
-    let (mut rig, follow) = rig(&[
-        |cx, on, data| Box::pin(runs_hide(cx, on, data)),
-        |cx, on, data| Box::pin(stops(cx, on, data)),
-    ]);
-    rig.tell(follow, EventKind::Show, 1);
-    let [rules, hooks, _] = top(1);
-    let [nested_rules, nested_hooks, _] = top(2);
-    let expected = [
-        rules,
-        hooks,
-        runs(2, 1, "hide", Start::Top),
-        nested_rules,
-        nested_hooks,
-        entry(
-            2,
-            "probe::scripted",
+    let nested: [(EntryScript, Outcome); 2] = [
+        (
+            |cx, on, data| Box::pin(stops(cx, on, data)),
             Outcome::Verdict(Verdict::stop(scripted())),
         ),
-        probe_passed(1),
+        (
+            |cx, on, data| Box::pin(fails(cx, on, data)),
+            Outcome::GaveUp(gone()),
+        ),
     ];
-    assert_eq!(ran(&mut rig), expected);
-}
-
-#[test]
-fn a_failure_inside_an_executed_event_ends_only_that_event_and_is_logged_once() {
-    async fn runs_hide(cx: &mut Cx, on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
-        cx.run_event::<Hide>(on).await?;
-        Ok(Verdict::Pass)
+    for (ends, ended) in nested {
+        let (mut rig, follow) = rig(&[|cx, on, data| Box::pin(runs_hide(cx, on, data)), ends]);
+        rig.tell(follow, EventKind::Show, 1).nothing();
+        let [rules, hooks, _] = top(1);
+        let [nested_rules, nested_hooks, _] = top(2);
+        let label = format!("{ended:?}");
+        let expected = [
+            rules,
+            hooks,
+            runs(2, 1, "hide", Start::Top),
+            nested_rules,
+            nested_hooks,
+            entry(2, "probe::scripted", ended),
+            probe_passed(1),
+        ];
+        assert_eq!(ran(&mut rig), expected, "{label}");
     }
-    let (mut rig, follow) = rig(&[
-        |cx, on, data| Box::pin(runs_hide(cx, on, data)),
-        |cx, on, data| Box::pin(fails(cx, on, data)),
-    ]);
-    rig.tell(follow, EventKind::Show, 1);
-    let [rules, hooks, _] = top(1);
-    let [nested_rules, nested_hooks, _] = top(2);
-    let expected = [
-        rules,
-        hooks,
-        runs(2, 1, "hide", Start::Top),
-        nested_rules,
-        nested_hooks,
-        entry(2, "probe::scripted", Outcome::GaveUp(gone())),
-        probe_passed(1),
-    ];
-    assert_eq!(ran(&mut rig), expected);
 }
 
 #[test]
@@ -190,7 +171,7 @@ fn a_failure_inside_a_direct_call_reaches_its_caller_and_ends_the_job() {
         |cx, on, data| Box::pin(calls_hide(cx, on, data)),
         |cx, on, data| Box::pin(fails(cx, on, data)),
     ]);
-    rig.tell(follow, EventKind::Show, 1);
+    rig.tell(follow, EventKind::Show, 1).nothing();
     let [rules, hooks, _] = top(1);
     let expected = [
         rules,
@@ -212,7 +193,7 @@ fn an_event_nested_past_the_deepest_is_refused_to_its_caller_and_ends_only_the_i
     let again: EntryScript = |cx, on, data| Box::pin(again(cx, on, data));
     let (mut rig, follow) = rig(&[again; 5]);
     rig.defects.push(Defect::TooDeep);
-    rig.tell(follow, EventKind::Show, 1);
+    rig.tell(follow, EventKind::Show, 1).nothing();
     // Events 2 to 5 nest four deep; event 5's call is refused with the
     // failure, which ends event 5 only, so each outer event's probe passes.
     let mut expected = Vec::new();
@@ -261,7 +242,7 @@ const DROPPED_BY_A_RULE: &[Entry<Show>] = &[
 #[test]
 fn a_rule_that_matches_ends_the_list() {
     let (mut rig, follow) = rig(&[|cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_RULE))]);
-    rig.tell(follow, EventKind::Show, 1);
+    rig.tell(follow, EventKind::Show, 1).nothing();
     let [rules, hooks, _] = top(1);
     let stopped = Verdict::Stop(Because::Rule(RuleId::new(7)));
     let expected = [
@@ -311,8 +292,8 @@ fn a_hook_that_drops_ends_the_list_with_its_words_and_a_cancelled_one_answers_it
         |cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_HOOK)),
         |cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_CANCEL)),
     ]);
-    rig.tell(follow, EventKind::Show, 1);
-    rig.tell(follow, EventKind::Hide, 1);
+    rig.tell(follow, EventKind::Show, 1).nothing();
+    rig.tell(follow, EventKind::Hide, 1).nothing();
     let dropped = Because::Hook {
         hook: HookId::new(3),
         words: "busy".to_owned(),
@@ -366,14 +347,15 @@ fn a_rewrite_makes_the_diff_again() {
         |cx, on, _| Box::pin(runs_list(cx, on, REWRITTEN)),
         |cx, on, data| Box::pin(says_gained(cx, on, data)),
     ]);
-    rig.tell(follow, EventKind::Show, 1);
-    assert_eq!(rig.took(), ["ask Listener Read Ancestors"]);
+    assert_eq!(
+        rig.tell(follow, EventKind::Show, 1),
+        ["ask Listener Read Ancestors"]
+    );
     // The control reports no states; the hook presents it as checked, and a
     // control never reported gains every state it is presented with.
-    hears(&mut rig, 1, 1, &[], WalkEnd::Top);
     let checked = StateSet::from_iter([State::Checked]);
     let said = format!("say gained {checked:?} lost {:?}", StateSet::new());
-    assert_eq!(rig.took(), [said]);
+    assert_eq!(hears(&mut rig, 1, 1, &[], WalkEnd::Top), [said]);
     let [rules, hooks, _] = top(1);
     let expected = [
         rules,
@@ -387,13 +369,14 @@ fn a_rewrite_makes_the_diff_again() {
 
 /// The application tells, on the focus's watch `watch`, a change of states
 /// to `states`.
-pub(super) fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) {
+#[track_caller]
+pub(super) fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) -> Did {
     let mut tell = fixtures::tell(EventKind::StateChange, 7);
     tell.cached = PropertyValues(vec![PropertyAnswer {
         id: PropertyId::States,
         value: Some(PropertyValue::States(states.iter().copied().collect())),
     }]);
-    rig.item(super::APP, watch, Item::Event(Box::new(tell)));
+    rig.item(super::APP, watch, Item::Event(Box::new(tell)))
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -418,26 +401,27 @@ fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_defaul
     let checked = StateSet::from_iter([State::Checked]);
     // The commit said the focus with no states. Each probe runs after the
     // default, which said the states, yet sees the diff made before it.
-    states_now(&mut rig, watch, &[State::Checked]);
-    states_now(&mut rig, watch, &[State::Checked]);
-    states_now(&mut rig, watch, &[]);
     let said = [
         format!("say gained {checked:?} lost {none:?}"),
         format!("say gained {none:?} lost {none:?}"),
         format!("say gained {none:?} lost {checked:?}"),
     ];
-    assert_eq!(rig.took(), said);
+    let mut did = states_now(&mut rig, watch, &[State::Checked]);
+    did.push(states_now(&mut rig, watch, &[State::Checked]));
+    did.push(states_now(&mut rig, watch, &[]));
+    assert_eq!(did, said);
 }
 
 /// The application tells, on the focus's watch `watch`, that `property`
 /// became `value`, of a control that the tell says has a Value pattern or
 /// not, by `has_value`.
+#[track_caller]
 fn told_now(
     rig: &mut Rig,
     watch: RequestNumber,
     has_value: Option<bool>,
     (property, value): (PropertyId, PropertyValue),
-) {
+) -> Did {
     let mut tell = fixtures::tell(EventKind::UiaPropertyChanged, 7);
     tell.cached = PropertyValues(vec![PropertyAnswer {
         id: PropertyId::HasValuePattern,
@@ -447,18 +431,19 @@ fn told_now(
         property,
         value: Some(value),
     };
-    rig.item(super::APP, watch, Item::Event(Box::new(tell)));
+    rig.item(super::APP, watch, Item::Event(Box::new(tell)))
 }
 
 /// The application tells, on the focus's watch `watch`, that `property`
 /// became `value`, of a control with no Value pattern.
+#[track_caller]
 pub(super) fn property_now(
     rig: &mut Rig,
     watch: RequestNumber,
     property: PropertyId,
     value: PropertyValue,
-) {
-    told_now(rig, watch, Some(false), (property, value));
+) -> Did {
+    told_now(rig, watch, Some(false), (property, value))
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -475,14 +460,6 @@ fn a_range_value_told_is_the_value_now_rounded_half_to_even() {
     let watch = rig.last(super::APP);
     let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
     probe::script([says; 3]);
-    for range in [42.6, 2.5, -0.4] {
-        property_now(
-            &mut rig,
-            watch,
-            PropertyId::RangeValue,
-            PropertyValue::Number(Number(range)),
-        );
-    }
     // NVDA's UIA `_get_value` writes `f"{round(x)}"`: Python rounds half to
     // even, and writes a negative zero as "0".
     let said = [
@@ -490,7 +467,15 @@ fn a_range_value_told_is_the_value_now_rounded_half_to_even() {
         r#"say value Some("2")"#,
         r#"say value Some("0")"#,
     ];
-    assert_eq!(rig.took(), said);
+    for (range, said) in [42.6, 2.5, -0.4].into_iter().zip(said) {
+        let told = property_now(
+            &mut rig,
+            watch,
+            PropertyId::RangeValue,
+            PropertyValue::Number(Number(range)),
+        );
+        assert_eq!(told, [said]);
+    }
 }
 
 /// NVDA's UIA `_get_value` gives the Value pattern's value whenever the
@@ -507,12 +492,12 @@ fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
     let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
     probe::script([says; 3]);
     let medium = PropertyValue::Text("medium".to_owned());
-    told_now(&mut rig, watch, Some(true), (PropertyId::Value, medium));
+    let mut did = told_now(&mut rig, watch, Some(true), (PropertyId::Value, medium));
     let range = || (PropertyId::RangeValue, PropertyValue::Number(Number(51.0)));
-    told_now(&mut rig, watch, Some(true), range());
-    told_now(&mut rig, watch, None, range());
+    did.push(told_now(&mut rig, watch, Some(true), range()));
+    did.push(told_now(&mut rig, watch, None, range()));
     let said = [r#"say value Some("medium")"#; 3];
-    assert_eq!(rig.took(), said);
+    assert_eq!(did, said);
 }
 
 #[test]
@@ -522,22 +507,12 @@ fn a_value_told_of_another_type_is_logged_and_what_was_known_is_kept() {
     let watch = rig.last(super::APP);
     let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
     probe::script([says; 2]);
-    property_now(
-        &mut rig,
-        watch,
-        PropertyId::Value,
-        PropertyValue::Text("on".to_owned()),
-    );
-    property_now(
-        &mut rig,
-        watch,
-        PropertyId::Value,
-        PropertyValue::Number(Number(3.0)),
-    );
-    assert_eq!(
-        rig.took(),
-        [r#"say value Some("on")"#, r#"say value Some("on")"#]
-    );
+    let on = PropertyValue::Text("on".to_owned());
+    let said = property_now(&mut rig, watch, PropertyId::Value, on);
+    assert_eq!(said, [r#"say value Some("on")"#]);
+    let number = PropertyValue::Number(Number(3.0));
+    let said = property_now(&mut rig, watch, PropertyId::Value, number);
+    assert_eq!(said, [r#"say value Some("on")"#]);
     assert_eq!(
         std::mem::take(&mut rig.decisions),
         [Decision::Unusable(PropertyId::Value)]
@@ -573,9 +548,11 @@ fn a_hook_that_hands_on_runs_each_event_as_its_call_then_answers_its_then() {
         |cx, on, _| Box::pin(runs_list(cx, on, HANDS_ON)),
         |_, _, _| Box::pin(async { Ok(Verdict::Pass) }),
     ]);
-    rig.tell(follow, EventKind::Show, 1);
-    assert_eq!(rig.took(), ["ask Listener Read Ancestors"]);
-    hears(&mut rig, 1, 1, &[], WalkEnd::Top);
+    assert_eq!(
+        rig.tell(follow, EventKind::Show, 1),
+        ["ask Listener Read Ancestors"]
+    );
+    hears(&mut rig, 1, 1, &[], WalkEnd::Top).nothing();
     let dropped = Because::Hook {
         hook: HookId::new(9),
         words: "handed".to_owned(),

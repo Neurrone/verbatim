@@ -11,6 +11,7 @@ use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::tell::Payload;
 use verbatim_model::{GestureId, KeySeq};
 
+use super::Did;
 use super::{APP, OTHER, Rig, activated, ask, at, says};
 use crate::probe::{self, Job};
 use crate::{Core, Cx, Defect, Input, KeySpeech, KeyState, Peer, Press};
@@ -47,9 +48,10 @@ pub(super) fn deferred(vk: u16, pressed: bool) -> Input {
 }
 
 /// Key `key` is pressed now, which the hook holds for `job`.
-pub(super) fn press(rig: &mut Rig, key: u16, job: Job) {
+#[track_caller]
+pub(super) fn press(rig: &mut Rig, key: u16, job: Job) -> Did {
     let press = held(key, rig.now);
-    rig.step(Input::Pressed(press, Resolved::Runs(job.into())));
+    rig.step(Input::Pressed(press, Resolved::Runs(job.into())))
 }
 
 /// Passes its key after a read, as a caret key does, and then asks for the
@@ -73,8 +75,7 @@ fn busy() -> Rig {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.up(OTHER);
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.took();
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig
 }
 
@@ -85,30 +86,33 @@ fn state(rig: &Rig, key: u64) -> KeyState {
 #[test]
 fn a_passed_key_goes_with_what_is_deferred_behind_it_up_to_the_next() {
     let mut rig = busy();
-    press(&mut rig, 1, caret());
-    rig.step(deferred(1, false));
-    rig.step(deferred(65, true));
-    press(&mut rig, 2, caret());
-    rig.step(deferred(2, false));
-    assert_eq!(rig.took(), [""; 0]);
-    rig.answer(APP, activated());
-    rig.took();
-    rig.answer(APP, activated());
+    press(&mut rig, 1, caret()).nothing();
+    rig.step(deferred(1, false)).nothing();
+    rig.step(deferred(65, true)).nothing();
+    press(&mut rig, 2, caret()).nothing();
+    rig.step(deferred(2, false)).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
     let sent = [
         "keys held 1, up 1, down 65",
         "ask 50 Activate",
         "say Held",
         "ask 40 Activate",
     ];
-    assert_eq!(rig.took(), sent, "the key goes before the watch");
-    rig.answer(APP, activated());
+    assert_eq!(
+        rig.answer(APP, activated()),
+        sent,
+        "the key goes before the watch"
+    );
     let did = [
         "keys held 2, up 2",
         "ask 50 Activate",
         "say Held",
         "cancel 50 Withdrawn",
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(rig.answer(APP, activated()), did);
 }
 
 /// A key pressed while it waits silences what it says then.
@@ -122,22 +126,23 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
             Resolved::Refused(Refused::Unbound),
         )
     };
-    rig.step(press(1));
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.step(press(2));
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["ask 40 Activate", "say Ok(None)"]);
+    rig.step(press(1)).nothing();
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    rig.step(press(2)).nothing();
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(rig.fence, KeySeq::new(1));
 }
 
 #[test]
 fn a_press_no_job_handles_is_sent_at_once() {
     let mut rig = Rig::new();
-    rig.step(Input::Pressed(
-        held(1, Time(0)),
-        Resolved::Refused(Refused::Unbound),
-    ));
-    assert_eq!(rig.took(), ["keys held 1"]);
+    assert_eq!(
+        rig.step(Input::Pressed(
+            held(1, Time(0)),
+            Resolved::Refused(Refused::Unbound),
+        )),
+        ["keys held 1"]
+    );
 }
 
 /// The first key's job runs what is pending before it passes its key, and the
@@ -145,17 +150,15 @@ fn a_press_no_job_handles_is_sent_at_once() {
 #[test]
 fn a_key_let_go_behind_an_unsent_one_goes_with_it_in_press_order() {
     let mut rig = busy();
-    press(&mut rig, 1, pumps());
-    press(&mut rig, 2, says("second"));
-    assert_eq!(rig.took(), [""; 0]);
-    rig.answer(APP, activated());
+    press(&mut rig, 1, pumps()).nothing();
+    press(&mut rig, 2, says("second")).nothing();
     let did = [
         "say Ok(None)",
         "say second",
         "keys held 1, held 2",
         "say resumed",
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(rig.answer(APP, activated()), did);
 }
 
 /// The first key's job still has its key to send after the second's has ended.
@@ -168,23 +171,21 @@ fn a_job_that_ends_sends_no_key_held_before_its_own() {
         cx.say(format!("{state:?}"));
         Ok(())
     });
-    press(&mut rig, 1, pumps);
-    press(&mut rig, 2, says("second"));
-    rig.answer(APP, activated());
+    press(&mut rig, 1, pumps).nothing();
+    press(&mut rig, 2, says("second")).nothing();
     let did = [
         "say Ok(None)",
         "say second",
         "say Some(Held)",
         "keys held 1, held 2",
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(rig.answer(APP, activated()), did);
 }
 
 #[test]
 fn a_deferred_key_with_none_held_ahead_of_it_goes_at_once() {
     let mut rig = Rig::new();
-    rig.step(deferred(65, true));
-    assert_eq!(rig.took(), ["keys down 65"]);
+    assert_eq!(rig.step(deferred(65, true)), ["keys down 65"]);
 }
 
 /// As NVDA's pass-through script does, runs what is pending before it passes
@@ -209,39 +210,71 @@ fn returns() -> Job {
 #[test]
 fn a_key_is_sent_in_the_step_that_ends_its_job() {
     let mut rig = busy();
-    press(&mut rig, 1, returns());
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "ask 40 Activate"]);
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["keys held 1"]);
+    press(&mut rig, 1, returns()).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    assert_eq!(rig.answer(APP, activated()), ["keys held 1"]);
 }
 
 #[test]
 fn a_key_let_go_is_sent_before_the_request_asked_next() {
     let mut rig = busy();
-    press(&mut rig, 1, returns());
-    rig.answer(APP, activated());
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.took();
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["keys held 1", "ask 40 Activate"]);
+    press(&mut rig, 1, returns()).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    rig.probe(|cx| ask(cx, APP, 1)).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["keys held 1", "ask 40 Activate"]
+    );
     let passes = Job::new("passes", |mut cx: Cx| async move {
         cx.send_key()?;
         ask(cx, APP, 1).await
     });
-    rig.answer(APP, activated());
-    rig.took();
-    press(&mut rig, 2, passes);
-    assert_eq!(rig.took(), ["keys held 2", "ask 40 Activate"]);
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    assert_eq!(
+        press(&mut rig, 2, passes),
+        ["keys held 2", "ask 40 Activate"]
+    );
 }
 
 /// Has the press's job, waiting in line, end one way, with the listener's
 /// follow given.
-type End = fn(&mut Rig);
+type End = fn(&mut Rig) -> Did;
 
-/// Each way its job can end sends the key once, and the next job runs.
+/// Each way its job can end sends the key once, and the next job runs: what
+/// each did, from its press to the other application's answer.
 #[test]
 fn a_key_goes_once_however_its_job_ends() {
+    let ok = "say Ok(None)";
+    let held = "keys held 1";
+    let next = "say next";
+    let said: [&[&str]; 6] = [
+        &[ok, "say ends", held, next],
+        &[
+            ok,
+            "ask 40 Activate",
+            held,
+            "ask 50 Activate",
+            "say Held",
+            next,
+        ],
+        &[ok, held, next],
+        &[ok, held, next],
+        &[
+            held,
+            ok,
+            "ask 40 Activate",
+            "ask 50 Activate",
+            "say Sent",
+            next,
+        ],
+        &[ok, held, "ask 50 Activate", "say Held", next],
+    ];
     let endings: [(&str, End); 6] = [
         ("ends", |rig| press(rig, 1, says("ends"))),
         ("passes and ends", |rig| press(rig, 1, caret())),
@@ -251,7 +284,7 @@ fn a_key_goes_once_however_its_job_ends() {
                 cx.send_key()?;
                 Ok(())
             });
-            press(rig, 1, twice);
+            press(rig, 1, twice)
         }),
         ("waits for nothing", |rig| {
             rig.defects.push(Defect::StrayWait);
@@ -259,38 +292,35 @@ fn a_key_goes_once_however_its_job_ends() {
                 std::future::pending::<()>().await;
                 Ok(())
             });
-            press(rig, 1, stray);
+            press(rig, 1, stray)
         }),
         ("outlasts its key", |rig| {
-            press(rig, 1, caret());
-            rig.pass(Duration::from_millis(150));
+            press(rig, 1, caret()).and(rig.pass(Duration::from_millis(150)))
         }),
         ("loses its reader", |rig| {
-            press(rig, 1, caret());
-            rig.step(Input::PipeEnded(rig.generation(APP)));
+            press(rig, 1, caret()).and(rig.step(Input::PipeEnded(rig.generation(APP))))
         }),
     ];
-    for (name, end) in endings {
+    for ((name, end), said) in endings.into_iter().zip(said) {
         let mut rig = Rig::new();
         rig.up(APP);
         rig.up(OTHER);
-        rig.probe(|cx| ask(cx, OTHER, 1));
-        end(&mut rig);
-        rig.step(Input::Probe(says("next")));
-        rig.answer(OTHER, activated());
+        assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
+        let mut did = end(&mut rig);
+        did.push(rig.step(Input::Probe(says("next"))));
+        did.push(rig.answer(OTHER, activated()));
         if !rig.idle() {
-            rig.answer(APP, activated());
+            did.push(rig.answer(APP, activated()));
         }
-        let keys = |rig: &mut Rig| {
-            let mut took = rig.took();
-            took.retain(|did| did.contains("held 1") || did == "say next");
-            took.sort();
-            took
+        assert_eq!(did, said, "{name}");
+        // Nor does its time running out send it again; a reader that ended
+        // is run again.
+        let again: &[&str] = if name == "loses its reader" {
+            &["ask Supervisor Serve Outpost(Pid(40))"]
+        } else {
+            &[]
         };
-        assert_eq!(keys(&mut rig), ["keys held 1", "say next"], "{name}");
-        // Nor does its time running out send it again.
-        rig.pass(Duration::from_secs(1));
-        assert!(keys(&mut rig).is_empty(), "{name}");
+        assert_eq!(rig.pass(Duration::from_secs(1)), again, "{name}");
         assert!(rig.idle(), "{name}");
     }
 }
@@ -303,8 +333,8 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
     let follow = rig.listening();
     rig.up(APP);
     rig.up(OTHER);
-    rig.tell(follow, EventKind::Selection, 7);
-    rig.probe(|cx| ask(cx, OTHER, 1));
+    rig.tell(follow, EventKind::Selection, 7).nothing();
+    assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     let named = Job::new("caret", |mut cx: Cx| async move {
         let token = cx.read(|core| core.features.probe.elements().to_vec());
         let activate = step::Activate {
@@ -316,30 +346,35 @@ fn a_caret_key_in_line_as_its_reader_ends_goes_once() {
         }
         Ok(())
     });
-    press(&mut rig, 1, named);
-    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
-    rig.took();
-    rig.answer(OTHER, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "keys held 1"]);
-    rig.pass(Duration::from_secs(1));
-    assert_eq!(rig.took(), ["ask Supervisor Serve Listener"]);
+    press(&mut rig, 1, named).nothing();
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
+        .nothing();
+    assert_eq!(
+        rig.answer(OTHER, activated()),
+        ["say Ok(None)", "keys held 1"]
+    );
+    assert_eq!(
+        rig.pass(Duration::from_secs(1)),
+        ["ask Supervisor Serve Listener"]
+    );
 }
 
 #[test]
 fn a_passed_key_takes_a_paused_jobs_key_along() {
     let mut rig = busy();
-    press(&mut rig, 1, pumps());
-    press(&mut rig, 2, caret());
-    rig.answer(APP, activated());
-    rig.took();
-    rig.answer(APP, activated());
+    press(&mut rig, 1, pumps()).nothing();
+    press(&mut rig, 2, caret()).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
     let did = [
         "keys held 1, held 2",
         "ask 50 Activate",
         "say Held",
         "say resumed",
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(rig.answer(APP, activated()), did);
 }
 
 /// The release acts whatever job is the front, and the job then finds its
@@ -347,16 +382,18 @@ fn a_passed_key_takes_a_paused_jobs_key_along() {
 #[test]
 fn a_held_key_is_released_150_ms_after_its_press() {
     let mut rig = busy();
-    press(&mut rig, 1, caret());
-    rig.step(deferred(65, true));
-    rig.pass(Duration::from_millis(149));
-    assert_eq!(rig.took(), [""; 0]);
-    rig.pass(Duration::from_millis(1));
-    assert_eq!(rig.took(), ["keys held 1, down 65"]);
-    rig.answer(APP, activated());
-    rig.took();
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["ask 50 Activate", "say Sent"]);
+    press(&mut rig, 1, caret()).nothing();
+    rig.step(deferred(65, true)).nothing();
+    rig.pass(Duration::from_millis(149)).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(1)), ["keys held 1, down 65"]);
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["ask 50 Activate", "say Sent"]
+    );
 }
 
 /// The time is the press's own, however late Core takes it.
@@ -364,31 +401,32 @@ fn a_held_key_is_released_150_ms_after_its_press() {
 fn a_held_key_taken_late_is_released_150_ms_after_its_press() {
     let mut rig = busy();
     let pressed = held(1, rig.now);
-    rig.pass(Duration::from_millis(100));
-    rig.step(Input::Pressed(pressed, Resolved::Runs(caret().into())));
-    rig.pass(Duration::from_millis(49));
-    assert_eq!(rig.took(), [""; 0]);
-    rig.pass(Duration::from_millis(1));
-    assert_eq!(rig.took(), ["keys held 1"]);
+    rig.pass(Duration::from_millis(100)).nothing();
+    rig.step(Input::Pressed(pressed, Resolved::Runs(caret().into())))
+        .nothing();
+    rig.pass(Duration::from_millis(49)).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(1)), ["keys held 1"]);
 }
 
 /// Its job then finds it dropped, and the keys after it are not held up.
 #[test]
 fn a_reset_drops_the_held_keys_and_those_behind_them() {
     let mut rig = busy();
-    press(&mut rig, 1, caret());
-    rig.step(deferred(65, true));
-    rig.step(Input::KeysReset);
-    rig.step(deferred(66, true));
-    assert_eq!(rig.took(), ["keys down 66"]);
-    press(&mut rig, 2, says("second"));
-    rig.pass(Duration::from_millis(150));
-    assert_eq!(rig.took(), ["keys held 2"]);
-    rig.answer(APP, activated());
-    rig.took();
+    press(&mut rig, 1, caret()).nothing();
+    rig.step(deferred(65, true)).nothing();
+    rig.step(Input::KeysReset).nothing();
+    assert_eq!(rig.step(deferred(66, true)), ["keys down 66"]);
+    press(&mut rig, 2, says("second")).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(150)), ["keys held 2"]);
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
     assert_eq!(state(&rig, 1), KeyState::Dropped);
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["ask 50 Activate", "say Dropped", "say second"]);
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["ask 50 Activate", "say Dropped", "say second"]
+    );
     assert_eq!(state(&rig, 1), KeyState::Sent, "its place is gone");
 }
 
@@ -399,12 +437,13 @@ fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
         let mut rig = Rig::new();
         let follow = rig.listening();
         rig.up(APP);
-        press(&mut rig, 1, caret());
+        assert_eq!(press(&mut rig, 1, caret()), ["ask 40 Activate"]);
         let mut switch = fixtures::tell(EventKind::DesktopSwitch, 1);
         switch.payload = Payload::DesktopSwitch {
             input_desktop_open: open,
         };
-        rig.item(Peer::Listener, follow, Item::Event(Box::new(switch)));
+        rig.item(Peer::Listener, follow, Item::Event(Box::new(switch)))
+            .nothing();
         let dropped = if open {
             KeyState::Held
         } else {
@@ -426,19 +465,19 @@ fn an_emulated_chord_never_overtakes_a_key_held_ahead_of_it() {
         cx.say(format!("{state:?}"));
         Ok(())
     });
-    press(&mut rig, 1, pumps);
+    press(&mut rig, 1, pumps).nothing();
     let chord = Chord::new(Vec::new(), 0x46, 0x21, false);
     let gesture = GestureId::parse("kb:control+f").expect("a gesture");
     let emulated = Emulated::new(gesture, chord.clone());
     let key = held(2, rig.now);
     let job = crate::machinery::commands::Job::Emulate(emulated);
-    rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
-    rig.answer(APP, activated());
+    rig.step(Input::Pressed(key, Resolved::Runs(job.into())))
+        .nothing();
     let did = [
         "say Ok(None)".to_owned(),
         "keys held 1".to_owned(),
         format!("press {chord:?}"),
         "say Some(Sent)".to_owned(),
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(rig.answer(APP, activated()), did);
 }

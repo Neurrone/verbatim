@@ -6,6 +6,7 @@ use verbatim_model::peer::{AbortedBy, Outcome, RequestNumber, Tell, Told, fixtur
 use verbatim_model::property::{PropertyId, RuntimeId};
 use verbatim_model::tell::Payload;
 
+use super::Did;
 use super::{
     APP, Rig, activated, ask, baseline, caret_key, caret_read, caret_watch, says, unheld, watch,
     watches,
@@ -26,7 +27,8 @@ fn kinds(follow: RequestNumber) -> [Kind; 4] {
 }
 
 /// A job of `kind` arrives as it would from outside.
-fn arrives(rig: &mut Rig, follow: RequestNumber, kind: &Kind) {
+#[track_caller]
+fn arrives(rig: &mut Rig, follow: RequestNumber, kind: &Kind) -> Did {
     match kind {
         Kind::Command => unheld(rig, says("command")),
         Kind::Focus => rig.tell(follow, EventKind::UiaFocus, 1),
@@ -60,10 +62,10 @@ fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
             let mut rig = Rig::new();
             let follow = rig.listening();
             rig.up(APP);
-            rig.probe(reads);
+            assert_eq!(rig.probe(reads), ["ask 40 Activate"]);
             let (older, newer) = (&kinds(follow)[older], &kinds(follow)[newer]);
-            arrives(&mut rig, follow, older);
-            arrives(&mut rig, follow, newer);
+            arrives(&mut rig, follow, older).nothing();
+            arrives(&mut rig, follow, newer).nothing();
             let waiting = rig.driver.dump().waiting();
             let logged = std::mem::take(&mut rig.decisions);
             if let (Kind::Event(..), Kind::Event(..)) = (older, newer) {
@@ -77,23 +79,25 @@ fn a_waiting_job_is_replaced_by_a_newer_event_alone() {
 
 #[test]
 fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
-    type Waits = fn(&mut Rig);
-    let waits: [(&str, Waits); 4] = [
-        ("caret watch", |rig| {
-            caret_key(rig, watches);
-            rig.answer(APP, caret_read());
-        }),
-        ("read", |rig| rig.probe(reads)),
-        ("work", |rig| rig.probe(works)),
-        ("paused", |rig| rig.probe(pumps)),
+    type Waits = fn(&mut Rig) -> Did;
+    let watched: &[&str] = &["ask 40 Caret", "keys held 1", "ask 40 WaitForCaret"];
+    let waits: [(&str, Waits, &[&str]); 4] = [
+        (
+            "caret watch",
+            |rig| caret_key(rig, watches).and(rig.answer(APP, caret_read())),
+            watched,
+        ),
+        ("read", |rig| rig.probe(reads), &["ask 40 Activate"]),
+        ("work", |rig| rig.probe(works), &["work ReadClipboard"]),
+        ("paused", |rig| rig.probe(pumps), &["ask 40 Activate"]),
     ];
-    for (name, wait) in waits {
+    for (name, wait, waited) in waits {
         for kind in 0..4 {
             let mut rig = Rig::new();
             let follow = rig.listening();
             rig.up(APP);
             rig.focus_app();
-            wait(&mut rig);
+            assert_eq!(wait(&mut rig), waited, "{name}");
             let kind = &kinds(follow)[kind];
             let by = match kind {
                 Kind::Command => Some(AbortedBy::Command),
@@ -101,8 +105,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
                 Kind::Event(..) | Kind::Other => None,
             };
             let before = rig.driver.dump();
-            rig.took();
-            arrives(&mut rig, follow, kind);
+            let arrived = arrives(&mut rig, follow, kind);
             let after = rig.driver.dump();
             if let Some(by) = by.filter(|_| name == "caret watch") {
                 let ended = before.awaited().expect("it awaits the watch");
@@ -116,13 +119,14 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
                     then.to_owned(),
                     "cancel 40 Withdrawn".to_owned(),
                 ];
-                assert_eq!(rig.took(), did);
+                assert_eq!(arrived, did, "{name}, {kind:?}");
                 if by == AbortedBy::Focus {
                     // The focus job reads the focus's element, which is gone.
-                    rig.answer(Peer::Listener, Outcome::NotThere);
+                    rig.answer(Peer::Listener, Outcome::NotThere).nothing();
                 }
                 assert!(rig.idle());
             } else {
+                assert_eq!(arrived, [""; 0], "{name}, {kind:?}");
                 assert_eq!(rig.decisions, [], "{name}, {kind:?}");
                 assert_eq!(after.front(), before.front(), "{name}, {kind:?}");
                 assert_eq!(after.awaited(), before.awaited(), "{name}, {kind:?}");
@@ -138,27 +142,30 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.focus_app();
-    caret_key(&mut rig, |mut cx| async move {
-        let from = baseline(&mut cx).await;
-        let focus = cx
-            .read(|core| core.focus().node())
-            .expect("a focus is committed");
-        let (mut question, _watched) = focus.after_key(caret_watch(from));
-        question.about(|subject| step::Visible { subject });
-        let ended = cx.send_key_then_ask(question).await;
-        cx.say(format!("{:?}", ended.map(|_answers| ())));
-        Ok(())
-    });
-    rig.answer(APP, caret_read());
-    let did = ["ask 40 Caret", "keys held 1", "ask 40 WaitForCaret Visible"];
-    assert_eq!(rig.took(), did);
-    unheld(&mut rig, says("command"));
+    assert_eq!(
+        caret_key(&mut rig, |mut cx| async move {
+            let from = baseline(&mut cx).await;
+            let focus = cx
+                .read(|core| core.focus().node())
+                .expect("a focus is committed");
+            let (mut question, _watched) = focus.after_key(caret_watch(from));
+            question.about(|subject| step::Visible { subject });
+            let ended = cx.send_key_then_ask(question).await;
+            cx.say(format!("{:?}", ended.map(|_answers| ())));
+            Ok(())
+        }),
+        ["ask 40 Caret"]
+    );
+    assert_eq!(
+        rig.answer(APP, caret_read()),
+        ["keys held 1", "ask 40 WaitForCaret Visible"]
+    );
     let did = [
         "say Err(Ended(Command))",
         "say command",
         "cancel 40 Withdrawn",
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(unheld(&mut rig, says("command")), did);
 }
 
 /// As NVDA does, it names the command, whichever came first.
@@ -168,17 +175,15 @@ fn a_command_is_named_before_a_focus() {
     let follow = rig.listening();
     rig.up(APP);
     rig.focus_app();
-    caret_key(&mut rig, watches);
-    arrives(&mut rig, follow, &Kind::Focus);
-    arrives(&mut rig, follow, &Kind::Command);
-    rig.took();
-    rig.answer(APP, caret_read());
+    assert_eq!(caret_key(&mut rig, watches), ["ask 40 Caret"]);
+    arrives(&mut rig, follow, &Kind::Focus).nothing();
+    arrives(&mut rig, follow, &Kind::Command).nothing();
     let did = [
         "keys held 1",
         "say Ended(Command)",
         "ask Listener Read Ancestors",
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(rig.answer(APP, caret_read()), did);
 }
 
 #[test]
@@ -186,24 +191,25 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.focus_app();
-    caret_key(&mut rig, |mut cx| async move {
-        let from = baseline(&mut cx).await;
-        cx.queue(Job::new("pumped", reads));
-        cx.run_pending(&Pressed::fixture()).await;
-        watch(&mut cx, from).await;
-        Ok(())
-    });
-    rig.answer(APP, caret_read());
-    unheld(&mut rig, says("command"));
-    assert_eq!(rig.took(), ["ask 40 Caret", "ask 40 Activate"]);
-    rig.answer(APP, activated());
+    assert_eq!(
+        caret_key(&mut rig, |mut cx| async move {
+            let from = baseline(&mut cx).await;
+            cx.queue(Job::new("pumped", reads));
+            cx.run_pending(&Pressed::fixture()).await;
+            watch(&mut cx, from).await;
+            Ok(())
+        }),
+        ["ask 40 Caret"]
+    );
+    assert_eq!(rig.answer(APP, caret_read()), ["ask 40 Activate"]);
+    unheld(&mut rig, says("command")).nothing();
     let did = [
         "say Ok(None)",
         "keys held 1",
         "say Ended(Command)",
         "say command",
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(rig.answer(APP, activated()), did);
 }
 
 #[test]

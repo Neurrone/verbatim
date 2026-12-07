@@ -38,7 +38,7 @@ fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
         if goes == Goes::Strays {
             rig.defects.push(Defect::StrayWait);
         }
-        rig.probe(move |mut cx| {
+        let probed = rig.probe(move |mut cx| {
             cx.say("first");
             cx.queue(says("next"));
             let mut last = Last(cx, dropped);
@@ -61,7 +61,7 @@ fn a_context_is_usable_before_the_first_wait_and_as_its_job_is_let_go() {
             Goes::Asks => &["say first", "ask 40 Activate"],
             Goes::Pauses => &["say first", "say next", "ask 40 Activate"],
         };
-        assert_eq!(rig.took(), did, "{goes:?}");
+        assert_eq!(probed, did, "{goes:?}");
         assert_eq!(rig.defects, []);
         drop(rig);
         assert_eq!(told.try_iter().count(), 1, "{goes:?}");
@@ -79,8 +79,7 @@ fn what_a_job_says_as_it_is_let_go_of_is_fenced_as_its_own() {
         std::future::pending().await
     });
     rig.defects = vec![Defect::StrayWait];
-    super::unheld(&mut rig, job);
-    assert_eq!(rig.took(), ["say dropped"]);
+    assert_eq!(super::unheld(&mut rig, job), ["say dropped"]);
     assert_eq!(rig.fence, verbatim_model::KeySeq::new(9));
 }
 
@@ -88,16 +87,17 @@ fn what_a_job_says_as_it_is_let_go_of_is_fenced_as_its_own() {
 fn a_ticket_dropped_in_a_change_ends_its_request_once() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.does(|cx| {
-        cx.call(&at(APP, 1), plan().0, crate::probe::answered)
-            .keep(|_core, ticket| drop(ticket));
-        cx.say("after");
-    });
     let did = ["ask 40 Activate", "say after", "cancel 40 Withdrawn"];
-    assert_eq!(rig.took(), did);
-    rig.answer(APP, activated());
-    rig.pass(verbatim_model::HANDLING_DEADLINE);
-    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(
+        rig.does(|cx| {
+            cx.call(&at(APP, 1), plan().0, crate::probe::answered)
+                .keep(|_core, ticket| drop(ticket));
+            cx.say("after");
+        }),
+        did
+    );
+    rig.answer(APP, activated()).nothing();
+    rig.pass(verbatim_model::HANDLING_DEADLINE).nothing();
     assert_eq!(rig.woke(), []);
 }
 
@@ -153,16 +153,17 @@ mod sim {
         let mut rig = Rig::new();
         let follow = rig.listening();
         rig.up(APP);
-        rig.probe(|cx| ask(cx, APP, 1));
+        assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
         rig.probe(move |mut cx| async move {
             before(&cx);
             cx.run_pending(&Pressed::fixture()).await;
             after(&cx);
             act(&mut cx, which).await;
             Ok(())
-        });
+        })
+        .nothing();
         if changes {
-            rig.tell(follow, EventKind::NameChange, 1);
+            rig.tell(follow, EventKind::NameChange, 1).nothing();
         }
         let answer = fixtures::ended(rig.last(APP), activated());
         let answer = Input::Answer(rig.generation(APP), answer);
@@ -228,20 +229,24 @@ mod sim {
     #[test]
     #[should_panic(expected = "a step never ends")]
     fn a_job_that_only_reads_fails_its_test() {
-        Rig::new().probe(|cx| async move {
-            loop {
-                let _ = cx.read(Core::now);
-            }
-        });
+        Rig::new()
+            .probe(|cx| async move {
+                loop {
+                    let _ = cx.read(Core::now);
+                }
+            })
+            .nothing();
     }
 
     #[test]
     #[should_panic(expected = "a step never ends")]
     fn a_job_that_only_changes_records_fails_its_test() {
-        Rig::new().probe(|mut cx| async move {
-            loop {
-                cx.change(|_core| ());
-            }
-        });
+        Rig::new()
+            .probe(|mut cx| async move {
+                loop {
+                    cx.change(|_core| ());
+                }
+            })
+            .nothing();
     }
 }

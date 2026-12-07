@@ -15,6 +15,7 @@ use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
+use super::Did;
 use super::{
     APP, OTHER, Rig, activated, ask, at, caret_key, caret_read, just_under, plan, says, watches,
 };
@@ -44,8 +45,12 @@ async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
 
 /// Has Core commit a focus in window `window`, read by `peer` and watched,
 /// through the fixture writer; gives what was asked once it was read.
-fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Vec<String> {
-    rig.probe(move |mut cx: Cx| async move {
+#[track_caller]
+fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Did {
+    let Peer::Outpost(pid) = peer else {
+        panic!("{peer:?} reads no one application");
+    };
+    let asked = rig.probe(move |mut cx: Cx| async move {
         let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
         let found = cx.ask(&at(peer, window), read).await;
         let Found { node, window, .. } = found.expect("read");
@@ -53,26 +58,27 @@ fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Vec<String> {
             .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
         Ok(())
     });
-    rig.took();
+    assert_eq!(asked, [format!("ask {} Read", pid.0)]);
     let read = fixtures::node_read(1, window, PropertyValues::default());
     let done = verbatim_model::peer::batch::Done::Read(read);
     let number = rig.last(peer);
     let step = verbatim_model::peer::batch::StepOutcome::Done(done);
-    rig.send(rig.generation(peer), fixtures::result(number, step));
-    rig.took()
+    rig.send(rig.generation(peer), fixtures::result(number, step))
 }
 
 /// The same, read by the application's outpost.
-pub(super) fn focus(rig: &mut Rig, window: u64) -> Vec<String> {
+#[track_caller]
+pub(super) fn focus(rig: &mut Rig, window: u64) -> Did {
     focus_of(rig, APP, window)
 }
 
 /// Has the probe's record ask about window `window`.
-fn call(rig: &mut Rig, window: u64) {
+#[track_caller]
+fn call(rig: &mut Rig, window: u64) -> Did {
     rig.does(move |cx| {
         cx.call(&at(APP, window), plan().0, probe::answered)
             .keep(|core, call| core.features.probe.keep_call(Some(call)));
-    });
+    })
 }
 
 /// An application's outpost up, with the user in window `window`.
@@ -89,44 +95,43 @@ fn a_stuck_read_ends_after_the_user_leaves() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.goes_to(&[1]);
-    rig.step(Input::Probe(reads(1)));
-    rig.step(Input::Probe(says("next")));
-    rig.pass(SWITCHED);
-    assert_eq!(rig.took(), ["ask 40 Activate"]);
+    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
+    rig.step(Input::Probe(says("next"))).nothing();
+    rig.pass(SWITCHED).nothing();
     rig.goes_to(&[3]);
-    rig.pass(SWITCHED);
-    assert_eq!(rig.took(), ["say next", "cancel 40 Withdrawn"]);
+    assert_eq!(rig.pass(SWITCHED), ["say next", "cancel 40 Withdrawn"]);
 }
 
 #[test]
 fn a_stuck_caret_watch_ends_after_the_user_leaves() {
     let mut rig = in_window(1);
-    focus(&mut rig, 1);
-    caret_key(&mut rig, watches);
-    rig.answer(APP, caret_read());
-    rig.took();
-    rig.pass(CHECK * 2);
-    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    assert_eq!(caret_key(&mut rig, watches), ["ask 40 Caret"]);
+    assert_eq!(
+        rig.answer(APP, caret_read()),
+        ["keys held 1", "ask 40 WaitForCaret"]
+    );
+    rig.pass(CHECK * 2).nothing();
     rig.goes_to(&[3]);
-    rig.pass(CHECK);
-    assert_eq!(rig.took(), ["say Unanswered(Left)", "cancel 40 Withdrawn"]);
+    assert_eq!(
+        rig.pass(CHECK),
+        ["say Unanswered(Left)", "cancel 40 Withdrawn"]
+    );
 }
 
 #[test]
 fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front() {
     let mut rig = Rig::new();
     rig.goes_to(&[1]);
-    rig.does(|cx| cx.serve(APP));
-    rig.step(Input::Probe(reads(1)));
-    rig.step(Input::Probe(says("next")));
-    rig.goes_to(&[3]);
-    rig.pass(SWITCHED);
     assert_eq!(
-        rig.took(),
-        ["ask Supervisor Serve Outpost(Pid(40))", "say next"]
+        rig.does(|cx| cx.serve(APP)),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
     );
-    rig.ready(APP);
-    assert_eq!(rig.took(), [""; 0]);
+    rig.step(Input::Probe(reads(1))).nothing();
+    rig.step(Input::Probe(says("next"))).nothing();
+    rig.goes_to(&[3]);
+    assert_eq!(rig.pass(SWITCHED), ["say next"]);
+    rig.ready(APP).nothing();
 }
 
 /// The user was in its window, and goes to another, whose read waits.
@@ -135,18 +140,14 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.goes_to(&[1]);
-    rig.step(Input::Probe(reads(1)));
-    rig.pass(HANDLING_DEADLINE);
-    assert_eq!(rig.took(), ["ask 40 Activate", "cancel 40 Withdrawn"]);
+    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
+    assert_eq!(rig.pass(HANDLING_DEADLINE), ["cancel 40 Withdrawn"]);
     rig.goes_to(&[3]);
-    rig.step(Input::Probe(reads(3)));
-    rig.pass(SWITCHED);
-    let first = ["ask 40 Activate", "cancel 40 ForegroundStop"];
-    assert_eq!(rig.took(), first);
-    rig.answer(APP, activated());
-    rig.step(Input::Probe(reads(3)));
-    rig.pass(SWITCHED);
-    assert_eq!(rig.took(), ["ask 40 Activate"]);
+    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
+    assert_eq!(rig.pass(SWITCHED), ["cancel 40 ForegroundStop"]);
+    rig.answer(APP, activated()).nothing();
+    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
+    rig.pass(SWITCHED).nothing();
 }
 
 #[test]
@@ -154,15 +155,13 @@ fn a_withdrawn_call_that_has_returned_is_not_stopped() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.goes_to(&[1]);
-    rig.step(Input::Probe(reads(1)));
-    rig.pass(HANDLING_DEADLINE);
-    rig.step(Input::Probe(reads(1)));
-    rig.answer(APP, activated());
-    rig.took();
+    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
+    assert_eq!(rig.pass(HANDLING_DEADLINE), ["cancel 40 Withdrawn"]);
+    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
+    rig.answer(APP, activated()).nothing();
     rig.goes_to(&[3]);
-    rig.step(Input::Probe(reads(3)));
-    rig.pass(SWITCHED);
-    assert_eq!(rig.took(), ["ask 40 Activate"]);
+    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
+    rig.pass(SWITCHED).nothing();
 }
 
 #[test]
@@ -170,22 +169,18 @@ fn stuck_work_ends_after_the_user_leaves() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.goes_to(&[1]);
-    focus(&mut rig, 1);
-    rig.probe(copy);
-    rig.step(Input::Probe(says("next")));
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
+    rig.step(Input::Probe(says("next"))).nothing();
     rig.goes_to(&[3]);
-    rig.pass(SWITCHED);
-    assert_eq!(
-        rig.took(),
-        [r#"work WriteClipboard("text")"#, "abandon work", "say next"]
-    );
+    assert_eq!(rig.pass(SWITCHED), ["abandon work", "say next"]);
 }
 
 /// Work that failed is told from work given up, and that from work the user
 /// left.
 #[test]
 fn each_way_blocking_work_fails_reaches_its_job() {
-    type Ends = fn(&mut Rig, RequestNumber);
+    type Ends = fn(&mut Rig, RequestNumber) -> Did;
     let began = r#"work WriteClipboard("text")"#;
     let endings: [(Ends, &[&str]); 3] = [
         (
@@ -199,22 +194,24 @@ fn each_way_blocking_work_fails_reaches_its_job() {
         (
             |rig, _work| {
                 rig.goes_to(&[3]);
-                rig.pass(SWITCHED);
+                rig.pass(SWITCHED)
             },
             &[began, "abandon work", "say Err(Left)"],
         ),
     ];
     for (ends, said) in endings {
         let mut rig = in_window(1);
-        focus(&mut rig, 1);
-        rig.probe(|mut cx: Cx| async move {
-            let copied = cx.blocking(Clipboard::write("text".to_owned())).await;
-            cx.say(format!("{copied:?}"));
-            Ok(())
-        });
+        assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+        assert_eq!(
+            rig.probe(|mut cx: Cx| async move {
+                let copied = cx.blocking(Clipboard::write("text".to_owned())).await;
+                cx.say(format!("{copied:?}"));
+                Ok(())
+            }),
+            [began]
+        );
         let work = rig.work.expect("work began");
-        ends(&mut rig, work);
-        assert_eq!(rig.took(), said, "{said:?}");
+        assert_eq!(ends(&mut rig, work), &said[1..], "{said:?}");
     }
 }
 
@@ -224,18 +221,19 @@ fn late_blocking_work_is_not_the_next_works_answer() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.goes_to(&[1]);
-    focus(&mut rig, 1);
-    rig.probe(copy);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
     let stuck = rig.work.expect("work began");
     rig.goes_to(&[3]);
-    rig.pass(SWITCHED);
-    rig.probe(copy);
-    rig.took();
-    rig.step(Input::Worked(stuck, Some(WorkDone::Failed)));
-    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(rig.pass(SWITCHED), ["abandon work"]);
+    assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
+    rig.step(Input::Worked(stuck, Some(WorkDone::Failed)))
+        .nothing();
     let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
-    assert_eq!(rig.took(), ["say ()"]);
+    assert_eq!(
+        rig.step(Input::Worked(work, Some(WorkDone::Written(())))),
+        ["say ()"]
+    );
 }
 
 #[test]
@@ -243,13 +241,14 @@ fn work_goes_on_while_the_user_stays() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.goes_to(&[1]);
-    focus(&mut rig, 1);
-    rig.probe(copy);
-    rig.pass(HANDLING_DEADLINE * 2);
-    assert_eq!(rig.took(), [r#"work WriteClipboard("text")"#]);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    assert_eq!(rig.probe(copy), [r#"work WriteClipboard("text")"#]);
+    rig.pass(HANDLING_DEADLINE * 2).nothing();
     let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
-    assert_eq!(rig.took(), ["say ()"]);
+    assert_eq!(
+        rig.step(Input::Worked(work, Some(WorkDone::Written(())))),
+        ["say ()"]
+    );
 }
 
 /// Running what is pending, or blocking work, starts a chain's time again.
@@ -259,29 +258,41 @@ fn another_kind_of_wait_starts_the_time_again() {
         let mut rig = Rig::new();
         rig.up(APP);
         rig.goes_to(&[1]);
-        rig.probe(move |mut cx: Cx| async move {
-            let _ = cx.ask(&at(APP, 1), plan().0).await;
-            if pumps {
-                cx.run_pending(&Pressed::fixture()).await;
-            } else {
-                let _ = cx.blocking(Clipboard::read()).await;
-            }
-            let _ = cx.ask(&at(APP, 1), plan().0).await;
-            cx.say("over");
-            Ok(())
-        });
-        rig.pass(just_under(HANDLING_DEADLINE));
-        rig.answer(APP, activated());
+        assert_eq!(
+            rig.probe(move |mut cx: Cx| async move {
+                let _ = cx.ask(&at(APP, 1), plan().0).await;
+                if pumps {
+                    cx.run_pending(&Pressed::fixture()).await;
+                } else {
+                    let _ = cx.blocking(Clipboard::read()).await;
+                }
+                let _ = cx.ask(&at(APP, 1), plan().0).await;
+                cx.say("over");
+                Ok(())
+            }),
+            ["ask 40 Activate"]
+        );
+        rig.pass(just_under(HANDLING_DEADLINE)).nothing();
+        // The second read is asked at once, or once the work is done.
+        let next = if pumps {
+            "ask 40 Activate"
+        } else {
+            "work ReadClipboard"
+        };
+        assert_eq!(rig.answer(APP, activated()), [next], "{pumps}");
         if !pumps {
             let work = rig.work.expect("work began");
-            rig.pass(Duration::from_secs(2));
-            rig.step(Input::Worked(work, Some(WorkDone::Read(None))));
+            rig.pass(Duration::from_secs(2)).nothing();
+            assert_eq!(
+                rig.step(Input::Worked(work, Some(WorkDone::Read(None)))),
+                ["ask 40 Activate"]
+            );
         }
-        rig.took();
-        rig.pass(just_under(HANDLING_DEADLINE));
-        assert_eq!(rig.took(), [""; 0]);
-        rig.pass(Duration::from_micros(1));
-        assert_eq!(rig.took(), ["say over", "cancel 40 Withdrawn"]);
+        rig.pass(just_under(HANDLING_DEADLINE)).nothing();
+        assert_eq!(
+            rig.pass(Duration::from_micros(1)),
+            ["say over", "cancel 40 Withdrawn"]
+        );
     }
 }
 
@@ -292,12 +303,10 @@ fn a_read_goes_on_under_a_pop_up_its_window_owns() {
         let mut rig = Rig::new();
         rig.up(APP);
         rig.goes_to(&[1]);
-        rig.step(Input::Probe(reads(window)));
-        rig.step(Input::Probe(says("next")));
-        rig.took();
+        assert_eq!(rig.step(Input::Probe(reads(window))), ["ask 40 Activate"]);
+        rig.step(Input::Probe(says("next"))).nothing();
         rig.goes_to(&[2, 1]);
-        rig.pass(SWITCHED);
-        assert_eq!(rig.took(), [""; 0]);
+        rig.pass(SWITCHED).nothing();
     }
 }
 
@@ -307,10 +316,9 @@ fn a_read_is_sent_whatever_window_an_event_says_is_in_front() {
     let mut rig = in_window(1);
     let follow = rig.listening();
     let front = Item::Event(Box::new(fixtures::foreground(3)));
-    rig.item(Peer::Listener, follow, front);
-    rig.step(Input::Probe(reads(1)));
-    rig.pass(CHECK * 2);
-    assert_eq!(rig.took(), ["ask 40 Activate"]);
+    rig.item(Peer::Listener, follow, front).nothing();
+    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
+    rig.pass(CHECK * 2).nothing();
 }
 
 #[test]
@@ -318,12 +326,10 @@ fn a_switch_alone_stops_no_records_request() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.goes_to(&[1]);
-    call(&mut rig, 1);
-    rig.took();
+    assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
     rig.goes_to(&[3]);
-    rig.pass(SWITCHED);
-    assert_eq!(rig.took(), [""; 0]);
-    rig.answer(APP, activated());
+    rig.pass(SWITCHED).nothing();
+    rig.answer(APP, activated()).nothing();
     assert_eq!(rig.woke(), [Woke::Answered]);
 }
 
@@ -341,23 +347,24 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
     ] {
         let mut rig = in_window(1);
         if let Some(window) = focused {
-            focus(&mut rig, window);
+            assert_eq!(focus(&mut rig, window), ["ask 40 Follow"]);
         }
-        rig.probe(move |cx| ask(cx, APP, read));
-        rig.took();
+        assert_eq!(rig.probe(move |cx| ask(cx, APP, read)), ["ask 40 Activate"]);
         match front {
             Some(window) => rig.goes_to(&[window]),
             None => rig.front = None,
         }
-        rig.pass(just_under(CHECK));
-        assert_eq!(rig.took(), [""; 0]);
-        rig.pass(Duration::from_micros(1));
+        rig.pass(just_under(CHECK)).nothing();
         let ended: &[&str] = if ends { &left } else { &[] };
-        assert_eq!(rig.took(), ended, "{read} {focused:?} {front:?}");
+        let checked = rig.pass(Duration::from_micros(1));
+        assert_eq!(checked, ended, "{read} {focused:?} {front:?}");
         if !ends {
-            rig.pass(HANDLING_DEADLINE);
             let late = ["say NotResponding", "cancel 40 Withdrawn"];
-            assert_eq!(rig.took(), late, "{read} {focused:?} {front:?}");
+            assert_eq!(
+                rig.pass(HANDLING_DEADLINE),
+                late,
+                "{read} {focused:?} {front:?}"
+            );
         }
     }
 }
@@ -369,27 +376,28 @@ fn a_wait_is_given_up_once_neither_window_is_in_use() {
 fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
     let left = ["say Left", "cancel 40 Withdrawn"];
     let unfound: fn(&mut Rig) = |rig| {
-        rig.change(|core| core.commit_focus_fixture(None, fixtures::window(3)));
+        rig.change(|core| core.commit_focus_fixture(None, fixtures::window(3)))
+            .nothing();
     };
     let detached: fn(&mut Rig) = |rig| {
-        focus_of(rig, OTHER, 3);
-        rig.step(Input::PipeEnded(rig.generation(OTHER)));
-        assert!(rig.change(|core| core.focus().detached()));
+        assert_eq!(focus_of(rig, OTHER, 3), ["ask 50 Follow"]);
+        rig.step(Input::PipeEnded(rig.generation(OTHER))).nothing();
+        let serves = ["ask Supervisor Serve Outpost(Pid(50))"];
+        assert_eq!(rig.pass(Duration::ZERO), serves);
+        assert!(rig.read(|core| core.focus().detached()));
     };
     for (commits, state) in [(unfound, "unfound"), (detached, "detached")] {
         for (front, ends) in [(3, false), (4, true)] {
             let mut rig = in_window(1);
             commits(&mut rig);
-            let window = rig.change(|core| core.focus().window().map(|it| it.handle.0));
+            let window = rig.read(|core| core.focus().window().map(|it| it.handle.0));
             assert_eq!(window, Some(3), "{state}");
-            rig.probe(|cx| ask(cx, APP, 1));
-            rig.took();
+            assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
             rig.goes_to(&[front]);
-            rig.pass(just_under(CHECK));
-            assert_eq!(rig.took(), [""; 0], "{state} {front}");
-            rig.pass(Duration::from_micros(1));
+            assert_eq!(rig.pass(just_under(CHECK)), [""; 0], "{state} {front}");
             let ended: &[&str] = if ends { &left } else { &[] };
-            assert_eq!(rig.took(), ended, "{state} {front}");
+            let checked = rig.pass(Duration::from_micros(1));
+            assert_eq!(checked, ended, "{state} {front}");
         }
     }
 }
@@ -398,29 +406,25 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
 #[test]
 fn a_job_waiting_in_line_behind_a_slow_read_still_reads() {
     let mut rig = in_window(1);
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.probe(|cx| ask(cx, OTHER, 5));
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    rig.probe(|cx| ask(cx, OTHER, 5)).nothing();
     rig.goes_to(&[3]);
-    rig.took();
-    rig.pass(CHECK);
-    let mut did = rig.took();
-    did.sort();
-    assert_eq!(did, ["ask 50 Activate", "cancel 40 Withdrawn", "say Left"]);
-    rig.answer(OTHER, activated());
-    assert_eq!(rig.took(), ["say Ok(None)"]);
+    assert_eq!(
+        rig.pass(CHECK),
+        ["say Left", "ask 50 Activate", "cancel 40 Withdrawn"]
+    );
+    assert_eq!(rig.answer(OTHER, activated()), ["say Ok(None)"]);
 }
 
 /// As the shell list's walk does, which its record asks for.
 #[test]
 fn giving_up_ends_no_records_request() {
     let mut rig = in_window(1);
-    call(&mut rig, 1);
-    rig.probe(|cx| ask(cx, OTHER, 1));
+    assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
+    assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     rig.goes_to(&[3]);
-    rig.took();
-    rig.pass(SWITCHED);
-    assert_eq!(rig.took(), ["say Left", "cancel 50 Withdrawn"]);
-    rig.answer(APP, activated());
+    assert_eq!(rig.pass(SWITCHED), ["say Left", "cancel 50 Withdrawn"]);
+    rig.answer(APP, activated()).nothing();
     assert_eq!(rig.woke(), [Woke::Answered]);
 }
 
@@ -428,31 +432,33 @@ fn giving_up_ends_no_records_request() {
 #[test]
 fn a_wait_is_given_half_a_second_of_its_own() {
     let mut rig = in_window(3);
-    call(&mut rig, 3);
-    rig.pass(CHECK / 2);
-    rig.probe(|cx| ask(cx, OTHER, 1));
-    rig.took();
-    rig.pass(CHECK / 2);
-    assert_eq!(rig.checked.len(), 1);
-    assert_eq!(rig.took(), [""; 0]);
-    rig.pass(CHECK);
-    assert_eq!(rig.took(), ["say Left", "cancel 50 Withdrawn"]);
+    assert_eq!(call(&mut rig, 3), ["ask 40 Activate"]);
+    rig.pass(CHECK / 2).nothing();
+    assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
+    rig.pass(CHECK / 2).nothing();
+    let called = rig.last(APP);
+    let asked = rig.last(OTHER);
+    assert_eq!(rig.checked, [[called, asked]]);
+    assert_eq!(rig.pass(CHECK), ["say Left", "cancel 50 Withdrawn"]);
 }
 
 #[test]
 fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     let mut rig = in_window(3);
     rig.listening();
-    rig.probe(|mut cx: Cx| async move {
-        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
-        let _ = cx.ask(Desktop, read).await;
-        Ok(())
-    });
-    rig.pass(just_under(HANDLING_DEADLINE));
+    assert_eq!(
+        rig.probe(|mut cx: Cx| async move {
+            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
+            let _ = cx.ask(Desktop, read).await;
+            Ok(())
+        }),
+        ["ask Listener Read"]
+    );
+    rig.pass(just_under(HANDLING_DEADLINE)).nothing();
     assert_eq!(rig.checked, [[]; 0]);
-    rig.pass(CHECK);
-    rig.probe(copy);
-    rig.pass(CHECK);
+    assert_eq!(rig.pass(CHECK), ["cancel Listener Withdrawn"]);
+    assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
+    rig.pass(CHECK).nothing();
     assert_eq!(rig.checked, [[]]);
 }
 
@@ -460,20 +466,26 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
 #[test]
 fn a_switch_ends_no_healthy_copy() {
     let mut rig = in_window(1);
-    focus(&mut rig, 1);
-    rig.probe(|mut cx: Cx| async move {
-        let _ = cx.ask(&at(APP, 1), plan().0).await;
-        copy(cx).await
-    });
-    rig.pass(CHECK * 3 + CHECK / 2);
-    rig.answer(APP, activated());
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    assert_eq!(
+        rig.probe(|mut cx: Cx| async move {
+            let _ = cx.ask(&at(APP, 1), plan().0).await;
+            copy(cx).await
+        }),
+        ["ask 40 Activate"]
+    );
+    rig.pass(CHECK * 3 + CHECK / 2).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["work WriteClipboard(\"text\")"]
+    );
     rig.goes_to(&[3]);
-    rig.took();
-    rig.pass(just_under(CHECK));
-    assert_eq!(rig.took(), [""; 0]);
+    rig.pass(just_under(CHECK)).nothing();
     let work = rig.work.expect("work began");
-    rig.step(Input::Worked(work, Some(WorkDone::Written(()))));
-    assert_eq!(rig.took(), ["say ()"]);
+    assert_eq!(
+        rig.step(Input::Worked(work, Some(WorkDone::Written(())))),
+        ["say ()"]
+    );
 }
 
 /// Ending it by time needs no window in front, and a focus has no limit.
@@ -482,15 +494,13 @@ fn work_with_no_focus_ends_at_the_deadline() {
     for focused in [false, true] {
         let mut rig = in_window(1);
         if focused {
-            focus(&mut rig, 1);
+            assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
         }
         rig.front = None;
-        rig.probe(copy);
-        rig.pass(just_under(HANDLING_DEADLINE));
-        assert_eq!(rig.took(), [r#"work WriteClipboard("text")"#]);
-        rig.pass(Duration::from_micros(1));
+        assert_eq!(rig.probe(copy), [r#"work WriteClipboard("text")"#]);
+        rig.pass(just_under(HANDLING_DEADLINE)).nothing();
         let ended: &[&str] = if focused { &[] } else { &["abandon work"] };
-        assert_eq!(rig.took(), ended);
+        assert_eq!(rig.pass(Duration::from_micros(1)), ended, "{focused}");
     }
 }
 
@@ -498,14 +508,15 @@ fn work_with_no_focus_ends_at_the_deadline() {
 fn a_check_waits_for_the_last_ones_answer() {
     let mut rig = in_window(1);
     rig.stalled = true;
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.pass(CHECK * 5);
-    assert_eq!(rig.checked.len(), 1);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    let number = rig.last(APP);
+    rig.pass(CHECK * 5).nothing();
+    assert_eq!(rig.checked, [[number]]);
     rig.answer_check();
-    rig.pass(just_under(CHECK));
-    assert_eq!(rig.checked.len(), 1);
-    rig.pass(Duration::from_micros(1));
-    assert_eq!(rig.checked.len(), 2);
+    rig.pass(just_under(CHECK)).nothing();
+    assert_eq!(rig.checked, [[number]]);
+    rig.pass(Duration::from_micros(1)).nothing();
+    assert_eq!(rig.checked, [[number]; 2]);
 }
 
 /// Hung requests end first, then the running job's wait, and only what is
@@ -514,14 +525,12 @@ fn a_check_waits_for_the_last_ones_answer() {
 fn a_checks_answer_is_taken_in_order() {
     for (hung, said) in [(false, "say Left"), (true, "say NotResponding")] {
         let mut rig = in_window(3);
-        call(&mut rig, 1);
-        rig.probe(|cx| ask(cx, APP, 5));
-        rig.took();
+        assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
+        assert_eq!(rig.probe(|cx| ask(cx, APP, 5)), ["ask 40 Activate"]);
         if hung {
             rig.hung.push(fixtures::window(5).handle);
         }
-        rig.pass(CHECK);
-        assert_eq!(rig.took(), [said, "cancel 40 Withdrawn"]);
+        assert_eq!(rig.pass(CHECK), [said, "cancel 40 Withdrawn"]);
         assert_eq!(rig.woke(), []);
     }
 }
@@ -547,27 +556,28 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
     ] {
         let mut rig = in_window(3);
         if let Some((peer, window)) = focused {
-            focus_of(&mut rig, peer, window);
+            let Peer::Outpost(pid) = peer else {
+                unreachable!("an outpost reads it")
+            };
+            let watched = [format!("ask {} Follow", pid.0)];
+            assert_eq!(focus_of(&mut rig, peer, window), watched);
         }
         if front.is_none() {
             rig.front = None;
         }
-        call(&mut rig, older);
-        rig.step(Input::Probe(reads(newer)));
-        rig.took();
-        rig.pass(just_under(CHECK));
-        assert_eq!(rig.took(), [""; 0]);
-        rig.pass(Duration::from_micros(1));
         let case = format!("{older} {newer} {focused:?} {front:?}");
+        assert_eq!(call(&mut rig, older), ["ask 40 Activate"], "{case}");
+        let read = rig.step(Input::Probe(reads(newer)));
+        assert_eq!(read, ["ask 40 Activate"], "{case}");
+        rig.pass(just_under(CHECK)).nothing();
         let stopped: &[&str] = if stops {
             &["cancel 40 ForegroundStop"]
         } else {
             &[]
         };
-        assert_eq!(rig.took(), stopped, "{case}");
-        rig.pass(CHECK * 2);
-        assert_eq!(rig.took(), [""; 0], "{case}");
-        rig.answer(APP, activated());
+        assert_eq!(rig.pass(Duration::from_micros(1)), stopped, "{case}");
+        assert_eq!(rig.pass(CHECK * 2), [""; 0], "{case}");
+        rig.answer(APP, activated()).nothing();
         let woke: &[Woke] = if stops {
             &[Woke::Unanswered(NotRead::Unanswered(Unanswered::Left))]
         } else {
@@ -582,17 +592,18 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
 fn a_request_frees_its_reader_half_a_second_after_it_was_sent() {
     let mut rig = Rig::new();
     rig.goes_to(&[3]);
-    rig.does(|cx| cx.serve(APP));
-    call(&mut rig, 1);
-    rig.step(Input::Probe(reads(3)));
-    rig.pass(CHECK + CHECK / 2);
-    rig.ready(APP);
-    rig.took();
-    rig.pass(CHECK / 2);
-    assert_eq!(rig.checked.len(), 2);
-    assert_eq!(rig.took(), [""; 0]);
-    rig.pass(CHECK);
-    assert_eq!(rig.took(), ["cancel 40 ForegroundStop"]);
+    assert_eq!(
+        rig.does(|cx| cx.serve(APP)),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    call(&mut rig, 1).nothing();
+    rig.step(Input::Probe(reads(3))).nothing();
+    rig.pass(CHECK + CHECK / 2).nothing();
+    assert_eq!(rig.ready(APP), ["ask 40 Activate", "ask 40 Activate"]);
+    rig.pass(CHECK / 2).nothing();
+    let (called, read) = (rig.asked[rig.asked.len() - 2].1, rig.last(APP));
+    assert_eq!(rig.checked, [[called, read]; 2]);
+    assert_eq!(rig.pass(CHECK), ["cancel 40 ForegroundStop"]);
 }
 
 /// What withdraws a request about window 1.
@@ -602,38 +613,41 @@ type Withdraws = fn(&mut Rig);
 fn a_withdrawn_request_in_the_way_is_stopped_whatever_withdrew_it() {
     let withdrawals: [(&str, Withdraws); 4] = [
         ("its ticket dropped", |rig| {
-            call(rig, 1);
-            rig.change(|core| core.features.probe.keep_call(None));
+            assert_eq!(call(rig, 1), ["ask 40 Activate"]);
+            assert_eq!(
+                rig.change(|core| core.features.probe.keep_call(None)),
+                ["cancel 40 Withdrawn"]
+            );
         }),
         ("given up", |rig| {
-            rig.step(Input::Probe(reads(1)));
-            rig.pass(CHECK);
+            assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
+            assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
         }),
         ("out of time", |rig| {
-            call(rig, 1);
-            rig.pass(HANDLING_DEADLINE);
+            assert_eq!(call(rig, 1), ["ask 40 Activate"]);
+            assert_eq!(rig.pass(HANDLING_DEADLINE), ["cancel 40 Withdrawn"]);
         }),
         ("its window hung", |rig| {
-            call(rig, 1);
+            assert_eq!(call(rig, 1), ["ask 40 Activate"]);
             rig.hung.push(fixtures::window(1).handle);
-            rig.pass(CHECK);
+            assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
         }),
     ];
     for (name, withdraws) in withdrawals {
         let mut rig = in_window(3);
         withdraws(&mut rig);
-        rig.took();
-        rig.step(Input::Probe(reads(3)));
-        rig.pass(SWITCHED);
-        let stopped = ["ask 40 Activate", "cancel 40 ForegroundStop"];
-        assert_eq!(rig.took(), stopped, "{name}");
+        let read = rig.step(Input::Probe(reads(3)));
+        assert_eq!(read, ["ask 40 Activate"], "{name}");
+        let stopped = rig.pass(SWITCHED);
+        assert_eq!(stopped, ["cancel 40 ForegroundStop"], "{name}");
     }
 }
 
 /// What may show that a withdrawn call has returned.
 #[test]
 fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
-    let shown: [(&str, Withdraws, bool); 3] = [
+    type Shows = fn(&mut Rig) -> Did;
+    let shown: [(&str, Shows, bool); 3] = [
         (
             "a bare not there",
             |rig| rig.answer(APP, Outcome::NotThere),
@@ -643,29 +657,30 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
         (
             "the program's exit",
             |rig| {
-                rig.answer(APP, Outcome::NotThere);
+                let ended = rig.answer(APP, Outcome::NotThere);
                 let follow = rig.listening();
                 let gone = Item::ProcessExited { pid: Pid(40) };
-                rig.item(Peer::Listener, follow, gone);
+                ended.and(rig.item(Peer::Listener, follow, gone))
             },
             true,
         ),
     ];
     for (name, shows, forgotten) in shown {
         let mut rig = in_window(3);
-        call(&mut rig, 1);
-        rig.change(|core| core.features.probe.keep_call(None));
-        rig.step(Input::Probe(reads(3)));
-        shows(&mut rig);
-        rig.step(Input::Probe(reads(3)));
-        rig.took();
-        rig.pass(SWITCHED);
+        assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
+        assert_eq!(
+            rig.change(|core| core.features.probe.keep_call(None)),
+            ["cancel 40 Withdrawn"]
+        );
+        assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
+        shows(&mut rig).nothing();
+        assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
         let stopped: &[&str] = if forgotten {
             &[]
         } else {
             &["cancel 40 ForegroundStop"]
         };
-        assert_eq!(rig.took(), stopped, "{name}");
+        assert_eq!(rig.pass(SWITCHED), stopped, "{name}");
     }
 }
 
@@ -679,31 +694,38 @@ fn hears(rig: &mut Rig, follow: RequestNumber, program: u32, window: u64) {
         },
         ..fixtures::tell(EventKind::Selection, window)
     };
-    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+    rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
+        .nothing();
 }
 
 /// Asks the listener about the older or the newer of the last two elements.
 fn asks_of(rig: &mut Rig, which: usize) {
-    rig.probe(move |mut cx: Cx| async move {
-        let elements = cx.read(|core| core.features.probe.elements().to_vec());
-        let element = &elements[which].0;
-        let subject = Subject::Token(element.clone(), Sealed::fixture());
-        let _ = cx.ask(element, step::Activate { subject }).await;
-        Ok(())
-    });
+    assert_eq!(
+        rig.probe(move |mut cx: Cx| async move {
+            let elements = cx.read(|core| core.features.probe.elements().to_vec());
+            let element = &elements[which].0;
+            let subject = Subject::Token(element.clone(), Sealed::fixture());
+            let _ = cx.ask(element, step::Activate { subject }).await;
+            Ok(())
+        }),
+        ["ask Listener Activate"]
+    );
 }
 
 /// Has the probe's record ask the listener about the older of them.
 fn calls_of(rig: &mut Rig) {
-    rig.does(|cx| {
-        let elements = cx.read(|core| core.features.probe.elements().to_vec());
-        let element = &elements[0].0;
-        let subject = Subject::Token(element.clone(), Sealed::fixture());
-        let mut plan = Plan::new();
-        plan.add(step::Activate { subject });
-        cx.call(element, plan, probe::answered)
-            .keep(|core, call| core.features.probe.keep_call(Some(call)));
-    });
+    assert_eq!(
+        rig.does(|cx| {
+            let elements = cx.read(|core| core.features.probe.elements().to_vec());
+            let element = &elements[0].0;
+            let subject = Subject::Token(element.clone(), Sealed::fixture());
+            let mut plan = Plan::new();
+            plan.add(step::Activate { subject });
+            cx.call(element, plan, probe::answered)
+                .keep(|core, call| core.features.probe.keep_call(Some(call)));
+        }),
+        ["ask Listener Activate"]
+    );
 }
 
 #[test]
@@ -715,14 +737,12 @@ fn the_listener_is_freed_by_program_and_not_by_window() {
         hears(&mut rig, follow, newer, 3);
         calls_of(&mut rig);
         asks_of(&mut rig, 1);
-        rig.took();
-        rig.pass(CHECK);
         let stopped: &[&str] = if stops {
             &["cancel Listener ForegroundStop"]
         } else {
             &[]
         };
-        assert_eq!(rig.took(), stopped);
+        assert_eq!(rig.pass(CHECK), stopped, "{newer}");
     }
 }
 
@@ -735,23 +755,24 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
         hears(&mut rig, follow, 60, 1);
         hears(&mut rig, follow, 60, 3);
         calls_of(&mut rig);
-        rig.change(|core| core.features.probe.keep_call(None));
+        assert_eq!(
+            rig.change(|core| core.features.probe.keep_call(None)),
+            ["cancel Listener Withdrawn"]
+        );
         hears(&mut rig, follow, 70, 5);
         asks_of(&mut rig, 1);
-        rig.answer(Peer::Listener, activated());
+        rig.answer(Peer::Listener, activated()).nothing();
         if exits {
             let gone = Item::ProcessExited { pid: Pid(60) };
-            rig.item(Peer::Listener, follow, gone);
+            rig.item(Peer::Listener, follow, gone).nothing();
         }
         asks_of(&mut rig, 0);
-        rig.took();
-        rig.pass(CHECK);
         let stopped: &[&str] = if exits {
             &[]
         } else {
             &["cancel Listener ForegroundStop"]
         };
-        assert_eq!(rig.took(), stopped);
+        assert_eq!(rig.pass(CHECK), stopped, "{exits}");
     }
 }
 
@@ -759,22 +780,21 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
 #[test]
 fn an_older_result_forgets_no_newer_withdrawn_request() {
     let mut rig = in_window(3);
-    call(&mut rig, 1);
+    assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
     let older = rig.last(APP);
-    rig.step(Input::Probe(reads(1)));
-    rig.pass(CHECK);
-    rig.send(rig.generation(APP), fixtures::ended(older, activated()));
-    rig.step(Input::Probe(reads(3)));
-    rig.took();
-    rig.pass(CHECK);
-    assert_eq!(rig.took(), ["cancel 40 ForegroundStop"]);
+    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
+    assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
+    rig.send(rig.generation(APP), fixtures::ended(older, activated()))
+        .nothing();
+    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
+    assert_eq!(rig.pass(CHECK), ["cancel 40 ForegroundStop"]);
 }
 
 #[test]
 fn a_watch_is_never_checked() {
     let mut rig = in_window(1);
-    focus(&mut rig, 1);
-    rig.pass(CHECK * 2);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    rig.pass(CHECK * 2).nothing();
     assert_eq!(rig.checked, [[]; 0]);
 }
 
@@ -790,9 +810,9 @@ fn a_watch_has_no_due_time_and_no_window_to_refuse_it_for() {
 #[test]
 fn an_outpost_that_ends_a_watch_is_kept() {
     let mut rig = in_window(1);
-    focus(&mut rig, 1);
-    rig.answer(APP, Outcome::Ended(EndReason::FollowEnded));
-    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
+    rig.answer(APP, Outcome::Ended(EndReason::FollowEnded))
+        .nothing();
     let ended = Decision::WatchEnded(rig.last(APP), WatchEnd::Followed);
     assert_eq!(rig.decisions, [ended]);
     assert_eq!(rig.woke(), []);
@@ -801,12 +821,13 @@ fn an_outpost_that_ends_a_watch_is_kept() {
 #[test]
 fn a_withdrawn_watch_in_the_way_is_stopped_once() {
     let mut rig = in_window(1);
-    focus(&mut rig, 1);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     // The user goes to window 3, where the focus is not found.
-    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(3)));
-    rig.took();
+    assert_eq!(
+        rig.change(|core| core.commit_focus_fixture(None, fixtures::window(3))),
+        ["cancel 40 Withdrawn"]
+    );
     rig.goes_to(&[3]);
-    rig.step(Input::Probe(reads(3)));
-    rig.pass(SWITCHED);
-    assert_eq!(rig.took(), ["ask 40 Activate", "cancel 40 ForegroundStop"]);
+    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
+    assert_eq!(rig.pass(SWITCHED), ["cancel 40 ForegroundStop"]);
 }

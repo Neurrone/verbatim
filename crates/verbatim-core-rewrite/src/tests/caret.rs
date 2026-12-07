@@ -7,6 +7,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Done, Missing, Results, StepOutcome, Waited};
 use verbatim_model::peer::{AbortedBy, Outcome, RequestNumber};
 
+use super::Did;
 use super::settings::{caret, line};
 use super::{APP, Rig, says, unheld};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
@@ -21,29 +22,32 @@ fn pressed() -> (Rig, RequestNumber) {
     rig.up(APP);
     rig.goes_to(&[1]);
     rig.focus_app();
-    let job = rig.change(|core| {
+    let job = rig.read(|core| {
         let on = core.focus().node().expect("a focus");
         let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
         editable_text::Job::of(on, TextUnit::Line, press)
     });
-    rig.took();
     let key = super::keys::held(1, rig.now);
-    rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
-    assert_eq!(rig.took(), ["ask 40 Caret ReadText"]);
+    assert_eq!(
+        rig.step(Input::Pressed(key, Resolved::Runs(job.into()))),
+        ["ask 40 Caret ReadText"]
+    );
     (rig, follow)
 }
 
 /// The caret and its line answered: the key goes, and the wait is asked.
 fn waiting() -> (Rig, RequestNumber) {
     let (mut rig, follow) = pressed();
-    rig.answer(
-        APP,
-        Outcome::Result(Results {
-            steps: vec![caret(), line("alpha")],
-        }),
-    );
     let sent = ["keys held 1", "ask 40 WaitForCaret Caret ReadText"];
-    assert_eq!(rig.took(), sent);
+    assert_eq!(
+        rig.answer(
+            APP,
+            Outcome::Result(Results {
+                steps: vec![caret(), line("alpha")],
+            }),
+        ),
+        sent
+    );
     (rig, follow)
 }
 
@@ -61,13 +65,15 @@ fn logged(rig: &Rig) -> Vec<String> {
 fn a_caret_that_moved_says_the_new_line() {
     let (mut rig, _) = waiting();
     let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
-    rig.answer(
-        APP,
-        Outcome::Result(Results {
-            steps: vec![moved, caret(), line("beta")],
-        }),
+    assert_eq!(
+        rig.answer(
+            APP,
+            Outcome::Result(Results {
+                steps: vec![moved, caret(), line("beta")],
+            }),
+        ),
+        ["say beta"]
     );
-    assert_eq!(rig.took(), ["say beta"]);
     assert_eq!(logged(&rig), [""; 0]);
     assert!(rig.idle());
 }
@@ -80,8 +86,10 @@ fn a_caret_that_cannot_be_read_sends_the_key_and_says_nothing() {
     // The edit field is gone, so neither its caret nor its line is there.
     let gone = || StepOutcome::NotThere(Missing::Object);
     let steps = vec![gone(), gone()];
-    rig.answer(APP, Outcome::Result(Results { steps }));
-    assert_eq!(rig.took(), ["keys held 1"]);
+    assert_eq!(
+        rig.answer(APP, Outcome::Result(Results { steps })),
+        ["keys held 1"]
+    );
     assert_eq!(logged(&rig), ["caret gave up: GaveUp(Step(NotThere))"]);
     assert!(rig.idle());
 }
@@ -91,7 +99,7 @@ fn a_caret_that_cannot_be_read_sends_the_key_and_says_nothing() {
 /// focus (`editableText.py` 95 to 98), and the key's line is not said.
 #[test]
 fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
-    type Arrives = fn(&mut Rig, RequestNumber);
+    type Arrives = fn(&mut Rig, RequestNumber) -> Did;
     let arrivals: [(Arrives, AbortedBy, &[&str]); 2] = [
         (
             |rig, _| unheld(rig, says("command")),
@@ -107,8 +115,7 @@ fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
     for (arrives, by, did) in arrivals {
         let (mut rig, follow) = waiting();
         let watch = rig.last(APP);
-        arrives(&mut rig, follow);
-        assert_eq!(rig.took(), did, "{by:?}");
+        assert_eq!(arrives(&mut rig, follow), did, "{by:?}");
         let aborted = format!("{:?}", Decision::Aborted(watch, by));
         let gave_up = format!("caret gave up: GaveUp(Key(Ended({by:?})))");
         assert_eq!(logged(&rig), [aborted, gave_up], "{by:?}");
@@ -119,8 +126,7 @@ fn a_command_or_focus_during_the_wait_leaves_the_key_silent() {
 #[test]
 fn a_wait_the_application_cannot_answer_says_nothing() {
     let (mut rig, _) = waiting();
-    rig.answer(APP, Outcome::NotThere);
-    assert_eq!(rig.took(), [""; 0]);
+    rig.answer(APP, Outcome::NotThere).nothing();
     let why = "caret gave up: GaveUp(Key(Unanswered(NotThere)))";
     assert_eq!(logged(&rig), [why]);
     assert!(rig.idle());

@@ -14,6 +14,7 @@ use verbatim_model::peer::{
 };
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 
+use super::Did;
 use super::requests::watch_node;
 use super::{APP, OTHER, Rig, activated, ask, at, changed, just_under, plan, says, vitals};
 use crate::machinery::driver::{PROBED_FOR, SILENT_FOR};
@@ -24,24 +25,27 @@ use crate::{Decision, Desktop, Effect, Input, Peer, WatchEnd};
 #[test]
 fn a_request_to_a_starting_peer_is_sent_at_its_ready() {
     let mut rig = Rig::new();
-    rig.probe(|cx| ask(cx, APP, 1));
-    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
-    rig.ready(APP);
-    assert_eq!(rig.took(), ["ask 40 Activate"]);
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)"]);
+    assert_eq!(
+        rig.probe(|cx| ask(cx, APP, 1)),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    assert_eq!(rig.ready(APP), ["ask 40 Activate"]);
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
 #[test]
 fn what_waited_for_a_starting_peer_is_sent_in_the_order_it_was_asked() {
     let mut rig = Rig::new();
-    rig.does(|cx| {
-        cx.call(&at(APP, 1), plan().0, probe::answered)
-            .keep(|core, call| core.features.probe.keep_call(Some(call)));
-        cx.call(&at(APP, 1), plan().0, probe::answered)
-            .keep(|core, call| core.features.probe.keep_read(call));
-    });
-    rig.ready(APP);
+    assert_eq!(
+        rig.does(|cx| {
+            cx.call(&at(APP, 1), plan().0, probe::answered)
+                .keep(|core, call| core.features.probe.keep_call(Some(call)));
+            cx.call(&at(APP, 1), plan().0, probe::answered)
+                .keep(|core, call| core.features.probe.keep_read(call));
+        }),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    assert_eq!(rig.ready(APP), ["ask 40 Activate", "ask 40 Activate"]);
     let to = rig.generation(APP);
     let sent = rig.asked.iter().filter(|(peer, _)| *peer == to);
     let sent: Vec<_> = sent.map(|(_, number)| *number).collect();
@@ -54,83 +58,87 @@ fn an_answer_from_a_peer_the_request_did_not_go_to_is_dropped() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.up(OTHER);
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.took();
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let number = rig.last(APP);
-    rig.send(rig.generation(OTHER), fixtures::ended(number, activated()));
-    assert_eq!(rig.took(), [""; 0]);
+    rig.send(rig.generation(OTHER), fixtures::ended(number, activated()))
+        .nothing();
     assert_eq!(rig.decisions.last(), Some(&Decision::Late(number)));
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)"]);
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
 #[test]
 fn a_request_unsent_at_its_due_time_is_never_sent() {
     let mut rig = Rig::new();
-    rig.does(|cx| cx.serve(APP));
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.took();
-    rig.pass(verbatim_model::HANDLING_DEADLINE);
-    assert_eq!(rig.took(), ["say NotResponding"]);
-    rig.ready(APP);
-    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(
+        rig.does(|cx| cx.serve(APP)),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    rig.probe(|cx| ask(cx, APP, 1)).nothing();
+    assert_eq!(
+        rig.pass(verbatim_model::HANDLING_DEADLINE),
+        ["say NotResponding"]
+    );
+    rig.ready(APP).nothing();
 }
 
 /// A peer that fails is run again at once, then after a wait that doubles.
 #[test]
 fn a_peer_that_fails_before_its_ready_ends_what_waited_and_is_run_again() {
     let mut rig = Rig::new();
-    rig.does(|cx| cx.serve(APP));
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.took();
+    assert_eq!(
+        rig.does(|cx| cx.serve(APP)),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    rig.probe(|cx| ask(cx, APP, 1)).nothing();
     let fail = |rig: &mut Rig| {
         let serve = rig.generation(APP).0;
         let ended = Outcome::Ended(EndReason::ProcessExited);
         let supervisor = rig.generation(Peer::Supervisor);
-        rig.send(supervisor, fixtures::ended(serve, ended));
+        rig.send(supervisor, fixtures::ended(serve, ended))
     };
-    fail(&mut rig);
-    assert_eq!(rig.took(), ["say ReaderEnded"]);
-    rig.pass(Duration::ZERO);
+    assert_eq!(fail(&mut rig), ["say ReaderEnded"]);
     let again = ["ask Supervisor Serve Outpost(Pid(40))"];
-    assert_eq!(rig.took(), again);
+    assert_eq!(rig.pass(Duration::ZERO), again);
     for wait in [1, 2] {
-        fail(&mut rig);
-        rig.pass(just_under(Duration::from_secs(wait)));
-        assert_eq!(rig.took(), [""; 0]);
-        rig.pass(Duration::from_micros(1));
-        assert_eq!(rig.took(), again);
+        fail(&mut rig).nothing();
+        rig.pass(just_under(Duration::from_secs(wait))).nothing();
+        assert_eq!(rig.pass(Duration::from_micros(1)), again);
     }
 }
 
 #[test]
 fn a_peer_served_twice_is_run_once_and_answers_both_who_asked() {
     let mut rig = Rig::new();
-    for _ in 0..2 {
-        rig.probe(|cx| ask(cx, APP, 1));
+    // The first asks for the outpost, which the second waits for too.
+    let serve: &[&str] = &["ask Supervisor Serve Outpost(Pid(40))"];
+    for asked in [serve, &[]] {
+        assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), asked);
     }
-    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
-    rig.ready(APP);
-    rig.answer(APP, activated());
-    rig.answer(APP, activated());
-    let each = ["ask 40 Activate", "say Ok(None)"];
-    assert_eq!(rig.took(), [each, each].concat());
+    assert_eq!(rig.ready(APP), ["ask 40 Activate"]);
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
 #[test]
 fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.step(Input::PipeEnded(rig.generation(APP)));
-    rig.pass(Duration::ZERO);
-    rig.took();
+    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(
+        rig.pass(Duration::ZERO),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
     // The second failure's replacement waits a second.
-    rig.step(Input::PipeEnded(rig.generation(APP)));
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.pass(just_under(Duration::from_secs(1)));
-    assert_eq!(rig.took(), ["say ReaderEnded"]);
-    rig.pass(Duration::from_micros(1));
-    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
+    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["say ReaderEnded"]);
+    rig.pass(just_under(Duration::from_secs(1))).nothing();
+    assert_eq!(
+        rig.pass(Duration::from_micros(1)),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
 }
 
 /// The wait stops doubling at 30 seconds, and a minute's run starts the
@@ -142,24 +150,34 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
     rig.up(OTHER);
     let fail = |rig: &mut Rig, wait| {
         let outpost = rig.generation(APP);
-        rig.step(Input::PipeEnded(outpost));
-        rig.pass(just_under(Duration::from_secs(wait)));
+        rig.step(Input::PipeEnded(outpost)).nothing();
+        rig.pass(just_under(Duration::from_secs(wait))).nothing();
         assert_eq!(rig.driver.serving(APP), None, "waiting {wait} seconds");
-        rig.pass(Duration::from_micros(1));
-        rig.ready(APP);
+        assert_eq!(
+            rig.pass(Duration::from_micros(1)),
+            ["ask Supervisor Serve Outpost(Pid(40))"]
+        );
+        rig.ready(APP).nothing();
     };
     let outpost = rig.generation(APP);
-    rig.step(Input::PipeEnded(outpost));
-    rig.pass(Duration::ZERO);
-    rig.ready(APP);
+    rig.step(Input::PipeEnded(outpost)).nothing();
+    assert_eq!(
+        rig.pass(Duration::ZERO),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    rig.ready(APP).nothing();
     for wait in [1, 2, 4, 8, 16, 30, 30] {
         fail(&mut rig, wait);
     }
-    rig.pass(Duration::from_mins(1));
+    rig.pass(Duration::from_mins(1)).nothing();
     let outpost = rig.generation(APP);
-    rig.step(Input::PipeEnded(outpost));
-    rig.pass(Duration::ZERO);
-    assert_ne!(rig.generation(APP), outpost);
+    rig.step(Input::PipeEnded(outpost)).nothing();
+    assert_eq!(
+        rig.pass(Duration::ZERO),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    // The new generation is the one just served.
+    assert_eq!(rig.generation(APP).0, rig.last(Peer::Supervisor));
 }
 
 /// A new generation's messages are counted from its first, and the old
@@ -168,21 +186,30 @@ fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_ag
 fn a_new_generation_starts_afresh() {
     let mut rig = Rig::new();
     let follow = rig.listening();
-    rig.tell(follow, EventKind::Selection, 7);
+    rig.tell(follow, EventKind::Selection, 7).nothing();
     let old = rig.generation(Peer::Listener);
-    rig.step(Input::PipeEnded(old));
-    rig.pass(Duration::ZERO);
+    rig.step(Input::PipeEnded(old)).nothing();
+    assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
     let late = fixtures::tell(EventKind::Selection, 8);
     let late = fixtures::item(follow, 2, Item::Event(Box::new(late)));
-    rig.step(Input::Answer(old, late));
+    rig.step(Input::Answer(old, late)).nothing();
     // It sends nothing.
     rig.deaf.insert(rig.generation(Peer::Listener));
-    rig.ready(Peer::Listener);
-    assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
-    rig.probe(|mut cx| async move {
-        let _ = cx.ask(Desktop, plan().0).await;
-        Ok(())
-    });
+    assert_eq!(
+        rig.ready(Peer::Listener),
+        [
+            "ask Listener Desktop { filters: Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus}, ignored: {} }, known: [] }",
+            "ask Listener Filters(Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus}, ignored: {} })"
+        ]
+    );
+    assert_eq!(rig.read(|core| core.features.probe.told().len()), 1);
+    assert_eq!(
+        rig.probe(|mut cx| async move {
+            let _ = cx.ask(Desktop, plan().0).await;
+            Ok(())
+        }),
+        ["ask Listener Activate"]
+    );
     let new = rig.generation(Peer::Listener);
     let held = verbatim_model::peer::HeldView {
         handled: verbatim_model::peer::Handled::NoneYet,
@@ -196,16 +223,22 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     let watch = watch_node(&mut rig);
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.tell(follow, EventKind::Selection, 7);
-    rig.step(Input::Probe(says("naming none")));
-    rig.took();
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    rig.tell(follow, EventKind::Selection, 7).nothing();
+    rig.step(Input::Probe(says("naming none"))).nothing();
     let listener = rig.generation(Peer::Listener);
-    rig.step(Input::PipeEnded(listener));
+    rig.step(Input::PipeEnded(listener)).nothing();
     let outpost = rig.generation(APP);
-    rig.step(Input::PipeEnded(outpost));
-    assert_eq!(rig.took(), ["say ReaderEnded", "say naming none"]);
-    assert_eq!(rig.change(|core| core.features.probe.told().len()), 1);
+    assert_eq!(
+        rig.step(Input::PipeEnded(outpost)),
+        ["say ReaderEnded", "say naming none"]
+    );
+    let serves = [
+        "ask Supervisor Serve Listener",
+        "ask Supervisor Serve Outpost(Pid(40))",
+    ];
+    assert_eq!(rig.pass(Duration::ZERO), serves);
+    assert_eq!(rig.read(|core| core.features.probe.told().len()), 1);
     assert_eq!(
         watches_ended(&rig),
         [(watch, WatchEnd::Unanswered(Unanswered::ReaderEnded))]
@@ -230,12 +263,15 @@ fn a_readers_end_ends_its_follow_once() {
         let follow = watch_node(&mut rig);
         if told {
             let tell = fixtures::tell(EventKind::NameChange, 7);
-            rig.item(APP, follow, Item::Event(Box::new(tell)));
+            rig.item(APP, follow, Item::Event(Box::new(tell))).nothing();
         }
         let outpost = rig.generation(APP);
-        rig.step(Input::PipeEnded(outpost));
+        rig.step(Input::PipeEnded(outpost)).nothing();
         let late = Outcome::Ended(EndReason::FollowEnded);
-        rig.step(Input::Answer(outpost, fixtures::ended(follow, late)));
+        assert_eq!(
+            rig.step(Input::Answer(outpost, fixtures::ended(follow, late))),
+            ["ask Supervisor Serve Outpost(Pid(40))"]
+        );
         assert_eq!(
             watches_ended(&rig),
             [(follow, WatchEnd::Unanswered(Unanswered::ReaderEnded))]
@@ -248,16 +284,11 @@ fn a_readers_end_ends_its_follow_once() {
 fn a_listener_that_ends_the_desktops_follow_is_ended_and_run_again() {
     let mut rig = Rig::new();
     rig.listening();
-    rig.answer(Peer::Listener, Outcome::Ended(EndReason::FollowEnded));
-    rig.pass(Duration::ZERO);
     assert_eq!(
-        rig.took(),
-        [
-            "close gone",
-            "cancel Supervisor Withdrawn",
-            "ask Supervisor Serve Listener"
-        ]
+        rig.answer(Peer::Listener, Outcome::Ended(EndReason::FollowEnded)),
+        ["close gone", "cancel Supervisor Withdrawn"]
     );
+    assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
 }
 
 /// An id of an ended generation names nothing of the next one's.
@@ -265,13 +296,12 @@ fn a_listener_that_ends_the_desktops_follow_is_ended_and_run_again() {
 fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
     let mut rig = Rig::new();
     let follow = rig.listening();
-    rig.tell(follow, EventKind::Selection, 7);
+    rig.tell(follow, EventKind::Selection, 7).nothing();
     let listener = rig.generation(Peer::Listener);
-    rig.step(Input::PipeEnded(listener));
-    rig.pass(Duration::ZERO);
-    rig.ready(Peer::Listener);
-    assert_ne!(rig.generation(Peer::Listener), listener);
-    rig.took();
+    rig.step(Input::PipeEnded(listener)).nothing();
+    assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
+    rig.ready(Peer::Listener).nothing();
+    assert_eq!(rig.generation(Peer::Listener).0, rig.last(Peer::Supervisor));
     // The listener ends a question that names nothing of its own.
     let steps = vec![StepOutcome::NotThere(Missing::Id)];
     for (outcome, said) in [
@@ -281,20 +311,21 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
         ),
         (Outcome::NotThere, "say Err(Unanswered(NotThere))"),
     ] {
-        rig.probe(|mut cx| async move {
-            let token = cx.read(|core| core.features.probe.elements().to_vec());
-            let token = token[0].0.clone();
-            let activate = verbatim_model::peer::step::Activate {
-                subject: Subject::Token(token, Sealed::fixture()),
-            };
-            let got = cx.ask(Desktop, activate).await;
-            cx.say(format!("{got:?}"));
-            Ok(())
-        });
-        assert_eq!(rig.took(), ["ask Listener Activate"]);
+        assert_eq!(
+            rig.probe(|mut cx| async move {
+                let token = cx.read(|core| core.features.probe.elements().to_vec());
+                let token = token[0].0.clone();
+                let activate = verbatim_model::peer::step::Activate {
+                    subject: Subject::Token(token, Sealed::fixture()),
+                };
+                let got = cx.ask(Desktop, activate).await;
+                cx.say(format!("{got:?}"));
+                Ok(())
+            }),
+            ["ask Listener Activate"]
+        );
         assert_eq!(rig.named, [Id::mint(Keeper::Elsewhere, 0)]);
-        rig.answer(Peer::Listener, outcome);
-        assert_eq!(rig.took(), [said]);
+        assert_eq!(rig.answer(Peer::Listener, outcome), [said]);
     }
 }
 
@@ -304,14 +335,11 @@ fn a_silent_peer_is_probed_and_one_that_answers_is_kept() {
     rig.up(APP);
     let outpost = rig.generation(APP);
     rig.silent.insert(outpost);
-    rig.pass(just_under(SILENT_FOR));
-    assert_eq!(rig.took(), [""; 0]);
-    rig.pass(Duration::from_micros(1));
-    assert_eq!(rig.took(), ["ask 40 Ping"]);
-    rig.pass(just_under(PROBED_FOR));
-    rig.answer(APP, vitals(false, 0));
-    rig.pass(just_under(SILENT_FOR));
-    assert_eq!(rig.took(), [""; 0]);
+    rig.pass(just_under(SILENT_FOR)).nothing();
+    assert_eq!(rig.pass(Duration::from_micros(1)), ["ask 40 Ping"]);
+    rig.pass(just_under(PROBED_FOR)).nothing();
+    rig.answer(APP, vitals(false, 0)).nothing();
+    rig.pass(just_under(SILENT_FOR)).nothing();
     assert_eq!(rig.generation(APP), outpost);
 }
 
@@ -320,13 +348,10 @@ fn a_probed_peer_that_stays_silent_is_ended_and_run_again() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.silent.insert(rig.generation(APP));
-    rig.pass(SILENT_FOR);
-    assert_eq!(rig.took(), ["ask 40 Ping"]);
-    rig.pass(just_under(PROBED_FOR));
-    assert_eq!(rig.took(), [""; 0]);
-    rig.pass(Duration::from_micros(1));
+    assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
+    rig.pass(just_under(PROBED_FOR)).nothing();
     assert_eq!(
-        rig.took(),
+        rig.pass(Duration::from_micros(1)),
         [
             "close gone",
             "cancel Supervisor Withdrawn",
@@ -343,10 +368,11 @@ fn a_probed_peer_whose_answer_is_malformed_is_ended() {
         let mut rig = Rig::new();
         rig.up(APP);
         rig.silent.insert(rig.generation(APP));
-        rig.pass(SILENT_FOR);
-        rig.took();
-        rig.answer(APP, outcome);
-        assert_eq!(rig.took(), ["close gone", "cancel Supervisor Withdrawn"]);
+        assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
+        assert_eq!(
+            rig.answer(APP, outcome),
+            ["close gone", "cancel Supervisor Withdrawn"]
+        );
     }
 }
 
@@ -357,18 +383,19 @@ fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
     let follow = rig.listening();
     let listener = rig.generation(Peer::Listener);
     rig.silent.insert(listener);
-    rig.pass(just_under(SILENT_FOR + PROBED_FOR));
-    rig.tell(follow, EventKind::Selection, 7);
-    rig.pass(just_under(PROBED_FOR));
+    assert_eq!(
+        rig.pass(just_under(SILENT_FOR + PROBED_FOR)),
+        ["ask Listener Ping"]
+    );
+    rig.tell(follow, EventKind::Selection, 7).nothing();
+    rig.pass(just_under(PROBED_FOR)).nothing();
     assert_eq!(rig.generation(Peer::Listener), listener);
-    rig.took();
-    rig.pass(Duration::from_micros(1));
     let did = [
         "close gone",
         "cancel Supervisor Withdrawn",
         "ask Supervisor Serve Listener",
     ];
-    assert_eq!(rig.took(), did);
+    assert_eq!(rig.pass(Duration::from_micros(1)), did);
 }
 
 #[test]
@@ -382,16 +409,14 @@ fn a_peer_is_ended_for_its_vitals() {
         let mut rig = Rig::new();
         rig.up(APP);
         rig.silent.insert(rig.generation(APP));
-        rig.pass(SILENT_FOR);
-        rig.took();
+        assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
         let label = format!("{outcome:?}");
-        rig.answer(APP, outcome);
         let closed: &[&str] = if ended {
             &["close gone", "cancel Supervisor Withdrawn"]
         } else {
             &[]
         };
-        assert_eq!(rig.took(), closed, "{label}");
+        assert_eq!(rig.answer(APP, outcome), closed, "{label}");
     }
 }
 
@@ -402,12 +427,13 @@ fn an_applications_exit_lets_go_of_its_outpost() {
     rig.up(APP);
     rig.up(OTHER);
     let outpost = rig.generation(APP);
-    rig.step(Input::PipeEnded(outpost));
-    rig.pass(Duration::ZERO);
-    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
-    rig.answer(Peer::Supervisor, Outcome::NotThere);
-    rig.pass(Duration::from_mins(1));
-    assert_eq!(rig.took(), [""; 0]);
+    rig.step(Input::PipeEnded(outpost)).nothing();
+    assert_eq!(
+        rig.pass(Duration::ZERO),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    rig.answer(Peer::Supervisor, Outcome::NotThere).nothing();
+    rig.pass(Duration::from_mins(1)).nothing();
     assert!(rig.driver.core().peers().wants(OTHER));
     assert!(!rig.driver.core().peers().wants(APP));
 }
@@ -418,16 +444,18 @@ fn an_applications_exit_lets_go_of_its_outpost() {
 fn a_message_of_an_ended_generation_is_dropped() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.probe(|cx| ask(cx, APP, 1));
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let (outpost, number) = (rig.generation(APP), rig.last(APP));
-    rig.step(Input::PipeEnded(outpost));
-    rig.pass(Duration::ZERO);
-    rig.ready(APP);
-    rig.took();
-    rig.step(Input::Answer(outpost, fixtures::ended(number, activated())));
-    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(rig.step(Input::PipeEnded(outpost)), ["say ReaderEnded"]);
+    assert_eq!(
+        rig.pass(Duration::ZERO),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
+    rig.ready(APP).nothing();
+    rig.step(Input::Answer(outpost, fixtures::ended(number, activated())))
+        .nothing();
     assert_eq!(rig.decisions.last(), Some(&Decision::Late(number)));
-    rig.probe(|cx| ask(cx, APP, 1));
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     let held = &rig.peers[&rig.generation(APP)].held;
     assert_eq!(held.handled, verbatim_model::peer::Handled::NoneYet);
 }
@@ -435,27 +463,29 @@ fn a_message_of_an_ended_generation_is_dropped() {
 #[test]
 fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
     let mut rig = Rig::new();
-    rig.does(|cx| cx.serve(APP));
+    assert_eq!(
+        rig.does(|cx| cx.serve(APP)),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
     let serve = rig.generation(APP);
-    rig.answer(Peer::Supervisor, activated());
+    rig.answer(Peer::Supervisor, activated()).nothing();
     assert_eq!(
         rig.decisions,
         [Decision::ServeEnded(serve), Decision::Ended(APP, serve)]
     );
-    rig.took();
-    rig.pass(Duration::ZERO);
-    assert_eq!(rig.took(), ["ask Supervisor Serve Outpost(Pid(40))"]);
+    assert_eq!(
+        rig.pass(Duration::ZERO),
+        ["ask Supervisor Serve Outpost(Pid(40))"]
+    );
 }
 
 #[test]
 fn a_second_ready_changes_nothing() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.probe(|cx| ask(cx, APP, 1));
-    rig.ready(APP);
-    rig.took();
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)"]);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    rig.ready(APP).nothing();
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
 }
 
 /// The shell waits once for each time it is told, so a time that has just
@@ -466,9 +496,9 @@ fn a_time_that_has_come_is_asked_for_again() {
     let mut rig = Rig::new();
     rig.up(APP);
     rig.silent.insert(rig.generation(APP));
-    rig.pass(SILENT_FOR);
+    assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
     let due = after(rig.now, PROBED_FOR);
-    rig.pass(just_under(PROBED_FOR));
+    rig.pass(just_under(PROBED_FOR)).nothing();
     assert_eq!(rig.wake_at, Some(due));
     rig.now = due;
     let outpost = rig.generation(APP);
@@ -501,8 +531,9 @@ fn first() -> Filters {
     Filters::default()
 }
 
-fn set(rig: &mut Rig, filters: Filters) {
-    rig.change(|core| core.features.probe.set_filters(filters));
+#[track_caller]
+fn set(rig: &mut Rig, filters: Filters) -> Did {
+    rig.change(|core| core.features.probe.set_filters(filters))
 }
 
 /// What the listener is told when the features want `filters`: the driver hears
@@ -532,7 +563,7 @@ fn opening(filters: Filters, known: &[ProcessKey]) -> [String; 2] {
 #[test]
 fn desktop_switches_and_focuses_are_told_though_no_feature_wants_them() {
     let mut rig = Rig::new();
-    set(&mut rig, Filters::default());
+    set(&mut rig, Filters::default()).nothing();
     let filters = Filters {
         kinds: BTreeSet::from([
             EventKind::DesktopSwitch,
@@ -552,11 +583,10 @@ fn desktop_switches_and_focuses_are_told_though_no_feature_wants_them() {
 
 /// The listener that is starting becomes ready. What it is sent, which is left
 /// to the test to answer.
-fn starts(rig: &mut Rig) -> Vec<String> {
-    rig.took();
+#[track_caller]
+fn starts(rig: &mut Rig) -> Did {
     rig.deaf.insert(rig.generation(Peer::Listener));
-    rig.ready(Peer::Listener);
-    rig.took()
+    rig.ready(Peer::Listener)
 }
 
 const RESTARTS: [&str; 3] = [
@@ -573,12 +603,12 @@ fn each_listener_is_sent_the_desktops_watch_and_then_one_change() {
         rig.bound,
         Some(Bound::At(after(rig.now, HANDLING_DEADLINE)))
     );
-    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
-    rig.pass(Duration::ZERO);
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
+        .nothing();
+    assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
     assert_eq!(starts(&mut rig), opening(first(), &[]));
-    rig.answer(Peer::Listener, changed());
-    rig.pass(Duration::from_mins(1));
-    assert_eq!(rig.took(), [""; 0]);
+    rig.answer(Peer::Listener, changed()).nothing();
+    rig.pass(Duration::from_mins(1)).nothing();
 }
 
 /// What the driver logs as it ends the listener `listener` to run it again:
@@ -611,19 +641,20 @@ fn a_listener_whose_watch_on_the_desktop_ends_is_run_again_once() {
     for outcome in endings().into_iter().chain([changed()]) {
         let label = format!("{outcome:?}");
         let mut rig = Rig::new();
-        starts(&mut rig);
+        assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
         let listener = rig.generation(Peer::Listener);
-        rig.answer(Peer::Listener, changed());
+        rig.answer(Peer::Listener, changed()).nothing();
         let watch = rig.asked[rig.asked.len() - 2].1;
         let wrong = matches!(outcome, Outcome::Result(_));
-        rig.send(listener, fixtures::ended(watch, outcome));
+        assert_eq!(
+            rig.send(listener, fixtures::ended(watch, outcome)),
+            ["close gone", "cancel Supervisor Withdrawn"]
+        );
         assert_eq!(rig.decisions, run_again(listener, wrong), "{label}");
-        rig.pass(Duration::ZERO);
-        assert_eq!(rig.took(), RESTARTS, "{label}");
+        assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
         assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
-        rig.answer(Peer::Listener, changed());
-        rig.pass(Duration::from_mins(1));
-        assert_eq!(rig.took(), [""; 0], "{label}");
+        rig.answer(Peer::Listener, changed()).nothing();
+        rig.pass(Duration::from_mins(1)).nothing();
     }
 }
 
@@ -636,31 +667,29 @@ fn a_listener_that_does_not_take_a_change_of_filters_is_run_again_once() {
     for outcome in answers.chain([None]) {
         let label = format!("{outcome:?}");
         let mut rig = Rig::new();
-        starts(&mut rig);
+        assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
         let listener = rig.generation(Peer::Listener);
         let wrong = matches!(outcome, Some(Outcome::Result(_)));
-        match outcome {
+        let ended = match outcome {
             Some(outcome) => rig.answer(Peer::Listener, outcome),
             None => rig.pass(just_under(HANDLING_DEADLINE)),
-        }
-        rig.pass(Duration::from_micros(1));
+        };
+        let passed = ended.and(rig.pass(Duration::from_micros(1)));
         assert_eq!(rig.decisions, run_again(listener, wrong), "{label}");
-        assert_eq!(rig.took(), RESTARTS, "{label}");
+        assert_eq!(passed, RESTARTS, "{label}");
         assert_eq!(starts(&mut rig), opening(first(), &[]), "{label}");
-        rig.answer(Peer::Listener, changed());
-        rig.pass(Duration::from_mins(1));
-        assert_eq!(rig.took(), [""; 0], "{label}");
+        rig.answer(Peer::Listener, changed()).nothing();
+        rig.pass(Duration::from_mins(1)).nothing();
     }
 }
 
 #[test]
 fn a_change_of_filters_answered_just_in_time_ends_nothing() {
     let mut rig = Rig::new();
-    starts(&mut rig);
-    rig.pass(just_under(HANDLING_DEADLINE));
-    rig.answer(Peer::Listener, changed());
-    rig.pass(HANDLING_DEADLINE);
-    assert_eq!(rig.took(), [""; 0]);
+    assert_eq!(starts(&mut rig), opening(first(), &[]));
+    rig.pass(just_under(HANDLING_DEADLINE)).nothing();
+    rig.answer(Peer::Listener, changed()).nothing();
+    rig.pass(HANDLING_DEADLINE).nothing();
 }
 
 /// Each changes the kinds of event and the processes ignored.
@@ -668,17 +697,14 @@ fn a_change_of_filters_answered_just_in_time_ends_nothing() {
 fn the_filters_a_step_leaves_changed_are_sent_once() {
     let new = || filters(&[EventKind::UiaFocus, EventKind::Alert], 60);
     let mut rig = Rig::new();
-    starts(&mut rig);
-    set(&mut rig, new());
-    assert_eq!(rig.took(), [change(new())]);
-    set(&mut rig, new());
-    assert_eq!(rig.took(), [""; 0], "none changed");
+    assert_eq!(starts(&mut rig), opening(first(), &[]));
+    assert_eq!(set(&mut rig, new()), [change(new())]);
+    assert_eq!(set(&mut rig, new()), [""; 0], "none changed");
     let twice = |rig: &mut Rig, last: Filters| {
         rig.does(|cx| {
             cx.change(|core| core.features.probe.set_filters(filters(&[], 70)));
             cx.change(|core| core.features.probe.set_filters(last));
-        });
-        rig.took()
+        })
     };
     assert_eq!(twice(&mut rig, first()), [change(first())]);
     assert_eq!(twice(&mut rig, first()), [""; 0], "changed back");
@@ -688,16 +714,20 @@ fn the_filters_a_step_leaves_changed_are_sent_once() {
 fn filters_changed_with_no_listener_up_are_in_the_next_opening() {
     let mut rig = Rig::new();
     let starting = || filters(&[EventKind::Alert], 60);
-    set(&mut rig, starting());
-    assert_eq!(rig.took(), [""; 0]);
+    set(&mut rig, starting()).nothing();
     assert_eq!(starts(&mut rig), opening(starting(), &[]));
-    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
-    rig.pass(Duration::ZERO);
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
+        .nothing();
+    assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
     // The second failure's replacement waits a second.
-    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
+        .nothing();
     let waiting = || filters(&[EventKind::NameChange], 70);
-    set(&mut rig, waiting());
-    rig.pass(Duration::from_secs(1));
+    set(&mut rig, waiting()).nothing();
+    assert_eq!(
+        rig.pass(Duration::from_secs(1)),
+        ["ask Supervisor Serve Listener"]
+    );
     assert_eq!(starts(&mut rig), opening(waiting(), &[]));
 }
 
@@ -710,7 +740,8 @@ fn program(pid: u32) -> ProcessKey {
 }
 
 /// The listener tells of it, before its first event.
-fn tells_of(rig: &mut Rig, watch: RequestNumber, pid: u32) {
+#[track_caller]
+fn tells_of(rig: &mut Rig, watch: RequestNumber, pid: u32) -> Did {
     let running = Running::Opened {
         created: 1,
         identity: "notepad".to_owned(),
@@ -719,7 +750,7 @@ fn tells_of(rig: &mut Rig, watch: RequestNumber, pid: u32) {
         pid: Pid(pid),
         running,
     };
-    rig.item(Peer::Listener, watch, item);
+    rig.item(Peer::Listener, watch, item)
 }
 
 #[test]
@@ -727,21 +758,24 @@ fn a_new_listener_is_told_which_programs_core_knows() {
     let mut rig = Rig::new();
     let exits = |rig: &mut Rig, watch, pid| {
         let exited = Item::ProcessExited { pid: Pid(pid) };
-        rig.item(Peer::Listener, watch, exited);
+        rig.item(Peer::Listener, watch, exited).nothing();
     };
     let watch = rig.listening();
-    tells_of(&mut rig, watch, 60);
-    tells_of(&mut rig, watch, 70);
+    tells_of(&mut rig, watch, 60).nothing();
+    tells_of(&mut rig, watch, 70).nothing();
     exits(&mut rig, watch, 60);
     let first_listener = rig.generation(Peer::Listener);
-    rig.step(Input::PipeEnded(first_listener));
-    rig.pass(Duration::ZERO);
+    rig.step(Input::PipeEnded(first_listener)).nothing();
+    assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
     assert_eq!(starts(&mut rig), opening(first(), &[program(70)]));
     let watch = rig.asked[rig.asked.len() - 2].1;
     exits(&mut rig, watch, 70);
     let second_listener = rig.generation(Peer::Listener);
-    rig.step(Input::PipeEnded(second_listener));
-    rig.pass(Duration::from_secs(1));
+    rig.step(Input::PipeEnded(second_listener)).nothing();
+    assert_eq!(
+        rig.pass(Duration::from_secs(1)),
+        ["ask Supervisor Serve Listener"]
+    );
     assert_eq!(starts(&mut rig), opening(first(), &[]));
     let ended = |listener| Decision::Ended(Peer::Listener, listener);
     assert_eq!(
@@ -755,11 +789,12 @@ fn a_program_told_of_as_its_listener_ends_is_known_whatever_job_runs() {
     let mut rig = Rig::new();
     let watch = rig.listening();
     rig.up(APP);
-    rig.probe(|cx| ask(cx, APP, 1));
-    tells_of(&mut rig, watch, 60);
-    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)));
-    rig.answer(APP, activated());
-    rig.pass(Duration::ZERO);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    tells_of(&mut rig, watch, 60).nothing();
+    rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
+        .nothing();
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);
     assert_eq!(starts(&mut rig), opening(first(), &[program(60)]));
 }
 
@@ -780,14 +815,13 @@ fn an_item_its_request_does_not_carry_is_refused() {
             identity: "notepad".to_owned(),
         },
     };
-    rig.item(super::APP, watch, process);
-    rig.item(super::APP, watch, Item::Ready);
+    rig.item(super::APP, watch, process).nothing();
+    rig.item(super::APP, watch, Item::Ready).nothing();
     let malformed = Decision::Malformed(outpost, Some(Malformed::Kind));
     assert_eq!(
         std::mem::take(&mut rig.decisions),
         [malformed.clone(), malformed]
     );
-    assert_eq!(rig.took(), [""; 0]);
 }
 
 /// An event whose payload is not the one its kind brings is a broken
@@ -796,14 +830,13 @@ fn an_item_its_request_does_not_carry_is_refused() {
 fn an_event_whose_payload_disagrees_with_its_kind_is_refused() {
     let (mut rig, follow) = super::focus::rig();
     super::focus::first(&mut rig, follow);
-    rig.took();
     rig.decisions.clear();
     let listener = rig.generation(Peer::Listener);
     let bare = fixtures::tell(EventKind::UiaNotification, 9);
-    rig.item(Peer::Listener, follow, Item::Event(Box::new(bare)));
+    rig.item(Peer::Listener, follow, Item::Event(Box::new(bare)))
+        .nothing();
     assert_eq!(
         std::mem::take(&mut rig.decisions),
         [Decision::Malformed(listener, Some(Malformed::Kind))]
     );
-    assert_eq!(rig.took(), [""; 0]);
 }

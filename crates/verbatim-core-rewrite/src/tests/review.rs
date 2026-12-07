@@ -9,6 +9,7 @@ use verbatim_model::peer::Outcome;
 use verbatim_model::peer::batch::{Done, Results, StepOutcome, Waited, WalkEnd};
 use verbatim_model::peer::step::Caret;
 
+use super::Did;
 use super::focus::{JOINED, first, gains, rig};
 use super::settings::{caret, line};
 use super::{APP, Rig, caret_read, ids};
@@ -19,7 +20,7 @@ use crate::{Cx, Decision, FocusNode, HeldRange, Input, NotKept, Review, TextPos}
 
 /// The review position of the committed focus, as a word.
 fn review(rig: &mut Rig) -> &'static str {
-    rig.change(|core| match core.focus().review() {
+    rig.read(|core| match core.focus().review() {
         Some((_, Review::Unset)) => "unset",
         Some((_, Review::Text { .. })) => "text",
         None => "none",
@@ -27,9 +28,10 @@ fn review(rig: &mut Rig) -> &'static str {
 }
 
 /// Has the application read the caret of `focus`, and writes a range there
-/// as `focus`'s review position.
-fn stores_a_range(rig: &mut Rig, focus: FocusNode) {
-    rig.probe(|mut cx: Cx| async move {
+/// as `focus`'s review position. What the caret's read did.
+#[track_caller]
+fn stores_a_range(rig: &mut Rig, focus: FocusNode) -> Did {
+    let asked = rig.probe(|mut cx: Cx| async move {
         let mut question = focus.plan();
         let caret = question.about(|subject| Caret {
             subject,
@@ -46,22 +48,20 @@ fn stores_a_range(rig: &mut Rig, focus: FocusNode) {
         );
         Ok(())
     });
-    assert_eq!(rig.took(), ["ask 40 Caret"]);
-    rig.answer(APP, caret_read());
+    assert_eq!(asked, ["ask 40 Caret"]);
+    rig.answer(APP, caret_read())
 }
 
 /// The committed focus's node, carried out of the job that read it.
 fn focus_node(rig: &mut Rig) -> FocusNode {
-    let focus = rig.does(|cx| cx.read(|core| core.focus().node()));
+    let focus = rig.read(|core| core.focus().node());
     focus.expect("a focus")
 }
 
 /// Whether the application is told Core holds the caret's anchor, as
 /// [`caret_read`] answers it.
 fn holds_anchor(rig: &mut Rig) -> bool {
-    let held = rig.kept(APP).contains(&ids(&[1])[0]);
-    assert_eq!(rig.took(), ["ask 40 Ping"]);
-    held
+    rig.kept(APP).contains(&ids(&[1])[0])
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn each_commit_of_the_same_object_or_another_starts_the_review_position_unset() 
     assert_eq!(review(&mut rig), "unset");
     for number in [1, 4] {
         let focus = focus_node(&mut rig);
-        stores_a_range(&mut rig, focus);
+        stores_a_range(&mut rig, focus).nothing();
         assert_eq!(review(&mut rig), "text");
         assert!(holds_anchor(&mut rig));
         // The same control again, then another.
@@ -95,15 +95,24 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
     let (mut rig, follow) = rig();
     first(&mut rig, follow);
     let older = focus_node(&mut rig);
-    gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
-    stores_a_range(&mut rig, older.clone());
+    assert_eq!(
+        gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "cancel 40 Withdrawn"
+        ]
+    );
+    stores_a_range(&mut rig, older.clone()).nothing();
     assert_eq!(review(&mut rig), "unset");
     assert_eq!(not_focused(&rig), [&Decision::NotFocused(NotKept::Review)]);
     assert!(!holds_anchor(&mut rig));
     // The newer commit's range, then an unset for the older: left, unlogged.
     let newer = focus_node(&mut rig);
-    stores_a_range(&mut rig, newer);
-    rig.does(move |cx| cx.review_to(&older, Review::Unset));
+    stores_a_range(&mut rig, newer).nothing();
+    rig.does(move |cx| cx.review_to(&older, Review::Unset))
+        .nothing();
     assert_eq!(review(&mut rig), "text");
     assert_eq!(not_focused(&rig).len(), 1);
 }
@@ -116,11 +125,13 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
     let (mut rig, follow) = rig();
     first(&mut rig, follow);
     let focus = focus_node(&mut rig);
-    stores_a_range(&mut rig, focus);
+    stores_a_range(&mut rig, focus).nothing();
     assert!(holds_anchor(&mut rig));
-    rig.step(Input::PipeEnded(rig.generation(APP)));
+    rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
+    let serves = ["ask Supervisor Serve Outpost(Pid(40))"];
+    assert_eq!(rig.pass(std::time::Duration::ZERO), serves);
     assert_eq!(review(&mut rig), "none");
-    assert!(rig.change(|core| core.focus().detached()));
+    assert!(rig.read(|core| core.focus().detached()));
 }
 
 /// A caret key moves the caret in the focus, which holds a range as its
@@ -131,21 +142,30 @@ fn after_a_caret_key(follows: bool) -> &'static str {
     rig.up(APP);
     rig.goes_to(&[1]);
     rig.focus_app();
-    rig.does(move |cx| cx.set_setting::<FollowCaret>(follows, &Pressed::fixture()));
+    rig.does(move |cx| cx.set_setting::<FollowCaret>(follows, &Pressed::fixture()))
+        .nothing();
     let focus = focus_node(&mut rig);
-    stores_a_range(&mut rig, focus.clone());
+    stores_a_range(&mut rig, focus.clone()).nothing();
     let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
     let job = editable_text::Job::of(focus, TextUnit::Line, press);
-    rig.step(Input::Pressed(
-        super::keys::held(1, rig.now),
-        Resolved::Runs(job.into()),
-    ));
+    assert_eq!(
+        rig.step(Input::Pressed(
+            super::keys::held(1, rig.now),
+            Resolved::Runs(job.into()),
+        )),
+        ["ask 40 Caret ReadText"]
+    );
     let steps = vec![caret(), line("alpha")];
-    rig.answer(APP, Outcome::Result(Results { steps }));
+    assert_eq!(
+        rig.answer(APP, Outcome::Result(Results { steps })),
+        ["keys held 1", "ask 40 WaitForCaret Caret ReadText"]
+    );
     let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
     let steps = vec![moved, caret(), line("beta")];
-    rig.answer(APP, Outcome::Result(Results { steps }));
-    assert_eq!(rig.took().last().map(String::as_str), Some("say beta"));
+    assert_eq!(
+        rig.answer(APP, Outcome::Result(Results { steps })),
+        ["say beta"]
+    );
     assert!(rig.idle());
     review(&mut rig)
 }

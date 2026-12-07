@@ -10,6 +10,7 @@ use verbatim_model::peer::{Item, Outcome, RequestNumber, fixtures, step};
 use verbatim_model::request::FollowGroup;
 use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State, UtteranceId};
 
+use super::Did;
 use super::front::focus;
 use super::requests::found;
 use super::{APP, OTHER, Rig, activated, at, commit, plan, says, unheld};
@@ -35,7 +36,7 @@ fn rig() -> (Rig, RequestNumber) {
     let desktop = rig.listening();
     rig.up(APP);
     rig.up(OTHER);
-    focus(&mut rig, 1);
+    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
     (rig, desktop)
 }
 
@@ -63,37 +64,43 @@ fn keep(core: &mut Core, place: usize, ticket: Option<Ticket>) {
 }
 
 /// Has the record await a result of `of`. Its request, if it has one.
+#[track_caller]
 fn awaits(rig: &mut Rig, of: Of, place: usize, then: fn() -> Job) -> RequestNumber {
-    rig.does(move |cx| {
+    let did = rig.does(move |cx| {
         unkept(cx, of, then).keep(move |core, ticket| keep(core, place, Some(ticket)));
     });
-    rig.took();
+    assert_eq!(did, asked(of), "{of:?}");
     rig.last(APP)
 }
 
 /// Speech reaches mark `mark` of the utterance `utterance`.
-fn marks(rig: &mut Rig, utterance: u64, mark: u32) {
+#[track_caller]
+fn marks(rig: &mut Rig, utterance: u64, mark: u32) -> Did {
     let utterance = UtteranceId(utterance);
     let listen = rig.last(Peer::Speech);
-    rig.item(Peer::Speech, listen, Item::Mark { utterance, mark });
+    rig.item(Peer::Speech, listen, Item::Mark { utterance, mark })
 }
 
 /// The utterance `utterance` ends.
+#[track_caller]
 fn ends(rig: &mut Rig, utterance: u64) {
     let utterance = UtteranceId(utterance);
     let listen = rig.last(Peer::Speech);
-    rig.item(Peer::Speech, listen, Item::Ended { utterance });
+    rig.item(Peer::Speech, listen, Item::Ended { utterance })
+        .nothing();
 }
 
 /// The watch `watch` tells an event of `kind`.
-fn tells(rig: &mut Rig, watch: RequestNumber, kind: EventKind) {
+#[track_caller]
+fn tells(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
     let tell = fixtures::tell(kind, 7);
-    rig.item(APP, watch, Item::Event(Box::new(tell)));
+    rig.item(APP, watch, Item::Event(Box::new(tell)))
 }
 
 /// The result of `of` comes: of the request `asked`, or of the utterance
 /// `utterance`.
-fn comes(rig: &mut Rig, of: Of, asked: RequestNumber, utterance: u64) {
+#[track_caller]
+fn comes(rig: &mut Rig, of: Of, asked: RequestNumber, utterance: u64) -> Did {
     match of {
         Of::Call => rig.send(rig.generation(APP), fixtures::ended(asked, activated())),
         Of::Watch => tells(rig, asked, EventKind::NameChange),
@@ -104,19 +111,20 @@ fn comes(rig: &mut Rig, of: Of, asked: RequestNumber, utterance: u64) {
 
 /// Keeps the front busy until [`frees`].
 fn holds(rig: &mut Rig) {
-    rig.probe(|mut cx| async move {
-        let _ = cx.ask(&at(OTHER, 1), plan().0).await;
-        Ok(())
-    });
+    assert_eq!(
+        rig.probe(|mut cx| async move {
+            let _ = cx.ask(&at(OTHER, 1), plan().0).await;
+            Ok(())
+        }),
+        ["ask 50 Activate"]
+    );
 }
 
 /// Ends what [`holds`] began, which is all that was done while it held.
 /// What was done then.
 #[track_caller]
-fn frees(rig: &mut Rig) -> Vec<String> {
-    assert_eq!(rig.took(), ["ask 50 Activate"], "only the hold's read");
-    rig.answer(OTHER, activated());
-    rig.took()
+fn frees(rig: &mut Rig) -> Did {
+    rig.answer(OTHER, activated())
 }
 
 /// `did`, and then the cancel of a watch, which outlives the job a result
@@ -139,11 +147,12 @@ fn asked(of: Of) -> &'static [&'static str] {
 }
 
 /// Queues a job that drops the ticket in place `place`.
-fn drops(rig: &mut Rig, place: usize) {
+#[track_caller]
+fn drops(rig: &mut Rig, place: usize) -> Did {
     rig.probe(move |mut cx| async move {
         cx.change(move |core| keep(core, place, None));
         Ok(())
-    });
+    })
 }
 
 fn first() -> Job {
@@ -168,22 +177,31 @@ fn a_ticket_dropped_before_its_job_starts_cancels_the_result() {
     for of in EACH {
         let (mut rig, _) = rig();
         let asked = awaits(&mut rig, of, 0, first);
-        drops(&mut rig, 0);
-        rig.took();
-        comes(&mut rig, of, asked, 1);
-        assert_eq!(rig.took(), [""; 0], "{of:?}, dropped before it came");
+        let cancelled: &[&str] = match of {
+            Of::Call | Of::Watch => &["cancel 40 Withdrawn"],
+            Of::Time | Of::Speech => &[],
+        };
+        assert_eq!(drops(&mut rig, 0), cancelled, "{of:?}");
+        assert_eq!(
+            comes(&mut rig, of, asked, 1),
+            [""; 0],
+            "{of:?}, dropped before it came"
+        );
 
         let asked = awaits(&mut rig, of, 0, first);
         holds(&mut rig);
-        drops(&mut rig, 0);
-        comes(&mut rig, of, asked, 2);
+        drops(&mut rig, 0).nothing();
+        comes(&mut rig, of, asked, 2).nothing();
         let did = and_unwatched(of, &[]);
         assert_eq!(frees(&mut rig), did, "{of:?}, with its job in the line");
 
         let asked = awaits(&mut rig, of, 0, lets_go);
-        comes(&mut rig, of, asked, 3);
         let did = and_unwatched(of, &["say let go"]);
-        assert_eq!(rig.took(), did, "{of:?}, as its job runs");
+        assert_eq!(
+            comes(&mut rig, of, asked, 3),
+            did,
+            "{of:?}, as its job runs"
+        );
     }
 }
 
@@ -196,14 +214,14 @@ fn a_ticket_put_in_anothers_place_cancels_the_older_result() {
         rig.probe(move |mut cx| async move {
             unkept(&mut cx, of, second).keep(|core, ticket| keep(core, 0, Some(ticket)));
             Ok(())
-        });
-        comes(&mut rig, of, older, 1);
+        })
+        .nothing();
+        comes(&mut rig, of, older, 1).nothing();
         // The newer is asked for once the front is free, and the older's
         // watch is cancelled.
         assert_eq!(frees(&mut rig), and_unwatched(of, asked(of)), "{of:?}");
         let newer = rig.last(APP);
-        comes(&mut rig, of, newer, 2);
-        assert_eq!(rig.took(), ["say second"], "{of:?}");
+        assert_eq!(comes(&mut rig, of, newer, 2), ["say second"], "{of:?}");
     }
 }
 
@@ -211,13 +229,12 @@ fn a_ticket_put_in_anothers_place_cancels_the_older_result() {
 fn a_result_that_no_record_keeps_is_cancelled() {
     for of in EACH {
         let (mut rig, _) = rig();
-        rig.does(move |cx| drop(unkept(cx, of, first)));
         let cancelled = matches!(of, Of::Call | Of::Watch).then_some("cancel 40 Withdrawn");
         let did: Vec<_> = asked(of).iter().copied().chain(cancelled).collect();
-        assert_eq!(rig.took(), did, "{of:?}");
+        let unkept = rig.does(move |cx| drop(unkept(cx, of, first)));
+        assert_eq!(unkept, did, "{of:?}");
         let asked = rig.last(APP);
-        comes(&mut rig, of, asked, 1);
-        assert_eq!(rig.took(), [""; 0], "{of:?}");
+        assert_eq!(comes(&mut rig, of, asked, 1), [""; 0], "{of:?}");
     }
 }
 
@@ -229,9 +246,9 @@ fn dropping_one_ticket_leaves_anothers_job_in_the_line() {
             let older = awaits(&mut rig, of, 0, first);
             let newer = awaits(&mut rig, of, 1, second);
             holds(&mut rig);
-            drops(&mut rig, dropped);
-            comes(&mut rig, of, older, 1);
-            comes(&mut rig, of, newer, 2);
+            drops(&mut rig, dropped).nothing();
+            comes(&mut rig, of, older, 1).nothing();
+            comes(&mut rig, of, newer, 2).nothing();
             let did = and_unwatched(of, &[left]);
             assert_eq!(frees(&mut rig), did, "{of:?}, {dropped} dropped");
         }
@@ -247,24 +264,23 @@ fn results_keep_their_order_and_survive_newer_jobs() {
         let older = awaits(&mut rig, of, 0, first);
         let newer = awaits(&mut rig, Of::Call, 1, second);
         holds(&mut rig);
-        comes(&mut rig, of, older, 1);
-        comes(&mut rig, Of::Call, newer, 2);
-        unheld(&mut rig, says("command"));
-        rig.tell(desktop, EventKind::UiaFocus, 1);
+        comes(&mut rig, of, older, 1).nothing();
+        comes(&mut rig, Of::Call, newer, 2).nothing();
+        unheld(&mut rig, says("command")).nothing();
+        rig.tell(desktop, EventKind::UiaFocus, 1).nothing();
         if of == Of::Watch {
-            tells(&mut rig, older, EventKind::ValueChange);
+            tells(&mut rig, older, EventKind::ValueChange).nothing();
         }
         let mut said = vec!["say first", "say second", "say command"];
         let read = "ask Listener Read Ancestors";
         assert_eq!(frees(&mut rig), [&said[..], &[read]].concat(), "{of:?}");
         // The focus job reads the focus's element, which is gone.
-        assert_eq!(rig.took(), [""; 0]);
-        rig.answer(Peer::Listener, Outcome::NotThere);
         said.clear();
         if of == Of::Watch {
             said.push("say first");
         }
-        assert_eq!(rig.took(), said, "{of:?}");
+        let gone = rig.answer(Peer::Listener, Outcome::NotThere);
+        assert_eq!(gone, said, "{of:?}");
     }
 }
 
@@ -277,9 +293,10 @@ fn a_pump_ends_though_a_dropped_ticket_took_out_what_it_waited_for() {
         cx.run_pending(&Pressed::fixture()).await;
         cx.say("resumed");
         Ok(())
-    });
-    drops(&mut rig, 0);
-    comes(&mut rig, Of::Call, asked, 1);
+    })
+    .nothing();
+    drops(&mut rig, 0).nothing();
+    comes(&mut rig, Of::Call, asked, 1).nothing();
     assert_eq!(frees(&mut rig), ["say resumed"]);
     assert!(rig.idle());
 }
@@ -299,12 +316,13 @@ fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
                     crate::KeySpeech::Untouched,
                     false,
                 );
-                rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)));
+                rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)))
+                    .nothing();
             };
             if pressed_first {
                 press(&mut rig);
             }
-            comes(&mut rig, of, asked, 1);
+            comes(&mut rig, of, asked, 1).nothing();
             if !pressed_first {
                 press(&mut rig);
             }
@@ -316,13 +334,16 @@ fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
 
 /// Says three marks, numbered from `first`, and text after each.
 fn says_marks(rig: &mut Rig, first: u64) {
-    rig.does(move |cx| {
-        let speech = Speech::at_mark(probe::spoken(first)).then("one");
-        let speech = speech.then_mark(probe::spoken(first + 1)).then("two");
-        let speech = speech.then_mark(probe::spoken(first + 2));
-        cx.say_marked(speech)
-            .keep(move |core, speech| core.features.probe.keep_speech(first + 2, speech));
-    });
+    assert_eq!(
+        rig.does(move |cx| {
+            let speech = Speech::at_mark(probe::spoken(first)).then("one");
+            let speech = speech.then_mark(probe::spoken(first + 1)).then("two");
+            let speech = speech.then_mark(probe::spoken(first + 2));
+            cx.say_marked(speech)
+                .keep(move |core, speech| core.features.probe.keep_speech(first + 2, speech));
+        }),
+        ["say onetwo"]
+    );
 }
 
 #[test]
@@ -330,12 +351,12 @@ fn marks_run_their_jobs_in_order_with_those_the_voice_skipped() {
     let (mut rig, _) = rig();
     says_marks(&mut rig, 10);
     for mark in 0..3 {
-        marks(&mut rig, 1, mark);
+        marks(&mut rig, 1, mark).nothing();
         assert_eq!(rig.woke(), [Woke::Spoken(10 + u64::from(mark))]);
     }
     says_marks(&mut rig, 20);
     for woke in [&[20, 21, 22].map(Woke::Spoken)[..], &[]] {
-        marks(&mut rig, 2, 2);
+        marks(&mut rig, 2, 2).nothing();
         assert_eq!(rig.woke(), woke);
     }
 }
@@ -365,31 +386,34 @@ fn speech_in_parts_comes_after_its_mark() {
         },
     ];
     assert_eq!(parts.collect::<Vec<_>>(), expected);
-    marks(&mut rig, 1, 0);
+    marks(&mut rig, 1, 0).nothing();
     assert_eq!(rig.woke(), [Woke::Spoken(5)]);
 }
 
 #[test]
 fn speech_with_nothing_in_it_is_not_sent() {
     let mut rig = Rig::new();
-    rig.does(|cx| {
-        cx.say("");
-        cx.say(String::new());
-        cx.say([]);
-        cx.say(Vec::new());
-        cx.say([Span::label(""), Span::value("")]);
-        cx.say([Span::label(""), Span::state(State::Selected)]);
-    });
-    assert_eq!(rig.took(), ["say "], "the state alone");
+    assert_eq!(
+        rig.does(|cx| {
+            cx.say("");
+            cx.say(String::new());
+            cx.say([]);
+            cx.say(Vec::new());
+            cx.say([Span::label(""), Span::value("")]);
+            cx.say([Span::label(""), Span::state(State::Selected)]);
+        }),
+        ["say "],
+        "the state alone"
+    );
 }
 
 #[test]
 fn speech_cut_off_drops_the_marks_it_did_not_reach() {
     let (mut rig, _) = rig();
     says_marks(&mut rig, 10);
-    marks(&mut rig, 1, 0);
+    marks(&mut rig, 1, 0).nothing();
     ends(&mut rig, 1);
-    marks(&mut rig, 1, 2);
+    marks(&mut rig, 1, 2).nothing();
     assert_eq!(rig.woke(), [Woke::Spoken(10)]);
     assert_eq!(rig.driver.dump().utterances(), 0);
 }
@@ -398,9 +422,8 @@ fn speech_cut_off_drops_the_marks_it_did_not_reach() {
 fn a_marks_job_in_the_line_runs_though_its_speech_ends() {
     let (mut rig, _) = rig();
     says_marks(&mut rig, 10);
-    assert_eq!(rig.took(), ["say onetwo"]);
     holds(&mut rig);
-    marks(&mut rig, 1, 2);
+    marks(&mut rig, 1, 2).nothing();
     ends(&mut rig, 1);
     assert_eq!(frees(&mut rig), [""; 0]);
     assert_eq!(rig.woke(), [10, 11, 12].map(Woke::Spoken));
@@ -409,15 +432,16 @@ fn a_marks_job_in_the_line_runs_though_its_speech_ends() {
 #[test]
 fn a_ticket_dropped_between_two_marks_forgets_the_second() {
     let (mut rig, _) = rig();
-    rig.does(|cx| {
-        let speech = Speech::at_mark(lets_go()).then("one").then_mark(first());
-        cx.say_marked(speech)
-            .keep(|core, speech| keep(core, 0, Some(speech)));
-    });
-    rig.took();
-    marks(&mut rig, 1, 0);
-    marks(&mut rig, 1, 1);
-    assert_eq!(rig.took(), ["say let go"]);
+    assert_eq!(
+        rig.does(|cx| {
+            let speech = Speech::at_mark(lets_go()).then("one").then_mark(first());
+            cx.say_marked(speech)
+                .keep(|core, speech| keep(core, 0, Some(speech)));
+        }),
+        ["say one"]
+    );
+    assert_eq!(marks(&mut rig, 1, 0), ["say let go"]);
+    marks(&mut rig, 1, 1).nothing();
 }
 
 /// Both jobs wait as the first starts.
@@ -431,7 +455,7 @@ fn a_ticket_dropped_by_one_of_its_jobs_removes_the_others() {
         EventKind::ValueChange,
         EventKind::StateChange,
     ] {
-        tells(&mut rig, watch, kind);
+        tells(&mut rig, watch, kind).nothing();
     }
     assert_eq!(frees(&mut rig), ["say let go", "cancel 40 Withdrawn"]);
 }
@@ -441,23 +465,27 @@ fn two_utterances_each_get_their_own_marks() {
     let (mut rig, _) = rig();
     says_marks(&mut rig, 10);
     says_marks(&mut rig, 20);
-    marks(&mut rig, 1, 1);
-    marks(&mut rig, 2, 0);
-    marks(&mut rig, 1, 2);
-    marks(&mut rig, 2, 2);
+    marks(&mut rig, 1, 1).nothing();
+    marks(&mut rig, 2, 0).nothing();
+    marks(&mut rig, 1, 2).nothing();
+    marks(&mut rig, 2, 2).nothing();
     assert_eq!(rig.woke(), [10, 11, 20, 12, 21, 22].map(Woke::Spoken));
 }
 
 #[test]
 fn another_node_in_the_records_place_ends_the_watch_of_the_last() {
     let (mut rig, _) = rig();
-    rig.probe(|mut cx: Cx| async move {
-        let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
-        let found = cx.ask(&at(APP, 1), read).await?;
-        commit(&mut cx, found.node);
-        Ok(())
-    });
-    rig.took();
-    rig.answer(APP, found(2));
-    assert_eq!(rig.took(), ["ask 40 Follow", "cancel 40 Withdrawn"]);
+    assert_eq!(
+        rig.probe(|mut cx: Cx| async move {
+            let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture())).with_node();
+            let found = cx.ask(&at(APP, 1), read).await?;
+            commit(&mut cx, found.node);
+            Ok(())
+        }),
+        ["ask 40 Read"]
+    );
+    assert_eq!(
+        rig.answer(APP, found(2)),
+        ["ask 40 Follow", "cancel 40 Withdrawn"]
+    );
 }

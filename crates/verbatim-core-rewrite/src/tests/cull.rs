@@ -15,6 +15,7 @@ use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, Proper
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
 
+use super::Did;
 use super::Rig;
 use super::focus::{JOINED, control, finds, focuses, gains, identified};
 use crate::probe::{self, EntryScript};
@@ -57,10 +58,11 @@ fn rig() -> (Rig, RequestNumber) {
 }
 
 /// The speech process ends `utterance`.
-fn ends(rig: &mut Rig, utterance: u64) {
+#[track_caller]
+fn ends(rig: &mut Rig, utterance: u64) -> Did {
     let listen = rig.last(Peer::Speech);
     let utterance = UtteranceId(utterance);
-    rig.item(Peer::Speech, listen, Item::Ended { utterance });
+    rig.item(Peer::Speech, listen, Item::Ended { utterance })
 }
 
 /// How many focus utterances Core keeps a subject of, and how many
@@ -108,28 +110,23 @@ fn a_focus_that_leaves_the_line_culls_the_old_focus_speech_before_its_own() {
     assert_eq!(did, joined(Some("cull 3"), &["say c5", "say c4"]));
     // Utterance 3 keeps its subject until its `Ended`; 6 is the new focus's.
     assert_eq!(kept(&rig), (2, 2));
-    ends(&mut rig, 3);
+    ends(&mut rig, 3).nothing();
     assert_eq!(kept(&rig), (1, 1));
 }
 
-/// NVDA keeps the speech of an ancestor of the focus (`isAncestorOfCurrentFocus`).
+/// NVDA keeps the speech of an ancestor of the focus
+/// (`isAncestorOfCurrentFocus`), and of the focus itself (`isLastFocusObj`):
+/// a focus inside the old one, and the same control committed again.
 #[test]
-fn a_focus_inside_the_old_focus_keeps_its_speech() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
-    let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(0)), 4);
-    assert_eq!(did, joined(None, &["say c4"]));
-    assert_eq!(kept(&rig), (2, 2));
-}
-
-/// NVDA keeps the speech of the focus itself (`isLastFocusObj`).
-#[test]
-fn the_same_control_committed_again_keeps_its_speech() {
-    let (mut rig, follow) = rig();
-    first(&mut rig, follow);
-    let did = gains(&mut rig, follow, 1, (&[], WalkEnd::Met(1)), 1);
-    assert_eq!(did, joined(None, &["say c1"]));
-    assert_eq!(kept(&rig), (2, 2));
+fn a_focus_inside_the_old_focus_or_the_same_control_again_keeps_its_speech() {
+    for (number, met) in [(4, 0), (1, 1)] {
+        let (mut rig, follow) = rig();
+        first(&mut rig, follow);
+        let did = gains(&mut rig, follow, number, (&[], WalkEnd::Met(met)), number);
+        let said = format!("say c{number}");
+        assert_eq!(did, joined(None, &[&said]), "{number}");
+        assert_eq!(kept(&rig), (2, 2), "{number}");
+    }
 }
 
 /// A cut has already ended every utterance a cull would name.
@@ -148,7 +145,7 @@ fn a_commit_that_cuts_culls_nothing_and_its_subjects_stay_until_they_end() {
     ];
     assert_eq!(did, said);
     assert_eq!(kept(&rig), (2, 2));
-    ends(&mut rig, 3);
+    ends(&mut rig, 3).nothing();
     assert_eq!(kept(&rig), (1, 1));
 }
 
@@ -158,17 +155,27 @@ fn a_commit_that_cuts_culls_nothing_and_its_subjects_stay_until_they_end() {
 fn an_utterance_culled_is_named_until_its_end_arrives() {
     let (mut rig, follow) = rig();
     first(&mut rig, follow);
-    gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
+    assert_eq!(
+        gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "cull 3",
+            "say c4",
+            "cancel 40 Withdrawn"
+        ]
+    );
     // Utterance 3 is c1's, 4 is c4's; the walk from 6 meets control 2,
     // place 1 of the line 4, 2, 3.
     let did = gains(&mut rig, follow, 6, (&[], WalkEnd::Met(1)), 6);
     assert_eq!(did, joined(Some("cull 3 4"), &["say c6"]));
-    ends(&mut rig, 3);
-    ends(&mut rig, 4);
+    ends(&mut rig, 3).nothing();
+    ends(&mut rig, 4).nothing();
     let did = gains(&mut rig, follow, 7, (&[], WalkEnd::Met(1)), 7);
     assert_eq!(did, joined(Some("cull 5"), &["say c7"]));
-    ends(&mut rig, 5);
-    ends(&mut rig, 6);
+    ends(&mut rig, 5).nothing();
+    ends(&mut rig, 6).nothing();
     assert_eq!(kept(&rig), (0, 0));
 }
 
@@ -182,17 +189,38 @@ fn empty_speech_and_speech_about_an_older_commit_have_no_subject() {
     let older = HANDLE
         .with_borrow(Clone::clone)
         .expect("the focus was lent");
-    rig.does(move |cx| cx.say_about(&older, ""));
-    assert_eq!(rig.took(), Vec::<String>::new());
-    gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
+    rig.does(move |cx| cx.say_about(&older, "")).nothing();
+    assert_eq!(
+        gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "cull 3",
+            "say c4",
+            "cancel 40 Withdrawn"
+        ]
+    );
     let older = HANDLE
         .with_borrow(Clone::clone)
         .expect("the focus was lent");
-    gains(&mut rig, follow, 6, (&[], WalkEnd::Met(1)), 6);
+    assert_eq!(
+        gains(&mut rig, follow, 6, (&[], WalkEnd::Met(1)), 6),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "cull 3 4",
+            "say c6",
+            "cancel 40 Withdrawn"
+        ]
+    );
     assert_eq!(kept(&rig), (3, 3));
     // `older` names c4's commit, which is no longer held.
-    rig.does(move |cx| cx.say_about(&older, "late"));
-    assert_eq!(rig.took(), ["say late"]);
+    assert_eq!(
+        rig.does(move |cx| cx.say_about(&older, "late")),
+        ["say late"]
+    );
     assert_eq!(kept(&rig), (3, 3));
 }
 
@@ -209,7 +237,8 @@ fn unidentified(number: u64) -> NodeRead {
 
 /// The listener answers the focus job's read: `read`, and `ancestors`,
 /// nearest first, to `end`.
-fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: WalkEnd) {
+#[track_caller]
+fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: WalkEnd) -> Did {
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(Done::Ancestors(Ancestry {
@@ -218,7 +247,7 @@ fn hears_read(rig: &mut Rig, read: NodeRead, ancestors: Vec<NodeRead>, end: Walk
             probes: Vec::new(),
         })),
     ];
-    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+    rig.answer(Peer::Listener, Outcome::Result(Results { steps }))
 }
 
 /// A control with no identity is never current: nothing can show the new
@@ -229,9 +258,14 @@ fn speech_about_a_focus_with_no_identity_is_culled_at_the_next_commit() {
     let (mut rig, follow) = rig();
     first(&mut rig, follow);
     // Control 8, with no identity, inside control 1.
-    focuses(&mut rig, follow, 8, 1);
-    hears_read(&mut rig, unidentified(8), Vec::new(), WalkEnd::Met(0));
-    finds(&mut rig, 8, 1);
+    let mut did = focuses(&mut rig, follow, 8, 1);
+    did.push(hears_read(
+        &mut rig,
+        unidentified(8),
+        Vec::new(),
+        WalkEnd::Met(0),
+    ));
+    did.push(finds(&mut rig, 8, 1));
     // Its node is not found: its identity is not the one the application
     // reports.
     let unfound = [
@@ -240,7 +274,7 @@ fn speech_about_a_focus_with_no_identity_is_culled_at_the_next_commit() {
         "say c8",
         "cancel 40 Withdrawn",
     ];
-    assert_eq!(rig.took(), unfound);
+    assert_eq!(did, unfound);
     assert_eq!(kept(&rig), (2, 2));
     // Control 1 again: c8's speech, utterance 4, is culled.
     // The unfound focus had no watch to cancel.
@@ -295,31 +329,46 @@ type Read = (Role, bool);
 /// Control 1, read as `item`, focused in a window, control 3, with control
 /// 2, a popup menu read as `menu`, between them when `under`; then control
 /// 2 focused, read as `menu`: what the second commit did.
-fn item_then(item: Read, under: bool, menu: Read) -> Vec<String> {
+fn item_then(item: Read, under: bool, menu: Read) -> Did {
     let (mut rig, follow) = rig();
-    focuses(&mut rig, follow, 1, 1);
+    assert_eq!(
+        focuses(&mut rig, follow, 1, 1),
+        ["ask Listener Read Ancestors"]
+    );
     let mut ancestors = vec![control(3, 1)];
     if under {
         ancestors.insert(0, menu_control(2, Role::Menu, menu.1));
     }
-    hears_read(
-        &mut rig,
-        menu_control(1, item.0, item.1),
-        ancestors,
-        WalkEnd::Top,
+    assert_eq!(
+        hears_read(
+            &mut rig,
+            menu_control(1, item.0, item.1),
+            ancestors,
+            WalkEnd::Top,
+        ),
+        ["ask 40 Read"]
     );
-    finds(&mut rig, 1, 1);
-    rig.took();
+    // The first commit cuts and says the line, watching the item if it is an
+    // element.
+    let watched = (!item.1).then_some("ask 40 Follow");
+    let menu_said = under.then_some("say c2");
+    let first: Vec<_> = watched
+        .into_iter()
+        .chain(["cut", "say c3"])
+        .chain(menu_said)
+        .chain(["say c1"])
+        .collect();
+    assert_eq!(finds(&mut rig, 1, 1), first);
     // The walk meets the window, the last entry a walk can stop at, which
     // follows each UI Automation element of the line.
     let uia = [!item.1, under && !menu.1];
     let window = uia.into_iter().filter(|it| *it).count();
     let window = u32::try_from(window).expect("a small number");
-    focuses(&mut rig, follow, 2, 1);
+    let mut did = focuses(&mut rig, follow, 2, 1);
     let read = menu_control(2, menu.0, menu.1);
-    hears_read(&mut rig, read, Vec::new(), WalkEnd::Met(window));
-    finds(&mut rig, 2, 1);
-    rig.took()
+    did.push(hears_read(&mut rig, read, Vec::new(), WalkEnd::Met(window)));
+    did.push(finds(&mut rig, 2, 1));
+    did
 }
 
 /// The second commit of [`item_then`], whose focus's node is not found,
@@ -333,43 +382,56 @@ const ITEM: Read = (Role::MenuItem, true);
 const MENU: Read = (Role::Menu, true);
 
 /// NVDA keeps a submenu's item announced before its menu is focused
-/// (`isMenuItemOfCurrentFocus`, NVDA issues 12624 and 14550).
+/// (`isMenuItemOfCurrentFocus`, NVDA issues 12624 and 14550), and culls it
+/// when any condition fails: the old focus a menu item, the new a popup menu
+/// above it, and both MSAA objects.
 #[test]
-fn an_msaa_menu_items_speech_is_kept_when_its_popup_menu_is_focused() {
-    assert_eq!(item_then(ITEM, true, MENU), unfound(&["say c2"]));
-}
-
-/// The new focus must be a popup menu.
-#[test]
-fn a_menu_items_speech_is_culled_when_another_role_above_it_is_focused() {
-    let list = (Role::List, true);
-    assert_eq!(item_then(ITEM, true, list), unfound(&["cull 3", "say c2"]));
-}
-
-/// The old focus must be a menu item.
-#[test]
-fn another_roles_speech_is_culled_when_a_popup_menu_above_it_is_focused() {
-    let item = (Role::ListItem, true);
-    assert_eq!(item_then(item, true, MENU), unfound(&["cull 3", "say c2"]));
-}
-
-/// The popup menu must be an ancestor of the old focus.
-#[test]
-fn a_menu_items_speech_is_culled_when_a_popup_menu_not_above_it_is_focused() {
-    assert_eq!(item_then(ITEM, false, MENU), unfound(&["cull 2", "say c2"]));
-}
-
-/// NVDA's rule is for MSAA objects only: the item, and the menu.
-#[test]
-fn a_menu_items_speech_is_culled_unless_both_are_msaa_objects() {
-    let item = (Role::MenuItem, false);
-    let mut culled = unfound(&["cull 3", "say c2"]);
+fn an_msaa_menu_items_speech_is_kept_only_when_its_popup_menu_is_focused() {
     // The item, an element, was found and watched.
-    culled.push("cancel 40 Withdrawn".to_owned());
-    assert_eq!(item_then(item, true, MENU), culled);
-    let menu = (Role::Menu, false);
+    let mut element_culled = unfound(&["cull 3", "say c2"]);
+    element_culled.push("cancel 40 Withdrawn".to_owned());
     // The menu, an element, is found and watched.
     let [read, find, follow, _] = JOINED;
-    let culled = [read, find, follow, "cull 3", "say c2"];
-    assert_eq!(item_then(ITEM, true, menu), culled);
+    let menu_culled = [read, find, follow, "cull 3", "say c2"].map(str::to_owned);
+    let cases = [
+        ("kept", ITEM, true, MENU, unfound(&["say c2"])),
+        (
+            "another role focused",
+            ITEM,
+            true,
+            (Role::List, true),
+            unfound(&["cull 3", "say c2"]),
+        ),
+        (
+            "not a menu item",
+            (Role::ListItem, true),
+            true,
+            MENU,
+            unfound(&["cull 3", "say c2"]),
+        ),
+        (
+            "the menu not above it",
+            ITEM,
+            false,
+            MENU,
+            unfound(&["cull 2", "say c2"]),
+        ),
+        (
+            "the item an element",
+            (Role::MenuItem, false),
+            true,
+            MENU,
+            element_culled,
+        ),
+        (
+            "the menu an element",
+            ITEM,
+            true,
+            (Role::Menu, false),
+            menu_culled.to_vec(),
+        ),
+    ];
+    for (case, item, above, menu, said) in cases {
+        assert_eq!(item_then(item, above, menu), said, "{case}");
+    }
 }

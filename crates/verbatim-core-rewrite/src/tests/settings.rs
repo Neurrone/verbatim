@@ -13,6 +13,7 @@ use verbatim_model::peer::{Item, Outcome, RequestNumber, Running, fixtures};
 use verbatim_model::request::ProgramOf;
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 
+use super::Did;
 use super::focus::{control, finds, focuses, rig};
 use super::{APP, Rig};
 use crate::commands::{Pressed, Resolved, SayAllAtPress, SayAllMode, SkimReading};
@@ -53,10 +54,11 @@ fn words(echo: TypingEcho) -> Profile {
 }
 
 /// The listener tells of process `pid`, named `identity`.
-fn process(rig: &mut Rig, follow: RequestNumber, pid: u32, identity: &str) {
+#[track_caller]
+fn process(rig: &mut Rig, follow: RequestNumber, pid: u32, identity: &str) -> Did {
     let running = opened(identity, u64::from(pid));
     let pid = Pid(pid);
-    rig.item(Peer::Listener, follow, Item::Process { pid, running });
+    rig.item(Peer::Listener, follow, Item::Process { pid, running })
 }
 
 /// The listener tells that process `pid` exited.
@@ -65,7 +67,8 @@ fn exited(rig: &mut Rig, follow: RequestNumber, pid: u32) {
         Peer::Listener,
         follow,
         Item::ProcessExited { pid: Pid(pid) },
-    );
+    )
+    .nothing();
 }
 
 /// Control `number` in a window of process `pid`, which serves it.
@@ -79,9 +82,9 @@ fn in_process(number: u64, pid: u32) -> NodeRead {
 /// A focus on control `number`, in a window of `pids[0]`, whose ancestors,
 /// nearest first, are in windows of the rest, walked to the top: what Core
 /// did.
-fn commit(rig: &mut Rig, follow: RequestNumber, number: u64, pids: &[u32]) -> Vec<String> {
-    rig.took();
-    focuses(rig, follow, number, 1);
+#[track_caller]
+fn commit(rig: &mut Rig, follow: RequestNumber, number: u64, pids: &[u32]) -> Did {
+    let mut did = focuses(rig, follow, number, 1);
     let ancestors = (1..)
         .zip(&pids[1..])
         .map(|(at, pid)| in_process(number * 10 + at, *pid));
@@ -93,17 +96,14 @@ fn commit(rig: &mut Rig, follow: RequestNumber, number: u64, pids: &[u32]) -> Ve
             probes: Vec::new(),
         })),
     ];
-    let mut did = rig.took();
-    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
-    did.extend(rig.took());
-    finds(rig, number, 1);
-    did.extend(rig.took());
+    did.push(rig.answer(Peer::Listener, Outcome::Result(Results { steps })));
+    did.push(finds(rig, number, 1));
     did
 }
 
 /// The stack now.
 fn layers(rig: &mut Rig) -> Stack {
-    rig.change(|core| core.stack())
+    rig.read(|core| core.stack())
 }
 
 /// What a focus's commit does, with the stack it tells, if any, in order
@@ -130,7 +130,7 @@ fn with_programs(apps: &[(&str, Profile)]) -> (Rig, RequestNumber) {
         (52, "Notepad"),
         (53, "wordpad"),
     ] {
-        process(&mut rig, follow, pid, identity);
+        process(&mut rig, follow, pid, identity).nothing();
     }
     let apps: Vec<_> = apps
         .iter()
@@ -140,8 +140,8 @@ fn with_programs(apps: &[(&str, Profile)]) -> (Rig, RequestNumber) {
         for (it, trigger, values) in apps {
             core.add_profile(it, values, vec![trigger]);
         }
-    });
-    rig.took();
+    })
+    .nothing();
     (rig, follow)
 }
 
@@ -205,19 +205,32 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
         ("notepad", words(TypingEcho::Always)),
         ("wordpad", words(TypingEcho::Off)),
     ]);
-    rig.change(|core| {
-        core.add_profile(name("mine"), Profile::default(), Vec::new());
-        core.choose_profile(Some(name("mine"))).expect("a profile");
-    });
-    commit(&mut rig, follow, 1, &[50]);
+    assert_eq!(
+        rig.change(|core| {
+            core.add_profile(name("mine"), Profile::default(), Vec::new());
+            core.choose_profile(Some(name("mine"))).expect("a profile");
+        }),
+        ["profiles mine"]
+    );
+    assert_eq!(
+        commit(&mut rig, follow, 1, &[50]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles mine notepad",
+            "cut"
+        ]
+    );
     assert_eq!(layers(&mut rig), stack(&["mine", "notepad"]));
     // Notepad's profile gives it: nothing is written.
     let write = |rig: &mut Rig, echo| {
-        rig.does(move |cx| cx.set_setting::<SpeakTypedWords>(echo, &Pressed::fixture()));
+        rig.does(move |cx| cx.set_setting::<SpeakTypedWords>(echo, &Pressed::fixture()))
+            .nothing();
     };
     write(&mut rig, TypingEcho::Always);
     let values = |rig: &mut Rig| {
-        rig.change(|core| {
+        rig.read(|core| {
             let (base, profiles) = core.settings.values();
             (
                 base.clone(),
@@ -237,7 +250,17 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
         (base.clone(), profiles.clone(), TypingEcho::Always)
     );
     // So in WordPad its own profile's value is read.
-    commit(&mut rig, follow, 2, &[53]);
+    assert_eq!(
+        commit(&mut rig, follow, 2, &[53]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles mine wordpad",
+            "cut",
+            "cancel 40 Withdrawn"
+        ]
+    );
     assert_eq!(
         values(&mut rig),
         (base.clone(), profiles.clone(), TypingEcho::Off)
@@ -250,8 +273,21 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
         (base.clone(), profiles.clone(), TypingEcho::EditControls)
     );
     // With no profile in force, into the base.
-    rig.change(|core| core.choose_profile(None).expect("none"));
-    commit(&mut rig, follow, 3, &[51]);
+    assert_eq!(
+        rig.change(|core| core.choose_profile(None).expect("none")),
+        ["profiles wordpad"]
+    );
+    assert_eq!(
+        commit(&mut rig, follow, 3, &[51]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles ",
+            "cut",
+            "cancel 40 Withdrawn"
+        ]
+    );
     write(&mut rig, TypingEcho::Always);
     let base = base.with::<SpeakTypedWords>(TypingEcho::Always);
     assert_eq!(values(&mut rig), (base, profiles, TypingEcho::Always));
@@ -267,14 +303,14 @@ fn every_entry_of_the_line_names_a_layer_the_focuss_program_first_each_once() {
     let did = commit(&mut rig, follow, 1, &[50, 51, 52]);
     assert_eq!(did, committed(Some("profiles notepad explorer"), false));
     assert_eq!(
-        rig.change(|core| core.setting::<SpeakTypedWords>()),
+        rig.read(|core| core.setting::<SpeakTypedWords>()),
         TypingEcho::Always
     );
     // Explorer, in Notepad: the line's order decides.
     let did = commit(&mut rig, follow, 2, &[51, 50]);
     assert_eq!(did, committed(Some("profiles explorer notepad"), true));
     assert_eq!(
-        rig.change(|core| core.setting::<SpeakTypedWords>()),
+        rig.read(|core| core.setting::<SpeakTypedWords>()),
         TypingEcho::Off
     );
 }
@@ -285,12 +321,13 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
         ("cmd", words(TypingEcho::Always)),
         ("conhost", words(TypingEcho::Off)),
     ]);
-    process(&mut rig, follow, 70, "conhost");
-    process(&mut rig, follow, 71, "cmd");
-    rig.took();
+    process(&mut rig, follow, 70, "conhost").nothing();
+    process(&mut rig, follow, 71, "cmd").nothing();
     // The console host serves the window; Windows names cmd its owner.
-    rig.took();
-    focuses(&mut rig, follow, 1, 1);
+    assert_eq!(
+        focuses(&mut rig, follow, 1, 1),
+        ["ask Listener Read Ancestors"]
+    );
     let mut read = in_process(1, 70);
     read.window.program = ProgramOf::Owner(Pid(71));
     let steps = vec![
@@ -301,8 +338,14 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
             probes: Vec::new(),
         })),
     ];
-    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
-    finds(&mut rig, 1, 1);
+    assert_eq!(
+        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        ["ask 40 Read"]
+    );
+    assert_eq!(
+        finds(&mut rig, 1, 1),
+        ["ask 40 Follow", "profiles cmd", "cut"]
+    );
     assert_eq!(layers(&mut rig), stack(&["cmd"]));
 }
 
@@ -324,10 +367,19 @@ fn a_process_id_used_again_enters_its_new_names_trigger() {
         ("notepad", words(TypingEcho::Always)),
         ("calc", words(TypingEcho::Off)),
     ]);
-    commit(&mut rig, follow, 1, &[50]);
+    assert_eq!(
+        commit(&mut rig, follow, 1, &[50]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles notepad",
+            "cut"
+        ]
+    );
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     exited(&mut rig, follow, 50);
-    process(&mut rig, follow, 50, "calc");
+    process(&mut rig, follow, 50, "calc").nothing();
     let did = commit(&mut rig, follow, 2, &[50]);
     assert_eq!(did, committed(Some("profiles calc"), true));
 }
@@ -338,8 +390,8 @@ fn a_program_whose_name_was_never_told_enters_none() {
     // Process 54 is never told; 55 is told with no name, as one Windows lets
     // no one open. The program whose reader told the focus, 40, is Notepad,
     // which names neither window.
-    process(&mut rig, follow, 55, "");
-    process(&mut rig, follow, 40, "notepad");
+    process(&mut rig, follow, 55, "").nothing();
+    process(&mut rig, follow, 40, "notepad").nothing();
     let did = commit(&mut rig, follow, 1, &[54, 55]);
     assert_eq!(did, committed(None, false));
     assert_eq!(layers(&mut rig), stack(&[]));
@@ -348,9 +400,17 @@ fn a_program_whose_name_was_never_told_enters_none() {
 #[test]
 fn a_profile_stays_in_force_after_its_process_ends_until_the_next_commit() {
     let (mut rig, follow) = with_programs(&[("notepad", words(TypingEcho::Always))]);
-    commit(&mut rig, follow, 1, &[50]);
+    assert_eq!(
+        commit(&mut rig, follow, 1, &[50]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles notepad",
+            "cut"
+        ]
+    );
     exited(&mut rig, follow, 50);
-    assert_eq!(rig.took(), Vec::<String>::new());
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     let did = commit(&mut rig, follow, 2, &[51]);
     assert_eq!(did, committed(Some("profiles "), true));
@@ -363,17 +423,28 @@ fn a_fixture_commit_names_no_program() {
         ("notepad", words(TypingEcho::Always)),
         ("wordpad", words(TypingEcho::Off)),
     ]);
-    commit(&mut rig, follow, 1, &[50]);
+    assert_eq!(
+        commit(&mut rig, follow, 1, &[50]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles notepad",
+            "cut"
+        ]
+    );
     // A window of WordPad's, whose name only the program record holds.
     let wordpad = verbatim_model::request::NodeWindow {
         process: Some(Pid(53)),
         program: ProgramOf::Owner(Pid(53)),
         ..verbatim_model::peer::fixtures::window(2)
     };
-    rig.change(move |core| core.commit_focus_fixture(None, wordpad));
+    assert_eq!(
+        rig.change(move |core| core.commit_focus_fixture(None, wordpad)),
+        ["profiles ", "cancel 40 Withdrawn"]
+    );
     // It enters no program's profile, and its change is told as any
     // change in turn is.
-    assert_eq!(rig.took(), ["profiles ", "cancel 40 Withdrawn"]);
     assert_eq!(layers(&mut rig), stack(&[]));
 }
 
@@ -383,19 +454,27 @@ fn with_verbatim() -> (Rig, RequestNumber) {
         ("notepad", words(TypingEcho::Always)),
         ("verbatim", words(TypingEcho::Off)),
     ]);
-    process(&mut rig, follow, 60, "verbatim");
-    rig.took();
+    process(&mut rig, follow, 60, "verbatim").nothing();
     (rig, follow)
 }
 
 fn hold(rig: &mut Rig) -> Hold {
-    rig.change(|core| core.settings.hold().clone())
+    rig.read(|core| core.settings.hold().clone())
 }
 
 #[test]
 fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
     let (mut rig, follow) = with_verbatim();
-    commit(&mut rig, follow, 1, &[50, 51]);
+    assert_eq!(
+        commit(&mut rig, follow, 1, &[50, 51]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles notepad",
+            "cut"
+        ]
+    );
     // The settings window, opened from Notepad, keeps Notepad's profile.
     assert_eq!(commit(&mut rig, follow, 2, &[60]), committed(None, true));
     let held = Hold::Held {
@@ -415,8 +494,26 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
 #[test]
 fn leaving_verbatims_windows_returns_to_the_lines_layers() {
     let (mut rig, follow) = with_verbatim();
-    commit(&mut rig, follow, 1, &[50]);
-    commit(&mut rig, follow, 2, &[60]);
+    assert_eq!(
+        commit(&mut rig, follow, 1, &[50]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles notepad",
+            "cut"
+        ]
+    );
+    assert_eq!(
+        commit(&mut rig, follow, 2, &[60]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "cut",
+            "cancel 40 Withdrawn"
+        ]
+    );
     let did = commit(&mut rig, follow, 3, &[51]);
     assert_eq!(did, committed(Some("profiles "), true));
     assert_eq!(hold(&mut rig), Hold::FromLine);
@@ -430,7 +527,17 @@ fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_line() {
     assert_eq!(did, committed(Some("profiles verbatim"), false));
     assert_eq!(hold(&mut rig), Hold::FromLine);
     // And a second there still takes the line.
-    commit(&mut rig, follow, 2, &[60, 50]);
+    assert_eq!(
+        commit(&mut rig, follow, 2, &[60, 50]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles verbatim notepad",
+            "cut",
+            "cancel 40 Withdrawn"
+        ]
+    );
     assert_eq!(hold(&mut rig), Hold::FromLine);
     assert_eq!(layers(&mut rig), stack(&["verbatim", "notepad"]));
 }
@@ -468,11 +575,29 @@ fn say_alls_trigger_is_held_the_same_way() {
 #[test]
 fn the_hold_takes_whether_say_all_reads_from_its_record() {
     let (mut rig, follow) = with_verbatim();
-    commit(&mut rig, follow, 1, &[50]);
-    super::say_all::reading(&mut rig);
+    assert_eq!(
+        commit(&mut rig, follow, 1, &[50]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles notepad",
+            "cut"
+        ]
+    );
+    super::say_all::reading(&mut rig).nothing();
     // Its settings window, opened from Notepad as say-all reads, whose
     // commit's cut then stops it.
-    commit(&mut rig, follow, 2, &[60]);
+    assert_eq!(
+        commit(&mut rig, follow, 2, &[60]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "cut",
+            "cancel 40 Withdrawn"
+        ]
+    );
     let held = Hold::Held {
         names: vec![told("notepad")],
         say_all: true,
@@ -486,17 +611,31 @@ fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_profile() {
         "notepad",
         Profile::default().with::<MultiPressTimeout>(Duration::from_millis(900)),
     )]);
-    commit(&mut rig, follow, 1, &[50]);
-    let count = |rig: &mut Rig| rig.change(|core: &mut Core| core.press_count());
-    super::commands::counted(&mut rig, &super::commands::COUNTED[0]);
-    rig.pass(Duration::from_millis(700));
+    assert_eq!(
+        commit(&mut rig, follow, 1, &[50]),
+        [
+            "ask Listener Read Ancestors",
+            "ask 40 Read",
+            "ask 40 Follow",
+            "profiles notepad",
+            "cut"
+        ]
+    );
+    let count = |rig: &mut Rig| rig.read(|core: &mut Core| core.press_count());
+    assert_eq!(
+        super::commands::counted(&mut rig, &super::commands::COUNTED[0]),
+        ["say 0"]
+    );
+    rig.pass(Duration::from_millis(700)).nothing();
     // Counted again at the entry's start, under 900 ms, not NVDA's 500.
-    super::commands::counted(&mut rig, &super::commands::COUNTED[0]);
-    assert_eq!(rig.took(), ["say 0", "say 1"]);
+    assert_eq!(
+        super::commands::counted(&mut rig, &super::commands::COUNTED[0]),
+        ["say 1"]
+    );
     // And still read so, 700 ms after it.
-    rig.pass(Duration::from_millis(700));
+    rig.pass(Duration::from_millis(700)).nothing();
     assert_eq!(count(&mut rig), 1);
-    rig.pass(Duration::from_millis(201));
+    rig.pass(Duration::from_millis(201)).nothing();
     assert_eq!(count(&mut rig), 0);
 }
 
@@ -543,30 +682,36 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
         rig.up(APP);
         rig.goes_to(&[1]);
         rig.focus_app();
-        rig.change(move |core| {
-            let skims = Profile::default().with::<AllowSkimReadingInSayAll>(skim);
-            core.add_profile(name("skims"), skims, Vec::new());
-            core.choose_profile(Some(name("skims"))).expect("a profile");
-        });
+        assert_eq!(
+            rig.change(move |core| {
+                let skims = Profile::default().with::<AllowSkimReadingInSayAll>(skim);
+                core.add_profile(name("skims"), skims, Vec::new());
+                core.choose_profile(Some(name("skims"))).expect("a profile");
+            }),
+            ["profiles skims"]
+        );
         // The choice, a change in turn, is told.
-        assert_eq!(rig.took(), ["profiles skims"]);
         // Down pressed while say-all read by the caret.
-        let job = rig.change(|core| {
+        let job = rig.read(|core| {
             let on = core.focus().node().expect("a focus");
             let reading = SayAllAtPress::Running(SayAllMode::Caret);
             let press = Pressed::stamped(&editable_text::COMMANDS[0], reading);
             editable_text::Job::of(on, TextUnit::Line, press)
         });
         let key = super::keys::held(1, rig.now);
-        rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
-        assert_eq!(rig.took(), ["ask 40 Caret ReadText"]);
+        assert_eq!(
+            rig.step(Input::Pressed(key, Resolved::Runs(job.into()))),
+            ["ask 40 Caret ReadText"]
+        );
         let steps = vec![caret(), line("alpha")];
-        rig.answer(APP, Outcome::Result(Results { steps }));
+        assert_eq!(
+            rig.answer(APP, Outcome::Result(Results { steps })),
+            ["keys held 1", "ask 40 WaitForCaret Caret ReadText"]
+        );
         let moved = StepOutcome::Done(Done::WaitForCaret(Waited::Effect));
-        rig.took();
         let steps = vec![moved, caret(), line("beta")];
-        rig.answer(APP, Outcome::Result(Results { steps }));
-        assert_eq!(rig.took(), Vec::from_iter(said), "{skim:?}");
+        let moved = rig.answer(APP, Outcome::Result(Results { steps }));
+        assert_eq!(moved, Vec::from_iter(said), "{skim:?}");
         assert!(rig.idle());
     }
 }

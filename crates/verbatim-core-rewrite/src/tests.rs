@@ -25,7 +25,11 @@ mod settings;
 mod things;
 
 use crate::commands::Resolved;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::panic::Location;
+use std::rc::Rc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -67,8 +71,10 @@ struct Rig {
     asked: Vec<(PeerGeneration, RequestNumber)>,
     /// The time Core last asked to be woken.
     wake_at: Option<Time>,
-    /// What each step did, until it is read.
+    /// What the step under way has done so far.
     did: Vec<String>,
+    /// The steps whose effects went unasserted, which the rig's end fails.
+    unasserted: Ledger,
     decisions: Vec<Decision>,
     /// What the events' lists ran, in order.
     ran: Vec<Decision>,
@@ -117,6 +123,7 @@ impl Rig {
             asked: Vec::new(),
             wake_at: None,
             did: Vec::new(),
+            unasserted: Ledger::default(),
             decisions: Vec::new(),
             ran: Vec::new(),
             defects: Vec::new(),
@@ -137,21 +144,38 @@ impl Rig {
             fence: KeySeq::NONE_YET,
             front: None,
         };
-        rig.step(Input::Time);
         let did = ["ask Speech Listen", "ask Supervisor Serve Listener"];
-        assert_eq!(rig.took(), did);
+        assert_eq!(rig.step(Input::Time), did);
         rig
     }
 
+    /// What the step under way did.
+    #[track_caller]
+    fn done(&mut self) -> Did {
+        Did {
+            lines: std::mem::take(&mut self.did),
+            asserted: Cell::new(false),
+            at: Location::caller(),
+            unasserted: Rc::clone(&self.unasserted.0),
+        }
+    }
+
     /// Hands Core `input`.
-    fn step(&mut self, input: Input) {
+    #[track_caller]
+    fn step(&mut self, input: Input) -> Did {
+        self.run(input);
+        self.done()
+    }
+
+    /// Hands Core `input`, as part of the step under way.
+    fn run(&mut self, input: Input) {
         for effect in self.driver.step(input, self.now) {
             if let Some(line) = self.effect(effect) {
                 self.did.push(line);
             }
         }
         while let Some((peer, answer)) = self.owed.pop() {
-            self.send(peer, answer);
+            self.sending(peer, answer);
         }
         if !self.stalled {
             self.answer_check();
@@ -164,13 +188,20 @@ impl Rig {
             let hung = windows.into_iter();
             let hung = hung.filter(|(_, window)| self.hung.contains(window));
             let hung = hung.map(|(number, _)| number).collect();
-            self.step(Input::Checked(hung, self.front));
+            self.run(Input::Checked(hung, self.front));
         }
     }
 
     /// Lets time pass, waking Core when it asked. Only a peer run again at
     /// once, after the wake that ended it, wakes it twice at one time.
-    fn pass(&mut self, time: Duration) {
+    #[track_caller]
+    fn pass(&mut self, time: Duration) -> Did {
+        self.passing(time);
+        self.done()
+    }
+
+    /// Lets time pass, as part of the step under way.
+    fn passing(&mut self, time: Duration) {
         let end = after(self.now, time);
         let mut woken = None;
         while let Some(at) = self.wake_at.filter(|at| *at <= end) {
@@ -179,7 +210,7 @@ impl Rig {
             // The shell's wait is over, and it waits again only when told.
             self.wake_at = None;
             let did = self.did.len();
-            self.step(Input::Time);
+            self.run(Input::Time);
             if woken.replace(at) == Some(at) {
                 let mut did = self.did[did..].iter();
                 let served = did.any(|it| it.starts_with("ask Supervisor Serve"));
@@ -187,11 +218,6 @@ impl Rig {
             }
         }
         self.now = end;
-    }
-
-    /// What was done since this was last asked.
-    fn took(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.did)
     }
 
     fn effect(&mut self, effect: Effect) -> Option<String> {
@@ -310,42 +336,59 @@ impl Rig {
     }
 
     /// Queues a probe that runs `script`.
+    #[track_caller]
     fn probe<F: Future<Output = Result<(), GaveUp>> + 'static>(
         &mut self,
         script: impl FnOnce(Cx) -> F + Send + 'static,
-    ) {
-        self.step(Input::Probe(Job::new("probe", script)));
+    ) -> Did {
+        self.step(Input::Probe(Job::new("probe", script)))
     }
 
     /// Runs a probe that only changes Core's records.
-    fn change<T: Send + 'static>(
-        &mut self,
-        change: impl FnOnce(&mut Core) -> T + Send + 'static,
-    ) -> T {
+    #[track_caller]
+    fn change(&mut self, change: impl FnOnce(&mut Core) + Send + 'static) -> Did {
+        self.does(move |cx| cx.change(change))
+    }
+
+    /// Runs a probe that only reads Core's records, and does nothing else.
+    #[track_caller]
+    fn read<T: Send + 'static>(&mut self, read: impl FnOnce(&mut Core) -> T + Send + 'static) -> T {
         let (made, result) = channel();
-        self.does(move |cx| {
+        let did = self.does(move |cx| {
             cx.change(move |core| {
-                let _ = made.send(change(core));
+                let _ = made.send(read(core));
             });
         });
-        result.try_recv().expect("the change was made")
+        did.nothing();
+        result.try_recv().expect("the read was made")
     }
 
     /// Runs a probe that never waits.
-    fn does<T: Send + 'static>(&mut self, script: impl FnOnce(&mut Cx) -> T + Send + 'static) -> T {
+    #[track_caller]
+    fn does(&mut self, script: impl FnOnce(&mut Cx) + Send + 'static) -> Did {
+        self.doing(script);
+        self.done()
+    }
+
+    /// Runs a probe that never waits, as part of the step under way.
+    fn doing<T: Send + 'static>(
+        &mut self,
+        script: impl FnOnce(&mut Cx) -> T + Send + 'static,
+    ) -> T {
         let (made, result) = channel();
-        self.probe(move |mut cx| async move {
+        self.run(Input::Probe(Job::new("probe", move |mut cx| async move {
             let _ = made.send(script(&mut cx));
             Ok(())
-        });
+        })));
         result.try_recv().expect("the queue is free")
     }
 
     /// The listener tells the event of `kind` on the element it keeps as
     /// `token`.
-    fn tell(&mut self, follow: RequestNumber, kind: EventKind, token: u64) {
+    #[track_caller]
+    fn tell(&mut self, follow: RequestNumber, kind: EventKind, token: u64) -> Did {
         let tell = fixtures::tell(kind, token);
-        self.item(Peer::Listener, follow, Item::Event(Box::new(tell)));
+        self.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
     }
 
     /// The user goes to the first of `windows`, which the others own, nearest
@@ -365,10 +408,17 @@ impl Rig {
     }
 
     /// `from` sends `answer`, as its side of the protocol allows.
-    fn send(&mut self, from: PeerGeneration, mut answer: Answer) {
+    #[track_caller]
+    fn send(&mut self, from: PeerGeneration, answer: Answer) -> Did {
+        self.sending(from, answer);
+        self.done()
+    }
+
+    /// `from` sends `answer`, as part of the step under way.
+    fn sending(&mut self, from: PeerGeneration, mut answer: Answer) {
         // A test may answer a request that has ended.
         let _ = self.peers.entry(from).or_default().send(&mut answer);
-        self.step(Input::Answer(from, answer));
+        self.run(Input::Answer(from, answer));
     }
 
     /// The generation that serves `peer`.
@@ -377,43 +427,76 @@ impl Rig {
     }
 
     /// `peer` answers the request last sent to it.
-    fn answer(&mut self, peer: Peer, outcome: Outcome) {
+    #[track_caller]
+    fn answer(&mut self, peer: Peer, outcome: Outcome) -> Did {
+        self.answering(peer, outcome);
+        self.done()
+    }
+
+    /// `peer` answers the request last sent to it, as part of the step
+    /// under way.
+    fn answering(&mut self, peer: Peer, outcome: Outcome) {
         let number = self.last(peer);
-        self.send(self.generation(peer), fixtures::ended(number, outcome));
+        self.sending(self.generation(peer), fixtures::ended(number, outcome));
     }
 
     /// `peer` sends an item of `number`.
-    fn item(&mut self, peer: Peer, number: RequestNumber, item: Item) {
-        self.send(self.generation(peer), fixtures::item(number, 1, item));
+    #[track_caller]
+    fn item(&mut self, peer: Peer, number: RequestNumber, item: Item) -> Did {
+        self.send(self.generation(peer), fixtures::item(number, 1, item))
     }
 
-    /// Has the supervisor run `peer`, ready at once.
+    /// Has the supervisor run `peer`, ready at once: it asks for an
+    /// application's outpost, and the listener, asked for at the start, opens
+    /// its watch on the desktop, which only a listener that answers no change
+    /// of filters by itself shows.
+    #[track_caller]
     fn up(&mut self, peer: Peer) {
-        self.does(move |cx| cx.serve(peer));
-        self.ready(peer);
-        self.took();
+        self.doing(move |cx| cx.serve(peer));
+        let serve = self.generation(peer).0;
+        let supervisor = self.generation(Peer::Supervisor);
+        self.sending(supervisor, fixtures::item(serve, 1, Item::Ready));
+        let did = self.done();
+        match peer {
+            Peer::Outpost(_) => assert_eq!(did, [format!("ask Supervisor Serve {peer:?}")]),
+            Peer::Listener if self.deaf.contains(&self.generation(peer)) => {
+                let filters =
+                    "Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus}, ignored: {} }";
+                let watch = [
+                    format!("ask Listener Desktop {{ filters: {filters}, known: [] }}"),
+                    format!("ask Listener Filters({filters})"),
+                ];
+                assert_eq!(did, watch);
+            }
+            _ => did.nothing(),
+        }
     }
 
     /// The supervisor says `peer` is ready.
-    fn ready(&mut self, peer: Peer) {
+    #[track_caller]
+    fn ready(&mut self, peer: Peer) -> Did {
         let serve = self.generation(peer).0;
-        self.item(Peer::Supervisor, serve, Item::Ready);
+        self.item(Peer::Supervisor, serve, Item::Ready)
     }
 
     /// Brings the listener up. The number of its watch on the desktop.
+    #[track_caller]
     fn listening(&mut self) -> RequestNumber {
         self.up(Peer::Listener);
         self.watch.expect("it was opened")
     }
 
     /// The ids `peer` keeps, as of a message sent to it now.
+    #[track_caller]
     fn kept(&mut self, peer: Peer) -> Vec<Id> {
         let to = self.generation(peer);
         self.silent.insert(to);
-        self.pass(SILENT_FOR);
-        self.answer(peer, vitals(false, 0));
+        self.passing(SILENT_FOR);
+        self.answering(peer, vitals(false, 0));
         self.asked.pop();
         self.silent.remove(&to);
+        let did = self.done();
+        assert_eq!(did, [format!("ask {} Ping", self.name(to))]);
         self.keeps(peer)
     }
 
@@ -424,14 +507,15 @@ impl Rig {
     }
 
     /// What woke the probe's record, since this was last asked.
+    #[track_caller]
     fn woke(&mut self) -> Vec<crate::probe::Woke> {
-        self.change(|core| core.features.probe.take_woke())
+        self.read(|core| core.features.probe.take_woke())
     }
 
     /// Commits a focus on node 9 of the application, in window 1, found and
     /// watched, through the fixture writer: the focus a caret key acts on.
     fn focus_app(&mut self) {
-        self.probe(|mut cx| async move {
+        let asked = self.probe(|mut cx| async move {
             let read = step::Read::<Nothing>::of(Subject::Focus(Sealed::fixture()));
             let found = cx.ask(&at(APP, 1), read.with_node()).await?;
             let Found { node, window, .. } = found;
@@ -439,8 +523,8 @@ impl Rig {
                 .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
             Ok(())
         });
-        self.answer(APP, node_found(9));
-        assert_eq!(self.took(), ["ask 40 Read", "ask 40 Follow"]);
+        assert_eq!(asked, ["ask 40 Read"]);
+        assert_eq!(self.answer(APP, node_found(9)), ["ask 40 Follow"]);
     }
 
     /// Whether no job runs or waits.
@@ -450,11 +534,141 @@ impl Rig {
     }
 }
 
+/// The effects of a step of the [`Rig`], each as a line, in order, which a
+/// test asserts (`books/dev/src/reference/testing.md`, "Reducer tests
+/// assert every effect an input produces"). A step dropped with effects no
+/// assertion read is noted in the rig's [`Ledger`], which fails the test
+/// at the rig's end.
+#[must_use = "a step's effects are asserted"]
+struct Did {
+    lines: Vec<String>,
+    asserted: Cell<bool>,
+    /// The test's line that made the step.
+    at: &'static Location<'static>,
+    unasserted: Rc<RefCell<Vec<String>>>,
+}
+
+impl Did {
+    /// Asserts the step did nothing.
+    #[track_caller]
+    fn nothing(self) {
+        assert_eq!(self, [""; 0]);
+    }
+
+    /// This step's effects followed by `then`'s, to be asserted together.
+    fn and(self, then: Did) -> Did {
+        self.asserted.set(true);
+        then.asserted.set(true);
+        let mut lines = self.lines.clone();
+        lines.extend_from_slice(&then.lines);
+        drop(then);
+        Did {
+            lines,
+            asserted: Cell::new(false),
+            at: self.at,
+            unasserted: Rc::clone(&self.unasserted),
+        }
+    }
+
+    /// Adds `then`'s effects after this step's, to be asserted together.
+    fn push(&mut self, then: Did) {
+        then.asserted.set(true);
+        self.lines.extend_from_slice(&then.lines);
+        drop(then);
+    }
+
+    /// Whether the step did exactly `expected`; it counts as asserted.
+    fn is(&self, expected: &[&str]) -> bool {
+        self.asserted.set(true);
+        self.lines
+            .iter()
+            .map(String::as_str)
+            .eq(expected.iter().copied())
+    }
+}
+
+impl Drop for Did {
+    fn drop(&mut self) {
+        if self.asserted.get() {
+            return;
+        }
+        if self.lines.is_empty() {
+            return;
+        }
+        let line = format!("{}: {:?}", self.at, self.lines);
+        self.unasserted.borrow_mut().push(line);
+    }
+}
+
+impl fmt::Debug for Did {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.lines.fmt(f)
+    }
+}
+
+impl<const N: usize> PartialEq<[&str; N]> for Did {
+    fn eq(&self, expected: &[&str; N]) -> bool {
+        self.is(expected)
+    }
+}
+
+impl<const N: usize> PartialEq<[String; N]> for Did {
+    fn eq(&self, expected: &[String; N]) -> bool {
+        self.is(&expected.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+}
+
+impl PartialEq<Vec<String>> for Did {
+    fn eq(&self, expected: &Vec<String>) -> bool {
+        self.is(&expected.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+}
+
+impl PartialEq<[&str]> for Did {
+    fn eq(&self, expected: &[&str]) -> bool {
+        self.is(expected)
+    }
+}
+
+impl PartialEq<&[&str]> for Did {
+    fn eq(&self, expected: &&[&str]) -> bool {
+        self.is(expected)
+    }
+}
+
+impl PartialEq<Vec<&str>> for Did {
+    fn eq(&self, expected: &Vec<&str>) -> bool {
+        self.is(expected)
+    }
+}
+
+/// The steps of a rig whose effects no assertion read, which fail the test
+/// at the rig's end.
+#[derive(Default)]
+struct Ledger(Rc<RefCell<Vec<String>>>);
+
+impl Drop for Ledger {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test that already failed is not failed again: a second panic would abort every test"
+    )]
+    fn drop(&mut self) {
+        let unasserted = self.0.borrow();
+        assert!(
+            std::thread::panicking() || unasserted.is_empty(),
+            "steps whose effects no assertion read: {unasserted:#?}"
+        );
+    }
+}
+
 /// The stack told to speech, as a line.
 fn profiles(stack: &Stack) -> String {
     let names = stack.names().iter().map(ProfileName::as_str);
     format!("profiles {}", names.collect::<Vec<_>>().join(" "))
 }
+
+/// This file, where the rig's jobs, such as [`ask`], wait.
+const RIG_FILE: &str = file!();
 
 /// The longest time shorter than `time`.
 fn just_under(time: Duration) -> Duration {
@@ -619,17 +833,19 @@ async fn watches(mut cx: Cx) -> Result<(), GaveUp> {
 }
 
 /// A caret key that the hook holds for `script`.
+#[track_caller]
 fn caret_key<F: Future<Output = Result<(), GaveUp>> + 'static>(
     rig: &mut Rig,
     script: impl FnOnce(Cx) -> F + Send + 'static,
-) {
-    keys::press(rig, 1, Job::new("probe", script));
+) -> Did {
+    keys::press(rig, 1, Job::new("probe", script))
 }
 
 /// A press that no key is held for.
-fn unheld(rig: &mut Rig, job: Job) {
+#[track_caller]
+fn unheld(rig: &mut Rig, job: Job) -> Did {
     let press = Press::new(KeySeq::new(9), None, rig.now, KeySpeech::Untouched, false);
-    rig.step(Input::Pressed(press, Resolved::Runs(job.into())));
+    rig.step(Input::Pressed(press, Resolved::Runs(job.into())))
 }
 
 /// A probe that only says `text`.
@@ -668,4 +884,21 @@ fn kind(asked: &Asked) -> String {
         Asked::Serve(role) => format!("Serve {role:?}"),
         Asked::Listen => "Listen".to_owned(),
     }
+}
+
+/// The rig's own check: a step whose effects no assertion read fails the
+/// test when the rig ends.
+#[test]
+#[should_panic(expected = "steps whose effects no assertion read")]
+fn a_step_whose_effects_went_unasserted_fails_at_the_rigs_end() {
+    let mut rig = Rig::new();
+    rig.up(APP);
+    drop(rig.probe(|cx| ask(cx, APP, 1)));
+}
+
+/// A step that did nothing needs no assertion.
+#[test]
+fn a_step_that_did_nothing_needs_no_assertion() {
+    let mut rig = Rig::new();
+    drop(rig.pass(Duration::ZERO));
 }

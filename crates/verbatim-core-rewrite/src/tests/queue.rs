@@ -18,12 +18,13 @@ fn holding() -> Job {
 fn entries_run_one_at_a_time_in_arrival_order() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(says("second")));
-    rig.step(Input::Probe(says("third")));
-    assert_eq!(rig.took(), ["ask 40 Activate"]);
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say second", "say third"]);
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.step(Input::Probe(says("second"))).nothing();
+    rig.step(Input::Probe(says("third"))).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "say second", "say third"]
+    );
 }
 
 /// The events told, as they show.
@@ -46,18 +47,16 @@ fn a_newer_event_takes_the_last_place() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.tell(follow, EventKind::NameChange, 1);
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.tell(follow, EventKind::NameChange, 1).nothing();
     let between = Job::new("between", |mut cx| async move {
         let told = cx.read(|core| core.features.probe.told().len());
         cx.say(format!("{told} told"));
         Ok(())
     });
-    rig.step(Input::Probe(between));
-    rig.tell(follow, EventKind::NameChange, 2);
-    rig.took();
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say 0 told"]);
+    rig.step(Input::Probe(between)).nothing();
+    rig.tell(follow, EventKind::NameChange, 2).nothing();
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say 0 told"]);
     assert_eq!(told(&rig), names(&rig, &[2]));
 }
 
@@ -67,12 +66,15 @@ fn an_event_of_the_current_round_is_not_replaced() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(holding()));
-    rig.tell(follow, EventKind::NameChange, 1);
-    rig.answer(APP, activated());
-    rig.tell(follow, EventKind::NameChange, 2);
-    rig.answer(APP, activated());
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.step(Input::Probe(holding())).nothing();
+    rig.tell(follow, EventKind::NameChange, 1).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    rig.tell(follow, EventKind::NameChange, 2).nothing();
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(told(&rig), names(&rig, &[1, 2]));
 }
 
@@ -89,19 +91,17 @@ fn pumping() -> Job {
 fn a_pump_runs_what_waited_and_nothing_that_arrives_later() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(pumping()));
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.step(Input::Probe(pumping())).nothing();
     let pushing = Job::new("pushing", |mut cx| async move {
         cx.say("waited");
         cx.queue(says("later"));
         Ok(())
     });
-    rig.step(Input::Probe(pushing));
-    rig.step(Input::Probe(says("waited too")));
-    rig.took();
-    rig.answer(APP, activated());
+    rig.step(Input::Probe(pushing)).nothing();
+    rig.step(Input::Probe(says("waited too"))).nothing();
     assert_eq!(
-        rig.took(),
+        rig.answer(APP, activated()),
         [
             "say Ok(None)",
             "say waited",
@@ -118,15 +118,19 @@ fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
     let mut rig = Rig::new();
     let follow = rig.listening();
     rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(pumping()));
-    rig.step(Input::Probe(holding()));
-    rig.tell(follow, EventKind::NameChange, 1);
-    rig.answer(APP, activated());
-    rig.tell(follow, EventKind::NameChange, 2);
-    rig.took();
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say resumed"]);
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.step(Input::Probe(pumping())).nothing();
+    rig.step(Input::Probe(holding())).nothing();
+    rig.tell(follow, EventKind::NameChange, 1).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    rig.tell(follow, EventKind::NameChange, 2).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "say resumed"]
+    );
     assert_eq!(told(&rig), names(&rig, &[1, 2]));
 }
 
@@ -135,16 +139,17 @@ fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
 fn a_pump_inside_a_pump_leaves_the_outer_one_nothing_to_wait_for() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.step(Input::Probe(holding()));
-    rig.step(Input::Probe(pumping()));
-    rig.step(Input::Probe(pumping()));
-    rig.step(Input::Probe(holding()));
-    rig.answer(APP, activated());
-    rig.step(Input::Probe(says("later")));
-    rig.took();
-    rig.answer(APP, activated());
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.step(Input::Probe(pumping())).nothing();
+    rig.step(Input::Probe(pumping())).nothing();
+    rig.step(Input::Probe(holding())).nothing();
     assert_eq!(
-        rig.took(),
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    rig.step(Input::Probe(says("later"))).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
         ["say Ok(None)", "say resumed", "say resumed", "say later"]
     );
 }
@@ -153,19 +158,18 @@ fn a_pump_inside_a_pump_leaves_the_outer_one_nothing_to_wait_for() {
 fn a_pump_inside_a_pump_resumes_first() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.step(Input::Probe(holding()));
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     for name in ["outer", "inner"] {
         rig.probe(move |mut cx| async move {
             cx.run_pending(&Pressed::fixture()).await;
             cx.say(name);
             Ok(())
-        });
+        })
+        .nothing();
     }
-    rig.step(Input::Probe(says("last")));
-    rig.took();
-    rig.answer(APP, activated());
+    rig.step(Input::Probe(says("last"))).nothing();
     assert_eq!(
-        rig.took(),
+        rig.answer(APP, activated()),
         ["say Ok(None)", "say last", "say inner", "say outer"]
     );
 }
@@ -174,24 +178,28 @@ fn a_pump_inside_a_pump_resumes_first() {
 fn a_pump_waits_for_the_requests_of_the_jobs_it_runs() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.probe(|mut cx| async move {
-        cx.queue(holding());
-        cx.run_pending(&Pressed::fixture()).await;
-        cx.say("resumed");
-        Ok(())
-    });
-    assert_eq!(rig.took(), ["ask 40 Activate"]);
+    assert_eq!(
+        rig.probe(|mut cx| async move {
+            cx.queue(holding());
+            cx.run_pending(&Pressed::fixture()).await;
+            cx.say("resumed");
+            Ok(())
+        }),
+        ["ask 40 Activate"]
+    );
     let dump = rig.driver.dump();
     let front = dump.front().expect("a job runs");
     assert_eq!(front.job(), "holding");
-    assert!(front.at().file().ends_with("tests.rs"), "{front:?}");
+    assert_eq!(front.at().file(), super::RIG_FILE, "{front:?}");
     let [paused] = dump.paused() else {
         panic!("one is paused");
     };
     assert_eq!(paused.job(), "probe");
     assert!(paused.at().file().ends_with("queue.rs"), "{paused:?}");
-    rig.answer(APP, activated());
-    assert_eq!(rig.took(), ["say Ok(None)", "say resumed"]);
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "say resumed"]
+    );
 }
 
 #[test]
@@ -201,9 +209,9 @@ fn a_job_waiting_on_anything_but_its_context_is_ended() {
     rig.probe(|_cx| async {
         std::future::pending::<()>().await;
         Ok(())
-    });
-    rig.step(Input::Probe(says("next")));
-    assert_eq!(rig.took(), ["say next"]);
+    })
+    .nothing();
+    assert_eq!(rig.step(Input::Probe(says("next"))), ["say next"]);
     assert_eq!(rig.defects, []);
 }
 
@@ -214,11 +222,12 @@ fn a_wake_waits_its_turn() {
     rig.does(|cx| {
         cx.due_in(Duration::from_millis(10), probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));
-    });
-    rig.step(Input::Probe(holding()));
-    rig.pass(Duration::from_millis(20));
+    })
+    .nothing();
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.pass(Duration::from_millis(20)).nothing();
     assert_eq!(rig.driver.dump().waiting(), 1);
-    rig.answer(APP, activated());
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(rig.woke(), [crate::probe::Woke::Fired]);
 }
 
@@ -228,8 +237,10 @@ fn a_dropped_time_wakes_nothing() {
     rig.does(|cx| {
         cx.due_in(Duration::from_millis(10), probe::fired)
             .keep(|core, due| core.features.probe.keep_due(Some(due)));
-    });
-    rig.change(|core| core.features.probe.keep_due(None));
-    rig.pass(Duration::from_millis(20));
+    })
+    .nothing();
+    rig.change(|core| core.features.probe.keep_due(None))
+        .nothing();
+    rig.pass(Duration::from_millis(20)).nothing();
     assert_eq!(rig.woke(), []);
 }

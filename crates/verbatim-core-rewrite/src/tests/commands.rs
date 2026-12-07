@@ -8,6 +8,7 @@ use std::time::Duration;
 use verbatim_model::stroke::Modifier;
 use verbatim_model::{GestureId, KeySeq, Role};
 
+use super::Did;
 use super::behaviours::{commits_line, control};
 use super::keys::press;
 use super::{APP, Rig};
@@ -358,7 +359,8 @@ pub(super) static COUNTED: &[Command] = &[
 ];
 
 /// A press of `command`, whose job says the press count.
-pub(super) fn counted(rig: &mut Rig, command: &'static Command) {
+#[track_caller]
+pub(super) fn counted(rig: &mut Rig, command: &'static Command) -> Did {
     let press = Pressed::stamped(command, SayAllAtPress::NotRunning);
     let job = probe::Job::command("count", press, |mut cx: Cx, _| async move {
         let count = cx.read(Core::press_count);
@@ -366,18 +368,17 @@ pub(super) fn counted(rig: &mut Rig, command: &'static Command) {
         Ok(())
     });
     let key = Press::new(KeySeq::new(1), None, rig.now, KeySpeech::Untouched, false);
-    rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
+    rig.step(Input::Pressed(key, Resolved::Runs(job.into())))
 }
 
 #[test]
 fn a_command_run_again_within_the_timeout_is_counted() {
     let (a, b) = (&COUNTED[0], &COUNTED[1]);
     let mut rig = Rig::new();
-    let mut said = Vec::new();
-    let mut step = |rig: &mut Rig, pass: u64, run: &mut dyn FnMut(&mut Rig)| {
-        rig.pass(Duration::from_millis(pass));
-        run(rig);
-        said.extend(rig.took());
+    let mut said = rig.done();
+    let mut step = |rig: &mut Rig, pass: u64, run: &mut dyn FnMut(&mut Rig) -> Did| {
+        said.push(rig.pass(Duration::from_millis(pass)));
+        said.push(run(rig));
     };
     step(&mut rig, 0, &mut |rig| counted(rig, a));
     step(&mut rig, 400, &mut |rig| counted(rig, a));
@@ -393,11 +394,12 @@ fn a_command_run_again_within_the_timeout_is_counted() {
     // A key bound to nothing forgets the last command.
     step(&mut rig, 0, &mut |rig| {
         let key = Press::new(KeySeq::new(2), None, rig.now, KeySpeech::Untouched, false);
-        rig.step(Input::Pressed(key, Resolved::Refused(Refused::Unbound)));
+        rig.step(Input::Pressed(key, Resolved::Refused(Refused::Unbound)))
     });
     step(&mut rig, 0, &mut |rig| counted(rig, b));
     // A modifier forgets nothing, nor does a press input help describes.
     step(&mut rig, 0, &mut |rig| {
+        let mut did = rig.done();
         for (number, refused) in [(3, Refused::Passes), (4, Refused::Described)] {
             let key = Press::new(
                 KeySeq::new(number),
@@ -406,8 +408,9 @@ fn a_command_run_again_within_the_timeout_is_counted() {
                 KeySpeech::Untouched,
                 false,
             );
-            rig.step(Input::Pressed(key, Resolved::Refused(refused)));
+            did.push(rig.step(Input::Pressed(key, Resolved::Refused(refused))));
         }
+        did
     });
     step(&mut rig, 0, &mut |rig| counted(rig, b));
     let counts = ["0", "1", "2", "0", "0", "1", "2", "0", "1"];
@@ -419,40 +422,44 @@ fn a_command_run_again_within_the_timeout_is_counted() {
 fn an_emulated_chord_follows_the_held_key_and_is_never_repeated() {
     let mut rig = Rig::new();
     rig.up(APP);
-    counted(&mut rig, &COUNTED[0]);
-    press(
-        &mut rig,
-        1,
-        probe::Job::new("emulate", |mut cx: Cx| async move {
-            cx.press(chord())?;
-            Ok(())
-        }),
-    );
-    counted(&mut rig, &COUNTED[0]);
+    assert_eq!(counted(&mut rig, &COUNTED[0]), ["say 0"]);
     let pressed = format!("press {:?}", chord());
-    assert_eq!(rig.took(), ["say 0", "keys held 1", &pressed, "say 0"]);
+    assert_eq!(
+        press(
+            &mut rig,
+            1,
+            probe::Job::new("emulate", |mut cx: Cx| async move {
+                cx.press(chord())?;
+                Ok(())
+            }),
+        ),
+        ["keys held 1", &pressed]
+    );
+    assert_eq!(counted(&mut rig, &COUNTED[0]), ["say 0"]);
     assert!(rig.idle());
 }
 
 /// A press of the user's map entry's emulation of `emulated`.
-fn emulates(rig: &mut Rig, emulated: Emulated) {
+#[track_caller]
+fn emulates(rig: &mut Rig, emulated: Emulated) -> Did {
     let key = Press::new(KeySeq::new(2), None, rig.now, KeySpeech::Untouched, false);
     let job = Machinery::Emulate(emulated);
-    rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
+    rig.step(Input::Pressed(key, Resolved::Runs(job.into())))
 }
 
 #[test]
 fn an_emulation_with_no_command_sends_its_chord_and_forgets_the_last() {
     let mut rig = Rig::new();
-    counted(&mut rig, &COUNTED[0]);
-    emulates(&mut rig, emulated());
-    counted(&mut rig, &COUNTED[0]);
+    assert_eq!(counted(&mut rig, &COUNTED[0]), ["say 0"]);
     let pressed = format!("press {:?}", chord());
-    assert_eq!(rig.took(), ["say 0", &pressed, "say 0"]);
+    assert_eq!(emulates(&mut rig, emulated()), [pressed]);
+    assert_eq!(counted(&mut rig, &COUNTED[0]), ["say 0"]);
     // A modifier's emulation runs nothing and is sent.
     let shift = Chord::new(Vec::new(), 0x10, 0x2A, false);
-    emulates(&mut rig, Emulated::new(gesture("kb:shift"), shift.clone()));
-    assert_eq!(rig.took(), [format!("press {shift:?}")]);
+    assert_eq!(
+        emulates(&mut rig, Emulated::new(gesture("kb:shift"), shift.clone())),
+        [format!("press {shift:?}")]
+    );
     assert!(rig.idle());
 }
 
@@ -460,16 +467,18 @@ fn an_emulation_with_no_command_sends_its_chord_and_forgets_the_last() {
 fn an_emulation_runs_the_command_its_gesture_resolves_to_at_its_turn() {
     let mut rig = edit_field();
     let down = Chord::new(Vec::new(), 0x28, 0x50, true);
-    emulates(&mut rig, Emulated::new(gesture("kb:downarrow"), down));
+    assert_eq!(
+        emulates(&mut rig, Emulated::new(gesture("kb:downarrow"), down)),
+        ["ask 40 Caret ReadText"]
+    );
     // The caret command reads where the caret is, and no chord is sent.
-    assert_eq!(rig.took(), ["ask 40 Caret ReadText"]);
 }
 
 #[test]
 fn a_chord_is_never_sent_once_its_key_was_dropped() {
     let mut rig = Rig::new();
     rig.up(APP);
-    rig.probe(|cx| super::ask(cx, APP, 1));
+    assert_eq!(rig.probe(|cx| super::ask(cx, APP, 1)), ["ask 40 Activate"]);
     press(
         &mut rig,
         1,
@@ -478,12 +487,11 @@ fn a_chord_is_never_sent_once_its_key_was_dropped() {
             cx.say(format!("{sent:?}"));
             Ok(())
         }),
-    );
-    rig.step(Input::KeysReset);
-    rig.took();
-    rig.answer(APP, super::activated());
+    )
+    .nothing();
+    rig.step(Input::KeysReset).nothing();
     assert_eq!(
-        rig.took(),
+        rig.answer(APP, super::activated()),
         [
             "say Ok(None)",
             &format!("say {:?}", Err::<(), _>(NeverSent))
@@ -510,15 +518,16 @@ fn the_pointer_is_moved_by_the_shell_which_says_what_became_of_it() {
     ];
     for (done, said) in answers {
         let mut rig = Rig::new();
-        rig.probe(move |mut cx: Cx| async move {
-            let moved = cx.blocking(Shell::move_pointer(work)).await;
-            cx.say(format!("{moved:?}"));
-            Ok(())
-        });
-        assert_eq!(rig.took(), [format!("work MovePointer({work:?})")]);
+        assert_eq!(
+            rig.probe(move |mut cx: Cx| async move {
+                let moved = cx.blocking(Shell::move_pointer(work)).await;
+                cx.say(format!("{moved:?}"));
+                Ok(())
+            }),
+            [format!("work MovePointer({work:?})")]
+        );
         let number = rig.work.expect("work began");
-        rig.step(Input::Worked(number, done));
-        assert_eq!(rig.took(), [said]);
+        assert_eq!(rig.step(Input::Worked(number, done)), [said]);
         assert!(rig.idle());
     }
 }
@@ -572,29 +581,27 @@ fn a_fault_in_an_answer_is_logged_as_a_defect_and_the_job_gives_up() {
     let mut rig = Rig::new();
     // The rig fails on a defect it was not told to expect.
     rig.defects.push(Defect::Fault(Fault::NoUnit));
-    rig.probe(|mut cx: Cx| async move { Err(cx.fault(Fault::NoUnit)) });
+    rig.probe(|mut cx: Cx| async move { Err(cx.fault(Fault::NoUnit)) })
+        .nothing();
     assert!(rig.defects.is_empty(), "the defect was logged");
     let gave_up = Decision::GaveUp("probe", None, GaveUp::fault(Fault::NoUnit));
     assert_eq!(rig.decisions, [gave_up]);
-    assert_eq!(rig.took(), Vec::<String>::new());
 }
 
 #[test]
 fn the_held_key_an_emulation_ran_is_consumed_and_its_chord_takes_its_place() {
     let mut rig = Rig::new();
     let job = Machinery::Emulate(emulated());
-    rig.step(Input::Pressed(
-        super::keys::held(1, rig.now),
-        Resolved::Runs(job.into()),
-    ));
-    // A key deferred behind the held one follows the chord.
-    rig.step(super::keys::deferred(2, true));
     assert_eq!(
-        rig.took(),
-        [format!("press {:?}", chord()), "keys down 2".to_owned()]
+        rig.step(Input::Pressed(
+            super::keys::held(1, rig.now),
+            Resolved::Runs(job.into()),
+        )),
+        ["press Chord { modifiers: [Control], vk: 70, scan_code: 33, extended: false }"]
     );
+    // A key deferred behind the held one follows the chord.
+    assert_eq!(rig.step(super::keys::deferred(2, true)), ["keys down 2"]);
     // Its release timer finds nothing to send.
-    rig.pass(crate::machinery::keys::RELEASE_AFTER);
-    assert_eq!(rig.took(), Vec::<String>::new());
+    rig.pass(crate::machinery::keys::RELEASE_AFTER).nothing();
     assert!(rig.idle());
 }

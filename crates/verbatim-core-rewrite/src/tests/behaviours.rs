@@ -12,6 +12,7 @@ use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::tell::{TellWindow, WindowFacet};
 use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 
+use super::Did;
 use super::events::states_now;
 use super::focus::{finds, focuses, identified, rig};
 use super::{APP, Rig};
@@ -62,7 +63,10 @@ fn commits(read: NodeRead) -> (Rig, RequestNumber) {
 /// As [`commits`], the walk finding `ancestors`, nearest first.
 pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, RequestNumber) {
     let (mut rig, follow) = rig();
-    focuses(&mut rig, follow, 1, 1);
+    assert_eq!(
+        focuses(&mut rig, follow, 1, 1),
+        ["ask Listener Read Ancestors"]
+    );
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(Done::Ancestors(Ancestry {
@@ -71,9 +75,11 @@ pub(super) fn commits_line(read: NodeRead, ancestors: Vec<NodeRead>) -> (Rig, Re
             probes: Vec::new(),
         })),
     ];
-    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
-    finds(&mut rig, 1, 1);
-    rig.took();
+    assert_eq!(
+        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        ["ask 40 Read"]
+    );
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
     rig.ran.clear();
     let watch = rig.last(APP);
     (rig, watch)
@@ -94,14 +100,15 @@ fn entries(rig: &mut Rig) -> Vec<&'static str> {
 }
 
 /// The application answers how many children the focus holds.
-fn counts(rig: &mut Rig, count: u32) {
+#[track_caller]
+fn counts(rig: &mut Rig, count: u32) -> Did {
     let values = vec![PropertyAnswer {
         id: PropertyId::ChildCount,
         value: Some(PropertyValue::Count(count)),
     }];
     let read = fixtures::node_read(101, 1, PropertyValues(values));
     let steps = vec![StepOutcome::Done(Done::Read(read))];
-    rig.answer(APP, Outcome::Result(Results { steps }));
+    rig.answer(APP, Outcome::Result(Results { steps }))
 }
 
 const WITH_COUNT: [&str; 5] = [
@@ -120,16 +127,16 @@ const WITH_COUNT: [&str; 5] = [
 #[test]
 fn a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default() {
     let (mut rig, watch) = commits(control(1, Role::TreeItem, "SysTreeView32", None));
-    states_now(&mut rig, watch, &[State::Expanded]);
-    assert_eq!(rig.took(), ["ask 40 Read"]);
-    counts(&mut rig, 3);
-    assert_eq!(rig.took(), ["say Items(3)"]);
+    assert_eq!(
+        states_now(&mut rig, watch, &[State::Expanded]),
+        ["ask 40 Read"]
+    );
+    assert_eq!(counts(&mut rig, 3), ["say Items(3)"]);
     assert_eq!(entries(&mut rig), WITH_COUNT);
     // Expanded was said, so a change that keeps it says no count, and
     // neither does collapsing.
-    states_now(&mut rig, watch, &[State::Expanded, State::Selected]);
-    states_now(&mut rig, watch, &[State::Collapsed]);
-    assert_eq!(rig.took(), Vec::<String>::new());
+    states_now(&mut rig, watch, &[State::Expanded, State::Selected]).nothing();
+    states_now(&mut rig, watch, &[State::Collapsed]).nothing();
     assert_eq!(entries(&mut rig), [WITH_COUNT, WITH_COUNT].concat());
     assert_eq!(focus_text(&rig.driver.core()), FocusTextKind::None);
 }
@@ -137,8 +144,7 @@ fn a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_th
 #[test]
 fn a_control_that_is_not_a_tree_view_item_skips_its_entry() {
     let (mut rig, watch) = commits(control(1, Role::TreeItem, "QWidget", None));
-    states_now(&mut rig, watch, &[State::Expanded]);
-    assert_eq!(rig.took(), Vec::<String>::new());
+    states_now(&mut rig, watch, &[State::Expanded]).nothing();
     let without = ["rules", "hooks", "default::state_change", "probe::scripted"];
     assert_eq!(entries(&mut rig), without);
 }
@@ -183,7 +189,10 @@ fn addressed(mut read: NodeRead, object: i32, child: i32) -> NodeRead {
 fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
     let class = "WindowsForms10.EDIT.app.0.34f5582_r6_ad1";
     let (mut rig, follow) = super::focus::rig();
-    focuses(&mut rig, follow, 1, 1);
+    assert_eq!(
+        focuses(&mut rig, follow, 1, 1),
+        ["ask Listener Read Ancestors"]
+    );
     let read = addressed(control(1, role, class, None), object, child);
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
@@ -193,12 +202,14 @@ fn commits_addressed(role: Role, object: i32, child: i32) -> Rig {
             probes: Vec::new(),
         })),
     ];
-    rig.answer(Peer::Listener, Outcome::Result(Results { steps }));
+    assert_eq!(
+        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        ["ask 40 Read"]
+    );
     let mut found = addressed(control(1, role, class, None), object, child);
     found.node = fixtures::sent(101, 1);
     let steps = vec![StepOutcome::Done(Done::Read(found))];
-    rig.answer(APP, Outcome::Result(Results { steps }));
-    rig.took();
+    assert_eq!(rig.answer(APP, Outcome::Result(Results { steps })), ["cut"]);
     rig
 }
 
@@ -266,7 +277,6 @@ fn a_control_outside_the_line_has_the_behaviours_its_tells_cached_values_choose(
 #[test]
 fn a_progress_bar_outside_the_line_runs_its_entries() {
     let (mut rig, follow) = super::focus::rig();
-    rig.took();
     // A UI Automation progress bar's value, told with what it caches, and
     // an MSAA one's, which caches nothing: each runs every entry but a
     // behaviour's, with no read.
@@ -287,8 +297,8 @@ fn a_progress_bar_outside_the_line_runs_its_entries() {
             Peer::Listener,
             follow,
             verbatim_model::peer::Item::Event(Box::new(tell)),
-        );
-        assert_eq!(rig.took(), Vec::<String>::new());
+        )
+        .nothing();
         let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
         assert_eq!(entries(&mut rig), ran);
     }
@@ -307,8 +317,8 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
         watch,
         PropertyId::Value,
         PropertyValue::Text("typed".to_owned()),
-    );
-    assert_eq!(rig.took(), Vec::<String>::new());
+    )
+    .nothing();
     let ran = std::mem::take(&mut rig.ran);
     let overridden = Ran::Verdict(Verdict::stop(Because::Overridden(Is::EditableText)));
     let ran: Vec<_> = ran
@@ -331,7 +341,8 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
         watch,
         PropertyId::Value,
         PropertyValue::Text("on".to_owned()),
-    );
+    )
+    .nothing();
     let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
     assert_eq!(entries(&mut rig), ran);
 }
