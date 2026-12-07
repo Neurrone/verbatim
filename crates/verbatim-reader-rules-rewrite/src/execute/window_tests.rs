@@ -1,9 +1,9 @@
 //! A window subject read through MSAA, whose client object is fetched only
 //! by a step that needs it, and a read of a node gone, over the readers'
-//! world (`tests/worlds/readers.jsonl`, written by hand) with a platform
-//! that makes the faults no recording holds: the fetch refused or gone, the
-//! window's handle given to another window, and a node's calls failing as
-//! a node gone fails them.
+//! world (`tests/worlds/readers.jsonl`, written by hand, not recorded) with
+//! a platform that makes the faults no recording holds: the fetch refused
+//! or gone, the window's handle given to another window, and a node's calls
+//! failing as a node gone fails them.
 #![cfg(feature = "world")]
 
 use std::cell::{Cell, RefCell};

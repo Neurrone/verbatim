@@ -1,6 +1,6 @@
-//! The protocol's rules for the listener, over a recorded world
-//! (`verbatim-reader-rules-rewrite`'s `tests/worlds/readers.jsonl`), each
-//! effect asserted.
+//! The protocol's rules for the listener, over the readers' world
+//! (`verbatim-reader-rules-rewrite`'s `tests/worlds/readers.jsonl`, written
+//! by hand, not recorded), each effect asserted.
 
 use verbatim_model::request::ProviderAnswer;
 
