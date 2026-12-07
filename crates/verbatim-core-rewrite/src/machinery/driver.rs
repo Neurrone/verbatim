@@ -325,10 +325,13 @@ impl Shared {
         let Some(up) = self.core.links.up(speech) else {
             return;
         };
-        if up.stack.as_ref() == Some(&stack) {
+        let links::Kind::Speech { stack: told } = &mut up.kind else {
+            return;
+        };
+        if told.as_ref() == Some(&stack) {
             return;
         }
-        up.stack = Some(stack.clone());
+        *told = Some(stack.clone());
         self.effects.push(Effect::Profiles(stack));
     }
 
@@ -444,10 +447,10 @@ impl Driver {
         };
         for peer in [Peer::Supervisor, Peer::Speech] {
             let generation = PeerGeneration(shared.core.mint());
-            let mut up = shared.generation(generation);
-            if peer == Peer::Speech {
+            let mut up = shared.generation(generation, peer);
+            if let links::Kind::Speech { stack } = &mut up.kind {
                 // The speech process starts with the stack Core starts with.
-                up.stack = Some(shared.core.stack());
+                *stack = Some(shared.core.stack());
             }
             let state = State::Up(up);
             shared.core.links.open(generation, Link { peer, state });
@@ -1177,7 +1180,7 @@ impl Shared {
 
     // Peers.
 
-    fn generation(&mut self, generation: PeerGeneration) -> Generation {
+    fn generation(&mut self, generation: PeerGeneration, peer: Peer) -> Generation {
         let at = after(self.core.now, SILENT_FOR);
         Generation {
             out: BTreeMap::new(),
@@ -1187,8 +1190,7 @@ impl Shared {
             cancels: Vec::new(),
             brought: Vec::new(),
             crowded: false,
-            filters: None,
-            stack: None,
+            kind: links::Kind::of(peer),
             life: Life::Heard(self.core.timers.at(at, Timed::Silent(generation))),
         }
     }
@@ -1236,14 +1238,15 @@ impl Shared {
     /// The served process takes requests: it is sent what waited for it.
     fn ready(&mut self, generation: PeerGeneration) {
         let Some(Link {
+            peer,
             state: State::Starting { waiting, .. },
-            ..
         }) = self.core.links.get(generation)
         else {
             return;
         };
+        let peer = *peer;
         let waiting = std::mem::take(waiting);
-        let up = State::Up(self.generation(generation));
+        let up = State::Up(self.generation(generation, peer));
         if let Some(link) = self.core.links.get(generation) {
             link.state = up;
         }
@@ -1404,10 +1407,13 @@ impl Shared {
         let Some(up) = self.core.links.up(listener) else {
             return;
         };
-        if up.filters.as_ref() == Some(&filters) {
+        let links::Kind::Listener { filters: told } = &mut up.kind else {
+            return;
+        };
+        if told.as_ref() == Some(&filters) {
             return;
         }
-        if up.filters.replace(filters.clone()).is_none() {
+        if told.replace(filters.clone()).is_none() {
             let known = self.programs.values().map(|told| told.key).collect();
             let opening = Asked::Batch(Batch::desktop(filters.clone(), known));
             self.post_own(listener, opening, Owner::Desktop(listener), None);

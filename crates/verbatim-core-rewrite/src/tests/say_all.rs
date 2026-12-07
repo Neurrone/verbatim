@@ -5,10 +5,10 @@
 
 use std::time::Duration;
 
-use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_model::peer::RequestNumber;
 use verbatim_model::peer::batch::WalkEnd;
 use verbatim_model::peer::step::{Activate, Caret};
+use verbatim_model::{KeySeq, UtteranceId};
 
 use super::focus::{JOINED, first, gains, rig};
 use super::{APP, Rig, caret_read, says};

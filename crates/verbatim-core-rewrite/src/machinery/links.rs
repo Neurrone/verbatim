@@ -305,12 +305,31 @@ pub(crate) struct Generation {
     pub(super) brought: Vec<Weak<Object>>,
     /// Whether it was logged that Core holds too many.
     pub(super) crowded: bool,
-    /// What the listener was last told to tell Core of; `None` until its watch
-    /// on the desktop is opened, and for every other peer.
-    pub(super) filters: Option<Filters>,
-    /// The profile stack the speech process was last told; `None` for
-    /// every other peer.
-    pub(super) stack: Option<Stack>,
+    /// What its kind of peer alone was last told.
+    pub(super) kind: Kind,
+}
+
+/// What one kind of peer alone is told, as it was last told it.
+#[derive(Debug)]
+pub(super) enum Kind {
+    /// The listener: what it is to tell Core of, `None` until its watch on
+    /// the desktop is opened.
+    Listener { filters: Option<Filters> },
+    /// The speech process: the profile stack, `None` until it is told one.
+    Speech { stack: Option<Stack> },
+    /// Any other peer, which is told neither.
+    Other,
+}
+
+impl Kind {
+    /// What a new generation of `peer` has been told: nothing yet.
+    pub(super) const fn of(peer: Peer) -> Self {
+        match peer {
+            Peer::Listener => Self::Listener { filters: None },
+            Peer::Speech => Self::Speech { stack: None },
+            Peer::Supervisor | Peer::Outpost(_) => Self::Other,
+        }
+    }
 }
 
 impl Generation {
