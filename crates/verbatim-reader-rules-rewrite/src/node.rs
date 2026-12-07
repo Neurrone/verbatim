@@ -61,6 +61,8 @@ enum Until<'k, P: Platform> {
     Runtime(&'k RuntimeId),
     Window(WindowHandle),
     Node(Node<P>),
+    /// A kept window's own object, fetched at its first comparison.
+    Kept(WindowNode),
     /// A kept node released, or a window's object gone: met by nothing.
     Nothing,
 }
@@ -579,10 +581,10 @@ impl<P: Platform> Finder<'_, P> {
         crossing: &mut Crossing<'_>,
         cache: &[i32],
     ) -> Call<(Vec<Node<P>>, WalkEnd)> {
-        let until = self.until(until)?;
+        let mut until = self.until(until);
         let mut above: Vec<Node<P>> = Vec::new();
         if include_subject {
-            if let Some(met) = self.met(from, &until)? {
+            if let Some(met) = self.met(from, &mut until)? {
                 return Ok((above, WalkEnd::Met(met)));
             }
             above.push(from.clone());
@@ -630,7 +632,7 @@ impl<P: Platform> Finder<'_, P> {
                 Parent::Plain(at) => return Ok((above, WalkEnd::PlainFrom(at))),
                 Parent::Top => return Ok((above, WalkEnd::Top)),
             };
-            if let Some(met) = self.met(&next, &until)? {
+            if let Some(met) = self.met(&next, &mut until)? {
                 return Ok((above, WalkEnd::Met(met)));
             }
             above.push(next);
@@ -638,41 +640,52 @@ impl<P: Platform> Finder<'_, P> {
     }
 
     /// A walk's `until`, each kept node taken from the arena once before
-    /// the walk. A window's object that has gone is met by nothing, as a
-    /// node released is not; a fetch not made fails the walk, which compared
-    /// nothing.
-    fn until<'k>(&mut self, until: &'k [Known]) -> Call<Vec<Until<'k, P>>> {
+    /// the walk. A kept window's object is fetched only when a comparison
+    /// first needs it ([`Self::met`]), so a walk that ends earlier fetches
+    /// none.
+    fn until<'k>(&mut self, until: &'k [Known]) -> Vec<Until<'k, P>> {
         until
             .iter()
-            .map(|known| {
-                Ok(match known {
-                    Known::Runtime(id) => Until::Runtime(id),
-                    Known::Window(window) => Until::Window(*window),
-                    Known::Node(known) => match self.arena.get(known.id(), self.names) {
-                        Some(Held::Node(known)) => Until::Node(known),
-                        Some(Held::Window(known)) => match self.client(&known) {
-                            Ok(known) => Until::Node(known),
-                            Err(CallError::Gone) => Until::Nothing,
-                            Err(error) => return Err(error),
-                        },
-                        _ => Until::Nothing,
-                    },
-                })
+            .map(|known| match known {
+                Known::Runtime(id) => Until::Runtime(id),
+                Known::Window(window) => Until::Window(*window),
+                Known::Node(known) => match self.arena.get(known.id(), self.names) {
+                    Some(Held::Node(known)) => Until::Node(known),
+                    Some(Held::Window(known)) => Until::Kept(known),
+                    _ => Until::Nothing,
+                },
             })
             .collect()
     }
 
-    fn met(&mut self, node: &Node<P>, until: &[Until<'_, P>]) -> Call<Option<u32>> {
+    /// Which of `until` `node` meets, fetching a kept window's object at
+    /// its first comparison and keeping what the fetch found for the rest
+    /// of the walk. A window's object that has gone is met by nothing, as a
+    /// node released is not; a fetch not made fails the walk, which compared
+    /// nothing.
+    fn met(&mut self, node: &Node<P>, until: &mut [Until<'_, P>]) -> Call<Option<u32>> {
         let runtime_id = self.runtime_id(&node.object);
         let own = match &node.object {
             Object::Uia(element) => own_window(self.platform, element),
             Object::Msaa(_) => None,
         };
-        for (place, known) in (0..).zip(until) {
+        for (place, known) in (0..).zip(until.iter_mut()) {
             let met = match known {
                 Until::Runtime(id) => runtime_id.as_ref() == Some(*id),
                 Until::Window(window) => own == Some(*window),
                 Until::Node(known) => self.same(node, known)?,
+                Until::Kept(window) => match self.client(window) {
+                    Ok(fetched) => {
+                        let met = self.same(node, &fetched)?;
+                        *known = Until::Node(fetched);
+                        met
+                    }
+                    Err(CallError::Gone) => {
+                        *known = Until::Nothing;
+                        false
+                    }
+                    Err(error) => return Err(error),
+                },
                 Until::Nothing => false,
             };
             if met {
