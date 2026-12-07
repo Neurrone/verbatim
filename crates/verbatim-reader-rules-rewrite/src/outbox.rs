@@ -115,8 +115,7 @@ impl Outbox {
             return None;
         }
         let (number, mut content) = self.waiting.pop_front()?;
-        self.counted.count(Fate::Sent);
-        if let Handled::Through(at) = self.counted.through() {
+        if let Some(at) = self.counted.count(Fate::Sent) {
             content.ids(|id| ids.sent(id, at));
         }
         let part = match content {

@@ -53,15 +53,18 @@ impl Default for Counted {
 }
 
 impl Counted {
-    /// Counts a message by its `fate`.
-    pub fn count(&mut self, fate: Fate) {
-        if fate.counts() {
-            let next = match self.0 {
-                Handled::NoneYet => NonZeroU64::MIN,
-                Handled::Through(Position(last)) => last.saturating_add(1),
-            };
-            self.0 = Handled::Through(Position(next));
+    /// Counts a message by its `fate`: the position it gives the message,
+    /// `None` for a fate that does not count.
+    pub fn count(&mut self, fate: Fate) -> Option<Position> {
+        if !fate.counts() {
+            return None;
         }
+        let next = match self.0 {
+            Handled::NoneYet => NonZeroU64::MIN,
+            Handled::Through(Position(last)) => last.saturating_add(1),
+        };
+        self.0 = Handled::Through(Position(next));
+        Some(Position(next))
     }
 
     /// How far it has counted.
