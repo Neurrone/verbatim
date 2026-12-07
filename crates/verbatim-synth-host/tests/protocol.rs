@@ -699,7 +699,7 @@ fn main() -> ExitCode {
     // SAFETY: first thing in `main`, before any thread starts: the stand-in
     // host this binary launches stamps its times on the same clock as the
     // test, as `verbatim-app` hands its clock to the processes it launches.
-    unsafe { verbatim_process::clock::hand_on() };
+    unsafe { verbatim_process::clock::hand_on() }.expect("the run's clock");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|arg| arg == "--pipe-in") {
         return stand_in(&args);

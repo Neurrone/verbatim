@@ -11,7 +11,9 @@
 //! its times still name the moment they were taken closely enough for
 //! logs and for the end-to-end harness to match them with its own.
 
-use std::num::NonZeroU64;
+use std::env::VarError;
+use std::fmt;
+use std::num::{NonZeroU64, ParseIntError};
 use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -35,25 +37,90 @@ struct Clock {
     offset: u64,
 }
 
+/// The run's clock, read once.
+static CLOCK: OnceLock<Clock> = OnceLock::new();
+
+/// Why the offset a launching process handed on cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OffsetError {
+    /// The variable is not Unicode.
+    NotUnicode,
+    /// The variable is not a count of microseconds.
+    NotACount(String, ParseIntError),
+}
+
+impl fmt::Display for OffsetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotUnicode => write!(f, "{OFFSET_VARIABLE} is not Unicode"),
+            Self::NotACount(value, why) => {
+                write!(
+                    f,
+                    "{OFFSET_VARIABLE} is {value:?}, not a count of microseconds: {why}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for OffsetError {}
+
+/// The offset a launching process handed on, from the variable as the
+/// environment gives it: none when it is not set.
+fn handed_on(variable: Result<String, VarError>) -> Result<Option<u64>, OffsetError> {
+    match variable {
+        Err(VarError::NotPresent) => Ok(None),
+        Err(VarError::NotUnicode(_)) => Err(OffsetError::NotUnicode),
+        Ok(value) => match value.parse() {
+            Ok(offset) => Ok(Some(offset)),
+            Err(why) => Err(OffsetError::NotACount(value, why)),
+        },
+    }
+}
+
+/// The clock with the `handed` offset, or else one taken now from the
+/// system's clock.
+fn read(handed: Option<u64>) -> Clock {
+    let frequency = read_frequency();
+    let offset = handed.unwrap_or_else(|| {
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| {
+                u64::try_from(since.as_micros()).unwrap_or(u64::MAX)
+            });
+        wall.saturating_sub(counter_us(frequency))
+    });
+    Clock { frequency, offset }
+}
+
+/// Reads the run's clock, so that a process Verbatim launches fails its
+/// start when it cannot read the offset handed on to it, rather than
+/// stamp times on a clock of its own.
+///
+/// # Errors
+///
+/// The handed-on offset is set but is not a count of microseconds.
+pub fn start() -> Result<(), OffsetError> {
+    let handed = handed_on(std::env::var(OFFSET_VARIABLE))?;
+    CLOCK.get_or_init(|| read(handed));
+    Ok(())
+}
+
 /// The clock, read once: the counter's frequency, and the offset handed on
 /// by the process that launched this one, or else taken from the system's
-/// clock.
+/// clock. A process that read it at its [`start`] has had a malformed
+/// offset refused; one that did not logs it as a defect.
 fn clock() -> &'static Clock {
-    static CLOCK: OnceLock<Clock> = OnceLock::new();
     CLOCK.get_or_init(|| {
-        let frequency = read_frequency();
-        let offset = std::env::var(OFFSET_VARIABLE)
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or_else(|| {
-                let wall = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |since| {
-                        u64::try_from(since.as_micros()).unwrap_or(u64::MAX)
-                    });
-                wall.saturating_sub(counter_us(frequency))
-            });
-        Clock { frequency, offset }
+        let handed = handed_on(std::env::var(OFFSET_VARIABLE)).unwrap_or_else(|error| {
+            tracing::error!(
+                target: verbatim_model::DEFECT_TARGET,
+                %error,
+                "the run's clock offset was not read at the process's start"
+            );
+            None
+        });
+        read(handed)
     })
 }
 
@@ -117,9 +184,45 @@ pub fn now_us() -> u64 {
 /// It sets an environment variable, so no other thread may be reading or
 /// writing the environment: call it first thing in `main`, before any
 /// thread starts.
-pub unsafe fn hand_on() {
+///
+/// # Errors
+///
+/// This process was handed an offset that is not a count of microseconds
+/// ([`start`]).
+pub unsafe fn hand_on() -> Result<(), OffsetError> {
+    start()?;
     let offset = offset();
     // SAFETY: the caller guarantees no other thread touches the
     // environment.
     unsafe { std::env::set_var(OFFSET_VARIABLE, offset.to_string()) };
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_offset_not_set_is_none_and_one_set_is_its_count() {
+        assert_eq!(handed_on(Err(VarError::NotPresent)), Ok(None));
+        assert_eq!(
+            handed_on(Ok("1765000000000000".to_owned())),
+            Ok(Some(1_765_000_000_000_000))
+        );
+    }
+
+    #[test]
+    fn an_offset_that_is_not_a_count_is_refused() {
+        let Err(error) = handed_on(Ok("soon".to_owned())) else {
+            panic!("a malformed offset was read");
+        };
+        assert_eq!(
+            error.to_string(),
+            "VERBATIM_CLOCK_OFFSET_US is \"soon\", not a count of microseconds: invalid digit found in string"
+        );
+        assert_eq!(
+            handed_on(Err(VarError::NotUnicode(std::ffi::OsString::new()))),
+            Err(OffsetError::NotUnicode)
+        );
+    }
 }

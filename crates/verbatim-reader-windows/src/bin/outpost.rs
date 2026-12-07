@@ -85,6 +85,10 @@ impl Root for OutpostRoot {
 fn main() -> ExitCode {
     init_tracing();
     shell::install_panic_hook();
+    if let Err(error) = verbatim_process::clock::start() {
+        report_error!("the run's clock cannot be read: {error}");
+        return ExitCode::FAILURE;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((pipes, arguments)) = OutpostArguments::parse(&args) else {
         report_error!(

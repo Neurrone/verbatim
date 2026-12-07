@@ -140,7 +140,10 @@ macro_rules! report_error {
 fn main() -> ExitCode {
     // SAFETY: first thing in `main`, before any thread starts: every
     // process Verbatim launches reads the same clock.
-    unsafe { verbatim_process::clock::hand_on() };
+    if let Err(error) = unsafe { verbatim_process::clock::hand_on() } {
+        report_error!("Verbatim cannot start: {error}");
+        return ExitCode::FAILURE;
+    }
     // Keep Core's trace IDs disjoint from every outpost's; they meet in the
     // latency ledger and the flight recorder.
     TraceId::namespace(std::process::id());
@@ -226,10 +229,6 @@ fn check_interactive_session() -> Result<(), String> {
 #[allow(
     clippy::too_many_lines,
     reason = "the composition root wires every subsystem together in one place; splitting it would scatter the startup order this function exists to make legible"
-)]
-#[expect(
-    clippy::map_err_ignore,
-    reason = "the control server's slot refuses a second server only by handing it back"
 )]
 fn run(
     config: ConfigStore,
@@ -455,9 +454,14 @@ fn run(
         readiness: Arc::clone(&readiness),
         idle_line: Arc::clone(&idle_line),
     }))?;
-    server_slot
+    #[expect(
+        clippy::map_err_ignore,
+        reason = "the control server's slot refuses a second server only by handing it back"
+    )]
+    let set = server_slot
         .set(server)
-        .map_err(|_| "control server slot set twice")?;
+        .map_err(|_| "control server slot set twice");
+    set?;
 
     // The start, which the reducer reports with the start sound, and the
     // initial outpost target (the focus listener only reports foreground
@@ -2348,10 +2352,6 @@ struct ControlHandlersConfig {
 }
 
 /// Builds the control-plane handlers over the app's live pieces.
-#[expect(
-    clippy::map_err_ignore,
-    reason = "a send fails only because its receiver has ended, which the error says"
-)]
 fn control_handlers(config: ControlHandlersConfig) -> ServerHandlers {
     let ControlHandlersConfig {
         own_pid,
@@ -2406,9 +2406,14 @@ fn control_handlers(config: ControlHandlersConfig) -> ServerHandlers {
         }),
         dump_focus: Box::new(move || {
             let (reply_tx, reply_rx) = bounded(1);
-            focus_tx
+            #[expect(
+                clippy::map_err_ignore,
+                reason = "a send fails only because its receiver has ended, which the error says"
+            )]
+            let sent = focus_tx
                 .send(ShellCommand::DumpFocus(reply_tx))
-                .map_err(|_| "the reducer is gone".to_owned())?;
+                .map_err(|_| "the reducer is gone".to_owned());
+            sent?;
             reply_rx
                 .recv_timeout(DUMP_FOCUS_TIMEOUT)
                 .map_err(|error| match error {

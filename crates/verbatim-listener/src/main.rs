@@ -45,6 +45,10 @@ fn main() -> ExitCode {
     // The supervisor redirects this process's stderr to its log file;
     // install a subscriber so the listener's `tracing` output lands there.
     init_tracing();
+    if let Err(error) = verbatim_process::clock::start() {
+        report_error!("the run's clock cannot be read: {error}");
+        return ExitCode::FAILURE;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((pipes, arguments)) = ListenerArguments::parse(&args) else {
         report_error!(

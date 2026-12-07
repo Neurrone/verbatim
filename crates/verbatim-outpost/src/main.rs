@@ -65,6 +65,10 @@ fn main() -> ExitCode {
     // (see `verbatim-supervisor`); install a subscriber so the outpost's
     // `tracing` output actually lands there instead of nowhere.
     init_tracing();
+    if let Err(error) = verbatim_process::clock::start() {
+        report_error!("the run's clock cannot be read: {error}");
+        return ExitCode::FAILURE;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(pid) = attach_pid(&args) {
         let options = OutpostOptions {

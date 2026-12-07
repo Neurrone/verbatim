@@ -75,7 +75,11 @@ Public API:
   the Unix epoch. `offset()` is the offset the launching process handed on
   in `VERBATIM_CLOCK_OFFSET_US`, or, in the first process, the system's
   clock less the counter, taken once; `hand_on()`, called first thing in
-  verbatim.exe's `main`, puts it in the environment every child inherits.
+  verbatim.exe's `main`, puts it in the environment every child inherits,
+  and `start()`, called first thing in each child's `main`, fails the
+  child's start with an `OffsetError` when the variable is set but is not
+  a count of microseconds, rather than let it stamp times on a clock of
+  its own.
   The counter is monotonic and the same in every process, so a key's
   press, an outpost's read and Core's receipt compare on one clock however
   the system's clock is set meanwhile. `Clock` and `ObservationClock`

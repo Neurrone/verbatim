@@ -55,6 +55,10 @@ macro_rules! report_error {
 fn main() -> ExitCode {
     // Core redirects this process's output to a log file of its own.
     init_tracing();
+    if let Err(error) = verbatim_process::clock::start() {
+        report_error!("the run's clock cannot be read: {error}");
+        return ExitCode::FAILURE;
+    }
     let Some((pipe_in, pipe_out, synth)) = parse_args(&std::env::args().collect::<Vec<_>>()) else {
         report_error!(
             "usage: verbatim-synth-host --pipe-in <handle> --pipe-out <handle> --synth <id>"
