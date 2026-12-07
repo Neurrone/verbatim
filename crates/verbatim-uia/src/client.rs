@@ -8,7 +8,7 @@
 //! marshaling hazard.
 
 use verbatim_model::UIA_TRANSACTION_TIMEOUT;
-use windows::Win32::Foundation::{E_INVALIDARG, HWND};
+use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::{InitVariantFromInt32Array, VARIANT};
 use windows::Win32::UI::Accessibility::{
@@ -407,7 +407,7 @@ impl Uia {
         // returning an error.
         unsafe {
             self.client
-                .ElementFromHandleBuildCache(HWND(hwnd as *mut _), cache)
+                .ElementFromHandleBuildCache(verbatim_win32::window::hwnd(hwnd), cache)
         }
     }
 
@@ -516,7 +516,11 @@ impl Uia {
         verbatim_win32::calls::count_connection();
         // SAFETY: HWND wraps a caller-supplied handle; ElementFromHandle
         // tolerates an invalid handle by returning an error.
-        unsafe { self.client.ElementFromHandle(HWND(hwnd as *mut _)) }.map(Live::new)
+        unsafe {
+            self.client
+                .ElementFromHandle(verbatim_win32::window::hwnd(hwnd))
+        }
+        .map(Live::new)
     }
 
     /// The child of `parent` that `runtime_id` names, its cache filled by
@@ -662,7 +666,7 @@ impl Uia {
                 log(hops, "below the process boundary");
                 return Ok((chain, Some(across), AncestorWalk::Complete));
             }
-            hops += 1;
+            hops = hops.saturating_add(1);
             let parent = match current.walk(&walker, Direction::Parent, request) {
                 Ok(parent) => parent,
                 // A hop that ran past the deadline is an incomplete chain.
@@ -1076,7 +1080,9 @@ fn give_back_mta_usage(cookie: usize) {
     // here.
     let _ = unsafe {
         windows::Win32::System::Com::CoDecrementMTAUsage(
-            windows::Win32::System::Com::CO_MTA_USAGE_COOKIE(cookie as *mut _),
+            windows::Win32::System::Com::CO_MTA_USAGE_COOKIE(
+                std::ptr::with_exposed_provenance_mut(cookie),
+            ),
         )
     };
 }
@@ -1113,7 +1119,7 @@ pub(crate) fn ensure_ready() -> windows::core::Result<()> {
                 // SAFETY: keeps the apartment alive until the cookie is
                 // given back, by `release_mta_usage` or below.
                 let cookie = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }?;
-                let mta_usage = cookie.0 as usize;
+                let mta_usage = cookie.0.expose_provenance();
                 let result = init_mta().and_then(|()| {
                     let result = first_client();
                     // SAFETY: balances this thread's `init_mta`.

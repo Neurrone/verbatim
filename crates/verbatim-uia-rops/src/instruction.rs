@@ -915,7 +915,7 @@ impl Instruction {
                 comparison,
             } => {
                 w.ids(&[*result, *left, *right]);
-                w.int(*comparison as i32);
+                w.int(comparison.value());
             }
             I::NewInt { result, value } => {
                 w.ids(&[*result]);
@@ -968,7 +968,7 @@ impl Instruction {
                 property,
             } => {
                 w.ids(&[*result, *target]);
-                w.int(*property as i32);
+                w.int(property.value());
             }
             I::GetRectProperty {
                 result,
@@ -976,7 +976,7 @@ impl Instruction {
                 property,
             } => {
                 w.ids(&[*result, *target]);
-                w.int(*property as i32);
+                w.int(property.value());
             }
             I::NewGuid { result, value } => {
                 w.ids(&[*result]);
@@ -1038,7 +1038,13 @@ impl Writer<'_> {
 /// its direction register.
 impl From<NavigationDirection> for i32 {
     fn from(direction: NavigationDirection) -> Self {
-        direction as Self
+        match direction {
+            NavigationDirection::Parent => 0,
+            NavigationDirection::NextSibling => 1,
+            NavigationDirection::PreviousSibling => 2,
+            NavigationDirection::FirstChild => 3,
+            NavigationDirection::LastChild => 4,
+        }
     }
 }
 

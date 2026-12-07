@@ -442,7 +442,8 @@ impl TextRangeExt for IUIAutomationTextRange {
 #[must_use]
 pub fn signed_move(count_by: i32, moved: i32) -> i32 {
     if count_by < 0 && moved > 0 {
-        -moved
+        // Never saturates: `moved` is positive.
+        moved.saturating_neg()
     } else {
         moved
     }
@@ -470,7 +471,10 @@ pub fn locale_name(lcid: u32) -> Option<String> {
     // SAFETY: a local call writing at most the buffer's length.
     let length = unsafe { LCIDToLocaleName(lcid, Some(&mut buffer), 0) };
     let length = usize::try_from(length).ok()?.checked_sub(1)?;
-    (length > 0).then(|| String::from_utf16_lossy(&buffer[..length]))
+    buffer
+        .get(..length)
+        .filter(|name| !name.is_empty())
+        .map(String::from_utf16_lossy)
 }
 
 #[cfg(test)]

@@ -288,6 +288,11 @@ impl Opcode {
 
     /// The opcode's value as it is written into the bytecode.
     #[must_use]
+    #[expect(
+        clippy::as_conversions,
+        reason = "the table's discriminants are the opcodes, and `as` alone reads a discriminant \
+                  without writing the table a second time"
+    )]
     pub const fn code(self) -> i32 {
         self as i32
     }
@@ -314,49 +319,84 @@ pub const fn pattern_method(pattern_id: i32, vtable_index: i32) -> i32 {
 
 /// How [`Compare`](crate::Instruction::Compare) compares its operands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
 #[allow(missing_docs)] // Each name is the comparison it makes.
 pub enum Comparison {
-    Equal = 0,
-    NotEqual = 1,
-    GreaterThan = 2,
-    LessThan = 3,
-    GreaterThanOrEqual = 4,
-    LessThanOrEqual = 5,
+    Equal,
+    NotEqual,
+    GreaterThan,
+    LessThan,
+    GreaterThanOrEqual,
+    LessThanOrEqual,
+}
+
+impl Comparison {
+    /// The value a `Compare` carries for it.
+    #[must_use]
+    pub const fn value(self) -> i32 {
+        match self {
+            Self::Equal => 0,
+            Self::NotEqual => 1,
+            Self::GreaterThan => 2,
+            Self::LessThan => 3,
+            Self::GreaterThanOrEqual => 4,
+            Self::LessThanOrEqual => 5,
+        }
+    }
 }
 
 /// The direction of a [`Navigate`](crate::Instruction::Navigate), UIA's
 /// `NavigateDirection`. Navigation runs over the raw view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
 #[allow(missing_docs)] // Each name is the direction it goes.
 pub enum NavigationDirection {
-    Parent = 0,
-    NextSibling = 1,
-    PreviousSibling = 2,
-    FirstChild = 3,
-    LastChild = 4,
+    Parent,
+    NextSibling,
+    PreviousSibling,
+    FirstChild,
+    LastChild,
 }
 
 /// Which coordinate [`GetPointProperty`](crate::Instruction::GetPointProperty)
 /// reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
 #[allow(missing_docs)]
 pub enum PointProperty {
-    X = 0,
-    Y = 1,
+    X,
+    Y,
+}
+
+impl PointProperty {
+    /// The value a `GetPointProperty` carries for it.
+    #[must_use]
+    pub const fn value(self) -> i32 {
+        match self {
+            Self::X => 0,
+            Self::Y => 1,
+        }
+    }
 }
 
 /// Which part [`GetRectProperty`](crate::Instruction::GetRectProperty) reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(i32)]
 #[allow(missing_docs)]
 pub enum RectProperty {
-    Height = 0,
-    Width = 1,
-    X = 2,
-    Y = 3,
+    Height,
+    Width,
+    X,
+    Y,
+}
+
+impl RectProperty {
+    /// The value a `GetRectProperty` carries for it.
+    #[must_use]
+    pub const fn value(self) -> i32 {
+        match self {
+            Self::Height => 0,
+            Self::Width => 1,
+            Self::X => 2,
+            Self::Y => 3,
+        }
+    }
 }
 
 /// How a run ended, from the result's `Status`.

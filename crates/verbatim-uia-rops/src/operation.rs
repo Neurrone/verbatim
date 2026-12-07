@@ -197,7 +197,9 @@ impl Operation {
     fn counting(&self) -> (Self, Reg<kind::Int>) {
         let program = &self.program;
         let counter = OperandId(program.next_id);
-        let one = OperandId(program.next_id + 1);
+        // Saturating, as the builder allocates: a program's registers are
+        // far fewer than `u32::MAX`.
+        let one = OperandId(program.next_id.saturating_add(1));
         let at = Location::caller();
         let mut emitted = vec![
             Emitted {
@@ -225,7 +227,9 @@ impl Operation {
             });
             // An offset counts instructions from the jump to its target;
             // each now has an `Add` before it.
-            let doubled = |offset: i32| 2 * offset - 1;
+            // Saturating: offsets are bounded by the platform's limit on a
+            // program.
+            let doubled = |offset: i32| offset.saturating_mul(2).saturating_sub(1);
             let mut instruction = item.instruction.clone();
             match &mut instruction {
                 Instruction::ForkIfFalse { offset, .. }
@@ -256,7 +260,7 @@ impl Operation {
         let mut results = program.results.clone();
         results.push(counter);
         (
-            Self::new(emitted, imports, results, program.next_id + 2),
+            Self::new(emitted, imports, results, program.next_id.saturating_add(2)),
             Reg::new(counter),
         )
     }
@@ -373,9 +377,9 @@ impl Operation {
         };
         for &opcode in opcodes.into_iter().flatten() {
             work::checked();
-            #[allow(clippy::cast_sign_loss)] // The opcode's bits, as the API takes them.
+            // The opcode's bits, as the API takes them.
             let supported = remote
-                .IsOpcodeSupported(opcode.code() as u32)
+                .IsOpcodeSupported(opcode.code().cast_unsigned())
                 .map_err(Error::Execute)?;
             if !supported {
                 return Err(Error::Unsupported(opcode));
@@ -448,11 +452,11 @@ pub mod work {
     }
 
     pub(crate) fn built() {
-        BUILT.with(|built| built.set(built.get() + 1));
+        BUILT.with(|built| built.set(built.get().saturating_add(1)));
     }
 
     pub(super) fn checked() {
-        CHECKED.with(|checked| checked.set(checked.get() + 1));
+        CHECKED.with(|checked| checked.set(checked.get().saturating_add(1)));
     }
 }
 

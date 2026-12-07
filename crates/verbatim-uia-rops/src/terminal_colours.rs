@@ -85,7 +85,8 @@ const NOT_A_NUMBER: u32 = u32::MAX;
 fn chunks(width: usize) -> Vec<(usize, usize)> {
     (0..width)
         .step_by(COLOUR_CHUNK)
-        .map(|column| (column, COLOUR_CHUNK.min(width - column)))
+        // `column` is below `width`, so the subtraction never saturates.
+        .map(|column| (column, COLOUR_CHUNK.min(width.saturating_sub(column))))
         .collect()
 }
 
@@ -93,7 +94,10 @@ fn chunks(width: usize) -> Vec<(usize, usize)> {
 /// the last run when their colours agree.
 fn push(runs: &mut Vec<ColourRun>, column: usize, length: usize, colours: (u32, u32)) {
     match runs.last_mut() {
-        Some(run) if (run.foreground, run.background) == colours => run.length += length,
+        Some(run) if (run.foreground, run.background) == colours => {
+            // Saturating: a run is at most a row's width.
+            run.length = run.length.saturating_add(length);
+        }
         _ => runs.push(ColourRun {
             column,
             length,
@@ -135,7 +139,7 @@ fn decode(
                 if flags.next()? {
                     push(&mut runs, column, length, pair()?);
                 } else {
-                    for cell in column..column + length {
+                    for cell in (column..).take(length) {
                         push(&mut runs, cell, 1, pair()?);
                     }
                 }
@@ -197,7 +201,10 @@ struct Costs {
 impl Costs {
     /// A row's worst case: every chunk walked.
     fn worst(&self) -> usize {
-        self.row + self.walked.iter().sum::<usize>()
+        // Saturating: a bound on a program's work.
+        self.walked
+            .iter()
+            .fold(self.row, |sum, &walked| sum.saturating_add(walked))
     }
 }
 
@@ -231,7 +238,9 @@ fn emit_check(
     let last = b.text_range_clone(row);
     let end = int(b, to);
     let _ = b.text_range_move_endpoint_by_unit(last, c.end, c.character, end);
-    let start = int(b, to - 1);
+    // Rows are at least one cell wide: no row of no width is read
+    // (`batch::colours`), so this never saturates.
+    let start = int(b, to.saturating_sub(1));
     let _ = b.text_range_move_endpoint_by_unit(last, c.start, c.character, start);
     let foreground = b.text_range_get_attribute_value(stretch, c.foreground);
     let background = b.text_range_get_attribute_value(stretch, c.background);
@@ -296,27 +305,32 @@ fn emit_row(
         for (index, (column, length)) in chunks.into_iter().enumerate() {
             let begun = b.emitted_count();
             let chunk = b.text_range_clone(row);
-            let end = int(b, column + length);
+            // Columns within a row and counts of a program's instructions
+            // are far below `usize::MAX`: the saturating sums below are
+            // exact.
+            let end = int(b, column.saturating_add(length));
             let _ = b.text_range_move_endpoint_by_unit(chunk, c.end, c.character, end);
             if column > 0 {
                 let start = int(b, column);
                 let _ = b.text_range_move_endpoint_by_unit(chunk, c.start, c.character, start);
             }
-            let last_chunk = (index + 1 == count).then_some(full);
+            let last_chunk = (index.saturating_add(1) == count).then_some(full);
             let checked = emit_check(
                 b,
                 c,
-                (row, chunk, column + length),
+                (row, chunk, column.saturating_add(length)),
                 last_chunk,
                 (flags, values),
             );
-            let fork = b.emitted_count() + 1;
+            let fork = b.emitted_count().saturating_add(1);
             b.if_else(
                 checked.uniform,
                 |b| {
                     let cost = int(b, costs.uniform.get(index).copied().unwrap_or(0));
                     b.add_assign(spent, cost);
-                    measured.uniform.push(b.emitted_count() + 1 - begun);
+                    measured
+                        .uniform
+                        .push(b.emitted_count().saturating_add(1).saturating_sub(begun));
                 },
                 |b| {
                     let walked = b.emitted_count();
@@ -326,12 +340,12 @@ fn emit_row(
                         let cell = b.text_range_clone(chunk);
                         b.text_range_move_endpoint_by_range(cell, c.end, cell, c.start);
                         let _ = b.text_range_move_endpoint_by_unit(cell, c.end, c.character, c.one);
-                        for at in 0..length - 1 {
+                        for at in 0..length.saturating_sub(1) {
                             let foreground = b.text_range_get_attribute_value(cell, c.foreground);
                             let background = b.text_range_get_attribute_value(cell, c.background);
                             b.array_append(values, foreground);
                             b.array_append(values, background);
-                            if at + 2 < length {
+                            if at.saturating_add(2) < length {
                                 let _ = b.text_range_move(cell, c.character, c.one);
                             }
                         }
@@ -340,9 +354,11 @@ fn emit_row(
                     b.array_append(values, checked.last.1);
                     let cost = int(b, costs.walked.get(index).copied().unwrap_or(0));
                     b.add_assign(spent, cost);
-                    measured
-                        .walked
-                        .push(fork - begun + b.emitted_count() - walked);
+                    measured.walked.push(
+                        fork.saturating_sub(begun)
+                            .saturating_add(b.emitted_count())
+                            .saturating_sub(walked),
+                    );
                 },
             );
         }
@@ -386,7 +402,7 @@ pub(crate) fn emit_rows(
         Costs {
             // The loop's own instructions and the row's, all but the
             // chunks', each executed at most once a row.
-            row: loop_cost - chunk_parts.min(loop_cost),
+            row: loop_cost.saturating_sub(chunk_parts),
             ..measured
         }
     };
@@ -458,7 +474,7 @@ fn emit_loop(
             b.if_(over, Builder::break_loop);
         },
     );
-    report(b.emitted_count() - begun, row_costs);
+    report(b.emitted_count().saturating_sub(begun), row_costs);
     done
 }
 
@@ -583,7 +599,11 @@ fn cell_classic(
 ) -> Result<IUIAutomationTextRange, Error> {
     let count = |cells: usize| i32::try_from(cells).unwrap_or(i32::MAX);
     let cell = row.clone_range()?;
-    cell.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, count(column + 1))?;
+    cell.move_endpoint_by_unit(
+        Endpoint::End,
+        TextUnit_Character,
+        count(column.saturating_add(1)),
+    )?;
     if column > 0 {
         cell.move_endpoint_by_unit(Endpoint::Start, TextUnit_Character, count(column))?;
     }
@@ -600,7 +620,8 @@ fn check_classic(
     whole: bool,
 ) -> Result<(Option<Colours>, Colours), Error> {
     let colours = colours_classic(stretch)?;
-    let last = colours_classic(&cell_classic(row, to - 1)?)?;
+    // Rows are at least one cell wide, as for `emit_check`.
+    let last = colours_classic(&cell_classic(row, to.saturating_sub(1))?)?;
     let uniform = colours.filter(|_| whole && colours == last);
     Ok((uniform, last.unwrap_or((NOT_A_NUMBER, NOT_A_NUMBER))))
 }
@@ -627,14 +648,13 @@ pub(crate) fn classic_rows(
             push(&mut runs, 0, width, colours);
         } else {
             let chunks = chunks(width);
-            let last_chunk = chunks.len() - 1;
+            let last_chunk = chunks.len().saturating_sub(1);
             for (index, (column, length)) in chunks.into_iter().enumerate() {
+                // Columns within a row: the saturating sums are exact, and
+                // a chunk is at least one cell long (`chunks`).
+                let end = column.saturating_add(length);
                 let chunk = row.clone_range()?;
-                chunk.move_endpoint_by_unit(
-                    Endpoint::End,
-                    TextUnit_Character,
-                    count(column + length),
-                )?;
+                chunk.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, count(end))?;
                 if column > 0 {
                     chunk.move_endpoint_by_unit(
                         Endpoint::Start,
@@ -642,8 +662,7 @@ pub(crate) fn classic_rows(
                         count(column),
                     )?;
                 }
-                let (uniform, last) =
-                    check_classic(row, &chunk, column + length, full || index < last_chunk)?;
+                let (uniform, last) = check_classic(row, &chunk, end, full || index < last_chunk)?;
                 if let Some(colours) = uniform {
                     push(&mut runs, column, length, colours);
                     continue;
@@ -652,16 +671,16 @@ pub(crate) fn classic_rows(
                     let cell = chunk.clone_range()?;
                     cell.move_endpoint_to(Endpoint::End, &cell, Endpoint::Start)?;
                     cell.move_endpoint_by_unit(Endpoint::End, TextUnit_Character, 1)?;
-                    for at in column..column + length - 1 {
+                    for at in column..end.saturating_sub(1) {
                         let colours =
                             colours_classic(&cell)?.unwrap_or((NOT_A_NUMBER, NOT_A_NUMBER));
                         push(&mut runs, at, 1, colours);
-                        if at + 2 < column + length {
+                        if at.saturating_add(2) < end {
                             cell.move_by(TextUnit_Character, 1)?;
                         }
                     }
                 }
-                push(&mut runs, column + length - 1, 1, last);
+                push(&mut runs, end.saturating_sub(1), 1, last);
             }
         }
         rows.push(runs);

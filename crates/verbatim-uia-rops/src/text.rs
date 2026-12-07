@@ -695,7 +695,7 @@ pub(crate) fn classic_units(
                 ended = true;
                 break;
             }
-            if units.len() >= count as usize || total >= max_total as usize {
+            if units.len() >= crate::usize_from(count) || total >= crate::usize_from(max_total) {
                 break;
             }
             let unit = read(next)?;
@@ -709,7 +709,8 @@ pub(crate) fn classic_units(
                 ended = true;
                 break;
             }
-            total += unit.text.len();
+            // Saturating: a budget, compared with `max_total`.
+            total = total.saturating_add(unit.text.len());
             units.push(unit);
         }
     }

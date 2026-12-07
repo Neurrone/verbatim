@@ -26,6 +26,14 @@
 //! every rerun step is logged through [`remote_fell_back`], so an
 //! end-to-end scenario that meets one fails.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "deleted with the old outpost, never wrapped under `Platform` (docs/roadmap/skeleton.md, \"Replaced and removed\")"
+)]
+
 mod calls;
 pub(crate) mod colours;
 pub mod focus;

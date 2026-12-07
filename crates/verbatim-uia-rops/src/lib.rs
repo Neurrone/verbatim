@@ -37,6 +37,25 @@
 //! instruction table and builder design are ported.
 //! `books/dev/src/reference/crates/verbatim-uia-rops.md` is the reviewer's guide.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+
 pub mod batch;
 mod builder;
 mod caret;
@@ -81,3 +100,14 @@ pub use path::{
 pub use terminal_colours::{COLOUR_BUDGET, COLOUR_CHUNK, ColourRun};
 pub use text::{FoundPoint, Movement, Position, TextFrom, TextTarget, UnitText};
 pub use watch::{WatchAnswer, WatchQuery, watch_check_classic};
+
+// Every target Verbatim builds for has a `usize` at least as wide as a
+// `u32`, which `usize_from` relies on.
+const _: () = assert!(usize::BITS >= u32::BITS);
+
+/// A `u32` count or bound as a `usize`, which holds every `u32` on the
+/// targets Verbatim builds for (a compile-time check above); saturating at
+/// `usize::MAX` on any other.
+pub(crate) fn usize_from(value: u32) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
+}

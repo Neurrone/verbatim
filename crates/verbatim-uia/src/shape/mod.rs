@@ -26,6 +26,13 @@
 //! cached read at all. A remote program in `verbatim-uia-rops` fills caches
 //! through a [`Fill<S>`].
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "deleted when the readers' reads are table-driven (docs/roadmap/skeleton.md, \"Replaced and removed\")"
+)]
+
 use std::cell::OnceCell;
 use std::marker::PhantomData;
 

@@ -385,11 +385,9 @@ fn stepped_across(hwnd: isize, nearest: Option<isize>) -> bool {
 /// own element: UI Automation gives a window's element the runtime id
 /// `[42, hwnd]`, the handle's low 32 bits.
 fn is_window_element(runtime_id: &[i32], hwnd: isize) -> bool {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "a runtime id holds a window handle's low 32 bits"
-    )]
-    let handle = hwnd as i32;
+    // A runtime id holds a window handle's low 32 bits.
+    let [b0, b1, b2, b3, ..] = hwnd.to_le_bytes();
+    let handle = i32::from_le_bytes([b0, b1, b2, b3]);
     runtime_id == [42, handle]
 }
 
@@ -409,14 +407,14 @@ fn ends_at_the_top(runtime_id: &[i32], hwnd: isize) -> bool {
     let own = match runtime_id {
         // A runtime id holds the handle's low 32 bits, which a window
         // handle's value fits in, sign-extended.
-        &[42, handle] if handle != 0 => handle as isize,
-        _ => 0,
+        &[42, handle] if handle != 0 => isize::try_from(handle).ok(),
+        _ => None,
     };
     let at_the_top = |window: isize| {
         verbatim_win32::provider::is_top_level_window(window)
             || verbatim_win32::provider::parent_across_process_boundary(window).is_some()
     };
-    (own != 0 && at_the_top(own)) || (hwnd != 0 && hwnd != own && at_the_top(hwnd))
+    own.is_some_and(at_the_top) || (hwnd != 0 && Some(hwnd) != own && at_the_top(hwnd))
 }
 
 /// The focus ancestry in one cross-process round trip: a program that
@@ -666,7 +664,8 @@ pub fn focus_ancestry_remote(_uia: &Uia, query: &FocusQuery<'_>) -> Result<Focus
         failed_hop,
         plain_window: None,
         selected_child: claimed(outcome.get(selected)?, outcome.get(selected_absent)?),
-        window: (window != 0).then_some(window as isize),
+        // Sign-extended, as a window handle's value is.
+        window: isize::try_from(window).ok().filter(|&window| window != 0),
         element: None,
         legacy_state: match legacy {
             Some((state, supported)) => {
@@ -818,9 +817,19 @@ impl RemoteCache {
                 .filter(|property| fill.properties().contains(property))
                 .count(),
         );
-        let requests = 1u32 << checked;
-        let each = 1 + count(fill.properties().len()) + count(fill.patterns().len());
-        (requests * each, 3 + 6 * checked + 2 * requests)
+        // Saturating: these are bounds on a program's work, and
+        // `LEFT_OUT_WHEN_UNSUPPORTED` is far shorter than 32.
+        let requests = 1u32.checked_shl(checked).unwrap_or(u32::MAX);
+        let each = count(fill.properties().len())
+            .saturating_add(count(fill.patterns().len()))
+            .saturating_add(1);
+        (
+            requests.saturating_mul(each),
+            checked
+                .saturating_mul(6)
+                .saturating_add(requests.saturating_mul(2))
+                .saturating_add(3),
+        )
     }
 
     /// The requests for exactly `properties` and `patterns`.
@@ -857,8 +866,10 @@ impl RemoteCache {
     /// register that then holds its [`Absent`] record's bits.
     pub(crate) fn populate(&self, b: &mut Builder, element: Reg<kind::Element>) -> Reg<kind::Int> {
         let absent = b.new_int(0);
-        if self.checked.is_empty() {
-            b.populate_cache(element, self.requests[0]);
+        // With no property checked there is one request, for every
+        // combination of none.
+        if let ([], &[request]) = (self.checked.as_slice(), self.requests.as_slice()) {
+            b.populate_cache(element, request);
             return absent;
         }
         let supported = b.new_int(0);

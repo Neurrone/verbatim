@@ -208,7 +208,13 @@ pub(crate) struct Emitted {
 /// Builds one program. See the [module documentation](self).
 pub struct Builder {
     constants: Vec<Emitted>,
+    /// The main section being emitted: the whole of it, or, inside a
+    /// control-flow construct, the section of it that construct is
+    /// gathering ([`Section`]).
     main: Vec<Emitted>,
+    /// Where `main`'s first instruction lands in the finished main
+    /// section: 0 outside every construct.
+    base: usize,
     next_id: u32,
     int_constants: HashMap<i32, OperandId>,
     uint_constants: HashMap<u32, OperandId>,
@@ -232,6 +238,7 @@ impl Builder {
         Self {
             constants: Vec::new(),
             main: Vec::new(),
+            base: 0,
             next_id: 1,
             int_constants: HashMap::new(),
             uint_constants: HashMap::new(),
@@ -245,19 +252,38 @@ impl Builder {
 
     fn allocate<K>(&mut self) -> Reg<K> {
         let id = OperandId(self.next_id);
-        self.next_id += 1;
+        // Saturating: a program's registers are far fewer than `u32::MAX`,
+        // its instructions being bounded by the platform's limit.
+        self.next_id = self.next_id.saturating_add(1);
         Reg::new(id)
     }
 
     /// Emits `instruction` into the program, recording the caller's source
-    /// location, and returns its index in the program's main section.
+    /// location.
     #[track_caller]
-    fn emit(&mut self, instruction: Instruction) -> usize {
+    fn emit(&mut self, instruction: Instruction) {
         self.main.push(Emitted {
             instruction,
             location: Location::caller(),
         });
-        self.main.len() - 1
+    }
+
+    /// Starts gathering a section of the main section apart, to be placed
+    /// `ahead` instructions past what is emitted so far, once the jump
+    /// before it, which needs its length, is known; [`end`](Self::end)
+    /// gives it back.
+    fn begin(&mut self, ahead: usize) -> Section {
+        let base = self.emitted_count().saturating_add(ahead);
+        Section {
+            outer: std::mem::take(&mut self.main),
+            base: std::mem::replace(&mut self.base, base),
+        }
+    }
+
+    /// Ends the section `section` began, and returns its instructions.
+    fn end(&mut self, section: Section) -> Vec<Emitted> {
+        self.base = section.base;
+        std::mem::replace(&mut self.main, section.outer)
     }
 
     #[track_caller]
@@ -279,25 +305,7 @@ impl Builder {
     /// How many instructions the program's main section holds so far: a
     /// stretch of straight-line code executes as many as it emitted.
     pub(crate) fn emitted_count(&self) -> usize {
-        self.main.len()
-    }
-
-    /// The offset from instruction `from` to the next one to be emitted.
-    fn offset_to_next(&self, from: usize) -> i32 {
-        i32::try_from(self.main.len() - from).unwrap_or(i32::MAX)
-    }
-
-    fn patch(&mut self, at: usize, offset: i32) {
-        match &mut self.main[at].instruction {
-            Instruction::ForkIfFalse { offset: o, .. }
-            | Instruction::ForkIfTrue { offset: o, .. }
-            | Instruction::Fork { offset: o }
-            | Instruction::NewTryBlock { catch_offset: o }
-            | Instruction::NewLoopBlock {
-                break_offset: o, ..
-            } => *o = offset,
-            _ => unreachable!("only jumps are patched"),
-        }
+        self.base.saturating_add(self.main.len())
     }
 
     // Imports and results.
@@ -1316,13 +1324,14 @@ impl Builder {
     /// Emits `body`, run when `condition` is true.
     #[track_caller]
     pub fn if_(&mut self, condition: Reg<Bool>, body: impl FnOnce(&mut Self)) {
-        let fork = self.emit(Instruction::ForkIfFalse {
-            condition: condition.id,
-            offset: 1,
-        });
+        let section = self.begin(1);
         body(self);
-        let offset = self.offset_to_next(fork);
-        self.patch(fork, offset);
+        let body = self.end(section);
+        self.emit(Instruction::ForkIfFalse {
+            condition: condition.id,
+            offset: offset([&body], 1),
+        });
+        self.main.extend(body);
     }
 
     /// Emits `then`, run when `condition` is true, and `otherwise`, run
@@ -1334,17 +1343,20 @@ impl Builder {
         then: impl FnOnce(&mut Self),
         otherwise: impl FnOnce(&mut Self),
     ) {
-        let fork = self.emit(Instruction::ForkIfFalse {
-            condition: condition.id,
-            offset: 1,
-        });
+        let section = self.begin(1);
         then(self);
-        let skip = self.emit(Instruction::Fork { offset: 1 });
-        let offset = self.offset_to_next(fork);
-        self.patch(fork, offset);
+        let then = self.end(section);
+        let section = self.begin(then.len().saturating_add(2));
         otherwise(self);
-        let offset = self.offset_to_next(skip);
-        self.patch(skip, offset);
+        let otherwise = self.end(section);
+        self.emit(Instruction::ForkIfFalse {
+            condition: condition.id,
+            offset: offset([&then], 2),
+        });
+        let skip = offset([&otherwise], 1);
+        self.main.extend(then);
+        self.emit(Instruction::Fork { offset: skip });
+        self.main.extend(otherwise);
     }
 
     /// Emits a loop that evaluates `condition` before each pass and runs
@@ -1361,24 +1373,26 @@ impl Builder {
         // NVDA's layout: the loop block's continue target is the
         // condition, just after it; a false condition jumps to the end of
         // the loop block, and its break target is just past that.
-        let block = self.emit(Instruction::NewLoopBlock {
-            break_offset: 1,
+        let section = self.begin(1);
+        let condition = condition(self);
+        let tested = self.end(section);
+        let section = self.begin(tested.len().saturating_add(2));
+        self.loop_depth = self.loop_depth.saturating_add(1);
+        body(self);
+        self.loop_depth = self.loop_depth.saturating_sub(1);
+        let body = self.end(section);
+        self.emit(Instruction::NewLoopBlock {
+            break_offset: offset([&tested, &body], 4),
             continue_offset: 1,
         });
-        let condition = condition(self);
-        let fork = self.emit(Instruction::ForkIfFalse {
+        self.main.extend(tested);
+        self.emit(Instruction::ForkIfFalse {
             condition: condition.id,
-            offset: 1,
+            offset: offset([&body], 2),
         });
-        self.loop_depth += 1;
-        body(self);
-        self.loop_depth -= 1;
+        self.main.extend(body);
         self.emit(Instruction::ContinueLoop);
-        let offset = self.offset_to_next(fork);
-        self.patch(fork, offset);
         self.emit(Instruction::EndLoopBlock);
-        let offset = self.offset_to_next(block);
-        self.patch(block, offset);
     }
 
     /// Leaves the innermost loop.
@@ -1413,18 +1427,24 @@ impl Builder {
         body: impl FnOnce(&mut Self),
         catch: impl FnOnce(&mut Self, Reg<Int>),
     ) {
-        let block = self.emit(Instruction::NewTryBlock { catch_offset: 1 });
+        let section = self.begin(1);
         body(self);
-        self.emit(Instruction::EndTryBlock);
-        let skip = self.emit(Instruction::Fork { offset: 1 });
-        let offset = self.offset_to_next(block);
-        self.patch(block, offset);
+        let body = self.end(section);
+        let section = self.begin(body.len().saturating_add(3));
         let status = self.get_operation_status();
         let zero = self.int(0);
         self.set_operation_status(zero);
         catch(self, status);
-        let offset = self.offset_to_next(skip);
-        self.patch(skip, offset);
+        let caught = self.end(section);
+        self.emit(Instruction::NewTryBlock {
+            catch_offset: offset([&body], 3),
+        });
+        self.main.extend(body);
+        self.emit(Instruction::EndTryBlock);
+        self.emit(Instruction::Fork {
+            offset: offset([&caught], 1),
+        });
+        self.main.extend(caught);
     }
 
     /// Ends the run here.
@@ -1432,6 +1452,22 @@ impl Builder {
     pub fn halt(&mut self) {
         self.emit(Instruction::Halt);
     }
+}
+
+/// A section of the main section gathered apart ([`Builder::begin`]): what
+/// was emitted before it, and where that lands.
+struct Section {
+    outer: Vec<Emitted>,
+    base: usize,
+}
+
+/// A jump's offset over `sections` and `more` instructions besides,
+/// saturating at `i32::MAX`, past the platform's limit on a program.
+fn offset<const N: usize>(sections: [&[Emitted]; N], more: usize) -> i32 {
+    let over = sections
+        .iter()
+        .fold(more, |sum, section| sum.saturating_add(section.len()));
+    i32::try_from(over).unwrap_or(i32::MAX)
 }
 
 #[cfg(test)]

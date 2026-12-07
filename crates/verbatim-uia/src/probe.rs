@@ -52,10 +52,9 @@
 //! ([`design-raw-probe.md` at commit e29c8f3a](https://github.com/Neurrone/verbatim/blob/e29c8f3a/experiments/uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler/design-raw-probe.md)).
 
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, GetLastError, HWND, LPARAM,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, GetLastError, LPARAM,
     SetLastError, WIN32_ERROR, WPARAM,
 };
-use windows::Win32::UI::Accessibility::UiaRootObjectId;
 use windows::Win32::UI::WindowsAndMessaging::{
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETOBJECT,
 };
@@ -73,6 +72,11 @@ pub const UIA_RAW_PROBE_TIMEOUT_MS: u32 = 3000;
 /// nonzero answers, such as File Explorer's child windows'
 /// `0xffffffff80040201`, are windows UIA itself says have none.
 const PROVIDER_ANSWER: isize = 0x1_0000;
+
+/// `UiaRootObjectId` (`UIAutomationCoreApi.h`) as the `LPARAM` of a
+/// `WM_GETOBJECT`, sign-extended as the system sends it; a test checks it
+/// against the `windows` crate's value.
+const UIA_ROOT_OBJECT_ID: isize = -25;
 
 /// What the raw probe found: a provider, or why not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,10 +193,10 @@ pub fn raw_probe(hwnd: isize) -> RawProbe {
     // local that outlives the call.
     let sent = unsafe {
         SendMessageTimeoutW(
-            HWND(hwnd as *mut _),
+            verbatim_win32::window::hwnd(hwnd),
             WM_GETOBJECT,
             WPARAM(0),
-            LPARAM(UiaRootObjectId as isize),
+            LPARAM(UIA_ROOT_OBJECT_ID),
             SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
             UIA_RAW_PROBE_TIMEOUT_MS,
             Some(&raw mut answer),
@@ -201,11 +205,9 @@ pub fn raw_probe(hwnd: isize) -> RawProbe {
     let sent = sent.0 != 0;
     // SAFETY: reads this thread's last error; no arguments.
     let last_error = if sent { 0 } else { unsafe { GetLastError() }.0 };
-    #[expect(
-        clippy::cast_possible_wrap,
-        reason = "the answer is an LRESULT, which SendMessageTimeoutW hands back as unsigned"
-    )]
-    let verdict = raw_probe_verdict(sent, answer as isize, last_error);
+    // The answer is an LRESULT, which SendMessageTimeoutW hands back as
+    // unsigned: its bits, read as signed.
+    let verdict = raw_probe_verdict(sent, answer.cast_signed(), last_error);
     tracing::debug!(hwnd, ?verdict, "raw probe");
     verdict
 }
@@ -226,6 +228,14 @@ fn times_out(hwnd: isize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_root_object_id_is_uias() {
+        assert_eq!(
+            Ok(UIA_ROOT_OBJECT_ID),
+            isize::try_from(windows::Win32::UI::Accessibility::UiaRootObjectId)
+        );
+    }
 
     #[test]
     fn a_timeout_is_its_own_answer() {

@@ -122,7 +122,19 @@ impl TextAttribute {
 
     /// The attribute's bit in [`Attributes`].
     const fn bit(self) -> u16 {
-        1 << (self as u16)
+        match self {
+            Self::Annotations => 0x001,
+            Self::FontName => 0x002,
+            Self::FontSize => 0x004,
+            Self::FontWeight => 0x008,
+            Self::Italic => 0x010,
+            Self::UnderlineStyle => 0x020,
+            Self::StrikethroughStyle => 0x040,
+            Self::ForegroundColor => 0x080,
+            Self::BackgroundColor => 0x100,
+            Self::BulletStyle => 0x200,
+            Self::Link => 0x400,
+        }
     }
 }
 
@@ -142,10 +154,10 @@ impl Attributes {
     #[must_use]
     pub const fn of(attributes: &[TextAttribute]) -> Self {
         let mut bits = 0;
-        let mut index = 0;
-        while index < attributes.len() {
-            bits |= attributes[index].bit();
-            index += 1;
+        let mut rest = attributes;
+        while let [attribute, after @ ..] = rest {
+            bits |= attribute.bit();
+            rest = after;
         }
         Self(bits)
     }
@@ -389,6 +401,13 @@ struct Reads<'a> {
 /// as none.
 const WALK_UNITS: [TextUnit; 3] = [TextUnit_Format, TextUnit_Word, TextUnit_Character];
 
+/// The coarsest of [`WALK_UNITS`], which a walk starts with, and the finer
+/// ones after it.
+fn walk_units() -> (TextUnit, &'static [TextUnit]) {
+    let [coarsest, finer @ ..] = &WALK_UNITS;
+    (*coarsest, finer)
+}
+
 /// Emits the reads of `run`'s attributes, in the order of `reads.ids`, and
 /// whether any of them answered UIA's "mixed".
 fn emit_attribute_reads(
@@ -485,7 +504,7 @@ pub(crate) fn emit_runs(
             ids,
             annotations: None,
         };
-        emit_walk(b, c, span, 0, reads, &registers, count);
+        emit_walk(b, c, span, walk_units(), reads, &registers, count);
         return registers;
     }
     let id = b.int(TextAttribute::Annotations.id().0);
@@ -499,7 +518,9 @@ pub(crate) fn emit_runs(
     if ids.len() == 1 {
         b.if_else(
             present,
-            |b| emit_walk(b, c, span, 0, reads, &registers, count),
+            |b| {
+                emit_walk(b, c, span, walk_units(), reads, &registers, count);
+            },
             |b| {
                 // No annotations and nothing else to read: the span is one
                 // stretch, with none.
@@ -512,7 +533,7 @@ pub(crate) fn emit_runs(
             },
         );
     } else {
-        emit_walk(b, c, span, 0, reads, &registers, count);
+        emit_walk(b, c, span, walk_units(), reads, &registers, count);
     }
     registers
 }
@@ -524,22 +545,22 @@ struct Count {
     limit: Reg<kind::Int>,
 }
 
-/// Emits the walk of `span` by `WALK_UNITS[level]`: from its start, a copy
-/// whose end moves one unit on, cut at the span's end, its attributes read,
-/// and then either walked again by the next unit, when one of them is mixed
-/// and there is a next unit, or appended with its text's length; until the
-/// span's end, or until the stretches appended reach the limit, which ends
-/// every walk.
+/// Emits the walk of `span` by `unit`: from its start, a copy whose end
+/// moves one unit on, cut at the span's end, its attributes read, and then
+/// either walked again by the first of the `finer` units, when one of them
+/// is mixed and there is a finer unit, or appended with its text's length;
+/// until the span's end, or until the stretches appended reach the limit,
+/// which ends every walk.
 fn emit_walk(
     b: &mut Builder,
     c: &Constants,
     span: Reg<kind::TextRange>,
-    level: usize,
+    (unit, finer): (TextUnit, &[TextUnit]),
     reads: Reads<'_>,
     registers: &RunRegisters,
     count: Count,
 ) {
-    let unit = b.int(WALK_UNITS[level].0);
+    let unit = b.int(unit.0);
     let walker = c.collapsed(b, span);
     let going = b.new_bool(true);
     b.while_(
@@ -562,10 +583,10 @@ fn emit_walk(
                 emit_attributes(b, &read, registers);
                 b.add_assign(count.runs, c.one);
             };
-            if level + 1 < WALK_UNITS.len() {
+            if let Some((&next, finest)) = finer.split_first() {
                 b.if_else(
                     mixed,
-                    |b| emit_walk(b, c, run, level + 1, reads, registers, count),
+                    |b| emit_walk(b, c, run, (next, finest), reads, registers, count),
                     append,
                 );
             } else {
@@ -1069,15 +1090,17 @@ pub(crate) fn classic_runs(
         ));
     }
     let mut runs = Vec::new();
-    classic_walk(span, 0, &ids, max_text, &mut runs)?;
+    let (unit, finer) = walk_units();
+    classic_walk(span, unit, finer, &ids, max_text, &mut runs)?;
     Ok((runs, unsupported))
 }
 
-/// The walk of `span` by `WALK_UNITS[level]` the classic way, as
-/// [`emit_walk`] emits it, appending to `runs`.
+/// The walk of `span` by `unit`, then the `finer` units, the classic way,
+/// as [`emit_walk`] emits it, appending to `runs`.
 fn classic_walk(
     span: &IUIAutomationTextRange,
-    level: usize,
+    unit: TextUnit,
+    finer: &[TextUnit],
     ids: &[TextAttribute],
     max_text: i32,
     runs: &mut Vec<Run>,
@@ -1085,14 +1108,15 @@ fn classic_walk(
     let walker = collapsed(span)?;
     loop {
         let run = walker.clone_range()?;
-        let moved = run.move_endpoint_by_unit(Endpoint::End, WALK_UNITS[level], 1)?;
+        let moved = run.move_endpoint_by_unit(Endpoint::End, unit, 1)?;
         let order = run.compare_endpoints(Endpoint::End, span, Endpoint::End)?;
         if order > 0 || moved == 0 {
             run.move_endpoint_to(Endpoint::End, span, Endpoint::End)?;
         }
         let values = attribute_values(&run, ids)?;
-        if level + 1 < WALK_UNITS.len() && values.iter().any(verbatim_uia::is_mixed) {
-            classic_walk(&run, level + 1, ids, max_text, runs)?;
+        let mixed = values.iter().any(verbatim_uia::is_mixed);
+        if let Some((&next, finest)) = finer.split_first().filter(|_| mixed) {
+            classic_walk(&run, next, finest, ids, max_text, runs)?;
         } else {
             runs.push(Run {
                 length: run.text(max_text)?.len(),
@@ -1102,7 +1126,7 @@ fn classic_walk(
         // The stretch reached the span's end when it was cut there or ended
         // on it, which the comparison already says.
         let done = order >= 0 || moved == 0;
-        if done || runs.len() >= MAX_RUNS as usize {
+        if done || runs.len() >= crate::usize_from(MAX_RUNS) {
             return Ok(());
         }
         walker.move_endpoint_to(Endpoint::Start, &run, Endpoint::End)?;
