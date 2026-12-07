@@ -1672,10 +1672,12 @@ Reader.crew: Crew<E> -- owner
 Reader.outbox: Outbox -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/run.rs
+FollowedElement.element: Transit<E> -- handle
+FollowedElement.window: WindowHandle -- cache-of-application-data the nearest window the follow's read found, carried to its registration so the callback judges by it with no call
 Found.nodes: Vec<Id> -- handle
 Found.points: Vec<(PointOf, Id)> -- handle
 Found.holds: bool -- owner
-Opened.elements: Vec<Transit<E>> -- handle
+Opened.elements: Vec<FollowedElement<E>> -- handle
 Opened.group: FollowGroup -- owner
 Run.number: RequestNumber -- owner
 Run.batch: Arc<Batch> -- handle
@@ -1698,7 +1700,7 @@ Job::Register.1: Registering<E> -- owner
 Job::Unregister.0: RequestNumber -- owner
 Job::Release.0: Vec<Id> -- handle
 Job::Release.1: Vec<Transit<E>> -- handle
-Registering::Elements.0: Vec<Transit<E>> -- handle
+Registering::Elements.0: Vec<FollowedElement<E>> -- handle
 Registering::Elements.1: FollowGroup -- owner
 Look.word: bool -- owner
 Look.last: bool -- owner
