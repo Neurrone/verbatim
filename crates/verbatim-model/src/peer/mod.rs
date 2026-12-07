@@ -4,6 +4,7 @@
 //! to the objects they name.
 
 pub mod batch;
+pub mod end;
 mod failure;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;

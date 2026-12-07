@@ -26,8 +26,6 @@
     )
 )]
 
-use std::process::ExitCode;
-
 use verbatim_listener_logic_rewrite::{Input, Listener};
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::Time;
@@ -73,12 +71,12 @@ impl Root for ListenerRoot {
     }
 }
 
-fn main() -> ExitCode {
+fn main() {
     init_tracing();
     shell::install_panic_hook();
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
-        return ExitCode::FAILURE;
+        shell::start_failed();
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((pipes, _arguments)) = ListenerArguments::parse(&args) else {
@@ -86,7 +84,7 @@ fn main() -> ExitCode {
             "verbatim-listener-rewrite is started by Verbatim. Usage:\n  \
              verbatim-listener-rewrite --listener --pipe-in <handle> --pipe-out <handle> --generation <n> [--ignore-pids <pid,pid>]"
         );
-        return ExitCode::FAILURE;
+        shell::start_failed();
     };
     #[expect(
         unsafe_code,
@@ -100,7 +98,7 @@ fn main() -> ExitCode {
         Ok(pipes) => pipes,
         Err(error) => {
             report_error!("listener: {error}");
-            return ExitCode::from(2);
+            shell::start_failed();
         }
     };
     let root = ListenerRoot(Listener::default());

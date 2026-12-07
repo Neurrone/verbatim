@@ -11,7 +11,7 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 
-use super::{Lease, ToWorker, spawn};
+use super::{Done, Lease, ToWorker, spawn};
 use crate::events::Hearing;
 use crate::platform::CallsOnly;
 
@@ -55,10 +55,10 @@ fn ran(held: bool) -> Vec<StepOutcome> {
     let lease = held.then_some(lease);
     to.send(ToWorker::Job(reads(), Names::new()))
         .expect("the worker waits");
-    let (id, outcome) = answered.recv().expect("an answer");
+    let (id, done) = answered.recv().expect("an answer");
     assert_eq!(id, WorkerId(7));
-    let Outcome::Ran(run) = outcome else {
-        panic!("{outcome:?}");
+    let Done::Ran(Outcome::Ran(run)) = done else {
+        panic!("{done:?}");
     };
     to.send(ToWorker::End(Outcome::Done))
         .expect("the worker waits");

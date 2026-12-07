@@ -20,6 +20,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use verbatim_model::DEFECT_TARGET;
+use verbatim_model::peer::end::ReaderEnd;
 use verbatim_model::peer::message::ToPeer;
 use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_process::child::end_without_detach;
@@ -37,7 +38,7 @@ use verbatim_uia::{Mta, Registration};
 use crate::events::{Delivered, Hearing, Hooked, Hooks, refuse_calls};
 use crate::platform::{CallsOnly, Element, Programs, WinPlatform};
 use crate::waiter::Waiters;
-use crate::worker::{self, Lease, ToWorker};
+use crate::worker::{self, Done, Lease, ToWorker};
 
 /// What a root takes.
 #[derive(Debug)]
@@ -74,6 +75,8 @@ pub trait Root {
 #[derive(Debug)]
 enum Item {
     Completed(WorkerId, Outcome<Element>),
+    /// A worker that could not start, with why.
+    Unstarted(WorkerId, String),
     Delivered(Delivered),
     /// A process's exit, told by the waiter at this place, or by the root
     /// thread itself for one that had exited.
@@ -93,6 +96,8 @@ enum Ending {
     WriteFailed(std::io::Error),
     /// The port's wait failed.
     Port(std::io::Error),
+    /// A worker could not start.
+    WorkerUnstarted(WorkerId, String),
 }
 
 /// A live worker, as the root thread reaches it.
@@ -113,12 +118,6 @@ enum Leased {
     Dropped,
 }
 
-/// The exit code of a reader whose root or shell found a defect.
-const DEFECT_EXIT: u32 = 3;
-
-/// The exit code of a reader one of whose own threads panicked.
-const PANIC_EXIT: u32 = 4;
-
 /// Ends the process at a panic on one of the reader's own threads (its
 /// root, workers, hook thread and waiters, each named `verbatim-…`, and
 /// the main thread), logging it first, before any unwinding, so that no
@@ -135,17 +134,23 @@ pub fn install_panic_hook() {
             tracing::error!(target: DEFECT_TARGET, thread = name, %info,
                 "a reader's thread panicked; the process ends");
             verbatim_process::report_error!("{name} panicked: {info}");
-            end_without_detach(PANIC_EXIT);
+            end_without_detach(ReaderEnd::Panicked.code());
         }
         default(info);
     }));
+}
+
+/// Ends the process as `StartFailed`, for a reader that could not start
+/// before its shell runs, such as one given a command line it cannot read.
+pub fn start_failed() -> ! {
+    end_without_detach(ReaderEnd::StartFailed.code())
 }
 
 /// Ends the process for a defect, logged first, rather than release what
 /// the root holds on the root thread.
 fn defect(what: &str) -> ! {
     tracing::error!(target: DEFECT_TARGET, what, "the reader ends at a defect");
-    end_without_detach(DEFECT_EXIT)
+    end_without_detach(ReaderEnd::Defect.code())
 }
 
 /// Runs `root` on this thread over Core's pipes, `commands` read and
@@ -164,7 +169,7 @@ pub fn run<R: Root, M: Programs + Send + 'static>(
         Ok(shell) => shell,
         Err(error) => {
             tracing::error!(%error, "the reader could not start");
-            end_without_detach(1);
+            end_without_detach(ReaderEnd::StartFailed.code());
         }
     };
     shell.serve(root, hooked)
@@ -232,7 +237,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             Ok(hooks) => hooks,
             Err(error) => {
                 tracing::error!(%error, "the reader's hooks could not be installed");
-                end_without_detach(1);
+                end_without_detach(ReaderEnd::StartFailed.code());
             }
         };
         let ending = loop {
@@ -256,6 +261,10 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 while let Some(item) = items.next() {
                     let input = match item {
                         Item::Completed(worker, outcome) => ShellInput::Completed(worker, outcome),
+                        Item::Unstarted(worker, error) => {
+                            self.left.extend(items);
+                            return Err(Ending::WorkerUnstarted(worker, error));
+                        }
                         Item::Delivered(delivered) => ShellInput::Delivered(delivered),
                         Item::Exited(at, key) => {
                             if let Some(at) = at {
@@ -407,8 +416,11 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         let (lease, leased) = Lease::new();
         let (jobs, taken) = mpsc::channel();
         let inbox = self.inbox.clone();
-        let done = move |worker, outcome| {
-            let _ = inbox.send(Item::Completed(worker, outcome));
+        let done = move |worker, done| {
+            let _ = inbox.send(match done {
+                Done::Ran(outcome) => Item::Completed(worker, outcome),
+                Done::Unstarted(error) => Item::Unstarted(worker, error),
+            });
         };
         let platform = ((self.programs)(), self.hearing.clone());
         match worker::spawn(id, platform, leased, taken, done) {
@@ -418,7 +430,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             }
             Err(error) => {
                 tracing::error!(%error, worker = id.0, "a worker's thread could not start");
-                end_without_detach(1);
+                end_without_detach(ReaderEnd::StartFailed.code());
             }
         }
     }
@@ -431,7 +443,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     /// without detach code, which releases nothing the root holds, nor the
     /// inbox's items left.
     fn end(mut self, ending: &Ending, hooks: Option<Hooks>) -> ! {
-        let code = exit_code(ending);
+        let code = exit_code(ending).code();
         for live in std::mem::take(&mut self.workers).into_values() {
             let _ = live.jobs.send(ToWorker::End(Outcome::Done));
             self.ended.push(live.join);
@@ -446,30 +458,38 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     }
 }
 
-/// The exit code of a reader that ends for `ending`, logged with why: 0 only
-/// at the end of Core's pipe between frames.
-fn exit_code(ending: &Ending) -> u32 {
+/// The end of a reader that ends for `ending`, logged with why, whose code
+/// is its exit code: `PipeClosed`, 0, only at the end of Core's pipe between
+/// frames.
+fn exit_code(ending: &Ending) -> ReaderEnd {
     match ending {
         Ending::PipeEnded => {
             tracing::info!("Core's pipe ended; the reader ends");
-            0
+            ReaderEnd::PipeClosed
         }
         Ending::PipeFailed(error) => {
             tracing::warn!(%error, "Core's pipe failed; the reader ends");
-            1
+            ReaderEnd::PipeBroke
         }
         Ending::Undecoded(error) => {
             tracing::error!(target: DEFECT_TARGET, error,
                 "a frame of Core's did not decode; the reader ends");
-            1
+            ReaderEnd::Malformed
         }
         Ending::WriteFailed(error) => {
             tracing::warn!(%error, "a write to Core failed; the reader ends");
-            1
+            ReaderEnd::PipeBroke
         }
+        // A wait on the port the main thread made and holds fails only for a
+        // defect of the shell's.
         Ending::Port(error) => {
-            tracing::error!(%error, "the root thread's wait failed; the reader ends");
-            1
+            tracing::error!(target: DEFECT_TARGET, %error,
+                "the main thread's wait failed; the reader ends");
+            ReaderEnd::Defect
+        }
+        Ending::WorkerUnstarted(worker, error) => {
+            tracing::error!(worker = worker.0, error, "a worker could not start; the reader ends");
+            ReaderEnd::StartFailed
         }
     }
 }
@@ -483,6 +503,8 @@ mod tests {
     use verbatim_process::overlapped::{End, Flow, pipe};
     use verbatim_process::transport::{BlockingWriter, put_frame};
     use verbatim_reader_rules_rewrite::reader::Effect;
+
+    use verbatim_model::peer::end::ReaderEnd;
 
     use super::{Ending, Item, Root, Shell, ShellInput, exit_code};
     use crate::platform::{CallsOnly, Element, WinPlatform};
@@ -563,7 +585,7 @@ mod tests {
         }
     }
 
-    /// A frame of Core's that does not decode ends the reader with code 1,
+    /// A frame of Core's that does not decode ends the reader as `Malformed`,
     /// its root never stepped with it: the reader cannot tell which request
     /// it was.
     #[test]
@@ -595,6 +617,6 @@ mod tests {
         .expect("the shell's thread");
         assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
         assert_eq!(stepped, 0);
-        assert_eq!(exit_code(&ending), 1);
+        assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
     }
 }

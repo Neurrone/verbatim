@@ -408,6 +408,11 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   serves it as `ServedBy` and its program, key and name read together, as
   `ProgramOf::Owner(Program)` (`program.rs`). An empty name, and a `Watch` of
   no run, are refused as they are read.
+- Why a reader ended is its exit code, never a message (`end.rs`): each
+  deliberate end is a `ReaderEnd` with a fixed code, and `ChildEnd::parse`
+  reads any exit code once as a `Deliberate` end, `EndedByCore` (the code
+  Core's shell ends a child's job with, `ENDED_BY_CORE`), `Crashed` (an
+  exception's `NTSTATUS`) or `Unknown`.
 
 ## The real-API matrix
 

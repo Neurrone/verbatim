@@ -153,6 +153,15 @@ ended; and the process ended without detach code, which releases nothing
 the root holds. A panic on one of its own threads ends the process
 through `install_panic_hook`, before any unwinding.
 
+Every end's exit code is a `ReaderEnd`'s (`verbatim_model::peer::end`), the
+reader's one end report, which Core parses once into a `ChildEnd`
+([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md), change 6): `PipeClosed`, 0, at the end of
+Core's pipe between frames; `PipeBroke` at a failed read or write;
+`Malformed` at a frame that does not decode; `StartFailed` when the shell,
+its hooks or a worker cannot start, or the command line or pipes cannot be
+read (`shell::start_failed`); `Panicked` at a panic; and `Defect` at a
+defect, a failed wait on the main thread's port among them.
+
 The crate's two executables, `verbatim-listener-rewrite` and
 `verbatim-outpost-rewrite`, parse the launch arguments of
 `verbatim_process::arguments`, take their inherited pipes and run the shell
@@ -164,8 +173,10 @@ off); the listener's, the roots and the callbacks run `CallsOnly`.
 
 `worker::spawn` starts a worker's thread: it joins the apartment, makes its
 platform, installs its call gate, and runs each `ToWorker::Job` it is sent,
-giving the outcome to its caller with the thread's call count logged, until
-`ToWorker::End`. It then lets go of its objects, removes its gate, releases
+giving the outcome to its caller (`Done::Ran`) with the thread's call count
+logged, until `ToWorker::End`. One that cannot join UI Automation gives
+`Done::Unstarted` alone and ends, and the shell ends the reader cleanly as
+`StartFailed`. It then lets go of its objects, removes its gate, releases
 UI Automation's objects of the thread and leaves the apartment.
 
 `Lease` is the root's hold on a worker; the worker's gate holds a `Leased`,

@@ -1,6 +1,7 @@
 //! The reader shell, run as the real listener executable over real pipes
-//! from a test's end of Core's: its start, a ping its root answers, and its
-//! clean end at the end of Core's pipe
+//! from a test's end of Core's: its start, a ping its root answers, its
+//! clean end at the end of Core's pipe, and its end at a frame it cannot
+//! decode, each told by its exit code
 //! (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The shell
 //! and the executables").
 
@@ -26,12 +27,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use verbatim_model::peer::batch::{Batch, Done, StepOutcome};
+use verbatim_model::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_model::peer::message::{Answer, Ask, Asked, Bound, Handled, HeldView, Part, ToPeer};
 use verbatim_model::peer::{Outcome, RequestNumber};
 use verbatim_process::arguments::{ListenerArguments, Pipes};
 use verbatim_process::link::{decode, encode};
 use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_process::transport::{BlockingReader, BlockingWriter, read_frame};
+use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
 
 /// How long the test waits for what it is owed before it fails.
@@ -101,14 +103,14 @@ impl Started {
         decode(frame.parts()).expect("an answer")
     }
 
-    /// The exit code, once the listener has ended.
-    fn ended(self) -> u32 {
+    /// Why the listener ended, once it has, as Core parses its exit code.
+    fn ended(self) -> ChildEnd {
         drop(self.commands);
         assert!(
             self.listener.wait_for_exit(BOUND),
             "the listener ends within {BOUND:?}"
         );
-        self.listener.exit_code().expect("an exit code")
+        ChildEnd::parse(self.listener.exit_code().expect("an exit code"))
     }
 }
 
@@ -134,5 +136,21 @@ fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
     assert_eq!(ping.number, request(1));
     let ping = only_step(ping);
     assert!(matches!(ping, StepOutcome::Done(Done::Ping(_))), "{ping:?}");
-    assert_eq!(started.ended(), 0);
+    assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::PipeClosed));
+}
+
+/// A frame of Core's that does not decode ends the listener with its one end
+/// report, its exit code, which Core parses as `Malformed`
+/// (`docs/design/protocol.md`, change 6).
+#[test]
+fn an_undecodable_frame_ends_the_listener_as_malformed() {
+    let mut started = start("shell-test-malformed");
+    let mut frame = Vec::new();
+    put_frame(&mut frame, |body| {
+        body.extend_from_slice(b"not a message");
+        Ok(())
+    })
+    .expect("framed");
+    started.commands.write_all(&frame).expect("written");
+    assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::Malformed));
 }

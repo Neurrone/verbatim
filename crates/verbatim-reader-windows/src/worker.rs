@@ -45,6 +45,16 @@ impl Charge for Leased {
     }
 }
 
+/// What a worker tells the root.
+#[derive(Debug)]
+pub enum Done {
+    /// A job's outcome.
+    Ran(Outcome<Element>),
+    /// The worker could not start, with why: its first and only word, after
+    /// which its thread ends.
+    Unstarted(String),
+}
+
 /// What the root sends a worker.
 #[derive(Debug)]
 pub enum ToWorker {
@@ -56,7 +66,7 @@ pub enum ToWorker {
 
 /// Starts worker `id`'s thread, which runs each job it is sent and gives
 /// its outcome to `done`, until its end, its registrations' callbacks
-/// sharing `hearing`. It makes its calls only while `leased`'s lease is
+/// sharing `hearing`; one that cannot start gives `done` that alone. It makes its calls only while `leased`'s lease is
 /// held.
 ///
 /// # Errors
@@ -67,31 +77,30 @@ pub fn spawn<M: Programs + Send + 'static>(
     (programs, hearing): (M, Hearing),
     leased: Leased,
     jobs: Receiver<ToWorker>,
-    done: impl Fn(WorkerId, Outcome<Element>) + Send + 'static,
+    done: impl Fn(WorkerId, Done) + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name(format!("verbatim-worker-{}", id.0))
         .spawn(move || run(id, (programs, hearing), leased, &jobs, &done))
 }
 
-/// The worker's thread. One that cannot join UI Automation panics, which
-/// the reader's panic hook turns into the process's end
-/// (`crate::shell::install_panic_hook`).
-#[expect(
-    clippy::panic,
-    reason = "a worker's thread has no path to tell the root it could not start but its panic, which ends the reader"
-)]
+/// The worker's thread. One that cannot join UI Automation tells the root
+/// so as its first word, and the shell ends the reader with `StartFailed`
+/// (`docs/design/protocol.md`, change 6).
 fn run<M: Programs>(
     id: WorkerId,
     (programs, hearing): (M, Hearing),
     leased: Leased,
     jobs: &Receiver<ToWorker>,
-    done: &impl Fn(WorkerId, Outcome<Element>),
+    done: &impl Fn(WorkerId, Done),
 ) {
     let platform = Mta::join().and_then(|mta| WinPlatform::new(mta, programs, hearing));
     let platform = match platform {
         Ok(platform) => platform,
-        Err(error) => panic!("worker {} could not join UI Automation: {error}", id.0),
+        Err(error) => {
+            done(id, Done::Unstarted(error.to_string()));
+            return;
+        }
     };
     calls::install(Arc::new(leased));
     let mut worker = Worker::new(id, platform);
@@ -101,7 +110,7 @@ fn run<M: Programs>(
                 let outcome = worker.run(job, names);
                 let counts = calls::take();
                 tracing::trace!(worker = id.0, ?counts, "a job ran");
-                done(id, outcome);
+                done(id, Done::Ran(outcome));
             }
             ToWorker::End(outcome) => {
                 drop(outcome);

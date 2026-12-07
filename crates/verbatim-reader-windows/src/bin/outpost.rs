@@ -28,8 +28,6 @@
     )
 )]
 
-use std::process::ExitCode;
-
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::Time;
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
@@ -82,12 +80,12 @@ impl Root for OutpostRoot {
     }
 }
 
-fn main() -> ExitCode {
+fn main() {
     init_tracing();
     shell::install_panic_hook();
     if let Err(error) = verbatim_process::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
-        return ExitCode::FAILURE;
+        shell::start_failed();
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((pipes, arguments)) = OutpostArguments::parse(&args) else {
@@ -95,7 +93,7 @@ fn main() -> ExitCode {
             "verbatim-outpost-rewrite is started by Verbatim. Usage:\n  \
              verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> (--target-pid <pid> | --spare <launch>)"
         );
-        return ExitCode::FAILURE;
+        shell::start_failed();
     };
     #[expect(
         unsafe_code,
@@ -109,7 +107,7 @@ fn main() -> ExitCode {
         Ok(pipes) => pipes,
         Err(error) => {
             report_error!("outpost: {error}");
-            return ExitCode::from(2);
+            shell::start_failed();
         }
     };
     let hooked = match arguments.target {
