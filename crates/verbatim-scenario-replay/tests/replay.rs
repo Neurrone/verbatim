@@ -45,26 +45,6 @@ thread_local! {
     static NOTEPAD: Cell<Option<NodeWindow>> = const { Cell::new(None) };
 }
 
-/// A recording in which NVDA asked for `said` before all else, each request
-/// one utterance heard to its end after as long as given, in microseconds, so
-/// that a probe's speech has its length. They are numbered from 100,000,
-/// past every request of a recording.
-fn spoken(world: &str, said: &[(&str, u64)]) -> String {
-    let mut world = world.trim_end().to_owned();
-    for (n, (text, length)) in (100_000..).zip(said) {
-        let say = format!(r#"{{"say":{{"t":0,"n":{n},"text":{text:?}}}}}"#);
-        let line = format!(
-            r#"{{"speech":{{"t":0,"of":{{"ends":{n}}},"text":{text:?},"heard":{length}}}}}"#
-        );
-        world = format!(
-            "{world}
-{say}
-{line}"
-        );
-    }
-    world
-}
-
 /// A replay in which Verbatim's own commands take no key, so that a test's
 /// speech is the only speech after a key.
 fn replay(world: &str) -> Replay {
@@ -401,18 +381,21 @@ fn each_press_cancels_speech_as_it_comes() {
 }
 
 /// The focus's announcement keeps its subject until its `Ended`, and the
-/// replay stops if one is left once no speech is held at its end.
+/// replay stops if one is left once no speech is held at its end. It says
+/// Notepad's title, which NVDA said in the recording, so that it has a
+/// length.
 #[test]
 fn a_focus_announcement_ends_with_its_subject() {
-    let mut replay = replay(&spoken(CARET, &[("announced", 540_000)]));
+    const TITLE: &str = "verbatim-e2e-notepad_caret-mxcd76uf.txt - Notepad";
+    let mut replay = replay(CARET);
     let job = probe::Job::new("announces", |mut cx: Cx| async move {
         let focus = cx.read(|core| core.focus().focus_handle());
-        cx.say_about(&focus.expect("Notepad is focused"), "announced");
+        cx.say_about(&focus.expect("Notepad is focused"), TITLE);
         Ok(())
     });
-    replay.probe(SimTime(33_000_000), job);
+    replay.probe(SimTime(25_000_000), job);
     while replay.release().is_some() {}
-    let said = replay.said.iter().find(|said| said.words == "announced");
+    let said = replay.said.iter().find(|said| said.words == TITLE);
     assert!(!said.expect("it was said").cut, "heard in full");
     assert_eq!(replay.driver().dump().subjects(), 0);
 }
@@ -471,33 +454,6 @@ const NVDA: &str = include_str!(
     "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/nvda.txt"
 );
 
-/// The first run of `notepad_caret`, as if NVDA had said `nvda`.
-fn run(nvda: &str) -> Run {
-    Run::new("notepad_caret", 1, CARET, nvda).expect("a run")
-}
-
-/// The steps that fail in a report.
-fn failed(report: &Result<String, String>) -> Vec<&str> {
-    let report = report.as_ref().err();
-    let lines = report.into_iter().flat_map(|report| report.lines());
-    let failed = lines.filter_map(|line| line.strip_prefix("FAILED notepad_caret, world 1, "));
-    failed.collect()
-}
-
-/// The same steps as NVDA's, in which it said nothing.
-fn silent() -> Run {
-    let headings = NVDA.lines().filter(|line| line.starts_with("step "));
-    let steps = headings.map(|heading| format!("{heading}\nnothing\n"));
-    run(&steps.collect::<String>())
-}
-
-const STEPS: [&str; 4] = [
-    "step 1: press rightarrow",
-    "step 2: press control+rightarrow",
-    "step 3: press downarrow",
-    "step 4: press home",
-];
-
 #[test]
 fn nvdas_steps_are_the_recordings() {
     let (cut, _) = NVDA.split_once("step 4").expect("the last step");
@@ -511,187 +467,19 @@ fn nvdas_steps_are_the_recordings() {
     }
 }
 
-/// What is said before the first step is in none, and the second step's key
-/// cuts the first's last words.
-#[test]
-fn a_step_that_says_something_else_fails_with_both_speeches() {
-    let title = "verbatim-e2e-notepad_caret-mxcd76uf.txt - Notepad";
-    let said = [
-        ("setup", 300_000),
-        (title, 3_000_000),
-        ("l", 60_000),
-        ("long", 240_000),
-    ];
-    let mut replay = replay(&spoken(CARET, &said));
-    for (at, said) in [
-        (32_000_000, "setup"),
-        (33_000_000, title),
-        (42_500_000, "l"),
-        (42_600_000, "long"),
-    ] {
-        let job = probe::Job::new("says", move |mut cx: Cx| async move {
-            cx.say(said);
-            Ok(())
-        });
-        replay.probe(SimTime(at), job);
-    }
-    while replay.release().is_some() {}
-    let report = run(NVDA).judge(&replay, None);
-    assert_eq!(failed(&report), STEPS);
-    let expected = "FAILED notepad_caret, world 1, step 1: press rightarrow
-NVDA, run 1:
-  say l
-Verbatim:
-  say verbatim-e2e-notepad_caret-{run}.txt - Notepad
-  say l
-  cut long
-trace: target/scenario-replay/notepad_caret/world-1.log
-";
-    let report = report.expect_err("it fails");
-    assert!(report.starts_with(expected), "{report}");
-    assert_eq!(failed(&silent().judge(&replay, None)), STEPS[..1]);
-}
-
-/// What `holding` has Verbatim say in `notepad_caret`'s first run, each with
-/// a length.
-const CARETS: [(&str, u64); 4] = [
-    ("0 0 1", 300_000),
-    ("1 1 6", 300_000),
-    ("6 6 23", 360_000),
-    ("23 23 17", 480_000),
-];
-
-#[test]
-fn speech_equal_to_nvdas_passes() {
-    let mut replay = holding(&spoken(CARET, &CARETS));
-    while replay.release().is_some() {}
-    let said = ["0 0 1", "1 1 6", "6 6 23", "23 23 17"].into_iter();
-    let steps = STEPS.into_iter().zip(said);
-    let steps = steps.map(|(heading, said)| format!("{heading}\nsay {said}\n"));
-    let nvda: String = steps.collect();
-    let report = run(&nvda).judge(&replay, None);
-    let passed = "passed notepad_caret, world 1\n".to_owned();
-    assert_eq!(report, Ok(passed));
-    for other in ["cut 6 6 23", "say 6 6 24"] {
-        let nvda = nvda.replace("say 6 6 23", other);
-        assert_eq!(failed(&run(&nvda).judge(&replay, None)), [STEPS[2]]);
-    }
-}
-
-/// Words NVDA never said have no length to be said for, and fail their step
-/// however the step's speech compares; before the first step they fail the run.
-#[test]
-fn speech_the_recording_cannot_time_fails_its_step() {
-    let mut replay = replay(CARET);
-    for (at, said) in [(31_000_000, "early"), (32_767_000, "unheard")] {
-        let job = probe::Job::new("says", move |mut cx: Cx| async move {
-            cx.say(said);
-            Ok(())
-        });
-        replay.probe(SimTime(at), job);
-    }
-    while replay.release().is_some() {}
-    let nvda = NVDA.replace("say l", "say unheard");
-    let report = run(&nvda).judge(&replay, None).expect_err("it fails");
-    let expected = "FAILED notepad_caret, world 1, before step 1: speech: \
-                    the recording has no request \"early\" left
-FAILED notepad_caret, world 1, step 1: press rightarrow
-NVDA, run 1:
-  say unheard
-Verbatim:
-  cut unheard
-speech: the recording has no request \"unheard\" left
-";
-    assert!(report.starts_with(expected), "{report}");
-}
-
-#[test]
-fn spaces_in_a_row_are_judged_as_one_and_printed_as_they_are() {
-    let mut replay = holding(&spoken(CARET, &CARETS));
-    while replay.release().is_some() {}
-    for said in &mut replay.said {
-        said.words = said.words.replace("6 6", "6   6");
-    }
-    let said = ["0 0  1", "1 1 6", "6 6 23", "23 23 17"].into_iter();
-    let steps = STEPS.into_iter().zip(said);
-    let steps = steps.map(|(heading, said)| format!("{heading}\nsay {said}\n"));
-    let nvda: String = steps.collect();
-    let report = run(&nvda).judge(&replay, None);
-    let passed = "passed notepad_caret, world 1\n".to_owned();
-    assert_eq!(report, Ok(passed));
-
-    let nvda = nvda.replace("0 0  1", "0 0  2").replace("6 6 23", "66 23");
-    let report = run(&nvda).judge(&replay, None);
-    assert_eq!(failed(&report), [STEPS[0], STEPS[2]]);
-    let report = report.expect_err("it fails");
-    for speech in [
-        "  say 0 0  2\nVerbatim:\n  say 0 0 1\n",
-        "  say 66 23\nVerbatim:\n  say 6   6 23\n",
-    ] {
-        assert!(report.contains(speech), "{report}");
-    }
-}
-
 #[test]
 fn a_line_that_waits_for_a_piece_of_verbatim_is_printed_as_not_judged() {
     const NVDA: &str = include_str!(
         "../../verbatim-core-rewrite/src/features/focus/scenarios/switching_windows/nvda.txt"
     );
     let run = Run::new("switching_windows", 1, SWITCHING, NVDA).expect("a run");
-    let report = run.judge(&replay(SWITCHING), None);
+    let report = run.judge(&replay(SWITCHING).replayed(), None);
     let report = report.expect_err("it fails");
     let expected = "not judged: switching_windows, world 1, step 1: press downarrow, then close: \
                     cut This line goes on for long enough to be playing when another window \
                     comes forward\n";
     assert!(report.starts_with(expected), "{report}");
     assert_eq!(report.matches("not judged").count(), 1, "{report}");
-}
-
-#[test]
-fn a_miss_fails_its_step_and_a_keys_every_later_one() {
-    let mut replay = replay(CARET);
-    for now in [20_000_000, 53_700_000] {
-        until(&mut replay, now);
-        let unread = ElementId("1.2.3".to_owned());
-        let mut server = replay.server.borrow_mut();
-        assert!(server.runtime_id(SimTime(now), unread).is_err());
-    }
-    while replay.release().is_some() {}
-    let report = silent().judge(&replay, None);
-    assert_eq!(failed(&report), [STEPS[2]]);
-    let report = report.expect_err("it fails");
-    assert!(report.starts_with("notepad_caret, world 1, before step 1: missing from"));
-    assert!(report.contains("\nmissing from the recording: at 53.700 s, "));
-
-    // The loop never sees the release of the third step's key.
-    let mut replay = self::replay(CARET);
-    until(&mut replay, 53_095_924);
-    while replay
-        .server
-        .borrow_mut()
-        .next(SimTime(53_097_375))
-        .is_some()
-    {}
-    while replay.release().is_some() {}
-    assert_eq!(failed(&silent().judge(&replay, None)), STEPS[2..]);
-}
-
-#[test]
-fn a_stopped_run_fails_the_step_it_stopped_in() {
-    let mut replay = replay(CARET);
-    until(&mut replay, 20_000_000);
-    let report = silent().judge(&replay, Some("why"));
-    assert_eq!(failed(&report), STEPS[..1]);
-    until(&mut replay, 43_500_000);
-    let report = silent().judge(&replay, Some("why"));
-    assert_eq!(failed(&report), [STEPS[1]]);
-    // No later step ran, so none is compared.
-    assert_eq!(failed(&run(NVDA).judge(&replay, Some("why"))), STEPS[..2]);
-    let report = report.expect_err("it fails");
-    assert!(report.contains("\nthe run stopped: why\n"), "{report}");
-    let later = STEPS[2..].iter();
-    let later = later.map(|step| format!("not judged: notepad_caret, world 1, {step}\n"));
-    assert!(report.ends_with(&later.collect::<String>()), "{report}");
 }
 
 /// The element has a newer read, which does not count until the next key is
@@ -1130,7 +918,7 @@ fn notepad_carets_steps_say_nvdas_speech_with_verbatims_own_commands() {
         let spoken = spoken.map(|span| Speech::from([span]));
         assert_eq!(Vec::from_iter(said), spoken, "world {number}");
         let passed = format!("passed notepad_caret, world {number}\n");
-        assert_eq!(run.judge(&replay, None), Ok(passed));
+        assert_eq!(run.judge(&replay.replayed(), None), Ok(passed));
     }
 }
 
