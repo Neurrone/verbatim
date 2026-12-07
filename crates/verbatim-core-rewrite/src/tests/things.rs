@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use verbatim_model::peer::batch::Sealed;
 use verbatim_model::peer::{
-    Id, IdRef, Item, Keeper, Node, Outcome, Part, PeerGeneration, Tell, Told, fixtures, step,
+    Id, IdRef, Item, Keeper, Node, NodeWindow, Outcome, Part, PeerGeneration, ProcessKey,
+    ProcessRun, ProgramOf, ServedBy, Tell, Told, fixtures, step,
 };
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{MsaaIds, NodeWindow};
+use verbatim_model::request::MsaaIds;
 use verbatim_model::tell::TellWindow;
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 
@@ -18,11 +19,11 @@ use crate::machinery::event::Event;
 use crate::probe::Nothing;
 use crate::{Cx, Desktop, Input, Peer, Thing};
 
-const RUNS_APP: &str = "ask Supervisor Serve Outpost(Pid(40))";
+const RUNS_APP: &str = "ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })";
 
 /// Asks about `about`, and says how that ended.
 #[track_caller]
-fn asks(rig: &mut Rig, about: Thing) -> Did {
+pub(super) fn asks(rig: &mut Rig, about: Thing) -> Did {
     rig.probe(move |mut cx: Cx| async move {
         let got = cx.ask(about, plan().0).await;
         cx.say(format!("{:?}", got.map(|_answers| ())));
@@ -44,7 +45,10 @@ fn told(reader: PeerGeneration, object: Told) -> Tell {
         facts.root.handle = WindowHandle(8);
         facts.root_owner.handle = WindowHandle(9);
     }
-    tell.process = Pid(50);
+    tell.process = ProcessKey::Run(ProcessRun {
+        pid: Pid(50),
+        created: 1,
+    });
     tell.object = object;
     let item = Item::Event(Box::new(tell));
     let heard = fixtures::item(fixtures::request(1), 1, item).parse(reader, None, &mut Vec::new());
@@ -127,9 +131,13 @@ fn an_events_window_is_the_one_it_was_found_in() {
         handle: WindowHandle(7),
         top_level: WindowHandle(8),
         root_owner: WindowHandle(9),
-        process: Some(Pid(40)),
+        // Served by the event's process, which the tell names.
+        process: ServedBy::Process(ProcessKey::Run(ProcessRun {
+            pid: Pid(50),
+            created: 1,
+        })),
         // A tell's window facts name no program.
-        program: verbatim_model::request::ProgramOf::NotRead,
+        program: ProgramOf::NotRead,
         thread: 41,
         desktop: false,
     };
@@ -145,11 +153,11 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
     rig.step(Input::PipeEnded(app)).nothing();
     assert_eq!(
         rig.pass(Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     rig.ready(APP).nothing();
     let unserved = NodeWindow {
-        process: None,
+        process: ServedBy::Unreadable,
         ..fixtures::window(1)
     };
     for about in [
@@ -210,7 +218,7 @@ fn closes(told: usize) -> Rig {
     for (place, step) in steps.into_iter().enumerate() {
         if place == told {
             let before = (rig.driver.dump(), rig.decisions.len());
-            let exited = Item::ProcessExited { pid: Pid(40) };
+            let exited = Item::ProcessExited(fixtures::RUN);
             let told = rig.item(Peer::Listener, follow, exited);
             let after = (rig.driver.dump(), rig.decisions.len());
             assert_eq!(after, before, "Core ends and logs nothing");

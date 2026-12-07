@@ -131,17 +131,25 @@ waits is read and said, and a waiting repeat ends a caret watch. If the
 follow ends, or a change of filters fails, `Shared::watch_failed` ends the
 listener, which is then run again. A feature changes what is told by its own
 record alone, and may get an event that only another wanted.
-`Shared.programs` keeps the programs the listener told of, each with its
-`AppName` parsed once from the `Process` item's name, so that the next
-listener tells which have closed and the focus commit names each line
-entry's program ("Settings"). The same items queue an in-turn
-`applications::Job`, which makes or drops the process's record in
-`core.applications` (`machinery/applications.rs`): each window's API
-verdict, from a probe, standing half a second from the probe's start (NVDA's
-`UIAWindowHandleCache`). A job whose tell or answer carries a probe writes
-it, unless a verdict on that window stands; every walk is sent the verdicts
-standing for the process serving the window it is about, so that a reader
-probes only a window with none. They are read as the request is sent
+Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id
+and creation time, or `Unopenable(Pid)` for one Windows lets no one open,
+whose creation time is never guessed. The listener's `Process` and
+`ProcessExited` items queue an in-turn `applications::Job`, which makes or
+drops the program's record in `core.applications`
+(`machinery/applications.rs`, `by_key`): each window's API verdict, from a
+probe, standing half a second from the probe's start (NVDA's
+`UIAWindowHandleCache`). A `Process` of an opened run ends a record of its id
+as unopenable, whose exit is never told. The job that makes a run's record
+has the listener watch it (`ToPeer::Watch`), if one is up, and a job queued
+as each listener comes up, after its desktop follow opens, has it watch
+every run held, so that a run that exited while no listener ran is told
+exited. Jobs judge the key their input carried, never a pid looked up
+later: a request's reader is the event's program or the window's serving
+process (`Reader::Program`), and one whose program is unopenable is
+answered `NotThere` unsent. A job whose tell or answer carries a probe
+writes it under that key, unless a verdict on that window stands; every
+walk is sent the verdicts standing for the program serving the window it is
+about, so that a reader probes only a window with none. They are read as the request is sent
 (`Core::walk_verdicts`), never by the job, so that no job holds a verdict
 whose half second ends while it waits.
 
@@ -534,19 +542,18 @@ then the base, which is the settings file's `ReaderSettings` passed to
 from those inputs and is held by no record. A feature reads a setting where
 it uses it and never keeps it.
 
-A program's name is an `AppName`: `Told` with its executable's name
-lower-cased, or `NotTold` for a process not told or one Windows lets no one
-open (the listener tells each owner of a window it reads before the window,
-so that is an ended process, or a window only an outpost read, since only the
-listener reads programs),
-which enters no trigger. The focus commit copies each entry's name from
-`Shared.programs` by its window's `program`, the process Windows names as
-the window's owner, which for a console window is its client, such as
-`cmd`, as NVDA names it, and not the console host that serves it; a reader
-and its requests go by the serving process. A fixture commit names no
-program. So the committed line names the programs in force, and a profile stays in force after its process exits,
+A program's name is an `AppName`: `Read` with its executable's name
+lower-cased, or `NotRead` for one Windows lets no one open, an empty name,
+or a window Core made from a tell's facts, which enters no trigger. The
+reader that names a window reads its program's key and name together, and
+the focus commit copies each entry's name from its answer's window's
+`program`, the process Windows names as the window's owner, which for a
+console window is its client, such as `cmd`, as NVDA names it, and not the
+console host that serves it; a reader and its requests go by the serving
+process. A fixture commit names no program. So the committed line names the
+programs in force, and a profile stays in force after its process exits,
 until the next commit. Two processes under one name share its profile; a
-process id used again is named by its newest `Process` item.
+process id used again is named by the answer that read it.
 
 While the committed focus is in Verbatim's own program (`verbatim`, the
 executable `verbatim-app` builds), the hold keeps the application names, and

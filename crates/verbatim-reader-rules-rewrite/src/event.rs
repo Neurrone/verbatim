@@ -3,15 +3,17 @@
 //! listener's check worker makes (ADR 0003, "Terms"). Core judges what they
 //! find.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Id, MergeKey, Merged, Running, Tell, Time, Told};
+use verbatim_model::peer::{
+    Id, MergeKey, Merged, NodeWindow, ProcessKey, Program, ProgramOf, ServedBy, Tell, Time, Told,
+};
 use verbatim_model::property::{
     Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
 };
-use verbatim_model::request::{MsaaIds, NodeWindow, Probe, ProgramOf, probe_stands};
+use verbatim_model::request::{MsaaIds, Probe, probe_stands};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read, Relation, TellWindow, WindowFacet};
 use verbatim_model::{Pid, Role, WindowHandle};
 
@@ -35,11 +37,13 @@ pub struct Heard<E> {
 pub struct About {
     /// What happened.
     pub kind: EventKind,
-    /// The process that serves the object.
+    /// The process that serves the object, as Windows names it.
     pub process: Pid,
-    /// What Windows says of that process, `None` once it has ended.
+    /// That process as a message names it, `None` once it had ended: read
+    /// on the callback's thread, so it can be older than what the reader's
+    /// root has taken since.
     // PERF(port): read again for each event, as the callback keeps nothing.
-    pub running: Option<Running>,
+    pub program: Option<Program>,
     /// The thread that raised it, when one is known.
     pub thread: Option<NonZeroU32>,
     /// When it arrived.
@@ -52,32 +56,29 @@ pub struct About {
     pub payload: Payload,
 }
 
-/// The processes windows name as their owners
-/// (`verbatim_model::request::NodeWindow::program`), each read as its window
-/// is, so that its root knows each before Core is told what names it, as it
-/// does an event's process. One that had ended is not among them.
-// PERF(port): read again for each window read, as a worker keeps nothing.
-pub type Programs = BTreeMap<Pid, Running>;
+/// The programs the windows a message names are served by and of, as their
+/// reader read them, so that its root knows each before Core is told what
+/// names it, as it does an event's process.
+pub type Programs = BTreeSet<ProcessKey>;
 
-/// Reads the process a window names as its owner into `programs`.
-pub fn read_program<P: Platform>(platform: &mut P, programs: &mut Programs, window: &NodeWindow) {
-    let ProgramOf::Owner(pid) = window.program else {
-        return;
-    };
-    if let std::collections::btree_map::Entry::Vacant(entry) = programs.entry(pid)
-        && let Some(running) = platform.running(pid)
-    {
-        entry.insert(running);
+/// Adds the programs `window` names to `programs`.
+pub fn named_programs(programs: &mut Programs, window: &NodeWindow) {
+    if let ServedBy::Process(key) = window.process {
+        programs.insert(key);
+    }
+    if let ProgramOf::Owner(program) = &window.program {
+        programs.insert(program.key);
     }
 }
 
 impl About {
-    /// The event as Core is told it, with nothing found.
+    /// The event as Core is told it, of the program `process`, with nothing
+    /// found.
     #[must_use]
-    pub fn tell(self, object: Told, window: TellWindow) -> Tell {
+    pub fn tell(self, process: ProcessKey, object: Told, window: TellWindow) -> Tell {
         Tell {
             kind: self.kind,
-            process: self.process,
+            process,
             thread: self.thread,
             at: self.at,
             object,
@@ -88,10 +89,11 @@ impl About {
         }
     }
 
-    /// The report that its window is hung, if it is. No reader keeps a mark
-    /// of one: Core alone judges when a stall begins and ends.
+    /// The report that its window is hung, if it is, of the program
+    /// `process`. No reader keeps a mark of one: Core alone judges when a
+    /// stall begins and ends.
     #[must_use]
-    pub fn hang(&self) -> Option<Tell> {
+    pub fn hang(&self, process: ProcessKey) -> Option<Tell> {
         let facts = self.hung.clone()?;
         let about = Self {
             kind: EventKind::HungWindow,
@@ -104,7 +106,7 @@ impl About {
             object: 0,
             child: 0,
         });
-        Some(about.tell(window, TellWindow::Found(facts)))
+        Some(about.tell(process, window, TellWindow::Found(facts)))
     }
 }
 
@@ -326,7 +328,7 @@ fn stamped<P: Platform>(
     payload: Option<Payload>,
 ) -> Option<About> {
     let process = process.or_else(|| platform.window(window?)?.process)?;
-    let running = platform.running(process);
+    let program = platform.program(process);
     let hung = window.filter(|window| platform.hung(*window));
     let hung = hung.and_then(|window| match acceptance(platform, window) {
         TellWindow::Found(facts) => Some(facts),
@@ -335,7 +337,7 @@ fn stamped<P: Platform>(
     Some(About {
         kind,
         process,
-        running,
+        program,
         thread,
         at: platform.now(),
         hung,
@@ -440,7 +442,7 @@ impl<E: Clone> EventCheck<E> {
         found.window = acceptance(platform, window);
         found.place = place(platform, window).ok().map(|(window, _)| window);
         if let Some(place) = &found.place {
-            read_program(platform, &mut found.programs, place);
+            named_programs(&mut found.programs, place);
         }
         if focus {
             self.focus_reads(platform, &element, &mut found);

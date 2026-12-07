@@ -24,7 +24,7 @@ use crate::platform::{
     TextLength, ThreadWindows, Value, Walk, WindowFacts,
 };
 use crate::values::uia;
-use verbatim_model::peer::Running;
+use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program};
 
 /// The properties the readers read, by UI Automation's names for them.
 const PROPERTIES: &[(i32, &str)] = &[
@@ -557,10 +557,10 @@ impl Platform for WorldPlatform {
         })
     }
 
-    fn running(&mut self, process: Pid) -> Option<Running> {
+    fn program(&mut self, process: Pid) -> Option<Program> {
         let Pid(pid) = process;
         let process = self.read(|server, now| server.process(now, pid)).ok()?;
-        (process.event == ProcessEvent::Start).then(|| running(process))
+        (process.event == ProcessEvent::Start).then(|| program(process))
     }
 
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
@@ -688,9 +688,9 @@ impl Platform for WorldPlatform {
     }
 }
 
-/// What Windows says of a recorded process: one the recorder could open, with
-/// its creation time, or one it refused, of which Windows says only the
-/// name, which Verbatim does not read.
+/// A recorded process as a message names it: one the recorder could open, by
+/// its run, with its creation time as recorded, or one it refused, of which
+/// Windows says only the name, which Verbatim does not read.
 ///
 /// # Panics
 ///
@@ -701,13 +701,17 @@ impl Platform for WorldPlatform {
     clippy::panic,
     reason = "a broken process record means the recording is broken, which must fail the replay loudly"
 )]
-pub fn running(process: verbatim_world::format::Process) -> Running {
+pub fn program(process: verbatim_world::format::Process) -> Program {
+    let pid = Pid(process.pid);
     match (process.refused, process.created) {
-        (None, Some(created)) => Running::Opened {
-            created,
-            identity: process.identity,
+        (None, Some(created)) => Program {
+            key: ProcessKey::Run(ProcessRun { pid, created }),
+            name: AppName::of(&process.identity),
         },
-        (Some(_), _) => Running::Unopenable,
+        (Some(_), _) => Program {
+            key: ProcessKey::Unopenable(pid),
+            name: AppName::NotRead,
+        },
         (None, None) => {
             panic!(
                 "the recorded process {process:?} was neither refused nor given its creation time"
@@ -740,18 +744,25 @@ mod tests {
     }
 
     #[test]
-    fn a_process_opened_or_refused_is_running_as_recorded() {
-        let opened = Running::Opened {
-            created: 9,
-            identity: "app".to_owned(),
+    fn a_process_opened_or_refused_is_named_as_recorded() {
+        let opened = Program {
+            key: ProcessKey::Run(ProcessRun {
+                pid: Pid(7),
+                created: 9,
+            }),
+            name: AppName::of("app"),
         };
-        assert_eq!(running(process(None, Some(9))), opened);
-        assert_eq!(running(process(Some(-5), None)), Running::Unopenable);
+        assert_eq!(program(process(None, Some(9))), opened);
+        let refused = Program {
+            key: ProcessKey::Unopenable(Pid(7)),
+            name: AppName::NotRead,
+        };
+        assert_eq!(program(process(Some(-5), None)), refused);
     }
 
     #[test]
     #[should_panic(expected = "pid: 7")]
     fn a_process_neither_refused_nor_given_its_creation_time_is_a_broken_record() {
-        let _ = running(process(None, None));
+        let _ = program(process(None, None));
     }
 }

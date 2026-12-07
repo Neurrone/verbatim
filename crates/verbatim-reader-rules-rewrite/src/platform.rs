@@ -11,7 +11,7 @@ use verbatim_model::request::{FollowGroup, HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Pid, WindowHandle};
 
 use crate::execute::Segment;
-use verbatim_model::peer::Running;
+use verbatim_model::peer::Program;
 
 /// Why a call has no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,7 +166,7 @@ pub struct WindowFacts {
     /// host; `None` when it cannot be read.
     pub process: Option<Pid>,
     /// The process Windows names as its owner, a console window's being
-    /// its client (`verbatim_model::request::NodeWindow::program`); `None`
+    /// its client (`verbatim_model::peer::NodeWindow::program`); `None`
     /// when it cannot be read.
     pub program: Option<Pid>,
     /// The thread that owns it.
@@ -333,8 +333,10 @@ pub trait Platform: Sized {
 
     /// A window's facts, `None` for one that does not exist.
     fn window(&mut self, window: WindowHandle) -> Option<WindowFacts>;
-    /// What Windows says of a process, `None` once it has ended.
-    fn running(&mut self, process: Pid) -> Option<Running>;
+    /// A process as a message names it, its key and name read together;
+    /// `None` once it has ended. One Windows lets no one open, or whose read
+    /// failed while it may run, is `Unopenable`, never ended.
+    fn program(&mut self, process: Pid) -> Option<Program>;
     /// A window's ancestor.
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle>;
     /// The desktop window.

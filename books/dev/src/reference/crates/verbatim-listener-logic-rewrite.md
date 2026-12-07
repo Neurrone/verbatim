@@ -16,18 +16,25 @@ checks.
 - Each application heard from through UI Automation has two workers, so that a
   stuck one holds up no other: one makes the calls for its events, the other reads its elements for
   Core. At most two reading workers are abandoned for each.
-- Core is told of a process before its first event, and of its exit after the
-  endings of the requests it was to answer. Nothing of a process is told after
-  its exit. The follow's opening names the processes Core knows already, and the
-  listener tells of those that have exited, by their ids and creation times.
+- Core is told of a process, by its key (`ProcessKey`: its run, or
+  unopenable), before its first event. The listener keeps one record per
+  process id, which changes only to a run created later, or from unopenable
+  to an opened run, and is never told an exit by a read: an event whose read
+  names an older run than the record's is dropped, that run having exited;
+  one whose read failed while the record holds an opened run is named by that
+  run; a read of a later run replaces the record and is told, with no exit.
+- Core has the listener watch each opened run it holds records of
+  (`ToPeer::Watch`): a run not yet watched is awaited, and its exit, or its
+  being gone or its id naming a later process as its watch opens, is told as
+  `ProcessExited`, after the endings of the requests it was to answer, and
+  ends the record if it still holds that run. Nothing of a run is told after
+  its exit. A second watch of a run does nothing (`docs/design/protocol.md`,
+  change 4).
 - Core is likewise told of a window's owner (`NodeWindow::program`) before the
   first event or answer that names the window, a console window's owner being
-  its client, which may never be an event's process. A worker reads each owner
-  as it reads the window (`Programs`, read only for the listener's runs, by
-  `Run::reading_owners`; an outpost reads none), so a read replaces a process
-  the listener knows by that id only when it was created later, the known one
-  having exited; one that exited after its read is known again, and its wait
-  reports the exit at once.
+  its client, which may never be an event's process. A worker reads each owner's
+  key and name as it reads the window (`Programs`), and the root learns each
+  key under the record rules above.
 - An event from a hung window is dropped and reported, as an event of the kind
   `HungWindow`, except those that end something.
 - A foreground event whose window is not in front yet holds the MSAA events

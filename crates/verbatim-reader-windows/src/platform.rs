@@ -17,7 +17,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 
 use verbatim_ia2::{Accessible, IntegerMessage, Reached, TextField, Unanswered};
-use verbatim_model::peer::{RequestNumber, Running, Time};
+use verbatim_model::peer::{AppName, ProcessKey, ProcessRun, Program, RequestNumber, Time};
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, ProgramOf, ProviderAnswer};
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
@@ -529,18 +529,25 @@ impl<M: Programs> Platform for WinPlatform<M> {
         })
     }
 
-    fn running(&mut self, process: Pid) -> Option<Running> {
+    fn program(&mut self, process: Pid) -> Option<Program> {
+        let unopenable = Program {
+            key: ProcessKey::Unopenable(process),
+            name: AppName::NotRead,
+        };
         match verbatim_win32::process::read_process(process.0) {
-            ProcessRead::Running { created, image } => Some(Running::Opened {
-                created,
-                identity: verbatim_win32::process::identity(&image),
+            ProcessRead::Running { created, image } => Some(Program {
+                key: ProcessKey::Run(ProcessRun {
+                    pid: process,
+                    created,
+                }),
+                name: AppName::of(&verbatim_win32::process::identity(&image)),
             }),
-            ProcessRead::Refused => Some(Running::Unopenable),
+            ProcessRead::Refused => Some(unopenable),
             // The process may run: it is told as one whose facts are not
             // read, never as ended (Claude, 2026-12-07).
             ProcessRead::Failed(error) => {
                 tracing::warn!(pid = process.0, %error, "a process could not be read");
-                Some(Running::Unopenable)
+                Some(unopenable)
             }
             ProcessRead::Ended => None,
         }

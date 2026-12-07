@@ -31,11 +31,12 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::{ended, request, result, text};
 use verbatim_model::peer::{
-    Answer, CancelReason, EndReason, Id, IdRef, Item, ItemSeq, Keeper, Outcome, Part, ProcessKey,
-    Refusal, Running, Tell, Time, Token, Told,
+    Answer, AppName, CancelReason, EndReason, Id, IdRef, Item, ItemSeq, Keeper, NodeWindow,
+    NonEmpty, Outcome, Part, ProcessKey, ProcessRun, Program, ProgramOf, Refusal, ServedBy, Tell,
+    Time, ToPeer, Token, Told,
 };
 use verbatim_model::property::{PropertyId, PropertyValues, RuntimeId};
-use verbatim_model::request::{FollowGroup, MsaaIds, NodeWindow, Probe, ProgramOf};
+use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
 use verbatim_model::tell::{AcceptanceFacts, Payload, Read as Answered, Relation, TellWindow};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Given, step};
@@ -59,10 +60,11 @@ const NEXT: u64 = 3;
 const NOTEPAD: WindowHandle = WindowHandle(30);
 const TERMINAL: WindowHandle = WindowHandle(40);
 const PROCESS: Pid = Pid(8120);
-const KEY: ProcessKey = ProcessKey {
+const RUN: ProcessRun = ProcessRun {
     pid: PROCESS,
-    created: Some(1),
+    created: 1,
 };
+const KEY: ProcessKey = ProcessKey::Run(RUN);
 
 /// The kinds the tests send.
 const KINDS: &[EventKind] = &[
@@ -81,7 +83,7 @@ struct Served {
     bench: Bench,
     now: u64,
     /// The process its events come from, and its creation.
-    process: (Pid, Option<Running>),
+    process: (Pid, Option<Program>),
 }
 
 impl Drop for Served {
@@ -99,10 +101,14 @@ impl Drop for Served {
     }
 }
 
-fn running(created: u64) -> Running {
-    Running::Opened {
-        created,
-        identity: "notepad".to_owned(),
+/// Notepad's process, run `created`, as a reader reads it.
+fn running(created: u64) -> Program {
+    Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: PROCESS,
+            created,
+        }),
+        name: AppName::of("notepad"),
     }
 }
 
@@ -156,6 +162,12 @@ impl Served {
         self.input(Input::Core(batch));
     }
 
+    /// Core has it watch `runs`.
+    fn watch(&mut self, runs: &[ProcessRun]) {
+        let runs = NonEmpty::new(runs.to_vec()).expect("a run");
+        self.input(Input::Core(ToPeer::Watch(runs)));
+    }
+
     fn cancel(&mut self, number: u64, reason: CancelReason) {
         let cancel = self.bench.cancel(number, reason);
         self.input(Input::Core(cancel));
@@ -165,7 +177,7 @@ impl Served {
         About {
             kind,
             process: self.process.0,
-            running: self.process.1.clone(),
+            program: self.process.1.clone(),
             thread: NonZeroU32::new(8124),
             at: Time(self.now),
             hung: None,
@@ -270,11 +282,10 @@ impl Served {
     }
 }
 
-/// What the first event of Notepad's process brings beside its tell: its
-/// exit is awaited, the application's two workers start, the process is told,
-/// and the event's calls are given.
-const FIRST_EVENT: [&str; 5] = [
-    "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
+/// What the first event of Notepad's process brings beside its tell: the
+/// application's two workers start, the process is told, and the event's
+/// calls are given. Its exit is awaited only once Core has it watched.
+const FIRST_EVENT: [&str; 4] = [
     "Started(1)",
     "Started(2)",
     "sent 10 process 8120 created 1",
@@ -293,18 +304,13 @@ fn shape(did: &[Did]) -> Vec<String> {
                     ..
                 } => format!("event {:?} at {}", tell.kind, tell.at.0),
                 Part::Item {
-                    item: Item::Process { pid, running },
+                    item: Item::Process(key),
                     ..
-                } => match running {
-                    Running::Opened { created, .. } => {
-                        format!("process {} created {created}", pid.0)
-                    }
-                    Running::Unopenable => format!("process {} unopenable", pid.0),
-                },
+                } => format!("process {}", key_text(*key)),
                 Part::Item {
-                    item: Item::ProcessExited { pid },
+                    item: Item::ProcessExited(run),
                     ..
-                } => format!("exited {}", pid.0),
+                } => format!("exited {}", run.pid.0),
                 Part::Item { .. } => "item".to_owned(),
                 Part::Final(_) => "final".to_owned(),
             };
@@ -313,6 +319,14 @@ fn shape(did: &[Did]) -> Vec<String> {
         did => format!("{did:?}"),
     });
     did.collect()
+}
+
+/// A process by its id and its creation, or as unopenable.
+fn key_text(key: ProcessKey) -> String {
+    match key {
+        ProcessKey::Run(run) => format!("{} created {}", run.pid.0, run.created),
+        ProcessKey::Unopenable(pid) => format!("{} unopenable", pid.0),
+    }
 }
 
 fn event(answer: Answer) -> Option<Tell> {
@@ -335,7 +349,6 @@ fn filters(kinds: &[EventKind], ignored: &[Pid]) -> Filters {
 fn follow(kinds: &[EventKind], ignored: &[Pid]) -> BatchStep {
     let of = Followed::Desktop {
         filters: filters(kinds, ignored),
-        known: Vec::new(),
     };
     step(Op::Follow(Box::new(Follow { of })))
 }
@@ -368,10 +381,7 @@ fn told_process(seq: u32, created: u64) -> Did {
         number: request(10),
         part: Part::Item {
             seq: ItemSeq(NonZeroU32::new(seq).expect("not zero")),
-            item: Item::Process {
-                pid: PROCESS,
-                running: running(created),
-            },
+            item: Item::Process(running(created).key),
         },
     })
 }
@@ -411,7 +421,6 @@ fn the_desktops_follow_is_updated_in_place() {
     assert_eq!(
         shape(&served.bench.did()),
         [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "sent 10 process 8120 created 1",
             "sent 10 event SystemCaret at 0"
         ]
@@ -471,10 +480,9 @@ fn a_second_follow_of_the_desktop_is_refused_and_the_first_goes_on() {
     });
     assert_eq!(
         numbers.collect::<Vec<_>>(),
-        [None, Some(request(10)), Some(request(10))]
+        [Some(request(10)), Some(request(10))]
     );
-    let awaits = format!("{:?}", Did::Awaits(KEY));
-    assert_eq!(summary(did), [&awaits, "told 8120 notepad", "told Alert"]);
+    assert_eq!(summary(did), ["told 8120 created 1", "told Alert"]);
 }
 
 #[test]
@@ -494,14 +502,10 @@ fn an_ignored_process_is_never_told() {
 fn a_process_is_told_before_its_first_event() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
-    let process = Item::Process {
-        pid: PROCESS,
-        running: running(1),
-    };
+    let process = Item::Process(KEY);
     assert_eq!(
         served.bench.did(),
         [
-            Did::Awaits(KEY),
             Did::Started(CHECK),
             Did::Started(READING),
             Did::Sent(verbatim_model::peer::fixtures::item(
@@ -512,7 +516,9 @@ fn a_process_is_told_before_its_first_event() {
             Did::Gave(CHECK, Given::Check),
         ]
     );
-    served.input(Input::Exited(KEY));
+    served.watch(&[RUN]);
+    assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
+    served.input(Input::Exited(RUN));
     // The reading worker, whose application it was, ends with it.
     assert_eq!(summary(served.bench.did()), ["exited 8120", "Ended(2)"]);
 }
@@ -522,20 +528,17 @@ fn summary(did: Vec<Did>) -> Vec<String> {
     let did = did.into_iter().map(|did| match did {
         Did::Sent(answer) => match answer.part {
             Part::Item {
-                item: Item::Process { pid, running },
+                item: Item::Process(key),
                 ..
-            } => match running {
-                Running::Opened { identity, .. } => format!("told {} {identity}", pid.0),
-                Running::Unopenable => format!("told {} unopenable", pid.0),
-            },
+            } => format!("told {}", key_text(key)),
             Part::Item {
                 item: Item::Event(tell),
                 ..
             } => format!("told {:?}", tell.kind),
             Part::Item {
-                item: Item::ProcessExited { pid },
+                item: Item::ProcessExited(run),
                 ..
-            } => format!("exited {}", pid.0),
+            } => format!("exited {}", run.pid.0),
             Part::Final(_) => format!("answered {}", answer.number.0),
             part @ Part::Item { .. } => format!("{part:?}"),
         },
@@ -556,12 +559,12 @@ fn edit_node_read(worker: u64) -> NodeRead {
         handle: WindowHandle(31),
         top_level: NOTEPAD,
         root_owner: NOTEPAD,
-        process: Some(PROCESS),
-        program: ProgramOf::Owner(PROCESS),
+        process: ServedBy::Process(KEY),
+        program: ProgramOf::Owner(running(1)),
         thread: 8124,
         desktop: false,
     };
-    let node = IdRef::sent(Id::mint(Keeper::Worker(worker), 0), Some(window));
+    let node = IdRef::sent(Id::mint(Keeper::Worker(worker), 0), Some(window.clone()));
     let values = PropertyValues::default();
     NodeRead {
         node,
@@ -571,18 +574,18 @@ fn edit_node_read(worker: u64) -> NodeRead {
 }
 
 /// A console's host, whose events name its client's windows.
-fn conhost() -> (Pid, Option<Running>) {
-    let running = Running::Opened {
-        created: 1,
-        identity: "conhost".to_owned(),
+fn conhost() -> (Pid, Option<Program>) {
+    let program = Program {
+        key: HOST,
+        name: AppName::of("conhost"),
     };
-    (Pid(9000), Some(running))
+    (Pid(9000), Some(program))
 }
 
-const HOST: ProcessKey = ProcessKey {
+const HOST: ProcessKey = ProcessKey::Run(ProcessRun {
     pid: Pid(9000),
-    created: Some(1),
-};
+    created: 1,
+});
 
 /// A console's window names its client as its owner, while its events come
 /// from its console host: the client is told before the first window that
@@ -597,13 +600,11 @@ fn a_windows_owner_is_told_before_the_first_event_that_names_it() {
     assert_eq!(
         summary(served.bench.did()),
         [
-            format!("{:?}", Did::Awaits(HOST)),
             format!("{:?}", Did::Started(CHECK)),
             format!("{:?}", Did::Started(READING)),
-            "told 9000 conhost".to_owned(),
+            "told 9000 created 1".to_owned(),
             format!("{:?}", Did::Gave(CHECK, Given::Check)),
-            format!("{:?}", Did::Awaits(KEY)),
-            "told 8120 notepad".to_owned(),
+            "told 8120 created 1".to_owned(),
             "told UiaFocus".to_owned(),
         ]
     );
@@ -618,7 +619,6 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
     served.uia(EventKind::UiaFocus);
     served.work();
     let told = served.tell(&[
-        "Awaits(ProcessKey { pid: Pid(9000), created: Some(1) })",
         "Started(1)",
         "Started(2)",
         "sent 10 process 9000 created 1",
@@ -632,8 +632,7 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
         summary(served.bench.did()),
         [
             format!("{:?}", Did::Gave(READING, Given::Steps(3))),
-            format!("{:?}", Did::Awaits(KEY)),
-            "told 8120 notepad".to_owned(),
+            "told 8120 created 1".to_owned(),
             "answered 3".to_owned(),
         ]
     );
@@ -642,45 +641,34 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
 /// A worker reads an owner before what its root has taken since. A process
 /// its root knows by that id that was created after the read is left to its
 /// events and exit. One created before it has exited, as Windows gives an
-/// ended process's id to a later one: the root drops the known one and
-/// tells it exited, then tells the new one, before the event that names its
-/// window.
+/// ended process's id to a later one: the root replaces the known one and
+/// tells the new one, before the event that names its window, and leaves the
+/// known one's exit to its wait (`docs/design/protocol.md`, change 4).
 #[test]
 fn an_owners_read_replaces_only_a_process_known_by_its_id_created_before_it() {
-    let replaced = [
-        format!("{:?}", Did::Awaits(KEY)),
-        "exited 8120".to_owned(),
-        "told 8120 notepad".to_owned(),
-    ];
     for (created, replaces) in [(2, false), (0, true)] {
         let mut served = Served::following(&[]);
         served.process = (PROCESS, Some(running(created)));
         served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
         served.process = conhost();
-        let known = ProcessKey {
-            pid: PROCESS,
-            created: Some(created),
-        };
         assert_eq!(
             summary(served.bench.did()),
             [
-                format!("{:?}", Did::Awaits(known)),
-                "told 8120 notepad".to_owned(),
-                "told Alert".to_owned(),
+                format!("told 8120 created {created}"),
+                "told Alert".to_owned()
             ],
             "{created}"
         );
         served.uia(EventKind::UiaFocus);
         served.work();
         let mut told = vec![
-            format!("{:?}", Did::Awaits(HOST)),
             format!("{:?}", Did::Started(CHECK)),
             format!("{:?}", Did::Started(READING)),
-            "told 9000 conhost".to_owned(),
+            "told 9000 created 1".to_owned(),
             format!("{:?}", Did::Gave(CHECK, Given::Check)),
         ];
         if replaces {
-            told.extend(replaced.iter().cloned());
+            told.push("told 8120 created 1".to_owned());
         }
         told.push("told UiaFocus".to_owned());
         assert_eq!(summary(served.bench.did()), told, "{created}");
@@ -744,7 +732,6 @@ fn a_probe_of_one_window_decides_no_others() {
     assert_eq!(
         rest,
         [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "Started(1)",
             "Started(2)",
             "sent 10 process 8120 created 1",
@@ -767,20 +754,18 @@ fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
     served.now = 100;
     served.uia(EventKind::UiaFocus);
     served.work();
-    // The first process is told, then its exit and the next one's start; the
-    // one event told comes after them, the next process's, heard at 100.
+    // The first process is told, then the next one's start, which replaces
+    // it with no exit, since only a wait tells one; the one event told comes
+    // after them, the next process's, heard at 100.
     assert_eq!(
         shape(&served.bench.did()),
         [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "Started(1)",
             "Started(2)",
             "sent 10 process 8120 created 1",
             "Gave(1, Check)",
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(2) })",
             "Started(3)",
             "Started(4)",
-            "sent 10 exited 8120",
             "sent 10 process 8120 created 2",
             "Ended(2)",
             "Gave(3, Check)",
@@ -805,7 +790,6 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     assert_eq!(
         rest,
         [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "Started(1)",
             "Started(2)",
             "sent 10 process 8120 created 1",
@@ -881,8 +865,12 @@ fn a_request_ends_when_its_process_does() {
     let token = token(&served.tell(&FIRST_EVENT));
     served.send(2, vec![read(&token)]);
     let late = served.bench.run(0).expect("a job");
-    assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(2))]);
-    served.input(Input::Exited(KEY));
+    served.watch(&[RUN]);
+    assert_eq!(
+        served.bench.did(),
+        [Did::Gave(READING, Given::Steps(2)), Did::Awaits(RUN)]
+    );
+    served.input(Input::Exited(RUN));
     // The request is answered not there, and the busy worker releases its
     // element, and what it read, and ends once its call returns.
     let did = served.bench.did();
@@ -910,11 +898,7 @@ fn msaa_events_wait_for_their_foreground() {
     served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
     served.send(2, vec![step(Barrier {}.into())]);
     served.send(3, vec![step(Ping {}.into())]);
-    let process = [
-        Did::Awaits(KEY),
-        told_process(1, 1),
-        answered(3, Done::Ping(VITALS)),
-    ];
+    let process = [told_process(1, 1), answered(3, Done::Ping(VITALS))];
     assert_eq!(served.bench.did(), process);
     assert_eq!(served.listener.next_due(), Some(Time(FOREGROUND_HOLD_US)));
     served.msaa(EventKind::Alert, TERMINAL, TERMINAL);
@@ -960,7 +944,6 @@ fn a_barrier_waits_for_a_registration_and_a_check_and_a_ping_for_nothing() {
     assert_eq!(served.bench.did(), [answered(2, Done::Barrier(()))]);
     served.uia(EventKind::UiaFocus);
     let checks = [
-        Did::Awaits(KEY),
         Did::Started(CHECK),
         Did::Started(READING),
         told_process(1, 1),
@@ -1023,13 +1006,7 @@ fn a_foreground_that_never_comes_is_told_after_its_wait() {
     served.input(Input::Due(front_of(NOTEPAD)));
     let (kinds, rest) = served.kinds_and();
     assert_eq!(kinds, Vec::new());
-    assert_eq!(
-        rest,
-        [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120 created 1"
-        ]
-    );
+    assert_eq!(rest, ["sent 10 process 8120 created 1"]);
     served.now = FOREGROUND_HOLD_US;
     served.input(Input::Due(front_of(NOTEPAD)));
     let (kinds, rest) = served.kinds_and();
@@ -1063,10 +1040,7 @@ fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
         served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
         served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
         // Notepad's process is told as the first event names it.
-        let process = [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120 created 1",
-        ];
+        let process = ["sent 10 process 8120 created 1"];
         assert_eq!(judged(&mut served, &process), []);
         if by_event {
             served.msaa(EventKind::Alert, TERMINAL, TERMINAL);
@@ -1088,14 +1062,7 @@ fn no_other_input_ends_a_hold_by_time() {
     served.send(2, vec![step(Ping {}.into())]);
     let (kinds, rest) = served.kinds_and();
     assert_eq!(kinds, Vec::new());
-    assert_eq!(
-        rest,
-        [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120 created 1",
-            "sent 2 final"
-        ]
-    );
+    assert_eq!(rest, ["sent 10 process 8120 created 1", "sent 2 final"]);
 }
 
 /// The document's root is the window in front, and a pop-up's owner is not
@@ -1130,7 +1097,6 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
     assert_eq!(
         rest,
         [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "Started(1)",
             "Started(2)",
             "sent 10 process 8120 created 1",
@@ -1187,7 +1153,7 @@ fn what_another_reader_keeps_is_not_there_alone_or_beside_its_own() {
 }
 
 fn gone() -> Item {
-    Item::ProcessExited { pid: PROCESS }
+    Item::ProcessExited(RUN)
 }
 
 /// The items sent, and no other message.
@@ -1210,14 +1176,15 @@ fn nothing_of_a_process_is_told_after_its_exit() {
     served.msaa(EventKind::Foreground, TERMINAL, NOTEPAD);
     served.msaa(EventKind::MsaaFocus, TERMINAL, NOTEPAD);
     let checks = [
-        Did::Awaits(KEY),
         Did::Started(CHECK),
         Did::Started(READING),
         told_process(1, 1),
         Did::Gave(CHECK, Given::Check),
     ];
     assert_eq!(served.bench.did(), checks);
-    served.input(Input::Exited(KEY));
+    served.watch(&[RUN]);
+    assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
+    served.input(Input::Exited(RUN));
     let (items, rest) = items(&mut served);
     assert_eq!(text(&items), text(&[gone()]));
     assert_eq!(rest, ["Ended(2)"]);
@@ -1242,20 +1209,22 @@ fn nothing_of_a_process_is_told_after_its_exit() {
 fn an_element_belongs_to_the_process_its_event_came_from() {
     // Its window is another process's, as a web view's host's is.
     let mut served = Served::following(&[]);
-    let web = ProcessKey {
+    let web = ProcessRun {
         pid: Pid(7000),
-        created: Some(1),
+        created: 1,
     };
-    served.process.0 = web.pid;
+    let program = Program {
+        key: ProcessKey::Run(web),
+        name: AppName::of("webview"),
+    };
+    served.process = (web.pid, Some(program));
     served.uia(EventKind::UiaFocus);
     served.work();
     let token = token(&served.tell(&[
-        "Awaits(ProcessKey { pid: Pid(7000), created: Some(1) })",
         "Started(1)",
         "Started(2)",
         "sent 10 process 7000 created 1",
         "Gave(1, Check)",
-        "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
         "sent 10 process 8120 created 1",
     ]));
     served.send(2, vec![read(&token)]);
@@ -1265,12 +1234,14 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
     let [Done::Read(read)] = done.as_slice() else {
         panic!("{done:?}");
     };
+    served.watch(&[web]);
+    assert_eq!(served.bench.did(), [Did::Awaits(web)]);
     served.input(Input::Exited(web));
     let exited = Answer {
         number: request(10),
         part: Part::Item {
             seq: ItemSeq(NonZeroU32::new(4).expect("not zero")),
-            item: Item::ProcessExited { pid: web.pid },
+            item: Item::ProcessExited(web),
         },
     };
     let ended = [
@@ -1283,61 +1254,112 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
     assert_eq!(served.listener.dump().ids, lost);
 }
 
+/// Core has a new listener watch the runs it holds: one that has gone is
+/// told exited as its watch opens, once, and a second watch of a run does
+/// nothing.
 #[test]
-fn a_replaced_listener_tells_which_processes_have_exited() {
-    let mut served = Served::new();
-    let of = Followed::Desktop {
-        filters: filters(KINDS, &[]),
-        known: vec![KEY],
-    };
-    served.send(10, vec![step(Op::Follow(Box::new(Follow { of })))]);
-    assert_eq!(
-        served.bench.did(),
-        [
-            Did::Awaits(KEY),
-            Did::Gave(REGISTERING, Given::Register(10)),
-        ]
-    );
-    served.work();
+fn a_watched_run_that_has_gone_is_told_exited_once() {
+    let mut served = Served::following(&[]);
+    served.watch(&[RUN]);
+    assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
+    served.watch(&[RUN]);
+    assert_eq!(served.bench.did(), []);
     // It had gone before the listener started.
-    served.input(Input::Exited(KEY));
+    served.input(Input::Exited(RUN));
     let (items, rest) = items(&mut served);
     assert_eq!(text(&items), text(&[gone()]));
     assert_eq!(rest, [""; 0]);
-    served.input(Input::Exited(KEY));
+    served.input(Input::Exited(RUN));
     assert_eq!(served.bench.did(), []);
 }
 
+/// A listener restarts and the old program's id is reused
+/// (`docs/design/protocol.md`, sequence 16): the new run is told and
+/// recorded, and Core's watch of the old run tells only its exit, leaving the
+/// new run's record and its events.
 #[test]
-fn a_process_with_a_reused_id_ends_the_one_before() {
+fn a_watch_of_a_run_whose_id_is_reused_tells_its_exit_and_keeps_the_new_run() {
     let mut served = Served::following(&[]);
+    served.process = (PROCESS, Some(running(2)));
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     assert_eq!(
         summary(served.bench.did()),
+        ["told 8120 created 2", "told Alert"]
+    );
+    // Core holds the old run: its id names a later process.
+    served.watch(&[RUN]);
+    assert_eq!(served.bench.did(), [Did::Awaits(RUN)]);
+    served.input(Input::Exited(RUN));
+    assert_eq!(summary(served.bench.did()), ["exited 8120"]);
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    assert_eq!(summary(served.bench.did()), ["told Alert"]);
+}
+
+/// A read of a later run of an id replaces its record and is told, with no
+/// exit: the run it replaces is told exited by its own wait alone, which
+/// leaves the new record (`docs/design/protocol.md`, change 4).
+#[test]
+fn a_process_with_a_reused_id_replaces_the_one_before_whose_wait_tells_its_exit() {
+    let mut served = Served::following(&[]);
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    served.watch(&[RUN]);
+    assert_eq!(
+        summary(served.bench.did()),
         [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "told 8120 notepad",
+            "told 8120 created 1",
             "told Alert",
+            "Awaits(ProcessRun { pid: Pid(8120), created: 1 })"
         ]
     );
     served.process.1 = Some(running(2));
     served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
-    let (told, rest) = items(&mut served);
     assert_eq!(
-        rest,
-        ["Awaits(ProcessKey { pid: Pid(8120), created: Some(2) })"]
+        summary(served.bench.did()),
+        ["told 8120 created 2", "told Alert"]
     );
-    let [exited, known, Item::Event(_)] = told.as_slice() else {
-        panic!("{told:?}");
-    };
-    let process = Item::Process {
-        pid: PROCESS,
-        running: running(2),
-    };
-    assert_eq!(text(&[exited, known]), text(&[gone(), process]));
-    // The old one's exit, told late, is not the new one's.
-    served.input(Input::Exited(KEY));
+    // An event read of the old run, which has exited, is dropped.
+    served.process.1 = Some(running(1));
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
     assert_eq!(served.bench.did(), []);
+    // The old one's exit, told by its wait, is not the new one's.
+    served.input(Input::Exited(RUN));
+    assert_eq!(summary(served.bench.did()), ["exited 8120"]);
+    served.process.1 = Some(running(2));
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    assert_eq!(summary(served.bench.did()), ["told Alert"]);
+}
+
+/// An unopenable record names an event whose read failed while it holds an
+/// opened run of its id, and ends at an opened run's read, with no exit
+/// (`docs/design/protocol.md`, changes 4 and 19).
+#[test]
+fn an_unopenable_record_ends_at_a_process_of_an_opened_run_of_its_id() {
+    let unopenable = Program {
+        key: ProcessKey::Unopenable(PROCESS),
+        name: AppName::NotRead,
+    };
+    let mut served = Served::following(&[]);
+    served.process = (PROCESS, Some(unopenable.clone()));
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    assert_eq!(
+        summary(served.bench.did()),
+        ["told 8120 unopenable", "told Alert"]
+    );
+    served.process = (PROCESS, Some(running(2)));
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    assert_eq!(
+        summary(served.bench.did()),
+        ["told 8120 created 2", "told Alert"]
+    );
+    // A failed read cannot show the opened run to have exited.
+    served.process = (PROCESS, Some(unopenable));
+    served.msaa(EventKind::Alert, NOTEPAD, NOTEPAD);
+    let (told, rest) = served.told_and();
+    assert_eq!(rest, [""; 0]);
+    assert_eq!(
+        told.iter().map(|tell| tell.process).collect::<Vec<_>>(),
+        [running(2).key]
+    );
 }
 
 #[test]
@@ -1348,13 +1370,7 @@ fn a_popups_end_is_told_once_its_window_has_gone() {
     // Of the desktop, as NVDA takes it.
     let (kinds, rest) = served.kinds_and();
     assert_eq!(kinds, [(EventKind::PopupEnd, 10)]);
-    assert_eq!(
-        rest,
-        [
-            "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120 created 1"
-        ]
-    );
+    assert_eq!(rest, ["sent 10 process 8120 created 1"]);
     served.msaa(EventKind::Alert, gone, NOTEPAD);
     assert_eq!(served.bench.did(), []);
 }
@@ -1370,10 +1386,7 @@ fn a_windows_own_show_is_told_of_the_one_in_front() {
         object: -4,
         child: 0,
     };
-    let told = served.tell(&[
-        "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-        "sent 10 process 8120 created 1",
-    ]);
+    let told = served.tell(&["sent 10 process 8120 created 1"]);
     assert_eq!(text(&told.object), text(&Told::Msaa(ids)));
     served.object(EventKind::Show, (TERMINAL, -2), NOTEPAD);
     assert_eq!(served.bench.did(), []);
@@ -1388,7 +1401,6 @@ fn an_event_replaces_one_whose_calls_wait() {
     served.uia(EventKind::UiaFocus);
     served.uia(EventKind::UiaFocus);
     let checks = [
-        Did::Awaits(KEY),
         Did::Started(CHECK),
         Did::Started(READING),
         told_process(1, 1),

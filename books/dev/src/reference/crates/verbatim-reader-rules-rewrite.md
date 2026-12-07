@@ -147,7 +147,7 @@ for the test to assert. `Bench::untaken` names the effects not yet taken,
 which each rig's end checks is none. `tests/conformance.rs` holds `WorldPlatform` to a
 recorded world. An element of the world released while its root steps
 (`world::stepping`) panics, as does a recorded process neither refused nor
-given its creation time (`world::running`), a broken record.
+given its creation time (`world::program`), a broken record.
 
 ## Limits
 

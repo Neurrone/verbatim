@@ -14,6 +14,7 @@ pub use crate::text::{Unit, char_count, range_text, reads_ahead, text_range_unit
 use std::sync::Arc;
 
 use verbatim_model::matcher::Matcher;
+use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::Point;
 use verbatim_model::peer::batch::{
     Ancestry, Batch, BatchStep, Condition, Descendant, Descended, Done, Followed, Holds, Missing,
@@ -22,10 +23,9 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::{Bound, Id, IdRef, NamesIds};
 use verbatim_model::property::{PropertyId, PropertyValues};
-use verbatim_model::request::NodeWindow;
 
 use crate::arena::{Arena, Held, Names, Node, WindowNode};
-use crate::event::read_program;
+use crate::event::named_programs;
 use crate::node::{Crossing, Finder, Reached};
 use crate::platform::{self, CallError, Platform, Transit};
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
@@ -73,8 +73,8 @@ impl<P: Platform> Imported<P> {
 
     /// Its nearest window.
     #[must_use]
-    pub const fn window(&self) -> NodeWindow {
-        self.0.window
+    pub const fn window(&self) -> &NodeWindow {
+        &self.0.window
     }
 }
 
@@ -303,17 +303,17 @@ impl<P: Platform> Segment<'_, P> {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unanswered) => unanswered.into(),
             };
-            self.answer(platform, outcome, found);
+            self.answer(outcome, found);
         }
     }
 
-    /// Gives the next step its outcome, reading the owners of the windows
-    /// it names for a run that reads them.
-    fn answer(&mut self, platform: &mut P, mut outcome: StepOutcome, found: Found) {
+    /// Gives the next step its outcome, gathering the programs of the
+    /// windows it names for a run that tells them.
+    fn answer(&mut self, mut outcome: StepOutcome, found: Found) {
         if let Owners::Read(programs) = &mut self.run.owners {
             outcome.names_ids(&mut |named| {
                 if let Some(window) = named.window() {
-                    read_program(platform, programs, &window);
+                    named_programs(programs, &window);
                 }
             });
         }
@@ -357,7 +357,6 @@ impl<P: Platform> Segment<'_, P> {
     /// no step is answered.
     pub fn take_program_reads(
         &mut self,
-        platform: &mut P,
         of: &Imported<P>,
         (first, last): (usize, usize),
         reads: Vec<Raw<P::Range>>,
@@ -369,11 +368,11 @@ impl<P: Platform> Segment<'_, P> {
         let steps = batch.steps().iter().skip(first);
         for (step, raw) in steps.zip(reads.reads) {
             let mut found = Found::default();
-            let outcome = match self.assemble(&step.op, of.0.window, raw, &mut found) {
+            let outcome = match self.assemble(&step.op, of.0.window.clone(), raw, &mut found) {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unanswered) => unanswered.into(),
             };
-            self.answer(platform, outcome, found);
+            self.answer(outcome, found);
         }
         Ok(())
     }
@@ -753,12 +752,12 @@ impl<P: Platform> Segment<'_, P> {
     ) -> Answered<NodeRead> {
         let source = Source::Object(node.object(), set);
         let values = values::read(platform, node.window.handle, source)?;
-        let window = node.window;
+        let window = node.window.clone();
         let id = self.keep(Held::Node(node));
         found.nodes.push(id);
         found.holds = true;
         Ok(NodeRead {
-            node: IdRef::sent(id, Some(window)),
+            node: IdRef::sent(id, Some(window.clone())),
             window,
             values,
         })
@@ -771,12 +770,12 @@ impl<P: Platform> Segment<'_, P> {
         values: PropertyValues,
         found: &mut Found,
     ) -> NodeRead {
-        let place = window.window;
+        let place = window.window.clone();
         let id = self.keep(Held::Window(window));
         found.nodes.push(id);
         found.holds = true;
         NodeRead {
-            node: IdRef::sent(id, Some(place)),
+            node: IdRef::sent(id, Some(place.clone())),
             window: place,
             values,
         }

@@ -31,10 +31,16 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::text;
 use verbatim_model::peer::{
-    Answer, CancelReason, Id, IdRef, Item, Keeper, Outcome, Part, Token, Told,
+    Answer, AppName, CancelReason, Id, IdRef, Item, Keeper, NodeWindow, Outcome, Part, ProcessKey,
+    ProcessRun, Program, ProgramOf, ServedBy, Token, Told,
 };
+
+/// Notepad's run in the readers' world.
+const NOTEPAD: ProcessKey = ProcessKey::Run(ProcessRun {
+    pid: Pid(8120),
+    created: 1,
+});
 use verbatim_model::property::PropertyValues;
-use verbatim_model::request::{NodeWindow, ProgramOf};
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
@@ -413,13 +419,16 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
         handle: WindowHandle(31),
         top_level: WindowHandle(30),
         root_owner: WindowHandle(30),
-        process: Some(Pid(8120)),
-        program: ProgramOf::Owner(Pid(8120)),
+        process: ServedBy::Process(NOTEPAD),
+        program: ProgramOf::Owner(Program {
+            key: NOTEPAD,
+            name: AppName::of("notepad"),
+        }),
         thread: 8124,
         desktop: false,
     };
     let read = NodeRead {
-        node: IdRef::sent(Id::mint(Keeper::Worker(0), 2), Some(window)),
+        node: IdRef::sent(Id::mint(Keeper::Worker(0), 2), Some(window.clone())),
         window,
         values: PropertyValues::default(),
     };

@@ -8,8 +8,8 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    Bound, EndReason, Item, NotRead, Outcome, Plan, RequestNumber, Tell, Told, Unanswered,
-    fixtures, step,
+    Bound, EndReason, Item, NotRead, Outcome, Plan, ProcessKey, ProcessRun, RequestNumber, Tell,
+    Told, Unanswered, fixtures, step,
 };
 use verbatim_model::property::{PropertyValues, RuntimeId};
 use verbatim_model::request::FollowGroup;
@@ -47,7 +47,7 @@ async fn copy(mut cx: Cx) -> Result<(), GaveUp> {
 /// through the fixture writer; gives what was asked once it was read.
 #[track_caller]
 fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Did {
-    let Peer::Outpost(pid) = peer else {
+    let Peer::Outpost(run) = peer else {
         panic!("{peer:?} reads no one application");
     };
     let asked = rig.probe(move |mut cx: Cx| async move {
@@ -58,7 +58,7 @@ fn focus_of(rig: &mut Rig, peer: Peer, window: u64) -> Did {
             .keep(move |core, watch| core.commit_focus_fixture(Some((node, watch)), window));
         Ok(())
     });
-    assert_eq!(asked, [format!("ask {} Read", pid.0)]);
+    assert_eq!(asked, [format!("ask {} Read", run.pid.0)]);
     let read = fixtures::node_read(1, window, PropertyValues::default());
     let done = verbatim_model::peer::batch::Done::Read(read);
     let number = rig.last(peer);
@@ -125,7 +125,7 @@ fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front()
     rig.goes_to(&[1]);
     assert_eq!(
         rig.does(|cx| cx.serve(APP)),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     rig.step(Input::Probe(reads(1))).nothing();
     rig.step(Input::Probe(says("next"))).nothing();
@@ -382,7 +382,7 @@ fn a_wait_is_kept_by_the_window_of_a_focus_unfound_or_detached() {
     let detached: fn(&mut Rig) = |rig| {
         assert_eq!(focus_of(rig, OTHER, 3), ["ask 50 Follow"]);
         rig.step(Input::PipeEnded(rig.generation(OTHER))).nothing();
-        let serves = ["ask Supervisor Serve Outpost(Pid(50))"];
+        let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(50), created: 1 })"];
         assert_eq!(rig.pass(Duration::ZERO), serves);
         assert!(rig.read(|core| core.focus().detached()));
     };
@@ -556,10 +556,10 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
     ] {
         let mut rig = in_window(3);
         if let Some((peer, window)) = focused {
-            let Peer::Outpost(pid) = peer else {
+            let Peer::Outpost(run) = peer else {
                 unreachable!("an outpost reads it")
             };
-            let watched = [format!("ask {} Follow", pid.0)];
+            let watched = [format!("ask {} Follow", run.pid.0)];
             assert_eq!(focus_of(&mut rig, peer, window), watched);
         }
         if front.is_none() {
@@ -594,7 +594,7 @@ fn a_request_frees_its_reader_half_a_second_after_it_was_sent() {
     rig.goes_to(&[3]);
     assert_eq!(
         rig.does(|cx| cx.serve(APP)),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     call(&mut rig, 1).nothing();
     rig.step(Input::Probe(reads(3))).nothing();
@@ -659,7 +659,7 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
             |rig| {
                 let ended = rig.answer(APP, Outcome::NotThere);
                 let follow = rig.listening();
-                let gone = Item::ProcessExited { pid: Pid(40) };
+                let gone = Item::ProcessExited(fixtures::RUN);
                 ended.and(rig.item(Peer::Listener, follow, gone))
             },
             true,
@@ -687,7 +687,10 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 /// The listener tells of an element of `program` in window `window`.
 fn hears(rig: &mut Rig, follow: RequestNumber, program: u32, window: u64) {
     let tell = Tell {
-        process: Pid(program),
+        process: ProcessKey::Run(ProcessRun {
+            pid: Pid(program),
+            created: 1,
+        }),
         object: Told::Element {
             token: fixtures::sent(window, window),
             runtime_id: RuntimeId(vec![42]),
@@ -763,7 +766,10 @@ fn the_listener_forgets_a_withdrawn_request_by_program() {
         asks_of(&mut rig, 1);
         rig.answer(Peer::Listener, activated()).nothing();
         if exits {
-            let gone = Item::ProcessExited { pid: Pid(60) };
+            let gone = Item::ProcessExited(ProcessRun {
+                pid: Pid(60),
+                created: 1,
+            });
             rig.item(Peer::Listener, follow, gone).nothing();
         }
         asks_of(&mut rig, 0);

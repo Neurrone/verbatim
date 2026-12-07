@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{HeldView, Id, IdRef, Keeper, Position, Token};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::NodeWindow;
 
 use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};
@@ -62,7 +62,7 @@ impl<E> Object<E> {
 
     /// Takes its object, `id`, away, as the job that releases it.
     fn lose(&mut self, id: Id) -> Option<(Slot, Job<E>)> {
-        let window = self.backing.window().copied();
+        let window = self.backing.window().cloned();
         match std::mem::replace(&mut self.backing, Backing::Lost(window)) {
             Backing::Kept(slot, _) => Some((slot, Job::Release(vec![id], Vec::new()))),
             Backing::Lent(slot, lent, _) => {
@@ -126,7 +126,7 @@ impl<E: Clone> Ids<E> {
         // Each id is unique: a u64 counted once per element kept never
         // wraps in practice.
         self.kept = self.kept.wrapping_add(1);
-        let window = Some(lent.window);
+        let window = Some(lent.window.clone());
         let backing = Backing::Lent(slot, lent, runtime_id);
         self.objects.insert(id, Object::new(backing));
         IdRef::sent(id, window)
@@ -146,13 +146,13 @@ impl<E: Clone> Ids<E> {
     #[must_use]
     pub fn reference<K>(&self, id: Id) -> Option<IdRef<K>> {
         let object = self.objects.get(&id)?;
-        Some(IdRef::sent(id, object.backing.window().copied()))
+        Some(IdRef::sent(id, object.backing.window().cloned()))
     }
 
     /// The nearest window of an object.
     #[must_use]
     pub fn window(&self, id: Id) -> Option<NodeWindow> {
-        self.objects.get(&id)?.backing.window().copied()
+        self.objects.get(&id)?.backing.window().cloned()
     }
 
     /// The slot that has what `ids` name, `None` when all of it is gone.
@@ -226,7 +226,7 @@ impl<E: Clone> Ids<E> {
     pub(crate) fn lose_worker(&mut self, worker: WorkerId) {
         for (id, object) in &mut self.objects {
             if id.keeper() == Keeper::Worker(worker.0) {
-                object.backing = Backing::Lost(object.backing.window().copied());
+                object.backing = Backing::Lost(object.backing.window().cloned());
             }
         }
     }

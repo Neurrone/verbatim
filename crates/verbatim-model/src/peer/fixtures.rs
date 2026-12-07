@@ -11,10 +11,10 @@ use super::message::{
     Answer, Asked, Handled, HeldView, Item, ItemSeq, Outcome, Part, RequestNumber, Time, ToPeer,
 };
 use super::position::{Counted, Position, WINDOW};
+use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 use super::tell::{Tell, Told};
 use crate::event_kind::EventKind;
 use crate::property::{PropertyAnswer, PropertyValues};
-use crate::request::NodeWindow;
 use crate::tell::{AcceptanceFacts, Payload, Relation, TellWindow, WindowFacet};
 use crate::{Pid, WindowHandle};
 
@@ -30,6 +30,21 @@ pub fn request(number: u64) -> RequestNumber {
     RequestNumber(NonZeroU64::new(number).unwrap_or(NonZeroU64::MIN))
 }
 
+/// The run of process 40 the fixtures are of.
+pub const RUN: ProcessRun = ProcessRun {
+    pid: Pid(40),
+    created: 1,
+};
+
+/// The program of `run`, whose name was not read.
+#[must_use]
+pub const fn program(run: ProcessRun) -> Program {
+    Program {
+        key: ProcessKey::Run(run),
+        name: AppName::NotRead,
+    }
+}
+
 /// A top-level window of process 40, on a thread of its own.
 #[must_use]
 pub fn window(handle: u64) -> NodeWindow {
@@ -37,8 +52,8 @@ pub fn window(handle: u64) -> NodeWindow {
         handle: WindowHandle(handle),
         top_level: WindowHandle(handle),
         root_owner: WindowHandle(handle),
-        process: Some(Pid(40)),
-        program: crate::request::ProgramOf::Owner(Pid(40)),
+        process: ServedBy::Process(ProcessKey::Run(RUN)),
+        program: ProgramOf::Owner(program(RUN)),
         thread: u32::try_from(handle).unwrap_or(u32::MAX),
         desktop: false,
     }
@@ -101,7 +116,7 @@ pub fn tell(kind: EventKind, token: u64) -> Tell {
     };
     Tell {
         kind,
-        process: Pid(40),
+        process: ProcessKey::Run(RUN),
         thread: NonZeroU32::new(41),
         at: Time(0),
         object: Told::Element {
@@ -195,6 +210,8 @@ impl Side {
             ToPeer::Ask(ask) => &ask.held,
             ToPeer::Cancel(cancel) => &cancel.held,
             ToPeer::Ack(held) => held,
+            // It names no object.
+            ToPeer::Watch(_) => return Ok(()),
         };
         self.held = held.clone();
         let held = &self.held;
@@ -229,7 +246,7 @@ impl Side {
                     self.open.remove(number);
                 }
             }
-            ToPeer::Ack(_) => {}
+            ToPeer::Ack(_) | ToPeer::Watch(_) => {}
         }
         Ok(())
     }

@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::ids::{Anchor, Baseline, IdRef, Node, Token, names_no_ids};
-use super::message::{ProcessKey, Time};
+use super::message::Time;
+use super::program::NodeWindow;
 pub use crate::batch::{
     Check, EffectTest, FoundText, Located, MAX_BOUND_US, MAX_DEPTH, MAX_FIND_CALLS,
     MAX_FIND_MATCHES, MAX_NODES, MAX_STEPS, MAX_UNITS, MAX_WHOLE_UNITS, MIN_POLL_US, RangeText,
@@ -21,7 +22,7 @@ pub use crate::batch::{
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
 use crate::property::{PropertyId, PropertyValues, RuntimeId};
-use crate::request::{FollowGroup, MsaaIds, NodeWindow, Probe, RouteStep};
+use crate::request::{FollowGroup, MsaaIds, Probe, RouteStep};
 use crate::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES, Pid,
     SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,
@@ -292,9 +293,6 @@ pub enum Followed {
     Desktop {
         /// What it tells.
         filters: Filters,
-        /// The processes Core knows. A listener that replaces another tells
-        /// which of them have exited since.
-        known: Vec<ProcessKey>,
     },
     /// Nothing more: changes the filters of the open follow of the desktop,
     /// and is answered once its events are registered.
@@ -992,11 +990,10 @@ impl Batch {
         Self::lone(Ping {})
     }
 
-    /// The batch that opens the desktop's follow. `known` are the processes
-    /// Core knows.
+    /// The batch that opens the desktop's follow.
     #[must_use]
-    pub fn desktop(filters: Filters, known: Vec<ProcessKey>) -> Self {
-        let of = Followed::Desktop { filters, known };
+    pub fn desktop(filters: Filters) -> Self {
+        let of = Followed::Desktop { filters };
         Self::lone(Follow { of })
     }
 

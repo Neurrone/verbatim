@@ -107,7 +107,7 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
     // The set each reads, the node the walk ends at, and the walk's last
     // part: its depth, whether it includes its subject, and the verdicts.
     let set = r#""set":["Name","RuntimeId","MsaaAddress"]"#;
-    let until = r#""until":[{"Node":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":40,"program":{"Owner":40},"thread":1}}}]"#;
+    let until = r#""until":[{"Node":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}]"#;
     let walk = |include| {
         format!(
             r#""depth":6,"include_subject":{include},"verdicts":[{{"window":9,"backend":"Msaa"}}],{set}}}}},"when":null}}]}}"#
@@ -200,7 +200,7 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     };
     let held = object.upgrade().unwrap();
     assert_eq!((held.id(), held.of()), (token.id(), reader));
-    assert_eq!(held.window(), Some(window(1)));
+    assert_eq!(held.window(), Some(&window(1)));
     // Every copy shares the one record, which lives as long as any.
     drop(held);
     let copy = token.clone();
@@ -221,14 +221,18 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
 /// it names is served. What a request is about says it for all it brings.
 #[test]
 fn an_object_is_of_the_program_it_was_read_from() {
-    let outpost = Role::Outpost(Pid(50)).program();
+    let run = |pid| ProcessRun {
+        pid: Pid(pid),
+        created: 1,
+    };
+    let outpost = Role::Outpost(run(50)).program();
     for (about, process, program) in [
-        (None, 40, Role::Outpost(Pid(40)).program()),
-        (None, 60, Role::Outpost(Pid(60)).program()),
+        (None, 40, Role::Outpost(run(40)).program()),
+        (None, 60, Role::Outpost(run(60)).program()),
         (outpost, 60, outpost),
     ] {
         let told = Tell {
-            process: Pid(process),
+            process: ProcessKey::Run(run(process)),
             ..tell(EventKind::UiaFocus, 5)
         };
         let told = item(request(3), 1, Item::Event(Box::new(told)));
@@ -406,7 +410,7 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
 fn a_change_of_filters_is_answered_and_opens_no_follow() {
     let filters = batch::Filters::default;
     assert!(batch::Batch::filters(filters()).watch().is_none());
-    let opens = batch::Batch::desktop(filters(), Vec::new());
+    let opens = batch::Batch::desktop(filters());
     assert!(opens.watch().is_some());
 }
 
@@ -420,7 +424,6 @@ fn a_follow_is_alone_in_its_batch() {
         },
         || batch::Followed::Desktop {
             filters: batch::Filters::default(),
-            known: Vec::new(),
         },
         || batch::Followed::Filters(batch::Filters::default()),
     ];
@@ -750,4 +753,20 @@ fn a_question_after_a_key_begins_with_its_watch_about_the_subject_given() {
         other => panic!("{other:?}"),
     };
     assert_eq!(watched, encoded(&Subject::from(&node)));
+}
+
+/// A watch of no run, and a program named by an empty name, are refused as
+/// they are read, so no later code meets them (`docs/design/protocol.md`,
+/// changes 4 and 19).
+#[test]
+fn an_empty_watch_or_name_is_refused_as_it_is_read() {
+    let watch: Result<ToPeer, _> = serde_json::from_str(r#"{"Watch":[]}"#);
+    assert!(watch.is_err(), "{watch:?}");
+    let run = r#"{"Watch":[{"pid":40,"created":1}]}"#;
+    let watch: ToPeer = serde_json::from_str(run).unwrap();
+    assert_eq!(encoded(&watch), run);
+    let name: Result<AppName, _> = serde_json::from_str(r#"{"Read":""}"#);
+    assert!(name.is_err(), "{name:?}");
+    let name: AppName = serde_json::from_str(r#"{"Read":"Notepad"}"#).unwrap();
+    assert_eq!(name, AppName::of("notepad"));
 }

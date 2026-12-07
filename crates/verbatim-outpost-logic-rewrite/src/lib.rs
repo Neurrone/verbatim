@@ -186,6 +186,8 @@ impl<E: Clone> Outpost<E> {
                 self.reader.held(&cancel.held);
             }
             ToPeer::Ack(held) => self.reader.held(&held),
+            // The listener's alone.
+            ToPeer::Watch(_) => self.reader.effect(Effect::Log("a watch of programs")),
         }
     }
 
@@ -356,15 +358,21 @@ impl<E: Clone> Outpost<E> {
             Some(Request::Following(node, _)) => self.reader.ids.reference(*node),
             _ => None,
         };
-        let Some(node) = node else {
+        // Its program is named by the run read as it arrived.
+        let program = about.program.as_ref().map(|program| program.key);
+        let (Some(node), Some(program)) = (node, program) else {
             if let Object::Uia { element, .. } = object {
                 self.reader.crew.release(self.registering, vec![element]);
             }
-            self.reader
-                .effect(Effect::Log("an event of a follow that has ended"));
+            let dropped = if program.is_some() {
+                "an event of a follow that has ended"
+            } else {
+                "an event of a program that had ended"
+            };
+            self.reader.effect(Effect::Log(dropped));
             return;
         };
-        if let Some(hang) = about.hang() {
+        if let Some(hang) = about.hang(program) {
             self.reader.tell(follow, Item::Event(Box::new(hang)));
         }
         for request in self.requests.values_mut() {
@@ -396,7 +404,7 @@ impl<E: Clone> Outpost<E> {
         } else {
             object
         };
-        let tell = about.tell(object, window);
+        let tell = about.tell(program, object, window);
         self.reader.tell(follow, Item::Event(Box::new(tell)));
     }
 }

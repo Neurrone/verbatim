@@ -42,7 +42,7 @@ fn stalls(sim: &mut Sim, window: u64, time: u64) {
 
 fn read(window: u64, then: Then) -> Read {
     Read {
-        peer: Peer::Outpost(APPS[0]),
+        peer: Peer::Outpost(jobs::run(APPS[0])),
         window,
         then,
     }
@@ -79,7 +79,7 @@ fn a_slow_background_read_costs_the_focus_no_object() {
     sim.queue(Job::new("slow call", |mut cx: Cx| async move {
         let subject = Subject::Focus(Sealed::fixture());
         let (asked, _) = jobs::plan(step::Activate { subject });
-        let window = jobs::at(Peer::Outpost(APPS[0]), 2);
+        let window = jobs::at(Peer::Outpost(jobs::run(APPS[0])), 2);
         cx.call(&window, asked, probe::answered)
             .keep(|core, call| core.features.probe.keep_call(Some(call)));
         Ok(())
@@ -88,7 +88,11 @@ fn a_slow_background_read_costs_the_focus_no_object() {
     passes(&mut sim, 4 * SECOND);
     assert_eq!(stops(&sim), 0);
     let woke = |sim: &Sim| sim.core.core().features.probe.woke().last().cloned();
-    sim.queue(jobs::calls(Peer::Outpost(APPS[0]), 1, Awaits::Answer));
+    sim.queue(jobs::calls(
+        Peer::Outpost(jobs::run(APPS[0])),
+        1,
+        Awaits::Answer,
+    ));
     passes(&mut sim, SECOND);
     assert_eq!(woke(&sim), Some(Woke::Answered));
 }

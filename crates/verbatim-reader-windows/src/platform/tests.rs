@@ -68,7 +68,7 @@ fn a_miss_of_windows_is_none() {
             assert_eq!(platform.ancestor(none, which), None);
         }
         // Process ids are multiples of four.
-        assert_eq!(platform.running(Pid(3)), None);
+        assert_eq!(platform.program(Pid(3)), None);
         assert!(!platform.hung(none));
     });
 }
@@ -77,17 +77,22 @@ fn a_miss_of_windows_is_none() {
 #[test]
 fn a_running_process_is_told_by_its_executable() {
     on_a_platform(|platform| {
-        let running = platform.running(Pid(std::process::id()));
+        let pid = Pid(std::process::id());
+        let program = platform.program(pid);
         let path = std::env::current_exe().expect("this executable");
         let name = path
             .file_stem()
             .expect("a name")
             .to_string_lossy()
             .to_lowercase();
-        let Some(verbatim_model::peer::Running::Opened { identity, .. }) = running else {
-            panic!("{running:?}");
+        let Some(verbatim_model::peer::Program {
+            key: verbatim_model::peer::ProcessKey::Run(run),
+            name: verbatim_model::peer::AppName::Read(read),
+        }) = program
+        else {
+            panic!("{program:?}");
         };
-        assert_eq!(identity, name);
+        assert_eq!((run.pid, read.as_str()), (pid, name.as_str()));
     });
 }
 
@@ -183,7 +188,7 @@ fn measure_a_followed_events_local_calls() {
         let hung = mean(|| {
             black_box(platform.hung(window));
         });
-        let running = mean(|| drop(black_box(platform.running(process))));
+        let running = mean(|| drop(black_box(platform.program(process))));
         println!(
             "a window of class {}: platform made {made:?}, acceptance {accepted:?}, \
              hang check {hung:?}, process read {running:?}",

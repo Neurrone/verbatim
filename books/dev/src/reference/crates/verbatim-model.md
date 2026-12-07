@@ -402,6 +402,12 @@ processes it asks, beside today's (Claude, 2026-12-04). Their rules are in
   The follow of the desktop and the changes of its filters are not among them:
   they are whole batches, `Batch::desktop` and `Batch::filters`, which Core's
   driver sends.
+- Every program is named by its key, `ProcessKey`: `Run(ProcessRun)`, its id
+  and creation time, or `Unopenable(Pid)` for one Windows lets no one open,
+  whose creation time is never guessed. A window names the process that
+  serves it as `ServedBy` and its program, key and name read together, as
+  `ProgramOf::Owner(Program)` (`program.rs`). An empty name, and a `Watch` of
+  no run, are refused as they are read.
 
 ## The real-API matrix
 

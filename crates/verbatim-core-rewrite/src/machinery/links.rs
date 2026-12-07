@@ -8,14 +8,12 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use verbatim_model::Pid;
 use verbatim_model::peer::batch::{Batch, Filters, MAX_NODES, Malformed, Results};
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
-    AbortedBy, Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, Object, PeerGeneration,
-    Program, RequestNumber, Role, Tell, Time, Unanswered,
+    AbortedBy, Asked, Bound, CancelReason, Counted, Handled, Id, NamesIds, NodeWindow, Object,
+    PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Role, Tell, Time, Unanswered,
 };
-use verbatim_model::request::NodeWindow;
 
 use super::settings::Stack;
 use super::tickets::{Due, Notice, Ticket, after};
@@ -31,8 +29,8 @@ pub enum Peer {
     Speech,
     /// The focus listener.
     Listener,
-    /// The outpost of an application.
-    Outpost(Pid),
+    /// The outpost of one run of an application.
+    Outpost(ProcessRun),
 }
 
 impl Peer {
@@ -42,7 +40,7 @@ impl Peer {
         match self {
             Self::Supervisor | Self::Speech => None,
             Self::Listener => Some(Role::Listener),
-            Self::Outpost(pid) => Some(Role::Outpost(pid)),
+            Self::Outpost(run) => Some(Role::Outpost(run)),
         }
     }
 }
@@ -224,7 +222,7 @@ pub(crate) struct Out {
     /// The objects it names, which its reader keeps while it is out.
     pub(super) _names: Names,
     /// The program it is about.
-    pub(super) program: Option<Program>,
+    pub(super) program: Option<ProcessKey>,
     pub(super) window: Option<NodeWindow>,
     /// When it was sent, which one waiting for its peer has yet to be.
     pub(super) sent: Time,
@@ -233,9 +231,9 @@ pub(crate) struct Out {
 }
 
 /// What a request's call is about, by which one is in another's way.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct About {
-    pub(super) program: Program,
+    pub(super) program: ProcessKey,
     pub(super) window: NodeWindow,
 }
 
@@ -244,14 +242,14 @@ impl Out {
     pub(super) fn about(&self) -> Option<About> {
         Some(About {
             program: self.program?,
-            window: self.window?,
+            window: self.window.clone()?,
         })
     }
 
     /// Its window, unless it has no due time, as a watch has none: its
     /// worker absorbs the wait.
-    pub(super) fn judged_by(&self) -> Option<NodeWindow> {
-        self.window.filter(|_| self.due.is_some())
+    pub(super) fn judged_by(&self) -> Option<&NodeWindow> {
+        self.window.as_ref().filter(|_| self.due.is_some())
     }
 }
 
@@ -319,8 +317,8 @@ pub(super) enum Kind {
     /// The listener, with what it is to tell Core of, `None` until its watch
     /// on the desktop is opened.
     Listener { filters: Option<Filters> },
-    /// The outpost of an application.
-    Outpost(Pid),
+    /// The outpost of one run of an application.
+    Outpost(ProcessRun),
 }
 
 impl Kind {
@@ -330,7 +328,7 @@ impl Kind {
             Peer::Supervisor => Self::Supervisor,
             Peer::Speech => Self::Speech { stack: None },
             Peer::Listener => Self::Listener { filters: None },
-            Peer::Outpost(pid) => Self::Outpost(pid),
+            Peer::Outpost(run) => Self::Outpost(run),
         }
     }
 
@@ -340,7 +338,7 @@ impl Kind {
             Self::Supervisor => Peer::Supervisor,
             Self::Speech { .. } => Peer::Speech,
             Self::Listener { .. } => Peer::Listener,
-            Self::Outpost(pid) => Peer::Outpost(*pid),
+            Self::Outpost(run) => Peer::Outpost(*run),
         }
     }
 }
@@ -439,7 +437,7 @@ impl Links {
     pub(super) fn judged(&self) -> Vec<(RequestNumber, NodeWindow)> {
         let requests = self.requests().into_iter();
         requests
-            .filter_map(|(number, out)| Some((number, out.judged_by()?)))
+            .filter_map(|(number, out)| Some((number, out.judged_by()?.clone())))
             .collect()
     }
 
@@ -592,7 +590,7 @@ impl Peers {
     }
 
     /// This program is gone.
-    pub(super) fn gone(&mut self, program: Pid) {
+    pub(super) fn gone(&mut self, program: ProcessRun) {
         self.serving.remove(&Peer::Outpost(program));
     }
 

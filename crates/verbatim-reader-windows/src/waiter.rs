@@ -11,16 +11,16 @@ use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::thread::JoinHandle;
 
 use verbatim_model::DEFECT_TARGET;
-use verbatim_model::peer::ProcessKey;
+use verbatim_model::peer::ProcessRun;
 use verbatim_win32::process::{Exiting, MOST_WAITED, Opened, Waited, Wake, open_to_wait, wait_any};
 
 /// Told of a process's exit: by the waiter that saw it, by its place among
 /// the waiters, or `None` for one that had exited when it was asked for.
-pub type Exited = Arc<dyn Fn(Option<usize>, ProcessKey) + Send + Sync>;
+pub type Exited = Arc<dyn Fn(Option<usize>, ProcessRun) + Send + Sync>;
 
 /// One waiter thread, as the root thread reaches it.
 struct Waiter {
-    handed: Sender<(ProcessKey, Exiting)>,
+    handed: Sender<(ProcessRun, Exiting)>,
     wake: Arc<Wake>,
     /// How many processes it waits on.
     held: usize,
@@ -53,18 +53,14 @@ impl Waiters {
     }
 
     /// Reports when `key`'s process exits: at once for one that has, or
-    /// whose id names a later process now; never for one Windows lets no
-    /// one open, as `ProcessKey` documents. Otherwise its handle goes to
-    /// the first waiter with room, a new one when none has.
+    /// whose id names a later process now. Otherwise its handle goes to the
+    /// first waiter with room, a new one when none has.
     ///
     /// # Errors
     ///
     /// The error when a new waiter's wake or thread cannot be made.
-    pub fn await_exit(&mut self, key: ProcessKey) -> std::io::Result<()> {
-        let Some(created) = key.created else {
-            return Ok(());
-        };
-        let exiting = match open_to_wait(key.pid.0, created) {
+    pub fn await_exit(&mut self, key: ProcessRun) -> std::io::Result<()> {
+        let exiting = match open_to_wait(key.pid.0, key.created) {
             Opened::Running(exiting) => exiting,
             Opened::Exited => {
                 (self.exited)(None, key);
@@ -125,7 +121,7 @@ impl Waiters {
 /// Starts waiter `at`.
 fn start(at: usize, exited: Exited) -> std::io::Result<Waiter> {
     let wake = Arc::new(Wake::new()?);
-    let (handed, taken) = mpsc::channel::<(ProcessKey, Exiting)>();
+    let (handed, taken) = mpsc::channel::<(ProcessRun, Exiting)>();
     let woken = Arc::clone(&wake);
     let join = std::thread::Builder::new()
         .name(format!("verbatim-waiter-{at}"))

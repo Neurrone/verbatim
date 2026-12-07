@@ -1,30 +1,29 @@
-//! The applications Core knows of: one record per process the listener
-//! told of, made and dropped in turn, holding each window's API verdict
-//! (`docs/porting/state.md`, "Core: `Application`, one per process").
+//! The applications Core knows of: one record per program the listener
+//! told of, by its key, made and dropped in turn, holding each window's API
+//! verdict (`docs/porting/state.md`, "Core: `Application`, one per process";
+//! `docs/design/protocol.md`, change 19).
 
 use std::collections::BTreeMap;
 
 use verbatim_model::peer::batch::Verdict as Standing;
-use verbatim_model::peer::{ProcessKey, Time};
+use verbatim_model::peer::{NonEmpty, ProcessKey, ProcessRun, Time};
 use verbatim_model::request::{Probe, probe_stands};
-use verbatim_model::{Backend, Pid, WindowHandle};
+use verbatim_model::{Backend, WindowHandle};
 
 use super::cx::Cx;
 use super::queue::{Entry, Running};
 use crate::core::NotSend;
 
-/// Core's record of each application, by its process.
+/// Core's record of each application, by its program's key.
 #[derive(Debug, Default)]
 pub(crate) struct Applications {
-    by_process: BTreeMap<Pid, Application>,
+    by_key: BTreeMap<ProcessKey, Application>,
     _not_send: NotSend,
 }
 
 /// One application.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Application {
-    /// Which run of its process it is.
-    process: ProcessKey,
     /// The API verdict of each window probed, NVDA's `UIAWindowHandleCache`
     /// (`UIAHandler/__init__.py` 1368 to 1381); a window not probed has none.
     backends: BTreeMap<WindowHandle, Verdict>,
@@ -40,21 +39,21 @@ struct Verdict {
 }
 
 impl Applications {
-    /// The verdict on `window` of `process` that stands at `now`.
+    /// The verdict on `window` of `program` that stands at `now`.
     pub(crate) fn standing(
         &self,
-        process: Pid,
+        program: ProcessKey,
         window: WindowHandle,
         now: Time,
     ) -> Option<Backend> {
-        let verdict = self.by_process.get(&process)?.backends.get(&window)?;
+        let verdict = self.by_key.get(&program)?.backends.get(&window)?;
         probe_stands(verdict.at.0, now.0).then_some(verdict.by)
     }
 
-    /// Every verdict of `process` that stands at `now`, as a walk is sent
+    /// Every verdict of `program` that stands at `now`, as a walk is sent
     /// them.
-    pub(crate) fn all_standing(&self, process: Pid, now: Time) -> Vec<Standing> {
-        let Some(application) = self.by_process.get(&process) else {
+    pub(crate) fn all_standing(&self, program: ProcessKey, now: Time) -> Vec<Standing> {
+        let Some(application) = self.by_key.get(&program) else {
             return Vec::new();
         };
         let backends = application.backends.iter();
@@ -68,14 +67,14 @@ impl Applications {
 
     /// Writes each of `probes` as its window's verdict, standing from the
     /// probe's start, unless a verdict on it stands at `now`, as NVDA's
-    /// cache keeps the first answer of its half second. An application not
-    /// told of keeps none.
-    pub(crate) fn write_probes(&mut self, process: Pid, probes: &[Probe], now: Time) {
+    /// cache keeps the first answer of its half second. A program with no
+    /// record, one never told of or since ended, keeps none.
+    pub(crate) fn write_probes(&mut self, program: ProcessKey, probes: &[Probe], now: Time) {
         for probe in probes {
-            if self.standing(process, probe.window, now).is_some() {
+            if self.standing(program, probe.window, now).is_some() {
                 continue;
             }
-            let Some(application) = self.by_process.get_mut(&process) else {
+            let Some(application) = self.by_key.get_mut(&program) else {
                 return;
             };
             let by = probe.answer.backend();
@@ -85,9 +84,26 @@ impl Applications {
                 .insert(probe.window, Verdict { by, at });
         }
     }
+
+    /// Every opened run it holds a record of, as a listener is to watch
+    /// them; `None` with none.
+    fn runs(&self) -> Option<NonEmpty<ProcessRun>> {
+        NonEmpty::new(self.by_key.keys().filter_map(|key| key.run()).collect())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn records(&self) -> Vec<String> {
+        let records = self.by_key.keys();
+        records
+            .map(|key| match key {
+                ProcessKey::Run(run) => format!("{} created {}", run.pid.0, run.created),
+                ProcessKey::Unopenable(pid) => format!("{} unopenable", pid.0),
+            })
+            .collect()
+    }
 }
 
-/// What the listener told of a process, run in turn so that the record is
+/// What the listener told of a program, run in turn so that the record is
 /// made and dropped in order with the jobs that read it.
 #[derive(Clone, Copy, Debug)]
 pub struct Job(pub(super) Told);
@@ -95,10 +111,16 @@ pub struct Job(pub(super) Told);
 /// The same, as the driver writes it.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Told {
-    /// The process runs: its record is made, or made again for a new run.
+    /// The program runs: its record is made unless it is held, and an
+    /// opened run is watched. A record of its id as unopenable ends, as its
+    /// exit is never told and an id names one process at once
+    /// (`docs/design/protocol.md`, change 4).
     Started(ProcessKey),
     /// It exited: its record is dropped.
-    Exited(Pid),
+    Exited(ProcessKey),
+    /// A listener is up: it is to watch every opened run held, any of which
+    /// may have exited unseen while no listener ran.
+    Listening,
 }
 
 impl From<Job> for crate::features::Job {
@@ -112,22 +134,28 @@ impl Entry for Job {
         "applications"
     }
 
-    fn run(self, mut cx: Cx) -> Running {
+    fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
-            cx.change(move |core| {
-                let records = &mut core.applications.by_process;
-                match self.0 {
-                    Told::Started(process) => {
-                        let pid = process.pid;
-                        let same = records.get(&pid).is_some_and(|it| it.process == process);
-                        if !same {
-                            let backends = BTreeMap::new();
-                            records.insert(pid, Application { process, backends });
+            cx.with(true, move |shared| {
+                let records = &mut shared.core.applications;
+                let watch = match self.0 {
+                    Told::Started(key) => {
+                        if let ProcessKey::Run(run) = key {
+                            records.by_key.remove(&ProcessKey::Unopenable(run.pid));
                         }
+                        let new = !records.by_key.contains_key(&key);
+                        records.by_key.entry(key).or_default();
+                        let run = key.run().filter(|_| new);
+                        run.and_then(|run| NonEmpty::new(vec![run]))
                     }
-                    Told::Exited(pid) => {
-                        records.remove(&pid);
+                    Told::Exited(key) => {
+                        records.by_key.remove(&key);
+                        None
                     }
+                    Told::Listening => records.runs(),
+                };
+                if let Some(runs) = watch {
+                    shared.watch_runs(runs);
                 }
             });
             Ok(())

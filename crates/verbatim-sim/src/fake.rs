@@ -13,7 +13,7 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::fixtures::{self, Side};
 use verbatim_model::peer::{
     AbortedBy, Answer, Asked, CancelReason, EndReason, Id, IdRef, Item, Keeper, Node, Outcome,
-    Part, PeerGeneration, Position, RequestNumber, Role, Tell, Time, ToPeer, Told,
+    Part, PeerGeneration, Position, ProcessKey, RequestNumber, Role, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::{
     PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
@@ -295,7 +295,7 @@ impl Fake {
                 Job::Batch(number, _) if matches!(place, Place::Reading(_)) => {
                     Takes::Application(*number)
                 }
-                Job::Start(_, Role::Outpost(pid)) => Takes::Program(*pid),
+                Job::Start(_, Role::Outpost(run)) => Takes::Program(run.pid),
                 Job::Speak(..) => Takes::Voice,
                 _ => Takes::Windows,
             };
@@ -456,7 +456,8 @@ impl Fake {
                     }
                 }
             }
-            ToPeer::Ack(_) => {}
+            // The simulated listener tells of no process, so Core has it watch none.
+            ToPeer::Ack(_) | ToPeer::Watch(_) => {}
         }
     }
 
@@ -573,7 +574,7 @@ impl Fake {
         match happened {
             Happened::Exited(pid) => {
                 for follow in desktop {
-                    self.item(follow, Item::ProcessExited { pid });
+                    self.item(follow, Item::ProcessExited(crate::jobs::run(pid)));
                 }
                 for follow in std::mem::take(&mut self.nodes) {
                     let ended = Outcome::Ended(EndReason::FollowEnded);
@@ -619,7 +620,7 @@ impl Fake {
         self.item(
             of,
             Item::Event(Box::new(Tell {
-                process,
+                process: ProcessKey::Run(crate::jobs::run(process)),
                 object,
                 ..tell
             })),

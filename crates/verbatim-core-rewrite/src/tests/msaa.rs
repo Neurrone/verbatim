@@ -10,11 +10,13 @@ use std::time::Duration;
 
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
-use verbatim_model::peer::{Checked, Item, Outcome, RequestNumber, Running, Tell, Told, fixtures};
+use verbatim_model::peer::{
+    Checked, Item, Outcome, ProcessKey, RequestNumber, Tell, Told, fixtures,
+};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds, Probe};
 use verbatim_model::tell::TellWindow;
-use verbatim_model::{Pid, State, StateSet, WindowHandle};
+use verbatim_model::{State, StateSet, WindowHandle};
 
 use super::Did;
 use super::focus::{
@@ -83,18 +85,14 @@ const fn client(child: i32) -> MsaaIds {
 }
 
 /// The listener tells of the application's process, so Core keeps its
-/// verdicts.
+/// verdicts, and has the listener watch it.
 #[track_caller]
-fn told_of(rig: &mut Rig, follow: RequestNumber) -> Did {
-    let running = Running::Opened {
-        created: 1,
-        identity: "app".to_owned(),
-    };
-    let process = Item::Process {
-        pid: Pid(40),
-        running,
-    };
-    rig.item(Peer::Listener, follow, process)
+fn told_of(rig: &mut Rig, follow: RequestNumber) {
+    let process = Item::Process(ProcessKey::Run(fixtures::RUN));
+    assert_eq!(
+        rig.item(Peer::Listener, follow, process),
+        ["watch Listener 40 created 1"]
+    );
 }
 
 /// The application answers with the outcomes `steps`.
@@ -300,7 +298,7 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_line() {
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     let held = held(&mut rig);
     assert!(held.detached);
@@ -357,7 +355,7 @@ fn a_ui_automation_focus_with_no_window_is_not_native() {
 #[test]
 fn a_ui_automation_focus_is_judged_by_its_probe_when_no_verdict_stands_and_the_probe_stands() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     let undecided = || fixtures::window_of_class(WINDOW, UNDECIDED);
     // No provider: not native, and the verdict is written.
     uia_focus(&mut rig, follow, 7, undecided(), Some(false));
@@ -377,7 +375,7 @@ fn a_ui_automation_focus_is_judged_by_its_probe_when_no_verdict_stands_and_the_p
 #[test]
 fn a_ui_automation_focus_whose_window_has_neither_verdict_nor_probe_is_not_native() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
     uia_focus(&mut rig, follow, 7, undecided, None);
 }
@@ -389,7 +387,7 @@ fn a_ui_automation_focus_whose_window_has_neither_verdict_nor_probe_is_not_nativ
 #[test]
 fn both_focuses_of_one_change_are_judged_by_one_verdict() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     assert_eq!(
         msaa_focus(&mut rig, follow, client(0), UNDECIDED),
         ["ask 40 Read"]
@@ -421,7 +419,7 @@ fn both_focuses_of_one_change_are_judged_by_one_verdict() {
 #[test]
 fn an_msaa_focus_in_a_ui_automation_window_ends_at_its_provider_read() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     assert_eq!(
         msaa_focus(&mut rig, follow, client(0), UNDECIDED),
         ["ask 40 Read"]
@@ -438,7 +436,7 @@ fn an_msaa_focus_in_a_ui_automation_window_ends_at_its_provider_read() {
 #[test]
 fn a_verdict_stands_from_its_probes_start() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     assert_eq!(
         msaa_focus(&mut rig, follow, client(0), UNDECIDED),
         ["ask 40 Read"]
@@ -471,7 +469,7 @@ fn a_verdict_stands_from_its_probes_start() {
 #[test]
 fn a_verdict_that_ends_while_a_focus_is_read_is_judged_again_after_the_read() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     // A verdict of UI Automation on the window, standing from 0.
     assert_eq!(
         msaa_focus(&mut rig, follow, client(0), UNDECIDED),
@@ -502,7 +500,7 @@ fn a_verdict_that_ends_while_a_focus_is_read_is_judged_again_after_the_read() {
 #[test]
 fn a_verdict_that_ends_while_the_programs_focus_is_asked_is_judged_again_after_it() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     assert_eq!(
         msaa_focus(&mut rig, follow, client(0), UNDECIDED),
         ["ask 40 Read"]
@@ -532,7 +530,7 @@ fn a_verdict_that_ends_while_the_programs_focus_is_asked_is_judged_again_after_i
 #[test]
 fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     assert_eq!(
         msaa_focus(&mut rig, follow, client(0), UNDECIDED),
         ["ask 40 Read"]
@@ -579,7 +577,7 @@ fn a_verdict_stands(rig: &mut Rig, follow: RequestNumber) {
 #[test]
 fn the_probe_of_the_listeners_walk_is_written() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     assert_eq!(
         focuses(&mut rig, follow, 1, 1),
         ["ask Listener Read Ancestors"]
@@ -601,7 +599,7 @@ fn the_probe_of_the_listeners_walk_is_written() {
 #[test]
 fn the_probe_of_the_outposts_completion_is_written() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     assert_eq!(
         focuses(&mut rig, follow, 1, 1),
         ["ask Listener Read Ancestors"]
@@ -622,7 +620,7 @@ fn the_probe_of_the_outposts_completion_is_written() {
 #[test]
 fn the_probe_of_an_msaa_focuss_walk_is_written() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     assert_eq!(
         msaa_focus(&mut rig, follow, client(0), "Edit"),
         ["ask 40 Read Ancestors"]
@@ -666,7 +664,7 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
 #[test]
 fn an_applications_exit_drops_its_verdicts() {
     let (mut rig, follow) = rig();
-    told_of(&mut rig, follow).nothing();
+    told_of(&mut rig, follow);
     uia_focus(
         &mut rig,
         follow,
@@ -676,12 +674,15 @@ fn an_applications_exit_drops_its_verdicts() {
     );
     let standing = |rig: &mut Rig| {
         rig.read(|core| {
-            core.applications
-                .standing(Pid(40), WindowHandle(WINDOW), core.now)
+            core.applications.standing(
+                ProcessKey::Run(fixtures::RUN),
+                WindowHandle(WINDOW),
+                core.now,
+            )
         })
     };
     assert_eq!(standing(&mut rig), Some(verbatim_model::Backend::Msaa));
-    rig.item(Peer::Listener, follow, Item::ProcessExited { pid: Pid(40) })
+    rig.item(Peer::Listener, follow, Item::ProcessExited(fixtures::RUN))
         .nothing();
     assert_eq!(standing(&mut rig), None);
 }

@@ -15,7 +15,7 @@ use verbatim_model::peer::batch::{
     Relation, Sealed, StepOutcome, StepPlace, Subject, WalkEnd, WindowOf,
 };
 use verbatim_model::peer::fixtures::request;
-use verbatim_model::peer::{Bound, IdRef, Node as NodeKind, Running, Time};
+use verbatim_model::peer::{Bound, IdRef, Node as NodeKind, Program, Time};
 use verbatim_model::property::{MsaaRead, PROPERTIES, PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
@@ -514,8 +514,8 @@ impl Platform for Faulty {
         }
         Some(facts)
     }
-    fn running(&mut self, process: Pid) -> Option<Running> {
-        self.world.running(process)
+    fn program(&mut self, process: Pid) -> Option<Program> {
+        self.world.program(process)
     }
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
         self.world.ancestor(window, which)

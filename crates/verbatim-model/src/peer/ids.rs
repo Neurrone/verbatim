@@ -13,8 +13,8 @@ use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 
-use super::message::{Program, RequestNumber};
-use crate::request::NodeWindow;
+use super::message::RequestNumber;
+use super::program::{NodeWindow, ProcessKey};
 
 /// Who keeps an object in a reader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -79,7 +79,7 @@ pub struct Object {
     id: Id,
     window: Option<NodeWindow>,
     of: PeerGeneration,
-    program: Option<Program>,
+    program: Option<ProcessKey>,
 }
 
 impl Object {
@@ -91,8 +91,8 @@ impl Object {
 
     /// Its nearest window, `None` for an object in no window.
     #[must_use]
-    pub const fn window(&self) -> Option<NodeWindow> {
-        self.window
+    pub const fn window(&self) -> Option<&NodeWindow> {
+        self.window.as_ref()
     }
 
     /// The run of the reader that keeps it.
@@ -103,13 +103,13 @@ impl Object {
 
     /// The program it was read from; `None` when its reader brought it unasked.
     #[must_use]
-    pub const fn program(&self) -> Option<Program> {
+    pub const fn program(&self) -> Option<ProcessKey> {
         self.program
     }
 }
 
 /// A reference as it travels.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct Sent {
     id: Id,
     /// None in a question, whose reader knows it.
@@ -156,14 +156,14 @@ impl Reference {
     #[must_use]
     pub fn window(&self) -> Option<NodeWindow> {
         match &self.0 {
-            Form::Sent(sent) => sent.window,
-            Form::Held(object) => object.window,
+            Form::Sent(sent) => sent.window.clone(),
+            Form::Held(object) => object.window.clone(),
         }
     }
 
     /// Makes it Core's own, of an object that the reader `of` read from
     /// `program`.
-    pub(super) fn hold(&mut self, of: PeerGeneration, program: Option<Program>) -> Weak<Object> {
+    pub(super) fn hold(&mut self, of: PeerGeneration, program: Option<ProcessKey>) -> Weak<Object> {
         let object = Arc::new(Object {
             id: self.id(),
             window: self.window(),
@@ -354,7 +354,6 @@ names_no_ids!(
     crate::property::RuntimeId,
     crate::request::FollowGroup,
     crate::request::MsaaIds,
-    crate::request::NodeWindow,
     crate::request::Probe,
     crate::tell::Payload,
     crate::tell::TellWindow,

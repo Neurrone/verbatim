@@ -148,7 +148,7 @@ impl Sim {
                     took.dropped |= named && took.from == to && !listens;
                 }
             }
-            ToPeer::Ack(_) => {}
+            ToPeer::Ack(_) | ToPeer::Watch(_) => {}
         }
         if let Some(peer) = self.peers.get_mut(&to)
             && let Err(how) = peer.side.read(&mut message)
@@ -353,7 +353,10 @@ impl Sim {
     fn unsettled(&self) -> Option<Broken> {
         let dump = self.core.dump();
         let idle = idle(&dump);
-        let outposts = self.apps.iter().map(|app| Peer::Outpost(app.pid));
+        let outposts = self
+            .apps
+            .iter()
+            .map(|app| Peer::Outpost(crate::jobs::run(app.pid)));
         let used: BTreeSet<PeerGeneration> = outposts
             .chain([Peer::Listener])
             .filter_map(|peer| self.core.serving(peer))

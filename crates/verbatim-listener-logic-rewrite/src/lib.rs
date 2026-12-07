@@ -24,7 +24,7 @@
 
 mod foreground;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use verbatim_model::event_kind::EventKind;
@@ -32,8 +32,8 @@ use verbatim_model::peer::batch::{
     Done, Filters, Follow, Followed, Missing, Op, StepOutcome, StepRefusal,
 };
 use verbatim_model::peer::{
-    Ask, Asked, CancelReason, Checked, EndReason, Item, Outcome as Ending, ProcessKey, Refusal,
-    RequestNumber, Running, Tell, Time, ToPeer, Told,
+    Ask, Asked, CancelReason, Checked, EndReason, Item, Outcome as Ending, ProcessKey, ProcessRun,
+    Refusal, RequestNumber, Tell, Time, ToPeer, Told,
 };
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{MsaaIds, Probe, probe_stands};
@@ -66,8 +66,8 @@ pub enum Input<E> {
     Completed(WorkerId, Outcome<E>),
     /// An event.
     Heard(Heard<E>),
-    /// A process exited.
-    Exited(ProcessKey),
+    /// A watched run exited, or was gone as its watch opened.
+    Exited(ProcessRun),
     /// Whether a thread of the process that must not stall has.
     Stalled(bool),
     /// What was due is, with what is in front.
@@ -94,16 +94,18 @@ struct Workers {
     probes: BTreeMap<WindowHandle, Probe>,
 }
 
-/// An application Core knows.
+/// The listener's record of a process id: the run it names now, made as Core
+/// is told of it, changed only to a run created later, and dropped at that
+/// run's exit (`docs/design/protocol.md`, change 4).
 #[derive(Debug)]
 struct ListenedApp {
-    /// When its process was created.
-    created: Option<u64>,
+    /// The run, as every message names it.
+    key: ProcessKey,
     workers: Option<Workers>,
 }
 
-/// An MSAA event that waits for its foreground.
-type HeldEvent = (About, MsaaIds, TellWindow);
+/// An MSAA event that waits for its foreground, with the program it names.
+type HeldEvent = (About, ProcessKey, MsaaIds, TellWindow);
 
 /// The listener's root.
 #[derive(Debug)]
@@ -114,7 +116,10 @@ pub struct Listener<E> {
     /// kept for it.
     waiting: BTreeMap<RequestNumber, (Slot, Run<E>)>,
     desktop: Option<Desktop>,
+    /// By the id Windows names in an event.
     apps: BTreeMap<Pid, ListenedApp>,
+    /// The runs Core has it watch, each until it reports the run's exit.
+    watched: BTreeSet<ProcessRun>,
     pending: Pending<HeldEvent>,
 }
 
@@ -128,6 +133,7 @@ impl<E: Clone> Default for Listener<E> {
             waiting: BTreeMap::new(),
             desktop: None,
             apps: BTreeMap::new(),
+            watched: BTreeSet::new(),
             pending: Pending::Clear,
         }
     }
@@ -242,8 +248,8 @@ impl<E: Clone> Listener<E> {
                 self.reader.held(&held);
                 match ask {
                     Asked::Batch(batch) => match batch.watch() {
-                        Some(Followed::Desktop { filters, known }) if self.desktop.is_none() => {
-                            self.follow(number, filters.clone(), known);
+                        Some(Followed::Desktop { filters }) if self.desktop.is_none() => {
+                            self.follow(number, filters.clone());
                         }
                         Some(_) => {
                             self.reader
@@ -272,6 +278,14 @@ impl<E: Clone> Listener<E> {
                 self.reader.held(&cancel.held);
             }
             ToPeer::Ack(held) => self.reader.held(&held),
+            ToPeer::Watch(runs) => {
+                for run in runs.items() {
+                    // A second watch of a run does nothing.
+                    if self.watched.insert(*run) {
+                        self.reader.effect(Effect::Await(*run));
+                    }
+                }
+            }
         }
     }
 
@@ -314,10 +328,7 @@ impl<E: Clone> Listener<E> {
     }
 
     /// Opens the desktop's follow.
-    fn follow(&mut self, number: RequestNumber, filters: Filters, known: &[ProcessKey]) {
-        for process in known {
-            self.know(*process);
-        }
+    fn follow(&mut self, number: RequestNumber, filters: Filters) {
         let job = Job::Register(number, Registering::Desktop);
         self.reader.crew.give(self.registering, job);
         self.desktop = Some(Desktop {
@@ -381,68 +392,58 @@ impl<E: Clone> Listener<E> {
         passes.then_some(desktop.number)
     }
 
-    /// Whether Core is told of an event. It knows the event's process first,
-    /// unless that had ended as the event arrived.
-    fn awaits(&mut self, about: &About) -> bool {
-        let passes = self.passes(about.kind, about.process);
-        if let (Some(number), Some(running)) = (passes, &about.running) {
-            self.tell_process(number, about.process, running);
+    /// The program an event is told of, `None` when Core is not told of it.
+    /// Its process is known first, by the run read as it arrived; one that
+    /// had ended by then is named by the record of its id.
+    fn awaits(&mut self, about: &About) -> Option<ProcessKey> {
+        let number = self.passes(about.kind, about.process)?;
+        match &about.program {
+            Some(program) => self.learn(number, program.key),
+            None => self.apps.get(&about.process).map(|app| app.key),
         }
-        passes.is_some() && self.apps.contains_key(&about.process)
     }
 
-    /// Knows the processes that windows about to be sent name as their
-    /// owners, as it knows an event's: a console window's is its client,
-    /// which may never be an event's process. A worker read them before
-    /// what this root has taken since, so of one whose id it knows, only a
-    /// read of a process created later replaces it, the one it knew having
-    /// exited, as Windows gives an ended process's id to a later one. One
-    /// that has exited since it was read is known again, and its wait
-    /// reports the exit at once ([`Effect::Await`]).
+    /// Knows the programs that windows about to be sent name, as it knows
+    /// an event's: a console window's owner is its client, which may never
+    /// be an event's process.
     fn know_programs(&mut self, programs: Programs) {
         let Some(desktop) = &self.desktop else {
             return;
         };
         let number = desktop.number;
         let ignored = &desktop.filters.ignored;
-        let apps = &self.apps;
-        let new = programs.into_iter();
-        let newer = |pid: &Pid, running: &Running| match (apps.get(pid), running) {
-            (None, _) => true,
-            (Some(known), Running::Opened { created, .. }) => {
-                known.created.is_some_and(|known| *created > known)
-            }
-            (Some(_), Running::Unopenable) => false,
-        };
-        let new: Vec<_> = new
-            .filter(|(pid, running)| !ignored.contains(pid) && newer(pid, running))
+        let new: Vec<_> = programs
+            .into_iter()
+            .filter(|key| !ignored.contains(&key.pid()))
             .collect();
-        for (pid, running) in new {
-            self.tell_process(number, pid, &running);
+        for key in new {
+            self.learn(number, key);
         }
     }
 
-    /// Tells Core of a process it does not know, before what names it.
-    fn tell_process(&mut self, number: RequestNumber, pid: Pid, running: &Running) {
-        if self.know(ProcessKey::of(pid, running)) {
-            let running = running.clone();
-            self.reader.tell(number, Item::Process { pid, running });
-        }
-    }
-
-    /// Watches a process for its exit; whether it is a new one. The process
-    /// that had its id has then exited.
-    fn know(&mut self, process: ProcessKey) -> bool {
-        let ProcessKey { pid, created } = process;
-        match self.apps.get(&pid).map(|app| app.created) {
-            Some(known) if known == created => return false,
-            Some(created) => self.exited(ProcessKey { pid, created }),
-            None => {}
+    /// Takes a read of a process, made before what this root has taken
+    /// since: the key that names what was read, `None` for a run older
+    /// than the one recorded, which has exited. The record of its id changes
+    /// only to a run created later, or from an unopenable run to an opened
+    /// one, and Core is told of the change before what names it. No exit is
+    /// told from a read: the replaced run's own wait tells it.
+    fn learn(&mut self, number: RequestNumber, read: ProcessKey) -> Option<ProcessKey> {
+        let pid = read.pid();
+        let held = self.apps.get(&pid).map(|app| app.key);
+        match (held, read) {
+            (None, _) => {}
+            (Some(held), read) if held == read => return Some(held),
+            (Some(ProcessKey::Run(held)), ProcessKey::Run(run)) if run.created < held.created => {
+                return None;
+            }
+            // A failed read cannot show the opened run to have exited.
+            (Some(held @ ProcessKey::Run(_)), ProcessKey::Unopenable(_)) => return Some(held),
+            (Some(_), _) => self.forget(pid),
         }
         let workers = None;
-        self.apps.insert(pid, ListenedApp { created, workers });
-        self.reader.effect(Effect::Await(process));
-        true
+        self.apps.insert(pid, ListenedApp { key: read, workers });
+        self.reader.tell(number, Item::Process(read));
+        Some(read)
     }
 
     fn heard(&mut self, heard: Heard<E>, now: Time) {
@@ -451,25 +452,27 @@ impl<E: Clone> Listener<E> {
             Object::Uia { .. } => true,
             Object::Msaa(msaa) => takes(about.kind, msaa),
         };
-        let awaited = taken && self.awaits(&about);
-        let hang = about.hang().filter(|_| hang_tested(about.kind));
-        match (object, hang) {
+        let awaited = if taken { self.awaits(&about) } else { None };
+        let hang = awaited.and_then(|key| about.hang(key));
+        let hang = hang.filter(|_| hang_tested(about.kind));
+        match (object, hang, awaited) {
             (
                 Object::Uia {
                     element,
                     runtime_id,
                 },
                 None,
-            ) if awaited => self.check(about, element, runtime_id),
-            (Object::Msaa(msaa), None) if awaited => {
+                Some(_),
+            ) => self.check(about, element, runtime_id),
+            (Object::Msaa(msaa), None, Some(key)) => {
                 let event = (about.kind, msaa.ids.window);
                 let front = msaa.front;
-                let held = (about, msaa.ids, msaa.window);
+                let held = (about, key, msaa.ids, msaa.window);
                 let told = self.pending.place(event, front.window, now, held);
                 self.tell_held(told, front);
             }
-            (object, hang) => {
-                if let Some(hang) = hang.filter(|_| awaited) {
+            (object, hang, _) => {
+                if let Some(hang) = hang {
                     self.tell(hang);
                 }
                 if let Object::Uia { element, .. } = object {
@@ -515,10 +518,11 @@ impl<E: Clone> Listener<E> {
         } = checked;
         let passes = self.passes(about.kind, about.process).is_some();
         let app = self.apps.get_mut(&about.process);
-        let workers = app.and_then(|app| app.workers.as_mut());
-        // One that has exited since has other workers, or none.
-        let workers = workers.filter(|workers| passes && workers.check == slot);
-        let Some(workers) = workers else {
+        let app = app.and_then(|app| Some((app.key, app.workers.as_mut()?)));
+        // One that has exited since has other workers, or none, as has one
+        // whose record changed to a later run.
+        let app = app.filter(|(_, workers)| passes && workers.check == slot);
+        let Some((key, workers)) = app else {
             return self.reader.crew.release(slot, vec![element]);
         };
         workers
@@ -553,14 +557,20 @@ impl<E: Clone> Listener<E> {
         self.know_programs(programs);
         self.tell(Tell {
             checked: Some(checked),
-            ..about.tell(object, window)
+            ..about.tell(key, object, window)
         });
     }
 
-    /// Tells Core an event, unless its application has exited.
+    /// Tells Core an event, unless the run it names is no longer the one its
+    /// id is recorded as: it has exited.
     fn tell(&mut self, tell: Tell) {
-        let number = self.passes(tell.kind, tell.process);
-        if let Some(number) = number.filter(|_| self.apps.contains_key(&tell.process)) {
+        let pid = tell.process.pid();
+        let number = self.passes(tell.kind, pid);
+        let current = self
+            .apps
+            .get(&pid)
+            .is_some_and(|app| app.key == tell.process);
+        if let Some(number) = number.filter(|_| current) {
             self.reader.tell(number, Item::Event(Box::new(tell)));
         }
     }
@@ -568,20 +578,35 @@ impl<E: Clone> Listener<E> {
     /// Tells Core the MSAA events whose foreground has come, or whose wait
     /// is over, judged by what is in front now.
     fn tell_held(&mut self, held: Vec<HeldEvent>, front: Front) {
-        for (about, ids, mut window) in held {
+        for (about, key, ids, mut window) in held {
             if let TellWindow::Found(facts) = &mut window {
                 front.judge(facts);
             }
-            self.tell(about.tell(Told::Msaa(ids), window));
+            self.tell(about.tell(key, Told::Msaa(ids), window));
         }
     }
 
-    /// Drops all that was of a process, then tells Core that it exited.
-    fn exited(&mut self, process: ProcessKey) {
-        let ProcessKey { pid, created } = process;
-        if self.apps.get(&pid).map(|app| app.created) != Some(created) {
+    /// A watched run exited: drops all that was of it, then tells Core.
+    fn exited(&mut self, run: ProcessRun) {
+        if !self.watched.remove(&run) {
             return;
         }
+        let pid = run.pid;
+        if self
+            .apps
+            .get(&pid)
+            .is_some_and(|app| app.key == ProcessKey::Run(run))
+        {
+            self.forget(pid);
+        }
+        if let Some(desktop) = &self.desktop {
+            let gone = Item::ProcessExited(run);
+            self.reader.tell(desktop.number, gone);
+        }
+    }
+
+    /// Drops the record of the id `pid` and all that was of its run.
+    fn forget(&mut self, pid: Pid) {
         let app = self.apps.remove(&pid);
         if let Some(Workers { check, reading, .. }) = app.and_then(|app| app.workers) {
             for number in self.reader.crew.requests(reading) {
@@ -591,10 +616,6 @@ impl<E: Clone> Listener<E> {
             self.reader.ids.lose(|slot, _| slot == reading);
             self.reader.crew.close(check);
             self.reader.crew.close(reading);
-        }
-        if let Some(desktop) = &self.desktop {
-            let gone = Item::ProcessExited { pid };
-            self.reader.tell(desktop.number, gone);
         }
     }
 }

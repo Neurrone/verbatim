@@ -15,6 +15,7 @@ mod keys;
 mod kinds;
 mod msaa;
 mod peers;
+mod programs;
 mod pump;
 mod queue;
 mod requests;
@@ -41,11 +42,12 @@ use verbatim_model::peer::batch::{
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::step::Found;
 use verbatim_model::peer::{
-    Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, Node, Outcome, PeerGeneration,
-    Plan, RequestNumber, Time, ToPeer, fixtures, step,
+    Answer, Asked, Baseline, Bound, Id, IdRef, Item, NamesIds as _, Node, NodeWindow, Outcome,
+    PeerGeneration, Plan, ProcessKey, ProcessRun, ProgramOf, RequestNumber, ServedBy, Time, ToPeer,
+    fixtures, step,
 };
 use verbatim_model::property::PropertyValues;
-use verbatim_model::request::{FollowGroup, NodeWindow};
+use verbatim_model::request::FollowGroup;
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, SegmentContent, UtteranceId, WindowHandle};
 
@@ -59,8 +61,11 @@ use crate::{
 };
 
 /// The application the tests read, and another.
-const APP: Peer = Peer::Outpost(Pid(40));
-const OTHER: Peer = Peer::Outpost(Pid(50));
+const APP: Peer = Peer::Outpost(fixtures::RUN);
+const OTHER: Peer = Peer::Outpost(ProcessRun {
+    pid: Pid(50),
+    created: 1,
+});
 
 /// Core with its shell and its peers scripted.
 struct Rig {
@@ -268,6 +273,11 @@ impl Rig {
                         format!("cancel {peer} {}", reasons.join(" "))
                     }
                     ToPeer::Ack(_) => format!("ack {peer}"),
+                    ToPeer::Watch(runs) => {
+                        let runs = runs.items().iter();
+                        let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
+                        format!("watch {peer} {}", runs.collect::<Vec<_>>().join(", "))
+                    }
                 }
             }
             Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
@@ -329,7 +339,7 @@ impl Rig {
             .into_iter()
             .find(|peer| self.driver.serving(*peer) == Some(generation));
         match peer {
-            Some(Peer::Outpost(pid)) => pid.0.to_string(),
+            Some(Peer::Outpost(run)) => run.pid.0.to_string(),
             Some(peer) => format!("{peer:?}"),
             None => "gone".to_owned(),
         }
@@ -463,7 +473,7 @@ impl Rig {
                 let filters =
                     "Filters { kinds: {MsaaFocus, DesktopSwitch, UiaFocus}, ignored: {} }";
                 let watch = [
-                    format!("ask Listener Desktop {{ filters: {filters}, known: [] }}"),
+                    format!("ask Listener Desktop {{ filters: {filters} }}"),
                     format!("ask Listener Filters({filters})"),
                 ];
                 assert_eq!(did, watch);
@@ -695,12 +705,12 @@ fn text(speech: &Speech) -> String {
 
 /// Window `handle` of `peer`'s application.
 fn at(peer: Peer, handle: u64) -> NodeWindow {
-    let Peer::Outpost(pid) = peer else {
+    let Peer::Outpost(run) = peer else {
         panic!("{peer:?} reads no one application");
     };
     NodeWindow {
-        process: Some(pid),
-        program: verbatim_model::request::ProgramOf::Owner(pid),
+        process: ServedBy::Process(ProcessKey::Run(run)),
+        program: ProgramOf::Owner(fixtures::program(run)),
         ..fixtures::window(handle)
     }
 }

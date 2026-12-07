@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-use verbatim_model::peer::Running;
+pub(crate) use verbatim_model::peer::{AppName, Executable};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 
 use super::commands::{Pressed, SayAllAtPress, SkimReading, say_all_reads};
@@ -159,51 +159,18 @@ impl ProfileName {
     }
 }
 
-/// A program's name as an application profile's trigger names it: its
-/// executable's name without its extension, lower-cased, as NVDA's
-/// `appName` (`appModuleHandler.py` 158 to 176), parsed once from the
-/// listener's `Process` item.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum AppName {
-    /// The listener told it.
-    Told(Executable),
-    /// It was never told, or its process is one Windows lets no one open:
-    /// it enters no trigger.
-    NotTold,
-}
-
-/// An executable's name, lower-cased, never empty.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Executable(String);
-
 /// The executable that hosts Verbatim's own windows: `verbatim-app`'s
 /// binary, `verbatim.exe` (`crates/verbatim-app/Cargo.toml`, `[[bin]]`),
 /// in which `verbatim-gui` runs. NVDA's is `nvda`
 /// (`appModuleHandler.py` 150 to 153).
 const VERBATIM: &str = "verbatim";
 
-impl AppName {
-    /// The name the listener's `Process` item tells of `running`.
-    pub(crate) fn of(running: &Running) -> Self {
-        match running {
-            Running::Opened { identity, .. } => {
-                Executable::new(identity).map_or(Self::NotTold, Self::Told)
-            }
-            Running::Unopenable => Self::NotTold,
-        }
-    }
-
-    /// Whether it is Verbatim's own program.
-    fn is_verbatim(&self) -> bool {
-        matches!(self, Self::Told(Executable(name)) if name == VERBATIM)
-    }
-}
-
-impl Executable {
-    /// `name` lower-cased, `None` when it is empty.
-    pub(crate) fn new(name: &str) -> Option<Self> {
-        (!name.is_empty()).then(|| Self(name.to_lowercase()))
-    }
+/// Whether a program's name, as an application profile's trigger names it
+/// (NVDA's `appName`, `appModuleHandler.py` 158 to 176, read with its key by
+/// the reader that names it), is Verbatim's own. A name not read enters no
+/// trigger.
+fn is_verbatim(name: &AppName) -> bool {
+    matches!(name, AppName::Read(name) if name.as_str() == VERBATIM)
 }
 
 /// The profile stack as derived at one moment: the names of the layers
@@ -333,8 +300,8 @@ impl Settings {
             Hold::Held { names, say_all } => (*say_all, Box::new(names.iter())),
         };
         let apps = names.filter_map(|name| match name {
-            AppName::Told(app) => self.apps.get(app),
-            AppName::NotTold => None,
+            AppName::Read(app) => self.apps.get(app),
+            AppName::NotRead => None,
         });
         let said = self.say_all.as_ref().filter(|_| say_all);
         let names = self.chosen.iter().chain(said).chain(apps);
@@ -403,9 +370,9 @@ impl Settings {
         say_all: bool,
     ) {
         self.hold = match (std::mem::take(&mut self.hold), before) {
-            _ if !focus.is_verbatim() => Hold::FromLine,
+            _ if !is_verbatim(focus) => Hold::FromLine,
             (held @ Hold::Held { .. }, _) => held,
-            (Hold::FromLine, Some(names)) if names.first().is_some_and(|it| !it.is_verbatim()) => {
+            (Hold::FromLine, Some(names)) if names.first().is_some_and(|it| !is_verbatim(it)) => {
                 Hold::Held { names, say_all }
             }
             // A first focus inside it, with none outside before: the line.

@@ -151,7 +151,7 @@ fn carries_across_ask(_key: KeySeq, _found: Reports) -> Job {
         let state = cx.read(Core::key_state);
         let subject = Subject::Focus(Sealed::fixture());
         let (asked, _) = jobs::plan(step::Activate { subject });
-        let window = jobs::at(Peer::Outpost(APPS[0]), 1);
+        let window = jobs::at(Peer::Outpost(jobs::run(APPS[0])), 1);
         let _ = cx.ask(&window, asked).await;
         if state == Some(KeyState::Held) {
             let _ = cx.send_key();
@@ -173,7 +173,7 @@ fn carries_across_pending(_key: KeySeq, _found: Reports) -> Job {
 /// Asks one application's outpost about a node of another's.
 fn asks_another_peer(_key: KeySeq, found: Reports) -> Job {
     Job::new("astray", move |mut cx: Cx| async move {
-        let [one, other] = APPS.map(Peer::Outpost);
+        let [one, other] = APPS.map(|pid| Peer::Outpost(jobs::run(pid)));
         let read = |peer| Read {
             peer,
             window: 1,

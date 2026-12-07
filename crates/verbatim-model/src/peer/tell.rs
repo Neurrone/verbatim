@@ -8,20 +8,22 @@ use verbatim_names_ids::NamesIds;
 
 use super::identity::Identity;
 use super::ids::{IdRef, Node, Token, names_no_ids};
-use super::message::{Program, Time};
+use super::message::Time;
+use super::program::ProcessKey;
+use crate::WindowHandle;
 use crate::event_kind::{EventKind, Merge};
 use crate::property::{PropertyId, PropertyValues, RuntimeId};
 use crate::request::{MsaaIds, Probe};
 use crate::tell::{Payload, Read, TellWindow};
-use crate::{Pid, WindowHandle};
 
 /// An event a reader heard.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Tell {
     /// What happened.
     pub kind: EventKind,
-    /// The process that serves the object.
-    pub process: Pid,
+    /// The program that serves the object, as the reader's record of its
+    /// process names it.
+    pub process: ProcessKey,
     /// The thread that raised it, when one is known.
     pub thread: Option<NonZeroU32>,
     /// When the reader received it.
@@ -119,8 +121,8 @@ impl EventKind {
 impl Tell {
     /// The program its elements are of.
     #[must_use]
-    pub const fn program(&self) -> Program {
-        Program(self.process)
+    pub const fn program(&self) -> ProcessKey {
+        self.process
     }
 
     /// Which object it is about, `None` when nothing tells it from another,

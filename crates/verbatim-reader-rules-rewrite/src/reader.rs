@@ -3,7 +3,7 @@
 
 use verbatim_model::peer::batch::{Results, Vitals};
 use verbatim_model::peer::{
-    Answer, CancelReason, HeldView, Id, Item, NamesIds, Outcome as Ending, ProcessKey,
+    Answer, CancelReason, HeldView, Id, Item, NamesIds, Outcome as Ending, ProcessRun,
     RequestNumber,
 };
 
@@ -31,7 +31,7 @@ pub enum Effect<E> {
     Abandon(WorkerId),
     /// Report when a process exits: at once for one that has, even when its
     /// id is another's now.
-    Await(ProcessKey),
+    Await(ProcessRun),
     /// Log something that was dropped.
     Log(&'static str),
 }

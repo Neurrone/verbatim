@@ -179,7 +179,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     // Then the focus's gain list, which has no `rules` entry.
     let ended = verbatim_model::peer::Unanswered::ReaderEnded;

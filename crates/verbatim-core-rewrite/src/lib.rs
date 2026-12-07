@@ -303,7 +303,7 @@
 //!
 //! ```compile_fail
 //! use verbatim_core_rewrite::{Cx, probe};
-//! use verbatim_model::{peer::Plan, request::NodeWindow};
+//! use verbatim_model::peer::{NodeWindow, Plan};
 //!
 //! fn job(cx: &mut Cx, window: &NodeWindow, other: Cx) {
 //!     cx.call(window, Plan::new(), move |outcome| {
@@ -317,7 +317,7 @@
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, probe};
-//! use verbatim_model::{peer::Plan, request::NodeWindow};
+//! use verbatim_model::peer::{NodeWindow, Plan};
 //!
 //! fn job(cx: &mut Cx, window: &NodeWindow, other: u64) {
 //!     cx.call(window, Plan::new(), move |outcome| {
@@ -673,7 +673,7 @@
 //!
 //! ```compile_fail,E0277
 //! use verbatim_core_rewrite::{Cx, FocusAfterKey, probe};
-//! use verbatim_model::request::NodeWindow;
+//! use verbatim_model::peer::NodeWindow;
 //!
 //! fn job(cx: &mut Cx, window: &NodeWindow, question: FocusAfterKey) {
 //!     let _ = cx.call(window, question, probe::answered);
@@ -684,7 +684,7 @@
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, probe};
-//! use verbatim_model::{peer::Plan, request::NodeWindow};
+//! use verbatim_model::peer::{NodeWindow, Plan};
 //!
 //! fn job(cx: &mut Cx, window: &NodeWindow, question: Plan) {
 //!     let _ = cx.call(window, question, probe::answered);

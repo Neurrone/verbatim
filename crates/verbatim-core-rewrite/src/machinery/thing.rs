@@ -1,15 +1,14 @@
 //! What a question is about, which says which reader is asked, and in which
 //! window (`docs/design/rewrite/design.md`, "Core").
 
-use verbatim_model::Pid;
 use verbatim_model::peer::{IdRef, Node, Object, PeerGeneration, Token};
-use verbatim_model::request::{NodeWindow, ProgramOf};
+use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
 use verbatim_model::tell::TellWindow;
 
 use super::event::{Event, EventObject};
 
 /// What a question is about: a node, an event or a window, each of a program.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Thing {
     pub(super) reader: Reader,
     /// The window a question about it is judged by.
@@ -21,8 +20,9 @@ pub struct Thing {
 pub(super) enum Reader {
     /// This run of one, which keeps the thing.
     Run(PeerGeneration),
-    /// The program's.
-    Program(Pid),
+    /// The program's, by the key the job's input carried
+    /// (`docs/design/protocol.md`, change 19).
+    Program(ProcessKey),
     /// The focus listener.
     #[cfg(test)]
     Listener,
@@ -48,8 +48,8 @@ impl From<Desktop> for Thing {
 impl From<&NodeWindow> for Thing {
     fn from(window: &NodeWindow) -> Self {
         Self {
-            reader: window.process.map_or(Reader::None, Reader::Program),
-            window: Some(*window),
+            reader: window.process.key().map_or(Reader::None, Reader::Program),
+            window: Some(window.clone()),
         }
     }
 }
@@ -74,7 +74,7 @@ impl Thing {
     fn kept(object: Option<&Object>) -> Self {
         Self {
             reader: object.map_or(Reader::None, |object| Reader::Run(object.of())),
-            window: object.and_then(Object::window),
+            window: object.and_then(Object::window).cloned(),
         }
     }
 
@@ -91,29 +91,30 @@ impl Thing {
 impl From<&Event> for Thing {
     fn from(event: &Event) -> Self {
         let program = Self {
-            reader: Reader::Program(event.program().process()),
+            reader: Reader::Program(event.program()),
             window: None,
         };
         let mut thing = match event.object() {
             EventObject::Element(element) => {
                 let window = element.token().object().and_then(Object::window);
-                window.map_or(program, |window| Self::from(&window))
+                window.map_or(program, Self::from)
             }
             EventObject::Msaa(_) | EventObject::Followed(_) => program,
         };
-        thing.window = thing.window.or_else(|| window_of(event.window()));
+        thing.window = thing.window.or_else(|| window_of(event));
         thing
     }
 }
 
-/// An event's window.
-fn window_of(window: &TellWindow) -> Option<NodeWindow> {
-    match window {
+/// An event's window, served by the event's process: the tell names the
+/// process that serves its object.
+fn window_of(event: &Event) -> Option<NodeWindow> {
+    match event.window() {
         TellWindow::Found(facts) => Some(NodeWindow {
             handle: facts.window.handle,
             top_level: facts.root.handle,
             root_owner: facts.root_owner.handle,
-            process: facts.window.process,
+            process: ServedBy::Process(event.program()),
             // A tell's window facts name no program; this window only
             // routes a request, by its serving process.
             program: ProgramOf::NotRead,

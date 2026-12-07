@@ -549,7 +549,7 @@ impl Sim {
     /// Core takes an item it awaits.
     fn item(&mut self, from: PeerGeneration, watch: RequestNumber, item: &Item) {
         match item {
-            Item::ProcessExited { pid } => self.free.push(*pid),
+            Item::ProcessExited(run) => self.free.push(run.pid),
             Item::Mark { utterance, .. } => {
                 let marked = (0..).zip(&self.awaited);
                 let mut marked = marked.filter(|(_, each)| *each == utterance);
@@ -619,8 +619,8 @@ impl Sim {
                 Does::Ready(served, role) => {
                     let (stream, window) = match role {
                         Role::Listener => (Stream::Listener, 0),
-                        Role::Outpost(pid) => {
-                            let app = self.apps.iter().find(|app| app.pid == pid);
+                        Role::Outpost(run) => {
+                            let app = self.apps.iter().find(|app| app.pid == run.pid);
                             (Stream::Outposts, app.map_or(0, |app| app.windows[0]))
                         }
                     };
@@ -722,7 +722,7 @@ impl Sim {
         };
         let (pid, windows) = (app.pid, app.windows);
         let peer = match self.chooser.draw(Stream::Ends, 6) {
-            0 => Peer::Outpost(pid),
+            0 => Peer::Outpost(jobs::run(pid)),
             1 => Peer::Listener,
             2 => {
                 self.reached.insert(Fault::Exited);
@@ -730,7 +730,7 @@ impl Sim {
                 self.happens(first, Happened::Exited(pid));
                 self.apps.remove(place);
                 // The supervisor ends its reader.
-                if let Some(reader) = self.core.serving(Peer::Outpost(pid)) {
+                if let Some(reader) = self.core.serving(Peer::Outpost(jobs::run(pid))) {
                     self.end(reader);
                 }
                 let at = after(self.now, self.chooser.pick(Stream::Ends, &LAUNCHES));
@@ -738,7 +738,7 @@ impl Sim {
                 return;
             }
             3 => {
-                let serving = self.core.serving(Peer::Outpost(pid));
+                let serving = self.core.serving(Peer::Outpost(jobs::run(pid)));
                 if let Some(peer) = serving.and_then(|serving| self.peers.get_mut(&serving)) {
                     peer.frozen = true;
                     self.reached.insert(Fault::Frozen);
@@ -798,7 +798,12 @@ impl Sim {
     /// Starts an application, which Windows may give an exited one's id.
     fn launch(&mut self) {
         self.launched = self.launched.saturating_add(1);
-        let wants = |pid: &Pid| self.core.core().peers().wants(Peer::Outpost(*pid));
+        let wants = |pid: &Pid| {
+            self.core
+                .core()
+                .peers()
+                .wants(Peer::Outpost(jobs::run(*pid)))
+        };
         let free = self.free.iter().position(|pid| !wants(pid));
         let free = free.filter(|_free| self.chooser.draw(Stream::Ends, 4) == 3);
         let pid = if let Some(free) = free {
@@ -868,7 +873,7 @@ impl Sim {
         let _ = chooser.draw(Stream::Script, 2);
         let window = chooser.pick(Stream::Script, &windows);
         let read = Read {
-            peer: Peer::Outpost(pid),
+            peer: Peer::Outpost(jobs::run(pid)),
             window,
             then: chooser.pick(Stream::Script, &[Then::Keep, Then::LetGo, Then::Activate]),
         };

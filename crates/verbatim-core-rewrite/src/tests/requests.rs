@@ -207,7 +207,7 @@ fn a_question_to_a_reader_that_waits_to_be_run_again_ends_at_once() {
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     assert_eq!(
         rig.pass(Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     // The second failure's replacement waits a second.
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
@@ -356,7 +356,7 @@ fn a_records_request_wakes_it_with_each_ending() {
     assert_eq!(call(&mut rig), ["ask 40 Activate"]);
     let outpost = rig.generation(APP);
     rig.step(Input::PipeEnded(outpost)).nothing();
-    let serves = ["ask Supervisor Serve Outpost(Pid(40))"];
+    let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"];
     assert_eq!(rig.pass(Duration::ZERO), serves);
     assert_eq!(rig.woke(), [unanswered(Unanswered::ReaderEnded)]);
 }
@@ -368,7 +368,7 @@ fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
     let mut rig = Rig::new();
     assert_eq!(
         rig.does(|cx| cx.serve(APP)),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     call(&mut rig).nothing();
     rig.goes_to(&[2]);
@@ -383,7 +383,7 @@ fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_se
         let mut rig = Rig::new();
         assert_eq!(
             rig.does(|cx| cx.serve(APP)),
-            ["ask Supervisor Serve Outpost(Pid(40))"]
+            ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
         );
         call(&mut rig).nothing();
         if dropped {
@@ -524,7 +524,7 @@ fn dropping_a_follow_cancels_it() {
 fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
     for dropped in [false, true] {
         let mut rig = Rig::new();
-        let serves = ["ask Supervisor Serve Outpost(Pid(40))"];
+        let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"];
         assert_eq!(call(&mut rig), serves, "{dropped}");
         assert_eq!(rig.woke(), []);
         if dropped {

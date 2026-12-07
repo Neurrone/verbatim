@@ -9,8 +9,9 @@ use std::time::Duration;
 use verbatim_model::peer::batch::{
     Ancestry, CaretAt, Chunk, Chunks, Done, NodeRead, Results, StepOutcome, Waited, WalkEnd,
 };
-use verbatim_model::peer::{Item, Outcome, RequestNumber, Running, fixtures};
-use verbatim_model::request::ProgramOf;
+use verbatim_model::peer::{
+    Item, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, RequestNumber, ServedBy, fixtures,
+};
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 
 use super::Did;
@@ -33,14 +34,32 @@ fn app(name: &str) -> Trigger {
 }
 
 fn told(name: &str) -> AppName {
-    AppName::of(&opened(name, 1))
+    AppName::of(name)
 }
 
-/// A process that opened, created at `created`, named `identity`.
-fn opened(identity: &str, created: u64) -> Running {
-    Running::Opened {
-        created,
-        identity: identity.to_owned(),
+/// A program an answer names: its id, and the name its reader read.
+pub(super) type Owner = (u32, &'static str);
+
+/// The programs 50 to 53 of [`with_programs`], and Verbatim, 60.
+pub(super) const NOTEPAD: Owner = (50, "notepad");
+const EXPLORER: Owner = (51, "explorer");
+const NOTEPAD_TOO: Owner = (52, "Notepad");
+const WORDPAD: Owner = (53, "wordpad");
+const VERBATIM: Owner = (60, "verbatim");
+
+/// Process `pid`'s run, created at `pid` in these tests.
+fn run(pid: u32) -> ProcessRun {
+    ProcessRun {
+        pid: Pid(pid),
+        created: u64::from(pid),
+    }
+}
+
+/// `owner` as its reader read it.
+fn program((pid, name): Owner) -> Program {
+    Program {
+        key: ProcessKey::Run(run(pid)),
+        name: AppName::of(name),
     }
 }
 
@@ -49,47 +68,47 @@ fn stack(names: &[&str]) -> Stack {
 }
 
 /// Words typed are spoken as `echo`.
-fn words(echo: TypingEcho) -> Profile {
+pub(super) fn words(echo: TypingEcho) -> Profile {
     Profile::default().with::<SpeakTypedWords>(echo)
 }
 
-/// The listener tells of process `pid`, named `identity`.
+/// The listener tells of process `pid`'s run, which Core has it watch.
 #[track_caller]
-fn process(rig: &mut Rig, follow: RequestNumber, pid: u32, identity: &str) -> Did {
-    let running = opened(identity, u64::from(pid));
-    let pid = Pid(pid);
-    rig.item(Peer::Listener, follow, Item::Process { pid, running })
-}
-
-/// The listener tells that process `pid` exited.
-fn exited(rig: &mut Rig, follow: RequestNumber, pid: u32) {
-    rig.item(
+fn process(rig: &mut Rig, follow: RequestNumber, pid: u32) {
+    let told = rig.item(
         Peer::Listener,
         follow,
-        Item::ProcessExited { pid: Pid(pid) },
-    )
-    .nothing();
+        Item::Process(ProcessKey::Run(run(pid))),
+    );
+    assert_eq!(told, [format!("watch Listener {pid} created {pid}")]);
 }
 
-/// Control `number` in a window of process `pid`, which serves it.
-fn in_process(number: u64, pid: u32) -> NodeRead {
+/// The listener tells that process `pid`'s run exited.
+fn exited(rig: &mut Rig, follow: RequestNumber, pid: u32) {
+    rig.item(Peer::Listener, follow, Item::ProcessExited(run(pid)))
+        .nothing();
+}
+
+/// Control `number` in a window of `owner`, which serves it.
+fn in_process(number: u64, owner: Owner) -> NodeRead {
     let mut read = control(number, 1);
-    read.window.process = Some(Pid(pid));
-    read.window.program = ProgramOf::Owner(Pid(pid));
+    let program = program(owner);
+    read.window.process = ServedBy::Process(program.key);
+    read.window.program = ProgramOf::Owner(program);
     read
 }
 
-/// A focus on control `number`, in a window of `pids[0]`, whose ancestors,
+/// A focus on control `number`, in a window of `owners[0]`, whose ancestors,
 /// nearest first, are in windows of the rest, walked to the top: what Core
 /// did.
 #[track_caller]
-fn commit(rig: &mut Rig, follow: RequestNumber, number: u64, pids: &[u32]) -> Did {
+pub(super) fn commit(rig: &mut Rig, follow: RequestNumber, number: u64, owners: &[Owner]) -> Did {
     let mut did = focuses(rig, follow, number, 1);
     let ancestors = (1..)
-        .zip(&pids[1..])
-        .map(|(at, pid)| in_process(number * 10 + at, *pid));
+        .zip(&owners[1..])
+        .map(|(at, owner)| in_process(number * 10 + at, *owner));
     let steps = vec![
-        StepOutcome::Done(Done::Read(in_process(number, pids[0]))),
+        StepOutcome::Done(Done::Read(in_process(number, owners[0]))),
         StepOutcome::Done(Done::Ancestors(Ancestry {
             ancestors: ancestors.collect(),
             end: WalkEnd::Top,
@@ -108,7 +127,7 @@ fn layers(rig: &mut Rig) -> Stack {
 
 /// What a focus's commit does, with the stack it tells, if any, in order
 /// with the cut, and, when it replaces a focus, the cancel of its watch.
-fn committed(profiles: Option<&str>, replaces: bool) -> Vec<String> {
+pub(super) fn committed(profiles: Option<&str>, replaces: bool) -> Vec<String> {
     let mut did = vec![
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -122,15 +141,10 @@ fn committed(profiles: Option<&str>, replaces: bool) -> Vec<String> {
 
 /// A rig with a profile for each of `apps`, named after it, and the
 /// programs 50 to 53 told: notepad, explorer, notepad again and wordpad.
-fn with_programs(apps: &[(&str, Profile)]) -> (Rig, RequestNumber) {
+pub(super) fn with_programs(apps: &[(&str, Profile)]) -> (Rig, RequestNumber) {
     let (mut rig, follow) = rig();
-    for (pid, identity) in [
-        (50, "notepad"),
-        (51, "explorer"),
-        (52, "Notepad"),
-        (53, "wordpad"),
-    ] {
-        process(&mut rig, follow, pid, identity).nothing();
+    for (pid, _) in [NOTEPAD, EXPLORER, NOTEPAD_TOO, WORDPAD] {
+        process(&mut rig, follow, pid);
     }
     let apps: Vec<_> = apps
         .iter()
@@ -213,7 +227,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
         ["profiles mine"]
     );
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50]),
+        commit(&mut rig, follow, 1, &[NOTEPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -251,7 +265,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
     );
     // So in WordPad its own profile's value is read.
     assert_eq!(
-        commit(&mut rig, follow, 2, &[53]),
+        commit(&mut rig, follow, 2, &[WORDPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -278,7 +292,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
         ["profiles wordpad"]
     );
     assert_eq!(
-        commit(&mut rig, follow, 3, &[51]),
+        commit(&mut rig, follow, 3, &[EXPLORER]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -300,14 +314,14 @@ fn every_entry_of_the_line_names_a_layer_the_focuss_program_first_each_once() {
         ("explorer", words(TypingEcho::Off)),
     ]);
     // Notepad, in Explorer, in another Notepad process.
-    let did = commit(&mut rig, follow, 1, &[50, 51, 52]);
+    let did = commit(&mut rig, follow, 1, &[NOTEPAD, EXPLORER, NOTEPAD_TOO]);
     assert_eq!(did, committed(Some("profiles notepad explorer"), false));
     assert_eq!(
         rig.read(|core| core.setting::<SpeakTypedWords>()),
         TypingEcho::Always
     );
     // Explorer, in Notepad: the line's order decides.
-    let did = commit(&mut rig, follow, 2, &[51, 50]);
+    let did = commit(&mut rig, follow, 2, &[EXPLORER, NOTEPAD]);
     assert_eq!(did, committed(Some("profiles explorer notepad"), true));
     assert_eq!(
         rig.read(|core| core.setting::<SpeakTypedWords>()),
@@ -321,15 +335,15 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
         ("cmd", words(TypingEcho::Always)),
         ("conhost", words(TypingEcho::Off)),
     ]);
-    process(&mut rig, follow, 70, "conhost").nothing();
-    process(&mut rig, follow, 71, "cmd").nothing();
+    process(&mut rig, follow, 70);
+    process(&mut rig, follow, 71);
     // The console host serves the window; Windows names cmd its owner.
     assert_eq!(
         focuses(&mut rig, follow, 1, 1),
         ["ask Listener Read Ancestors"]
     );
-    let mut read = in_process(1, 70);
-    read.window.program = ProgramOf::Owner(Pid(71));
+    let mut read = in_process(1, (70, "conhost"));
+    read.window.program = ProgramOf::Owner(program((71, "cmd")));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
         StepOutcome::Done(Done::Ancestors(Ancestry {
@@ -353,11 +367,14 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
 fn two_processes_under_one_name_share_its_trigger() {
     let (mut rig, follow) = with_programs(&[("notepad", words(TypingEcho::Always))]);
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50]),
+        commit(&mut rig, follow, 1, &[NOTEPAD]),
         committed(Some("profiles notepad"), false)
     );
     // The other Notepad process: the stack is the same, and not told again.
-    assert_eq!(commit(&mut rig, follow, 2, &[52]), committed(None, true));
+    assert_eq!(
+        commit(&mut rig, follow, 2, &[NOTEPAD_TOO]),
+        committed(None, true)
+    );
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
 }
 
@@ -368,7 +385,7 @@ fn a_process_id_used_again_enters_its_new_names_trigger() {
         ("calc", words(TypingEcho::Off)),
     ]);
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50]),
+        commit(&mut rig, follow, 1, &[NOTEPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -379,21 +396,43 @@ fn a_process_id_used_again_enters_its_new_names_trigger() {
     );
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     exited(&mut rig, follow, 50);
-    process(&mut rig, follow, 50, "calc").nothing();
-    let did = commit(&mut rig, follow, 2, &[50]);
+    process(&mut rig, follow, 50);
+    let did = commit(&mut rig, follow, 2, &[(50, "calc")]);
     assert_eq!(did, committed(Some("profiles calc"), true));
 }
 
 #[test]
-fn a_program_whose_name_was_never_told_enters_none() {
+fn a_program_whose_name_was_not_read_enters_none() {
     let (mut rig, follow) = with_programs(&[("notepad", words(TypingEcho::Always))]);
-    // Process 54 is never told; 55 is told with no name, as one Windows lets
-    // no one open. The program whose reader told the focus, 40, is Notepad,
-    // which names neither window.
-    process(&mut rig, follow, 55, "").nothing();
-    process(&mut rig, follow, 40, "notepad").nothing();
-    let did = commit(&mut rig, follow, 1, &[54, 55]);
-    assert_eq!(did, committed(None, false));
+    // The focus's window's owner could not be read, and its ancestor's is
+    // one Windows lets no one open, so its name was not read. The program
+    // whose reader told the focus, 40, is Notepad, which names neither.
+    assert_eq!(
+        focuses(&mut rig, follow, 1, 1),
+        ["ask Listener Read Ancestors"]
+    );
+    let mut read = in_process(1, (54, ""));
+    read.window.program = ProgramOf::Unreadable;
+    let mut ancestor = in_process(11, (55, ""));
+    let unopenable = ProcessKey::Unopenable(Pid(55));
+    ancestor.window.process = ServedBy::Process(unopenable);
+    ancestor.window.program = ProgramOf::Owner(Program {
+        key: unopenable,
+        name: AppName::NotRead,
+    });
+    let steps = vec![
+        StepOutcome::Done(Done::Read(read)),
+        StepOutcome::Done(Done::Ancestors(Ancestry {
+            ancestors: vec![ancestor],
+            end: WalkEnd::Top,
+            probes: Vec::new(),
+        })),
+    ];
+    assert_eq!(
+        rig.answer(Peer::Listener, Outcome::Result(Results { steps })),
+        ["ask 40 Read"]
+    );
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
     assert_eq!(layers(&mut rig), stack(&[]));
 }
 
@@ -401,7 +440,7 @@ fn a_program_whose_name_was_never_told_enters_none() {
 fn a_profile_stays_in_force_after_its_process_ends_until_the_next_commit() {
     let (mut rig, follow) = with_programs(&[("notepad", words(TypingEcho::Always))]);
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50]),
+        commit(&mut rig, follow, 1, &[NOTEPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -412,7 +451,7 @@ fn a_profile_stays_in_force_after_its_process_ends_until_the_next_commit() {
     );
     exited(&mut rig, follow, 50);
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
-    let did = commit(&mut rig, follow, 2, &[51]);
+    let did = commit(&mut rig, follow, 2, &[EXPLORER]);
     assert_eq!(did, committed(Some("profiles "), true));
     assert_eq!(layers(&mut rig), stack(&[]));
 }
@@ -424,7 +463,7 @@ fn a_fixture_commit_names_no_program() {
         ("wordpad", words(TypingEcho::Off)),
     ]);
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50]),
+        commit(&mut rig, follow, 1, &[NOTEPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -433,10 +472,10 @@ fn a_fixture_commit_names_no_program() {
             "cut"
         ]
     );
-    // A window of WordPad's, whose name only the program record holds.
-    let wordpad = verbatim_model::request::NodeWindow {
-        process: Some(Pid(53)),
-        program: ProgramOf::Owner(Pid(53)),
+    // A window of WordPad's, whose name its reader read.
+    let wordpad = verbatim_model::peer::NodeWindow {
+        process: ServedBy::Process(program(WORDPAD).key),
+        program: ProgramOf::Owner(program(WORDPAD)),
         ..verbatim_model::peer::fixtures::window(2)
     };
     assert_eq!(
@@ -454,7 +493,7 @@ fn with_verbatim() -> (Rig, RequestNumber) {
         ("notepad", words(TypingEcho::Always)),
         ("verbatim", words(TypingEcho::Off)),
     ]);
-    process(&mut rig, follow, 60, "verbatim").nothing();
+    process(&mut rig, follow, 60);
     (rig, follow)
 }
 
@@ -466,7 +505,7 @@ fn hold(rig: &mut Rig) -> Hold {
 fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
     let (mut rig, follow) = with_verbatim();
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50, 51]),
+        commit(&mut rig, follow, 1, &[NOTEPAD, EXPLORER]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -476,7 +515,10 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
         ]
     );
     // The settings window, opened from Notepad, keeps Notepad's profile.
-    assert_eq!(commit(&mut rig, follow, 2, &[60]), committed(None, true));
+    assert_eq!(
+        commit(&mut rig, follow, 2, &[VERBATIM]),
+        committed(None, true)
+    );
     let held = Hold::Held {
         names: vec![told("notepad"), told("explorer")],
         say_all: false,
@@ -485,7 +527,7 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     // Another of its windows keeps the hold.
     assert_eq!(
-        commit(&mut rig, follow, 3, &[60, 60]),
+        commit(&mut rig, follow, 3, &[VERBATIM, VERBATIM]),
         committed(None, true)
     );
     assert_eq!(hold(&mut rig), held);
@@ -495,7 +537,7 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
 fn leaving_verbatims_windows_returns_to_the_lines_layers() {
     let (mut rig, follow) = with_verbatim();
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50]),
+        commit(&mut rig, follow, 1, &[NOTEPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -505,7 +547,7 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
         ]
     );
     assert_eq!(
-        commit(&mut rig, follow, 2, &[60]),
+        commit(&mut rig, follow, 2, &[VERBATIM]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -514,7 +556,7 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
             "cancel 40 Withdrawn"
         ]
     );
-    let did = commit(&mut rig, follow, 3, &[51]);
+    let did = commit(&mut rig, follow, 3, &[EXPLORER]);
     assert_eq!(did, committed(Some("profiles "), true));
     assert_eq!(hold(&mut rig), Hold::FromLine);
     assert_eq!(layers(&mut rig), stack(&[]));
@@ -523,12 +565,12 @@ fn leaving_verbatims_windows_returns_to_the_lines_layers() {
 #[test]
 fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_line() {
     let (mut rig, follow) = with_verbatim();
-    let did = commit(&mut rig, follow, 1, &[60]);
+    let did = commit(&mut rig, follow, 1, &[VERBATIM]);
     assert_eq!(did, committed(Some("profiles verbatim"), false));
     assert_eq!(hold(&mut rig), Hold::FromLine);
     // And a second there still takes the line.
     assert_eq!(
-        commit(&mut rig, follow, 2, &[60, 50]),
+        commit(&mut rig, follow, 2, &[VERBATIM, NOTEPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -576,7 +618,7 @@ fn say_alls_trigger_is_held_the_same_way() {
 fn the_hold_takes_whether_say_all_reads_from_its_record() {
     let (mut rig, follow) = with_verbatim();
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50]),
+        commit(&mut rig, follow, 1, &[NOTEPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -589,7 +631,7 @@ fn the_hold_takes_whether_say_all_reads_from_its_record() {
     // Its settings window, opened from Notepad as say-all reads, whose
     // commit's cut then stops it.
     assert_eq!(
-        commit(&mut rig, follow, 2, &[60]),
+        commit(&mut rig, follow, 2, &[VERBATIM]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
@@ -612,7 +654,7 @@ fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_profile() {
         Profile::default().with::<MultiPressTimeout>(Duration::from_millis(900)),
     )]);
     assert_eq!(
-        commit(&mut rig, follow, 1, &[50]),
+        commit(&mut rig, follow, 1, &[NOTEPAD]),
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",

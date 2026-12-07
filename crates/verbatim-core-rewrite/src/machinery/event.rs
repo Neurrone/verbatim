@@ -5,7 +5,7 @@
 //! [`Cx::read_event`]: crate::Cx::read_event
 
 use verbatim_model::event_kind::EventKind;
-use verbatim_model::peer::{Checked, IdRef, Identity, Program, Tell, Time, Token, Told};
+use verbatim_model::peer::{Checked, IdRef, Identity, ProcessKey, Tell, Time, Token, Told};
 use verbatim_model::property::PropertyValues;
 use verbatim_model::request::MsaaIds;
 use verbatim_model::tell::{Payload, TellWindow};
@@ -14,7 +14,7 @@ use verbatim_model::tell::{Payload, TellWindow};
 #[derive(Debug)]
 pub struct Event<O = EventObject> {
     kind: EventKind,
-    program: Program,
+    program: ProcessKey,
     window: TellWindow,
     at: Time,
     cached: PropertyValues,
@@ -67,7 +67,7 @@ impl<O> Event<O> {
 
     /// The program whose object it names.
     #[must_use]
-    pub const fn program(&self) -> Program {
+    pub const fn program(&self) -> ProcessKey {
         self.program
     }
 

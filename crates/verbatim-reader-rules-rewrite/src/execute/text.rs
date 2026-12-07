@@ -4,12 +4,12 @@
 
 use std::cmp::Ordering;
 
+use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::{
     CaretAt, Chunk, Chunks, Done, HeldSelection, Missing, Moved, Op, Order, Point, PointOf,
     RangeText, StepRefusal, Through, VisibleText,
 };
 use verbatim_model::peer::{Id, IdRef, Time};
-use verbatim_model::request::NodeWindow;
 use verbatim_model::{TerminalText, TextUnit};
 
 use super::{Answered, GONE, Segment, UNSUPPORTED, Unanswered};
@@ -246,7 +246,7 @@ impl<P: Platform> Segment<'_, P> {
                     found.points.push((of, id));
                 }
                 let chunks = read.units.into_iter();
-                let chunks = chunks.map(|unit| self.chunk(window, step.unit, unit));
+                let chunks = chunks.map(|unit| self.chunk(window.clone(), step.unit, unit));
                 Done::ReadText(Chunks {
                     moved: read.moved,
                     chunks: chunks.collect(),
@@ -273,7 +273,7 @@ impl<P: Platform> Segment<'_, P> {
             (Op::Select(_), Raw::Select(began)) => Done::Select(began),
             (Op::Visible(_), Raw::Visible(read)) => {
                 let shown = TerminalText::unpadded(&read.text);
-                let (start_id, start) = self.anchor(window, place(read.start));
+                let (start_id, start) = self.anchor(window.clone(), place(read.start));
                 let (end_id, end) = self.anchor(window, place(read.end));
                 found.points = vec![
                     (PointOf::VisibleStart, start_id),
@@ -288,7 +288,7 @@ impl<P: Platform> Segment<'_, P> {
                 })
             }
             (Op::Move(_), Raw::Move(read)) => {
-                let (_, from) = self.anchor(window, place(read.from));
+                let (_, from) = self.anchor(window.clone(), place(read.from));
                 let (id, to) = self.anchor(window, place(read.to));
                 found.points.push((PointOf::Moved, id));
                 found.holds = read.moved != 0;
@@ -339,12 +339,12 @@ impl<P: Platform> Segment<'_, P> {
         read: CaretRead<P::Range>,
         found: &mut Found,
     ) -> CaretAt {
-        let (caret, caret_ref) = self.anchor(window, place(read.caret.clone()));
+        let (caret, caret_ref) = self.anchor(window.clone(), place(read.caret.clone()));
         let mut ids = (caret, caret);
         let mut selection = None;
         if let Some((end, at_text_start)) = read.ends {
-            let (start_id, start) = self.anchor(window, place(read.caret));
-            let (end_id, end) = self.anchor(window, place(end));
+            let (start_id, start) = self.anchor(window.clone(), place(read.caret));
+            let (end_id, end) = self.anchor(window.clone(), place(end));
             ids = (start_id, end_id);
             selection = Some(HeldSelection {
                 start,

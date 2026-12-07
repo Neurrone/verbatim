@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::message::ToPeer;
-use verbatim_model::peer::{ProcessKey, Time};
+use verbatim_model::peer::{ProcessRun, Time};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{
     Inbox, PipeWriter, RootPort, Undecoded, Unsent, Woke, decode, encode,
@@ -49,7 +49,7 @@ pub enum ShellInput {
     /// What a callback heard.
     Delivered(Delivered),
     /// A process exited.
-    Exited(ProcessKey),
+    Exited(ProcessRun),
     /// What the root said is due is.
     Due,
 }
@@ -77,7 +77,7 @@ enum Item {
     Delivered(Delivered),
     /// A process's exit, told by the waiter at this place, or by the root
     /// thread itself for one that had exited.
-    Exited(Option<usize>, ProcessKey),
+    Exited(Option<usize>, ProcessRun),
 }
 
 /// Why the reader ends.
@@ -379,8 +379,8 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 Some(live) => live.lease = Leased::Dropped,
                 None => defect("the abandonment of a worker the shell has no channel for"),
             },
-            Effect::Await(key) => {
-                if let Err(error) = self.waiters.await_exit(key) {
+            Effect::Await(run) => {
+                if let Err(error) = self.waiters.await_exit(run) {
                     tracing::error!(target: DEFECT_TARGET, %error,
                         "a process's exit cannot be waited for");
                 }
@@ -478,7 +478,7 @@ fn exit_code(ending: &Ending) -> u32 {
 mod tests {
     use std::io::Write as _;
     use verbatim_model::Pid;
-    use verbatim_model::peer::{ProcessKey, Time};
+    use verbatim_model::peer::{ProcessRun, Time};
 
     use verbatim_process::overlapped::{End, Flow, pipe};
     use verbatim_process::transport::{BlockingWriter, put_frame};
@@ -525,11 +525,11 @@ mod tests {
                 pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
             let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
-            let key = ProcessKey {
+            let run = ProcessRun {
                 pid: Pid(4),
-                created: None,
+                created: 1,
             };
-            shell.inbox.send(Item::Exited(None, key)).expect("queued");
+            shell.inbox.send(Item::Exited(None, run)).expect("queued");
             let mut root = Overdue::default();
             while !root.stepped.contains(&"exited") {
                 shell.turn(&mut root).expect("a turn");

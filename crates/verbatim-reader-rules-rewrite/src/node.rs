@@ -4,9 +4,10 @@
 use verbatim_model::request::ProviderAnswer;
 
 use verbatim_model::peer::batch::{Known, Redirect, Relation, Route, Verdict, WalkEnd, WindowOf};
+use verbatim_model::peer::{NodeWindow, ProgramOf, ServedBy};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{HeldIds, MsaaIds, NodeWindow, Probe, ProgramOf, RouteStep};
-use verbatim_model::{Backend, WindowHandle};
+use verbatim_model::request::{HeldIds, MsaaIds, Probe, RouteStep};
+use verbatim_model::{Backend, Pid, WindowHandle};
 
 use crate::arena::{Arena, Held, Names, Node, Still, WindowNode};
 use crate::platform::{Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk};
@@ -108,7 +109,9 @@ pub(crate) fn top<P: Platform>(
     above.or_else(|| platform.desktop().filter(|desktop| *desktop == window))
 }
 
-/// A window's place among others, and its class.
+/// A window's place among others, and its class, with the process that
+/// serves it and its program each read as a message names it: once when they
+/// are the same process, as for every window but a console's.
 ///
 /// # Errors
 ///
@@ -116,18 +119,36 @@ pub(crate) fn top<P: Platform>(
 pub fn place<P: Platform>(platform: &mut P, handle: WindowHandle) -> Call<(NodeWindow, String)> {
     let facts = platform.window(handle).ok_or(CallError::Gone)?;
     let mut above = |which| top(platform, handle, which).ok_or(CallError::Gone);
+    let top_level = above(Ancestor::Root)?;
+    let root_owner = above(Ancestor::RootOwner)?;
+    let program = facts.program.and_then(|pid| platform.program(pid));
+    let process = match facts.process {
+        Some(pid) if facts.program == Some(pid) => {
+            program.as_ref().map_or(ServedBy::Unreadable, |program| {
+                ServedBy::Process(program.key)
+            })
+        }
+        process => served(platform, process),
+    };
     let window = NodeWindow {
         handle,
-        top_level: above(Ancestor::Root)?,
-        root_owner: above(Ancestor::RootOwner)?,
+        top_level,
+        root_owner,
         desktop: platform.desktop() == Some(handle),
-        process: facts.process,
-        program: facts
-            .program
-            .map_or(ProgramOf::Unreadable, ProgramOf::Owner),
+        process,
+        program: program.map_or(ProgramOf::Unreadable, ProgramOf::Owner),
         thread: facts.thread,
     };
     Ok((window, facts.class))
+}
+
+/// The process `process` names as a message names it: unreadable when
+/// Windows named none or it had ended.
+pub(crate) fn served<P: Platform>(platform: &mut P, process: Option<Pid>) -> ServedBy {
+    let program = process.and_then(|pid| platform.program(pid));
+    program.map_or(ServedBy::Unreadable, |program| {
+        ServedBy::Process(program.key)
+    })
 }
 
 /// An element's nearest window, `None` when it is in none
@@ -235,7 +256,11 @@ impl<P: Platform> Finder<'_, P> {
         self.still_at(&window.window, &window.class)?;
         let ids = client_ids(window.window.handle);
         let object = Object::Msaa(self.platform.object(ids)?);
-        Ok(Node::read(object, window.window, window.class.clone()))
+        Ok(Node::read(
+            object,
+            window.window.clone(),
+            window.class.clone(),
+        ))
     }
 
     /// The MSAA object `ids` names, redirected as `redirect` says.
@@ -606,7 +631,8 @@ impl<P: Platform> Finder<'_, P> {
                 Parent::Top => return Ok((above, WalkEnd::Top)),
                 Parent::Msaa(at) | Parent::Plain(at) => {
                     let facts = self.platform.window(*at);
-                    (facts.and_then(|facts| facts.process), false)
+                    let process = facts.and_then(|facts| facts.process);
+                    (served(self.platform, process), false)
                 }
             };
             if desktop {

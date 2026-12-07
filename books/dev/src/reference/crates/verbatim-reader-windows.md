@@ -128,10 +128,10 @@ under the refusing gate (`Refusing`, a call gate whose charge is always
 dead), with the listener's `WinEvent` kinds over the desktop or an outpost's
 windows' destruction on its application.
 
-The `waiter` module's `Waiters`, on the root thread, open each process the
-root awaits and hand its handle to a waiter thread with room, which waits on
-up to 63 and tells each exit; one that has exited already, or whose id names
-a later process, is told at once.
+The `waiter` module's `Waiters`, on the root thread, open each run
+(`ProcessRun`) the root awaits and hand its handle to a waiter thread with
+room, which waits on up to 63 and tells each exit; one that has exited
+already, or whose id names a later process, is told at once.
 
 ## The shell and the executables
 

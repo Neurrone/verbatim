@@ -4,8 +4,8 @@
 //! job waits for, and which calls are in the way of a newer one
 //! (`docs/design/rewrite/design.md`, "The front window").
 
+use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{CancelReason, RequestNumber, Time, Unanswered};
-use verbatim_model::request::NodeWindow;
 use verbatim_model::{HANDLING_DEADLINE, WindowHandle};
 
 use super::{CHECK, Decision, Effect, Shared};
@@ -113,8 +113,8 @@ impl Shared {
             let why = Unanswered::NotResponding.into();
             self.withdraw(number, CancelReason::Withdrawn, why);
         }
-        let focus = self.core.focus.window().copied();
-        self.give_up(in_use, focus);
+        let focus = self.core.focus.window().cloned();
+        self.give_up(in_use, focus.clone());
         let Some(in_use) = in_use else {
             return;
         };

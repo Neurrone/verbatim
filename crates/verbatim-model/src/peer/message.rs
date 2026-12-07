@@ -11,6 +11,7 @@ use verbatim_names_ids::NamesIds;
 use super::batch::{Batch, Results};
 use super::ids::{Id, NamesIds, Object, PeerGeneration, names_no_ids};
 use super::position::Position;
+use super::program::{NonEmpty, ProcessKey, ProcessRun};
 use super::tell::Tell;
 use crate::{Pid, UtteranceId};
 
@@ -37,6 +38,10 @@ pub enum ToPeer {
     Cancel(Cancel),
     /// The held view alone, once Core has stepped a reader's whole window.
     Ack(HeldView),
+    /// Of the listener: watch each of these runs for its exit, which is told
+    /// as `ProcessExited`, at once for one already gone
+    /// (`docs/design/protocol.md`, change 4).
+    Watch(NonEmpty<ProcessRun>),
 }
 
 /// A request.
@@ -77,32 +82,20 @@ pub enum Asked {
 pub enum Role {
     /// The focus listener.
     Listener,
-    /// The outpost of one application.
-    Outpost(Pid),
+    /// The outpost of one run of an application.
+    Outpost(ProcessRun),
 }
 
 impl Role {
-    /// The program it reads; `None` for the listener, which reads them all.
+    /// The program whose objects it reads, each in its turn; `None` for the
+    /// listener, which reads them all. It is not its window's process, which
+    /// differs for a console, so only a reader's role and an event give one.
     #[must_use]
-    pub const fn program(self) -> Option<Program> {
+    pub const fn program(self) -> Option<ProcessKey> {
         match self {
             Self::Listener => None,
-            Self::Outpost(pid) => Some(Program(pid)),
+            Self::Outpost(run) => Some(ProcessKey::Run(run)),
         }
-    }
-}
-
-/// The program whose objects a reader reads, each in its turn. It is not its
-/// window's process, which differs for a console, so only a reader's role and
-/// an event give one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Program(pub(super) Pid);
-
-impl Program {
-    /// The process whose reader reads it, which a question asks.
-    #[must_use]
-    pub const fn process(self) -> Pid {
-        self.0
     }
 }
 
@@ -227,63 +220,18 @@ pub enum AbortedBy {
     Focus,
 }
 
-/// A process. Windows gives an ended one's id to a later one, which its
-/// creation time tells apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProcessKey {
-    /// Its id.
-    pub pid: Pid,
-    /// When Windows says it was created, in Windows' own count; `None` for
-    /// one that Windows lets no one open, whose exit is never told.
-    pub created: Option<u64>,
-}
-
-impl ProcessKey {
-    /// The process `pid`, as Windows says of it.
-    #[must_use]
-    pub const fn of(pid: Pid, running: &Running) -> Self {
-        let created = match running {
-            Running::Opened { created, .. } => Some(*created),
-            Running::Unopenable => None,
-        };
-        Self { pid, created }
-    }
-}
-
-/// What Windows says of a process that had not ended as a reader met it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Running {
-    /// It opened.
-    Opened {
-        /// When Windows says it was created, in Windows' own count.
-        created: u64,
-        /// Its executable's name, such as `explorer`.
-        identity: String,
-    },
-    /// Windows lets no one open it, or a read of it failed while it may
-    /// run, so its exit is never told and its name is not read.
-    Unopenable,
-}
-
 /// An item of a standing request.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Item {
     /// Of a follow: an event.
     Event(Box<Tell>),
-    /// Of the desktop's follow: a process, before the first event naming
-    /// it.
-    Process {
-        /// The process.
-        pid: Pid,
-        /// What Windows says of it.
-        running: Running,
-    },
-    /// Of the desktop's follow: a process exited, told before any item of a
-    /// later one with its id.
-    ProcessExited {
-        /// The process.
-        pid: Pid,
-    },
+    /// Of the desktop's follow: a program, before the first message naming
+    /// it, as the listener's record of its process is made or changes to a
+    /// later run.
+    Process(ProcessKey),
+    /// Of the desktop's follow: a watched run exited, told only from its
+    /// wait or its watch's open.
+    ProcessExited(ProcessRun),
     /// Of a `Serve`: the process started.
     Started {
         /// The process.
@@ -315,7 +263,7 @@ impl Answer {
     pub fn parse(
         mut self,
         of: PeerGeneration,
-        about: Option<Program>,
+        about: Option<ProcessKey>,
         brought: &mut Vec<Weak<Object>>,
     ) -> Self {
         let program = match &self.part {
@@ -334,7 +282,7 @@ names_no_ids!(
     EndReason,
     ItemSeq,
     ProcessKey,
+    ProcessRun,
     Refusal,
-    Running,
     UtteranceId
 );

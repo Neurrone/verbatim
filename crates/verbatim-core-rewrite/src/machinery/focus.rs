@@ -27,13 +27,14 @@ use verbatim_model::peer::{
     AfterKey, Answers, Asks, Checked, Handle, IdRef, Identity, Node, NotRead, Object,
     PeerGeneration, Plan, Token, Unanswered,
 };
+use verbatim_model::peer::{NodeWindow, ProcessKey, ProgramOf};
 use verbatim_model::peer::{property_set, props};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_model::property::{PropertyAnswer, PropertyValues};
-use verbatim_model::request::{FollowGroup, MsaaIds, NodeWindow, Probe, ProgramOf};
+use verbatim_model::request::{FollowGroup, MsaaIds, Probe};
 use verbatim_model::tell::Read;
 use verbatim_model::tell::TellWindow;
-use verbatim_model::{Backend, Pid, Role, State, UtteranceId, WindowHandle};
+use verbatim_model::{Backend, Role, State, UtteranceId, WindowHandle};
 
 use super::commands::LineNode;
 use super::commands::{self, SayAllAtPress};
@@ -986,8 +987,9 @@ struct Commit<E = LineEntry> {
 }
 
 impl Commit<Unnamed> {
-    /// Names each entry's program by `name`, from its window's process.
-    fn named(self, name: impl Fn(ProgramOf) -> AppName) -> Commit {
+    /// Names each entry's program as its answer read it
+    /// (`docs/design/protocol.md`, change 19).
+    fn named(self) -> Commit {
         let Self {
             focus,
             walked,
@@ -997,7 +999,10 @@ impl Commit<Unnamed> {
         let entry = |unnamed: Unnamed| {
             // The window's program, a console window's client, as NVDA
             // names it, not its serving process, which routes requests.
-            let app = name(unnamed.window.program);
+            let app = match &unnamed.window.program {
+                ProgramOf::Owner(program) => program.name.clone(),
+                ProgramOf::Unreadable | ProgramOf::NotRead => AppName::NotRead,
+            };
             LineEntry::new(unnamed, app)
         };
         let walked = walked.into_iter();
@@ -1019,14 +1024,13 @@ struct Lent {
 
 impl Shared {
     /// Commits the focus, found as `node` or not, with its watch and no
-    /// review position, naming each entry's program from the program
-    /// record.
+    /// review position, naming each entry's program as its answer read it.
     fn commit_focus(
         &mut self,
         node: Option<IdRef<Node>>,
         commit: Commit<Unnamed>,
     ) -> (Lent, Vec<UtteranceId>) {
-        let commit = commit.named(|process| self.app_name(process));
+        let commit = commit.named();
         let generation = self.core.focus.next();
         let reach = match node {
             Some(node) => {
@@ -1144,7 +1148,7 @@ impl crate::Core {
         let read = read.expect("every property answered");
         // Core holds no program's name, and no listener told this
         // window's: it names none.
-        let app = AppName::NotTold;
+        let app = AppName::NotRead;
         let unnamed = Unnamed {
             identity: None,
             window,
@@ -1394,7 +1398,7 @@ property_set! {
 
 /// A UI Automation focus.
 async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Result<(), GaveUp> {
-    let process = event.program().process();
+    let process = event.program();
     // Whether this job ran the committed focus's waiting watch items: once
     // at most, so a pumped item that moves the focus starts it again once.
     let mut pumped = false;
@@ -1529,7 +1533,7 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
 /// An MSAA focus (`IAccessibleHandler/__init__.py` 692 to 787).
 // TODO(port): the SDM and Java rules (707 to 734).
 async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), GaveUp> {
-    let process = event.program().process();
+    let process = event.program();
     // A focus in a UI Automation window is not NVDA's (576 to 582): the
     // window's class judged it as it arrived, and a verdict, or a probe
     // where none stands, judges it now.
@@ -1626,7 +1630,11 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
 /// Whether an ancestor of `node` above those its walk read is focused: the
 /// walk met the line held, whose states were read at their commit, so they
 /// are read again, live, to the first focused one or the top.
-async fn focused_above(cx: &mut Cx, node: &IdRef<Node>, process: Pid) -> Result<bool, GaveUp> {
+async fn focused_above(
+    cx: &mut Cx,
+    node: &IdRef<Node>,
+    process: ProcessKey,
+) -> Result<bool, GaveUp> {
     let walk = Ancestors::<StatesRead> {
         subject: Subject::from(node),
         until: Vec::new(),
@@ -1659,7 +1667,7 @@ fn native(cx: &mut Cx, event: &Event) -> bool {
     if let Some(backend) = by_class(&facts.window.class, &facts.root.class) {
         return backend == Backend::Uia;
     }
-    let process = event.program().process();
+    let process = event.program();
     let window = facts.window.handle;
     let probe = event
         .checked()
@@ -1676,12 +1684,12 @@ fn native(cx: &mut Cx, event: &Event) -> bool {
 }
 
 /// The verdict on a window of a process that stands now.
-fn standing_on(core: &Core, &(process, window): &(Pid, WindowHandle)) -> Option<Backend> {
+fn standing_on(core: &Core, &(process, window): &(ProcessKey, WindowHandle)) -> Option<Backend> {
     core.applications.standing(process, window, core.now)
 }
 
 /// Writes a walk's or a tell's probes as the verdicts of `process`.
-fn write_probes(cx: &mut Cx, process: Pid, probes: Vec<Probe>) {
+fn write_probes(cx: &mut Cx, process: ProcessKey, probes: Vec<Probe>) {
     if probes.is_empty() {
         return;
     }
@@ -1784,7 +1792,9 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
     let held = cx.read(|core| core.focus.held());
     // A node's window names the process that serves it, whose verdicts
     // its walk is sent as it is asked, and which writes its probes.
-    let process = node.object().and_then(|object| object.window()?.process);
+    let process = node
+        .object()
+        .and_then(|object| object.window()?.process.key());
     let mut plan = Plan::new();
     let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
     let line = plan.add(Ancestors::<ControlRead> {
@@ -1825,7 +1835,7 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
 pub(crate) fn disturbance() -> features::Job {
     let job = crate::probe::Job::new("focus disturbance", |mut cx: Cx| async move {
         cx.change(|core| {
-            if let Some(window) = core.focus.window().copied() {
+            if let Some(window) = core.focus.window().cloned() {
                 core.commit_focus_fixture(None, window);
             }
         });

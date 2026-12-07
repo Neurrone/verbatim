@@ -180,7 +180,7 @@ pub(super) fn entry(number: u64, said: bool) -> EntryFields {
     EntryFields {
         identity: Some(format!("Identity(Element(RuntimeId([42, {number}])))")),
         window: 1,
-        app: "NotTold".to_owned(),
+        app: "NotRead".to_owned(),
         read: format!("FocusRead {{ fields: FocusReadFields {{ name: {name}, {unread} }} }}"),
         composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
         reported,
@@ -193,7 +193,7 @@ pub(super) fn fixture_entry() -> EntryFields {
     EntryFields {
         identity: None,
         window: 1,
-        app: "NotTold".to_owned(),
+        app: "NotRead".to_owned(),
         read: format!("FocusRead {{ fields: FocusReadFields {{ {unread} }} }}"),
         composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
         reported: NEVER_SAID.to_owned(),
@@ -482,7 +482,7 @@ fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_line() {
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     let detached = Held {
         detached: true,
@@ -501,7 +501,7 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     rig.ready(APP).nothing();
     let did = gains(&mut rig, follow, 4, (&[], WalkEnd::Met(1)), 4);
@@ -546,7 +546,7 @@ fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     assert_eq!(held(&mut rig), before);
 }
@@ -646,7 +646,7 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     let focus = focus.expect("a focus");
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     // The application's reader is run again at once.
-    let serves = ["ask Supervisor Serve Outpost(Pid(40))"];
+    let serves = ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"];
     assert_eq!(rig.pass(std::time::Duration::ZERO), serves);
     let detached = Held {
         detached: true,
@@ -720,7 +720,7 @@ fn each_commit_is_numbered_one_more_than_the_last() {
     rig.step(Input::PipeEnded(rig.generation(APP))).nothing();
     assert_eq!(
         rig.pass(std::time::Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     let detached = Held {
         detached: true,

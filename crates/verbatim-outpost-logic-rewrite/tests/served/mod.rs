@@ -237,6 +237,7 @@ impl Served {
     ) {
         let mut platform = self.bench.platform(self.now);
         let runtime_id = platform.runtime_id(&element).expect("an id");
+        let program = platform.program(Pid(8120));
         self.input(Input::Heard(
             request(follow),
             TellWindow::NoWindow,
@@ -244,7 +245,7 @@ impl Served {
                 about: About {
                     kind,
                     process: Pid(8120),
-                    running: None,
+                    program,
                     thread: std::num::NonZeroU32::new(8124),
                     at: Time(self.now),
                     hung,

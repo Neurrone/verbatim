@@ -156,7 +156,7 @@ pub fn answer<M: Programs>(
         stopped,
         ..
     } = ran;
-    let taken = segment.take_program_reads(platform, &of, (first, last), reads, stopped.is_some());
+    let taken = segment.take_program_reads(&of, (first, last), reads, stopped.is_some());
     if let Err(misread) = taken {
         tracing::error!(target: DEFECT_TARGET, ?misread,
             "a program's reads are not of its steps; its steps run by calls");

@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::{Id, Keeper};
-use verbatim_model::request::NodeWindow;
 
 use crate::crew::WorkerId;
 use crate::platform::{Platform, Transit};
@@ -131,7 +131,7 @@ impl<P: Platform> Clone for Node<P> {
     fn clone(&self) -> Self {
         Self {
             object: self.object.clone(),
-            window: self.window,
+            window: self.window.clone(),
             still: self.still.clone(),
         }
     }
@@ -187,7 +187,7 @@ impl<P: Platform> Arena<P> {
         }
         let lent = names.get(&id)?;
         let element = lent.element.clone().arrive();
-        Some(Held::Node(Node::lent(element, lent.window)))
+        Some(Held::Node(Node::lent(element, lent.window.clone())))
     }
 
     /// Releases the objects `ids` name.

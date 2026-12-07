@@ -12,10 +12,11 @@ use super::batch::{
 use super::failure::StepFailed;
 use super::identity::Identity;
 use super::ids::{IdRef, Node};
+use super::program::NodeWindow;
 use super::set::PropertySet;
 use crate::ActionName;
 use crate::property::PropertyId;
-use crate::request::{NodeWindow, Probe};
+use crate::request::Probe;
 
 pub use super::batch::{
     Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,

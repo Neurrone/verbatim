@@ -601,7 +601,6 @@ fn a_follow_whose_node_has_gone_ends_as_not_there() {
 fn an_outpost_follows_no_desktop() {
     let desktop = Followed::Desktop {
         filters: Filters::default(),
-        known: Vec::new(),
     };
     let follow = |of| vec![step(Op::Follow(Box::new(Follow { of })))];
     let mut served = Served::new(0);

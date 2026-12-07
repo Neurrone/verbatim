@@ -19,7 +19,7 @@ use verbatim_model::peer::batch::{Batch, BatchStep, Done, Op, StepOutcome};
 use verbatim_model::peer::fixtures::{request, text};
 use verbatim_model::peer::{
     Answer, Ask, Asked, Bound, Cancel, CancelReason, Handled, HeldView, Id, Outcome as Ending,
-    Part, Position, ProcessKey, RequestNumber, ToPeer,
+    Part, Position, ProcessRun, RequestNumber, ToPeer,
 };
 use verbatim_model::request::FollowGroup;
 use verbatim_world::format::ElementId;
@@ -46,7 +46,7 @@ pub enum Did {
     /// This worker was abandoned to its call.
     Abandoned(u64),
     /// This process's exit is awaited.
-    Awaits(ProcessKey),
+    Awaits(ProcessRun),
     /// This was logged.
     Logged(&'static str),
 }

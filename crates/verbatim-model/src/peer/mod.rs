@@ -12,6 +12,7 @@ pub mod ids;
 pub mod message;
 pub mod plan;
 pub mod position;
+mod program;
 pub mod set;
 pub mod step;
 pub mod tell;
@@ -27,10 +28,12 @@ pub use ids::{
 };
 pub use message::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, EndReason, Handled, HeldView, Item,
-    ItemSeq, Outcome, Part, ProcessKey, Program, Refusal, RequestNumber, Role, Running, Time,
-    ToPeer,
+    ItemSeq, Outcome, Part, Refusal, RequestNumber, Role, Time, ToPeer,
 };
 pub use plan::{AfterKey, Answers, Asks, Handle, Misread, Plan};
 pub use position::{Counted, Position, WINDOW};
+pub use program::{
+    AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
+};
 pub use set::{PropertySet, property_set, props};
 pub use tell::{Checked, Kept, MergeKey, Merged, Tell, Told};

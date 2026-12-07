@@ -169,7 +169,7 @@ Public API:
   with a call's error, and `wait_any(wake, processes)`, which waits on a
   `Wake` and up to `MOST_WAITED` (63) processes. The readers tell a
   process whose read failed as one they cannot open
-  (`verbatim_model::peer::Running::Unopenable`), whose exit is never told.
+  (`verbatim_model::peer::ProcessKey::Unopenable`), whose exit is never told.
 
 Tests: the window queries against message-only windows this test
 process makes, on one thread and on two, and the console tests against a

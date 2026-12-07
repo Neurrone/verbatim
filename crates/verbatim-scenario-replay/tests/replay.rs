@@ -16,7 +16,7 @@
     clippy::unwrap_used
 )]
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -25,11 +25,13 @@ use verbatim_core_rewrite::probe::Focused;
 use verbatim_core_rewrite::{Clipboard, Cx, Decision, Outcome, Span, Speech, Verdict, probe};
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{Filters, Sealed, Subject, WindowOf};
-use verbatim_model::peer::{NotRead, Tell, property_set, props, step};
+use verbatim_model::peer::{
+    NodeWindow, NotRead, ProgramOf, ServedBy, Tell, property_set, props, step,
+};
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
-use verbatim_model::request::{FollowGroup, NodeWindow};
+use verbatim_model::request::FollowGroup;
 use verbatim_model::tell::Payload;
-use verbatim_model::{Backend, FocusTextKind, KeySeq, Pid, WindowHandle};
+use verbatim_model::{Backend, FocusTextKind, KeySeq, WindowHandle};
 use verbatim_scenario_replay::report::{Run, token};
 use verbatim_scenario_replay::{Replay, SpeechMiss};
 use verbatim_world::{Deed, Miss, Missed, SimTime, What, Why};
@@ -59,7 +61,7 @@ property_set! {
 thread_local! {
     /// Notepad's window in the recording replayed last, as the job of a key
     /// can be given nothing.
-    static NOTEPAD: Cell<Option<NodeWindow>> = const { Cell::new(None) };
+    static NOTEPAD: RefCell<Option<NodeWindow>> = const { RefCell::new(None) };
 }
 
 /// A replay in which Verbatim's own commands take no key, so that a test's
@@ -80,20 +82,24 @@ fn in_front(replay: &Replay, at: u64) -> NodeWindow {
     let front = server.foreground_window(at);
     let front = front.expect("it was recorded").expect("a window");
     let facts = server.window(at, front).expect("it was recorded");
+    let process = server.process(at, facts.pid).expect("it was recorded");
+    let program = verbatim_reader_rules_rewrite::world::program(process);
     let handle = WindowHandle(front.0);
     NodeWindow {
         handle,
         top_level: handle,
         root_owner: handle,
-        process: Some(Pid(facts.pid)),
-        program: verbatim_model::request::ProgramOf::Owner(Pid(facts.pid)),
+        process: ServedBy::Process(program.key),
+        program: ProgramOf::Owner(program),
         thread: facts.tid,
         desktop: false,
     }
 }
 
 fn notepad() -> NodeWindow {
-    NOTEPAD.get().expect("a replay was made")
+    NOTEPAD
+        .with_borrow(Option::clone)
+        .expect("a replay was made")
 }
 
 /// Replays up to a time.

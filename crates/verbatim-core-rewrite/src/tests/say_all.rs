@@ -125,7 +125,7 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
     // The supervisor is asked to run the reader again, as after any end.
     assert_eq!(
         rig.pass(Duration::ZERO),
-        ["ask Supervisor Serve Outpost(Pid(40))"]
+        ["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
     );
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {

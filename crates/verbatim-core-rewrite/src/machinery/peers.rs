@@ -1,8 +1,7 @@
 //! What becomes of a peer that ended, in turn: it is run again, or forgotten
 //! with its program.
 
-use verbatim_model::Pid;
-use verbatim_model::peer::PeerGeneration;
+use verbatim_model::peer::{PeerGeneration, ProcessRun};
 
 use super::cx::Cx;
 use super::driver::Shared;
@@ -18,9 +17,9 @@ pub struct Job(pub(super) Became);
 pub(super) enum Became {
     /// This run of it ended.
     Ended(Peer, PeerGeneration),
-    /// The outpost of this program was not run, since the program is gone or
-    /// cannot be opened.
-    Gone(Pid),
+    /// The outpost of this run of a program was not run, since the run is
+    /// gone.
+    Gone(ProcessRun),
     /// Its wait to be run again is over. Its ticket is in the waiting state, so
     /// this runs only if the peer still waits.
     WaitedOut(Peer),

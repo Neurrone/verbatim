@@ -14,14 +14,14 @@ use verbatim_model::peer::batch::{Batch, Done, MOST_ABANDONED, Malformed, Result
 use verbatim_model::peer::plan::Prepared;
 use verbatim_model::peer::{
     AbortedBy, Answer, Ask, Asked, Bound, Cancel, CancelReason, Counted, EndReason, Handled,
-    HeldView, IdRef, Item, Node, Outcome, Part, PeerGeneration, ProcessKey, RequestNumber, Role,
-    Tell, Time, ToPeer, Unanswered, WINDOW,
+    HeldView, IdRef, Item, Node, NonEmpty, Outcome, Part, PeerGeneration, ProcessKey, ProcessRun,
+    RequestNumber, Role, Tell, Time, ToPeer, Unanswered, WINDOW,
 };
 use verbatim_model::property::PropertyId;
-use verbatim_model::request::{FollowGroup, ProgramOf};
+use verbatim_model::request::FollowGroup;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::tell::Payload;
-use verbatim_model::{HANDLING_DEADLINE, KeySeq, Pid, ReaderSettings, UtteranceId, WindowHandle};
+use verbatim_model::{HANDLING_DEADLINE, KeySeq, ReaderSettings, UtteranceId, WindowHandle};
 
 use super::applications;
 use super::commands::{self, Chord, Emulated, Refused, Resolved};
@@ -38,7 +38,7 @@ use super::links::{
 };
 use super::peers::{self, Became};
 use super::queue::{Front, Running, WaitPoint, Waits};
-use super::settings::{AppName, Stack};
+use super::settings::Stack;
 use super::speech::{Marked, Speech};
 use super::thing::{Reader, Thing};
 use super::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, Timers, after};
@@ -259,9 +259,6 @@ pub struct Driver {
 /// What the driver and its running job take turns to use.
 pub(super) struct Shared {
     pub(super) core: Core,
-    /// The programs a listener told of, which have not exited, with their
-    /// names. The next listener tells which of them have since.
-    programs: BTreeMap<Pid, Told>,
     notices: Receiver<Notice>,
     check: check::Next,
     wake_at: Option<Time>,
@@ -272,15 +269,6 @@ pub(super) struct Shared {
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
-}
-
-/// A program a listener told of.
-#[derive(Debug)]
-struct Told {
-    key: ProcessKey,
-    /// Its name, which the focus commit copies into each line entry of its
-    /// windows.
-    name: AppName,
 }
 
 /// Which kind of request carries an item: what decides which items it may
@@ -332,16 +320,16 @@ impl Shared {
         self.effects.push(Effect::Profiles(stack));
     }
 
-    /// The name of the program a window is of. A window whose program was
-    /// not read, or whose program no listener told, names none.
-    // TODO(port): a line an outpost read names the programs the listener
-    // told of, and the others as none, until the listener is asked for them.
-    pub(super) fn app_name(&self, program: ProgramOf) -> AppName {
-        let told = match program {
-            ProgramOf::Owner(pid) => self.programs.get(&pid),
-            ProgramOf::Unreadable | ProgramOf::NotRead => None,
+    /// Has the listener watch `runs`, if it is up. One not up is told every
+    /// run Core holds when it is (`docs/design/protocol.md`, change 4).
+    pub(super) fn watch_runs(&mut self, runs: NonEmpty<ProcessRun>) {
+        let Some(listener) = self.core.links.serving(Peer::Listener) else {
+            return;
         };
-        told.map_or(AppName::NotTold, |told| told.name.clone())
+        if self.core.links.up(listener).is_some() {
+            self.effects
+                .push(Effect::Send(listener, ToPeer::Watch(runs), None));
+        }
     }
 }
 
@@ -432,7 +420,6 @@ impl Driver {
         let (notice, notices) = channel();
         let mut shared = Shared {
             core: Core::new(now, Timers::new(notice), settings),
-            programs: BTreeMap::new(),
             notices,
             check: check::Next::None,
             wake_at: None,
@@ -755,21 +742,16 @@ impl Shared {
             (Some(Carrier::Listen), Item::Ended { utterance }) => {
                 self.core.utterances.ended(utterance);
             }
-            (Some(Carrier::Desktop), Item::Process { pid, running }) => {
-                let key = ProcessKey::of(pid, &running);
-                let name = AppName::of(&running);
-                self.programs.insert(pid, Told { key, name });
+            (Some(Carrier::Desktop), Item::Process(key)) => {
                 let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
             }
-            (Some(Carrier::Desktop), Item::ProcessExited { pid }) => {
-                self.programs.remove(&pid);
-                let dropped = applications::Job(applications::Told::Exited(pid));
+            (Some(Carrier::Desktop), Item::ProcessExited(run)) => {
+                let key = ProcessKey::Run(run);
+                let dropped = applications::Job(applications::Told::Exited(key));
                 self.queue(dropped.into());
-                let gone = Role::Outpost(pid).program();
                 for (_, up) in self.core.links.all_up() {
-                    up.withdrawn
-                        .retain(|(_, about)| Some(about.program) != gone);
+                    up.withdrawn.retain(|(_, about)| about.program != key);
                 }
             }
             (Some(carrier @ (Carrier::Desktop | Carrier::Watch)), Item::Event(tell)) => {
@@ -1022,7 +1004,9 @@ impl Shared {
                 let link = self.core.links.get(run);
                 return link.map(|_link| run).ok_or(Unanswered::NotThere);
             }
-            Reader::Program(pid) => Peer::Outpost(pid),
+            Reader::Program(ProcessKey::Run(run)) => Peer::Outpost(run),
+            // No outpost can be opened in a process no one can open.
+            Reader::Program(ProcessKey::Unopenable(_)) => return Err(Unanswered::NotThere),
             #[cfg(test)]
             Reader::Listener => Peer::Listener,
         };
@@ -1044,7 +1028,7 @@ impl Shared {
         let run = run.ok();
         let named = posed.names.iter().flatten();
         let mut own = named.filter(|object| Some(object.of()) == run);
-        let window = own.clone().find_map(|object| object.window());
+        let window = own.clone().find_map(|object| object.window().cloned());
         let link = run.and_then(|run| self.core.links.get(run));
         let role = link.and_then(|link| link.kind.peer().role());
         let program = role.and_then(Role::program);
@@ -1126,7 +1110,7 @@ impl Shared {
             mut out,
         } = unsent;
         out.sent = self.core.now;
-        let window = out.judged_by();
+        let window = out.judged_by().map(|window| window.handle);
         let held = match window {
             // The shell may refuse to send it, so it tells the peer nothing
             // for certain.
@@ -1145,7 +1129,7 @@ impl Shared {
             held,
             ask,
         };
-        let window = window.map(|window| window.handle);
+
         self.effects
             .push(Effect::Send(generation, ToPeer::Ask(ask), window));
     }
@@ -1250,6 +1234,13 @@ impl Shared {
         }
         for unsent in waiting {
             self.post(generation, unsent);
+        }
+        if self.core.links.serving(Peer::Listener) == Some(generation) {
+            // Its watch on the desktop opens before the runs it is to watch,
+            // so that each exit it tells is carried.
+            self.tell_filters();
+            let watch = applications::Job(applications::Told::Listening);
+            self.queue(watch.into());
         }
     }
 
@@ -1411,8 +1402,7 @@ impl Shared {
             return;
         }
         if told.replace(filters.clone()).is_none() {
-            let known = self.programs.values().map(|told| told.key).collect();
-            let opening = Asked::Batch(Batch::desktop(filters.clone(), known));
+            let opening = Asked::Batch(Batch::desktop(filters.clone()));
             self.post_own(listener, opening, Owner::Desktop(listener), None);
         }
         let at = after(self.core.now, HANDLING_DEADLINE);

@@ -316,7 +316,7 @@ fn a_key_goes_once_however_its_job_ends() {
         // Nor does its time running out send it again; a reader that ended
         // is run again.
         let again: &[&str] = if name == "loses its reader" {
-            &["ask Supervisor Serve Outpost(Pid(40))"]
+            &["ask Supervisor Serve Outpost(ProcessRun { pid: Pid(40), created: 1 })"]
         } else {
             &[]
         };

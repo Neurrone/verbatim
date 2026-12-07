@@ -9,8 +9,11 @@ use verbatim_core_rewrite::probe::{self, Job, Nothing};
 use verbatim_core_rewrite::{Clipboard, Core, Cx, KeyState, Peer, Speech, WorkFailed};
 use verbatim_model::peer::batch::{Sealed, Subject};
 use verbatim_model::peer::step::Found;
-use verbatim_model::peer::{IdRef, Node, Plan, Unanswered, fixtures, step};
-use verbatim_model::request::{FollowGroup, NodeWindow};
+use verbatim_model::peer::{
+    IdRef, Node, NodeWindow, Plan, ProcessKey, ProcessRun, ProgramOf, ServedBy, Unanswered,
+    fixtures, step,
+};
+use verbatim_model::request::FollowGroup;
 use verbatim_model::{KeySeq, Pid};
 
 use crate::check::{Report, Reports, Rule};
@@ -37,10 +40,17 @@ pub(crate) struct Read {
 /// A process that no program uses.
 const UNUSED: Pid = Pid(1);
 
+/// The run of the simulator's process `pid`. The simulator names its
+/// processes by their ids alone, so an id it reuses names the same run: a
+/// limit of the simulator, which gains no rules.
+pub(crate) const fn run(pid: Pid) -> ProcessRun {
+    ProcessRun { pid, created: 1 }
+}
+
 /// Has the outpost of application `pid` run.
 pub(crate) fn outpost(pid: Pid) -> Job {
     Job::new("serve", move |mut cx: Cx| async move {
-        cx.serve(Peer::Outpost(pid));
+        cx.serve(Peer::Outpost(run(pid)));
         Ok(())
     })
 }
@@ -79,16 +89,16 @@ pub(crate) fn says_for_record(mark: u64) -> Job {
 
 /// Window `window`, which `peer` reads.
 pub(crate) fn at(peer: Peer, window: u64) -> NodeWindow {
-    let process = match peer {
-        Peer::Outpost(pid) => Some(pid),
-        _ => None,
+    let (process, program) = match peer {
+        Peer::Outpost(run) => (
+            ServedBy::Process(ProcessKey::Run(run)),
+            ProgramOf::Owner(fixtures::program(run)),
+        ),
+        _ => (ServedBy::Unreadable, ProgramOf::NotRead),
     };
     NodeWindow {
         process,
-        program: process.map_or(
-            verbatim_model::request::ProgramOf::NotRead,
-            verbatim_model::request::ProgramOf::Owner,
-        ),
+        program,
         ..fixtures::window(window)
     }
 }
