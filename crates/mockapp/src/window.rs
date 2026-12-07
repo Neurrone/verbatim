@@ -592,6 +592,11 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
     if matches!(command, Command::Quit) {
         // SAFETY: `hwnd` is this window's own live handle.
         let _ = unsafe { DestroyWindow(hwnd) };
+        // The host can have been reparented as WS_CHILD by a test. Its
+        // explicit quit command still ends the process, whereas destroying
+        // an ordinary child-window must leave the message loop running.
+        // SAFETY: posts a plain quit message to this window thread.
+        unsafe { PostQuitMessage(0) };
         return false;
     }
     if let Command::Stall(ms, inside) = command {

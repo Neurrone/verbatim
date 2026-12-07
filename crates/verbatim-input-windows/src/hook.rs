@@ -498,6 +498,40 @@ mod tests {
     /// Enter's virtual-key code, the main keyboard's and the numpad's.
     const VK_ENTER: u16 = 0x0D;
 
+    /// Keep the physical X-key assertions independent of the user's layout.
+    /// Only this test thread changes layout; restore it even after a panic.
+    struct UsKeyboardLayout(windows::Win32::UI::Input::KeyboardAndMouse::HKL);
+
+    impl UsKeyboardLayout {
+        fn enter() -> Self {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                ACTIVATE_KEYBOARD_LAYOUT_FLAGS, ActivateKeyboardLayout, KLF_NOTELLSHELL,
+                LoadKeyboardLayoutW,
+            };
+            // SAFETY: the string is a static, terminated Windows layout id.
+            let layout =
+                unsafe { LoadKeyboardLayoutW(windows::core::w!("00000409"), KLF_NOTELLSHELL) }
+                    .expect("US keyboard layout is available");
+            // SAFETY: the handle came from Windows; no SETFORPROCESS flag, so
+            // this changes only the calling test thread's layout.
+            Self(
+                unsafe { ActivateKeyboardLayout(layout, ACTIVATE_KEYBOARD_LAYOUT_FLAGS(0)) }
+                    .expect("activate the test thread's keyboard layout"),
+            )
+        }
+    }
+
+    impl Drop for UsKeyboardLayout {
+        fn drop(&mut self) {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                ACTIVATE_KEYBOARD_LAYOUT_FLAGS, ActivateKeyboardLayout,
+            };
+            // SAFETY: this is the previous layout returned by Windows for
+            // this same thread; restore it without changing other threads.
+            let _ = unsafe { ActivateKeyboardLayout(self.0, ACTIVATE_KEYBOARD_LAYOUT_FLAGS(0)) };
+        }
+    }
+
     /// The Verbatim modifier down when Core handles a switch away from
     /// the user's input desktop gets no release: the first key after the
     /// view counts the switch forms no gesture with it.
@@ -784,6 +818,7 @@ mod tests {
     /// release is still held back with it.
     #[test]
     fn no_key_is_held_where_core_says_none_may_be() {
+        let _layout = UsKeyboardLayout::enter();
         let reports = Arc::new(Mutex::new(Vec::new()));
         let mut state = holding_state(&reports);
         assert_eq!(
@@ -1006,6 +1041,7 @@ mod tests {
     /// and a lock key passed reports its gesture.
     #[test]
     fn each_verdict_is_carried_out() {
+        let _layout = UsKeyboardLayout::enter();
         let reports = Arc::new(Mutex::new(Vec::new()));
         let mut state = holding_state(&reports);
         let key = |vk, scan_code, extended| KeyEvent {
