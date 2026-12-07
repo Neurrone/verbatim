@@ -38,6 +38,9 @@ impl Root for ListenerRoot {
             ShellInput::Delivered(other) => {
                 tracing::error!(target: DEFECT_TARGET, ?other,
                     "the listener heard an outpost's kind of event");
+                // It may hold an element, which the root thread never
+                // releases: it is kept until the process ends.
+                std::mem::forget(other);
                 return Vec::new();
             }
             ShellInput::Exited(process) => Input::Exited(process),

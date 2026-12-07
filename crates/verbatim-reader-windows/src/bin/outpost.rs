@@ -42,6 +42,9 @@ impl Root for OutpostRoot {
             ShellInput::Delivered(Delivered::Desktop(heard)) => {
                 tracing::error!(target: DEFECT_TARGET, ?heard,
                     "an outpost heard the listener's kind of event");
+                // It may hold an element, which the root thread never
+                // releases: it is kept until the process ends.
+                std::mem::forget(heard);
                 return Vec::new();
             }
             ShellInput::Exited(process) => {
