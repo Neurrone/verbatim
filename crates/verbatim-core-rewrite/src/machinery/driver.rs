@@ -486,8 +486,8 @@ impl Driver {
         Dump {
             front: front.and_then(Front::point),
             awaited: front.and_then(|front| match front.run.waits {
-                Waits::Answer(number) | Waits::CaretWatch(number) => Some(number),
-                Waits::Nothing | Waits::Work(..) => None,
+                Waits::Answer { number, .. } | Waits::CaretWatch { number, .. } => Some(number),
+                Waits::Nothing { .. } | Waits::Work { .. } => None,
             }),
             paused: core.queue.paused(),
             waiting: core.queue.len(),
@@ -967,8 +967,10 @@ impl Shared {
         match out.owner {
             Owner::Front(deliver) => {
                 self.refused(from, deliver(ending).malformed);
-                if let Some(front) = self.core.queue.front_mut() {
-                    front.run.waits = Waits::Nothing;
+                if let Some(front) = self.core.queue.front_mut()
+                    && let Some(answered) = front.run.waits.answered()
+                {
+                    front.run.waits = answered;
                 }
             }
             Owner::Call(deliver) => {

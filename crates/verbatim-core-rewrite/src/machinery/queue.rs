@@ -83,33 +83,58 @@ pub(crate) struct Waiting {
 /// The running job.
 pub(crate) struct Run {
     pub(super) waits: Waits,
-    /// When its blocking work or its chain of requests began, from which the
-    /// chain's one due time is counted (ADR 0003). Another kind of wait ends
-    /// the chain (Claude, 2026-12-04).
-    pub(super) began: Option<Time>,
     #[cfg(feature = "sim")]
     pub(super) reads: super::reads::Reads,
 }
 
-/// What the running job awaits.
+/// What the running job awaits. Each wait holds when its chain of requests,
+/// or its blocking work, began, from which the chain's one due time is
+/// counted (ADR 0003); another kind of wait ends the chain (Claude,
+/// 2026-12-04).
 pub(super) enum Waits {
-    /// Nothing: it can be polled.
-    Nothing,
+    /// Nothing: it can be polled. `chain` is when its chain of requests
+    /// began, if it has one, which its next request keeps.
+    Nothing { chain: Option<Time> },
     /// The answer of this request.
-    Answer(RequestNumber),
+    Answer { number: RequestNumber, began: Time },
     /// The answer of this request, which watches the caret: a command or a
     /// focus that waits ends it.
-    CaretWatch(RequestNumber),
+    CaretWatch { number: RequestNumber, began: Time },
     /// Blocking work.
-    Work(RequestNumber, Worked),
+    Work {
+        number: RequestNumber,
+        began: Time,
+        deliver: Worked,
+    },
+}
+
+impl Waits {
+    /// What a job waits for once the request it awaited has its answer:
+    /// nothing, its chain kept for its next request.
+    pub(super) const fn answered(&self) -> Option<Self> {
+        match *self {
+            Self::Answer { began, .. } | Self::CaretWatch { began, .. } => {
+                Some(Self::Nothing { chain: Some(began) })
+            }
+            Self::Nothing { .. } | Self::Work { .. } => None,
+        }
+    }
+
+    /// Ends a polled job's chain, as it pauses: a job pauses only from its
+    /// own poll, so no other wait is touched.
+    pub(super) const fn end_chain(&mut self) {
+        if let Self::Nothing { chain } = self {
+            *chain = None;
+        }
+    }
 }
 
 impl std::fmt::Debug for Run {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self.waits {
-            Waits::Nothing => "Run",
-            Waits::Answer(_) | Waits::CaretWatch(_) => "Run(awaits an answer)",
-            Waits::Work(..) => "Run(awaits blocking work)",
+            Waits::Nothing { .. } => "Run",
+            Waits::Answer { .. } | Waits::CaretWatch { .. } => "Run(awaits an answer)",
+            Waits::Work { .. } => "Run(awaits blocking work)",
         })
     }
 }

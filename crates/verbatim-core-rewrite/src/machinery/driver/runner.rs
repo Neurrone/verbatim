@@ -36,7 +36,7 @@ const MOST_CALLS: u32 = 10_000;
 /// What a question waits as, by its number, and what an abort of it answers;
 /// `None` for a question no abort ends.
 pub(in crate::machinery) type WaitsFor<F> =
-    (fn(RequestNumber) -> Waits, fn(AbortedBy) -> Option<F>);
+    (fn(RequestNumber, Time) -> Waits, fn(AbortedBy) -> Option<F>);
 
 /// What the driver does next.
 enum Next {
@@ -103,7 +103,7 @@ impl Shared {
     fn next(&mut self) -> Next {
         self.take_notices();
         match self.core.queue.front().map(|front| &front.run.waits) {
-            Some(Waits::Nothing) => Next::Poll,
+            Some(Waits::Nothing { .. }) => Next::Poll,
             Some(_) => {
                 if self.aborted() {
                     Next::Again
@@ -142,8 +142,7 @@ impl Shared {
             job: next.job.name(),
             at: None,
             run: Run {
-                waits: Waits::Nothing,
-                began: None,
+                waits: Waits::Nothing { chain: None },
                 #[cfg(feature = "sim")]
                 reads: Reads::default(),
             },
@@ -155,7 +154,7 @@ impl Shared {
     /// and so can never go on. A paused one has left the front.
     fn strays(&mut self) -> bool {
         let front = self.core.queue.front();
-        let strays = front.is_some_and(|front| matches!(front.run.waits, Waits::Nothing));
+        let strays = front.is_some_and(|front| matches!(front.run.waits, Waits::Nothing { .. }));
         if strays {
             self.log(Decision::Defect(Defect::StrayWait));
         }
@@ -200,8 +199,11 @@ impl Shared {
             return;
         };
         front.at = Some(at);
-        front.run.waits = waits(number);
-        let began = *front.run.began.get_or_insert(self.core.now);
+        let began = match front.run.waits {
+            Waits::Nothing { chain: Some(began) } => began,
+            _ => self.core.now,
+        };
+        front.run.waits = waits(number, began);
         self.ask_at(about.reader, posed, after(began, HANDLING_DEADLINE));
     }
 
@@ -217,8 +219,10 @@ impl Shared {
         let why = match self.pass_key() {
             Some(KeyState::Held) => {
                 let question = question.map_failure::<KeyEffect>();
-                let waits: WaitsFor<KeyEffect> =
-                    (Waits::CaretWatch, |by| Some(KeyEffect::Ended(by)));
+                let waits: WaitsFor<KeyEffect> = (
+                    |number, began| Waits::CaretWatch { number, began },
+                    |by| Some(KeyEffect::Ended(by)),
+                );
                 return self.ask_front(at, about, question, answer, waits);
             }
             Some(KeyState::Sent) | None => KeyEffect::KeySent,
@@ -238,7 +242,7 @@ impl Shared {
     ) {
         if let Some(front) = self.core.queue.front_mut() {
             front.at = Some(at);
-            front.run.began = None;
+            front.run.waits.end_chain();
         }
         #[cfg(feature = "sim")]
         self.before_pause();
@@ -255,7 +259,7 @@ impl Shared {
     ) {
         if let Some(front) = self.core.queue.front_mut() {
             front.at = Some(at);
-            front.run.began = None;
+            front.run.waits.end_chain();
         }
         #[cfg(feature = "sim")]
         self.judge_reads(Reads::stopped);
@@ -274,8 +278,11 @@ impl Shared {
         let now = self.core.now;
         if let Some(front) = self.core.queue.front_mut() {
             front.at = Some(at);
-            front.run.began = Some(now);
-            front.run.waits = Waits::Work(number, deliver);
+            front.run.waits = Waits::Work {
+                number,
+                began: now,
+                deliver,
+            };
         }
         let not_after = after(now, HANDLING_DEADLINE);
         self.effects.push(Effect::Work(number, work, not_after));
@@ -294,14 +301,16 @@ impl Shared {
             return;
         };
         (posed.deliver)(Err(why));
-        if let Some(front) = self.core.queue.front_mut() {
-            front.run.waits = Waits::Nothing;
+        if let Some(front) = self.core.queue.front_mut()
+            && let Some(answered) = front.run.waits.answered()
+        {
+            front.run.waits = answered;
         }
     }
 
     /// The caret watch the front entry waits for, with what ends it.
     fn ends_watch(&self) -> Option<(RequestNumber, AbortedBy)> {
-        let Waits::CaretWatch(number) = self.core.queue.front()?.run.waits else {
+        let Waits::CaretWatch { number, .. } = self.core.queue.front()?.run.waits else {
             return None;
         };
         Some((number, self.core.queue.ends_watch()?))
@@ -321,7 +330,9 @@ impl Shared {
     pub(super) fn worked(&mut self, number: RequestNumber, done: Option<WorkDone>) {
         let front = self.core.queue.front();
         match front.map(|front| &front.run.waits) {
-            Some(Waits::Work(awaited, ..)) if *awaited == number => {
+            Some(Waits::Work {
+                number: awaited, ..
+            }) if *awaited == number => {
                 self.work_ended(done.ok_or(WorkFailed::NotStarted));
             }
             _ => self.log(Decision::Late(number)),
@@ -330,9 +341,10 @@ impl Shared {
 
     pub(super) fn work_ended(&mut self, ending: Result<WorkDone, WorkFailed>) {
         if let Some(front) = self.core.queue.front_mut()
-            && let Waits::Work(_, deliver) = std::mem::replace(&mut front.run.waits, Waits::Nothing)
+            && matches!(front.run.waits, Waits::Work { .. })
+            && let Waits::Work { deliver, .. } =
+                std::mem::replace(&mut front.run.waits, Waits::Nothing { chain: None })
         {
-            front.run.began = None;
             deliver(ending);
         }
     }

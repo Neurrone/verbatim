@@ -80,7 +80,7 @@ impl Shared {
     /// Whether the running job waits for blocking work.
     fn works(&self) -> bool {
         let front = self.core.queue.front();
-        front.is_some_and(|front| matches!(front.run.waits, Waits::Work(..)))
+        front.is_some_and(|front| matches!(front.run.waits, Waits::Work { .. }))
     }
 
     /// Has the next check made while it would judge anything.
@@ -143,25 +143,25 @@ impl Shared {
             return;
         };
         let now = self.core.now;
-        let lasted = |time| run.began.is_some_and(|began| after(began, time) <= now);
+        let lasted = |began, time| after(began, time) <= now;
         let left = |window: &NodeWindow| in_use.is_some_and(|in_use| !in_use.holds(window));
         match run.waits {
-            Waits::Nothing => {}
-            Waits::Answer(number) | Waits::CaretWatch(number) => {
+            Waits::Nothing { .. } => {}
+            Waits::Answer { number, began } | Waits::CaretWatch { number, began } => {
                 let judged = self.core.links.judged().into_iter();
                 let mut own = judged.filter(|(each, _)| *each == number);
                 let left = own.next().is_some_and(|(_, window)| left(&window))
                     && focus.is_none_or(|focus| left(&focus));
-                if left && lasted(CHECK) {
+                if left && lasted(began, CHECK) {
                     self.log(Decision::Left(number));
                     let why = Unanswered::Left.into();
                     self.withdraw(number, CancelReason::Withdrawn, why);
                 }
             }
-            Waits::Work(number, _) => {
+            Waits::Work { number, began, .. } => {
                 let over = match focus {
-                    Some(focus) => left(&focus) && lasted(CHECK),
-                    None => lasted(HANDLING_DEADLINE),
+                    Some(focus) => left(&focus) && lasted(began, CHECK),
+                    None => lasted(began, HANDLING_DEADLINE),
                 };
                 if over {
                     self.log(Decision::Left(number));
