@@ -406,7 +406,7 @@ The shell's own roots (the speech process, the audio thread, the hook thread, th
   - `window` and `route`.
   - whether and at which position it was sent to Core.
   - its text objects (nodes, anchors, last reads, kept selections), which the caret and selection features need from the first text build.
-- `Request`: `Waiting { batch, watch } | Looking { watch } | Held { batch } | Following { node }`. `Held` is a batch at its `Barrier`. A batch that waits for a worker or runs at one, withdrawn or not, is in that worker's slot alone.
+- `Request`: `Waiting(Watch, Run) | Looking(Watch, step) | Held(Run) | Following(node, Follow)`, where `Follow` is `Opening | Registered | Unheard`: its batch runs, its elements are given to the registering worker, or it follows an MSAA object, whose events the listener hears. Only a `Registered` follow owes an `Unregister` at its end, even one whose registration failed, since that may have registered some of its elements. `Held` is a batch at its `Barrier`. A batch that waits for a worker or runs at one, withdrawn or not, is in that worker's slot alone.
   - A follow is registered once the job that finds its elements returns to the root.
   - `Withdrawn` is a batch cancelled while its job runs, for any reason but the foreground stop. Its completion applies nothing: it opens no standing request and sends no answer, since Core's ticket is already resolved. Its ids were never sent, so the release rules release them.
   - A `Cancel` reaching the outpost before an act step skips it and every later step, and jobs carry a `not_after` time, so a later key withdrawing a batch that clicks or selects stops the act.

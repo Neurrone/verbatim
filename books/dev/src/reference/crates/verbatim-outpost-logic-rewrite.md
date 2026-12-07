@@ -22,6 +22,11 @@ state, `Request`:
   for its elements. It lasts until it is withdrawn, its window is destroyed, its
   node is not found, or its registration fails. A worker's result for a follow
   that has no record is released.
+- A follow's record holds its stage: its batch runs (`Opening`), its elements
+  are given to the registering worker (`Registered`), or it follows an MSAA
+  object, whose events the listener hears (`Unheard`). Only a registered
+  follow owes an `Unregister` at its end, even one whose registration failed,
+  which may have registered some of its elements.
 
 A batch Core withdrew while it ran is released and not answered. A withdrawal
 because the foreground left its window abandons the worker, even for a batch

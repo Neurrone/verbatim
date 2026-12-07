@@ -555,8 +555,8 @@ layer, or the base when none is in force, and writes nothing when the stack
 already gives the value, so no profile takes a copy of a lower layer's.
 `Shared::tell_stack` is the one path that tells the speech process the
 stack: it derives the stack and, when it differs from the one the speech
-peer's generation was last told (`Generation.stack`, set as the generation
-opens), emits `Effect::Profiles`. It runs at the end of every acting
+peer's generation was last told (its link's `Kind::Speech { stack }`, set
+as the generation opens), emits `Effect::Profiles`. It runs at the end of every acting
 `Cx::with`, the door for every job's commit, cut, setting and say-all
 change, and before each `Say`, so speech is always spoken under the stack
 in force. No profile is loaded from
