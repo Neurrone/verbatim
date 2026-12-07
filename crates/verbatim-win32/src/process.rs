@@ -383,10 +383,10 @@ mod tests {
         child.wait().expect("the child ends");
     }
 
-    /// A wait tells its process's exit once: after the one call, its drop
-    /// leaves nothing that could call again.
+    /// A wait calls its `told` at its process's exit, and its drop then
+    /// frees what `told` holds.
     #[test]
-    fn a_wait_tells_its_process_exit_once() {
+    fn a_wait_tells_its_process_exit() {
         let (mut child, created) = sort();
         let Opened::Running(exiting) = open_to_wait(child.id(), created) else {
             panic!("the child cannot be waited on");
@@ -400,10 +400,10 @@ mod tests {
         child.wait().expect("the child ends");
     }
 
-    /// A wait dropped before its process exits has freed what it calls by
-    /// the time its drop returns, so it tells nothing after.
+    /// A wait dropped before its process exits frees what its `told` holds
+    /// by the time its drop returns.
     #[test]
-    fn a_dropped_wait_tells_nothing_after_its_drop() {
+    fn a_dropped_wait_frees_what_it_tells() {
         let (mut child, created) = sort();
         let Opened::Running(exiting) = open_to_wait(child.id(), created) else {
             panic!("the child cannot be waited on");

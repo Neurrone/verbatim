@@ -132,8 +132,10 @@ The shell opens each run (`ProcessRun`) the root awaits and waits on its
 handle on Windows' thread pool (`verbatim-win32`'s `ExitWait`), whose
 callback only posts the exit to the main thread's inbox; one that has
 exited already, or whose id names a later process, is told at once. The
-shell holds each wait by its run until the exit is told, and a second wait
-on one run replaces the first, so each exit is told once.
+shell holds each wait in its table, keyed by the run, until the exit is
+told (`docs/design/protocol.md`, change 17, for why there and not in the
+root's record); the root awaits each run once, while it is watched, so
+each exit is told once, and a second wait on one run is logged as a defect.
 
 ## The shell and the executables
 

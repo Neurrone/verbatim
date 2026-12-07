@@ -422,10 +422,17 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         match ExitWait::start(exiting, move || {
             let _ = inbox.send(Item::Exited(run));
         }) {
-            // A second wait on one run replaces the first, so its exit is
-            // told once.
-            Ok(wait) => drop(self.exits.insert(run, wait)),
-            Err(error) => tracing::error!(target: DEFECT_TARGET, %error,
+            Ok(wait) => {
+                // The root awaits each run once, while it is watched, so a
+                // run already waited on is a defect of the root's.
+                if self.exits.insert(run, wait).is_some() {
+                    tracing::error!(target: DEFECT_TARGET, pid = run.pid.0,
+                        "a run already waited on was awaited again");
+                }
+            }
+            // A failure of Windows' pool, such as no memory, outside
+            // Verbatim's code: the run's exit is not told.
+            Err(error) => tracing::warn!(pid = run.pid.0, %error,
                 "a process's exit cannot be waited for"),
         }
     }
