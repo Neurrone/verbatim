@@ -933,8 +933,6 @@ pub enum Constrainer {
     /// Detects whitespace runs that a digit or a letter follows and sets
     /// [`Constraint::SpaceBeforeDigit`]/[`Constraint::SpaceBeforeLetter`].
     Join(JoinConstrainer),
-    /// Detects words containing a `nocont` string and sets
-    /// [`Constraint::Uncontracted`].
     /// Detects runs of capitals and sets [`Constraint::Uncontracted`].
     CapsNoCont(CapsNoContConstrainer),
     /// Detects words that a `repword`/`rependword` separator repeats and sets
@@ -1160,7 +1158,7 @@ impl PunctuationConstrainerBuilder {
     }
 }
 
-/// A builder for [`Constrainer::NoCont`].
+/// A builder for [`Constrainer::CapsNoCont`].
 #[derive(Debug, Default)]
 pub struct CapsNoContConstrainerBuilder {
     present: bool,

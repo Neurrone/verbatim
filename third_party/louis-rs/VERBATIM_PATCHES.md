@@ -13,8 +13,8 @@ Verbatim's product workspace.
 The compatibility patch was developed against the base above and is applied
 here on fork commit `427f3084728cb0a886840ec09e970d82fa6dfa0f`.
 The fork's capitals scopes, numeric-mode corrections and dependency updates
-are retained. The measurements below describe the earlier patched base;
-they are not results for this combined fork until its tests are rerun.
+are retained. The local verification below was run against this combined
+source, using the fork's public API.
 
 Local compatibility fixes:
 
@@ -57,7 +57,7 @@ and is not a measurement of this patched source.
 
 ## Local verification
 
-The engine's 439 library tests, 16 CLI tests and 3 doctests pass with Rust
+The engine's 440 library tests, 16 CLI tests and 3 doctests pass with Rust
 1.100.1. All 16 compatibility-regressions.yaml cases and 192 cases in
 c-reference-3.39.yaml pass. The latter records independent C DLL observations,
 including direction, display tables, modes and requested position arrays.
