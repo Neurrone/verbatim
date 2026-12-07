@@ -9,25 +9,42 @@ use verbatim_model::request::NodeWindow;
 
 use crate::arena::{Lent, Names};
 use crate::crew::{Slot, WorkerId};
-use crate::platform::Transit;
 use crate::worker::Job;
 
-/// Where an id's object is.
+/// Where an id's object is, with its nearest window: one that a root lends
+/// always has one.
 #[derive(Debug)]
 enum Backing<E> {
     /// With the slot's worker.
-    Kept(Slot),
+    Kept(Slot, Option<NodeWindow>),
     /// With the root, which lends it, and the slot releases it. The runtime
     /// id is its event's.
-    Lent(Slot, Transit<E>, RuntimeId),
+    Lent(Slot, Lent<E>, RuntimeId),
     /// Gone, with its window or with the worker that had it.
-    Lost,
+    Lost(Option<NodeWindow>),
+}
+
+impl<E> Backing<E> {
+    /// Its nearest window.
+    const fn window(&self) -> Option<&NodeWindow> {
+        match self {
+            Self::Kept(_, window) | Self::Lost(window) => window.as_ref(),
+            Self::Lent(_, lent, _) => Some(&lent.window),
+        }
+    }
+
+    /// The slot that has it, `None` once it is lost.
+    const fn slot(&self) -> Option<Slot> {
+        match self {
+            Self::Kept(slot, _) | Self::Lent(slot, ..) => Some(*slot),
+            Self::Lost(_) => None,
+        }
+    }
 }
 
 #[derive(Debug)]
 struct Object<E> {
     backing: Backing<E>,
-    window: Option<NodeWindow>,
     /// The last message that brought it.
     sent: Option<Position>,
     /// How many unsent messages name it.
@@ -35,10 +52,9 @@ struct Object<E> {
 }
 
 impl<E> Object<E> {
-    const fn new(backing: Backing<E>, window: Option<NodeWindow>) -> Self {
+    const fn new(backing: Backing<E>) -> Self {
         Self {
             backing,
-            window,
             sent: None,
             pins: 0,
         }
@@ -46,25 +62,24 @@ impl<E> Object<E> {
 
     /// Takes its object, `id`, away, as the job that releases it.
     fn lose(&mut self, id: Id) -> Option<(Slot, Job<E>)> {
-        match std::mem::replace(&mut self.backing, Backing::Lost) {
-            Backing::Kept(slot) => Some((slot, Job::Release(vec![id], Vec::new()))),
-            Backing::Lent(slot, element, _) => {
-                Some((slot, Job::Release(Vec::new(), vec![element])))
+        let window = self.backing.window().copied();
+        match std::mem::replace(&mut self.backing, Backing::Lost(window)) {
+            Backing::Kept(slot, _) => Some((slot, Job::Release(vec![id], Vec::new()))),
+            Backing::Lent(slot, lent, _) => {
+                Some((slot, Job::Release(Vec::new(), vec![lent.element])))
             }
-            Backing::Lost => None,
+            Backing::Lost(_) => None,
         }
     }
 }
 
 impl<E: Clone> Object<E> {
-    /// It as its root lends it, `None` for one no root keeps. One that a root
-    /// keeps always has a window.
+    /// It as its root lends it, `None` for one no root keeps.
     fn lent(&self) -> Option<Lent<E>> {
-        let Backing::Lent(_, element, _) = &self.backing else {
-            return None;
-        };
-        let element = element.clone();
-        self.window.map(|window| Lent { element, window })
+        match &self.backing {
+            Backing::Lent(_, lent, _) => Some(lent.clone()),
+            Backing::Kept(..) | Backing::Lost(_) => None,
+        }
     }
 }
 
@@ -98,11 +113,11 @@ impl<E: Clone> Ids<E> {
     ) {
         let kept = worker.is_some_and(|worker| id.keeper() == Keeper::Worker(worker.0));
         let backing = if kept {
-            Backing::Kept(slot)
+            Backing::Kept(slot, window)
         } else {
-            Backing::Lost
+            Backing::Lost(window)
         };
-        self.objects.insert(id, Object::new(backing, window));
+        self.objects.insert(id, Object::new(backing));
     }
 
     /// Keeps an event's element with the root, for `slot` to release.
@@ -112,8 +127,8 @@ impl<E: Clone> Ids<E> {
         // wraps in practice.
         self.kept = self.kept.wrapping_add(1);
         let window = Some(lent.window);
-        let backing = Backing::Lent(slot, lent.element, runtime_id);
-        self.objects.insert(id, Object::new(backing, window));
+        let backing = Backing::Lent(slot, lent, runtime_id);
+        self.objects.insert(id, Object::new(backing));
         IdRef::sent(id, window)
     }
 
@@ -121,7 +136,7 @@ impl<E: Clone> Ids<E> {
     pub(crate) fn kept(&self, runtime_id: &RuntimeId) -> Names<E> {
         let objects = self.objects.iter();
         let kept = objects.filter_map(|(id, object)| match &object.backing {
-            Backing::Lent(_, _, of) if of == runtime_id => Some((*id, object.lent()?)),
+            Backing::Lent(_, lent, of) if of == runtime_id => Some((*id, lent.clone())),
             _ => None,
         });
         kept.collect()
@@ -131,23 +146,20 @@ impl<E: Clone> Ids<E> {
     #[must_use]
     pub fn reference<K>(&self, id: Id) -> Option<IdRef<K>> {
         let object = self.objects.get(&id)?;
-        Some(IdRef::sent(id, object.window))
+        Some(IdRef::sent(id, object.backing.window().copied()))
     }
 
     /// The nearest window of an object.
     #[must_use]
     pub fn window(&self, id: Id) -> Option<NodeWindow> {
-        self.objects.get(&id)?.window
+        self.objects.get(&id)?.backing.window().copied()
     }
 
     /// The slot that has what `ids` name, `None` when all of it is gone.
     #[must_use]
     pub fn slot(&self, ids: &[Id]) -> Option<Slot> {
         ids.iter()
-            .find_map(|id| match self.objects.get(id)?.backing {
-                Backing::Kept(slot) | Backing::Lent(slot, ..) => Some(slot),
-                Backing::Lost => None,
-            })
+            .find_map(|id| self.objects.get(id)?.backing.slot())
     }
 
     /// The elements among `ids` that the root lends, each copied once
@@ -168,7 +180,7 @@ impl<E: Clone> Ids<E> {
     /// Every id kept, with whether its object is lost.
     pub(crate) fn all(&self) -> impl Iterator<Item = (Id, bool)> {
         let objects = self.objects.iter();
-        objects.map(|(id, object)| (*id, matches!(object.backing, Backing::Lost)))
+        objects.map(|(id, object)| (*id, matches!(object.backing, Backing::Lost(_))))
     }
 
     /// Keeps an object while a message waits to bring it.
@@ -214,7 +226,7 @@ impl<E: Clone> Ids<E> {
     pub(crate) fn lose_worker(&mut self, worker: WorkerId) {
         for (id, object) in &mut self.objects {
             if id.keeper() == Keeper::Worker(worker.0) {
-                object.backing = Backing::Lost;
+                object.backing = Backing::Lost(object.backing.window().copied());
             }
         }
     }
@@ -223,8 +235,8 @@ impl<E: Clone> Ids<E> {
     /// names.
     pub fn lose(&mut self, gone: impl Fn(Slot, Option<&NodeWindow>) -> bool) {
         for (id, object) in &mut self.objects {
-            if let Backing::Kept(slot) | Backing::Lent(slot, ..) = object.backing
-                && gone(slot, object.window.as_ref())
+            if let Some(slot) = object.backing.slot()
+                && gone(slot, object.backing.window())
             {
                 self.released.extend(object.lose(*id));
             }
