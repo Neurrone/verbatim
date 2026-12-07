@@ -47,7 +47,10 @@ Public API:
     and class it was found with, that UI Automation names
     "Untitled. Unmodified." and whose document has no text, closed
     through its own "Close Tab" button and waited for on focus events
-    until it has gone; it stops at the first such tab with text),
+    until it has gone; each tab has its own document, so its text is read
+    only once the tab is selected and the document shown is not one shown
+    for another tab, and a tab whose document is not shown in time is
+    left open and reported; it stops at the first such tab with text),
     `ChildProcesses` (the
     processes whose parent is a given pid, such as Verbatim's synthesizer
     host), `JobExits` (the processes that exited in a launched child's job,

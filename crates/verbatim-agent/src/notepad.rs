@@ -3,7 +3,8 @@
 //! Windows 11 Notepad keeps the tabs of a window closed by its handle for
 //! its next session, an empty Untitled tab included, so a test's cleanup
 //! closes those through each tab's own close button first, read and
-//! pressed through UI Automation, which sends no input.
+//! pressed through UI Automation, which sends no input. Each tab has its
+//! own document element, and the window shows only the selected tab's.
 
 use std::ffi::c_void;
 use std::io;
@@ -15,9 +16,9 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationCondition, IUIAutomationElement, IUIAutomationInvokePattern,
     IUIAutomationSelectionItemPattern, IUIAutomationTextPattern, TreeScope_Descendants,
-    UIA_ButtonControlTypeId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
-    UIA_IsTextPatternAvailablePropertyId, UIA_NamePropertyId, UIA_SelectionItemPatternId,
-    UIA_TabItemControlTypeId, UIA_TextPatternId,
+    UIA_ButtonControlTypeId, UIA_ControlTypePropertyId, UIA_DocumentControlTypeId,
+    UIA_InvokePatternId, UIA_NamePropertyId, UIA_SelectionItemPatternId, UIA_TabItemControlTypeId,
+    UIA_TextPatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 use windows::core::BSTR;
@@ -38,6 +39,23 @@ fn holds_nothing(name: &str, text: &str) -> bool {
     name == EMPTY_UNTITLED && text.is_empty()
 }
 
+/// One read of a Notepad window while it is to show a tab: whether the tab
+/// is selected, whether the document shown is one that was shown for
+/// another tab, and the document's text.
+#[derive(Debug)]
+struct TabRead {
+    selected: bool,
+    shown_before: bool,
+    text: String,
+}
+
+/// The text of the tab `read` was made for, when the read shows it: the tab
+/// selected, and its own document shown, not one shown for another tab
+/// before, which a read made before Notepad has switched documents finds.
+fn tab_text(read: TabRead) -> Option<String> {
+    (read.selected && !read.shown_before).then_some(read.text)
+}
+
 /// Closes each tab of the Notepad window `window`, while it is still owned
 /// by `pid` and of class `class`, that holds nothing ([`holds_nothing`]),
 /// waiting up to `timeout` for each to go, and returns how many it closed.
@@ -47,7 +65,8 @@ fn holds_nothing(name: &str, text: &str) -> bool {
 /// # Errors
 ///
 /// Returns an error if UI Automation cannot be reached, a read or a press
-/// fails, or a tab does not go within `timeout`.
+/// fails, the window does not show a tab within `timeout`, which leaves
+/// the tab open, or a tab does not go within `timeout`.
 pub fn close_empty_untitled_tabs(
     window: u64,
     pid: u32,
@@ -75,10 +94,16 @@ pub fn close_empty_untitled_tabs(
         // SAFETY: as above.
         let root = unsafe { automation.ElementFromHandle(handle) }.map_err(io::Error::other)?;
         let mut closed = 0;
+        // The documents shown for other tabs: the one shown before a tab
+        // was selected, and each closed tab's.
+        let mut others = Vec::new();
         while let Some(tab) = unless_gone(first_empty_untitled(&automation, &root))?.flatten() {
-            if !holds_nothing(&name(&tab)?, &selected_text(&automation, &root, &tab)?) {
+            let (document, text) =
+                selected_text(&automation, &root, &tab, &mut others, &wakes, timeout)?;
+            if !holds_nothing(&name(&tab)?, &text) {
                 return Ok(closed);
             }
+            others.push(document);
             press_close(&automation, &tab)?;
             // The tab's close moves the focus to the next tab's document,
             // or, with its last tab, away from the window it closes.
@@ -147,33 +172,85 @@ fn name(element: &IUIAutomationElement) -> io::Result<String> {
         .to_string())
 }
 
-/// Selects `tab`, and reads the whole text of the window's document, which
-/// shows the selected tab's. A read made before Notepad shows the selected
-/// tab reads the tab shown before, which closes nothing unless that tab was
-/// empty too.
+/// Selects `tab`, unless it is selected already, and waits up to `timeout`,
+/// on focus events, for the window to show its document ([`tab_text`]),
+/// then returns that document and its whole text. The document shown
+/// before the selection is added to `others`.
 fn selected_text(
     automation: &IUIAutomation,
     root: &IUIAutomationElement,
     tab: &IUIAutomationElement,
-) -> io::Result<String> {
+    others: &mut Vec<IUIAutomationElement>,
+    wakes: &mpsc::Receiver<()>,
+    timeout: Duration,
+) -> io::Result<(IUIAutomationElement, String)> {
     // SAFETY: plain COM calls on live interfaces, here and below.
     let selection: IUIAutomationSelectionItemPattern =
         unsafe { tab.GetCurrentPatternAs(UIA_SelectionItemPatternId) }.map_err(io::Error::other)?;
-    // SAFETY: as above.
-    unsafe { selection.Select() }.map_err(io::Error::other)?;
-    let has_text = condition(
+    let selected = || -> io::Result<bool> {
+        // SAFETY: as above.
+        Ok(unsafe { selection.CurrentIsSelected() }
+            .map_err(io::Error::other)?
+            .as_bool())
+    };
+    if !selected()? {
+        others.push(shown_document(automation, root)?);
+        // SAFETY: as above.
+        unsafe { selection.Select() }.map_err(io::Error::other)?;
+    }
+    let mut shown = None;
+    let text = until_found(
+        || {
+            while wakes.try_recv().is_ok() {}
+            let document = shown_document(automation, root)?;
+            let mut shown_before = false;
+            for other in others.iter() {
+                // SAFETY: as above.
+                shown_before |= unsafe { automation.CompareElements(other, &document) }
+                    .map_err(io::Error::other)?
+                    .as_bool();
+            }
+            let read = TabRead {
+                selected: selected()?,
+                shown_before,
+                text: document_text(&document)?,
+            };
+            shown = Some(document);
+            Ok(tab_text(read))
+        },
+        wakes,
+        timeout,
+    )?;
+    match (shown, text) {
+        (Some(document), Some(text)) => Ok((document, text)),
+        _ => Err(io::Error::other(format!(
+            "Notepad did not show the document of its empty Untitled tab within {timeout:?}, so the tab is left open"
+        ))),
+    }
+}
+
+/// The document the window shows.
+fn shown_document(
+    automation: &IUIAutomation,
+    root: &IUIAutomationElement,
+) -> io::Result<IUIAutomationElement> {
+    let documents = condition(
         automation,
-        UIA_IsTextPatternAvailablePropertyId,
-        &VARIANT::from(true),
+        UIA_ControlTypePropertyId,
+        &VARIANT::from(UIA_DocumentControlTypeId.0),
     )
     .map_err(io::Error::other)?;
-    let document = found(
-        // SAFETY: as above.
-        unsafe { root.FindFirst(TreeScope_Descendants, &has_text) },
+    found(
+        // SAFETY: a plain COM call on live interfaces.
+        unsafe { root.FindFirst(TreeScope_Descendants, &documents) },
         "FindFirst for Notepad's document",
-        || "Notepad's window has no element with text".to_owned(),
-    )?;
-    // SAFETY: as above.
+        || "Notepad's window shows no document".to_owned(),
+    )
+}
+
+/// The whole text of `document`.
+fn document_text(document: &IUIAutomationElement) -> io::Result<String> {
+    // SAFETY: plain COM calls on live interfaces, here and below.
     let pattern: IUIAutomationTextPattern =
         unsafe { document.GetCurrentPatternAs(UIA_TextPatternId) }.map_err(io::Error::other)?;
     // SAFETY: as above.
@@ -217,6 +294,41 @@ fn press_close(automation: &IUIAutomation, tab: &IUIAutomationElement) -> io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tab_is_judged_only_once_its_own_document_is_shown() {
+        // Reads made as events arrive after an empty tab's document was
+        // shown and the owner's tab, holding text, was selected.
+        let reads = [
+            TabRead {
+                selected: false,
+                shown_before: true,
+                text: String::new(),
+            },
+            TabRead {
+                selected: true,
+                shown_before: true,
+                text: String::new(),
+            },
+            TabRead {
+                selected: true,
+                shown_before: false,
+                text: "the owner's text".to_owned(),
+            },
+        ];
+        assert_eq!(
+            reads.into_iter().find_map(tab_text).as_deref(),
+            Some("the owner's text")
+        );
+        // Evidence that never comes leaves no text to judge, so the tab is
+        // not closed.
+        let stale = TabRead {
+            selected: true,
+            shown_before: true,
+            text: String::new(),
+        };
+        assert_eq!(tab_text(stale), None);
+    }
 
     #[test]
     fn only_an_unmodified_untitled_tab_with_no_text_holds_nothing() {
