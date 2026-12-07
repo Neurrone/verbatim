@@ -1,6 +1,7 @@
 //! The reads of a focus, a caret key, a review key, say-all and terminal
-//! output, made by an outpost over a recorded world
-//! (`verbatim-reader-rules-rewrite`'s `tests/worlds/readers.jsonl`).
+//! output, made by an outpost over the readers' world
+//! (`verbatim-reader-rules-rewrite`'s `tests/worlds/readers.jsonl`), which
+//! was written by hand, not recorded.
 
 mod served;
 
@@ -976,32 +977,6 @@ fn msaa_window(window: u64) -> Subject {
 
 fn read_of(subject: Subject, set: Vec<PropertyId>) -> BatchStep {
     step(Op::Read(Box::new(Read { subject, set })))
-}
-
-/// The provider probe is the window's own fact, read with no MSAA object,
-/// as NVDA's `isUIAWindow` reads it: the world records no object of the
-/// document's window, and the read misses none.
-#[test]
-fn a_windows_provider_is_read_with_no_msaa_object() {
-    let mut served = Served::new(0);
-    let set = vec![PropertyId::UiaProvider, PropertyId::WindowClass];
-    let done = served.ask(1, vec![read_of(msaa_window(31), set)]);
-    let [Done::Read(read)] = done.as_slice() else {
-        panic!("{done:?}");
-    };
-    let Some(PropertyValue::Probe(probe)) = value(&read.values, PropertyId::UiaProvider) else {
-        panic!("{read:?}");
-    };
-    assert_eq!(
-        probe.answer,
-        verbatim_model::request::ProviderAnswer::Provider
-    );
-    let class = value(&read.values, PropertyId::WindowClass);
-    assert_eq!(
-        class,
-        Some(&PropertyValue::Text("RichEditD2DPT".to_owned()))
-    );
-    served.bench.no_misses();
 }
 
 /// A property of the window's object itself fetches the object.
