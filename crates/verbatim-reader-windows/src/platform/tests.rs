@@ -129,3 +129,66 @@ fn a_call_of_an_abandoned_worker_is_refused() {
         calls::uninstall();
     });
 }
+
+/// The mean time of `work` over 20,000 runs after 1,000 to warm up.
+fn mean(mut work: impl FnMut()) -> std::time::Duration {
+    for _ in 0..1_000 {
+        work();
+    }
+    let started = std::time::Instant::now();
+    for _ in 0..20_000 {
+        work();
+    }
+    started.elapsed() / 20_000
+}
+
+/// Measures the local calls a UI Automation callback makes for an event of
+/// a followed element, on an application's window: the foreground thread's
+/// focus window, or else the foreground window. They are making the
+/// callback's platform, the follow's window's acceptance facts, the
+/// sender's own window's hang check and its process's read.
+/// `books/dev/src/reference/performance.md` holds the figures. It needs the
+/// desktop, with another process's window in front, so it is ignored; run
+/// it in a release build with `cargo test --release -p
+/// verbatim-reader-windows --lib -- --ignored --nocapture
+/// measure_a_followed_events_local_calls`.
+#[test]
+#[ignore = "needs the desktop, with another process's window in front"]
+fn measure_a_followed_events_local_calls() {
+    use std::hint::black_box;
+    use verbatim_reader_rules_rewrite::event::acceptance;
+
+    std::thread::spawn(|| {
+        let mta = Mta::join().expect("the apartment");
+        let hearing = Hearing::new(&mta, Arc::new(|_| {})).expect("a shared client");
+        let mut platform = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
+        let front = verbatim_win32::window::gui_thread(0)
+            .and_then(|thread| thread.focus)
+            .unwrap_or_else(verbatim_win32::window::foreground_window_handle);
+        let window = WindowHandle::from(front);
+        let facts = platform.window(window).expect("a window in front");
+        let process = facts.process.expect("its process");
+        assert_ne!(
+            process,
+            Pid(std::process::id()),
+            "the window in front is the test's"
+        );
+        let made = mean(|| {
+            let mta = Mta::join().expect("the apartment");
+            let made = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
+            black_box(&made);
+            made.end().leave();
+        });
+        let accepted = mean(|| drop(black_box(acceptance(&mut platform, window))));
+        let hung = mean(|| drop(black_box(platform.hung(window))));
+        let running = mean(|| drop(black_box(platform.running(process))));
+        println!(
+            "a window of class {}: platform made {made:?}, acceptance {accepted:?}, \
+             hang check {hung:?}, process read {running:?}",
+            facts.class
+        );
+        platform.end().leave();
+    })
+    .join()
+    .expect("the measuring thread");
+}

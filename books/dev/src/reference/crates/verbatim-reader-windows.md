@@ -110,9 +110,14 @@ the registration's handler catches a panic and drops the event. A callback
 makes no call into an application: the sender's properties come from the
 event's cache, and a follow's window is the one its registration was given,
 the followed element's nearest window as the worker read it, whose facts
-are window functions'. What each event still costs is the shared client's
-lock and an `AddRef` to make its platform, and the local calls that read
-its process (`verbatim_win32::process::read_process`). `Hooks`
+are window functions'. Its local calls and their cost are in the
+[performance ledger](../performance.md), "An event a rewrite reader's
+callback hears". The window is read once, when the follow is opened: an
+element moved under another window is judged by its first window until
+Core follows it again, where NVDA reads the nearest window of each
+event's sender that is not its focus object
+(`docs/parity/backends.md`, "The window a followed element's events are
+judged by"). `Hooks`
 starts the hook thread, `verbatim-ia2`'s event thread at its high priority,
 under the refusing gate (`Refusing`, a call gate whose charge is always
 dead), with the listener's `WinEvent` kinds over the desktop or an outpost's

@@ -528,16 +528,36 @@ A callback of `verbatim-reader-windows` makes no call into an application:
 its sender's properties come from the event's cache, and a follow's
 window is the one its registration was given
 ([verbatim-reader-windows](crates/verbatim-reader-windows.md), "Callbacks
-and hooks"). Each event still costs two things, measured on this machine
-on 2026-12-07 in a release build, each over 20,000 repetitions after
-1,000 to warm up:
+and hooks"). Each event of a followed element still makes these local
+calls, to Windows in this process or the kernel:
 
-- Its process is read again (`verbatim_win32::process::read_process`:
+- Its platform, made from the shared client: the thread's join of the
+  apartment, one lock of the client's mutex and an `AddRef`.
+- The follow's window's acceptance facts
+  (`verbatim_reader_rules_rewrite::event::acceptance`): seven window
+  reads (`WinPlatform::window`: `IsWindow`, the class, the owner thread
+  and process with its top-level window and root owner, `IsWindowVisible`,
+  a topmost read and a hidden-frame read) of the window, its parent, its
+  top-level window and its root owner; three `GetAncestor` calls and the
+  desktop window; and what is in front (`Front::read`:
+  `GetForegroundWindow`, `GetAncestor` and `GetGUIThreadInfo`).
+- The sender's own window's hang check
+  (`verbatim_win32::window::hang_state`: the ghost lookup and
+  `IsHungAppWindow`).
+- Its process's read (`verbatim_win32::process::read_process`:
   `OpenProcess`, `GetExitCodeProcess`, `GetProcessTimes`,
-  `QueryFullProcessImageNameW` and `CloseHandle`, all local calls), about
-  27 µs per event, read of the test's own process.
-- A UI Automation callback makes its platform from the shared client,
-  one lock of its mutex and an `AddRef`, about 18 ns.
+  `QueryFullProcessImageNameW` and `CloseHandle`).
+- A window read of the nearest window for each nearest-window property
+  its kind caches.
+
+Measured on this machine on 2026-12-07 in a release build by
+`measure_a_followed_events_local_calls`
+(`crates/verbatim-reader-windows/src/platform/tests.rs`, ignored, its
+comment giving the command), on Notepad's document window and process,
+each part the mean of 20,000 runs after 1,000 to warm up, over three runs:
+making the platform 41 to 49 ns, the acceptance facts 17.3 to 18.9 µs,
+the hang check 0.85 to 1.9 µs and the process read 29.2 to 30.2 µs,
+about 48 to 51 µs an event on the callback's thread.
 
 ### Speech only the reducer makes
 
