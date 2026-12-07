@@ -140,7 +140,10 @@ entry's program ("Settings"). The same items queue an in-turn
 verdict, from a probe, standing half a second from the probe's start (NVDA's
 `UIAWindowHandleCache`). A job whose tell or answer carries a probe writes
 it, unless a verdict on that window stands; every walk is sent the verdicts
-standing for its process, so that a reader probes only a window with none.
+standing for the process serving the window it is about, so that a reader
+probes only a window with none. They are read as the request is sent
+(`Core::walk_verdicts`), never by the job, so that no job holds a verdict
+whose half second ends while it waits.
 
 ## The focus
 
@@ -162,8 +165,9 @@ runtime id, else by its node, which the outpost meets by NVDA's equality.
 A UI Automation focus becomes the focus job, `focus::Job`, which runs NVDA's
 order: it judges the event against the last focus accepted, writing nothing;
 judges whether the element is native (`isNativeUIAElement`): its window's
-class, else the verdict standing, else the tell's probe, written first, and a
-focus with no window is not; reads the element with `Cx::read_event`, its walk
+class, else the verdict standing, else the tell's probe, which is written,
+and a focus with no window is not, judged again after each of the job's
+waits, since a verdict's half second can end during one; reads the element with `Cx::read_event`, its walk
 stopping at the line held,
 however that line was committed, as NVDA compares with whatever ancestors it
 holds, or at the first MSAA window, `WalkEnd::Msaa`, which the program's

@@ -19,7 +19,7 @@ use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::PropertySet;
 use verbatim_model::peer::Tell;
 use verbatim_model::peer::batch::{CaretWait, Point, PointOf, StepPlace};
-use verbatim_model::peer::batch::{Known, MAX_DEPTH, Subject, Verdict, WalkEnd, WindowOf};
+use verbatim_model::peer::batch::{Known, MAX_DEPTH, Subject, WalkEnd, WindowOf};
 use verbatim_model::peer::plan::{Prepared, completion, focus_of, of_msaa_event};
 use verbatim_model::peer::step::CaretWatch;
 use verbatim_model::peer::step::{Ancestors, Found, Read as ReadStep, Step};
@@ -1417,9 +1417,14 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
             return Ok(());
         }
         // The read, its walk stopping at the line held or at an MSAA window.
-        let verdicts = cx.read_for(standing_verdicts, process);
-        let heard = cx.read_event::<ControlRead>(element, held.known.clone(), MAX_DEPTH, verdicts);
+        let heard = cx.read_event::<ControlRead>(element, held.known.clone(), MAX_DEPTH);
         let heard = heard.await?;
+        // Judged again after each wait, at the job's turn, since a verdict's
+        // half second can end during one (design.md, "Core's queue and its
+        // async rules", rule 4).
+        if !native(&mut cx, event) {
+            return Ok(());
+        }
         // TODO(port): a failed walk commits the focus without its UI Automation
         // ancestors (docs/parity/focus-events.md, "A focus whose element is gone
         // before its read"); here it ends the job.
@@ -1439,10 +1444,12 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
         if let WalkEnd::Msaa(window) = end {
             end = WalkEnd::Top;
             let left = MAX_DEPTH.saturating_sub(u32::try_from(walked.len()).unwrap_or(MAX_DEPTH));
-            let verdicts = cx.read_for(standing_verdicts, process);
-            let asked = completion::<ControlRead>(window, held.known.clone(), left, verdicts);
+            let asked = completion::<ControlRead>(window, held.known.clone(), left);
             match cx.ask_prepared(Thing::from(event), asked).await {
                 Ok(completed) => {
+                    if !native(&mut cx, event) {
+                        return Ok(());
+                    }
                     if let Ok(line) = completed.line {
                         write_probes(&mut cx, process, line.probes);
                         let ancestors = line.ancestors.into_iter();
@@ -1476,6 +1483,9 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
             if cx.read(pumped_watch).map(|(_, now)| now) != Some(walked_at) {
                 continue;
             }
+            if !native(&mut cx, event) {
+                return Ok(());
+            }
         }
         // The node: the program's focus, when it is the element read.
         // TODO(port): find the element by its path first (ADR 0001, "The outpost's
@@ -1485,7 +1495,11 @@ async fn gain_element(mut cx: Cx, event: &Event, element: &EventElement) -> Resu
             found
         } else {
             let asked = cx.ask_prepared(Thing::from(event), focus_of::<()>());
-            asked.await.map(|found| (found.identity, found.node))
+            let found = asked.await;
+            if !native(&mut cx, event) {
+                return Ok(());
+            }
+            found.map(|found| (found.identity, found.node))
         };
         let node = match found {
             Ok((identity, node)) => match (&identity, &heard.element.identity) {
@@ -1556,8 +1570,7 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
     let mut pumped = false;
     loop {
         let held = cx.read(|core| core.focus.held());
-        let verdicts = cx.read_for(standing_verdicts, process);
-        let asked = of_msaa_event::<ControlRead>(ids, held.known.clone(), MAX_DEPTH, verdicts);
+        let asked = of_msaa_event::<ControlRead>(ids, held.known.clone(), MAX_DEPTH);
         let reached = cx.ask_prepared(Thing::from(event), asked).await?;
         // The repeat test, on the object read after the redirect.
         if repeats(&held.accepted, reached.object.identity.as_ref()) {
@@ -1614,13 +1627,11 @@ async fn gain_object(mut cx: Cx, event: &Event, ids: MsaaIds) -> Result<(), Gave
 /// walk met the line held, whose states were read at their commit, so they
 /// are read again, live, to the first focused one or the top.
 async fn focused_above(cx: &mut Cx, node: &IdRef<Node>, process: Pid) -> Result<bool, GaveUp> {
-    let verdicts = cx.read_for(standing_verdicts, process);
     let walk = Ancestors::<StatesRead> {
         subject: Subject::from(node),
         until: Vec::new(),
         depth: MAX_DEPTH,
         include_subject: false,
-        verdicts,
         set: PhantomData,
     };
     let line = cx.ask(node, walk).await?;
@@ -1636,8 +1647,10 @@ async fn focused_above(cx: &mut Cx, node: &IdRef<Node>, process: Pid) -> Result<
 
 /// Whether a UI Automation focus is native (`isNativeUIAElement`,
 /// `UIAHandler/__init__.py` 1516 to 1575), judged at the job's turn: its
-/// window's class, else the verdict standing, else the tell's probe, written
-/// first; a focus with no window, or whose window has neither, is not.
+/// window's class, else the verdict standing, else the tell's probe, which
+/// is written as the verdict; a focus with no window, or whose window has
+/// neither, is not. The focus job judges it before its read and again after
+/// it, since a verdict's half second can end while the read waits.
 // TODO(port): the office and Internet Explorer exceptions (1550 to 1572).
 fn native(cx: &mut Cx, event: &Event) -> bool {
     let TellWindow::Found(facts) = event.window() else {
@@ -1652,27 +1665,19 @@ fn native(cx: &mut Cx, event: &Event) -> bool {
         .checked()
         .and_then(|checked| checked.probe)
         .filter(|probe| probe.window == window);
-    if let Some(probe) = probe {
-        write_probes(cx, process, vec![probe]);
+    if let Some(backend) = cx.read_for(standing_on, (process, window)) {
+        return backend == Backend::Uia;
     }
-    match cx.read_for(standing_on, (process, window)) {
-        Some(backend) => backend == Backend::Uia,
-        None => probe.is_some_and(|probe| probe.answer.backend() == Backend::Uia),
-    }
+    let Some(probe) = probe else {
+        return false;
+    };
+    write_probes(cx, process, vec![probe]);
+    probe.answer.backend() == Backend::Uia
 }
 
 /// The verdict on a window of a process that stands now.
 fn standing_on(core: &Core, &(process, window): &(Pid, WindowHandle)) -> Option<Backend> {
     core.applications.standing(process, window, core.now)
-}
-
-/// Every verdict of a process that stands now, which a walk is sent.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "a read is given its argument by reference"
-)]
-fn standing_verdicts(core: &Core, process: &Pid) -> Vec<Verdict> {
-    core.applications.all_standing(*process, core.now)
 }
 
 /// Writes a walk's or a tell's probes as the verdicts of `process`.
@@ -1778,10 +1783,8 @@ impl Cx {
 async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
     let held = cx.read(|core| core.focus.held());
     // A node's window names the process that serves it, whose verdicts
-    // its walk is sent.
+    // its walk is sent as it is asked, and which writes its probes.
     let process = node.object().and_then(|object| object.window()?.process);
-    let verdicts = process.map(|process| cx.read_for(standing_verdicts, process));
-    let verdicts = verdicts.unwrap_or_default();
     let mut plan = Plan::new();
     let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
     let line = plan.add(Ancestors::<ControlRead> {
@@ -1789,7 +1792,6 @@ async fn execute(cx: &mut Cx, node: IdRef<Node>) -> Result<(), GaveUp> {
         until: held.known,
         depth: MAX_DEPTH,
         include_subject: false,
-        verdicts,
         set: PhantomData,
     });
     let mut got = cx.ask(&node, plan).await?;

@@ -5,7 +5,9 @@ use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
 use verbatim_model::ReaderSettings;
+use verbatim_model::peer::batch::Verdict;
 use verbatim_model::peer::{RequestNumber, Time};
+use verbatim_model::request::NodeWindow;
 
 use crate::features::Features;
 use crate::machinery::applications::Applications;
@@ -77,6 +79,17 @@ impl Core {
     #[must_use]
     pub const fn now(&self) -> Time {
         self.now
+    }
+
+    /// The verdicts that stand now on the windows of the process serving
+    /// `window`, which a walk about a thing in it is sent as the request is
+    /// sent, so that no job holds one across a wait; none for a thing of no
+    /// window or no process.
+    pub(crate) fn walk_verdicts(&self, window: Option<&NodeWindow>) -> Vec<Verdict> {
+        let Some(process) = window.and_then(|window| window.process) else {
+            return Vec::new();
+        };
+        self.applications.all_standing(process, self.now)
     }
 
     /// Whether a focus waits: one queued, or the focus job paused while the

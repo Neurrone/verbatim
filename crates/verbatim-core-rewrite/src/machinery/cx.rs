@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{Known, Verdict};
+use verbatim_model::peer::batch::Known;
 use verbatim_model::peer::plan::{Prepared, of_event};
 use verbatim_model::peer::step::Heard;
 use verbatim_model::peer::{Answers, Asks, NotRead, PropertySet, Unanswered};
@@ -456,18 +456,16 @@ impl Cx {
     }
 
     /// Reads an event's element, and its ancestors up to one of `until`, at
-    /// most `depth` of them, each window's API judged by `verdicts` where
-    /// they stand. It is the one call that takes an element.
+    /// most `depth` of them. It is the one call that takes an element.
     #[track_caller]
     pub fn read_event<S: PropertySet>(
         &mut self,
         element: &EventElement,
         until: Vec<Known>,
         depth: u32,
-        verdicts: Vec<Verdict>,
     ) -> impl Future<Output = Result<Heard<S>, NotRead>> {
         let token = element.token();
-        let asked = of_event(token, until, depth, verdicts);
+        let asked = of_event(token, until, depth);
         self.pose(Location::caller(), Thing::element(token), asked)
     }
 

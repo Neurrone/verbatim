@@ -592,7 +592,7 @@ async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> 
         },
         On::Ancestor(_) => None,
         On::Element(EventObject::Element(element)) => {
-            let heard = cx.read_event::<ControlRead>(element, Vec::new(), 0, Vec::new());
+            let heard = cx.read_event::<ControlRead>(element, Vec::new(), 0);
             let heard = heard.await?;
             Some((heard.element.read, heard.element.identity))
         }

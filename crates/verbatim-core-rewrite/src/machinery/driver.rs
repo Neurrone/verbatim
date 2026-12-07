@@ -1374,6 +1374,7 @@ impl Shared {
     ) -> Ticket {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
+        let asked = asked.with_verdicts(|| self.core.walk_verdicts(about.window.as_ref()));
         let posed = Posed::new(asked, about.window, number, drops, |_by| None, then);
         let due = after(self.core.now, HANDLING_DEADLINE);
         self.ask(about.reader, posed, Some(due), Owner::Call);

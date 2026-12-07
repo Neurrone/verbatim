@@ -90,8 +90,8 @@ fn each_message_core_sends_travels_and_returns_the_same() {
 }
 
 /// The completion of a walk the listener ended at an MSAA window, and the
-/// read of an MSAA focus with its list redirect, travel with their verdicts
-/// and return the same; a walk's end at an MSAA window and its probes are
+/// read of an MSAA focus with its list redirect, travel with the verdicts
+/// they are given as they are sent and return the same; a walk's end at an MSAA window and its probes are
 /// parsed into its line.
 #[test]
 fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
@@ -102,8 +102,8 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         }]
     };
     let known = || vec![batch::Known::Node(sent(8, 1))];
-    let completion = plan::completion::<Named>(WindowHandle(5), known(), 6, verdicts());
-    let object = plan::of_msaa_event::<Named>(msaa(0), known(), 6, verdicts());
+    let completion = plan::completion::<Named>(WindowHandle(5), known(), 6).with_verdicts(verdicts);
+    let object = plan::of_msaa_event::<Named>(msaa(0), known(), 6).with_verdicts(verdicts);
     // The set each reads, the node the walk ends at, and the walk's last
     // part: its depth, whether it includes its subject, and the verdicts.
     let set = r#""set":["Name","RuntimeId","MsaaAddress"]"#;
@@ -153,7 +153,6 @@ fn the_focus_jobs_plans_and_a_walks_probes_travel_and_return_the_same() {
         until: Vec::new(),
         depth: 8,
         include_subject: true,
-        verdicts: verdicts(),
         set: std::marker::PhantomData,
     };
     let line = answer_to(ask, back).unwrap().unwrap();
@@ -524,7 +523,6 @@ fn a_walks_ancestors_are_parsed_with_their_set() {
         until: Vec::new(),
         depth: 8,
         include_subject: false,
-        verdicts: Vec::new(),
         set: std::marker::PhantomData,
     };
     let number = request(3);

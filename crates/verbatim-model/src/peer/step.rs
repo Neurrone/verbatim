@@ -270,6 +270,7 @@ macro_rules! walks {
     ($(
         $(#[$doc:meta])*
         $step:ident { $( $(#[$field_doc:meta])* $field:ident : $type:ty ),+ $(,)? }
+        $(sent { $($sent:ident),+ })?
         => $answer:ty, |$done:ident| $parse:expr
     );+ $(;)?) => {
         $(
@@ -292,6 +293,7 @@ macro_rules! walks {
                     batch::$step {
                         subject: self.subject,
                         $( $field: self.$field, )+
+                        $($( $sent: Vec::new(), )+)?
                         set: with_identity::<S>(),
                     }
                     .into()
@@ -322,9 +324,11 @@ walks! {
         depth: u32,
         /// Whether the subject is the first of them, and may itself be met.
         include_subject: bool,
-        /// Core's standing verdicts on the windows the walk may cross.
-        verdicts: Vec<batch::Verdict>,
-    } => Line<S>, |walked| Line::parse(walked);
+    }
+    // Core's standing verdicts on the windows the walk may cross, which
+    // the request is given as it is sent (`Prepared::with_verdicts`).
+    sent { verdicts }
+    => Line<S>, |walked| Line::parse(walked);
     /// Its subject's descendants, in tree order.
     Descendants {
         /// How it walks.

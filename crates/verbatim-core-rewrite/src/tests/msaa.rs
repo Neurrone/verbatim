@@ -125,7 +125,8 @@ fn msaa_focus(rig: &mut Rig, follow: RequestNumber, ids: MsaaIds, class: &str) -
 }
 
 /// The listener tells of a UI Automation focus on control `number` in
-/// [`WINDOW`], of `class`, with its probe of the window when it made one.
+/// [`WINDOW`], of `class`, with its probe of the window when it made one,
+/// and Core does nothing.
 fn uia_focus(
     rig: &mut Rig,
     follow: RequestNumber,
@@ -133,6 +134,20 @@ fn uia_focus(
     window: TellWindow,
     probe: Option<bool>,
 ) {
+    uia_tell(rig, follow, number, window, probe).nothing();
+}
+
+/// The listener tells of a UI Automation focus on control `number` in
+/// [`WINDOW`], of `class`, with its probe of the window, begun now, when it
+/// made one: what Core did.
+#[track_caller]
+fn uia_tell(
+    rig: &mut Rig,
+    follow: RequestNumber,
+    number: u64,
+    window: TellWindow,
+    probe: Option<bool>,
+) -> Did {
     let probe = probe.map(|provider| Probe {
         window: WindowHandle(WINDOW),
         thread: 41,
@@ -141,7 +156,7 @@ fn uia_focus(
         } else {
             ProviderAnswer::NoProvider
         },
-        began_us: 0,
+        began_us: rig.now.0,
     });
     let checked = Checked {
         probe,
@@ -159,7 +174,6 @@ fn uia_focus(
         ..fixtures::tell(EventKind::UiaFocus, number)
     };
     rig.item(Peer::Listener, follow, Item::Event(Box::new(tell)))
-        .nothing();
 }
 
 /// The application answers the provider read of [`WINDOW`] with its probe,
@@ -447,6 +461,70 @@ fn a_verdict_stands_from_its_probes_start() {
         msaa_focus(&mut rig, follow, client(4), UNDECIDED),
         ["ask 40 Read"]
     );
+}
+
+/// A verdict that ends while a UI Automation focus's read waits is judged
+/// again at the job's turn after the wait, from Core's record, not carried
+/// across it (`docs/design/rewrite/design.md`, "Core's queue and its async
+/// rules", rule 4): with none standing then, the tell's own probe judges the
+/// focus native, and it is committed.
+#[test]
+fn a_verdict_that_ends_while_a_focus_is_read_is_judged_again_after_the_read() {
+    let (mut rig, follow) = rig();
+    told_of(&mut rig, follow).nothing();
+    // A verdict of UI Automation on the window, standing from 0.
+    assert_eq!(
+        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        ["ask 40 Read"]
+    );
+    provider(&mut rig, true, 0).nothing();
+    // The focus comes inside the verdict's half second, and is read.
+    rig.pass(Duration::from_millis(490)).nothing();
+    let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
+    assert_eq!(
+        uia_tell(&mut rig, follow, 7, undecided, Some(true)),
+        ["ask Listener Read Ancestors"]
+    );
+    // The verdict ends while the read waits.
+    rig.pass(Duration::from_millis(20)).nothing();
+    assert_eq!(
+        hears(&mut rig, 7, WINDOW, &[], WalkEnd::Top),
+        ["ask 40 Read"]
+    );
+    assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
+    let reactions = reacted(&mut rig);
+    assert!(reactions.ends_with(&[gained(7, true)]), "{reactions:?}");
+}
+
+/// The same for a verdict that ends while the job asks the program for its
+/// focus, after its read: the job judges the focus again before it takes
+/// it, and with no verdict standing, the tell's own probe judges it native.
+#[test]
+fn a_verdict_that_ends_while_the_programs_focus_is_asked_is_judged_again_after_it() {
+    let (mut rig, follow) = rig();
+    told_of(&mut rig, follow).nothing();
+    assert_eq!(
+        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        ["ask 40 Read"]
+    );
+    provider(&mut rig, true, 0).nothing();
+    rig.pass(Duration::from_millis(480)).nothing();
+    let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
+    assert_eq!(
+        uia_tell(&mut rig, follow, 7, undecided, Some(true)),
+        ["ask Listener Read Ancestors"]
+    );
+    // The read is answered while the verdict stands, and the find after it
+    // ends.
+    rig.pass(Duration::from_millis(10)).nothing();
+    assert_eq!(
+        hears(&mut rig, 7, WINDOW, &[], WalkEnd::Top),
+        ["ask 40 Read"]
+    );
+    rig.pass(Duration::from_millis(20)).nothing();
+    assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
+    let reactions = reacted(&mut rig);
+    assert!(reactions.ends_with(&[gained(7, true)]), "{reactions:?}");
 }
 
 /// A provider read answered without its probe is malformed: the job ends,

@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::batch::{
-    Batch, BatchStep, CaretWait, Condition, Holds, Known, Malformed, Point, PointOf, Redirect,
+    Batch, BatchStep, CaretWait, Condition, Holds, Known, Malformed, Op, Point, PointOf, Redirect,
     Results, Sealed, StepOutcome, StepPlace, Subject, Verdict, WindowOf,
 };
 use super::failure::{NotRead, StepFailed, Unanswered};
@@ -256,6 +256,26 @@ impl<A: 'static, F: 'static> Prepared<A, F> {
         (Batch::new(self.steps), self.parse)
     }
 
+    /// The same request, each of its walks up the ancestors sent the
+    /// verdicts `standing` gives, which is asked only if it has one. Core
+    /// gives them as it sends the request, so that a verdict whose half
+    /// second ends while the request waits is held by no job.
+    #[must_use]
+    pub fn with_verdicts(mut self, standing: impl FnOnce() -> Vec<Verdict>) -> Self {
+        let mut walks = self.steps.iter_mut().filter_map(|step| match &mut step.op {
+            Op::Ancestors(walk) => Some(walk),
+            _ => None,
+        });
+        if let Some(first) = walks.next() {
+            let verdicts = standing();
+            for walk in walks {
+                walk.verdicts.clone_from(&verdicts);
+            }
+            first.verdicts = verdicts;
+        }
+        self
+    }
+
     /// The same request, its failure given as `G`.
     #[must_use]
     pub fn map_failure<G: From<F> + 'static>(self) -> Prepared<A, G> {
@@ -353,14 +373,12 @@ impl Asks for Plan {
 
 /// The read of an event's element, which the reader that told the event keeps
 /// as `token`, and of its ancestors up to one of `until`, at most `depth` of
-/// them, its probes decided where `verdicts` stand. It fails as the element's
-/// read does: the walk's failure is its own.
+/// them. It fails as the element's read does: the walk's failure is its own.
 #[must_use]
 pub fn of_event<S: PropertySet>(
     token: &IdRef<Token>,
     until: Vec<Known>,
     depth: u32,
-    verdicts: Vec<Verdict>,
 ) -> Prepared<Heard<S>, NotRead> {
     let subject = || Subject::Token(token.clone(), Sealed::new());
     let mut plan = Plan::new();
@@ -370,7 +388,6 @@ pub fn of_event<S: PropertySet>(
         until,
         depth,
         include_subject: false,
-        verdicts,
         set: PhantomData,
     });
     let Prepared { steps, parse } = plan.prepare();
@@ -406,7 +423,6 @@ pub fn completion<S: PropertySet>(
     window: WindowHandle,
     until: Vec<Known>,
     depth: u32,
-    verdicts: Vec<Verdict>,
 ) -> Prepared<Completed<S>> {
     let mut plan = Plan::new();
     let focus = plan.add(Read::<S>::of(Subject::Focus(Sealed::new())).with_node());
@@ -419,7 +435,6 @@ pub fn completion<S: PropertySet>(
         until,
         depth,
         include_subject: true,
-        verdicts,
         set: PhantomData,
     });
     let Prepared { steps, parse } = plan.prepare();
@@ -453,7 +468,6 @@ pub fn of_msaa_event<S: PropertySet>(
     ids: MsaaIds,
     until: Vec<Known>,
     depth: u32,
-    verdicts: Vec<Verdict>,
 ) -> Prepared<Reached<S>, NotRead> {
     let mut plan = Plan::new();
     let subject = Subject::Msaa {
@@ -466,7 +480,6 @@ pub fn of_msaa_event<S: PropertySet>(
         until,
         depth,
         include_subject: false,
-        verdicts,
         set: PhantomData,
     });
     let Prepared { steps, parse } = plan.prepare();
