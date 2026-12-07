@@ -248,6 +248,18 @@ impl MockApp {
         self.child.id()
     }
 
+    /// mockapp's process and its window's thread, which applies its
+    /// commands and owns its controls, so that a hook takes only the
+    /// events mockapp raises ([`core_driver::win_events`]).
+    #[must_use]
+    pub fn raiser(&self) -> core_driver::Raiser {
+        let window = find_window(&self.title);
+        core_driver::Raiser {
+            pid: self.pid(),
+            thread: verbatim_win32::window::window_thread(window.0 as isize),
+        }
+    }
+
     /// Stalls mockapp's window thread for `duration` and returns once the
     /// thread has acknowledged that the stall began, so every cross-process
     /// call made from here on waits on it.

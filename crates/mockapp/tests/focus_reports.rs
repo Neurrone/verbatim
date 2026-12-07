@@ -593,7 +593,7 @@ fn the_twin_deletion_stand_in_matches_the_desktop_lists_recording() {
         (Some("Copy"), Some(1), Some(2))
     );
     let events = common::core_driver::win_events(
-        app.pid(),
+        app.raiser(),
         || app.send("list-view-delete 0"),
         &[WinEventKind::Destroy, WinEventKind::Focus],
         3,
@@ -765,7 +765,7 @@ fn the_stale_tree_focus_stand_in_matches_the_open_dialogs_recording() {
         "the edit has the focus"
     );
     let events = common::core_driver::win_events(
-        app.pid(),
+        app.raiser(),
         || {
             // The key's message, sent so that the edit has taken it before
             // the read after it: a posted one could come after the read.
@@ -883,9 +883,9 @@ fn the_read_only_field_stand_in_matches_the_location_fields_recording() {
     // The window active, its focus on itself, as the recording's dialog
     // was, its focus on the Read-only check box, before the field's.
     common::apply(&mut app, hwnd, "window-focus");
-    let pid = app.pid();
+    let raiser = app.raiser();
     let events = common::core_driver::win_events(
-        pid,
+        raiser,
         || common::apply(&mut app, hwnd, "edit-focus"),
         &[WinEventKind::Focus],
         1,
