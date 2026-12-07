@@ -177,7 +177,7 @@ struct Shell<M, F> {
     reader: PortReader,
     writer: PipeWriter,
     workers: BTreeMap<WorkerId, Live>,
-    /// The threads of workers sent their end.
+    /// The threads of workers sent their end and not yet joined.
     ended: Vec<JoinHandle<()>>,
     waiters: Waiters,
     /// The inbox's items not stepped when the reader came to its end, kept
@@ -376,6 +376,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 };
                 let _ = live.jobs.send(ToWorker::End(outcome));
                 self.ended.push(live.join);
+                self.join_finished();
             }
             Effect::Abandon(id) => match self.workers.get_mut(&id) {
                 Some(live) => live.lease = Leased::Dropped,
@@ -390,6 +391,18 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
             Effect::Log(what) => tracing::debug!(what, "the root dropped something"),
         }
         Ok(())
+    }
+
+    /// Joins each ended worker's thread that has finished, which does not
+    /// block, so that the handles kept stay those of threads still ending.
+    fn join_finished(&mut self) {
+        let ended = std::mem::take(&mut self.ended);
+        let (finished, ending): (Vec<_>, Vec<_>) =
+            ended.into_iter().partition(JoinHandle::is_finished);
+        self.ended = ending;
+        for join in finished {
+            let _ = join.join();
+        }
     }
 
     /// Starts worker `id`, with its lease held.
