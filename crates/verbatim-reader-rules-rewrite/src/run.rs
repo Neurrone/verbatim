@@ -13,7 +13,7 @@ use verbatim_model::peer::{Bound, Id, NamesIds, RequestNumber};
 use verbatim_model::request::FollowGroup;
 
 use crate::event::Programs;
-use crate::node::ProgramReads;
+use crate::node::AnswerPrograms;
 use crate::platform::Transit;
 
 /// What a later step may name of a step.
@@ -69,7 +69,7 @@ pub struct Run<E> {
     pub(crate) owners: Owners,
     /// The programs it has read, so that it reads each process once: its own
     /// scratch, dropped with it.
-    pub(crate) reads: ProgramReads,
+    pub(crate) reads: AnswerPrograms,
 }
 
 /// Whether a run reads the owners of the windows its outcomes name.
@@ -96,7 +96,7 @@ impl<E> Run<E> {
             kept: Vec::new(),
             opened: None,
             owners: Owners::Unread,
-            reads: ProgramReads::default(),
+            reads: AnswerPrograms::default(),
         }
     }
 

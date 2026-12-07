@@ -215,7 +215,12 @@ fn an_answer_reads_each_process_once() {
             other => panic!("{other:?}"),
         };
         for window in windows {
-            processes.extend(window.process.key().map(|key| key.pid()));
+            processes.extend(
+                window
+                    .process
+                    .key()
+                    .map(verbatim_model::peer::ProcessKey::pid),
+            );
         }
     }
     assert_eq!(processes.len(), 1, "{processes:?}");

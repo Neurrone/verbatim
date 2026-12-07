@@ -1669,6 +1669,9 @@ Ids.objects: BTreeMap<Id, Object<E>> -- owner
 Ids.kept: u64 -- owner
 Ids.released: Vec<(Slot, Job<E>)> -- owner
 
+## crates/verbatim-reader-rules-rewrite/src/node.rs
+AnswerPrograms.0: BTreeMap<Pid, Option<Program>> -- cache-of-application-data one answer's reads of each process, dropped with the answer
+
 ## crates/verbatim-reader-rules-rewrite/src/outbox.rs
 Content::Item.0: Item -- owner
 Content::Final.0: Outcome -- owner
@@ -1712,6 +1715,7 @@ Run.answered: Vec<(StepOutcome, Found)> -- owner
 Run.kept: Vec<Id> -- owner
 Run.opened: Option<Opened<E>> -- owner
 Run.owners: Owners -- owner
+Run.reads: AnswerPrograms -- cache-of-application-data
 Owners::Read.0: Programs -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/worker.rs

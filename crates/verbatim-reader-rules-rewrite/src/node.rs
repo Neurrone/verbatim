@@ -121,9 +121,9 @@ pub(crate) fn top<P: Platform>(
 // TODO(port): when change 2's `Assign` lands, an outpost's starts with its
 // assigned run, so that its own process is never read.
 #[derive(Debug, Default)]
-pub struct ProgramReads(BTreeMap<Pid, Option<Program>>);
+pub struct AnswerPrograms(BTreeMap<Pid, Option<Program>>);
 
-impl ProgramReads {
+impl AnswerPrograms {
     /// One that holds `program`, already read, as process `process`.
     #[must_use]
     pub fn seeded(process: Pid, program: Option<Program>) -> Self {
@@ -147,7 +147,7 @@ impl ProgramReads {
 /// [`CallError::Gone`] when it does not exist.
 pub fn place<P: Platform>(
     platform: &mut P,
-    reads: &mut ProgramReads,
+    reads: &mut AnswerPrograms,
     handle: WindowHandle,
 ) -> Call<(NodeWindow, String)> {
     let facts = platform.window(handle).ok_or(CallError::Gone)?;
@@ -172,7 +172,7 @@ pub fn place<P: Platform>(
 /// Windows named none or it had ended.
 pub(crate) fn served<P: Platform>(
     platform: &mut P,
-    reads: &mut ProgramReads,
+    reads: &mut AnswerPrograms,
     process: Option<Pid>,
 ) -> ServedBy {
     let program = process.and_then(|pid| reads.program(platform, pid));
@@ -244,7 +244,7 @@ pub fn probe<P: Platform>(platform: &mut P, window: WindowHandle) -> Call<Probe>
 pub(crate) struct Finder<'a, P: Platform> {
     pub(crate) platform: &'a mut P,
     /// The programs its answer has read.
-    pub(crate) reads: &'a mut ProgramReads,
+    pub(crate) reads: &'a mut AnswerPrograms,
     pub(crate) arena: &'a Arena<P>,
     pub(crate) names: &'a Names<P::Element>,
 }
@@ -869,7 +869,7 @@ mod api_tests {
         let (arena, names) = (Arena::new(WorkerId(1)), Names::new());
         let mut finder = Finder {
             platform: &mut platform,
-            reads: &mut super::ProgramReads::default(),
+            reads: &mut super::AnswerPrograms::default(),
             arena: &arena,
             names: &names,
         };
