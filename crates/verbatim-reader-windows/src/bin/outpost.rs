@@ -3,7 +3,8 @@
 //! over Core's pipes (`books/dev/src/reference/crates/verbatim-reader-windows.md`).
 //!
 //! Started with `--pipe-in <handle> --pipe-out <handle>`, then
-//! `--target-pid <pid>` or `--spare <launch>`
+//! `--target-pid <pid>` or `--spare <launch>`, and `--classic-uia` when its
+//! workers read by plain calls rather than remote programs
 //! (`verbatim_process::arguments::OutpostArguments`), both handles
 //! overlapped pipe ends it inherited. An outpost of an application hooks
 //! its windows' destruction; a spare hooks nothing.
@@ -13,7 +14,7 @@ use std::process::ExitCode;
 use verbatim_model::DEFECT_TARGET;
 use verbatim_model::peer::Time;
 use verbatim_outpost_logic_rewrite::{Input, Outpost};
-use verbatim_process::arguments::{OutpostArguments, OutpostTarget};
+use verbatim_process::arguments::{OutpostArguments, OutpostOptions, OutpostTarget};
 use verbatim_process::child::init_tracing;
 use verbatim_process::report_error;
 use verbatim_reader_rules_rewrite::reader::Effect;
@@ -88,7 +89,53 @@ fn main() -> ExitCode {
         OutpostTarget::Application(pid) => Some(Hooked::Outpost(pid)),
         OutpostTarget::Spare(_) => None,
     };
-    // Its workers run runs of text steps as remote programs; the root and
-    // the callbacks make plain calls.
-    shell::run(OutpostRoot(Outpost::default()), pipes, hooked, || Remote)
+    // The root and the callbacks make plain calls whatever the mode.
+    let root = OutpostRoot(Outpost::default());
+    match Mode::of(arguments.options) {
+        Mode::Remote => shell::run(root, pipes, hooked, || Remote),
+        Mode::CallsOnly => shell::run(root, pipes, hooked, || CallsOnly),
+    }
+}
+
+/// How the outpost's workers read: runs of text steps as remote programs,
+/// or every step by plain calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Remote,
+    CallsOnly,
+}
+
+impl Mode {
+    /// The mode `uia.remote_operations` chooses, which the supervisor
+    /// passes as the absence or presence of `--classic-uia`.
+    const fn of(options: OutpostOptions) -> Self {
+        if options.remote_operations {
+            Self::Remote
+        } else {
+            Self::CallsOnly
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--classic-uia` makes the workers read by plain calls, and its
+    /// absence by remote programs.
+    #[test]
+    fn classic_uia_makes_the_workers_read_by_calls() {
+        let mode = |classic: &[&str]| {
+            let args = ["--pipe-in", "1", "--pipe-out", "2", "--target-pid", "7"];
+            let args: Vec<String> = args
+                .iter()
+                .chain(classic)
+                .map(|arg| (*arg).to_owned())
+                .collect();
+            let (_, arguments) = OutpostArguments::parse(&args).expect("a command line");
+            Mode::of(arguments.options)
+        };
+        assert_eq!(mode(&[]), Mode::Remote);
+        assert_eq!(mode(&["--classic-uia"]), Mode::CallsOnly);
+    }
 }

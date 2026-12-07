@@ -149,8 +149,9 @@ through `install_panic_hook`, before any unwinding.
 The crate's two executables, `verbatim-listener-rewrite` and
 `verbatim-outpost-rewrite`, parse the launch arguments of
 `verbatim_process::arguments`, take their inherited pipes and run the shell
-with their role's root. The outposts' workers run `Remote`; the listener's,
-the roots and the callbacks run `CallsOnly`.
+with their role's root. The outposts' workers run `Remote`, or `CallsOnly`
+when the outpost is started with `--classic-uia` (`uia.remote_operations`
+off); the listener's, the roots and the callbacks run `CallsOnly`.
 
 ## Workers
 
