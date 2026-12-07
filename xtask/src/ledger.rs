@@ -21,8 +21,12 @@
 //! one fails the run, since a walk stopped there passed silently while the
 //! types behind it left the ledger. A `macro <file> <Type>` line accepts
 //! one: it says that `root` lines name the types its fields hold, so the
-//! walk reaches them another way. A `macro` line for a type the walk no
-//! longer reaches, or that no macro writes, fails the run too.
+//! walk reaches them another way. The run checks that claim: each type of
+//! the crate that a macro invocation in the accepted type's file writes as
+//! a field, `name: Type`, must be reached, by a `root` line or the walk,
+//! since `Op`'s line once hid its steps' field types. A `macro` line for a
+//! type the walk no longer reaches, or that no macro writes, fails the run
+//! too.
 //!
 //! The run fails on a field the ledger does not list, a field whose type
 //! changed, a line for a field the roots no longer reach, and a line with
@@ -41,7 +45,9 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::items::{Declaration, Item, crate_sources, items, product_code, words};
+use crate::items::{
+    Declaration, Item, crate_sources, invoked_field_types, items, product_code, words,
+};
 
 /// The ledger, from the workspace root.
 pub(crate) const LEDGER: &str = "xtask/ownership-baseline/state-ledger.txt";
@@ -197,7 +203,9 @@ fn crate_of(path: &str) -> Option<&str> {
 /// path, and the folders `into` names; and a finding for each root not
 /// defined where it says, and for each type a macro writes that the walk
 /// reaches and `macros` does not accept, or that `macros` names and the
-/// walk does not reach as one.
+/// walk does not reach as one, and for each type of its crate that a macro
+/// invocation in an accepted one's file writes as a field
+/// ([`invoked_field_types`]) and the walk does not reach.
 pub(crate) fn reached(
     roots: &[(String, String)],
     into: &[(String, String)],
@@ -205,9 +213,12 @@ pub(crate) fn reached(
     sources: &BTreeMap<String, String>,
 ) -> (BTreeMap<(String, String), Declaration>, Vec<String>) {
     let mut definitions: BTreeMap<&str, Definitions> = BTreeMap::new();
+    let mut invoked: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (path, source) in sources {
         let Some(name) = crate_of(path) else { continue };
-        for item in items(&product_code(source)) {
+        let code = product_code(source);
+        invoked.insert(path, invoked_field_types(&code));
+        for item in items(&code) {
             definitions
                 .entry(name)
                 .or_default()
@@ -260,17 +271,7 @@ pub(crate) fn reached(
         for field in &item.fields {
             found.insert((path.clone(), field.key()), field.clone());
             for word in words(&field.ty) {
-                let further = || {
-                    let mut folders = into
-                        .iter()
-                        .filter(|(from, _)| crate_of(&path) == Some(from.as_str()));
-                    folders.find_map(|(_, folder)| {
-                        definitions
-                            .get(crate_of(folder)?)
-                            .and_then(|it| it.get(word))
-                    })
-                };
-                let Some(candidates) = crate_items.get(word).or_else(further) else {
+                let Some(candidates) = lookup(&definitions, into, &path, word) else {
                     continue;
                 };
                 let local: Vec<&(String, Item)> = candidates
@@ -288,6 +289,16 @@ pub(crate) fn reached(
             }
         }
     }
+    for (path, name) in &accepted {
+        let types = invoked.get(path.as_str()).map_or(&[][..], Vec::as_slice);
+        problems.extend(unreached_field_types(
+            (path, name),
+            types,
+            &definitions,
+            into,
+            &seen,
+        ));
+    }
     for (path, name) in macros {
         if !accepted.contains(&(path.clone(), name.clone())) {
             problems.push(format!(
@@ -296,6 +307,57 @@ pub(crate) fn reached(
         }
     }
     (found, problems)
+}
+
+/// A finding for each type of `types`, the field types the macro
+/// invocations in the accepted macro type's file write, that is a struct
+/// or enum the walk could reach and has not, by file and name in `seen`.
+fn unreached_field_types(
+    (path, name): (&str, &str),
+    types: &[String],
+    definitions: &BTreeMap<&str, Definitions>,
+    into: &[(String, String)],
+    seen: &BTreeSet<(String, String)>,
+) -> Vec<String> {
+    let mut unread = BTreeSet::new();
+    for word in types.iter().flat_map(|ty| words(ty)) {
+        let Some(candidates) = lookup(definitions, into, path, word) else {
+            continue;
+        };
+        if !candidates
+            .iter()
+            .any(|(file, _)| seen.contains(&(file.clone(), word.to_owned())))
+        {
+            unread.insert((candidates[0].0.clone(), word.to_owned()));
+        }
+    }
+    unread
+        .into_iter()
+        .map(|(file, word)| {
+            format!(
+                "`{word}` is a field type a macro invocation in {path} gives `{name}`'s macro, and the walk does not reach it: add `root {file} {word}` to {LEDGER}"
+            )
+        })
+        .collect()
+}
+
+/// The definitions named `word` that a field in `path` can mean: its own
+/// crate's, or else those of a folder `into` names for that crate.
+fn lookup<'a>(
+    definitions: &'a BTreeMap<&str, Definitions>,
+    into: &[(String, String)],
+    path: &str,
+    word: &str,
+) -> Option<&'a Vec<(String, Item)>> {
+    let krate = crate_of(path)?;
+    definitions
+        .get(krate)
+        .and_then(|crate_items| crate_items.get(word))
+        .or_else(|| {
+            into.iter()
+                .filter(|(from, _)| from == krate)
+                .find_map(|(_, folder)| definitions.get(crate_of(folder)?)?.get(word))
+        })
 }
 
 /// The known copies' entries, `file Type.field`, from its text.
@@ -735,5 +797,47 @@ macro_rules! steps {
         assert_eq!(problems, Vec::<String>::new());
         let (_, problems) = reached(&roots(), &[], &[op], &BTreeMap::new());
         assert_eq!(problems.len(), 2, "{problems:?}");
+    }
+
+    #[test]
+    fn an_accepted_macros_field_types_are_findings_until_the_walk_reaches_them() {
+        let state = "struct State {
+    steps: Vec<Op>,
+    at: Point,
+}
+struct Point(u32);
+enum Mode { Deep, Flat }
+struct Answer { count: u32 }
+macro_rules! steps {
+    ($($step:ident { $($field:ident: $ty:ty),* } => $answer:ty),*) => {
+        enum Op {
+            $($step(Box<$step>),)*
+        }
+    };
+}
+steps! {
+    /// Walks: a doc comment naming `Mode: Answer` is not read.
+    Walk {
+        how: Mode,
+        at: Option<Point>,
+        limit: std::num::NonZeroU32,
+    } => Answer,
+}
+"
+        .to_owned();
+        let path = "crates/core/src/state.rs";
+        let sources = BTreeMap::from([(path.to_owned(), state)]);
+        let op = [(path.to_owned(), "Op".to_owned())];
+        let (_, problems) = reached(&roots(), &[], &op, &sources);
+        assert_eq!(
+            problems,
+            [
+                "`Mode` is a field type a macro invocation in crates/core/src/state.rs gives `Op`'s macro, and the walk does not reach it: add `root crates/core/src/state.rs Mode` to xtask/ownership-baseline/state-ledger.txt"
+            ]
+        );
+        let mut with_mode = roots();
+        with_mode.push((path.to_owned(), "Mode".to_owned()));
+        let (_, problems) = reached(&with_mode, &[], &op, &sources);
+        assert_eq!(problems, Vec::<String>::new());
     }
 }

@@ -33,6 +33,14 @@ root crates/verbatim-model/src/peer/batch.rs BatchStep
 root crates/verbatim-model/src/peer/batch.rs Condition
 root crates/verbatim-model/src/peer/batch.rs TextCondition
 root crates/verbatim-model/src/peer/batch.rs Candidates
+root crates/verbatim-model/src/peer/batch.rs Before
+root crates/verbatim-model/src/peer/batch.rs CaretWait
+root crates/verbatim-model/src/peer/batch.rs Followed
+root crates/verbatim-model/src/peer/batch.rs Known
+root crates/verbatim-model/src/peer/batch.rs Through
+root crates/verbatim-model/src/peer/batch.rs Verdict
+root crates/verbatim-model/src/peer/batch.rs Walk
+root crates/verbatim-core-rewrite/src/machinery/commands.rs SkimReading
 into verbatim-core-rewrite crates/verbatim-model/src/peer
 into verbatim-outpost-logic-rewrite crates/verbatim-reader-rules-rewrite/src
 into verbatim-listener-logic-rewrite crates/verbatim-reader-rules-rewrite/src
@@ -1289,16 +1297,45 @@ Subject::Item.of: StepPlace -- owner the earlier step whose items a step picks f
 Subject::Item.index: u32 -- owner which of those items a step is about
 WindowOf::Handle.0: WindowHandle -- owner
 WindowOf::TopLevelOf.0: WindowHandle -- owner
+Verdict.window: WindowHandle -- owner
+Verdict.backend: Backend -- owner
 Sealed.0: () -- handle
+Known::Runtime.0: RuntimeId -- owner
+Known::Window.0: WindowHandle -- owner
+Known::Node.0: IdRef<Node> -- owner
 Point::Held.anchor: IdRef<Anchor> -- owner
 Point::Held.offset: u32 -- owner
 Point::Of.0: StepPlace -- owner
 Point::Of.1: PointOf -- owner
+Through.start: Point -- owner
+Through.end: Point -- owner
+Before::Baseline.0: IdRef<Baseline> -- owner
+Before::SelectionOf.0: StepPlace -- owner
+Followed::Object.node: IdRef<Node> -- owner
+Followed::Object.group: FollowGroup -- owner
+Followed::Object.extra: Option<IdRef<Node>> -- owner
+Followed::Desktop.filters: Filters -- owner
+Followed::Filters.0: Filters -- owner
 Filters.kinds: BTreeSet<EventKind> -- owner
 Filters.ignored: BTreeSet<Pid> -- owner
 Candidates::Equal.0: IdRef<Node> -- owner
 Candidates::Equal.1: Vec<IdRef<Node>> -- owner
 Candidates::AtAddress.0: NonEmpty<IdRef<Node>> -- owner
+Walk.depth: u32 -- owner
+Walk.view: View -- owner
+Walk.matcher: Option<Matcher> -- owner
+Walk.prune: Option<Matcher> -- owner
+Walk.include_subject: bool -- owner
+Walk.limit: u32 -- owner
+Walk.nodes: u32 -- owner
+CaretWait.from: IdRef<Baseline> -- owner
+CaretWait.line: String -- owner
+CaretWait.offset: u32 -- owner
+CaretWait.word: Option<String> -- owner
+CaretWait.effect: EffectTest -- owner
+CaretWait.poll_us: u32 -- owner
+CaretWait.bound_us: u32 -- owner
+CaretWait.events: bool -- owner
 StepHolds.on: StepPlace -- owner
 StepHolds.check: Check -- owner
 Holds::Step.0: StepHolds -- owner
