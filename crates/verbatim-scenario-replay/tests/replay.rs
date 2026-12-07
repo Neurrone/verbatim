@@ -149,28 +149,27 @@ fn the_setup_of_notepad_caret_replays() {
     setup_replays(CARET_AGAIN);
 }
 
-/// What the steps missed, but for the held-step limit ([`held_step_limit`]).
-fn missed(replay: &Replay) -> Vec<Miss> {
+/// What the steps of a replay of `world` missed, but for the held-step
+/// limit of switching windows' recordings ([`held_step_limit`]): that
+/// scenario's held step misses only what [`HELD_STEP_MISSES`] pins, and
+/// every other recording's misses count, its held steps' included.
+fn missed(replay: &Replay, world: &str) -> Vec<Miss> {
     let mut misses = replay.misses();
-    let server = replay.server.borrow();
-    let held = server.world().steps().filter(|step| step.reads_nothing());
-    let held: Vec<_> = held.map(|step| step.n).collect();
-    misses.retain(|miss| {
-        miss.step.is_some()
-            && !(miss.step.is_some_and(|n| held.contains(&n)) && held_step_limit(miss))
-    });
+    misses.retain(|miss| miss.step.is_some());
+    if world == SWITCHING || world == SWITCHING_AGAIN {
+        let server = replay.server.borrow();
+        let held = server.world().steps().filter(|step| step.reads_nothing());
+        let held: Vec<_> = held.map(|step| step.n).collect();
+        let limit =
+            |miss: &Miss| miss.step.is_some_and(|n| held.contains(&n)) && held_step_limit(miss);
+        misses.retain(|miss| !limit(miss));
+    }
     misses
 }
 
-/// Whether a miss in a step that holds a key is of the held-step limit
-/// (`docs/design/rewrite/design.md`, "World capture"): a world judges what
-/// raised an event in such a step stale until the recorder's read at the
-/// step's end, and switching windows' recordings were made by a recorder
-/// that read Windows' facts of a window throughout the step, after events
-/// its later reads answered. [`HELD_STEP_MISSES`] pins them as one replay
-/// meets them. They are pinned rather than fixed in Verbatim, since nothing
-/// Verbatim does causes them: recording the scenario again with today's
-/// recorder, which reads nothing in a held step, removes them.
+/// Whether a miss is of the held-step limit of switching windows'
+/// recordings ([`HELD_STEP_MISSES`]): one of Windows' facts of a window, the
+/// foreground or its thread, stale.
 fn held_step_limit(miss: &Miss) -> bool {
     use verbatim_world::Read;
     miss.why == Why::Stale
@@ -191,9 +190,17 @@ fn pinned(miss: &Miss) -> (u64, String) {
 }
 
 /// The misses of switching windows' two recordings in their held step,
-/// `hold downarrow 3`, as a replay with no probe meets them: File
-/// Explorer's list window (`DirectUIHWND`), the foreground and its thread
-/// ([`held_step_limit`]).
+/// `hold downarrow 3`, the first recording's then the second's, as a replay
+/// with no probe meets them: File Explorer's list window (`DirectUIHWND`),
+/// the foreground and its thread. A world judges what raised an event in a
+/// step that held a key stale until the recorder's read at the step's end,
+/// and these
+/// recordings were made by a recorder that read Windows' facts of a window
+/// throughout the step, after events its later reads answered, so a
+/// replay's reads in the step miss. They are pinned, and filtered from these
+/// two recordings alone ([`missed`]), rather than fixed in Verbatim, since
+/// nothing Verbatim does causes them: recording the scenario again with
+/// today's recorder, which reads nothing in a held step, removes them.
 const HELD_STEP_MISSES: [(u64, &str); 48] = [
     (83_637_643, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
     (83_637_643, "Read(foreground_window) Stale"),
@@ -261,8 +268,9 @@ fn the_held_step_of_switching_windows_misses_only_what_it_pins() {
     assert_eq!(all, pinned);
 }
 
-/// Replays to the end, and checks that no step missed anything.
-fn every_step_replays(replay: &mut Replay, steps: u32) {
+/// Replays `world` to the end, and checks that each of its steps ended and
+/// that none missed anything ([`missed`]).
+fn every_step_replays(replay: &mut Replay, world: &str, steps: u32) {
     let mut ended = Vec::new();
     while let Some(due) = replay.release() {
         if let What::End(end) = due.what {
@@ -270,19 +278,19 @@ fn every_step_replays(replay: &mut Replay, steps: u32) {
         }
     }
     assert_eq!(ended, Vec::from_iter(1..=steps));
-    assert_eq!(missed(replay), []);
+    assert_eq!(missed(replay, world), []);
 }
 
 #[test]
 fn every_step_of_switching_windows_replays() {
-    every_step_replays(&mut replay(SWITCHING), 3);
-    every_step_replays(&mut replay(SWITCHING_AGAIN), 3);
+    every_step_replays(&mut replay(SWITCHING), SWITCHING, 3);
+    every_step_replays(&mut replay(SWITCHING_AGAIN), SWITCHING_AGAIN, 3);
 }
 
 #[test]
 fn every_step_of_notepad_caret_replays() {
-    every_step_replays(&mut replay(CARET), 4);
-    every_step_replays(&mut replay(CARET_AGAIN), 4);
+    every_step_replays(&mut replay(CARET), CARET, 4);
+    every_step_replays(&mut replay(CARET_AGAIN), CARET_AGAIN, 4);
 }
 
 /// Where the caret is.
@@ -323,7 +331,7 @@ fn holding(world: &str) -> Replay {
 fn a_held_caret_key_moves_the_caret_once_it_is_sent() {
     for world in [CARET, CARET_AGAIN] {
         let mut replay = holding(world);
-        every_step_replays(&mut replay, 4);
+        every_step_replays(&mut replay, world, 4);
         let said = replay.said.iter().filter(|said| said.step.is_some());
         let said = said.map(|said| said.speech.clone());
         let carets = ["0 0 1", "1 1 6", "6 6 23", "23 23 17"];
@@ -365,7 +373,7 @@ fn a_release_that_is_never_passed_fails_its_step() {
         extended: true,
         released: true,
     };
-    let missed = missed(&replay).into_iter();
+    let missed = missed(&replay, CARET).into_iter();
     let missed = missed.map(|miss| (miss.step, miss.what, miss.why));
     let expected = (Some(1), Missed::Deed(release), Why::NotDone);
     assert_eq!(Vec::from_iter(missed), [expected]);
@@ -426,7 +434,7 @@ fn what_a_focus_is_told_by_replays() {
             Ok(())
         });
         replay.probe(SimTime(0), asks);
-        every_step_replays(&mut replay, 3);
+        every_step_replays(&mut replay, world, 3);
         for kind in wanted {
             assert!(told(&replay, kind), "{kind:?}");
         }
@@ -541,7 +549,7 @@ fn a_watched_text_tells_each_move_of_its_caret_and_nothing_else() {
         (CARET_AGAIN, [54_310, 12_387, 7_538, 7_806]),
     ] {
         let mut replay = replay(world);
-        every_step_replays(&mut replay, 4);
+        every_step_replays(&mut replay, world, 4);
         let pressed = "extended: true, released: false }: Ok(())";
         let keys = when(&replay, 25_000_000, pressed);
         let events = focus_watched(&replay, 25_000_000);
@@ -567,7 +575,7 @@ fn a_dropped_watch_tells_nothing_more() {
         Ok(())
     });
     replay.probe(SimTime(ENDS), ends);
-    every_step_replays(&mut replay, 4);
+    every_step_replays(&mut replay, CARET, 4);
     let events = focus_watched(&replay, 25_000_000);
     assert!(events.iter().all(|(at, ..)| *at < ENDS));
     assert_eq!(events.len(), 2, "{events:?}");
@@ -591,7 +599,7 @@ fn a_watch_on_file_explorers_item_replays() {
             assert_eq!(name.map(String::as_str), Some("Inner"));
         }
         while replay.release().is_some() {}
-        assert_eq!(missed(&replay), []);
+        assert_eq!(missed(&replay, world), []);
     }
 }
 
@@ -661,7 +669,7 @@ fn cuts(replay: &Replay) -> Vec<Option<u32>> {
 fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
     for world in [SWITCHING, SWITCHING_AGAIN] {
         let mut replay = replay(world);
-        every_step_replays(&mut replay, 3);
+        every_step_replays(&mut replay, world, 3);
         let run = token(world, "switching_windows").expect("a token");
         let notepad = format!("verbatim-e2e-switching_windows-{run}.txt - Notepad");
         let folder = format!("verbatim-e2e-switching_windows-explorer-folder-{run}");
@@ -724,7 +732,7 @@ fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
 fn notepad_caret_commits_notepads_text_once() {
     for world in [CARET, CARET_AGAIN] {
         let mut replay = replay(world);
-        every_step_replays(&mut replay, 4);
+        every_step_replays(&mut replay, world, 4);
         let run = token(world, "notepad_caret").expect("a token");
         let notepad = format!("verbatim-e2e-notepad_caret-{run}.txt - Notepad");
         let committed = [
@@ -785,7 +793,7 @@ const FOCUS_JOBS: [(Option<u32>, u32); 5] = [
 fn each_event_of_switching_windows_runs_its_whole_list_and_each_step_ends_in_a_focus() {
     for world in [SWITCHING, SWITCHING_AGAIN] {
         let mut replay = replay(world);
-        every_step_replays(&mut replay, 3);
+        every_step_replays(&mut replay, world, 3);
         // Each event's entries, in the order they ran, with its step.
         let mut events: Vec<(Option<u32>, u32, Vec<&str>)> = Vec::new();
         for (step, decision) in &replay.ran {
@@ -829,7 +837,7 @@ fn texts_at_each_end(world: &str) -> Vec<FocusTextKind> {
             ));
         }
     }
-    assert_eq!(missed(&replay), []);
+    assert_eq!(missed(&replay, world), []);
     texts
 }
 
@@ -851,7 +859,7 @@ fn the_focus_has_an_edit_fields_text_only_in_notepads_document() {
 #[test]
 fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
     let mut replay = replay(SWITCHING);
-    every_step_replays(&mut replay, 3);
+    every_step_replays(&mut replay, SWITCHING, 3);
     let ended = |line: &&String| {
         line.contains("Core takes") && line.contains("end: Msaa(WindowHandle(2361460))")
     };
@@ -870,7 +878,7 @@ fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
         while let Some(due) = replay.release()
             && !matches!(due.what, What::Step(_))
         {}
-        assert_eq!(missed(&replay), []);
+        assert_eq!(missed(&replay, world), []);
         assert!(told(&replay, EventKind::MsaaFocus));
         let core = replay.records();
         let focus = core.focus();
