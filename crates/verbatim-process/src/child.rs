@@ -17,14 +17,16 @@ macro_rules! report_error {
     }};
 }
 
-/// Ends this process with `code` once an outpost or the listener has shut
-/// down cleanly: every UIA handler and hook removed, every call finished,
-/// every object released, and COM left. It ends with `TerminateProcess`
-/// rather than by returning from `main`, so no DLL's process-detach code
-/// runs: `UIAutomationCore.dll`'s sometimes hangs or crashes in a process
-/// that has used UIA as a client (`books/dev/src/explanation/architecture.md`, "Process
-/// lifetime"). Nothing is left for that code to do; standard error, the
-/// log, is written unbuffered.
+/// Ends this process with `code` at once, with `TerminateProcess` rather
+/// than by returning from `main`, so no DLL's process-detach code runs:
+/// `UIAutomationCore.dll`'s sometimes hangs or crashes in a process that has
+/// used UIA as a client (`books/dev/src/explanation/architecture.md`, "Process
+/// lifetime"). The caller decides what is done first: a reader's clean end
+/// finishes every call and removes every handler and hook, but leaves the
+/// objects its root holds unreleased and the apartment unleft, since the
+/// process's end frees them; a defect or a panic ends the process with
+/// nothing done first. Standard error, the log, is written unbuffered, so
+/// nothing written is lost.
 pub fn end_without_detach(code: u32) -> ! {
     use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
     write_coverage_profile();
