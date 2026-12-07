@@ -100,7 +100,8 @@ fn compare(
         match segment.read_by_calls(platform) {
             Ok(calls) => {
                 seen.compared.push((kind(place), same(&program, &calls)));
-                let taken = segment.take_raw(platform, &of, calls);
+                let taken =
+                    segment.take_program_reads(platform, &of, (place, place), vec![calls], false);
                 assert_eq!(taken, Ok(()), "the calls' read answers its step");
             }
             Err(unfound) => {

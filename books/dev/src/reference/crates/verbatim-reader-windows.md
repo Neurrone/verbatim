@@ -74,12 +74,17 @@ the next step by calls (`Next::Calls`), or take what a program read
 - Each step's emitter (`programs/emit.rs`) is the program's form of the text
   adapter's methods, call for call, and its answer is read into the same
   `Raw` the call gatherer fills (`programs/read.rs`), which one assembly
-  answers (`Segment::take_raw`). The program reads every unit a `ReadText`
+  answers (`Segment::take_program_reads`). The program reads every unit a `ReadText`
   asks, and the reader cuts them where the calls' reading ahead stops.
 - A step whose points depend on an earlier step that found none (a `Caret`
   with no selection) runs only when they were found; when one did not run,
   or the element has no text pattern, it and the rest run by calls, which
   answer as they answer for that, with nothing logged.
+- A program's reads that do not parse against its steps (`Misread`: not
+  starting at the segment's next step, more reads than steps, fewer without
+  the program stopping, or one of another kind than its step) are a defect of
+  its plan: no step is answered from them, the defect is logged to
+  `verbatim::defect`, and every step the program took runs by calls.
 - A program that fails, or whose answer cannot be read, has its unanswered
   steps run by calls, each such rerun logged to
   `verbatim_model::REMOTE_FALLBACK_TARGET` so that a scenario meeting one

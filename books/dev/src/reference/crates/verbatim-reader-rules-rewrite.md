@@ -57,9 +57,12 @@ answer from it, keeping its points in the arena. Calls fill the `Raw` on the
 call path; a remote program fills the same `Raw` through the segment's seam:
 `import` finds by calls a subject the program names from outside, and
 `import_point` a point in its text; `run_calls` answers by calls the steps up
-to and through a place, and `by_calls` all of them; `take_raw` answers the
-next step from a program's `Raw` by the same assembly, refusing one of another
-kind, or one past the last step (`NotTaken`). `take_raw` checks neither a step's condition nor
+to and through a place, and `by_calls` all of them; `take_program_reads`
+parses a program's `Raw`s once against the steps it ran (`ProgramReads`): they
+must start at the segment's next step, be one for each step through the last
+the program took, fewer only when it stopped early, and each of its step's
+kind. Reads that do not parse answer no step (`Misread`); those that do are
+answered by the same assembly. `take_program_reads` checks neither a step's condition nor
 an act's due, as the call path does, so the program path checks both before it
 runs a step: `batch` gives the segment's batch, whose steps from `place` on are
 its own, and `may_act` whether an act's due has not passed. `read_by_calls`

@@ -40,7 +40,7 @@ const fn place<P: Platform>(at: P::Range) -> Held<P> {
 }
 
 /// What a text step reads, before it is assembled into its answer
-/// ([`Segment::take_raw`]): the platform's ranges and the values read of
+/// ([`Segment::take_program_reads`]): the platform's ranges and the values read of
 /// them, the same whether calls read them or a remote program did.
 #[derive(Debug)]
 pub enum Raw<R> {

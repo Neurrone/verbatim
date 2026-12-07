@@ -2,7 +2,7 @@
 //! steps on one UI Automation text as one program, and every other step by
 //! calls, in order. A step's program fills what the
 //! step reads ([`Raw`]) as its calls do, and one assembly answers it
-//! ([`Segment::take_raw`]); the contract suite proves the two reads alike
+//! ([`Segment::take_program_reads`]); the contract suite proves the two reads alike
 //! against the real UI Automation core (`crates/verbatim-api-matrix`,
 //! `contract`).
 //!
@@ -138,11 +138,11 @@ pub fn next<M: Programs<Cache = RemoteCache>>(
     next
 }
 
-/// Answers the steps `ran` read, each the segment's next, and runs the rest
-/// of its steps by calls, logging each that a program failed to read. A
-/// read the segment does not take, of another kind than its step, is a
-/// defect of the program's plan: logged, and that step and the rest are
-/// run by calls.
+/// Answers the steps `ran` read, its reads parsed once against the
+/// segment's steps, and runs the rest of its steps by calls, logging each
+/// that a program failed to read. Reads that do not parse, a defect of the
+/// program's plan, answer no step: the defect is logged and every step the
+/// program took runs by calls.
 pub fn answer<M: Programs>(
     platform: &mut WinPlatform<M>,
     segment: &mut Segment<'_, WinPlatform<M>>,
@@ -150,20 +150,16 @@ pub fn answer<M: Programs>(
 ) {
     let Ran {
         of,
+        first,
         last,
         reads,
         stopped,
         ..
     } = ran;
-    for raw in reads {
-        if segment.place() > last {
-            break;
-        }
-        if let Err(not) = segment.take_raw(platform, &of, raw) {
-            tracing::error!(target: DEFECT_TARGET, place = segment.place(), ?not,
-                "a program's read is not of its step; the rest run by calls");
-            break;
-        }
+    let taken = segment.take_program_reads(platform, &of, (first, last), reads, stopped.is_some());
+    if let Err(misread) = taken {
+        tracing::error!(target: DEFECT_TARGET, ?misread,
+            "a program's reads are not of its steps; its steps run by calls");
     }
     if let Some(Stopped::Failed(error)) = &stopped {
         fell_back(of.window().handle, error);

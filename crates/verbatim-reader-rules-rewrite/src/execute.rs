@@ -2,6 +2,8 @@
 //! segment after another. The steps over a text are in `execute/text.rs`.
 
 mod look;
+#[cfg(test)]
+mod reads_tests;
 mod text;
 #[cfg(test)]
 mod window_tests;
@@ -87,13 +89,98 @@ impl From<Unfound> for StepOutcome {
     }
 }
 
-/// Why [`Segment::take_raw`] answered nothing.
+/// What a remote program read of a run of a segment's steps, parsed once
+/// against those steps: one read for each step from the segment's next
+/// on, in order, each of its own step's kind, and none past the last step
+/// the program took ([`ProgramReads::parse`]). It may answer fewer steps
+/// than the program took, when the program stopped early; the rest run by
+/// calls.
+#[derive(Debug)]
+pub(crate) struct ProgramReads<R> {
+    reads: Vec<Raw<R>>,
+}
+
+/// Why a program's reads do not parse against its steps: a defect of the
+/// program's plan, for which no read is taken and the segment's steps run
+/// by calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotTaken {
-    /// Every step of the segment has its outcome.
-    NoStep,
-    /// The next step is not of the kind the read was for.
-    OtherKind,
+pub enum Misread {
+    /// The program's first step is not the segment's next.
+    NotNext {
+        /// The program's first step.
+        first: usize,
+        /// The segment's next.
+        next: usize,
+    },
+    /// Its last step is before its first, or past the batch's end.
+    NoSuchSteps {
+        /// The first.
+        first: usize,
+        /// The last.
+        last: usize,
+    },
+    /// More reads than steps from the first through the last.
+    PastLast {
+        /// How many reads.
+        reads: usize,
+        /// How many steps.
+        steps: usize,
+    },
+    /// Fewer reads than steps, though the program did not stop early.
+    Short {
+        /// How many reads.
+        reads: usize,
+        /// How many steps.
+        steps: usize,
+    },
+    /// The read at this place is not of its step's kind.
+    OtherKind(usize),
+}
+
+impl<R> ProgramReads<R> {
+    /// Parses `reads`, read for the steps `first` through `last` of
+    /// `steps`, the segment's next being `next`; `stopped` says whether the
+    /// program stopped before its last step.
+    ///
+    /// # Errors
+    ///
+    /// The first [`Misread`] found; then nothing is taken.
+    pub(crate) fn parse(
+        steps: &[BatchStep],
+        next: usize,
+        (first, last): (usize, usize),
+        reads: Vec<Raw<R>>,
+        stopped: bool,
+    ) -> Result<Self, Misread> {
+        if first != next {
+            return Err(Misread::NotNext { first, next });
+        }
+        let taken = (first <= last)
+            .then(|| steps.get(first..=last))
+            .flatten()
+            .ok_or(Misread::NoSuchSteps { first, last })?;
+        let (count, read) = (taken.len(), reads.len());
+        if read > count {
+            return Err(Misread::PastLast {
+                reads: read,
+                steps: count,
+            });
+        }
+        if read < count && !stopped {
+            return Err(Misread::Short {
+                reads: read,
+                steps: count,
+            });
+        }
+        let places = (first..).zip(taken.iter().zip(&reads));
+        if let Some((place, _)) = places
+            .into_iter()
+            .find(|(_, (step, raw))| !raw.reads(&step.op))
+        {
+            return Err(Misread::OtherKind(place));
+        }
+        Ok(Self { reads })
+    }
 }
 
 impl<R> Raw<R> {
@@ -258,40 +345,43 @@ impl<P: Platform> Segment<'_, P> {
         self.point(platform, &of.0, point).map_err(Unfound)
     }
 
-    /// Answers the next step, a text step, from what a remote program read
-    /// of the text of `of`, by the assembly its calls' read takes ([`Raw`]).
+    /// Answers the segment's next steps from what a remote program read of
+    /// the text of `of` for its steps `first` through `last`, parsed once
+    /// against them ([`ProgramReads::parse`]), each by the assembly its
+    /// calls' read takes ([`Raw`]); `stopped` says whether the program
+    /// stopped before its last step.
     ///
     /// # Errors
     ///
-    /// [`NotTaken`] when there is no next step, or it is not of the kind
-    /// `raw` was read for; nothing is answered.
-    pub fn take_raw(
+    /// The [`Misread`] that makes the reads no answer of these steps; then
+    /// no step is answered.
+    pub fn take_program_reads(
         &mut self,
         platform: &mut P,
         of: &Imported<P>,
-        raw: Raw<P::Range>,
-    ) -> Result<(), NotTaken> {
+        (first, last): (usize, usize),
+        reads: Vec<Raw<P::Range>>,
+        stopped: bool,
+    ) -> Result<(), Misread> {
         let batch = Arc::clone(&self.run.batch);
-        let step = batch
-            .steps()
-            .get(self.run.place())
-            .ok_or(NotTaken::NoStep)?;
-        if !raw.reads(&step.op) {
-            return Err(NotTaken::OtherKind);
+        let next = self.run.place();
+        let reads = ProgramReads::parse(batch.steps(), next, (first, last), reads, stopped)?;
+        let steps = batch.steps().iter().skip(first);
+        for (step, raw) in steps.zip(reads.reads) {
+            let mut found = Found::default();
+            let outcome = match self.assemble(&step.op, of.0.window, raw, &mut found) {
+                Ok(done) => StepOutcome::Done(done),
+                Err(unanswered) => unanswered.into(),
+            };
+            self.answer(platform, outcome, found);
         }
-        let mut found = Found::default();
-        let outcome = match self.assemble(&step.op, of.0.window, raw, &mut found) {
-            Ok(done) => StepOutcome::Done(done),
-            Err(unanswered) => unanswered.into(),
-        };
-        self.answer(platform, outcome, found);
         Ok(())
     }
 
     /// Reads by calls what the next step, a text step, reads, answering
     /// nothing: for the remote-program contract suite, which compares it
     /// with a program's read of the same step and then answers it with
-    /// [`Self::take_raw`].
+    /// [`Self::take_program_reads`].
     ///
     /// # Errors
     ///
