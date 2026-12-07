@@ -107,7 +107,8 @@ never returns from a job that goes on for ever without waiting.
 - `event.rs` does what Windows' callbacks will do: it finds each recorded event's
   kind and sender, and builds what a callback posts with the builders the
   product's callbacks use (`verbatim-reader-rules-rewrite`'s `event`, `uia_heard`,
-  `win_heard` and `watched_window`). For the listener it translates
+  `win_heard` and `acceptance`, the last of the window each registration was
+  given). For the listener it translates
   only the kinds of event Core has asked for, as only those are hooked. An outpost
   hears the UI Automation events of each object Core watches, from the time its
   worker registers for them: the caret's moves, the changes of the properties NVDA

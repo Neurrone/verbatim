@@ -106,7 +106,13 @@ its nearest window's facts, or a window's destruction. Each UI Automation
 handler builds what it heard with the shared builder
 (`verbatim_reader_rules_rewrite::event`) on its callback thread, with a
 platform made for the call from the shared client, and hands it to the root;
-the registration's handler catches a panic and drops the event. `Hooks`
+the registration's handler catches a panic and drops the event. A callback
+makes no call into an application: the sender's properties come from the
+event's cache, and a follow's window is the one its registration was given,
+the followed element's nearest window as the worker read it, whose facts
+are window functions'. What each event still costs is the shared client's
+lock and an `AddRef` to make its platform, and the local calls that read
+its process (`verbatim_win32::process::read_process`). `Hooks`
 starts the hook thread, `verbatim-ia2`'s event thread at its high priority,
 under the refusing gate (`Refusing`, a call gate whose charge is always
 dead), with the listener's `WinEvent` kinds over the desktop or an outpost's

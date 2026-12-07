@@ -14,7 +14,7 @@ use verbatim_model::peer::{
     Answer, CancelReason, EndReason, Id, IdRef, Item, Outcome, Part, Refusal, Told,
 };
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::MsaaIds;
+use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::TellWindow;
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
@@ -57,6 +57,27 @@ fn following() -> (Served, Id) {
     served.follow(20, &node);
     served.bench.did();
     (served, node.id())
+}
+
+/// A follow registers its element with the nearest window the worker read,
+/// which its callbacks judge its events by, so that they make no call into
+/// the application to find it.
+#[test]
+fn a_follow_registers_its_element_with_the_window_its_read_found() {
+    let mut served = Served::new(0);
+    let node = served.focus(1);
+    served.follow(20, &node);
+    // The document's own window, its nearest.
+    let window = WindowHandle(31);
+    let registered: Vec<_> = served
+        .bench
+        .registered()
+        .map(|(element, number, window, group)| (element.0.clone(), number, window, group))
+        .collect();
+    assert_eq!(
+        registered,
+        [("document".to_owned(), request(20), window, FollowGroup::Base)]
+    );
 }
 
 #[test]

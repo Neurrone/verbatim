@@ -26,7 +26,7 @@ use crate::arena::{Arena, Held, Names, Node, WindowNode};
 use crate::event::read_program;
 use crate::node::{Crossing, Finder, Reached};
 use crate::platform::{self, CallError, Platform, Transit};
-use crate::run::{Found, Opened, Owners, Run};
+use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 use crate::text::Miss;
 use crate::values::{self, Object, Source, WindowSet, cache_for};
 
@@ -420,10 +420,14 @@ impl<P: Platform> Segment<'_, P> {
                     // of a window's, which is not fetched.
                     if let Reached::Node(Node {
                         object: Object::Uia(element),
+                        window,
                         ..
                     }) = self.by_id(platform, followed)?
                     {
-                        elements.push(Transit::of(element));
+                        elements.push(FollowedElement {
+                            element: Transit::of(element),
+                            window: window.handle,
+                        });
                     }
                 }
                 self.run.opened = Some(Opened {

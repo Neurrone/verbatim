@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use verbatim_model::WindowHandle;
 use verbatim_model::peer::batch::{
     Batch, Followed, Holds, Op, PointOf, StepOutcome, StepPlace, StepRefusal,
 };
@@ -23,12 +24,24 @@ pub(crate) struct Found {
     pub(crate) holds: bool,
 }
 
+/// An element an outpost follows, with its nearest window as the worker
+/// read it when it opened the follow. A follow hears only its element's own
+/// events (`TreeScope_Element`), so its callbacks judge each by this window
+/// and make no call into the application to find it.
+#[derive(Debug)]
+pub struct FollowedElement<E> {
+    /// The element.
+    pub element: Transit<E>,
+    /// Its nearest window.
+    pub window: WindowHandle,
+}
+
 /// What a follow found to register on.
 #[derive(Debug)]
 pub struct Opened<E> {
     /// The elements to register on, none for one whose events another
     /// reader hears.
-    pub elements: Vec<Transit<E>>,
+    pub elements: Vec<FollowedElement<E>>,
     /// Its group.
     pub group: FollowGroup,
 }
@@ -205,7 +218,10 @@ impl<E> Run<E> {
     #[must_use]
     pub fn leavings(self) -> (Vec<Id>, Vec<Transit<E>>) {
         let follows = self.opened.into_iter().flat_map(|opened| opened.elements);
-        (self.kept, follows.collect())
+        (
+            self.kept,
+            follows.map(|followed| followed.element).collect(),
+        )
     }
 
     /// What it answers.

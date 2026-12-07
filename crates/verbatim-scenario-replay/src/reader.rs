@@ -107,7 +107,7 @@ impl Reader {
         let mut effects = Vec::new();
         match &mut self.root {
             Root::Listener(root, kinds) => {
-                if let Some(heard) = event::heard(server, now, kinds, event) {
+                if let Some(heard) = event::heard(server, now, kinds, event, None) {
                     effects = stepping(|| root.step(listener::Input::Heard(heard), at));
                 }
             }
@@ -116,8 +116,10 @@ impl Reader {
                     return;
                 };
                 let watches = self.bench.registered();
-                for (_, watch, group) in watches.filter(|(element, ..)| *element == sender) {
-                    if let Some((window, heard)) = event::watched(server, now, group, event) {
+                for (_, watch, window, group) in watches.filter(|(element, ..)| *element == sender)
+                {
+                    let of = (window, group);
+                    if let Some((window, heard)) = event::watched(server, now, of, event) {
                         let input = outpost::Input::Heard(watch, window, heard);
                         effects.extend(stepping(|| root.step(input, at)));
                     }

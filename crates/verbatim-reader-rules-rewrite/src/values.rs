@@ -124,7 +124,7 @@ pub fn read<P: Platform>(
             Object::Uia(element) => Uia {
                 platform,
                 element,
-                window,
+                nearest: Some(window),
             }
             .read(id),
             Object::Msaa(object) => Msaa {
@@ -141,6 +141,30 @@ pub fn read<P: Platform>(
             })
         }),
     }
+}
+
+/// The properties `set` of a UI Automation element from its cache, as an
+/// event's callback reads its sender, with its nearest window `nearest`,
+/// `None` when the callback does not know it: a property of the nearest
+/// window then has no value.
+///
+/// # Errors
+///
+/// [`CallError::Gone`] when the element is no longer there.
+pub fn read_element<P: Platform>(
+    platform: &mut P,
+    element: &P::Element,
+    nearest: Option<WindowHandle>,
+    set: &[PropertyId],
+) -> Call<PropertyValues> {
+    answers(set.iter().map(|&id| (id, id)), |id| {
+        Uia {
+            platform: &mut *platform,
+            element,
+            nearest,
+        }
+        .read(id)
+    })
 }
 
 /// Each property's value by `value`: a read that fails has none, and one
@@ -209,7 +233,8 @@ impl WindowSet {
 struct Uia<'a, P: Platform> {
     platform: &'a mut P,
     element: &'a P::Element,
-    window: WindowHandle,
+    /// Its nearest window, `None` when the reader does not know it.
+    nearest: Option<WindowHandle>,
 }
 
 impl<P: Platform> Uia<'_, P> {
@@ -342,11 +367,11 @@ impl<P: Platform> Uia<'_, P> {
                 }
             }
             UiaConversion::NearestWindowClass => {
-                let facts = self.platform.window(self.window);
+                let facts = self.nearest.and_then(|window| self.platform.window(window));
                 facts.map(|facts| PropertyValue::Text(facts.class))
             }
             UiaConversion::NearestWindowShown => {
-                let facts = self.platform.window(self.window);
+                let facts = self.nearest.and_then(|window| self.platform.window(window));
                 facts.map(|facts| PropertyValue::Flag(facts.visible))
             }
             UiaConversion::ParentAutomationId => {

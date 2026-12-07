@@ -30,9 +30,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::TellWindow;
 use verbatim_model::{DEFECT_TARGET, Pid, WindowHandle};
-use verbatim_reader_rules_rewrite::event::{
-    Heard, uia_cache, uia_heard, watched_window, win_heard,
-};
+use verbatim_reader_rules_rewrite::event::{Heard, acceptance, uia_cache, uia_heard, win_heard};
 use verbatim_reader_rules_rewrite::platform::Value;
 use verbatim_uia::{ById, Group, InMta, Mta, Part, Scope, Subscription, Uia};
 use verbatim_win32::calls::{self, Charge};
@@ -125,8 +123,9 @@ pub fn refuse_calls() {
 enum Of {
     /// The desktop's registration, the listener's.
     Desktop,
-    /// An outpost's follow, by its request.
-    Follow(RequestNumber),
+    /// An outpost's follow, by its request, of an element in this nearest
+    /// window.
+    Follow(RequestNumber, WindowHandle),
 }
 
 /// The properties an outpost follows on the focus, each by UI Automation's
@@ -155,7 +154,7 @@ fn uia_event(kind: EventKind) -> Option<i32> {
 }
 
 /// The ids an event of `kind` telling a change of each of `changed` is
-/// cached with: what [`uia_heard`] and [`watched_window`] read.
+/// cached with: what [`uia_heard`] reads.
 fn cache(kind: EventKind, changed: &[PropertyId]) -> Arc<[i32]> {
     let mut ids = uia_cache(kind, None);
     for property in changed {
@@ -169,7 +168,9 @@ fn cache(kind: EventKind, changed: &[PropertyId]) -> Arc<[i32]> {
 /// What a UI Automation handler does with an event of `kind` whose sender
 /// is `raw`, filled by a cache request of `ids`: builds what was heard on
 /// this callback thread, with a platform made for the call, and hands it
-/// to the root.
+/// to the root. It makes no call into the application: the sender's
+/// properties come from the event's cache, and a follow's window is the
+/// one its registration was given, whose facts are window functions'.
 fn heard_uia(
     hearing: &Hearing,
     of: Of,
@@ -188,11 +189,13 @@ fn heard_uia(
     let mut platform = WinPlatform::shared(mta, hearing.clone(), CallsOnly);
     let sender = platform.element(ById::delivered(raw.clone(), ids));
     let delivered = match of {
-        Of::Desktop => uia_heard(&mut platform, kind, sender, change).map(Delivered::Desktop),
-        Of::Follow(number) => {
-            let window = watched_window(&mut platform, &sender);
-            let heard = uia_heard(&mut platform, kind, sender, change);
-            heard.map(|heard| Delivered::Element(number, window, heard))
+        Of::Desktop => {
+            uia_heard(&mut platform, kind, (sender, None), change).map(Delivered::Desktop)
+        }
+        Of::Follow(number, window) => {
+            let facts = acceptance(&mut platform, window);
+            let heard = uia_heard(&mut platform, kind, (sender, Some(window)), change);
+            heard.map(|heard| Delivered::Element(number, facts, heard))
         }
     };
     platform.end().leave();
@@ -248,13 +251,13 @@ fn desktop_parts(hearing: &Hearing) -> Vec<Part> {
     parts
 }
 
-/// The parts of an outpost's follow under request `number`: the followed
-/// properties' changes, the caret's, and the text's, which only the
-/// extended groups hold.
+/// The parts of an outpost's follow under request `number` of an element
+/// whose nearest window is `window`: the followed properties' changes, the
+/// caret's, and the text's, which only the extended groups hold.
 // TODO(port): a terminal's signals (`Source::TerminalSignals`), with the
 // terminal phase.
-fn follow_parts(hearing: &Hearing, number: RequestNumber) -> Vec<Part> {
-    let of = Of::Follow(number);
+fn follow_parts(hearing: &Hearing, number: RequestNumber, window: WindowHandle) -> Vec<Part> {
+    let of = Of::Follow(number, window);
     let changed: Vec<PropertyId> = FOLLOWED.iter().map(|(_, property)| *property).collect();
     let ids = cache(EventKind::UiaPropertyChanged, &changed);
     let heard = hearing.clone();
@@ -312,14 +315,15 @@ pub(crate) fn register_desktop(
     verbatim_uia::Registration::open(number.0.get(), parts, Scope::Desktop, Group::Base)
 }
 
-/// Opens an outpost's follow of `element` as `number`.
+/// Opens an outpost's follow of `element`, in nearest window `window`, as
+/// `number`.
 pub(crate) fn register_follow(
     hearing: &Hearing,
     number: RequestNumber,
-    element: &IUIAutomationElement,
+    (element, window): (&IUIAutomationElement, WindowHandle),
     followed: FollowGroup,
 ) -> windows::core::Result<()> {
-    let parts = follow_parts(hearing, number);
+    let parts = follow_parts(hearing, number, window);
     let scope = Scope::Elements(vec![AgileReference::new(element)?]);
     verbatim_uia::Registration::open(number.0.get(), parts, scope, group(followed))
 }

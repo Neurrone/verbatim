@@ -11,11 +11,8 @@ use verbatim_model::event_kind::{EVENT_KINDS, EventKind, EventKindEntry, Source,
 use verbatim_model::property::PropertyId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::TellWindow;
-use verbatim_reader_rules_rewrite::event::{
-    Heard, uia_cache, uia_heard, watched_window, win_heard,
-};
+use verbatim_reader_rules_rewrite::event::{Heard, acceptance, uia_cache, uia_heard, win_heard};
 use verbatim_reader_rules_rewrite::platform::Value;
-use verbatim_reader_rules_rewrite::values;
 use verbatim_reader_rules_rewrite::world::{Element, WorldPlatform};
 use verbatim_world::format::{Event, EventKind as Recorded, Hwnd, Signal, Value as Changed};
 use verbatim_world::{Server, SimTime};
@@ -95,7 +92,8 @@ fn entry(kinds: &BTreeSet<EventKind>, event: &Event) -> Option<&'static EventKin
 }
 
 /// What a callback that hears `kinds` posts at `now` for the recorded event
-/// `number`; `None` for an event of no such kind.
+/// `number`, a UI Automation one's sender in `nearest`, its follow's window,
+/// when the callback is a follow's; `None` for an event of no such kind.
 ///
 /// # Panics
 ///
@@ -106,6 +104,7 @@ pub(crate) fn heard(
     now: SimTime,
     kinds: &BTreeSet<EventKind>,
     (number, event): (usize, &Event),
+    nearest: Option<WindowHandle>,
 ) -> Option<Heard<Element>> {
     let platform = &mut WorldPlatform::new(Rc::clone(server));
     platform.now = now;
@@ -122,7 +121,7 @@ pub(crate) fn heard(
             let cache = uia_cache(kind, change.map(|(property, _)| property));
             let sender = platform.event_sender(number, &cache).ok()?;
             let change = change.map(|(property, value)| (property, changed_value(value)));
-            uia_heard(platform, kind, sender, change)
+            uia_heard(platform, kind, (sender, nearest), change)
         }
         Recorded::Win { object, thread, .. } => {
             assert!(!has_payload(kind), "{kind:?} at {}", now.0);
@@ -146,12 +145,12 @@ fn changed_value(value: &Changed) -> Value {
 }
 
 /// What an outpost's callback posts at `now` for an event of an element it
-/// watches, with the facts of the element's nearest window; `None` for one of
-/// no kind that `group` hears.
+/// watches in nearest window `window`, as its registration was given it,
+/// with that window's facts; `None` for one of no kind that `group` hears.
 pub(crate) fn watched(
     server: &Rc<RefCell<Server>>,
     now: SimTime,
-    group: FollowGroup,
+    (window, group): (WindowHandle, FollowGroup),
     event: (usize, &Event),
 ) -> Option<(TellWindow, Heard<Element>)> {
     let kinds = EVENT_KINDS.iter();
@@ -159,12 +158,10 @@ pub(crate) fn watched(
     let kinds = kinds.map(|entry| entry.kind);
     let kinds =
         kinds.filter(|kind| *kind != EventKind::UiaTextChanged || group == FollowGroup::Extended);
-    let heard = heard(server, now, &kinds.collect(), event)?;
+    let heard = heard(server, now, &kinds.collect(), event, Some(window))?;
     let platform = &mut WorldPlatform::new(Rc::clone(server));
     platform.now = now;
-    let cache = [values::uia::NATIVE_WINDOW];
-    let element = platform.event_sender(event.0, &cache).ok()?;
-    Some((watched_window(platform, &element), heard))
+    Some((acceptance(platform, window), heard))
 }
 
 /// Whether the recording says a window is hung.

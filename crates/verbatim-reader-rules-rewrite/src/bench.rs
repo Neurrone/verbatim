@@ -206,13 +206,16 @@ impl Bench {
         Some((id, worker.run(job, names)))
     }
 
-    /// Each element its workers are registered on, with its watch and group.
-    pub fn registered(&self) -> impl Iterator<Item = (&ElementId, RequestNumber, FollowGroup)> {
+    /// Each element its workers are registered on, with its watch, its
+    /// nearest window and its group.
+    pub fn registered(
+        &self,
+    ) -> impl Iterator<Item = (&ElementId, RequestNumber, WindowHandle, FollowGroup)> {
         let workers = self.workers.values();
         let watches = workers.flat_map(|worker| &worker.platform.registered);
         watches.flat_map(|(watch, on)| {
             let elements = on.iter().flatten();
-            elements.map(|(element, group)| (element, *watch, *group))
+            elements.map(|(element, window, group)| (element, *watch, *window, *group))
         })
     }
 

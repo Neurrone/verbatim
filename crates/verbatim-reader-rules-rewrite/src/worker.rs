@@ -10,7 +10,7 @@ use crate::crew::WorkerId;
 use crate::event::{CheckedEvent, EventCheck};
 use crate::execute::{Segment, of_worker};
 use crate::platform::{Call, Platform, Source, Transit};
-use crate::run::{Found, Run};
+use crate::run::{FollowedElement, Found, Run};
 
 /// A job.
 #[derive(Debug)]
@@ -35,8 +35,8 @@ pub enum Job<E> {
 pub enum Registering<E> {
     /// The desktop.
     Desktop,
-    /// Elements, for a group.
-    Elements(Vec<Transit<E>>, FollowGroup),
+    /// Elements, each with its nearest window, for a group.
+    Elements(Vec<FollowedElement<E>>, FollowGroup),
 }
 
 /// How a check for a key's effect looks.
@@ -124,8 +124,9 @@ impl<P: Platform> Worker<P> {
                 let made = match on {
                     Registering::Desktop => self.platform.register(number, Source::Desktop),
                     Registering::Elements(elements, group) => {
-                        elements.into_iter().try_for_each(|element| {
-                            let source = Source::Element(&element.arrive(), group);
+                        elements.into_iter().try_for_each(|followed| {
+                            let element = followed.element.arrive();
+                            let source = Source::Element(&element, followed.window, group);
                             self.platform.register(number, source)
                         })
                     }

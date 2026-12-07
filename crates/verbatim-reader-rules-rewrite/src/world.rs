@@ -148,15 +148,19 @@ const fn reached(id: ObjectId) -> Object {
     Object { id, event: false }
 }
 
+/// An element's registration: the element, its nearest window and its
+/// group.
+pub type Registered = (ElementId, WindowHandle, FollowGroup);
+
 /// One worker's platform.
 #[derive(Clone, Debug)]
 pub struct WorldPlatform {
     server: Rc<RefCell<Server>>,
     /// When its calls are made.
     pub now: SimTime,
-    /// The registrations made, by their follow: an element's group, or
-    /// `None` for the desktop's.
-    pub registered: BTreeMap<RequestNumber, Vec<Option<(ElementId, FollowGroup)>>>,
+    /// The registrations made, by their follow: an element's, with its
+    /// nearest window and group, or `None` for the desktop's.
+    pub registered: BTreeMap<RequestNumber, Vec<Option<Registered>>>,
     /// The windows whose provider probe times out, which a probe answers as
     /// having none, as NVDA's cancelled `UiaHasServerSideProvider` does
     /// (`docs/parity/backends.md`). A recording holds no probe's time, so a
@@ -496,11 +500,11 @@ impl Platform for WorldPlatform {
     fn register(&mut self, number: RequestNumber, source: Source<'_, Element>) -> Call<()> {
         let on = match source {
             Source::Desktop => None,
-            Source::Element(element, group) => {
+            Source::Element(element, window, group) => {
                 let id = element.id.clone();
                 // A registration is a call to the element.
                 self.read(|server, now| server.runtime_id(now, id))?;
-                Some((element.id.clone(), group))
+                Some((element.id.clone(), window, group))
             }
         };
         self.registered.entry(number).or_default().push(on);

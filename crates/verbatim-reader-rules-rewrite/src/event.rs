@@ -208,9 +208,11 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<i32> {
 /// is `sender`, cached as [`uia_cache`] asks, and which tells `change`, a
 /// changed property with its new value, for a property-change event:
 /// its runtime id, its own window, its process from the cache, what its
-/// kind caches, and the stamps every event takes ([`stamped`]). `None` for
-/// an event whose runtime id cannot be read, or whose process Windows does
-/// not name.
+/// kind caches, and the stamps every event takes ([`stamped`]). A property
+/// of the sender's nearest window is read from `nearest`, a follow's window
+/// ([`crate::run::FollowedElement`]), or else from the sender's own window, and has no value
+/// when the sender has none. `None` for an event whose runtime id cannot be
+/// read, or whose process Windows does not name.
 ///
 /// # Panics
 ///
@@ -218,21 +220,20 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<i32> {
 pub fn uia_heard<P: Platform>(
     platform: &mut P,
     kind: EventKind,
-    sender: P::Element,
+    (sender, nearest): (P::Element, Option<WindowHandle>),
     change: Option<(PropertyId, Value)>,
 ) -> Option<Heard<P::Element>> {
     let (cached, _) = uia_cached(kind, change.as_ref().map(|(property, _)| *property));
     let runtime_id = platform.runtime_id(&sender).ok()?;
     let window = values::own_window(platform, &sender);
-    let object = values::Object::Uia(sender.clone());
-    let of = (&object, window.unwrap_or(WindowHandle(0)));
-    let source = values::Source::Object(&object, &cached);
+    let nearest = nearest.or(window);
     let process = match platform.cached(&sender, PROCESS_ID, Access::Plain) {
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().map(Pid),
         _ => None,
     };
-    let cached = values::read(platform, of.1, source).expect("a cache is never gone");
-    let payload = change.map(|change| property_changed(platform, of, change));
+    let cached =
+        values::read_element(platform, &sender, nearest, &cached).expect("a cache is never gone");
+    let payload = change.map(|change| property_changed(platform, (&sender, nearest), change));
     let object = Object::Uia {
         element: Transit::of(sender),
         runtime_id,
@@ -246,12 +247,12 @@ pub fn uia_heard<P: Platform>(
 /// suggestions is a call, which Core asks for.
 fn property_changed<P: Platform>(
     platform: &mut P,
-    of: (&values::Object<P>, WindowHandle),
+    (sender, nearest): (&P::Element, Option<WindowHandle>),
     (property, value): (PropertyId, Value),
 ) -> Payload {
     let value = match value {
         _ if property == PropertyId::States => {
-            let states = values::read(platform, of.1, values::Source::Object(of.0, &[property]));
+            let states = values::read_element(platform, sender, nearest, &[property]);
             states.ok().and_then(|mut states| states.0.pop()?.value)
         }
         Value::Text(text) if !text.is_empty() => Some(PropertyValue::Text(text)),
@@ -317,16 +318,6 @@ fn stamped<P: Platform>(
         cached,
         payload: payload.unwrap_or(Payload::None),
     })
-}
-
-/// The window an outpost's follow judges an event of `sender`, an element
-/// cached with its native window, by: its nearest window's facts.
-pub fn watched_window<P: Platform>(platform: &mut P, sender: &P::Element) -> TellWindow {
-    match nearest_window(platform, sender) {
-        Ok(Some(window)) => acceptance(platform, window),
-        Ok(None) => TellWindow::NoWindow,
-        Err(_) => TellWindow::Failed,
-    }
 }
 
 /// The calls to make as an event is delivered.

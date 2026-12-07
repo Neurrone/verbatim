@@ -182,8 +182,9 @@ pub enum Field {
 pub enum Source<'a, E> {
     /// The desktop's, of the listener.
     Desktop,
-    /// An element's, of an outpost.
-    Element(&'a E, FollowGroup),
+    /// An element's, of an outpost, with its nearest window, which its
+    /// events are judged by.
+    Element(&'a E, WindowHandle, FollowGroup),
 }
 
 /// The calls a reader makes. A worker owns one; every answer is read when

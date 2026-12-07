@@ -487,9 +487,9 @@ impl<M: Programs> Platform for WinPlatform<M> {
     fn register(&mut self, number: RequestNumber, source: Source<'_, Element>) -> Call<()> {
         let registered = match source {
             Source::Desktop => events::register_desktop(&self.hearing, number),
-            Source::Element(element, group) => {
+            Source::Element(element, window, group) => {
                 let element = self.open(element).element();
-                events::register_follow(&self.hearing, number, element, group)
+                events::register_follow(&self.hearing, number, (element, window), group)
             }
         };
         registered.map_err(|error| uia(&error))
