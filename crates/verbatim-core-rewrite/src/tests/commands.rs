@@ -21,11 +21,10 @@ use crate::features::behaviours::Is;
 use crate::features::editable_text::{self, Script};
 use crate::features::{self, CommandName, probe};
 use crate::machinery::commands::Job as Machinery;
-use crate::machinery::failure::Fault;
 use crate::machinery::queue::Entry;
 use crate::{
-    Core, Cx, Decision, Defect, GaveUp, Input, KeySpeech, NeverSent, PointerMove, PointerMoved,
-    Press, Pressed, ScreenPoint, ScreenRect, Shell, WorkDone,
+    Core, Cx, Input, KeySpeech, NeverSent, PointerMove, PointerMoved, Press, Pressed, ScreenPoint,
+    ScreenRect, Shell, WorkDone,
 };
 
 /// A probe command's job, named `name`.
@@ -574,18 +573,6 @@ fn every_commands_gestures_are_written_normalized() {
             assert_eq!(gesture(raw).as_str(), *raw, "{raw}");
         }
     }
-}
-
-#[test]
-fn a_fault_in_an_answer_is_logged_as_a_defect_and_the_job_gives_up() {
-    let mut rig = Rig::new();
-    // The rig fails on a defect it was not told to expect.
-    rig.defects.push(Defect::Fault(Fault::NoUnit));
-    rig.probe(|mut cx: Cx| async move { Err(cx.fault(Fault::NoUnit)) })
-        .nothing();
-    assert!(rig.defects.is_empty(), "the defect was logged");
-    let gave_up = Decision::GaveUp("probe", None, GaveUp::fault(Fault::NoUnit));
-    assert_eq!(rig.decisions, [gave_up]);
 }
 
 #[test]

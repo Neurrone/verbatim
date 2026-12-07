@@ -946,7 +946,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     let [Done::ReadText(line)] = done.as_slice() else {
         panic!("{done:?}");
     };
-    let start = line.chunks[0].start.clone();
+    let start = line.chunks.first().start.clone();
     let subject = || Subject::from(&node);
     let steps = vec![
         Op::Move(BatchStep::boxed(Move {
@@ -990,7 +990,13 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 
     served.now = 3_100_000;
     let point = Point::Held {
-        anchor: lines.chunks[2].start.clone(),
+        anchor: lines
+            .chunks
+            .iter()
+            .nth(2)
+            .expect("a third line")
+            .start
+            .clone(),
         offset: 0,
     };
     let select = Op::Select(BatchStep::boxed(Select {

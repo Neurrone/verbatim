@@ -57,26 +57,12 @@ enum Why {
     Key(KeyEffect),
     Work(WorkFailed),
     TooDeep,
-    Fault(Fault),
-}
-
-/// A fault in an answer that a reader keeping the protocol never gives,
-/// which a job gives up for and Core logs as a defect.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fault {
-    /// A read of one unit of text answered no unit.
-    NoUnit,
 }
 
 impl GaveUp {
     /// A handler ran an event more deeply nested than any but a loop could
     /// (`machinery/events.rs`).
     pub(crate) const TOO_DEEP: Self = Self(Why::TooDeep);
-
-    /// The answer had `fault`.
-    pub(crate) const fn fault(fault: Fault) -> Self {
-        Self(Why::Fault(fault))
-    }
 }
 
 impl From<Unanswered> for GaveUp {

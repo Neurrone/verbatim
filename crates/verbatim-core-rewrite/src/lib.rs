@@ -381,9 +381,7 @@
 //!         char_offset: false,
 //!     });
 //!     let mut got = cx.ask_focus(t).await?;
-//!     if let Some(line) = got.get(line)?.chunks.pop() {
-//!         cx.say(line.text);
-//!     }
+//!     cx.say(got.get(line)?.chunks.into_last().text);
 //!     Ok(Verdict::Pass)
 //! }
 //! ```
@@ -609,10 +607,7 @@
 //!     let line = start.about(|subject| read(subject, at, TextUnit::Line));
 //!     let mut got = cx.ask_focus(start).await?;
 //!     let (from, mut lines) = (got.get(from)?, got.get(line)?);
-//!     // No line: the key goes as the job ends.
-//!     let Some(line) = lines.chunks.pop() else {
-//!         return Ok(());
-//!     };
+//!     let line = lines.chunks.into_last();
 //!     let wait = CaretWait {
 //!         from: from.held,
 //!         line: line.text,
@@ -632,9 +627,8 @@
 //!     // NVDA forgets the typed word and moves the review cursor here, before it
 //!     // looks at the text (`editableText.py` 174 to 175), as the edit field's
 //!     // own job does with `cx.review_to`; the typed word is not built yet.
-//!     if let Some(chunk) = got.get(text)?.chunks.pop() {
-//!         cx.say([spoken(&chunk.text, unit)]);
-//!     }
+//!     let chunk = got.get(text)?.chunks.into_last();
+//!     cx.say([spoken(&chunk.text, unit)]);
 //!     Ok(())
 //! }
 //! ```
@@ -769,7 +763,7 @@ pub use machinery::events::{
     Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
     Refocused, RuleId, Ruling, Start, Verdict,
 };
-pub use machinery::failure::{Fault, GaveUp, KeyEffect, NeverSent, WorkFailed};
+pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, WorkFailed};
 pub use machinery::focus::{
     AncestorNode, Focus, FocusAfterKey, FocusGeneration, FocusHandle, FocusNode, FocusPlan,
     KeptNode, KeptPlan, Review,

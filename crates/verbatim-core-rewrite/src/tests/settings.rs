@@ -10,7 +10,8 @@ use verbatim_model::peer::batch::{
     Ancestry, CaretAt, Chunk, Chunks, Done, NodeRead, Results, StepOutcome, Waited, WalkEnd,
 };
 use verbatim_model::peer::{
-    Item, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, RequestNumber, ServedBy, fixtures,
+    Item, NonEmpty, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, RequestNumber, ServedBy,
+    fixtures,
 };
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 
@@ -696,7 +697,7 @@ pub(super) fn line(text: &str) -> StepOutcome {
     };
     StepOutcome::Done(Done::ReadText(Chunks {
         moved: 0,
-        chunks: vec![chunk],
+        chunks: NonEmpty::one(chunk),
         padded: None,
         char_offset: None,
     }))

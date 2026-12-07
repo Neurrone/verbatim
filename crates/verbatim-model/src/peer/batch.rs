@@ -841,8 +841,8 @@ impl TryFrom<ChunkFields> for Chunk {
 pub struct Chunks {
     /// How many units the movement went, signed as asked.
     pub moved: i32,
-    /// The units.
-    pub chunks: Vec<Chunk>,
+    /// The units, at least one: a read that finds none fails.
+    pub chunks: NonEmpty<Chunk>,
     /// For a trimmed read, runs of lines of one padded length.
     pub padded: Option<Vec<(u32, u32)>>,
     /// The first chunk's character offset, when asked.
@@ -1180,6 +1180,9 @@ pub enum Malformed {
     Kind,
     /// An answer's properties are not the ones its step asks.
     Properties,
+    /// A walk down the tree names a parent that is not an earlier node
+    /// under the same start, or its starts go back.
+    Tree,
 }
 
 impl std::fmt::Display for Malformed {
@@ -1190,6 +1193,7 @@ impl std::fmt::Display for Malformed {
             Self::StepNamed => "a step names an answer it cannot",
             Self::Kind => "an answer is not of its request's kind",
             Self::Properties => "an answer's properties are not its step's",
+            Self::Tree => "a walk down the tree names a parent out of its place",
         })
     }
 }

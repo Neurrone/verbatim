@@ -4,12 +4,12 @@
 
 use std::cmp::Ordering;
 
-use verbatim_model::peer::NodeWindow;
 use verbatim_model::peer::batch::{
     CaretAt, Chunk, Chunks, Done, HeldSelection, Missing, Moved, Op, Order, Point, PointOf,
     RangeText, StepRefusal, Through, VisibleText,
 };
 use verbatim_model::peer::{Id, IdRef, Time};
+use verbatim_model::peer::{NodeWindow, NonEmpty};
 use verbatim_model::{TerminalText, TextUnit};
 
 use super::{Answered, GONE, Segment, UNSUPPORTED, Unanswered};
@@ -236,20 +236,19 @@ impl<P: Platform> Segment<'_, P> {
                 let read = read.ok_or(Unanswered::NotThere(Missing::Object))?;
                 Done::Caret(self.caret_at(window, read, found))
             }
-            (Op::ReadText(step), Raw::ReadText(mut read)) => {
-                let first = read.units.first().ok_or(Unanswered::Failed)?;
-                let start = first.start.clone();
-                let units = read.units.iter_mut();
-                let padded = step.trim.then(|| units.flat_map(trim).collect());
+            (Op::ReadText(step), Raw::ReadText(read)) => {
+                // A read that found no unit fails.
+                let mut units = NonEmpty::new(read.units).ok_or(Unanswered::Failed)?;
+                let start = units.first().start.clone();
+                let padded = step.trim.then(|| units.iter_mut().flat_map(trim).collect());
                 for (of, at) in [(PointOf::ChunkStart, start), (PointOf::ChunkEnd, read.end)] {
                     let id = self.keep(place(at));
                     found.points.push((of, id));
                 }
-                let chunks = read.units.into_iter();
-                let chunks = chunks.map(|unit| self.chunk(window.clone(), step.unit, unit));
+                let chunks = units.map(|unit| self.chunk(window.clone(), step.unit, unit));
                 Done::ReadText(Chunks {
                     moved: read.moved,
-                    chunks: chunks.collect(),
+                    chunks,
                     padded,
                     char_offset: read.char_offset,
                 })

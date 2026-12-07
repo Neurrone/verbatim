@@ -20,11 +20,11 @@ use verbatim_model::peer::{IdRef, Node, Tell};
 use verbatim_model::request::FollowGroup;
 
 use super::commands::{Chord, Emulated, Pressed};
+use super::driver::Shared;
 use super::driver::runner::WaitsFor;
-use super::driver::{Decision, Defect, Shared};
 use super::event::EventElement;
 use super::events::Nesting;
-use super::failure::{Fault, GaveUp, KeyEffect, NeverSent, WorkFailed};
+use super::failure::{KeyEffect, NeverSent, WorkFailed};
 use super::focus::{FocusAfterKey, FocusGeneration, FocusHandle, FocusPlan};
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
@@ -316,16 +316,6 @@ impl Cx {
     // is told of the secure desktop.
     pub fn press(&mut self, chord: Chord) -> Result<(), NeverSent> {
         self.with(true, |shared| shared.press(chord))
-    }
-
-    /// Logs `fault`, an answer no reader keeping the protocol gives, as a
-    /// defect, and gives the job's reason to give up.
-    #[must_use]
-    pub fn fault(&mut self, fault: Fault) -> GaveUp {
-        self.with(false, |shared| {
-            shared.log(Decision::Defect(Defect::Fault(fault)));
-        });
-        GaveUp::fault(fault)
     }
 
     /// Runs a user's map entry's emulation: what its gesture resolves to now

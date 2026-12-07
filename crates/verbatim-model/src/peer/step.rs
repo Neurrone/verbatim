@@ -412,22 +412,52 @@ pub struct Branch<S> {
     /// The node.
     pub node: Found<S>,
     /// Its parent's place in the list, when answered.
-    pub parent: Option<u32>,
+    pub parent: Option<NodePlace>,
     /// Which start it lies under.
     pub root: u32,
 }
 
+/// The place in its [`Tree`] of a node's parent: an earlier node under the
+/// same start, as only the tree's parse makes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NodePlace(usize);
+
+impl NodePlace {
+    /// The parent's place in the tree's nodes.
+    #[must_use]
+    pub const fn get(self) -> usize {
+        self.0
+    }
+}
+
 impl<S: PropertySet> Tree<S> {
+    /// Each node, its parent checked to come earlier under the same start,
+    /// and the starts checked not to go back.
     fn parse(walked: Descended) -> Result<Self, Malformed> {
-        let nodes = walked.nodes.into_iter().map(|each| {
-            Ok(Branch {
+        let mut nodes: Vec<Branch<S>> = Vec::with_capacity(walked.nodes.len());
+        for each in walked.nodes {
+            let after = nodes.last().map_or(0, |last| last.root);
+            if each.root < after {
+                return Err(Malformed::Tree);
+            }
+            let parent = match each.parent {
+                None => None,
+                Some(place) => {
+                    let place = usize::try_from(place).ok();
+                    match place.and_then(|place| Some((place, nodes.get(place)?))) {
+                        Some((place, parent)) if parent.root == each.root => Some(NodePlace(place)),
+                        _ => return Err(Malformed::Tree),
+                    }
+                }
+            };
+            nodes.push(Branch {
                 node: Found::parse(each.node)?,
-                parent: each.parent,
+                parent,
                 root: each.root,
-            })
-        });
+            });
+        }
         Ok(Self {
-            nodes: nodes.collect::<Result<_, _>>()?,
+            nodes,
             complete: walked.complete,
         })
     }

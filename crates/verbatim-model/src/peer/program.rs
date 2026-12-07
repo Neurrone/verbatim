@@ -213,6 +213,31 @@ impl<T> NonEmpty<T> {
         std::iter::once(&self.first).chain(&self.rest)
     }
 
+    /// The last item.
+    #[must_use]
+    pub fn last(&self) -> &T {
+        self.rest.last().unwrap_or(&self.first)
+    }
+
+    /// The last item, taken.
+    #[must_use]
+    pub fn into_last(mut self) -> T {
+        self.rest.pop().unwrap_or(self.first)
+    }
+
+    /// Each item mapped by `map`, in order.
+    pub fn map<U>(self, mut map: impl FnMut(T) -> U) -> NonEmpty<U> {
+        NonEmpty {
+            first: map(self.first),
+            rest: self.rest.into_iter().map(map).collect(),
+        }
+    }
+
+    /// The items, in order, to change.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        std::iter::once(&mut self.first).chain(&mut self.rest)
+    }
+
     /// How many items it has, at least 1.
     #[must_use]
     pub fn len(&self) -> NonZeroUsize {

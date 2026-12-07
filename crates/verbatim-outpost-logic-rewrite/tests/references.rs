@@ -270,7 +270,7 @@ fn a_reference_to_what_was_released_or_is_of_the_wrong_sort_is_not_there() {
     let [Done::Read(node), Done::ReadText(text_read)] = done.as_slice() else {
         panic!("{done:?}");
     };
-    let start = &text_read.chunks[0].start;
+    let start = &text_read.chunks.first().start;
     // A reader in error answers with a place in a text as a node, and with a
     // node as such a place.
     let wrong: IdRef = IdRef::sent(start.id(), None);

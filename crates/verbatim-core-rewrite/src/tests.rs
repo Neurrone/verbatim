@@ -97,8 +97,8 @@ struct Rig {
     /// What the last batch sent names, and the window it is judged by.
     named: Vec<Id>,
     judged: Option<WindowHandle>,
-    /// How long Core awaits the last request sent.
-    bound: Option<Option<Time>>,
+    /// Each request's deadline, in the order sent.
+    deadlines: Vec<Option<Time>>,
     /// Where the last walk up the tree asked for stops.
     until: Option<String>,
     /// The verdicts the last walk sent was given.
@@ -138,7 +138,7 @@ impl Rig {
             owed: Vec::new(),
             named: Vec::new(),
             judged: None,
-            bound: None,
+            deadlines: Vec::new(),
             until: None,
             verdicts: None,
             checked: Vec::new(),
@@ -258,7 +258,7 @@ impl Rig {
                             batch.names_ids(&mut |named| self.named.push(named.id()));
                         }
                         self.judged = judged;
-                        self.bound = Some(ask.deadline);
+                        self.deadlines.push(ask.deadline);
                         if what == "Ping" && !self.silent.contains(&to) {
                             let answer = fixtures::ended(ask.number, vitals(false, 0));
                             self.owed.push((to, answer));

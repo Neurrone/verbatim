@@ -12,7 +12,7 @@ use crate::core::Core;
 use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, Scope};
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
-use crate::machinery::failure::{Fault, GaveUp};
+use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{FocusNode, Review};
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
@@ -124,10 +124,8 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     let line = start.about(|subject| read(subject, at, TextUnit::Line));
     // A caret that cannot be read: the key goes as the job ends (182 to 185).
     let mut got = cx.ask_focus(start).await?;
-    let (from, mut lines) = (got.get(from)?, got.get(line)?);
-    let Some(line) = lines.chunks.pop() else {
-        return Err(cx.fault(Fault::NoUnit));
-    };
+    let (from, lines) = (got.get(from)?, got.get(line)?);
+    let line = lines.chunks.into_last();
     // `_hasCaretMoved` (70 to 147): `caretMoveTimeoutMs`, polled every 10 ms,
     // with caret and text events trusted.
     // TODO(port): the multiplier and events of the controls that change them,
@@ -171,9 +169,7 @@ async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     if press.will_say_all_resume(skim) {
         return Ok(());
     }
-    let Some(chunk) = got.get(text)?.chunks.pop() else {
-        return Err(cx.fault(Fault::NoUnit));
-    };
+    let chunk = got.get(text)?.chunks.into_last();
     cx.say([spoken(&chunk.text, unit)]);
     Ok(())
 }

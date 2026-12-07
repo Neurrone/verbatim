@@ -810,7 +810,7 @@ fn a_watch_is_never_checked() {
 fn a_watch_has_no_due_time_and_no_window_to_refuse_it_for() {
     let mut rig = in_window(1);
     assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    assert_eq!((rig.judged, rig.bound), (None, Some(None)));
+    assert_eq!((rig.judged, rig.deadlines.last()), (None, Some(&None)));
 }
 
 #[test]

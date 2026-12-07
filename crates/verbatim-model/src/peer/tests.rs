@@ -9,6 +9,7 @@ use super::batch::{
 use super::fixtures::{ended, item, node_read, request, result, sent, tell, window};
 use super::plan::{Asks, Plan};
 use super::set::{PropertySet, property_set, props};
+use super::step::NodePlace;
 use super::*;
 use crate::batch::Relation;
 use crate::event_kind::EventKind;
@@ -811,4 +812,76 @@ fn an_empty_watch_or_name_is_refused_as_it_is_read() {
     assert!(name.is_err(), "{name:?}");
     let name: AppName = serde_json::from_str(r#"{"Read":"Notepad"}"#).unwrap();
     assert_eq!(name, AppName::of("notepad"));
+}
+
+/// A text read answers at least one unit: one with none does not decode,
+/// and one with a unit does (`docs/design/protocol.md`, change 16).
+#[test]
+fn a_text_read_of_no_unit_does_not_decode() {
+    let chunk = r#"{"unit":"Line","text":"a","start":{"id":{"keeper":"Root","number":1}},"offset":0,"languages":[],"formats":[],"first":true,"last":true,"truncated":false}"#;
+    let read = |chunks: &str| {
+        format!(r#"{{"moved":0,"chunks":[{chunks}],"padded":null,"char_offset":null}}"#)
+    };
+    let decoded = serde_json::from_str::<batch::Chunks>(&read(chunk));
+    assert!(decoded.is_ok(), "{decoded:?}");
+    assert!(serde_json::from_str::<batch::Chunks>(&read("")).is_err());
+}
+
+/// A walk down the tree parses only when each parent comes earlier in the
+/// list under the same start, and the starts do not go back
+/// (`docs/design/protocol.md`, change 16).
+#[test]
+fn a_walk_down_parses_only_with_each_parent_earlier_under_its_start() {
+    let walk = || step::Descendants::<Named> {
+        subject: Subject::Focus(Sealed::fixture()),
+        walk: batch::Walk {
+            depth: 2,
+            view: batch::View::Raw,
+            matcher: None,
+            prune: None,
+            include_subject: false,
+            limit: 10,
+            nodes: 10,
+        },
+        set: std::marker::PhantomData,
+    };
+    let answer = |places: &[(Option<u32>, u32)]| {
+        let nodes = (1..)
+            .zip(places)
+            .map(|(number, &(parent, root))| batch::Descendant {
+                node: node_read(number, 1, name("Item")),
+                parent,
+                root,
+            })
+            .collect();
+        let walked = batch::Descended {
+            nodes,
+            complete: true,
+        };
+        result(request(3), StepOutcome::Done(Done::Descendants(walked)))
+    };
+    let tree = answer_to(
+        walk(),
+        answer(&[(None, 0), (Some(0), 0), (None, 1), (Some(2), 1)]),
+    );
+    let parents: Vec<_> = tree
+        .unwrap()
+        .unwrap()
+        .nodes
+        .iter()
+        .map(|branch| branch.parent.map(NodePlace::get))
+        .collect();
+    assert_eq!(parents, [None, Some(0), None, Some(2)]);
+    for wrong in [
+        [(None, 0), (Some(1), 0)],
+        [(None, 0), (Some(5), 0)],
+        [(Some(0), 0), (None, 0)],
+        [(None, 1), (None, 0)],
+    ] {
+        let parsed = answer_to(walk(), answer(&wrong));
+        assert!(matches!(parsed, Err(Malformed::Tree)), "{wrong:?}");
+    }
+    let under_another = answer(&[(None, 0), (Some(0), 1)]);
+    let parsed = answer_to(walk(), under_another);
+    assert!(matches!(parsed, Err(Malformed::Tree)));
 }

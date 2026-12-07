@@ -615,7 +615,8 @@ const RESTARTS: [&str; 3] = [
 fn each_listener_is_sent_the_desktops_watch_and_then_one_change() {
     let mut rig = Rig::new();
     assert_eq!(starts(&mut rig), opening(first(), &[]));
-    assert_eq!(rig.bound, Some(Some(after(rig.now, HANDLING_DEADLINE))));
+    let deadline = Some(after(rig.now, HANDLING_DEADLINE));
+    assert_eq!(rig.deadlines.last(), Some(&deadline));
     rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
         .nothing();
     assert_eq!(rig.pass(Duration::ZERO), ["ask Supervisor Serve Listener"]);

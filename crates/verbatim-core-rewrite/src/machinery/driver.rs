@@ -28,7 +28,7 @@ use super::commands::{self, Chord, Emulated, Refused, Resolved};
 use super::cx::Cx;
 use super::event::Event;
 use super::events::{self as lists, Outcome as Ran, Start};
-use super::failure::{Fault, GaveUp, NeverSent};
+use super::failure::{GaveUp, NeverSent};
 use super::focus::{self, FocusHandle};
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use super::kinds::Kind;
@@ -241,8 +241,6 @@ pub enum Defect {
     Misread(RequestNumber),
     /// A handler ran an event nested deeper than any but a loop could.
     TooDeep,
-    /// A job was answered with this fault, and gave up.
-    Fault(Fault),
     /// A job acted on what it had read here, which changed across its wait
     /// there.
     #[cfg(feature = "sim")]
