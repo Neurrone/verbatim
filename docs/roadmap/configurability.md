@@ -290,7 +290,7 @@ NVDA's behaviours follow, by area. Document formatting settings map onto the the
 ### Audio and general options
 
 - [ ] **`cycleAudioDuckingMode` (NVDA+shift+d)**: Cycles through audio ducking modes which determine when NVDA lowers the volume of other sounds. `nvda/source/globalCommands.py:242`. Core: audio option toggle, a Core setting; built once UIAccess is in place (Dickson, 2026-12-03). Verbatim: not yet.
-- [ ] **Setting `general.preventDisplayTurningOff`**: default boolean(default=true). `nvda/source/config/configSpec.py:31`. Port: general option. Verbatim: not yet.
+- [ ] **Setting `general.preventDisplayTurningOff`**: default boolean(default=true). `nvda/source/config/configSpec.py:31`. Port: general option. Verbatim: the pre-rewrite app keeps the display on during say-all; the rewrite keeps that behaviour and adds the setting (Dickson, 2026-12-07).
 - [ ] **Setting `audio.audioDuckingMode`**: default integer(default=0). `nvda/source/config/configSpec.py:64`. Port: audio option; built once UIAccess is in place (Dickson, 2026-12-03). Verbatim: not yet.
 
 ## Verification
