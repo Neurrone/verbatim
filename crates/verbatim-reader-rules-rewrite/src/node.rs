@@ -8,7 +8,7 @@ use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{HeldIds, MsaaIds, NodeWindow, Probe, ProgramOf, RouteStep};
 use verbatim_model::{Backend, WindowHandle};
 
-use crate::arena::{Arena, Held, Names, Node, WindowNode};
+use crate::arena::{Arena, Held, Names, Node, Still, WindowNode};
 use crate::platform::{Ancestor, Call, CallError, Condition, Field, Platform, Value, Walk};
 use crate::values::{Object, own_window, uia};
 
@@ -208,19 +208,15 @@ impl<P: Platform> Finder<'_, P> {
 
     fn node_in(&mut self, object: Object<P>, window: WindowHandle) -> Call<Node<P>> {
         let (window, class) = place(self.platform, window)?;
-        Ok(Node {
-            object,
-            window,
-            class,
-        })
+        Ok(Node::read(object, window, class))
     }
 
     /// Checks that a kept MSAA object's window is the one it was read in:
     /// Windows gives a destroyed window's handle to a new one.
     pub(crate) fn still(&mut self, node: &Node<P>) -> Call<()> {
-        match node.object {
-            Object::Msaa(_) => self.still_at(&node.window, &node.class),
-            Object::Uia(_) => Ok(()),
+        match &node.still {
+            Still::Class(class) => self.still_at(&node.window, class),
+            Still::Element => Ok(()),
         }
     }
 
@@ -238,11 +234,8 @@ impl<P: Platform> Finder<'_, P> {
     pub(crate) fn client(&mut self, window: &WindowNode) -> Call<Node<P>> {
         self.still_at(&window.window, &window.class)?;
         let ids = client_ids(window.window.handle);
-        Ok(Node {
-            object: Object::Msaa(self.platform.object(ids)?),
-            window: window.window,
-            class: window.class.clone(),
-        })
+        let object = Object::Msaa(self.platform.object(ids)?);
+        Ok(Node::read(object, window.window, window.class.clone()))
     }
 
     /// The MSAA object `ids` names, redirected as `redirect` says.

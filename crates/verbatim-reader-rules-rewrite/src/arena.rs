@@ -29,9 +29,45 @@ pub type Names<E> = BTreeMap<Id, Lent<E>>;
 pub(crate) struct Node<P: Platform> {
     pub(crate) object: Object<P>,
     pub(crate) window: NodeWindow,
-    /// Its class, part of what tells an MSAA object's window from a later
-    /// one at its handle.
-    pub(crate) class: String,
+    /// What tells the window it was read in from a later one at its handle.
+    pub(crate) still: Still,
+}
+
+/// What tells a node's window from a later one at its handle, which
+/// Windows gives a destroyed window's handle to.
+#[derive(Clone, Debug)]
+pub(crate) enum Still {
+    /// An MSAA object's: its window's class, with the window's process and
+    /// thread.
+    Class(String),
+    /// A UI Automation element's: nothing, since a call on an element whose
+    /// window is gone fails of itself.
+    Element,
+}
+
+impl<P: Platform> Node<P> {
+    /// `object`, read in `window`, whose class is `class`: what tells the
+    /// window from a later one follows from the kind of object.
+    pub(crate) fn read(object: Object<P>, window: NodeWindow, class: String) -> Self {
+        let still = match object {
+            Object::Msaa(_) => Still::Class(class),
+            Object::Uia(_) => Still::Element,
+        };
+        Self {
+            object,
+            window,
+            still,
+        }
+    }
+
+    /// An element its root lends, in its nearest window.
+    pub(crate) const fn lent(element: P::Element, window: NodeWindow) -> Self {
+        Self {
+            object: Object::Uia(element),
+            window,
+            still: Still::Element,
+        }
+    }
 }
 
 /// A window's own MSAA object, named by its window and not fetched: what
@@ -67,7 +103,7 @@ impl<P: Platform> Clone for Node<P> {
         Self {
             object: self.object.clone(),
             window: self.window,
-            class: self.class.clone(),
+            still: self.still.clone(),
         }
     }
 }
@@ -121,11 +157,8 @@ impl<P: Platform> Arena<P> {
             return Some(held.clone());
         }
         let lent = names.get(&id)?;
-        Some(Held::Node(Node {
-            object: Object::Uia(lent.element.clone().arrive()),
-            window: lent.window,
-            class: String::new(),
-        }))
+        let element = lent.element.clone().arrive();
+        Some(Held::Node(Node::lent(element, lent.window)))
     }
 
     /// Releases the objects `ids` name.
