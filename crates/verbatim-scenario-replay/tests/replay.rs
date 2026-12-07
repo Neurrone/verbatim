@@ -936,14 +936,9 @@ fn notepad_carets_provider_probe_reads_no_msaa_object() {
 
 /// What a replay of a recording gives in its steps, as `cargo xtask scenario
 /// replay` runs it, with Verbatim's own keyboard: the steps that ended, the
-/// words said in each step, the misses of the steps and the message the run
-/// stopped with, if it stopped.
-type Gave = (
-    Vec<u32>,
-    Vec<(u32, String)>,
-    Vec<(u64, String)>,
-    Option<String>,
-);
+/// misses of the steps and the message the run stopped with, if it stopped.
+/// What it says is the judge's, against NVDA's speech.
+type Gave = (Vec<u32>, Vec<(u64, String)>, Option<String>);
 
 fn gave(world: &str) -> Gave {
     let mut replay = Replay::new(world).expect("the recording loads");
@@ -959,41 +954,37 @@ fn gave(world: &str) -> Gave {
         Ok(text) => *text,
         Err(panic) => (*panic.downcast::<&str>().expect("a message")).to_owned(),
     });
-    let said = replay.said.iter();
-    let said = said.filter_map(|said| Some((said.step?, said.words.clone())));
-    let misses = replay
-        .misses()
-        .into_iter()
-        .filter(|miss| miss.step.is_some());
+    let misses = replay.misses().into_iter();
+    let misses = misses.filter(|miss| miss.step.is_some());
     let misses = Vec::from_iter(misses.map(|miss| pinned(&miss)));
-    (ended, said.collect(), misses, stopped)
+    (ended, misses, stopped)
 }
 
-/// The scenarios whose replays do not yet say NVDA's speech, pinned as they
-/// replay today so that any change to what they give fails here: File
-/// Explorer's list and the terminal's shell say nothing in any step, and the
-/// dialog's replay says nothing and stops in its second step, Shift+Tab,
-/// at the speech pause that its Shift asks for, which a replay cannot give.
+/// The recordings whose replays do not yet say NVDA's speech, a known
+/// failure of `cargo xtask scenario replay` (`docs/flaky-tests.md`,
+/// "Replays that do not yet say NVDA's speech"), replay every step with no
+/// miss, but for the dialog's, which stops in its second step, Shift+Tab, at
+/// the speech pause that its Shift asks for, which a replay cannot give.
 #[test]
-fn the_recordings_verbatim_does_not_yet_speak_replay_as_they_do_today() {
-    let silent = |steps: u32| (Vec::from_iter(1..=steps), vec![], vec![], None);
-    let stops = |text: &str| (vec![1], vec![], vec![], Some(text.to_owned()));
+fn the_recordings_verbatim_does_not_yet_speak_replay_with_no_miss() {
+    let every = |steps: u32| (Vec::from_iter(1..=steps), vec![], None);
+    let stops = |text: &str| (vec![1], vec![], Some(text.to_owned()));
     for (world, expected) in [
         (
             recording!("focus/scenarios/explorer_focus/world-1"),
-            silent(6),
+            every(6),
         ),
         (
             recording!("focus/scenarios/explorer_focus/world-2"),
-            silent(6),
+            every(6),
         ),
         (
             recording!("terminal/scenarios/terminal_output/world-1"),
-            silent(2),
+            every(2),
         ),
         (
             recording!("terminal/scenarios/terminal_output/world-2"),
-            silent(2),
+            every(2),
         ),
         (
             recording!("focus/scenarios/mockapp_dialog/world-1"),
