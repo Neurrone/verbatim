@@ -1,21 +1,21 @@
 //! The reader shell, run as the real listener executable over real pipes
-//! from a test's end of Core's: what its root answers with no call into an
-//! application, and its clean end at the end of Core's pipe or at a frame
-//! that does not decode (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
-//! "The shell and the executables").
+//! from a test's end of Core's: its start, a ping its root answers, and its
+//! clean end at the end of Core's pipe
+//! (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "The shell
+//! and the executables").
 
 use std::collections::BTreeSet;
 use std::io::{BufReader, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use verbatim_model::peer::batch::{Barrier, Batch, BatchStep, Done, StepOutcome};
+use verbatim_model::peer::batch::{Batch, Done, StepOutcome};
 use verbatim_model::peer::message::{Answer, Ask, Asked, Bound, Handled, HeldView, Part, ToPeer};
 use verbatim_model::peer::{Outcome, RequestNumber};
 use verbatim_process::arguments::{ListenerArguments, Pipes};
 use verbatim_process::link::{decode, encode};
 use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
+use verbatim_process::transport::{BlockingReader, BlockingWriter, read_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
 
 /// How long the test waits for what it is owed before it fails.
@@ -105,46 +105,18 @@ fn only_step(answer: Answer) -> StepOutcome {
     step
 }
 
-/// A ping and a barrier are answered by the root, in the order asked, and
-/// the end of Core's pipe ends the listener cleanly.
+/// The listener starts, answers a ping from its root, and ends cleanly at
+/// the end of Core's pipe. What the root answers, and in what order, is
+/// the listener's logic's (`verbatim-listener-logic-rewrite`'s protocol
+/// tests), and a frame that does not decode ends the shell's in-process
+/// test (`an_undecodable_frame_ends_the_reader`).
 #[test]
-fn a_ping_and_a_barrier_are_answered_and_the_pipes_end_ends_the_listener() {
+fn a_ping_is_answered_and_the_pipes_end_ends_the_listener() {
     let mut started = start("shell-test-ping");
     started.send(&ask(1, Batch::ping()));
-    let barrier = BatchStep {
-        op: Barrier {}.into(),
-        when: None,
-    };
-    started.send(&ask(2, Batch::new(vec![barrier]).expect("a batch")));
     let ping = started.answer();
     assert_eq!(ping.number, request(1));
     let ping = only_step(ping);
     assert!(matches!(ping, StepOutcome::Done(Done::Ping(_))), "{ping:?}");
-    let barrier = started.answer();
-    assert_eq!(barrier.number, request(2));
-    let barrier = only_step(barrier);
-    assert!(
-        matches!(barrier, StepOutcome::Done(Done::Barrier(()))),
-        "{barrier:?}"
-    );
     assert_eq!(started.ended(), 0);
-}
-
-/// A frame that does not decode as Core's message ends the listener: it
-/// cannot tell which request it was.
-#[test]
-fn an_undecodable_frame_ends_the_listener() {
-    let mut started = start("shell-test-undecodable");
-    let mut frame = Vec::new();
-    put_frame(&mut frame, |body| {
-        body.extend_from_slice(b"not a message");
-        Ok(())
-    })
-    .expect("framed");
-    started.commands.write_all(&frame).expect("written");
-    assert!(
-        started.listener.wait_for_exit(BOUND),
-        "the listener ends within {BOUND:?}"
-    );
-    assert_eq!(started.listener.exit_code(), Some(1));
 }

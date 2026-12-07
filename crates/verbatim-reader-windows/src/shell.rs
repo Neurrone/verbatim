@@ -434,29 +434,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     /// without detach code, which releases nothing the root holds, nor the
     /// inbox's items left.
     fn end(mut self, ending: &Ending, hooks: Option<Hooks>) -> ! {
-        let code = match ending {
-            Ending::PipeEnded => {
-                tracing::info!("Core's pipe ended; the reader ends");
-                0
-            }
-            Ending::PipeFailed(error) => {
-                tracing::warn!(%error, "Core's pipe failed; the reader ends");
-                1
-            }
-            Ending::Undecoded(error) => {
-                tracing::error!(target: DEFECT_TARGET, error,
-                    "a frame of Core's did not decode; the reader ends");
-                1
-            }
-            Ending::WriteFailed(error) => {
-                tracing::warn!(%error, "a write to Core failed; the reader ends");
-                1
-            }
-            Ending::Port(error) => {
-                tracing::error!(%error, "the root thread's wait failed; the reader ends");
-                1
-            }
-        };
+        let code = exit_code(ending);
         for live in std::mem::take(&mut self.workers).into_values() {
             let _ = live.jobs.send(ToWorker::End(Outcome::Done));
             self.ended.push(live.join);
@@ -471,14 +449,45 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
     }
 }
 
+/// The exit code of a reader that ends for `ending`, logged with why: 0 only
+/// at the end of Core's pipe between frames.
+fn exit_code(ending: &Ending) -> u32 {
+    match ending {
+        Ending::PipeEnded => {
+            tracing::info!("Core's pipe ended; the reader ends");
+            0
+        }
+        Ending::PipeFailed(error) => {
+            tracing::warn!(%error, "Core's pipe failed; the reader ends");
+            1
+        }
+        Ending::Undecoded(error) => {
+            tracing::error!(target: DEFECT_TARGET, error,
+                "a frame of Core's did not decode; the reader ends");
+            1
+        }
+        Ending::WriteFailed(error) => {
+            tracing::warn!(%error, "a write to Core failed; the reader ends");
+            1
+        }
+        Ending::Port(error) => {
+            tracing::error!(%error, "the root thread's wait failed; the reader ends");
+            1
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use verbatim_model::Pid;
     use verbatim_model::peer::{ProcessKey, Time};
+
     use verbatim_process::overlapped::{End, Flow, pipe};
+    use verbatim_process::transport::{BlockingWriter, put_frame};
     use verbatim_reader_rules_rewrite::reader::Effect;
 
-    use super::{Item, Root, Shell, ShellInput};
+    use super::{Ending, Item, Root, Shell, ShellInput, exit_code};
     use crate::platform::{CallsOnly, Element, WinPlatform};
 
     /// A root whose due has passed until it is stepped with `Due`, which
@@ -533,5 +542,59 @@ mod tests {
         .join()
         .expect("the shell's thread");
         assert_eq!(stepped, ["due", "exited"]);
+    }
+
+    /// A root that is never due, which writes down how many inputs it took.
+    #[derive(Default)]
+    struct Counting {
+        stepped: usize,
+    }
+
+    impl Root for Counting {
+        fn step(
+            &mut self,
+            _: ShellInput,
+            _: Time,
+            _: &mut WinPlatform<CallsOnly>,
+        ) -> Vec<Effect<Element>> {
+            self.stepped += 1;
+            Vec::new()
+        }
+
+        fn next_due(&self) -> Option<Time> {
+            None
+        }
+    }
+
+    /// A frame of Core's that does not decode ends the reader with code 1,
+    /// its root never stepped with it: the reader cannot tell which request
+    /// it was.
+    #[test]
+    fn an_undecodable_frame_ends_the_reader() {
+        let (ending, stepped) = std::thread::spawn(|| {
+            let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+            let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+            let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
+            let mut frame = Vec::new();
+            put_frame(&mut frame, |body| {
+                body.extend_from_slice(b"not a message");
+                Ok(())
+            })
+            .expect("framed");
+            let mut core = BlockingWriter::new(core_writes).expect("a writer");
+            core.write_all(&frame).expect("written");
+            let mut root = Counting::default();
+            let ending = loop {
+                if let Err(ending) = shell.turn(&mut root) {
+                    break ending;
+                }
+            };
+            (ending, root.stepped)
+        })
+        .join()
+        .expect("the shell's thread");
+        assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
+        assert_eq!(stepped, 0);
+        assert_eq!(exit_code(&ending), 1);
     }
 }
