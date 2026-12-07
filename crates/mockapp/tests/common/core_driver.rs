@@ -1236,7 +1236,7 @@ pub struct Raiser {
 impl Raiser {
     /// Whether `event` is mockapp's own, raised on its window's thread.
     #[must_use]
-    pub fn raised(&self, event: &WinEvent) -> bool {
+    pub fn raised(self, event: &WinEvent) -> bool {
         event.thread == self.thread
     }
 }
