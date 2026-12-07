@@ -144,34 +144,12 @@ fn told(replay: &Replay, kind: EventKind) -> bool {
     replay.trace.iter().any(|line| line.contains(&event))
 }
 
-fn setup_replays(world: &str) {
-    let mut replay = replay(world);
-    while let Some(due) = replay.release()
-        && !matches!(due.what, What::Step(_))
-    {}
-    println!("{:?}", replay.misses());
-    assert!(told(&replay, EventKind::UiaFocus));
-}
-
-#[test]
-fn the_setup_of_switching_windows_replays() {
-    setup_replays(SWITCHING);
-    setup_replays(SWITCHING_AGAIN);
-}
-
-#[test]
-fn the_setup_of_notepad_caret_replays() {
-    setup_replays(CARET);
-    setup_replays(CARET_AGAIN);
-}
-
-/// What the steps of a replay of `world` missed, but for the held-step
-/// limit of switching windows' recordings ([`held_step_limit`]): that
-/// scenario's held step misses only what [`HELD_STEP_MISSES`] pins, and
-/// every other recording's misses count, its held steps' included.
+/// What a replay of `world` missed, its setup's included, but for the
+/// held-step limit of switching windows' recordings ([`held_step_limit`]):
+/// that scenario's held step misses only what [`HELD_STEP_MISSES`] pins,
+/// and every other recording's misses count, its held steps' included.
 fn missed(replay: &Replay, world: &str) -> Vec<Miss> {
     let mut misses = replay.misses();
-    misses.retain(|miss| miss.step.is_some());
     if world == SWITCHING || world == SWITCHING_AGAIN {
         let server = replay.server.borrow();
         let held = server.world().steps().filter(|step| step.reads_nothing());
@@ -284,15 +262,22 @@ fn the_held_step_of_switching_windows_misses_only_what_it_pins() {
     assert_eq!(all, pinned);
 }
 
-/// Replays `world` to the end, and checks that each of its steps ended and
+/// Replays `world` to the end, and checks that its setup told Core of a
+/// UI Automation focus and missed nothing, that each of its steps ended, and
 /// that none missed anything ([`missed`]).
 fn every_step_replays(replay: &mut Replay, world: &str, steps: u32) {
     let mut ended = Vec::new();
+    let mut setup = None;
     while let Some(due) = replay.release() {
-        if let What::End(end) = due.what {
-            ended.push(end.n);
+        match due.what {
+            What::Step(_) if setup.is_none() => {
+                setup = Some((replay.misses(), told(replay, EventKind::UiaFocus)));
+            }
+            What::End(end) => ended.push(end.n),
+            _ => {}
         }
     }
+    assert_eq!(setup, Some((Vec::new(), true)), "the setup");
     assert_eq!(ended, Vec::from_iter(1..=steps));
     assert_eq!(missed(replay, world), []);
 }
@@ -470,7 +455,8 @@ fn a_recordings_token_is_found_if_it_has_one() {
     let both = format!("{CARET}{CARET_AGAIN}");
     for (world, tokens) in [(SWITCHING, "[]"), (&both, "[\"mxcd76uf\", \"mxcdazbf\"]")] {
         let error = token(world, "notepad_caret").expect_err("not one");
-        assert!(error.ends_with(tokens), "{error}");
+        let expected = format!("the recording has not one run's token, but {tokens}");
+        assert_eq!(error, expected);
     }
 }
 
@@ -499,11 +485,38 @@ fn a_line_that_waits_for_a_piece_of_verbatim_is_printed_as_not_judged() {
     let run = Run::new("switching_windows", 1, SWITCHING, NVDA).expect("a run");
     let report = run.judge(&replay(SWITCHING).replayed(), None);
     let report = report.expect_err("it fails");
-    let expected = "not judged: switching_windows, world 1, step 1: press downarrow, then close: \
-                    cut This line goes on for long enough to be playing when another window \
-                    comes forward\n";
-    assert!(report.starts_with(expected), "{report}");
-    assert_eq!(report.matches("not judged").count(), 1, "{report}");
+    // The line is printed once, before the steps it is not judged in; the
+    // replay's commands are refused, so Verbatim says nothing in them.
+    let trace = "trace: target/scenario-replay/switching_windows/world-1.log";
+    let expected = [
+        "not judged: switching_windows, world 1, step 1: press downarrow, then close: \
+         cut This line goes on for long enough to be playing when another window \
+         comes forward",
+        "FAILED switching_windows, world 1, step 1: press downarrow, then close",
+        "NVDA, run 1:",
+        "  say verbatim-e2e-switching_windows-explorer-folder-{run} - File Explorer",
+        "  say Items View list",
+        "  say Inner not selected 1 of 4",
+        "Verbatim:",
+        "  nothing",
+        trace,
+        "FAILED switching_windows, world 1, step 2: hold downarrow 3",
+        "NVDA, run 1:",
+        "  cut alpha 2 of 4",
+        "  say gamma 4 of 4",
+        "Verbatim:",
+        "  nothing",
+        trace,
+        "FAILED switching_windows, world 1, step 3: front notepad",
+        "NVDA, run 1:",
+        "  say verbatim-e2e-switching_windows-{run}.txt - Notepad",
+        "  say Text editor document alpha beta",
+        "Verbatim:",
+        "  nothing",
+        trace,
+    ];
+    assert_eq!(Vec::from_iter(report.lines()), expected);
+    assert!(report.ends_with('\n'));
 }
 
 /// Each time from `from` on that the trace has a line with `what`.
@@ -609,7 +622,11 @@ fn a_watch_on_file_explorers_item_replays() {
         {
             let core = replay.records();
             let focus = core.focus();
-            assert!(focus.node().is_some());
+            // The item, found by the reader's thirteenth object, and watched
+            // from the fourth commit.
+            let node = "Some(FocusNode { node: Id { keeper: Worker(0), number: 12 } \
+                        of PeerGeneration(RequestNumber(49)), of: FocusGeneration(4) })";
+            assert_eq!(format!("{:?}", focus.node()), node);
             let reads = focus.reads();
             let name = reads.first().and_then(|read| read.name());
             assert_eq!(name.map(String::as_str), Some("Inner"));
@@ -889,7 +906,9 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
 /// last focus (`switching_windows_commits_each_focus_and_enters_what_it_did_not_meet`).
 #[test]
 fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
-    for (world, box_window) in [(SWITCHING, 2_230_500), (SWITCHING_AGAIN, 6_424_772)] {
+    for (world, box_window, request) in
+        [(SWITCHING, 2_230_500, 83), (SWITCHING_AGAIN, 6_424_772, 84)]
+    {
         let mut replay = replay(world);
         while let Some(due) = replay.release()
             && !matches!(due.what, What::Step(_))
@@ -900,7 +919,13 @@ fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
         let focus = core.focus();
         let window = focus.window().map(|window| window.handle);
         assert_eq!(window, Some(verbatim_model::WindowHandle(box_window)));
-        assert!(focus.node().is_some());
+        // The client object, the reader's first, found by Core's request
+        // of the third commit.
+        let node = format!(
+            "Some(FocusNode {{ node: Id {{ keeper: Worker(0), number: 0 }} \
+             of PeerGeneration(RequestNumber({request})), of: FocusGeneration(3) }})"
+        );
+        assert_eq!(format!("{:?}", focus.node()), node);
         let text = verbatim_core_rewrite::features::focus_text(&core);
         assert_eq!(text, FocusTextKind::Field);
     }

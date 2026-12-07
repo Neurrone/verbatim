@@ -338,6 +338,24 @@ mod tests {
         failed.collect()
     }
 
+    /// Where a report points for a world's trace.
+    const TRACE: &str = "trace: target/scenario-replay/notepad_caret/world-1.log\n";
+
+    /// A failed step in which NVDA said `nvda` and Verbatim nothing.
+    fn unsaid(step: &str, nvda: &str) -> String {
+        format!(
+            "FAILED notepad_caret, world 1, {step}\nNVDA, run 1:\n  say {nvda}\n\
+             Verbatim:\n  nothing\n{TRACE}"
+        )
+    }
+
+    /// The failures of NVDA's last three steps where Verbatim says nothing.
+    fn unsaid_after_the_first() -> String {
+        let said = ["beta", "delta epsilon", "d"];
+        let steps = STEPS[1..].iter().zip(said);
+        steps.map(|(step, said)| unsaid(step, said)).collect()
+    }
+
     /// What is said before the first step is in none, and the second step's key
     /// cut the first's last words.
     #[test]
@@ -361,7 +379,7 @@ Verbatim:
 trace: target/scenario-replay/notepad_caret/world-1.log
 ";
         let report = report.expect_err("it fails");
-        assert!(report.starts_with(expected), "{report}");
+        assert_eq!(report, expected.to_owned() + &unsaid_after_the_first());
         assert_eq!(failed(&silent().judge(&replayed(&said), None)), STEPS[..1]);
     }
 
@@ -414,7 +432,10 @@ Verbatim:
   cut unheard
 speech: the recording has no request \"unheard\" left
 ";
-        assert!(report.starts_with(expected), "{report}");
+        assert_eq!(
+            report,
+            expected.to_owned() + TRACE + &unsaid_after_the_first()
+        );
     }
 
     #[test]
@@ -430,12 +451,14 @@ speech: the recording has no request \"unheard\" left
         let report = run(&nvda).judge(&replayed(&said), None);
         assert_eq!(failed(&report), [STEPS[0], STEPS[2]]);
         let report = report.expect_err("it fails");
-        for speech in [
-            "  say 0 0  2\nVerbatim:\n  say 0 0 1\n",
-            "  say 66 23\nVerbatim:\n  say 6   6 23\n",
-        ] {
-            assert!(report.contains(speech), "{report}");
-        }
+        let expected = [
+            (STEPS[0], "  say 0 0  2\nVerbatim:\n  say 0 0 1\n"),
+            (STEPS[2], "  say 66 23\nVerbatim:\n  say 6   6 23\n"),
+        ];
+        let expected = expected.map(|(step, speech)| {
+            format!("FAILED notepad_caret, world 1, {step}\nNVDA, run 1:\n{speech}{TRACE}")
+        });
+        assert_eq!(report, expected.concat());
     }
 
     /// A read the recording does not answer, at `now` in `step`.
@@ -460,8 +483,14 @@ speech: the recording has no request \"unheard\" left
         let report = silent().judge(&replay, None);
         assert_eq!(failed(&report), [STEPS[2]]);
         let report = report.expect_err("it fails");
-        assert!(report.starts_with("notepad_caret, world 1, before step 1: missing from"));
-        assert!(report.contains("\nmissing from the recording: at 53.700 s, "));
+        let unread = "Read(runtime_id { element: ElementId(\"1.2.3\") }): NeverRecorded";
+        let expected = format!(
+            "notepad_caret, world 1, before step 1: missing from the recording: at 20.000 s, \
+             {unread}\nFAILED notepad_caret, world 1, {}\nNVDA, run 1:\n  nothing\n\
+             Verbatim:\n  nothing\nmissing from the recording: at 53.700 s, {unread}\n{TRACE}",
+            STEPS[2]
+        );
+        assert_eq!(report, expected);
 
         // The third step's key is never released.
         let release = Deed::Pass {
@@ -499,9 +528,14 @@ speech: the recording has no request \"unheard\" left
         // No later step ran, so none is compared.
         assert_eq!(failed(&run(NVDA).judge(&second, Some("why"))), STEPS[..2]);
         let report = report.expect_err("it fails");
-        assert!(report.contains("\nthe run stopped: why\n"), "{report}");
         let later = STEPS[2..].iter();
         let later = later.map(|step| format!("not judged: notepad_caret, world 1, {step}\n"));
-        assert!(report.ends_with(&later.collect::<String>()), "{report}");
+        let expected = format!(
+            "FAILED notepad_caret, world 1, {}\nNVDA, run 1:\n  nothing\nVerbatim:\n  nothing\n\
+             the run stopped: why\n{TRACE}{}",
+            STEPS[1],
+            later.collect::<String>()
+        );
+        assert_eq!(report, expected);
     }
 }
