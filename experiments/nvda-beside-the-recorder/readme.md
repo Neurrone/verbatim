@@ -2,15 +2,15 @@
 
 The skeleton's disturbance experiment (`docs/roadmap/skeleton.md`, "Verification tooling"): whether NVDA speaks the same, and as soon, with the recorder reading the world beside it. It was run twice on 2026-12-07 on Dickson's x64 machine, Windows 11 build 26300, through the patched NVDA copy: with the recorder that read a snapshot at every event, at commit f8f9ff2c3, and with the light recorder, which listens as NVDA listens and reads only when the focus moves and at the events of what it read (`books/dev/src/reference/crates/verbatim-capture.md`, "What it listens for and reads"), at commit 9ccf0998b.
 
-Each step is judged by two pass rules, which Dickson chooses between:
+Each step is judged by two pass rules. The 0.22 s rule is the experiment's (Dickson, 2026-12-07); the spread rule, the roadmap item's first, is kept for comparison:
 
 - The spread rule (`docs/roadmap/skeleton.md`): the speech is equal in every run, and the step's mean time to first speech beside the recorder differs from the alone runs' mean by less than the alone runs' spread (slowest less fastest). This is `compare.py`'s verdict.
-- The 0.22 s rule (Dickson, 2026-12-05; `docs/design/rewrite/design.md`, "World capture"): the speech is equal in every run, and NVDA's first speech of the step is no more than about 0.22 s later beside the recorder than alone.
+- The 0.22 s rule (Dickson, 2026-12-05 and 2026-12-07; `docs/design/rewrite/design.md`, "World capture"): the speech is equal in every run, and NVDA's first speech of the step is no more than about 0.22 s later beside the recorder than alone.
 
 Results:
 
 - The snapshot recorder fails both. File Explorer's speech changes with the recorder beside NVDA, and its steps' means are up to 963 ms later. Notepad's caret key is slower than the spread allows. The console's two steps pass both.
-- The light recorder fails the spread rule in five of File Explorer's six steps and passes the 0.22 s rule in every step either rule can judge: File Explorer's speech is equal, its steps' means are 28 to 88 ms later and its slowest run 128 ms past the alone mean; Notepad's two steps and the console's Enter pass both. The console's typing step is judged by neither, because NVDA's own runs alone differ in its speech.
+- The light recorder passes the 0.22 s rule, and so the experiment, in every step either rule can judge, while failing the spread rule in five of File Explorer's six steps: File Explorer's speech is equal, its steps' means are 28 to 88 ms later and its slowest run 128 ms past the alone mean; Notepad's two steps and the console's Enter pass both. The console's typing step is judged by neither, because NVDA's own runs alone differ in its speech.
 
 ## Setup
 
@@ -43,7 +43,7 @@ Means of the time to first speech, in milliseconds; the spread is the alone runs
 - Notepad: the speech was equal, and the caret key's speech came 16 ms later on average, outside the alone runs' 6 ms spread. No caret watch timed out in any run: the longest time from NVDA sending the key on to its request to speak was 50.9 ms, in run b-1, whose time to first speech was 56.4 ms.
 - Windows Terminal: the speech was equal, and both steps' differences were within the spread.
 
-The speech of NVDA beside the recorder in File Explorer is therefore not the speech a user hears, and its timing in File Explorer and Notepad is not NVDA's. What to do about it is Dickson's decision.
+The speech of NVDA beside the recorder in File Explorer is therefore not the speech a user hears, and its timing in File Explorer and Notepad is not NVDA's, so the snapshot recorder fails.
 
 ## The light recorder's results
 
@@ -66,6 +66,6 @@ The same three scenarios and commands, at commit 9ccf0998b: File Explorer's focu
 - Notepad: both steps are within the spread, and the caret step's slowest run beside the recorder, 71.1 ms, is under the 100 ms caret watch. The caret step passes the spread rule only because the alone runs' spread is wide: one alone run took 12.9 ms and the others 49 to 57 ms. Its mean beside the recorder, 53.3 ms, is above the snapshot recorder's 31.8 ms, and its alone mean, 42.4 ms, is above the first run's 15.8 ms, so the two runs' Notepad figures cannot be compared, and they do not show the light recorder to be better in Notepad.
 - Windows Terminal: the typing step's speech differs between runs (`speech equal: False`), and NVDA's runs alone differ in it as much as its runs beside the recorder: alone, run b-alone-1 said "e c h" and run b-alone-2 "e c" before "echo hello", the rest of their echo cut by the next character, while a-alone-1 and a-alone-2 said every character; beside the recorder, three runs said every character and run b-1 all but the last "o". That variation is the terminal's own, so the step is judged by neither rule. Its timing is within the spread. The Enter step passes both rules.
 
-Which rule holds is Dickson's choice.
+Under the 0.22 s rule the light recorder passes.
 
 The experiment departs from the plan its design set: no world is kept, as in the first run, and no measurement isolates the provider gate.

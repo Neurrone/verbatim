@@ -319,9 +319,10 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
     /// (`IAccessibleHandler/__init__.py` 570 to 575). In a window with a UI
     /// Automation provider of its own, only the caret's object is read, and
     /// alone, since NVDA's walks there stay in UI Automation. NVDA decides
-    /// that by its own lists of window classes (`isUIAWindow`), which are not
-    /// copied (Claude, 2026-12-07): in a window of its bad classes that has a
-    /// provider it reads MSAA, and misses there.
+    /// that by its own lists of window classes (`isUIAWindow`), which count
+    /// as program exceptions and are not copied (Dickson, 2026-12-07): in a
+    /// window of its bad classes that has a provider it reads MSAA, and
+    /// misses there.
     fn reach(&self, id: ObjectId) -> Option<Reach> {
         let window = self.facts.window(id.hwnd).filter(|window| !window.hung)?;
         if !window.uia_server_side {

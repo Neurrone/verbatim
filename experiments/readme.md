@@ -15,7 +15,7 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 
 ## Design experiments
 
-- [NVDA beside the recorder](nvda-beside-the-recorder/readme.md): the skeleton's disturbance experiment, NVDA alone and beside the recorder on File Explorer, Notepad and Windows Terminal; it fails, as File Explorer's speech and timing and Notepad's caret timing change with the recorder reading (2026-12-07).
+- [NVDA beside the recorder](nvda-beside-the-recorder/readme.md): the skeleton's disturbance experiment, NVDA alone and beside the recorder on File Explorer, Notepad and Windows Terminal; the recorder that read a snapshot at every event fails, as File Explorer's speech and timing change with it, and the light recorder passes under the 0.22 s rule (2026-12-07).
 - [NVDA as an offline oracle](nvda-oracle/readme.md): NVDA's own code run headless on stand-ins, its UI Automation, MSAA, text, browse-mode, list-view, display-model, input-method and Office paths, with a simulated clock and thread order, behind the rewrite's verification design (`docs/design/rewrite/design.md`, 2026-11-28).
 
 - [The listener's read below another process's window](the-listeners-read-below-another-processs-window/readme.md): how a busy parent window of another process, and a remote operation queued in its process, delay or drop the listener's read of a focus in the child window (`books/dev/src/explanation/design/listener-without-connections.md`, decision 13 and risk 14).

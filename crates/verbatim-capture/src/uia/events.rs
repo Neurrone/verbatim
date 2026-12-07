@@ -9,8 +9,8 @@
 //! NVDA does costs it no more than NVDA's own listening does again.
 //!
 //! The one difference from NVDA: the focus's group asks for text changes of
-//! every focus, where NVDA asks for them only of some classes, so that the
-//! recorder names no program (Claude, 2026-12-07). An extra event changes
+//! every focus, where NVDA asks for them only of some classes, since NVDA's
+//! class lists count as program exceptions (Dickson, 2026-12-07). An extra event changes
 //! no replay of NVDA, which is given only what it registers for.
 
 use std::sync::Arc;
