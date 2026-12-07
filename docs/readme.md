@@ -137,6 +137,12 @@ captures and troubleshooting.
     restarts Core, Core's one panic path, the single instance, hang
     detection, dumps, the generations and old children, the restart
     breaker and the timeouts.
+  - [logging-latency.md](design/logging-latency.md) — the skeleton phase: one logging
+    setup for every process, and the trace id and stage times that follow an
+    announcement from its cause to its first audio frame.
+  - [protocol.md](design/protocol.md) — the skeleton phase: the messages between
+    Core and the listener and outposts with no supervisor process, each child's
+    states, programs named by their run, and how a child starts and ends.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
