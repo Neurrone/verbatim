@@ -48,6 +48,8 @@ const SWITCHING: &str = recording!("focus/scenarios/switching_windows/world-1");
 const SWITCHING_AGAIN: &str = recording!("focus/scenarios/switching_windows/world-2");
 const CARET: &str = recording!("editable_text/scenarios/notepad_caret/world-1");
 const CARET_AGAIN: &str = recording!("editable_text/scenarios/notepad_caret/world-2");
+const EXPLORER: &str = recording!("focus/scenarios/explorer_focus/world-1");
+const EXPLORER_AGAIN: &str = recording!("focus/scenarios/explorer_focus/world-2");
 
 property_set! {
     /// What a test reads of the focus.
@@ -167,19 +169,25 @@ fn missed(replay: &Replay, world: &str) -> Vec<Miss> {
 
 /// Whether a miss is of the held-step limit of switching windows'
 /// recordings ([`HELD_STEP_MISSES`]): one of Windows' facts of a window, the
-/// foreground or its thread, stale.
+/// foreground or its thread, or a walk, stale, or a runtime id or a window
+/// not yet recorded.
 fn held_step_limit(miss: &Miss) -> bool {
     use verbatim_world::Read;
-    miss.why == Why::Stale
-        && matches!(
-            &miss.what,
-            Missed::Read(
-                Read::window { .. }
-                    | Read::foreground_window {}
-                    | Read::gui_thread { .. }
-                    | Read::window_ancestor { .. }
-            )
-        )
+    let Missed::Read(read) = &miss.what else {
+        return false;
+    };
+    match miss.why {
+        Why::Stale => matches!(
+            read,
+            Read::window { .. }
+                | Read::foreground_window {}
+                | Read::gui_thread { .. }
+                | Read::window_ancestor { .. }
+                | Read::walk { .. }
+        ),
+        Why::NotYetRecorded => matches!(read, Read::runtime_id { .. } | Read::window { .. }),
+        _ => false,
+    }
 }
 
 /// A miss as [`HELD_STEP_MISSES`] pins it.
@@ -189,65 +197,62 @@ fn pinned(miss: &Miss) -> (u64, String) {
 
 /// The misses of switching windows' two recordings in their held step,
 /// `hold downarrow 3`, the first recording's then the second's, as a replay
-/// with no probe meets them: File Explorer's list window (`DirectUIHWND`),
-/// the foreground and its thread. A world judges what raised an event in a
-/// step that held a key stale until the recorder's read at the step's end,
-/// and these
-/// recordings were made by a recorder that read Windows' facts of a window
-/// throughout the step, after events its later reads answered, so a
-/// replay's reads in the step miss. They are pinned, and filtered from these
-/// two recordings alone ([`missed`]), rather than fixed in Verbatim, since
-/// nothing Verbatim does causes them: recording the scenario again with
-/// today's recorder, which reads nothing in a held step, removes them.
-const HELD_STEP_MISSES: [(u64, &str); 48] = [
-    (83_637_643, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (83_637_643, "Read(foreground_window) Stale"),
-    (83_637_643, "Read(gui_thread { tid: 0 }) Stale"),
-    (83_637_643, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (83_869_903, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_140_851, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_140_851, "Read(foreground_window) Stale"),
-    (84_140_851, "Read(gui_thread { tid: 0 }) Stale"),
-    (84_140_851, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_333_506, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_333_506, "Read(foreground_window) Stale"),
-    (84_333_506, "Read(gui_thread { tid: 0 }) Stale"),
-    (84_333_506, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_368_160, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (84_482_437, "Read(window { hwnd: Hwnd(17892962) }) Stale"),
-    (81_008_244, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_008_244, "Read(foreground_window) Stale"),
-    (81_008_244, "Read(gui_thread { tid: 0 }) Stale"),
-    (81_008_244, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_189_999, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_508_790, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_508_790, "Read(foreground_window) Stale"),
-    (81_508_790, "Read(gui_thread { tid: 0 }) Stale"),
-    (81_508_790, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_715_951, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_715_951, "Read(foreground_window) Stale"),
-    (81_715_951, "Read(gui_thread { tid: 0 }) Stale"),
-    (81_715_951, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_747_251, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
-    (81_822_749, "Read(window { hwnd: Hwnd(19530504) }) Stale"),
+/// with no probe meets them. The recorder reads nothing in a held step until
+/// it resumes at the step's end, so a world judges what raised an event in
+/// the step stale until then: File Explorer's list window (`DirectUIHWND`),
+/// the foreground and its thread, and the walk from the item the step left,
+/// and an item or window first met in the step is not yet recorded. They are
+/// pinned, and filtered from these two recordings alone ([`missed`]), rather
+/// than fixed in Verbatim, since nothing Verbatim does causes them.
+const HELD_STEP_MISSES: [(u64, &str); 30] = [
+    (83_130_723, "Read(window { hwnd: Hwnd(56951694) }) Stale"),
+    (83_130_723, "Read(foreground_window) Stale"),
+    (83_130_723, "Read(gui_thread { tid: 0 }) Stale"),
+    (83_130_723, "Read(window { hwnd: Hwnd(56951694) }) Stale"),
+    (
+        83_159_706,
+        "Read(walk { element: ElementId(\"7740.457461440.0\"), to: Normalize, view: Not(Property { name: \"NativeWindowHandle\", value: I4(0) }) }) Stale",
+    ),
+    (83_632_395, "Read(window { hwnd: Hwnd(56951694) }) Stale"),
+    (83_632_395, "Read(foreground_window) Stale"),
+    (83_632_395, "Read(gui_thread { tid: 0 }) Stale"),
+    (83_632_395, "Read(window { hwnd: Hwnd(56951694) }) Stale"),
+    (
+        83_638_994,
+        "Read(runtime_id { element: ElementId(\"7740.466757856.0\") }) NotYetRecorded",
+    ),
+    (83_664_617, "Read(window { hwnd: Hwnd(56951694) }) Stale"),
+    (83_664_617, "Read(foreground_window) Stale"),
+    (83_664_617, "Read(gui_thread { tid: 0 }) Stale"),
+    (83_664_617, "Read(window { hwnd: Hwnd(56951694) }) Stale"),
+    (
+        83_669_943,
+        "Read(runtime_id { element: ElementId(\"7740.466761664.0\") }) NotYetRecorded",
+    ),
+    (78_692_613, "Read(window { hwnd: Hwnd(65799474) }) Stale"),
+    (78_692_613, "Read(foreground_window) Stale"),
+    (78_692_613, "Read(gui_thread { tid: 0 }) Stale"),
+    (78_692_613, "Read(window { hwnd: Hwnd(65799474) }) Stale"),
+    (
+        78_714_729,
+        "Read(walk { element: ElementId(\"7740.472013008.0\"), to: Normalize, view: Not(Property { name: \"NativeWindowHandle\", value: I4(0) }) }) Stale",
+    ),
+    (79_193_190, "Read(window { hwnd: Hwnd(65799474) }) Stale"),
+    (79_193_190, "Read(foreground_window) Stale"),
+    (79_193_190, "Read(gui_thread { tid: 0 }) Stale"),
+    (79_193_190, "Read(window { hwnd: Hwnd(65799474) }) Stale"),
+    (
+        79_240_811,
+        "Read(runtime_id { element: ElementId(\"7740.457479120.0\") }) NotYetRecorded",
+    ),
+    (79_246_998, "Read(window { hwnd: Hwnd(65799474) }) Stale"),
+    (79_246_998, "Read(foreground_window) Stale"),
+    (79_246_998, "Read(gui_thread { tid: 0 }) Stale"),
+    (79_246_998, "Read(window { hwnd: Hwnd(65799474) }) Stale"),
+    (
+        79_252_445,
+        "Read(runtime_id { element: ElementId(\"7740.457475584.0\") }) NotYetRecorded",
+    ),
 ];
 
 #[test]
@@ -453,8 +458,8 @@ fn what_a_focus_is_told_by_replays() {
 #[test]
 fn a_recordings_token_is_found_if_it_has_one() {
     for (world, scenario, expected) in [
-        (SWITCHING, "switching_windows", "mxc2qb8f"),
-        (SWITCHING_AGAIN, "switching_windows", "mxc2w7g1"),
+        (SWITCHING, "switching_windows", "mxdn9yy5"),
+        (SWITCHING_AGAIN, "switching_windows", "mxdnfbej"),
         (CARET, "notepad_caret", "mxdl8tvd"),
         (CARET_AGAIN, "notepad_caret", "mxdlcl57"),
     ] {
@@ -630,10 +635,10 @@ fn a_watch_on_file_explorers_item_replays() {
         {
             let core = replay.records();
             let focus = core.focus();
-            // The item, found by the reader's thirteenth object, and watched
+            // The item, found by the reader's fourteenth object, and watched
             // from the fourth commit.
-            let node = "Some(FocusNode { node: Id { keeper: Worker(0), number: 12 } \
-                        of PeerGeneration(RequestNumber(49)), of: FocusGeneration(4) })";
+            let node = "Some(FocusNode { node: Id { keeper: Worker(0), number: 13 } \
+                        of PeerGeneration(RequestNumber(50)), of: FocusGeneration(4) })";
             assert_eq!(format!("{:?}", focus.node()), node);
             let reads = focus.reads();
             let name = reads.first().and_then(|read| read.name());
@@ -645,19 +650,24 @@ fn a_watch_on_file_explorers_item_replays() {
 }
 
 /// File Explorer's vertical scroll bar, its own window, tells each value it
-/// scrolls to as Down Arrow is held in the folder.
+/// scrolls to as the arrows move through the folder in `explorer_focus`;
+/// `switching_windows`' recordings scroll nothing.
 #[test]
 fn a_changed_property_is_told_with_its_value() {
-    const FROM: u64 = 75_000_000;
+    const FROM: u64 = 34_000_000;
     for (world, bar, told) in [
-        (SWITCHING, 18_416_406, [83_924_955, 84_434_848, 84_496_002]),
         (
-            SWITCHING_AGAIN,
-            15_336_490,
-            [81_245_358, 81_775_925, 81_837_194],
+            EXPLORER,
+            60_687_896,
+            [34_323_626, 45_442_532, 56_526_304, 67_634_532],
+        ),
+        (
+            EXPLORER_AGAIN,
+            45_220_124,
+            [34_699_805, 45_792_059, 56_885_785, 67_997_417],
         ),
     ] {
-        let mut replay = replay(world);
+        let mut replay = Replay::new(world).expect("the recording loads");
         let explorer = in_front(&replay, FROM);
         let subject = Subject::Window {
             which: WindowOf::Handle(WindowHandle(bar)),
@@ -665,10 +675,10 @@ fn a_changed_property_is_told_with_its_value() {
             visible: false,
         };
         let watched = watch(&mut replay, FROM, explorer, subject);
-        until(&mut replay, 90_000_000);
+        until(&mut replay, 75_000_000);
         let told = told
             .into_iter()
-            .zip([61.0, 150.0, 250.0])
+            .zip([61.0, 150.0, 97.0, 0.0])
             .map(|(at, value)| {
                 let payload = Payload::PropertyChanged {
                     property: PropertyId::RangeValue,
@@ -701,11 +711,9 @@ fn cuts(replay: &Replay) -> Vec<Option<u32>> {
 /// NVDA says the presentable part of what is entered and gained (`nvda.txt`):
 /// the walk meets nothing below the desktop as File Explorer comes forward, so
 /// Core cuts and enters its window; Notepad in front is cut and entered
-/// again. The step that holds Down Arrow commits no focus over these
-/// worlds, whose recorder read throughout the step and so left what changed
-/// in it stale until it ends ([`HELD_STEP_MISSES`]); it is not judged until
-/// the scenario is recorded again by today's recorder, which reads nothing
-/// in a held step.
+/// again. The step that holds Down Arrow commits no focus: the recorder
+/// reads nothing in it until its end, so Core's reads in the step miss
+/// ([`HELD_STEP_MISSES`]), and the step is not judged.
 #[test]
 fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
     for world in [SWITCHING, SWITCHING_AGAIN] {
@@ -791,7 +799,7 @@ fn notepad_caret_commits_notepads_text_once() {
 /// The focus goes from Notepad to a folder's window 3 ms after the question.
 #[test]
 fn calls_are_made_as_they_are_asked_for() {
-    const MOVED: u64 = 32_987_296;
+    const MOVED: u64 = 32_312_981;
     let mut replay = replay(SWITCHING);
     let told = ask_focus(&mut replay, MOVED - 3_000);
     let later = ask_focus(&mut replay, MOVED + 3_000);
@@ -820,8 +828,8 @@ const GAIN_FOCUS: [&str; 3] = ["hooks", "default::gain_focus", "super::probe::ga
 /// The focus jobs of either recording of switching windows, in order: the
 /// step each ran in, `None` for the setup, and how many ancestors it ran
 /// `focusEntered` for before its `gainFocus`, each numbered from one in its
-/// job. The held step runs none: its foci are read only from its end, which
-/// these recordings did not read again (the held-step limit).
+/// job. The held step runs none: the recorder reads nothing in it until its
+/// end, so its foci's reads miss (the held-step limit).
 const FOCUS_JOBS: [(Option<u32>, u32); 5] = [
     (None, 4),
     (None, 10),
@@ -902,7 +910,7 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
     let mut replay = replay(SWITCHING);
     every_step_replays(&mut replay, SWITCHING, 3);
     let ended = |line: &&String| {
-        line.contains("Core takes") && line.contains("end: Msaa(WindowHandle(2361460))")
+        line.contains("Core takes") && line.contains("end: Msaa(WindowHandle(63898892))")
     };
     assert_eq!(replay.trace.iter().filter(ended).count(), 2);
 }
@@ -914,9 +922,10 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
 /// last focus (`switching_windows_commits_each_focus_and_enters_what_it_did_not_meet`).
 #[test]
 fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
-    for (world, box_window, request) in
-        [(SWITCHING, 2_230_500, 83), (SWITCHING_AGAIN, 6_424_772, 84)]
-    {
+    for (world, box_window, request) in [
+        (SWITCHING, 54_068_670, 86),
+        (SWITCHING_AGAIN, 51_774_894, 85),
+    ] {
         let mut replay = replay(world);
         while let Some(due) = replay.release()
             && !matches!(due.what, What::Step(_))

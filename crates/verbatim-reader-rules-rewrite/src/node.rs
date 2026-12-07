@@ -794,13 +794,13 @@ mod api_tests {
 
     /// Notepad's text box window, whose class decides nothing and which has
     /// no provider.
-    const TEXT_BOX: WindowHandle = WindowHandle(2_361_460);
+    const TEXT_BOX: WindowHandle = WindowHandle(63_898_892);
 
-    /// A window of Notepad whose class says UI Automation.
-    const BRIDGE: WindowHandle = WindowHandle(2_885_652);
+    /// File Explorer's bridge window, whose class says UI Automation.
+    const BRIDGE: WindowHandle = WindowHandle(39_781_610);
 
     /// A window recorded hung, whose class decides nothing.
-    const HUNG: WindowHandle = WindowHandle(15_074_298);
+    const HUNG: WindowHandle = WindowHandle(57_738_368);
 
     /// The API `window` is read through at `now`, with `verdicts` sent, and
     /// the windows probed.
@@ -832,7 +832,7 @@ mod api_tests {
     fn a_windows_class_decides_before_a_verdict() {
         let sent = [verdict(BRIDGE, Backend::Msaa)];
         assert_eq!(
-            api(BRIDGE, 16_900_000, &sent),
+            api(BRIDGE, 33_000_000, &sent),
             (Api::Of(Backend::Uia), Vec::new())
         );
     }
@@ -841,11 +841,11 @@ mod api_tests {
     fn a_verdict_decides_before_a_probe_and_with_none_the_window_is_probed() {
         let sent = [verdict(TEXT_BOX, Backend::Uia)];
         assert_eq!(
-            api(TEXT_BOX, 16_900_000, &sent),
+            api(TEXT_BOX, 16_300_000, &sent),
             (Api::Of(Backend::Uia), Vec::new())
         );
         assert_eq!(
-            api(TEXT_BOX, 16_900_000, &[]),
+            api(TEXT_BOX, 16_300_000, &[]),
             (Api::Of(Backend::Msaa), vec![TEXT_BOX])
         );
     }
@@ -855,7 +855,7 @@ mod api_tests {
     #[test]
     fn a_hung_window_is_read_plain_and_never_probed() {
         let sent = [verdict(HUNG, Backend::Uia)];
-        assert_eq!(api(HUNG, 43_201_000, &sent), (Api::Plain, Vec::new()));
-        assert_eq!(api(HUNG, 43_201_000, &[]), (Api::Plain, Vec::new()));
+        assert_eq!(api(HUNG, 16_300_000, &sent), (Api::Plain, Vec::new()));
+        assert_eq!(api(HUNG, 16_300_000, &[]), (Api::Plain, Vec::new()));
     }
 }
