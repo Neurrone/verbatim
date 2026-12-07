@@ -94,7 +94,7 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
                     return Err(failed);
                 }
                 // A launch that opened no window waited on one of these.
-                let live = notepads::live()?;
+                let live = notepads::live().map_err(|error| format!("{failed}; {error}"))?;
                 if live.is_empty() {
                     return Err(format!("{failed}; no Notepad.exe is alive"));
                 }
