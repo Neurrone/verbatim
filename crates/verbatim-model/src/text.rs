@@ -54,8 +54,8 @@ pub const MAX_READ_AHEAD_TEXT: usize = 32 * 1024;
 ///
 /// An anchor means something only together with the node it was minted
 /// for, and only to that node's outpost generation. The outpost keeps
-/// every anchor Core holds (`SrState::held_anchors` in `verbatim-core`,
-/// sent to the outpost alongside the held nodes) and may forget any other
+/// every anchor Core holds (sent to the outpost alongside the held
+/// nodes) and may forget any other
 /// once it has minted 64 newer ones for the node; a request naming a
 /// forgotten anchor is answered not there
 /// ([`crate::batch::Missing::Anchor`]).

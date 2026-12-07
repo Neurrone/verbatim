@@ -96,8 +96,7 @@ pub enum CoreToOutpost {
     NodesHeld {
         /// The held nodes' numbers.
         nodes: Vec<u64>,
-        /// The text anchors Core holds in this outpost
-        /// (`SrState::held_anchors` in `verbatim-core`): the outpost keeps
+        /// The text anchors Core holds in this outpost: the outpost keeps
         /// these, and may forget any other once it has minted newer ones
         /// (the text protocol, `books/dev/src/reference/crates/verbatim-model.md`).
         anchors: Vec<u64>,

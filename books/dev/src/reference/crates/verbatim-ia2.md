@@ -77,9 +77,8 @@ Public API:
   `OBJID_ALERT` for ten or more columns to the left; NVDA hooks them
   apart (`winConsoleHandler.py`), where its filters do not run.
 - `WinEventHook::install_with_sync_marker(target_pid, kinds, callback,
-  on_marker)`, only with the `sync-marker` feature, which mockapp's tests
-  turn on through `verbatim-outpost`'s feature of the same name and no
-  product build has — installs the same hooks and, as one more hook of the same
+  on_marker)`, only with the `sync-marker` feature, which only mockapp's
+  tests turn on and no product build has — installs the same hooks and, as one more hook of the same
   set, a hook for this process's sync markers, and returns the set with a
   `SyncMarker`. `SyncMarker::raise(ticket)`, from any thread of the
   process, raises `EVENT_AIA_START + 0x5B1` on a message-only window the

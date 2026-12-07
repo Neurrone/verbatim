@@ -515,7 +515,7 @@ fallbacks fill with its request, so both come from one shape.
 ## The generic text operations added for a terminal
 
 Core's terminal reader reads a terminal's window by the list's generic
-operations (`verbatim_core::terminal::reader`; Dickson, 2026-11-26),
+operations (Dickson, 2026-11-26),
 each answered by the arms above:
 
 - `Visible`: the first visible range, or the whole text's when the

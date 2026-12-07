@@ -404,8 +404,8 @@ pub struct CachedUiaParts {
 /// Terminal's control (`TermControl`) and the one embedded in .NET
 /// applications such as Visual Studio (`WPFTermControl`), as NVDA's UIA
 /// support recognizes them by class, never by a window's title. The console
-/// host's text area is recognized by its window instead
-/// (`verbatim-outpost`).
+/// host's text area has no such class, and is recognized by its window's
+/// class instead.
 #[must_use]
 pub fn is_terminal_class(class_name: Option<&str>) -> bool {
     matches!(class_name, Some("TermControl" | "WPFTermControl"))

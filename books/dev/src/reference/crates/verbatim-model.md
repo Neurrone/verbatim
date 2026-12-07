@@ -605,7 +605,7 @@ A text request is a batch of the request list's text operations,
 which Core's event queue sends to the node's outpost
 (`QueueEffect::Send`); its answer reaches Core as `QueueInput::Answer`
 carrying one outcome per step. A terminal's reads, history reads and
-command search are batches too (`verbatim_core::terminal::reader`). The
+command search are batches too. The
 operations:
 
 - Selection changes: each `SelectionChange` is `selected` or not, its
@@ -634,8 +634,7 @@ operations:
   the next baseline; `Locate` a point's place on the screen, with its
   offset and the text's length in text measured by character offsets.
 - The generic text operations added for a terminal, which Core's
-  terminal reader reads and searches one by
-  (`verbatim_core::terminal::reader`): `Visible`, the first visible range,
+  terminal reader reads and searches one by: `Visible`, the first visible range,
   its ends held, whether it starts at the text's start, and its text
   trimmed; `Move`, a point moved by units from the point itself, its
   start and landing held, refused (`StepRefusal::OutsideText`) for a held

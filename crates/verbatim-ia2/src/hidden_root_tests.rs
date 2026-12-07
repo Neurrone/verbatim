@@ -20,8 +20,7 @@ use windows::core::{PCWSTR, w};
 
 use crate::batch::window_property;
 
-/// The hidden-dialog check as Core asks it (`verbatim-core`'s
-/// `focus::shown::check`).
+/// The hidden-dialog check as Core asks it.
 fn check() -> Matcher {
     Matcher::All(vec![
         Matcher::Is(PropertyId::WindowShown, PropertyValue::Flag(false)),
