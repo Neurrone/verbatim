@@ -180,7 +180,9 @@ fn measure_a_followed_events_local_calls() {
             made.end().leave();
         });
         let accepted = mean(|| drop(black_box(acceptance(&mut platform, window))));
-        let hung = mean(|| drop(black_box(platform.hung(window))));
+        let hung = mean(|| {
+            black_box(platform.hung(window));
+        });
         let running = mean(|| drop(black_box(platform.running(process))));
         println!(
             "a window of class {}: platform made {made:?}, acceptance {accepted:?}, \
