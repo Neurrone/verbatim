@@ -762,7 +762,7 @@ impl Shared {
                 let key = ProcessKey::of(pid, &running);
                 let name = AppName::of(&running);
                 self.programs.insert(pid, Told { key, name });
-                let made = applications::Job(applications::Told::Started(pid, key));
+                let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
             }
             (Some(Carrier::Desktop), Item::ProcessExited { pid }) => {

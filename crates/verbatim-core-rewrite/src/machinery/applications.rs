@@ -96,7 +96,7 @@ pub struct Job(pub(super) Told);
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Told {
     /// The process runs: its record is made, or made again for a new run.
-    Started(Pid, ProcessKey),
+    Started(ProcessKey),
     /// It exited: its record is dropped.
     Exited(Pid),
 }
@@ -117,7 +117,8 @@ impl Entry for Job {
             cx.change(move |core| {
                 let records = &mut core.applications.by_process;
                 match self.0 {
-                    Told::Started(pid, process) => {
+                    Told::Started(process) => {
+                        let pid = process.pid;
                         let same = records.get(&pid).is_some_and(|it| it.process == process);
                         if !same {
                             let backends = BTreeMap::new();
