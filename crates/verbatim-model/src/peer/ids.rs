@@ -16,11 +16,32 @@ use serde::{Deserialize, Serialize};
 use super::message::RequestNumber;
 use super::program::{NodeWindow, ProcessKey};
 
+/// A reader's worker, never numbered twice in the reader's life. Only the
+/// reader's crew mints one (`xtask/src/sealing.rs`); a message decodes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WorkerId(u64);
+
+impl WorkerId {
+    /// Worker `number`: for the reader's crew alone, which numbers each
+    /// worker once.
+    #[must_use]
+    pub const fn mint(number: u64) -> Self {
+        Self(number)
+    }
+
+    /// Its number, for a log and the crew's own places.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// Who keeps an object in a reader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Keeper {
-    /// The worker that read it, by its number, never used again.
-    Worker(u64),
+    /// The worker that read it, never used again.
+    Worker(WorkerId),
     /// The reader's main thread, for an event's element.
     Root,
     /// Not the reader asked, so the id names nothing there.

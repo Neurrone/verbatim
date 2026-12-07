@@ -25,6 +25,10 @@
 //!
 //! The model's messages are exempt: each is parsed into a record at the
 //! boundary.
+//!
+//! Across the rewrite's crates ([`MINTING`]), only the reader's crew
+//! ([`CREW`]) mints a worker's id, so that no worker is numbered twice in a
+//! reader's life (`docs/design/protocol.md`, change 16).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -84,6 +88,19 @@ const OPEN: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// The crates whose product code may hold a worker's id.
+const MINTING: &[&str] = &[
+    "verbatim-model",
+    "verbatim-reader-rules-rewrite",
+    "verbatim-reader-windows",
+    "verbatim-outpost-logic-rewrite",
+    "verbatim-listener-logic-rewrite",
+    "verbatim-core-rewrite",
+];
+
+/// The one file that mints a worker's id.
+const CREW: &str = "crates/verbatim-reader-rules-rewrite/src/crew.rs";
+
 /// Runs the check from the workspace root `root`, returning its findings as
 /// the error.
 pub fn check(root: &Path) -> Result<(), String> {
@@ -93,11 +110,36 @@ pub fn check(root: &Path) -> Result<(), String> {
             let _ = writeln!(report, "sealing: {finding}");
         }
     }
+    for krate in MINTING {
+        for finding in worker_mints(&crate_sources(root, krate)?) {
+            let _ = writeln!(report, "sealing: {finding}");
+        }
+    }
     if report.is_empty() {
         Ok(())
     } else {
         Err(report)
     }
+}
+
+/// The lines of product code in `sources` that mint a worker's id outside
+/// the crew.
+fn worker_mints(sources: &BTreeMap<String, String>) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, source) in sources {
+        if path == CREW {
+            continue;
+        }
+        for (index, text) in product_code(source).iter().enumerate() {
+            if text.contains("WorkerId::mint(") {
+                found.push(format!(
+                    "{path}:{}: only the reader's crew mints a worker's id, in {CREW}",
+                    index + 1
+                ));
+            }
+        }
+    }
+    found
 }
 
 /// A line's visibility and the rest of it.
@@ -536,5 +578,28 @@ enum Stage",
         let found = found(&FOCUS.replace("    not_send: NotSend,\n", ""));
         assert_eq!(found.len(), 1, "{found:#?}");
         assert!(found[0].starts_with("crates/core/src/core.rs:2: the record `Focus` has no"));
+    }
+
+    #[test]
+    fn only_the_crew_mints_a_workers_id() {
+        let mint = "fn start() -> WorkerId {\n    WorkerId::mint(1)\n}\n".to_owned();
+        let test = "#[cfg(test)]\nmod tests {\n    const W: WorkerId = WorkerId::mint(1);\n}\n";
+        let sources = BTreeMap::from([
+            (super::CREW.to_owned(), mint.clone()),
+            (
+                "crates/verbatim-reader-windows/src/shell.rs".to_owned(),
+                mint,
+            ),
+            (
+                "crates/verbatim-reader-windows/src/worker.rs".to_owned(),
+                test.to_owned(),
+            ),
+        ]);
+        assert_eq!(
+            super::worker_mints(&sources),
+            [
+                "crates/verbatim-reader-windows/src/shell.rs:2: only the reader's crew mints a worker's id, in crates/verbatim-reader-rules-rewrite/src/crew.rs"
+            ]
+        );
     }
 }

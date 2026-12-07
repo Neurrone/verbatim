@@ -224,7 +224,7 @@ impl Reader {
         let hearing = hearing(&mta);
         let platform = WinPlatform::new(mta, CallsOnly, hearing).expect("a platform");
         Self {
-            worker: Some(Worker::new(WorkerId(1), platform)),
+            worker: Some(Worker::new(WorkerId::mint(1), platform)),
         }
     }
 
@@ -536,7 +536,7 @@ pub fn abandoned(
     };
     let hearing = quiet(&Mta::join().expect("the apartment"));
     let platform = (CallsOnly, hearing);
-    let thread = spawn(WorkerId(2), platform, leased, jobs, send).expect("a worker thread");
+    let thread = spawn(WorkerId::mint(2), platform, leased, jobs, send).expect("a worker thread");
     let run = |job: Job<Element>| {
         to.send(ToWorker::Job(job, Names::new()))
             .expect("the worker waits");

@@ -175,13 +175,14 @@ mod tests {
         }
         let effects = reader.finish();
         let [
-            Effect::Start(WorkerId(0)),
+            Effect::Start(started),
             Effect::Job(posted, Job::Steps(run), _),
         ] = effects.as_slice()
         else {
             panic!("{effects:?}");
         };
-        assert_eq!(posted.worker(), WorkerId(0));
+        assert_eq!(*started, WorkerId::mint(0));
+        assert_eq!(posted.worker(), WorkerId::mint(0));
         assert_eq!(run.number, request(1));
         reader
     }
@@ -194,14 +195,18 @@ mod tests {
         // The waiting request goes to the new worker, never to the one
         // abandoned.
         let [
-            Effect::Start(WorkerId(1)),
-            Effect::Abandon(WorkerId(0)),
+            Effect::Start(started),
+            Effect::Abandon(abandoned),
             Effect::Job(posted, Job::Steps(waiting), _),
         ] = effects.as_slice()
         else {
             panic!("{effects:?}");
         };
-        assert_eq!(posted.worker(), WorkerId(1));
+        assert_eq!(
+            (*started, *abandoned),
+            (WorkerId::mint(1), WorkerId::mint(0))
+        );
+        assert_eq!(posted.worker(), WorkerId::mint(1));
         assert_eq!(waiting.number, request(2));
     }
 

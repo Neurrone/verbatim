@@ -111,7 +111,7 @@ impl<E: Clone> Ids<E> {
         (slot, worker): (Slot, Option<WorkerId>),
         (id, window): (Id, Option<NodeWindow>),
     ) {
-        let kept = worker.is_some_and(|worker| id.keeper() == Keeper::Worker(worker.0));
+        let kept = worker.is_some_and(|worker| id.keeper() == Keeper::Worker(worker));
         let backing = if kept {
             Backing::Kept(slot, window)
         } else {
@@ -225,7 +225,7 @@ impl<E: Clone> Ids<E> {
     /// Marks an abandoned worker's objects lost. They end with it.
     pub(crate) fn lose_worker(&mut self, worker: WorkerId) {
         for (id, object) in &mut self.objects {
-            if id.keeper() == Keeper::Worker(worker.0) {
+            if id.keeper() == Keeper::Worker(worker) {
                 object.backing = Backing::Lost(object.backing.window().cloned());
             }
         }

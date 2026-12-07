@@ -95,7 +95,7 @@ impl Reader {
             faults: Rc::clone(&faults),
         };
         Self {
-            worker: Worker::new(WorkerId(1), platform),
+            worker: Worker::new(WorkerId::mint(1), platform),
             faults,
             asked: 0,
         }

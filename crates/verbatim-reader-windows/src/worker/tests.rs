@@ -49,12 +49,19 @@ fn ran(held: bool) -> Vec<StepOutcome> {
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let send = move |id: WorkerId, outcome| answers.send((id, outcome)).expect("the test waits");
-    let thread = spawn(WorkerId(7), (CallsOnly, hearing()), leased, jobs, send).expect("a thread");
+    let thread = spawn(
+        WorkerId::mint(7),
+        (CallsOnly, hearing()),
+        leased,
+        jobs,
+        send,
+    )
+    .expect("a thread");
     let lease = held.then_some(lease);
     to.send(ToWorker::Job(reads(), Names::new()))
         .expect("the worker waits");
     let (id, done) = answered.recv().expect("an answer");
-    assert_eq!(id, WorkerId(7));
+    assert_eq!(id, WorkerId::mint(7));
     let Done::Ran(Outcome::Ran(run)) = done else {
         panic!("{done:?}");
     };

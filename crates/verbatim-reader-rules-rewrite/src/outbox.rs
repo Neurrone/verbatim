@@ -222,7 +222,7 @@ mod tests {
     fn a_merged_event_releases_its_element_to_its_slot() {
         let mut reader = Reader::<String>::default();
         let slot = reader.crew.open();
-        let start = [Effect::<String>::Start(WorkerId(0))];
+        let start = [Effect::<String>::Start(WorkerId::mint(0))];
         assert_eq!(text(&reader.finish()), text(&start));
         let mut keep = |element: &str| {
             let lent = Lent {
@@ -238,7 +238,7 @@ mod tests {
         let release = Job::Release(Vec::new(), vec![Transit::of("older".to_owned())]);
         let effects = [
             Effect::Send(item(request(1), 1, name_change(&newer))),
-            Effect::Job(Posted::at(WorkerId(0)), release, Names::new()),
+            Effect::Job(Posted::at(WorkerId::mint(0)), release, Names::new()),
         ];
         assert_eq!(text(&reader.finish()), text(&effects));
         assert!(reader.ids.reference::<Token>(older.id()).is_none());

@@ -161,19 +161,19 @@ impl Bench {
                 Effect::Start(id) => {
                     let worker = Worker::new(id, self.platform(0));
                     self.workers.insert(id, worker);
-                    Did::Started(id.0)
+                    Did::Started(id.get())
                 }
                 Effect::Job(posted, job, names) => {
                     let id = posted.worker();
                     let given = Given::of(&job);
                     self.jobs.push_back((id, job, names));
-                    Did::Gave(id.0, given)
+                    Did::Gave(id.get(), given)
                 }
                 Effect::End(id, _) => {
                     self.workers.remove(&id);
-                    Did::Ended(id.0)
+                    Did::Ended(id.get())
                 }
-                Effect::Abandon(id) => Did::Abandoned(id.0),
+                Effect::Abandon(id) => Did::Abandoned(id.get()),
                 Effect::Await(process) => Did::Awaits(process),
                 Effect::Log(what) => Did::Logged(what),
             });
@@ -218,8 +218,9 @@ impl Bench {
     /// How many objects a worker keeps.
     #[must_use]
     pub fn kept(&self, worker: u64) -> usize {
-        let worker = self.workers.get(&WorkerId(worker));
-        worker.map_or(0, Worker::kept)
+        let mut workers = self.workers.iter();
+        let worker = workers.find(|(id, _)| id.get() == worker);
+        worker.map_or(0, |(_, worker)| worker.kept())
     }
 
     /// A batch.

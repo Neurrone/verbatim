@@ -563,7 +563,13 @@ fn edit_node_read(worker: u64) -> NodeRead {
         thread: verbatim_model::peer::fixtures::thread(8124),
         desktop: false,
     };
-    let node = IdRef::sent(Id::mint(Keeper::Worker(worker), 0), Some(window.clone()));
+    let node = IdRef::sent(
+        Id::mint(
+            Keeper::Worker(verbatim_model::peer::WorkerId::mint(worker)),
+            0,
+        ),
+        Some(window.clone()),
+    );
     let values = PropertyValues::default();
     NodeRead {
         node,

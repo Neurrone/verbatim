@@ -429,7 +429,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
                 self.workers.insert(id, Live { jobs, lease, join });
             }
             Err(error) => {
-                tracing::error!(%error, worker = id.0, "a worker's thread could not start");
+                tracing::error!(%error, worker = id.get(), "a worker's thread could not start");
                 end_without_detach(ReaderEnd::StartFailed.code());
             }
         }
@@ -489,7 +489,7 @@ fn exit_code(ending: &Ending) -> ReaderEnd {
         }
         Ending::WorkerUnstarted(worker, error) => {
             tracing::error!(
-                worker = worker.0,
+                worker = worker.get(),
                 error,
                 "a worker could not start; the reader ends"
             );
@@ -635,7 +635,7 @@ mod tests {
                 pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
             let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
             let mut shell = Shell::new((commands, messages), || CallsOnly).expect("a shell");
-            let unstarted = Item::Unstarted(WorkerId(3), "no apartment".to_owned());
+            let unstarted = Item::Unstarted(WorkerId::mint(3), "no apartment".to_owned());
             shell.inbox.send(unstarted).expect("queued");
             let run = ProcessRun {
                 pid: Pid(4),
@@ -653,7 +653,7 @@ mod tests {
         .join()
         .expect("the shell's thread");
         assert!(
-            matches!(&ending, Ending::WorkerUnstarted(WorkerId(3), error) if error == "no apartment"),
+            matches!(&ending, Ending::WorkerUnstarted(worker, error) if *worker == WorkerId::mint(3) && error == "no apartment"),
             "{ending:?}"
         );
         assert_eq!((stepped, left), (0, 1));
@@ -671,7 +671,7 @@ mod tests {
             (Ending::WriteFailed(error()), ReaderEnd::PipeBroke),
             (Ending::Port(error()), ReaderEnd::Defect),
             (
-                Ending::WorkerUnstarted(WorkerId(1), "no apartment".to_owned()),
+                Ending::WorkerUnstarted(WorkerId::mint(1), "no apartment".to_owned()),
                 ReaderEnd::StartFailed,
             ),
         ];

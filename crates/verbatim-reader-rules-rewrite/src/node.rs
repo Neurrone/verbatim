@@ -834,7 +834,7 @@ mod api_tests {
         let world = World::load(SWITCHING_WINDOWS).expect("the recording loads");
         let mut platform = WorldPlatform::new(Rc::new(RefCell::new(Server::new(world))));
         platform.now = SimTime(now);
-        let (arena, names) = (Arena::new(WorkerId(1)), Names::new());
+        let (arena, names) = (Arena::new(WorkerId::mint(1)), Names::new());
         let mut finder = Finder {
             platform: &mut platform,
             reads: &mut super::AnswerPrograms::default(),

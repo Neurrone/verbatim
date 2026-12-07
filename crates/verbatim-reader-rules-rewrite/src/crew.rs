@@ -17,9 +17,7 @@ use crate::worker::{Job, Outcome};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Slot(u64);
 
-/// A worker, never numbered twice in a reader's life.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct WorkerId(pub u64);
+pub use verbatim_model::peer::WorkerId;
 
 /// A worker the crew gives a job: one at a post, never one it has
 /// abandoned, which it has taken from its post. Only the crew makes one, as
@@ -98,7 +96,7 @@ const fn request<E>(job: &Job<E>) -> Option<RequestNumber> {
 
 impl<E> Crew<E> {
     fn start(&mut self) -> WorkerId {
-        let worker = WorkerId(self.next);
+        let worker = WorkerId::mint(self.next);
         // Each worker's number is unique: a u64 counted once per worker
         // started never wraps in practice.
         self.next = self.next.wrapping_add(1);
@@ -120,7 +118,7 @@ impl<E> Crew<E> {
     pub fn open(&mut self) -> Slot {
         let worker = self.start();
         // No two slots begin with one worker.
-        let slot = Slot(worker.0);
+        let slot = Slot(worker.get());
         self.man(slot, worker, false);
         slot
     }

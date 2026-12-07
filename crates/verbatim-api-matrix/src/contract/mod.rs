@@ -256,7 +256,7 @@ impl Reader {
         let programs = Contract(Arc::clone(&seen));
         let platform = WinPlatform::new(mta, programs, hearing).expect("a platform");
         Self {
-            worker: Some(Worker::new(WorkerId(1), platform)),
+            worker: Some(Worker::new(WorkerId::mint(1), platform)),
             seen,
         }
     }

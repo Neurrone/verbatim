@@ -25,7 +25,7 @@ pub use failure::{NotRead, StepFailed, Unanswered};
 pub use identity::Identity;
 pub use ids::{
     Anchor, Baseline, Id, IdRef, Keeper, NamesIds, Node, Object, PeerGeneration, Reference,
-    SeenRef, Token,
+    SeenRef, Token, WorkerId,
 };
 pub use message::{
     AbortedBy, Answer, Ask, Asked, Cancel, CancelReason, EndReason, Handled, HeldView, Item,

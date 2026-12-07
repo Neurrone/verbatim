@@ -80,7 +80,7 @@ pub fn spawn<M: Programs + Send + 'static>(
     done: impl Fn(WorkerId, Done) + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
-        .name(format!("verbatim-worker-{}", id.0))
+        .name(format!("verbatim-worker-{}", id.get()))
         .spawn(move || run(id, (programs, hearing), leased, &jobs, &done))
 }
 
@@ -109,7 +109,7 @@ fn run<M: Programs>(
             ToWorker::Job(job, names) => {
                 let outcome = worker.run(job, names);
                 let counts = calls::take();
-                tracing::trace!(worker = id.0, ?counts, "a job ran");
+                tracing::trace!(worker = id.get(), ?counts, "a job ran");
                 done(id, Done::Ran(outcome));
             }
             ToWorker::End(outcome) => {

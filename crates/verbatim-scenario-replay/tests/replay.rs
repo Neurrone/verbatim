@@ -644,7 +644,7 @@ fn a_watch_on_file_explorers_item_replays() {
             let focus = core.focus();
             // The item, found by the reader's fourteenth object, and watched
             // from the fourth commit.
-            let node = "Some(FocusNode { node: Id { keeper: Worker(0), number: 13 } \
+            let node = "Some(FocusNode { node: Id { keeper: Worker(WorkerId(0)), number: 13 } \
                         of PeerGeneration(RequestNumber(50)), of: FocusGeneration(4) })";
             assert_eq!(format!("{:?}", focus.node()), node);
             let reads = focus.reads();
@@ -946,7 +946,7 @@ fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
         // The client object, the reader's first, found by Core's request
         // of the third commit.
         let node = format!(
-            "Some(FocusNode {{ node: Id {{ keeper: Worker(0), number: 0 }} \
+            "Some(FocusNode {{ node: Id {{ keeper: Worker(WorkerId(0)), number: 0 }} \
              of PeerGeneration(RequestNumber({request})), of: FocusGeneration(3) }})"
         );
         assert_eq!(format!("{:?}", focus.node()), node);

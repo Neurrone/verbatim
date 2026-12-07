@@ -739,8 +739,20 @@ fn a_batch_answers_once_its_steps_are_done() {
     };
     assert_eq!(text(pinged), text(&vitals(0)));
     // The reading worker names the object again, by its next number.
-    assert_eq!(node.id(), Id::mint(Keeper::Worker(READING), 0));
-    assert_eq!(read.node.id(), Id::mint(Keeper::Worker(READING), 1));
+    assert_eq!(
+        node.id(),
+        Id::mint(
+            Keeper::Worker(verbatim_model::peer::WorkerId::mint(READING)),
+            0
+        )
+    );
+    assert_eq!(
+        read.node.id(),
+        Id::mint(
+            Keeper::Worker(verbatim_model::peer::WorkerId::mint(READING)),
+            1
+        )
+    );
 }
 
 /// The rig's own check: an effect never taken fails the test at its end.

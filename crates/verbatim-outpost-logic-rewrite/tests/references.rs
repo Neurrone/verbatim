@@ -428,7 +428,10 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
         desktop: false,
     };
     let read = NodeRead {
-        node: IdRef::sent(Id::mint(Keeper::Worker(0), 2), Some(window.clone())),
+        node: IdRef::sent(
+            Id::mint(Keeper::Worker(verbatim_model::peer::WorkerId::mint(0)), 2),
+            Some(window.clone()),
+        ),
         window,
         values: PropertyValues::default(),
     };

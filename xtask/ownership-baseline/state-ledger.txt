@@ -1324,7 +1324,8 @@ Which::Object.ids: MsaaIds -- owner an MSAA object's ids
 Which::Object.held_child: Option<i32> -- owner the child id an MSAA object's reader holds it by
 
 ## crates/verbatim-model/src/peer/ids.rs
-Keeper::Worker.0: u64 -- owner
+WorkerId.0: u64 -- handle
+Keeper::Worker.0: WorkerId -- owner
 Id.keeper: Keeper -- owner
 Id.number: u64 -- owner
 PeerGeneration.0: RequestNumber -- owner
@@ -1620,7 +1621,6 @@ Lent.window: NodeWindow -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/crew.rs
 Slot.0: u64 -- handle
-WorkerId.0: u64 -- handle
 Posted.0: WorkerId -- handle
 Stage::Running.0: RequestNumber -- request-table
 Stage::Withdrawn.0: RequestNumber -- request-table
