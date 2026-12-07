@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use verbatim_world::World;
+use verbatim_world::format::{Element, Line};
 
 /// `cargo xtask worlds [--convert]`.
 pub fn run(args: &[String]) -> ExitCode {
@@ -101,13 +102,13 @@ fn found(path: &str, text: &str) -> Option<String> {
     Some(format!("{path}: {error}"))
 }
 
-/// Converts every world of format 2, answering how many there were.
+/// Converts every world of format 3, answering how many there were.
 fn convert_all(root: &Path) -> Result<usize, String> {
     let mut converted = 0;
     for (path, file) in worlds(root)? {
         let failed = |error: String| format!("{path}: {error}");
         let text = std::fs::read_to_string(&file).map_err(|error| failed(error.to_string()))?;
-        if let Some(text) = converted_from_2(&text).map_err(failed)? {
+        if let Some(text) = converted_from_3(&text).map_err(failed)? {
             std::fs::write(&file, text).map_err(|error| failed(error.to_string()))?;
             converted += 1;
         }
@@ -115,56 +116,58 @@ fn convert_all(root: &Path) -> Result<usize, String> {
     Ok(converted)
 }
 
-/// What a world of format 2 starts with.
-const FORMAT_2: &str = r#"{"header":{"format":2,"#;
+/// What a world of format 3 starts with.
+const FORMAT_3: &str = r#"{"header":{"format":3,"#;
 
-/// A world of format 2 in format 3, none for any other. Format 3 adds the
-/// `resumed` line, which the recorder writes as its read at the end of a
-/// step that held a key begins. The recorder of format 2 read throughout a
-/// held step, so it made no read at the step's end, and what the step
-/// changed was known by its `end`: the `resumed` line follows the `end`, at
-/// its time. A held step with no `end`, which held to the recording's end,
-/// gets none. Every other line stays as it is. This one-way function is
+/// The property the recorder of format 3 left out of an element read only
+/// in a children list.
+const UNREAD: &str = "IsOffscreen";
+
+/// A world of format 3 in format 4, none for any other. Format 4 adds an
+/// element's `unread`, the properties its read did not ask for, which the
+/// element's read that ended before it answers; in format 3 they were a
+/// miss. The recorder of
+/// format 3 asked every read for `IsOffscreen` but a child's, and never
+/// made it a default, so an element line without it, in a world where
+/// another line has it, was a child's read and gets it as `unread`. A world
+/// in which no line has it was not written by that recorder, and only its
+/// header changes. Every other line stays as it is. This one-way function is
 /// deleted at the next format change.
-fn converted_from_2(text: &str) -> Result<Option<String>, String> {
-    let Some(rest) = text.strip_prefix(FORMAT_2) else {
+fn converted_from_3(text: &str) -> Result<Option<String>, String> {
+    let Some(rest) = text.strip_prefix(FORMAT_3) else {
         return Ok(None);
     };
-    let text = format!(r#"{{"header":{{"format":3,{rest}"#);
-    let mut held = Vec::new();
-    let mut after = std::collections::BTreeMap::new();
-    for (number, line) in text.lines().enumerate() {
+    let text = format!(r#"{{"header":{{"format":4,{rest}"#);
+    let mut elements = Vec::new();
+    for (number, line) in text.lines().enumerate().skip(1) {
         let failed = |error: &str| format!("line {}: {error}", number + 1);
-        let line: serde_json::Value =
-            serde_json::from_str(line).map_err(|error| failed(&error.to_string()))?;
-        let Some((kind, fields)) = line.as_object().and_then(|line| line.iter().next()) else {
-            return Err(failed("no kind"));
-        };
-        let field = |name: &str| fields.get(name).and_then(serde_json::Value::as_u64);
-        match kind.as_str() {
-            "step" if fields.get("action").and_then(|a| a.as_str()) == Some("hold") => {
-                held.push(field("n").ok_or_else(|| failed("a step with no number"))?);
-            }
-            "end" => {
-                let (Some(t), Some(n)) = (field("t"), field("n")) else {
-                    return Err(failed("an end with no time or number"));
-                };
-                if held.contains(&n) {
-                    after.insert(number, format!(r#"{{"resumed":{{"t":{t},"n":{n}}}}}"#));
-                }
-            }
-            _ => {}
+        let line: Line = serde_json::from_str(line).map_err(|error| failed(&error.to_string()))?;
+        if let Line::Element(element) = line {
+            elements.push((number, element));
         }
     }
-    let mut out = String::with_capacity(text.len());
+    let read = |element: &Element| element.props.contains_key(UNREAD);
+    if !elements.iter().any(|(_, element)| read(element)) {
+        return Ok(Some(text));
+    }
+    let mut changed = std::collections::BTreeMap::new();
+    for (number, mut element) in elements {
+        if !read(&element) {
+            element.unread = vec![UNREAD.to_owned()];
+            let line = serde_json::to_string(&Line::Element(element));
+            changed.insert(number, line.map_err(|error| error.to_string())?);
+        }
+    }
+    let mut out = String::with_capacity(text.len() + changed.len() * 32);
     for (number, line) in text.split_inclusive('\n').enumerate() {
-        out.push_str(line);
-        if let Some(resumed) = after.get(&number) {
-            if !line.ends_with('\n') {
-                out.push('\n');
+        match changed.get(&number) {
+            Some(element) => {
+                out.push_str(element);
+                if line.ends_with('\n') {
+                    out.push('\n');
+                }
             }
-            out.push_str(resumed);
-            out.push('\n');
+            None => out.push_str(line),
         }
     }
     Ok(Some(out))
@@ -174,14 +177,17 @@ fn converted_from_2(text: &str) -> Result<Option<String>, String> {
 mod tests {
     use std::path::Path;
 
-    use super::{converted_from_2, found, is_world};
+    use verbatim_world::format::{ElementId, Line, Value};
+    use verbatim_world::{Access, Server, SimTime, World};
+
+    use super::{converted_from_3, found, is_world};
 
     const WORLD: &str = include_str!("../../crates/verbatim-world/tests/worlds/notepad.jsonl");
 
     #[test]
     fn an_unreadable_world_is_found_and_another_file_is_not() {
         assert_eq!(found("a", WORLD), None);
-        let old = WORLD.replace(r#""format":3"#, r#""format":0"#);
+        let old = WORLD.replace(r#""format":4"#, r#""format":0"#);
         assert!(found("a", &old).is_some());
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let notepad = root.join("../crates/verbatim-world/tests/worlds/notepad.jsonl");
@@ -189,41 +195,59 @@ mod tests {
         assert!(!is_world(&root.join("Cargo.toml")).expect("a file"));
     }
 
+    /// A world written by hand, whose elements have no `IsOffscreen`.
     #[test]
-    fn a_world_of_format_2_with_no_held_step_changes_only_its_headers_version() {
-        let old = WORLD.replacen(r#""format":3"#, r#""format":2"#, 1);
+    fn a_world_of_format_3_with_no_offscreen_read_changes_only_its_headers_version() {
+        let old = WORLD.replacen(r#""format":4"#, r#""format":3"#, 1);
         assert!(found("a", &old).is_some());
-        let converted = converted_from_2(&old).expect("lines").expect("format 2");
+        let converted = converted_from_3(&old).expect("lines").expect("format 3");
         assert_eq!(converted, WORLD);
         assert_eq!(found("a", &converted), None);
-        let (old_lines, new_lines) = (old.split('\n'), converted.split('\n'));
-        let changed = old_lines.zip(new_lines).filter(|(old, new)| old != new);
-        assert_eq!(changed.count(), 1, "the header alone");
-        assert_eq!(converted_from_2(WORLD), Ok(None), "one in format 3 is left");
+        assert_eq!(converted_from_3(WORLD), Ok(None), "one in format 4 is left");
     }
 
-    /// Two held steps, which the recorder of format 2 read throughout:
-    /// each holds until its `end`, whatever is written after it.
+    /// An element line with a name and, unless it was read as a child,
+    /// whether it is off screen, as the recorder of format 3 wrote it.
+    fn element(t0: u64, name: &str, offscreen: Option<bool>) -> String {
+        let both = |value: String| format!(r#"{{"plain":{value},"ex":{value}}}"#);
+        let name = both(format!(r#"{{"text":"{name}"}}"#));
+        let offscreen = offscreen.map_or(String::new(), |offscreen| {
+            let offscreen = both(format!(r#"{{"bool":{offscreen}}}"#));
+            format!(r#","IsOffscreen":{offscreen}"#)
+        });
+        format!(
+            r#"{{"element":{{"t0":{t0},"t1":{t0},"id":"c","runtime_id":[1],"view":{{"control":true,"content":true}},"raw_parent":"unrecorded","raw_children":{{"complete":false,"items":[]}},"props":{{"Name":{name}{offscreen}}},"patterns":{{}}}}}}"#
+        )
+    }
+
+    /// A child's read without `IsOffscreen` after a whole read: in format 3
+    /// its `IsOffscreen` was a miss, and in format 4 the whole read's.
     #[test]
-    fn a_held_step_of_format_2_resumes_at_its_end() {
+    fn a_childs_line_of_format_3_takes_offscreen_from_the_line_before() {
         let header = WORLD.lines().next().expect("a header");
-        let header = header.replacen(r#""format":3"#, r#""format":2"#, 1);
-        let lines = [
-            header.as_str(),
-            r#"{"step":{"t":300,"n":1,"part":"body","action":"hold","target":"downarrow 3","until":"handled"}}"#,
-            r#"{"end":{"t":690,"n":1,"evidence_t":400,"handled_t":500}}"#,
-            r#"{"element":{"t0":700,"t1":710,"id":"box","runtime_id":[1],"view":{"control":true,"content":true},"raw_parent":"none","raw_children":{"complete":true,"items":[]},"patterns":{},"props":{}}}"#,
-            r#"{"step":{"t":800,"n":2,"part":"body","action":"hold","target":"downarrow 3","until":"handled"}}"#,
-            r#"{"end":{"t":900,"n":2,"evidence_t":850,"handled_t":850}}"#,
-            r#"{"step":{"t":924,"n":3,"part":"body","action":"press","target":"x","until":"handled"}}"#,
-            r#"{"end":{"t":990,"n":3,"evidence_t":950,"handled_t":950}}"#,
-        ];
-        let old = lines.join("\n") + "\n";
-        let converted = converted_from_2(&old).expect("lines").expect("format 2");
-        let converted: Vec<_> = converted.lines().collect();
-        assert_eq!(converted[3], r#"{"resumed":{"t":690,"n":1}}"#);
-        assert_eq!(converted[7], r#"{"resumed":{"t":900,"n":2}}"#);
-        assert_eq!(converted.len(), lines.len() + 2);
-        assert_eq!(found("a", &(converted.join("\n") + "\n")), None);
+        let header = header.replacen(r#""format":4"#, r#""format":3"#, 1);
+        let (whole, child) = (element(10, "c.txt", Some(true)), element(50, "d.txt", None));
+        let old = format!(
+            "{header}
+{whole}
+{child}
+"
+        );
+        let converted = converted_from_3(&old).expect("lines").expect("format 3");
+        let lines: Vec<_> = converted.lines().collect();
+        assert_eq!(lines[1], whole, "a whole read is left");
+        let parse = |line: &str| match serde_json::from_str(line).expect("a line") {
+            Line::Element(element) => element,
+            other => panic!("{other:?}"),
+        };
+        let (old_child, mut new_child) = (parse(&child), parse(lines[2]));
+        assert_eq!(new_child.unread, ["IsOffscreen"]);
+        new_child.unread.clear();
+        assert_eq!(new_child, old_child, "nothing else changes");
+        let mut server = Server::new(World::load(&converted).expect("it loads"));
+        let id = ElementId("c".to_owned());
+        let name = "IsOffscreen".to_owned();
+        let offscreen = server.property(SimTime(60), id, name, Access::Plain);
+        assert_eq!(offscreen, Ok(Value::Bool(true)));
     }
 }

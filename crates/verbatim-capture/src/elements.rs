@@ -8,7 +8,8 @@
 //! what the sender's and the focus's relations name. Every one with the
 //! properties read ([`names::READ`] and [`names::RELATIONS`]), but an element
 //! read only in a children list, which is read without
-//! [`names::NOT_OF_SIBLINGS`].
+//! [`names::NOT_OF_SIBLINGS`], written as its line's `unread`, which the
+//! world answers from the element's read that ended before.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -545,6 +546,9 @@ fn defaults(root: &BTreeMap<String, Property>) -> BTreeMap<String, Property> {
         // A window is found by its element's, which is always written.
         names::EVENT_CACHE.contains(&name.as_str())
             && *name != "NativeWindowHandle"
+            // One a child's read leaves out answers from the line before,
+            // never from the header.
+            && !names::NOT_OF_SIBLINGS.contains(&name.as_str())
             && (property.ex == Value::NotSupported
                 || (name.ends_with("Available") && property.ex == Value::Bool(false)))
     };
@@ -755,6 +759,11 @@ impl<'a, T: Tree> Round<'a, T> {
             view: names::views(&found.props),
             patterns: names::patterns(&found.props),
             props: self.elements.written(found.props),
+            unread: names::NOT_OF_SIBLINGS
+                .iter()
+                .filter(|name| !asked.iter().any(|one| one == *name))
+                .map(|name| (*name).to_owned())
+                .collect(),
             raw_parent: parent.clone(),
             raw_children: List {
                 complete: found.children.is_some(),
@@ -763,24 +772,17 @@ impl<'a, T: Tree> Round<'a, T> {
             of: self.elements.windows.get(&found.id).copied(),
             id: found.id.clone(),
         };
-        // A line answers alone, so one read without its children leaves
-        // them unrecorded from then on: they are read again only where the
-        // policy reads children, never because an earlier read had them
-        // (Claude, 2026-12-07). A read that did not ask for a property says
-        // nothing of it, so a child's read, which does not ask for
-        // `names::NOT_OF_SIBLINGS`, never replaces a whole read it does not
-        // contradict: neither the one in force at `t` nor, since the world
-        // answers the read that ended last, one made earlier and dated after
-        // `t` (Claude, 2026-12-07).
-        let more = |last: Option<&Option<Element>>| {
-            let last = last.and_then(Option::as_ref);
-            last.is_none_or(|last| says_more(&element, last, &asked))
-        };
-        let narrow = names::NOT_OF_SIBLINGS
-            .iter()
-            .any(|name| !asked.iter().any(|one| one == name));
-        let last = &self.elements.last;
-        if more(last.at(&element.id, t)) && (!narrow || more(last.last(&element.id))) {
+        // A line answers alone, but for the properties its read did not ask
+        // for, which the world takes from the read that ended before it, so one read
+        // without its children leaves them unrecorded from then on: they are
+        // read again only where the policy reads children, never because an
+        // earlier read had them (Claude, 2026-12-07).
+        let last = self
+            .elements
+            .last
+            .at(&element.id, t)
+            .and_then(Option::as_ref);
+        if last.is_none_or(|last| says_more(&element, last, &asked)) {
             let written = Some(element.clone());
             self.elements.last.say(found.id.clone(), t, written);
             self.elements.lines.push(Line::Element(Box::new(element)));
@@ -796,9 +798,9 @@ impl<'a, T: Tree> Round<'a, T> {
 }
 
 /// Whether a read that `asked` for these properties says what the last one
-/// written does not. A line answers alone, so one that only leaves out the
-/// parent or the children would take them from the world; a property it did
-/// not ask for it says nothing of.
+/// written does not. One that only leaves out the parent or the children
+/// would take them from the world; a property it did not ask for it says
+/// nothing of, and the world answers it from the read before.
 fn says_more(new: &Element, last: &Element, asked: &[String]) -> bool {
     asked
         .iter()

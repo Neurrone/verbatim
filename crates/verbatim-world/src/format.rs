@@ -4,8 +4,10 @@
 //! Every field is required. A fact the recorder looked for and did not
 //! find is written as one (`null`, `"none"`, `false`); a fact it did not
 //! look for is written as `"unrecorded"` or an incomplete list, or its
-//! name is left out of a map, and reading it is a miss. The fields that may
+//! name is left out of a map, and reading it is a miss, but for a property
+//! named in an element's [`Element::unread`]. The fields that may
 //! be left out are [`Property::remote`], [`Header::defaults`],
+//! [`Element::unread`],
 //! [`Process::refused`], [`Element::of`], [`TextLine::selects`], the `began` of a read that
 //! began at its `t0` and the `ended` of a line with one time.
 //!
@@ -32,7 +34,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The format version this code reads; no other is accepted.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 
 /// A time on the recording's clock, in microseconds since it started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -502,6 +504,12 @@ pub struct Element {
     /// Its properties, by UI Automation's name, such as `Name`, and a custom
     /// one by its GUID.
     pub props: BTreeMap<String, Property>,
+    /// The properties this read did not ask for, each answered by the
+    /// element's line whose read ended last before this one's did, whatever
+    /// its date. None is in `props` or [`Header::defaults`]. Left out when
+    /// empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
     /// Whether it supports each pattern, by UI Automation's name without the
     /// word "Pattern", such as `Text` and `Text2`.
     pub patterns: BTreeMap<String, bool>,

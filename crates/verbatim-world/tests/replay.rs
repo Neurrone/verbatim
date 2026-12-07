@@ -464,6 +464,61 @@ fn window_functions_answer_as_documented() {
     assert_eq!(focus(5), miss(Why::NeverRecorded));
 }
 
+/// An element line with a name and, unless it was read as a child, whether
+/// it is off screen.
+fn read_as(t0: u64, t1: u64, name: &str, offscreen: Option<bool>) -> String {
+    let both = |value: String| format!(r#"{{"plain":{value},"ex":{value}}}"#);
+    let name = both(format!(r#"{{"text":"{name}"}}"#));
+    let (offscreen, unread) = match offscreen {
+        Some(offscreen) => {
+            let offscreen = both(format!(r#"{{"bool":{offscreen}}}"#));
+            (format!(r#","IsOffscreen":{offscreen}"#), String::new())
+        }
+        None => (String::new(), r#","unread":["IsOffscreen"]"#.to_owned()),
+    };
+    format!(
+        r#"{{"element":{{"t0":{t0},"t1":{t1},"id":"c","runtime_id":[1],"view":{{"control":true,"content":true}},"raw_parent":"unrecorded","raw_children":{{"complete":false,"items":[]}},"props":{{"Name":{name}{offscreen}}}{unread},"patterns":{{}}}}}}"#
+    )
+}
+
+/// The review's sequence: an element written at 10 is read whole at 80, and
+/// as a child at 50 after that. From 50 the child's read answers, and what
+/// it did not ask for is what the read that ended last before it found,
+/// whatever its date.
+#[test]
+fn an_unread_property_is_the_one_the_read_before_found() {
+    let header = CONSOLE.lines().next().expect("a header");
+    let lines = [
+        read_as(10, 12, "c.txt", Some(true)),
+        read_as(80, 82, "d.txt", Some(false)),
+        read_as(50, 90, "d.txt", None),
+    ];
+    let mut server = open(&format!("{header}\n{}\n", lines.join("\n")));
+    let mut read =
+        |t, name: &str| server.property(SimTime(t), id("c"), name.to_owned(), Access::Plain);
+    assert_eq!(read(30, "Name"), Ok(text("c.txt")));
+    assert_eq!(read(30, "IsOffscreen"), Ok(Value::Bool(true)));
+    assert_eq!(read(65, "Name"), Ok(text("d.txt")));
+    assert_eq!(read(65, "IsOffscreen"), Ok(Value::Bool(false)));
+    assert_eq!(read(85, "IsOffscreen"), Ok(Value::Bool(false)));
+    // A child's read that ended before the later whole read began takes the
+    // earlier one's.
+    let lines = [
+        read_as(10, 12, "c.txt", Some(true)),
+        read_as(50, 60, "d.txt", None),
+        read_as(80, 82, "d.txt", Some(false)),
+    ];
+    let mut server = open(&format!("{header}\n{}\n", lines.join("\n")));
+    let offscreen = |server: &mut Server, t| {
+        server.property(SimTime(t), id("c"), "IsOffscreen".to_owned(), Access::Plain)
+    };
+    assert_eq!(offscreen(&mut server, 65), Ok(Value::Bool(true)));
+    assert_eq!(offscreen(&mut server, 85), Ok(Value::Bool(false)));
+    // With no read before it, what a read did not ask for is a miss.
+    let mut alone = open(&format!("{header}\n{}\n", read_as(50, 90, "d.txt", None)));
+    assert_eq!(offscreen(&mut alone, 65), miss(Why::PropertyNotRecorded));
+}
+
 #[test]
 fn a_world_is_refused_rather_than_repaired() {
     let header = CONSOLE.lines().next().expect("a header");
@@ -510,9 +565,23 @@ fn a_world_is_refused_rather_than_repaired() {
     let twice = format!("{header}\n{say}\n{say}");
     let why = "two says numbered 1".to_owned();
     assert_eq!(World::load(&twice).err(), Some(LoadError::Speech(why)));
+    // A property a read left out is not also among what it read, nor a
+    // default, which would say it was read.
+    let both = read_as(10, 12, "c.txt", Some(true))
+        .replace(r#","patterns""#, r#","unread":["IsOffscreen"],"patterns""#);
+    assert_eq!(refused(&both), "IsOffscreen is both read and unread");
+    let offscreen = r#"{"IsOffscreen":{"plain":{"bool":false},"ex":"not_supported"}}"#;
+    let defaults = header.replace(
+        r#""custom_annotations":{}"#,
+        &format!(r#""custom_annotations":{{}},"defaults":{offscreen}"#),
+    );
+    let child = read_as(50, 90, "d.txt", None);
+    let world = World::load(&format!("{defaults}\n{child}"));
+    let why = "IsOffscreen is unread and a default".to_owned();
+    assert_eq!(world.err(), Some(LoadError::Line(2, why)));
 
-    let version = header.replace(r#""format":3"#, r#""format":2"#);
-    assert_eq!(World::load(&version).err(), Some(LoadError::Version(2)));
+    let version = header.replace(r#""format":4"#, r#""format":3"#);
+    assert_eq!(World::load(&version).err(), Some(LoadError::Version(3)));
     assert_eq!(World::load("").err(), Some(LoadError::NoHeader));
 }
 

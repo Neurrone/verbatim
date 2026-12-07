@@ -523,7 +523,8 @@ fn a_read_takes_as_long_as_its_calls_did() {
 
 /// The focus, read whole, comes again in its parent's children, which are
 /// read without `IsOffscreen`: the narrower read leaves the fuller one in
-/// force unless it says something the fuller one does not.
+/// force unless it says something the fuller one does not, and then takes
+/// `IsOffscreen` from it.
 #[test]
 fn a_childs_read_replaces_a_whole_read_only_when_it_changed() {
     let mut fake = desktop();
@@ -540,8 +541,7 @@ fn a_childs_read_replaces_a_whole_read_only_when_it_changed() {
     assert_eq!(read(250, "IsOffscreen"), Ok(Value::Bool(false)));
     assert_eq!(read(250, "Name"), Ok(Value::Text("b.txt".to_owned())));
     assert_eq!(read(300, "Name"), Ok(Value::Text("renamed".to_owned())));
-    let offscreen = read(300, "IsOffscreen");
-    assert_eq!(offscreen, Err(Refusal::Miss(Why::PropertyNotRecorded)));
+    assert_eq!(read(300, "IsOffscreen"), Ok(Value::Bool(false)));
 }
 
 /// A value that became the header's default is left out of a line, which
@@ -561,11 +561,34 @@ fn a_childs_read_of_a_value_that_became_a_default_replaces_a_whole_read() {
     assert_eq!(text(250), Ok(false));
 }
 
-/// The focused window's element is read at the turn after a later sender
-/// was read whole; the world answers the read that ended last, so the
-/// sender's read as a child there is not written.
+/// An element written at 10 changes at 50, and its event at 80 has it read
+/// whole; the focused window's element is then read at the turn, 50, with
+/// the element among its children. Between 50 and 80 the child's read
+/// answers, and what it did not ask for is the line's before it.
 #[test]
-fn a_childs_read_dated_before_a_whole_read_made_earlier_is_not_written() {
+fn a_childs_read_dated_between_two_whole_reads_answers_between_them() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let mut lines = elements.read(&mut fake, &unmoved(10, &["c"])).lines;
+    fake.tree[7].2 = "d.txt";
+    lines.extend(elements.read(&mut fake, &unmoved(80, &["c"])).lines);
+    fake.window = "list";
+    lines.extend(elements.focused(&mut fake, WorldTime(50), Hwnd(9)).lines);
+    let mut server = Server::new(world(elements.defaults(), &lines));
+    let mut read =
+        |t, name: &str| server.property(SimTime(t), named("c"), name.to_owned(), Access::Plain);
+    assert_eq!(read(30, "Name"), Ok(Value::Text("c.txt".to_owned())));
+    assert_eq!(read(65, "Name"), Ok(Value::Text("d.txt".to_owned())));
+    assert_eq!(read(65, "IsOffscreen"), Ok(Value::Bool(false)));
+    assert_eq!(read(90, "Name"), Ok(Value::Text("d.txt".to_owned())));
+    assert_eq!(server.misses(), []);
+}
+
+/// The focused window's element is read at the turn after a later sender
+/// was read whole; the child's read there that says the same leaves the
+/// whole read answering.
+#[test]
+fn a_whole_read_answers_after_a_childs_read_dated_before_it() {
     let mut fake = desktop();
     let mut elements = Elements::new(&fake.found("desktop", false));
     let both = Cause {

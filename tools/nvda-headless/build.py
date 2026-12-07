@@ -103,7 +103,7 @@ def prop(held) -> dict:
 
 
 HEADER = {
-	"format": 3,
+	"format": 4,
 	"windows_build": 26300,
 	"display_version": "26H2",
 	"revision": 0,

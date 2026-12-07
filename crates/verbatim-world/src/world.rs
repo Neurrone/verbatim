@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::clock::{Deed, Gate};
 use crate::format::{
     Clipboard, Desktop, Element, ElementId, Event, EventKind, FORMAT, Foreground, Header, Hwnd,
-    Line, MessageLine, Msaa, ObjectId, Of, Process, Say, Speech, Step, Subject, Thread, Window,
-    WorldTime,
+    Line, MessageLine, Msaa, ObjectId, Of, Process, Property, Say, Speech, Step, Subject, Thread,
+    Window, WorldTime,
 };
 use crate::reads::{DESTROYED, Why, by_element, caret_moved, happened, is_called, window_of};
 use crate::server::What;
@@ -128,6 +128,42 @@ impl<K: Ord, T> Timelines<K, Option<T>> {
         let entries = self.0.get(key)?.0.iter().rev();
         let mut begun = entries.filter(|entry| entry.0.0 <= at);
         begun.find_map(|entry| entry.1.as_ref())
+    }
+}
+
+impl Timelines<ElementId, Option<Element>> {
+    /// Gives each line's [`Element::unread`] properties the values of the
+    /// element's read that ended last before it ended, whatever their
+    /// dates, since each line's values are what its read found when it
+    /// ran. One that read does not have, or that follows the element's
+    /// going, stays unread, a miss.
+    fn answer_unread(&mut self) {
+        for timeline in self.0.values_mut() {
+            let mut order: Vec<usize> = (0..timeline.0.len()).collect();
+            order.sort_by_key(|place| (timeline.0[*place].0.1, *place));
+            for pair in order.windows(2) {
+                let [prior, place] = [pair[0], pair[1]];
+                let Some(prior) = timeline.0[prior].1.as_ref() else {
+                    continue;
+                };
+                let found: Vec<_> = timeline.0[place]
+                    .1
+                    .as_ref()
+                    .map_or_else(Vec::new, |element| {
+                        let unread = element.unread.iter();
+                        let found = unread.filter_map(|name| {
+                            Some((name.clone(), prior.props.get(name)?.clone()))
+                        });
+                        found.collect()
+                    });
+                if let Some(element) = timeline.0[place].1.as_mut() {
+                    element
+                        .unread
+                        .retain(|name| !found.iter().any(|(read, _)| read == name));
+                    element.props.extend(found);
+                }
+            }
+        }
     }
 }
 
@@ -262,6 +298,7 @@ impl World {
                 .add(line)
                 .map_err(|why| LoadError::Line(number, why))?;
         }
+        world.elements.answer_unread();
         world.events.sort_by_key(|event| event.t);
         world.script.sort_by_key(|entry| entry.0);
         world.gates.sort_by_key(|gate| gate.at);
@@ -296,6 +333,7 @@ impl World {
             Line::Element(line) => {
                 read_in_order(line.t0, line.began.unwrap_or(line.t0))?;
                 read_in_order(line.began.unwrap_or(line.t0), line.t1)?;
+                unread_alone(&line, &self.header.defaults)?;
                 self.elements
                     .put(line.id.clone(), ReadTimes(line.t0, line.t1), Some(*line));
             }
@@ -478,6 +516,20 @@ impl World {
 
 fn parse(index: usize, line: &str) -> Result<Line, LoadError> {
     serde_json::from_str(line).map_err(|error| LoadError::Line(index + 1, error.to_string()))
+}
+
+/// Refuses a property an element's read is said not to have asked for that
+/// it has, or that a default answers.
+fn unread_alone(line: &Element, defaults: &BTreeMap<String, Property>) -> Result<(), String> {
+    let said = |name: &&String| line.props.contains_key(*name);
+    if let Some(name) = line.unread.iter().find(said) {
+        return Err(format!("{name} is both read and unread"));
+    }
+    let default = |name: &&String| defaults.contains_key(*name);
+    if let Some(name) = line.unread.iter().find(default) {
+        return Err(format!("{name} is unread and a default"));
+    }
+    Ok(())
 }
 
 /// The times of the read that found a fact of one line.
