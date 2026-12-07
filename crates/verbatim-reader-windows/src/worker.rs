@@ -1,6 +1,7 @@
 //! A worker's thread: it runs the jobs the root gives it, one at a time,
 //! over its own `WinPlatform`, and makes no further call into an
-//! application once the root abandons it (shells design, 3.2).
+//! application once the root abandons it (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
+//! "Workers").
 
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Weak};

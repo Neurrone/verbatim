@@ -1,6 +1,7 @@
 //! The waiter threads: each waits on its wake and up to
-//! [`MOST_WAITED`] processes, and tells the root of each exit (shells
-//! design, 3.2, "The waiter"; design.md's "waiter worker"). Which
+//! [`MOST_WAITED`] processes, and tells the root of each exit
+//! (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
+//! "Callbacks and hooks"). Which
 //! processes are known is the root's fact (the listener's `apps`); a
 //! waiter holds only the handles the root thread hands it, and the shell
 //! counts how many each holds, to hand the next to one with room.

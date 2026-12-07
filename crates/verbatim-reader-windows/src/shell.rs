@@ -1,9 +1,10 @@
 //! A reader's shell: the root thread that reads Core's command pipe, steps
 //! the root once per input in the order the inputs came, and makes its
 //! effects, in order: writing to Core, starting, feeding, abandoning and
-//! ending workers, and waiting for processes (shells design, 3.7). At the
-//! end of Core's pipe, an undecodable frame or a failed write it stops
-//! stepping and ends cleanly (3.8): every registration closed, every
+//! ending workers, and waiting for processes (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
+//! "The shell and the executables"). At the end of Core's pipe, an
+//! undecodable frame or a failed write it stops stepping and ends cleanly:
+//! every registration closed, every
 //! worker ended and waited for, abandoned ones included, and the process
 //! ended without running DLLs' detach code.
 //!
@@ -101,7 +102,9 @@ struct Live {
     join: JoinHandle<()>,
 }
 
-/// A live worker's lease (3.3).
+/// A live worker's lease: while it is held, the worker's calls are let
+/// through (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
+/// "Workers").
 enum Leased {
     /// Held: the worker's calls are let through. The lease is kept only
     /// for its drop, which abandons the worker.
@@ -121,7 +124,8 @@ const PANIC_EXIT: u32 = 4;
 /// the main thread), logging it first, before any unwinding, so that no
 /// object the root holds is released on the root thread. A panic on one of
 /// UI Automation's threads goes on to the default hook and is caught by the
-/// handler's guard, which drops the event (3.2).
+/// handler's guard, which drops the event, as a callback's thread is UI
+/// Automation's to keep.
 pub fn install_panic_hook() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -409,7 +413,7 @@ impl<M: Programs + Send + 'static, F: Fn() -> M> Shell<M, F> {
         }
     }
 
-    /// The clean end (3.8): every worker sent its end and waited for,
+    /// The clean end: every worker sent its end and waited for,
     /// abandoned ones included, so that no call is cut off; then every
     /// registration closed, which waits for running callbacks, after the
     /// workers so that a `Register` job they still held opens none after

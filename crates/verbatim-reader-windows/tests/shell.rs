@@ -1,7 +1,8 @@
 //! The reader shell, run as the real listener executable over real pipes
 //! from a test's end of Core's: what its root answers with no call into an
 //! application, and its clean end at the end of Core's pipe or at a frame
-//! that does not decode (shells design, section 6).
+//! that does not decode (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
+//! "The shell and the executables").
 
 use std::collections::BTreeSet;
 use std::io::{BufReader, Write};

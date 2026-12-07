@@ -140,7 +140,7 @@ impl<M: Programs> WinPlatform<M> {
 
     /// A platform on this thread, which `mta` says is in the apartment,
     /// on the process's shared client, with empty call caches, as a
-    /// callback's and the root's are (shells design, 3.4).
+    /// callback's and the root's are, so that no client is made per event.
     #[must_use]
     pub fn shared(mta: Mta, hearing: Hearing, programs: M) -> Self {
         let uia = hearing.client(&mta);

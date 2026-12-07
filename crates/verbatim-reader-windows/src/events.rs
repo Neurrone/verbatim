@@ -2,7 +2,8 @@
 //! of its registrations and the `WinEvent` hooks of its hook thread, each
 //! building what it heard with the shared builder
 //! (`verbatim_reader_rules_rewrite::event`) and handing it to the root's
-//! inbox (shells design, 3.2 and 3.4).
+//! inbox (`books/dev/src/reference/crates/verbatim-reader-windows.md`,
+//! "Callbacks and hooks").
 //!
 //! A callback decides nothing: it stamps what Windows says now and sends
 //! it. Each runs on a thread of the apartment with a platform made for it

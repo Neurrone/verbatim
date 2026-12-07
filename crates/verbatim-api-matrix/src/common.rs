@@ -496,7 +496,8 @@ pub fn after_gone(app: &mut MockApp, child: Child, op: impl FnOnce(Subject) -> O
 /// method held, and the second step's outcome. Its first step reads the
 /// desktop window's client object, which makes no call into mockapp; the
 /// second is `op` on `child`, and so are the eight after it, each of which
-/// makes no call, its first refused by the gate (shells design, section 6).
+/// makes no call, its first refused by the gate
+/// (`books/dev/src/reference/crates/verbatim-reader-windows.md`, "Workers").
 pub fn hung(app: &mut MockApp, child: Child, op: impl Fn(Subject) -> Op) -> (String, StepOutcome) {
     let (held, outcome) = abandoned(app, child, |_, subject| {
         let mut steps = vec![read(desktop_client(), &[PropertyId::Name])];
