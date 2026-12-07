@@ -247,6 +247,10 @@ pub enum Defect {
     /// there.
     #[cfg(feature = "sim")]
     Carried(&'static std::panic::Location<'static>, Option<WaitPoint>),
+    /// A job decided here after its wait there, which only its first turn
+    /// may do.
+    #[cfg(feature = "sim")]
+    DecidedLate(&'static std::panic::Location<'static>, Option<WaitPoint>),
 }
 
 /// Core's driver.

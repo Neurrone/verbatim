@@ -384,6 +384,30 @@ fn a_message_is_told_apart_by_the_structure_it_sends() {
     assert_eq!(read(2), Ok(Some(vec![66])));
 }
 
+/// An edit control's selection read before its window told the selection
+/// moved is stale from that event on, since the control can close before
+/// it is read again; its other messages stand.
+#[test]
+fn a_selection_read_before_its_windows_selection_event_is_stale() {
+    const EM_GETSEL: u32 = 176;
+    const WM_GETTEXT: u32 = 13;
+    let message = |msg: u32, answer: u64| {
+        json!({"message": {"t": 0, "ended": 10, "hwnd": 1, "msg": msg, "wparam": 0,
+            "lparam": 0, "sent": null, "answer": answer, "buffer": null}})
+    };
+    let selected = json!({"event": {"t": 50, "kind": {"win": {"event": 0x8014,
+        "object": {"hwnd": 1, "object": -4, "child": 0}, "thread": 2, "time": 0}}}});
+    let world = [message(EM_GETSEL, 7), message(WM_GETTEXT, 90), selected];
+    let ask = |now, msg| {
+        let mut server = open(&world);
+        let answer = server.message(SimTime(now), Hwnd(1), msg, 0, 0, None);
+        json!(answer.map(|answer| answer.answer))
+    };
+    assert_eq!(ask(40, EM_GETSEL), json!({"Ok": 7}));
+    assert_eq!(ask(60, EM_GETSEL), json!({"Err": {"miss": "stale"}}));
+    assert_eq!(ask(60, WM_GETTEXT), json!({"Ok": 90}));
+}
+
 #[test]
 fn an_events_cache_holds_only_what_arrived_with_it() {
     let mut server = open(&[element(100, 200, "later"), event(100, "box")]);
