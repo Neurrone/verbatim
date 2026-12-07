@@ -1,8 +1,8 @@
 # The protocol between Core and its children, under option C: design
 
-Status: approved (Dickson, 2026-12-07), with the guardian letting a dead Core's children shut down cleanly before it ends the job (Dickson, 2026-12-07); every program named by its run (Dickson, 2026-12-07), change 19; not built, and the build waits for other work to land.
+Status: approved (Dickson, 2026-12-07), with the guardian letting a dead Core's children shut down cleanly before it ends the job (Dickson, 2026-12-07); every program named by its run (Dickson, 2026-12-07), change 19; partly built, as the roadmap's protocol item (`docs/roadmap/skeleton.md`) records.
 
-One design for one build. It maps the old protocol between Core, the supervisor, the outposts and the listener onto the rewrite's, under Dickson's process layout of 2026-12-07, closes every gap and makes the reductions. Nothing here is built.
+One design for one build. It maps the old protocol between Core, the supervisor, the outposts and the listener onto the rewrite's, under Dickson's process layout of 2026-12-07, closes every gap and makes the reductions.
 
 Terms used below:
 
