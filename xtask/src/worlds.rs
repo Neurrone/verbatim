@@ -118,50 +118,43 @@ fn convert_all(root: &Path) -> Result<usize, String> {
 /// What a world of format 2 starts with.
 const FORMAT_2: &str = r#"{"header":{"format":2,"#;
 
-/// The field that dates the start of the read a line of these kinds is of.
-const STARTS: [(&str, &str); 3] = [("element", "t0"), ("msaa", "t0"), ("text", "t0")];
-
 /// A world of format 2 in format 3, none for any other. Format 3 adds the
 /// `resumed` line, which the recorder writes as its read at the end of a
-/// step that held a key begins, so that a world no longer takes that read
-/// for the first begun after the step's `end`, which can be a process's
-/// exit sampled in between. The recorder of format 2 wrote that read's
-/// lines straight after the `end`, with nothing between, so the read began
-/// at the start of the line that follows the `end`, or, where the read
-/// wrote nothing, by that line's time; with no line after it, at the `end`.
-/// The `resumed` line follows the `end`, and a held step with no `end`,
-/// which held to the recording's end, gets none. Every other line stays as
-/// it is. This one-way function is deleted at the next format change.
+/// step that held a key begins. The recorder of format 2 read throughout a
+/// held step, so it made no read at the step's end, and what the step
+/// changed was known by its `end`: the `resumed` line follows the `end`, at
+/// its time. A held step with no `end`, which held to the recording's end,
+/// gets none. Every other line stays as it is. This one-way function is
+/// deleted at the next format change.
 fn converted_from_2(text: &str) -> Result<Option<String>, String> {
     let Some(rest) = text.strip_prefix(FORMAT_2) else {
         return Ok(None);
     };
     let text = format!(r#"{{"header":{{"format":3,{rest}"#);
-    let mut parsed = Vec::new();
+    let mut held = Vec::new();
+    let mut after = std::collections::BTreeMap::new();
     for (number, line) in text.lines().enumerate() {
+        let failed = |error: &str| format!("line {}: {error}", number + 1);
         let line: serde_json::Value =
-            serde_json::from_str(line).map_err(|error| format!("line {}: {error}", number + 1))?;
+            serde_json::from_str(line).map_err(|error| failed(&error.to_string()))?;
         let Some((kind, fields)) = line.as_object().and_then(|line| line.iter().next()) else {
-            return Err(format!("line {}: no kind", number + 1));
+            return Err(failed("no kind"));
         };
         let field = |name: &str| fields.get(name).and_then(serde_json::Value::as_u64);
-        let start = STARTS.iter().find(|(read, _)| read == kind);
-        let start = field(start.map_or("t", |(_, start)| start));
-        let held = kind == "step" && fields.get("action").and_then(|a| a.as_str()) == Some("hold");
-        let n = field("n");
-        parsed.push((kind.clone(), held.then_some(n).flatten(), n, start));
-    }
-    let held: Vec<_> = parsed.iter().filter_map(|line| line.1).collect();
-    let mut after = std::collections::BTreeMap::new();
-    for (number, (kind, _, n, t)) in parsed.iter().enumerate() {
-        let Some(n) = n.filter(|n| kind == "end" && held.contains(n)) else {
-            continue;
-        };
-        let next = parsed.get(number + 1).and_then(|line| line.3);
-        let Some(t) = next.or(*t) else {
-            return Err(format!("line {}: an end with no time", number + 1));
-        };
-        after.insert(number, format!(r#"{{"resumed":{{"t":{t},"n":{n}}}}}"#));
+        match kind.as_str() {
+            "step" if fields.get("action").and_then(|a| a.as_str()) == Some("hold") => {
+                held.push(field("n").ok_or_else(|| failed("a step with no number"))?);
+            }
+            "end" => {
+                let (Some(t), Some(n)) = (field("t"), field("n")) else {
+                    return Err(failed("an end with no time or number"));
+                };
+                if held.contains(&n) {
+                    after.insert(number, format!(r#"{{"resumed":{{"t":{t},"n":{n}}}}}"#));
+                }
+            }
+            _ => {}
+        }
     }
     let mut out = String::with_capacity(text.len());
     for (number, line) in text.split_inclusive('\n').enumerate() {
@@ -209,33 +202,28 @@ mod tests {
         assert_eq!(converted_from_2(WORLD), Ok(None), "one in format 3 is left");
     }
 
-    /// A held step whose `end` at 690 the recorder wrote after a process's
-    /// exit it sampled at 692, and then the read at its end, at 700; and one
-    /// whose read at its end wrote nothing.
+    /// Two held steps, which the recorder of format 2 read throughout:
+    /// each holds until its `end`, whatever is written after it.
     #[test]
-    fn a_held_steps_read_at_its_end_is_the_one_its_end_line_is_followed_by() {
+    fn a_held_step_of_format_2_resumes_at_its_end() {
         let header = WORLD.lines().next().expect("a header");
         let header = header.replacen(r#""format":3"#, r#""format":2"#, 1);
         let lines = [
             header.as_str(),
             r#"{"step":{"t":300,"n":1,"part":"body","action":"hold","target":"downarrow 3","until":"handled"}}"#,
-            r#"{"process":{"t":692,"pid":8156,"created":1,"image":"a.exe","identity":"a","event":"exit","helper":"absent","product":"A","version":"1","architecture":"x64"}}"#,
             r#"{"end":{"t":690,"n":1,"evidence_t":400,"handled_t":500}}"#,
             r#"{"element":{"t0":700,"t1":710,"id":"box","runtime_id":[1],"view":{"control":true,"content":true},"raw_parent":"none","raw_children":{"complete":true,"items":[]},"patterns":{},"props":{}}}"#,
             r#"{"step":{"t":800,"n":2,"part":"body","action":"hold","target":"downarrow 3","until":"handled"}}"#,
             r#"{"end":{"t":900,"n":2,"evidence_t":850,"handled_t":850}}"#,
-            r#"{"step":{"t":924,"n":3,"part":"body","action":"hold","target":"downarrow 3","until":"handled"}}"#,
+            r#"{"step":{"t":924,"n":3,"part":"body","action":"press","target":"x","until":"handled"}}"#,
             r#"{"end":{"t":990,"n":3,"evidence_t":950,"handled_t":950}}"#,
         ];
         let old = lines.join("\n") + "\n";
         let converted = converted_from_2(&old).expect("lines").expect("format 2");
         let converted: Vec<_> = converted.lines().collect();
-        assert_eq!(converted[4], r#"{"resumed":{"t":700,"n":1}}"#);
-        // A read that wrote nothing began by the line written after it, or
-        // at the `end` with none.
-        assert_eq!(converted[8], r#"{"resumed":{"t":924,"n":2}}"#);
-        assert_eq!(converted[11], r#"{"resumed":{"t":990,"n":3}}"#);
-        assert_eq!(converted.len(), lines.len() + 3);
+        assert_eq!(converted[3], r#"{"resumed":{"t":690,"n":1}}"#);
+        assert_eq!(converted[7], r#"{"resumed":{"t":900,"n":2}}"#);
+        assert_eq!(converted.len(), lines.len() + 2);
         assert_eq!(found("a", &(converted.join("\n") + "\n")), None);
     }
 }

@@ -4443,7 +4443,7 @@
 {"key":{"t":81533687,"vk":40,"scan":0,"flags":17,"injected":true,"chars":"","toggled":null,"passed":81534274}}
 {"key":{"t":81566393,"vk":40,"scan":0,"flags":145,"injected":true,"chars":"","toggled":null,"passed":81566418}}
 {"end":{"t":92794583,"n":2,"evidence_t":81798063,"handled_t":81925458}}
-{"resumed":{"t":92794611,"n":2}}
+{"resumed":{"t":92794583,"n":2}}
 {"step":{"t":92794611,"n":3,"part":"body","action":"front","target":"notepad","until":"focus Text editor"}}
 {"event":{"t":92796906,"kind":{"win":{"event":3,"object":{"hwnd":18482460,"object":0,"child":0},"thread":9752,"time":37899906}}}}
 {"event":{"t":92801890,"kind":{"win":{"event":32772,"object":{"hwnd":65548,"object":-4,"child":0},"thread":9752,"time":37899906}}}}

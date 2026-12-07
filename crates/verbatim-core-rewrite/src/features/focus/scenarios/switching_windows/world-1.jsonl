@@ -4157,7 +4157,7 @@
 {"key":{"t":84161099,"vk":40,"scan":0,"flags":17,"injected":true,"chars":"","toggled":null,"passed":84162675}}
 {"key":{"t":84193886,"vk":40,"scan":0,"flags":145,"injected":true,"chars":"","toggled":null,"passed":84193912}}
 {"end":{"t":95471307,"n":2,"evidence_t":84455922,"handled_t":84571257}}
-{"resumed":{"t":95471331,"n":2}}
+{"resumed":{"t":95471307,"n":2}}
 {"step":{"t":95471331,"n":3,"part":"body","action":"front","target":"notepad","until":"focus Text editor"}}
 {"event":{"t":95474617,"kind":{"win":{"event":3,"object":{"hwnd":28639914,"object":0,"child":0},"thread":12048,"time":37627703}}}}
 {"foreground":{"t":95474617,"ended":95474698,"hwnd":28639914,"tid":12048,"gui_thread":{"active":28639914,"focus":null,"capture":null,"caret":null,"menu_owner":null,"flags":0}}}
