@@ -495,7 +495,7 @@ fn a_chord_is_never_sent_once_its_key_was_dropped() {
 #[test]
 fn the_pointer_is_moved_by_the_shell_which_says_what_became_of_it() {
     let to = ScreenPoint::new(10, 20);
-    let only_within = Some(ScreenRect::new(0, 0, 100, 40));
+    let only_within = ScreenRect::new(0, 0, 100, 40);
     let work = PointerMove::new(to, only_within);
     let answers = [
         (

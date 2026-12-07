@@ -110,15 +110,19 @@ pub struct ScreenRect {
 }
 
 impl ScreenRect {
-    /// The rectangle of these edges.
+    /// The rectangle of these edges, `None` when the right edge is left of
+    /// the left or the bottom above the top, which holds no point.
     #[must_use]
-    pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Self {
-        Self {
+    pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Option<Self> {
+        if right < left || bottom < top {
+            return None;
+        }
+        Some(Self {
             left,
             top,
             right,
             bottom,
-        }
+        })
     }
 
     /// Whether `point` is inside it, its right and bottom edges outside.
@@ -233,4 +237,19 @@ works! {
     Shell hung(Vec<WindowHandle>) => Hung, Hung, Vec<WindowHandle>;
     /// Moves the mouse pointer (Dickson, 2026-12-05).
     Shell move_pointer(PointerMove) => MovePointer, Pointer, PointerMoved;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ScreenPoint, ScreenRect};
+
+    /// A rectangle whose edges are reversed holds no point, so it is not
+    /// made; one with edges in order is, and holds its top left corner.
+    #[test]
+    fn a_rectangle_is_made_only_with_its_edges_in_order() {
+        assert_eq!(ScreenRect::new(10, 0, 0, 40), None);
+        assert_eq!(ScreenRect::new(0, 40, 100, 0), None);
+        let rect = ScreenRect::new(0, 0, 100, 40).expect("edges in order");
+        assert!(rect.holds(ScreenPoint::new(0, 0)));
+    }
 }
