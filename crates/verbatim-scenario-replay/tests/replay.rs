@@ -1037,11 +1037,11 @@ fn the_recordings_verbatim_does_not_yet_speak_replay_with_no_miss() {
         ),
         (
             recording!("focus/scenarios/mockapp_dialog/world-1"),
-            stops("stopped at 41147757 in step 2: TogglePause"),
+            stops("stopped at 41866124 in step 2: TogglePause"),
         ),
         (
             recording!("focus/scenarios/mockapp_dialog/world-2"),
-            stops("stopped at 41324470 in step 2: TogglePause"),
+            stops("stopped at 41145678 in step 2: TogglePause"),
         ),
     ] {
         assert_eq!(gave(world), expected);

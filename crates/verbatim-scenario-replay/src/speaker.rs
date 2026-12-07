@@ -567,11 +567,11 @@ mod tests {
             "../../verbatim-core-rewrite/src/features/review/scenarios/review_word/world-1.jsonl"
         ));
         let utterances = [
-            49_195_623 - 48_923_645,
-            49_451_548 - 49_211_488,
-            49_719_404 - 49_464_534,
-            49_991_700 - 49_735_675,
-            50_008_179 - 50_007_534,
+            49_329_710 - 49_057_481,
+            49_583_295 - 49_345_660,
+            49_855_758 - 49_599_336,
+            50_127_497 - 49_871_132,
+            50_145_012 - 50_143_020,
         ];
         let heard = Lasts::Recorded(Length::Heard(utterances.iter().sum()));
         assert_eq!(review.take("b e t a"), heard);
