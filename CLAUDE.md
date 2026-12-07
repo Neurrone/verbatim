@@ -6,6 +6,7 @@ For every change:
 
 1. **Find the rules.** List Dickson's rulings, ADRs and parity entries that apply. Plan in a few lines in the session's scratchpad: what changes and what it replaces.
    - Every claim about the code is checked with a grep or a test before it is written down.
+   - A build that will replace old code starts by listing, mechanically, everything its old counterpart takes in and gives out: command-line flags, environment variables, settings keys, messages, files, and what other code relies on it for. Each is mapped to new code, a planned roadmap item, or a reason it is no longer needed, because three gaps of the shells' first build were old inputs nobody listed (Dickson, 2026-12-07).
 2. **If it copies or records what NVDA does,** run `tools/nvda-headless/trace.py` over a recording of it made from the real application, and read the NVDA functions it names. Until there is one, read NVDA's source: a hand-written world only tests the replay tools, because its author's guesses would pass for NVDA's behaviour (Dickson, 2026-12-04).
    - A claim about NVDA cites its pinned source under `nvda/` or a capture already made, or is left out.
    - A straight port follows the porting guide, `docs/porting/readme.md`.

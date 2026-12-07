@@ -332,8 +332,9 @@ every worktree uses them.
   tree's path, and their tests would read the main tree's files.
 - If a copied crate fails to load, the main tree was building it during
   the copy: run `cargo clean -p <crate>`.
-- Build with `CARGO_INCREMENTAL=0`, since a worktree serves one piece of
-  work and incremental state is about half of its own build.
+- Build incrementally, as the main tree does, and never mix the two
+  settings in one `target`, since cargo keeps a full copy of each; delete
+  the worktree's `target` once its work lands.
 - Git removes a worktree that has a submodule only with
   `git worktree remove --force`, which also deletes its `target`.
 - On a 16 GB machine, build with `-j 4`, and never build while end-to-end
