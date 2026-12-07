@@ -109,7 +109,7 @@ fn input_desktop_name() -> Option<String> {
         }
         // Buffer sized in u16 elements; GetUserObjectInformationW's
         // `needed` is a byte count.
-        let mut buffer = vec![0u16; needed.div_ceil(2) as usize];
+        let mut buffer = vec![0u16; crate::usize_from(needed.div_ceil(2))];
         // SAFETY: `buffer` is sized to `needed` bytes (rounded up) as
         // reported above, and valid for writes of that length.
         let result = unsafe {
@@ -123,7 +123,7 @@ fn input_desktop_name() -> Option<String> {
         };
         result.ok()?;
         let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-        Some(String::from_utf16_lossy(&buffer[..end]))
+        Some(String::from_utf16_lossy(buffer.get(..end)?))
     })();
 
     // SAFETY: `desktop` was opened by `OpenInputDesktop` above and is not

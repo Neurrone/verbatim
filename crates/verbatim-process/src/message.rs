@@ -192,7 +192,7 @@ pub fn message_kind(body: &[u8]) -> Option<&str> {
         .strip_prefix(b"{\"")
         .or_else(|| body.strip_prefix(b"\""))?;
     let end = name.iter().position(|&byte| byte == b'"')?;
-    std::str::from_utf8(&name[..end]).ok()
+    std::str::from_utf8(name.get(..end)?).ok()
 }
 
 /// What verbatim.exe's relay does with a frame from an outpost, read from

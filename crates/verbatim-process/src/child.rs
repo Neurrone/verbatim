@@ -27,6 +27,10 @@ macro_rules! report_error {
 /// process's end frees them; a defect or a panic ends the process with
 /// nothing done first. Standard error, the log, is written unbuffered, so
 /// nothing written is lost.
+#[expect(
+    clippy::exit,
+    reason = "the child processes' one exit path, taken only when TerminateProcess fails"
+)]
 pub fn end_without_detach(code: u32) -> ! {
     use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
     write_coverage_profile();

@@ -10,7 +10,7 @@
 //! only when a timer is due or something is appended
 //! (`books/dev/src/explanation/design/wake-ups.md`, item 3).
 
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Instant;
 
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
@@ -33,6 +33,10 @@ impl Default for Alarm {
     ///
     /// Panics if Windows cannot make either, which means the process is out
     /// of kernel resources, as a thread that cannot be spawned does.
+    #[expect(
+        clippy::expect_used,
+        reason = "`Default` has no error path and the outpost shell derives its own over the alarm; a process out of kernel handles cannot run its reducer either"
+    )]
     fn default() -> Self {
         // SAFETY: an unnamed, unsecured high-resolution synchronization
         // timer; the handle returned is owned below.
@@ -50,9 +54,9 @@ impl Default for Alarm {
             unsafe { CreateEventW(None, false, false, None) }.expect("an event for an alarm");
         Self {
             // SAFETY: valid handles just returned, owned by nothing else.
-            timer: unsafe { OwnedHandle::from_raw_handle(timer.0 as RawHandle) },
+            timer: unsafe { OwnedHandle::from_raw_handle(timer.0) },
             // SAFETY: as above.
-            event: unsafe { OwnedHandle::from_raw_handle(event.0 as RawHandle) },
+            event: unsafe { OwnedHandle::from_raw_handle(event.0) },
         }
     }
 }
@@ -65,9 +69,10 @@ impl Alarm {
         let left = at.saturating_duration_since(Instant::now());
         // Negative: relative to now, in 100-nanosecond units; at least one,
         // since zero would mean an absolute time.
-        let due = -i64::try_from(left.as_nanos() / 100)
+        let due = i64::try_from(left.as_nanos() / 100)
             .unwrap_or(i64::MAX)
-            .max(1);
+            .max(1)
+            .saturating_neg();
         // SAFETY: the timer is open; `due` lives across the call; no period
         // and no completion routine.
         if let Err(error) = unsafe {

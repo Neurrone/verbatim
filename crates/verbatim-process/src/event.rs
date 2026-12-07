@@ -5,7 +5,7 @@
 //! next command (`books/dev/src/reference/crates/verbatim-synth-host.md`).
 
 use std::io;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
@@ -34,7 +34,7 @@ impl Event {
         let event = unsafe { CreateEventW(None, true, false, None) }.map_err(win32_error)?;
         Ok(Self {
             // SAFETY: a valid handle just returned, owned by nothing else.
-            handle: unsafe { OwnedHandle::from_raw_handle(event.0 as RawHandle) },
+            handle: unsafe { OwnedHandle::from_raw_handle(event.0) },
         })
     }
 
@@ -71,17 +71,15 @@ impl Event {
 ///
 /// # Errors
 ///
-/// Returns the wait's error.
-///
-/// # Panics
-///
-/// Panics when `events` is empty or holds more than the system's limit of
-/// 64.
+/// Returns the wait's error, or an error, waiting for nothing, when
+/// `events` is empty or holds more than the system's limit of 64.
 pub fn wait_any(events: &[&Event], timeout: Option<Duration>) -> io::Result<Option<usize>> {
-    assert!(
-        (1..=64).contains(&events.len()),
-        "a wait takes one to 64 events"
-    );
+    if !(1..=64).contains(&events.len()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a wait takes one to 64 events",
+        ));
+    }
     let handles: Vec<HANDLE> = events.iter().map(|event| event.raw()).collect();
     let milliseconds = timeout.map_or(INFINITE, wait_milliseconds);
     // SAFETY: every handle is an event the caller's references keep open
@@ -93,8 +91,12 @@ pub fn wait_any(events: &[&Event], timeout: Option<Duration>) -> io::Result<Opti
     if waited == WAIT_FAILED {
         return Err(io::Error::last_os_error());
     }
-    let index = waited.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
-    if index < handles.len() {
+    let index = waited
+        .0
+        .checked_sub(WAIT_OBJECT_0.0)
+        .map(crate::usize_from)
+        .filter(|index| *index < handles.len());
+    if let Some(index) = index {
         Ok(Some(index))
     } else {
         Err(io::Error::other(format!(

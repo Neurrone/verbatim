@@ -32,6 +32,29 @@
 //! child's start and end ([`child`]), and the alarm a thread waits on
 //! ([`alarm`]).
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+// A wrapper crate: it wraps a Windows or C interface behind a safe API, so
+// its unsafe code is allowed here and denied in every crate that uses it
+// (`docs/design/lints-and-unsafe.md`, section 5).
+#![allow(unsafe_code)]
+
 pub mod alarm;
 pub mod arguments;
 pub mod child;
@@ -50,7 +73,7 @@ pub mod transport;
 
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -74,6 +97,17 @@ use windows::Win32::System::Threading::{
     STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 use windows::core::{PCWSTR, PWSTR};
+
+// Every target Verbatim builds for has a `usize` at least as wide as a
+// `u32`, which `usize_from` relies on.
+const _: () = assert!(usize::BITS >= u32::BITS);
+
+/// A `u32` from Windows (a byte count, a size or an attribute number) as a
+/// `usize`, which holds every `u32` on the targets Verbatim builds for (a
+/// compile-time check above); saturating at `usize::MAX` on any other.
+pub(crate) fn usize_from(value: u32) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
+}
 
 /// What to launch.
 pub struct ChildSpec<'a> {
@@ -274,7 +308,10 @@ fn spawn_contained(
     pipe_ends: [HANDLE; 2],
 ) -> io::Result<Contained> {
     let [child_in, child_out] = pipe_ends;
-    let arguments = (spec.arguments)(child_in.0 as usize, child_out.0 as usize);
+    let arguments = (spec.arguments)(
+        child_in.0.expose_provenance(),
+        child_out.0.expose_provenance(),
+    );
     let command_line = format!("\"{}\" {arguments}", spec.exe.display());
     // Best-effort: a failed log open leaves the child unredirected, never
     // unspawned.
@@ -293,7 +330,7 @@ fn spawn_contained(
     Ok(Contained {
         job,
         // SAFETY: `spawned.process` is a valid process handle we now own.
-        process: unsafe { OwnedHandle::from_raw_handle(spawned.process.0 as RawHandle) },
+        process: unsafe { OwnedHandle::from_raw_handle(spawned.process.0) },
         pid: spawned.pid,
         #[cfg(coverage)]
         kill_on_drop: true,
@@ -328,7 +365,7 @@ fn create_job(memory_cap: Option<usize>) -> io::Result<OwnedHandle> {
     }
     // SAFETY: `job` is a valid job handle we now own; owned from here, it
     // is closed on every path below.
-    let job = unsafe { OwnedHandle::from_raw_handle(job.0 as RawHandle) };
+    let job = unsafe { OwnedHandle::from_raw_handle(job.0) };
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     // In a build instrumented for coverage a closed job kills nothing, so
     // the children Verbatim leaves running as it exits end when their
@@ -409,9 +446,9 @@ fn spawn_in_job(
             UpdateProcThreadAttribute(
                 attributes,
                 0,
-                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                usize_from(PROC_THREAD_ATTRIBUTE_HANDLE_LIST),
                 Some(inherited.as_ptr().cast()),
-                inherited.len() * size_of::<HANDLE>(),
+                size_of_val(inherited.as_slice()),
                 None,
                 None,
             )
@@ -422,7 +459,7 @@ fn spawn_in_job(
             UpdateProcThreadAttribute(
                 attributes,
                 0,
-                PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
+                usize_from(PROC_THREAD_ATTRIBUTE_JOB_LIST),
                 Some(jobs.as_ptr().cast()),
                 size_of::<HANDLE>(),
                 None,
@@ -624,7 +661,7 @@ pub unsafe fn inherited_pipe_handles(
         ));
     }
     for value in [pipe_in, pipe_out] {
-        let handle = HANDLE(value as *mut c_void);
+        let handle = HANDLE(std::ptr::with_exposed_provenance_mut(value));
         let mut flags = 0u32;
         // SAFETY: GetHandleInformation only reads the handle table, and
         // fails for a value that names no open handle.
@@ -640,9 +677,11 @@ pub unsafe fn inherited_pipe_handles(
     // SAFETY: both values name open pipe handles (checked above), distinct
     // from each other, and the caller guarantees they are owned and
     // unshared.
-    let reader = unsafe { OwnedHandle::from_raw_handle(pipe_in as *mut c_void) };
+    let reader =
+        unsafe { OwnedHandle::from_raw_handle(std::ptr::with_exposed_provenance_mut(pipe_in)) };
     // SAFETY: as above.
-    let writer = unsafe { OwnedHandle::from_raw_handle(pipe_out as *mut c_void) };
+    let writer =
+        unsafe { OwnedHandle::from_raw_handle(std::ptr::with_exposed_provenance_mut(pipe_out)) };
     // Inherited handles arrive inheritable. Left so, a process this child
     // created with handle inheritance, or one a library inside it created,
     // would hold the pipes open after the child exited, and Core would

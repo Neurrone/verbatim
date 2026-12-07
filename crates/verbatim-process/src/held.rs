@@ -14,7 +14,7 @@
 //! and a process that later reuses the pid of one that exited is never
 //! ignored by mistake.
 
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0};
@@ -87,7 +87,7 @@ impl Target {
         let handle = opened?;
         // SAFETY: the handle was just returned by OpenProcess, is valid,
         // and is owned by nothing else.
-        let process = unsafe { OwnedHandle::from_raw_handle(handle.0 as RawHandle) };
+        let process = unsafe { OwnedHandle::from_raw_handle(handle.0) };
         let target = Self { process };
         if target.has_exited() {
             return Err(NotHeld::Exited);
@@ -140,7 +140,7 @@ pub fn stem_of(handle: HANDLE) -> Option<String> {
         )
     }
     .ok()?;
-    let path = String::from_utf16_lossy(&buffer[..usize::try_from(length).ok()?]);
+    let path = String::from_utf16_lossy(buffer.get(..usize::try_from(length).ok()?)?);
     Path::new(&path)
         .file_stem()
         .and_then(|stem| stem.to_str())

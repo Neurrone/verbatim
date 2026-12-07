@@ -49,9 +49,10 @@ fn counter_us() -> u64 {
     }
     let (count, frequency) = (
         u128::try_from(counter()).unwrap_or(0),
-        u128::try_from(frequency).unwrap_or(1).max(1),
+        std::num::NonZeroU128::new(u128::try_from(frequency).unwrap_or(1))
+            .unwrap_or(std::num::NonZeroU128::MIN),
     );
-    u64::try_from(count * 1_000_000 / frequency).unwrap_or(u64::MAX)
+    u64::try_from(count.saturating_mul(1_000_000) / frequency).unwrap_or(u64::MAX)
 }
 
 /// This run's offset: the one handed on by the process that launched this

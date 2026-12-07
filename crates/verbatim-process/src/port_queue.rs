@@ -225,7 +225,8 @@ impl<T: Send> PortQueue<T> {
     /// wait without one: the time running out, which leaves the queue open,
     /// or the queue's end.
     pub fn recv_timeout(&mut self, timeout: Duration) -> Received<T> {
-        self.next(Some(Instant::now() + timeout))
+        // A timeout too long to be a time waits for ever.
+        self.next(Instant::now().checked_add(timeout))
     }
 
     /// The next item if one is already on the port, without waiting: a

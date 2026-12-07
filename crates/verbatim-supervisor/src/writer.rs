@@ -432,7 +432,7 @@ mod tests {
             self.reading
                 .complete(&self.pipe, &completion)
                 .expect("read");
-            let names = names(self.reading.data());
+            let names = names(self.reading.data().expect("a finished read"));
             self.arm();
             names
         }

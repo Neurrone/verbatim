@@ -26,7 +26,7 @@
 //! flight leaks that memory rather than free it under the kernel.
 
 use std::io;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -167,7 +167,7 @@ pub fn pipe(flow: Flow, buffer: u32, other: End) -> io::Result<(OwnedHandle, Own
     };
     created.ok().map_err(io::Error::other)?;
     // SAFETY: a valid handle the call just returned, owned by nothing else.
-    let ours = unsafe { OwnedHandle::from_raw_handle(ours.0 as RawHandle) };
+    let ours = unsafe { OwnedHandle::from_raw_handle(ours.0) };
     let relative = OBJECT_ATTRIBUTES {
         Length: u32::try_from(size_of::<OBJECT_ATTRIBUTES>()).unwrap_or(0),
         RootDirectory: HANDLE(ours.as_raw_handle()),
@@ -193,7 +193,7 @@ pub fn pipe(flow: Flow, buffer: u32, other: End) -> io::Result<(OwnedHandle, Own
     };
     opened.ok().map_err(io::Error::other)?;
     // SAFETY: a valid handle the call just returned, owned by nothing else.
-    let theirs = unsafe { OwnedHandle::from_raw_handle(theirs.0 as RawHandle) };
+    let theirs = unsafe { OwnedHandle::from_raw_handle(theirs.0) };
     Ok((ours, theirs))
 }
 
@@ -201,10 +201,10 @@ pub fn pipe(flow: Flow, buffer: u32, other: End) -> io::Result<(OwnedHandle, Own
 /// the process's life: unnamed pipes are made relative to it. A failure to
 /// open it is not kept, so the next pipe tries again.
 fn pipe_root() -> io::Result<HANDLE> {
-    static ROOT: Mutex<Option<isize>> = Mutex::new(None);
+    static ROOT: Mutex<Option<usize>> = Mutex::new(None);
     let root = opened_once(&ROOT, || {
         let path: Vec<u16> = r"\Device\NamedPipe\".encode_utf16().collect();
-        let bytes = u16::try_from(path.len() * 2).unwrap_or(0);
+        let bytes = u16::try_from(size_of_val(path.as_slice())).unwrap_or(0);
         let name = UNICODE_STRING {
             Length: bytes,
             MaximumLength: bytes,
@@ -231,11 +231,11 @@ fn pipe_root() -> io::Result<HANDLE> {
         };
         opened
             .ok()
-            .map(|()| handle.0 as isize)
+            .map(|()| handle.0.expose_provenance())
             .map_err(|error| error.code().0)
     });
     match root {
-        Ok(handle) => Ok(HANDLE(handle as *mut core::ffi::c_void)),
+        Ok(handle) => Ok(HANDLE(std::ptr::with_exposed_provenance_mut(handle))),
         Err(code) => Err(io::Error::other(format!(
             "the named pipe file system could not be opened: {code:#x}"
         ))),
@@ -279,7 +279,7 @@ impl Port {
             .map_err(win32_error)?;
         Ok(Self {
             // SAFETY: a valid handle just returned, owned by nothing else.
-            handle: unsafe { OwnedHandle::from_raw_handle(handle.0 as RawHandle) },
+            handle: unsafe { OwnedHandle::from_raw_handle(handle.0) },
         })
     }
 
@@ -351,7 +351,7 @@ impl Port {
         };
         match waited {
             Ok(()) => {
-                completions.taken = taken as usize;
+                completions.taken = crate::usize_from(taken);
                 Ok(completions.taken)
             }
             Err(error) if error.code() == WIN32_ERROR(WAIT_TIMEOUT.0).to_hresult() => {
@@ -393,10 +393,14 @@ impl Completions {
     /// The completions the last wait took, in the order the port gave
     /// them.
     pub fn iter(&self) -> impl Iterator<Item = Completion> + '_ {
-        self.entries[..self.taken].iter().map(|entry| Completion {
-            key: entry.lpCompletionKey,
-            overlapped: entry.lpOverlapped,
-        })
+        // `taken` is at most the entries' number: the wait wrote no more.
+        self.entries
+            .iter()
+            .take(self.taken)
+            .map(|entry| Completion {
+                key: entry.lpCompletionKey,
+                overlapped: entry.lpOverlapped,
+            })
     }
 }
 
@@ -521,7 +525,8 @@ pub enum Started {
     Done(usize),
     /// It is in flight; its completion will come through the port.
     Pending,
-    /// It failed at once; nothing is in flight.
+    /// It failed at once, or did not start because an operation was
+    /// already in flight; it is not in flight.
     Failed(io::Error),
 }
 
@@ -607,24 +612,20 @@ impl PipeIo {
         completion.overlapped == self.operation.as_ptr().cast::<OVERLAPPED>()
     }
 
-    /// Starts a read from `file` into the buffer.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an operation is already in flight.
+    /// Starts a read from `file` into the buffer. An operation already in
+    /// flight fails it ([`Started::Failed`]).
     pub fn read(&mut self, file: &impl OverlappedFile) -> Started {
         self.read_up_to(file, self.read_size)
     }
 
     /// Starts a read from `file` of up to `size` bytes into the buffer,
     /// which takes that size; memory it holds far beyond it, after a
-    /// larger read, is given back.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an operation is already in flight.
+    /// larger read, is given back. An operation already in flight fails
+    /// it ([`Started::Failed`]), leaving that one alone.
     pub fn read_up_to(&mut self, file: &impl OverlappedFile, size: usize) -> Started {
-        assert!(self.flight.is_none(), "one operation at a time");
+        if self.flight.is_some() {
+            return Started::Failed(busy());
+        }
         // SAFETY: nothing is in flight, so nothing but this slot uses the
         // operation's memory now.
         let operation = unsafe { self.operation.as_mut() };
@@ -651,11 +652,8 @@ impl PipeIo {
 
     /// Starts a write of `bytes` to `file`, copying them into the slot,
     /// where they stay until the write completes; the slot's allocation is
-    /// reused from one write to the next.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an operation is already in flight.
+    /// reused from one write to the next. An operation already in flight
+    /// fails it ([`Started::Failed`]).
     pub fn write(&mut self, file: &impl OverlappedFile, bytes: &[u8]) -> Started {
         self.write_with(file, |buffer| {
             buffer.extend_from_slice(bytes);
@@ -670,19 +668,20 @@ impl PipeIo {
     /// error is returned; when it puts nothing, nothing is written either,
     /// and the write is done at once, having moved nothing.
     ///
+    /// An operation already in flight fails it ([`Started::Failed`]),
+    /// leaving that one alone, and `put` is not called.
+    ///
     /// # Errors
     ///
     /// Returns `put`'s error.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an operation is already in flight.
     pub fn write_with<E>(
         &mut self,
         file: &impl OverlappedFile,
         put: impl FnOnce(&mut Vec<u8>) -> Result<(), E>,
     ) -> Result<Started, E> {
-        assert!(self.flight.is_none(), "one operation at a time");
+        if self.flight.is_some() {
+            return Ok(Started::Failed(busy()));
+        }
         // SAFETY: nothing is in flight, so nothing but this slot uses the
         // operation's memory now.
         let operation = unsafe { self.operation.as_mut() };
@@ -732,17 +731,16 @@ impl PipeIo {
     ///
     /// # Errors
     ///
-    /// Returns the operation's error.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `completion` is not this slot's ([`owns`](Self::owns)),
-    /// or nothing is in flight.
+    /// Returns the operation's error, or an error, leaving the slot as it
+    /// was, if `completion` is not this slot's ([`owns`](Self::owns)) or
+    /// nothing is in flight.
     pub fn complete(&mut self, file: &PortFile, completion: &Completion) -> io::Result<usize> {
         let direction = self
             .flight
             .filter(|_| self.owns(completion))
-            .expect("a completion for this slot's operation in flight");
+            .ok_or_else(|| {
+                io::Error::other("a completion for no operation of this slot's in flight")
+            })?;
         // Its completion came through the port: the kernel is done with
         // the slot's memory.
         self.flight = None;
@@ -752,13 +750,12 @@ impl PipeIo {
     /// Whether the operation in flight on `file` has finished, with a zero
     /// wait: `None` while it runs; how many bytes it moved, or its error,
     /// once it has, after which nothing is in flight. A thread waiting on
-    /// `file`'s event calls it when the event is set.
-    ///
-    /// # Panics
-    ///
-    /// Panics if nothing is in flight.
+    /// `file`'s event calls it when the event is set. With nothing in
+    /// flight, it is an error.
     pub fn poll(&mut self, file: &EventFile) -> Option<io::Result<usize>> {
-        let direction = self.flight.expect("an operation in flight");
+        let Some(direction) = self.flight else {
+            return Some(Err(idle()));
+        };
         match self.result(file.raw(), direction) {
             Err(error) if error.raw_os_error() == Some(ERROR_IO_INCOMPLETE.0.cast_signed()) => None,
             done => {
@@ -775,11 +772,7 @@ impl PipeIo {
     ///
     /// # Errors
     ///
-    /// Returns the operation's error.
-    ///
-    /// # Panics
-    ///
-    /// Panics if nothing is in flight.
+    /// Returns the operation's error, or an error if nothing is in flight.
     pub fn wait(&mut self, file: &EventFile) -> io::Result<usize> {
         loop {
             if let Some(done) = self.poll(file) {
@@ -794,13 +787,14 @@ impl PipeIo {
     /// cancelled: it loses nothing the writer wrote, which stays in the
     /// pipe. A write, once started, is always finished.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if the operation in flight is a write.
-    pub fn cancel_read(&mut self, file: &EventFile) {
+    /// Returns an error, cancelling and waiting for nothing, if the
+    /// operation in flight is a write.
+    pub fn cancel_read(&mut self, file: &EventFile) -> io::Result<()> {
         match self.flight {
-            None => return,
-            Some(Direction::Write) => panic!("only a read is ever cancelled"),
+            None => return Ok(()),
+            Some(Direction::Write) => return Err(write_in_flight()),
             Some(Direction::Read) => {}
         }
         // SAFETY: the read in flight was started on `file` with this
@@ -811,6 +805,7 @@ impl PipeIo {
         // The read ends, cancelled or having completed first, and the
         // event is set either way.
         let _ = self.wait(file);
+        Ok(())
     }
 
     /// Asks the read in flight on `file`, a port's, to end, without
@@ -820,13 +815,14 @@ impl PipeIo {
     /// flight. Only a read is ever cancelled, as in
     /// [`cancel_read`](Self::cancel_read).
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if the operation in flight is a write.
-    pub fn cancel_read_on_port(&mut self, file: &PortFile) -> bool {
+    /// Returns an error, cancelling nothing, if the operation in flight is
+    /// a write.
+    pub fn cancel_read_on_port(&mut self, file: &PortFile) -> io::Result<bool> {
         match self.flight {
-            None => return false,
-            Some(Direction::Write) => panic!("only a read is ever cancelled"),
+            None => return Ok(false),
+            Some(Direction::Write) => return Err(write_in_flight()),
             Some(Direction::Read) => {}
         }
         // SAFETY: the read in flight was started on `file` with this
@@ -835,7 +831,7 @@ impl PipeIo {
         // SAFETY: as above; cancelling only asks the read to end. A read
         // that completed first is not found, which the completion shows.
         let _ = unsafe { CancelIoEx(OverlappedFile::raw(file), Some(overlapped)) };
-        true
+        Ok(true)
     }
 
     /// The finished operation's outcome, from its OVERLAPPED.
@@ -848,7 +844,7 @@ impl PipeIo {
         // SAFETY: as above; `bwait` is false, so nothing waits.
         let result = unsafe { GetOverlappedResult(file, overlapped, &raw mut moved, false) };
         result.map_err(win32_error)?;
-        let moved = moved as usize;
+        let moved = crate::usize_from(moved);
         // SAFETY: nothing is in flight, so the operation is only this
         // slot's.
         let operation = unsafe { self.operation.as_mut() };
@@ -864,16 +860,43 @@ impl PipeIo {
 
     /// The bytes the last read brought, once it has finished.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics if an operation is in flight.
-    #[must_use]
-    pub fn data(&self) -> &[u8] {
-        assert!(self.flight.is_none(), "the read has not finished");
+    /// Returns an error if an operation is in flight, whose buffer the
+    /// kernel may still be writing.
+    pub fn data(&self) -> io::Result<&[u8]> {
+        if self.flight.is_some() {
+            return Err(busy());
+        }
         // SAFETY: nothing is in flight, so the buffer is only this slot's.
         let operation = unsafe { self.operation.as_ref() };
-        &operation.buffer[..operation.filled]
+        // `filled` is set only from a finished read, capped at the buffer's
+        // length then, and the buffer changes only as an operation starts,
+        // which sets `filled` again.
+        operation
+            .buffer
+            .get(..operation.filled)
+            .ok_or_else(|| io::Error::other("a read's count beyond its buffer"))
     }
+}
+
+/// The error of an operation asked of a slot that has one in flight: one
+/// operation at a time.
+fn busy() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::ResourceBusy,
+        "the slot has an operation in flight: one operation at a time",
+    )
+}
+
+/// The error of asking a slot with nothing in flight for its operation.
+fn idle() -> io::Error {
+    io::Error::other("the slot has no operation in flight")
+}
+
+/// The error of cancelling a slot's write: only a read is ever cancelled.
+fn write_in_flight() -> io::Error {
+    io::Error::other("only a read is ever cancelled, and a write is in flight")
 }
 
 impl Drop for PipeIo {
@@ -972,7 +995,7 @@ mod tests {
         let completion = completions.iter().next().expect("one completion");
         assert_eq!(completion.key, 2);
         assert_eq!(reading.complete(&theirs, &completion).expect("read"), 6);
-        assert_eq!(reading.data(), b"three\n");
+        assert_eq!(reading.data().expect("finished"), b"three\n");
     }
 
     #[test]
@@ -1001,6 +1024,6 @@ mod tests {
         assert_eq!(completion.key, 9);
         assert!(slot.owns(&completion));
         assert_eq!(slot.complete(&ours, &completion).expect("read"), 4);
-        assert_eq!(slot.data(), b"two\n");
+        assert_eq!(slot.data().expect("finished"), b"two\n");
     }
 }

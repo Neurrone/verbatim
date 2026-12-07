@@ -98,25 +98,24 @@ impl OutpostArguments {
         let mut target_pid = None;
         let mut spare = None;
         let mut options = OutpostOptions::default();
-        let mut index = 0;
-        while index < args.len() {
-            let value = args.get(index + 1);
-            match args[index].as_str() {
+        let mut rest = args.iter();
+        while let Some(argument) = rest.next() {
+            // A bare flag, not a valued option: it consumes no following
+            // argument.
+            if argument == "--classic-uia" {
+                options.remote_operations = false;
+                continue;
+            }
+            // Every other argument, known or not, takes the one after it.
+            let value = rest.next();
+            match argument.as_str() {
                 LISTENER_ARG => return None,
                 "--pipe-in" => pipe_in = value.and_then(|value| value.parse().ok()),
                 "--pipe-out" => pipe_out = value.and_then(|value| value.parse().ok()),
                 "--target-pid" => target_pid = value.and_then(|value| value.parse().ok()),
                 "--spare" => spare = value.and_then(|value| value.parse().ok()),
-                // A bare flag, not a valued option: it consumes no
-                // following argument.
-                "--classic-uia" => {
-                    options.remote_operations = false;
-                    index += 1;
-                    continue;
-                }
                 _ => {}
             }
-            index += 2;
         }
         let target = match (target_pid, spare) {
             (Some(pid), None) => OutpostTarget::Application(Pid(pid)),
@@ -176,10 +175,10 @@ impl ListenerArguments {
         let mut pipe_out = None;
         let mut generation = None;
         let mut arguments = Self::default();
-        let mut index = 1;
-        while index < args.len() {
-            let value = args.get(index + 1).map_or("", String::as_str);
-            match args[index].as_str() {
+        let mut rest = args.iter().skip(1);
+        while let Some(argument) = rest.next() {
+            let value = rest.next().map_or("", String::as_str);
+            match argument.as_str() {
                 "--pipe-in" => pipe_in = value.parse().ok(),
                 "--pipe-out" => pipe_out = value.parse().ok(),
                 GENERATION_ARG => generation = value.parse().ok(),
@@ -187,7 +186,6 @@ impl ListenerArguments {
                 "--target-pid" | "--spare" | "--classic-uia" | "--attach" => return None,
                 _ => {}
             }
-            index += 2;
         }
         arguments.generation = generation?;
         Some((

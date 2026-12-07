@@ -224,7 +224,9 @@ impl<'a> Layout<'a> {
     /// Places `text` next in the raw section.
     fn text(&mut self, text: &'a str) -> Range {
         let range = (self.length, text.len());
-        self.length += text.len();
+        // Saturating: a section past the address space cannot be reserved
+        // (`put_frame`), so no frame is written with it.
+        self.length = self.length.saturating_add(text.len());
         if !text.is_empty() {
             self.pieces.push(Piece::Text(text));
         }
@@ -234,9 +236,13 @@ impl<'a> Layout<'a> {
     /// Places `rows`' runs next in the raw section.
     fn colours(&mut self, rows: &'a [Vec<TerminalColourRun>]) -> Colours {
         let counts: Vec<usize> = rows.iter().map(Vec::len).collect();
-        let length = counts.iter().sum::<usize>() * RUN_BYTES;
+        // Saturating, as for `text`.
+        let length = counts
+            .iter()
+            .fold(0, |sum: usize, &count| sum.saturating_add(count))
+            .saturating_mul(RUN_BYTES);
         let range = (self.length, length);
-        self.length += length;
+        self.length = self.length.saturating_add(length);
         self.pieces.push(Piece::Colours(rows));
         Colours {
             raw: range,
@@ -253,7 +259,8 @@ impl WithRaw<'_> {
             buffer,
             |body| serde_json::to_writer(body, &self.wire).map_err(io::Error::other),
             |raw| {
-                raw.reserve(self.layout.length);
+                raw.try_reserve(self.layout.length)
+                    .map_err(io::Error::other)?;
                 for piece in &self.layout.pieces {
                     match piece {
                         Piece::Text(text) => raw.extend_from_slice(text.as_bytes()),
@@ -378,9 +385,9 @@ impl<'s> Section<'s> {
     /// The bytes at `range`, which must start where the last range ended,
     /// so the ranges tile the raw section in the order they are read.
     fn bytes(&mut self, (start, length): Range) -> io::Result<&'s [u8]> {
-        let end = start
+        let (end, bytes) = start
             .checked_add(length)
-            .filter(|&end| end <= self.bytes.len())
+            .and_then(|end| Some((end, self.bytes.get(start..end)?)))
             .ok_or_else(|| invalid("a range outside the frame's raw section"))?;
         if start != self.next {
             return Err(invalid(
@@ -388,7 +395,7 @@ impl<'s> Section<'s> {
             ));
         }
         self.next = end;
-        Ok(&self.bytes[start..end])
+        Ok(bytes)
     }
 
     /// The text at `range`, copied out.
@@ -436,13 +443,29 @@ impl<'s> Section<'s> {
 
 /// One colour run from its record.
 fn run(record: &[u8; RUN_BYTES]) -> TerminalColourRun {
-    let (values, _) = record.as_chunks::<4>();
-    let value = |at: usize| u32::from_le_bytes(values[at]);
+    let [
+        c0,
+        c1,
+        c2,
+        c3,
+        l0,
+        l1,
+        l2,
+        l3,
+        f0,
+        f1,
+        f2,
+        f3,
+        b0,
+        b1,
+        b2,
+        b3,
+    ] = *record;
     TerminalColourRun {
-        column: value(0),
-        length: value(1),
-        foreground: value(2),
-        background: value(3),
+        column: u32::from_le_bytes([c0, c1, c2, c3]),
+        length: u32::from_le_bytes([l0, l1, l2, l3]),
+        foreground: u32::from_le_bytes([f0, f1, f2, f3]),
+        background: u32::from_le_bytes([b0, b1, b2, b3]),
     }
 }
 

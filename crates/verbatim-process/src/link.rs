@@ -153,7 +153,9 @@ impl<T> RootPort<T> {
     /// Returns the error if the association fails; the file is dropped.
     pub fn associate(&mut self, file: OwnedHandle) -> io::Result<PortFile> {
         let key = self.next_key;
-        self.next_key += 1;
+        self.next_key = key
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("every port key has been given"))?;
         self.port.associate(file, key)
     }
 
@@ -166,7 +168,8 @@ impl<T> RootPort<T> {
     ///
     /// Returns the error if the wait fails.
     pub fn wait(&mut self, timeout: Option<Duration>) -> io::Result<Woke<T>> {
-        let deadline = timeout.map(|timeout| Instant::now() + timeout);
+        // A timeout too long to be a time waits for ever.
+        let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
         loop {
             let Some(completion) = self.taken.pop_front() else {
                 let left =
@@ -299,6 +302,7 @@ impl PipeWriter {
             Writing::Idle { file } => {
                 let mut queued = VecDeque::from([frame]);
                 self.write_queued(file, &mut queued, false)
+                    .map_err(Unsent::Failed)
             }
             Writing::InFlight { file, mut queued } => {
                 queued.push_back(frame);
@@ -323,11 +327,8 @@ impl PipeWriter {
     /// # Errors
     ///
     /// Returns the error of the write that failed, the writer having
-    /// failed with it.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `completion` is not its write's.
+    /// failed with it; or an error, the writer left as it was, when no
+    /// write is in flight.
     pub fn complete(&mut self, completion: &Completion) -> io::Result<()> {
         let (file, mut queued, closing) =
             match std::mem::replace(&mut self.writing, Writing::Failed) {
@@ -335,7 +336,9 @@ impl PipeWriter {
                 Writing::Closing { file, queued } => (file, queued, true),
                 other => {
                     self.writing = other;
-                    panic!("a write's completion with no write in flight");
+                    return Err(io::Error::other(
+                        "a write's completion with no write in flight",
+                    ));
                 }
             };
         if let Err(error) = self.slot.complete(&file, completion) {
@@ -343,10 +346,6 @@ impl PipeWriter {
             return Err(error);
         }
         self.write_queued(file, &mut queued, closing)
-            .map_err(|unsent| match unsent {
-                Unsent::Failed(error) => error,
-                Unsent::Ended => unreachable!("writing the queue never refuses"),
-            })
     }
 
     /// Closes it: at once when nothing is in flight, else once the frames
@@ -371,7 +370,7 @@ impl PipeWriter {
         file: PortFile,
         queued: &mut VecDeque<Vec<u8>>,
         closing: bool,
-    ) -> Result<(), Unsent> {
+    ) -> io::Result<()> {
         while let Some(frame) = queued.pop_front() {
             match self.slot.write(&file, &frame) {
                 Started::Done(moved) if moved == frame.len() => {}
@@ -381,10 +380,10 @@ impl PipeWriter {
                         length = frame.len(),
                         "a write took part of a frame; the pipe writer has failed"
                     );
-                    return Err(Unsent::Failed(io::Error::new(
+                    return Err(io::Error::new(
                         io::ErrorKind::WriteZero,
                         "a write took part of a frame",
-                    )));
+                    ));
                 }
                 Started::Pending => {
                     let queued = std::mem::take(queued);
@@ -397,7 +396,7 @@ impl PipeWriter {
                 }
                 Started::Failed(error) => {
                     tracing::debug!(%error, "a write failed; the pipe writer has failed");
-                    return Err(Unsent::Failed(error));
+                    return Err(error);
                 }
             }
         }

@@ -43,6 +43,25 @@
 //! The threads are named for a trace: `crossing-core`, `crossing-relay`,
 //! `crossing-producer` and `crossing-io`.
 
+// The measurement calls Windows directly and paces its producer.
+// An example is a developer's tool, never shipped, held to the test
+// code's rules (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::fmt::Write as _;
@@ -507,7 +526,8 @@ impl FloorReader {
                 match done {
                     Ok(0) => return false,
                     Ok(_) => {
-                        self.gathered.extend_from_slice(self.slot.data());
+                        self.gathered
+                            .extend_from_slice(self.slot.data().expect("a finished read"));
                         while self.gathered.len() >= bytes {
                             let whole: Vec<u8> = self.gathered.drain(..bytes).collect();
                             message(Message::parse(&whole, bytes));

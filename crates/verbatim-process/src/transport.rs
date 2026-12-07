@@ -31,7 +31,7 @@
 //! write.
 
 use std::io::{self, BufRead, Read};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
@@ -107,12 +107,10 @@ impl<'a> Parts<'a> {
     /// A copy of the frame, for a caller that keeps it.
     #[must_use]
     pub fn into_owned(self) -> OwnedFrame {
-        let mut buffer = Vec::with_capacity(self.body.len() + self.raw.map_or(0, <[u8]>::len));
-        buffer.extend_from_slice(self.body);
-        if let Some(raw) = self.raw {
-            buffer.extend_from_slice(raw);
+        OwnedFrame {
+            body: self.body.to_vec(),
+            raw: self.raw.map(<[u8]>::to_vec),
         }
-        OwnedFrame::new(buffer, self.raw.map(|_| self.body.len()))
     }
 }
 
@@ -177,16 +175,17 @@ fn append_frame(
     buffer.extend_from_slice(HEADER_END);
     let body = buffer.len();
     put_body(buffer)?;
-    let length = buffer.len() - body;
+    let length = appended(buffer, body)?;
     let raw_length = match put_raw {
         Some(put_raw) => {
             let raw = buffer.len();
             put_raw(buffer)?;
-            buffer.len() - raw
+            appended(buffer, raw)?
         }
         None => 0,
     };
-    let whole = length + raw_length;
+    // Saturating: a sum past `usize` is past the limit too.
+    let whole = length.saturating_add(raw_length);
     if whole > MAX_FRAME_BYTES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -197,41 +196,48 @@ fn append_frame(
     }
     let mut fill = |at: usize, length: usize| {
         let length = format!("{length:0LENGTH_DIGITS$}");
-        buffer[at..at + LENGTH_DIGITS].copy_from_slice(length.as_bytes());
+        buffer
+            .get_mut(at..)
+            .and_then(|rest| rest.get_mut(..LENGTH_DIGITS))
+            .ok_or_else(|| io::Error::other("a frame's header was cut by its contents"))?
+            .copy_from_slice(length.as_bytes());
+        Ok::<(), io::Error>(())
     };
-    fill(digits, length);
+    fill(digits, length)?;
     if let Some(at) = raw_digits {
-        fill(at, raw_length);
+        fill(at, raw_length)?;
     }
     Ok(())
 }
 
-/// A frame read whole and kept: the buffer holding its body and then its
-/// raw section, and where the raw section starts.
+/// How many bytes were appended to `buffer` since it was `start` long.
+///
+/// # Errors
+///
+/// Returns an error when `buffer` is shorter than it was: a closure that
+/// was to append cut it instead.
+fn appended(buffer: &[u8], start: usize) -> io::Result<usize> {
+    buffer
+        .len()
+        .checked_sub(start)
+        .ok_or_else(|| io::Error::other("a frame's contents cut the frame before them"))
+}
+
+/// A frame read whole and kept: its body, and its raw section when it has
+/// one.
 #[derive(Debug, PartialEq, Eq)]
 pub struct OwnedFrame {
-    buffer: Vec<u8>,
-    /// Where the raw section starts, after the body, when there is one; it
-    /// runs to the buffer's end.
-    raw: Option<usize>,
+    body: Vec<u8>,
+    raw: Option<Vec<u8>>,
 }
 
 impl OwnedFrame {
-    /// The frame whose body is `buffer` up to `raw`, or to its end without
-    /// a raw section, and whose raw section is the rest.
-    fn new(buffer: Vec<u8>, raw: Option<usize>) -> Self {
-        Self { buffer, raw }
-    }
-
     /// Its two parts.
     #[must_use]
     pub fn parts(&self) -> Parts<'_> {
-        match self.raw {
-            Some(raw) => Parts {
-                body: &self.buffer[..raw],
-                raw: Some(&self.buffer[raw..]),
-            },
-            None => Parts::body(&self.buffer),
+        Parts {
+            body: &self.body,
+            raw: self.raw.as_deref(),
         }
     }
 }
@@ -249,10 +255,16 @@ pub fn read_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<OwnedFrame>> 
     let Some(lengths) = read_header(reader)? else {
         return Ok(None);
     };
-    let mut buffer = vec![0; lengths.whole()];
-    reader.read_exact(&mut buffer)?;
-    let raw = lengths.raw.map(|_| lengths.body);
-    Ok(Some(OwnedFrame::new(buffer, raw)))
+    let mut body = vec![0; lengths.body];
+    reader.read_exact(&mut body)?;
+    let raw = lengths
+        .raw
+        .map(|length| {
+            let mut raw = vec![0; length];
+            reader.read_exact(&mut raw).map(|()| raw)
+        })
+        .transpose()?;
+    Ok(Some(OwnedFrame { body, raw }))
 }
 
 /// The lengths a header gives: its body's, and its raw section's when it
@@ -266,7 +278,9 @@ struct Lengths {
 impl Lengths {
     /// The body's and the raw section's together.
     fn whole(self) -> usize {
-        self.body + self.raw.unwrap_or(0)
+        // Each is at most `MAX_FRAME_BYTES` (`parse_header`), so the sum
+        // never saturates.
+        self.body.saturating_add(self.raw.unwrap_or(0))
     }
 }
 
@@ -287,11 +301,12 @@ fn read_header<R: BufRead>(reader: &mut R) -> io::Result<Option<Lengths>> {
         }
         // Take bytes up to the header's end, if it is in view, so nothing
         // of the body is consumed.
-        let mut taken = 0;
+        let mut taken = 0usize;
         let mut ended = false;
         for &byte in available {
             header.push(byte);
-            taken += 1;
+            // At most the bytes in view.
+            taken = taken.saturating_add(1);
             if header.ends_with(HEADER_END) {
                 ended = true;
                 break;
@@ -323,10 +338,12 @@ fn parse_header(header: &[u8]) -> io::Result<Lengths> {
     {
         None => (lines, None),
         Some(at) => {
-            let raw = lines[at + LINE_END.len()..]
-                .strip_prefix(RAW_NAME)
+            let (body, rest) = lines.split_at_checked(at).ok_or_else(not_one)?;
+            let raw = rest
+                .strip_prefix(LINE_END)
+                .and_then(|rest| rest.strip_prefix(RAW_NAME))
                 .ok_or_else(not_one)?;
-            (&lines[..at], Some(raw))
+            (body, Some(raw))
         }
     };
     let length = |digits: &[u8]| {
@@ -423,7 +440,7 @@ impl BlockingReader {
             )
         }
         .map_err(win32_error)?;
-        Ok(available as usize)
+        Ok(crate::usize_from(available))
     }
 }
 
@@ -474,7 +491,7 @@ fn manual_reset_event() -> io::Result<OwnedHandle> {
     // handle returned is owned below.
     let event = unsafe { CreateEventW(None, true, false, None) }.map_err(win32_error)?;
     // SAFETY: a valid handle just returned, owned by nothing else.
-    Ok(unsafe { OwnedHandle::from_raw_handle(event.0 as RawHandle) })
+    Ok(unsafe { OwnedHandle::from_raw_handle(event.0) })
 }
 
 /// One blocking operation on an overlapped end.
@@ -534,7 +551,7 @@ fn blocking_io(
     // SAFETY: the operation started above on this handle with this
     // OVERLAPPED; the call waits for it to finish.
     match unsafe { GetOverlappedResult(pipe, &raw const overlapped, &raw mut moved, true) } {
-        Ok(()) => Ok(Some(moved as usize)),
+        Ok(()) => Ok(Some(crate::usize_from(moved))),
         Err(error) if error.code() == ERROR_BROKEN_PIPE.to_hresult() => Ok(Some(0)),
         Err(error) if error.code() == ERROR_OPERATION_ABORTED.to_hresult() => Ok(None),
         Err(error) => Err(win32_error(error)),
@@ -543,7 +560,9 @@ fn blocking_io(
 
 /// How many bytes a [`PortReader`] asks for when it does not know how long
 /// the frame it is reading is: the event pipes' buffer.
-const READ_SIZE: usize = EVENT_PIPE_BUFFER as usize;
+fn read_size() -> usize {
+    crate::usize_from(EVENT_PIPE_BUFFER)
+}
 
 /// How many reads that complete at once a [`PortReader`] makes in one turn
 /// before it lets the rest of its port have one.
@@ -587,7 +606,7 @@ impl PortReader {
     pub fn new(file: PortFile) -> Self {
         Self {
             file,
-            slot: PipeIo::new(READ_SIZE),
+            slot: PipeIo::new(read_size()),
             pending: Vec::new(),
         }
     }
@@ -603,7 +622,15 @@ impl PortReader {
     /// kept until [`settle`](Self::settle) takes it. A reader with no read
     /// in flight may be dropped at once.
     pub fn cancel(&mut self) -> bool {
-        self.slot.cancel_read_on_port(&self.file)
+        self.slot
+            .cancel_read_on_port(&self.file)
+            .unwrap_or_else(|error| {
+                // A reader only reads, so this is a defect; the write in
+                // flight still completes through the port, so the reader
+                // is kept until `settle` takes it.
+                tracing::error!(target: verbatim_model::DEFECT_TARGET, %error, "a reader's slot had a write in flight");
+                true
+            })
     }
 
     /// Takes `completion`, the cancelled read's, dropping whatever it read:
@@ -667,7 +694,7 @@ impl PortReader {
                     Err(error) => Reading::Ended(Err(error)),
                 };
             }
-            reads += 1;
+            reads = reads.saturating_add(1);
             match self.slot.read_up_to(&self.file, self.wanted()) {
                 Started::Pending => return Reading::Waiting,
                 Started::Done(moved) => done = Some(Ok(moved)),
@@ -680,26 +707,26 @@ impl PortReader {
     /// its length is known and more than the pipe's buffer.
     fn wanted(&self) -> usize {
         match frame_bounds(&self.pending) {
-            Ok(Some((header, lengths))) => (header + lengths.whole())
+            Ok(Some((header, lengths))) => header
+                .saturating_add(lengths.whole())
                 .saturating_sub(self.pending.len())
-                .max(READ_SIZE),
-            _ => READ_SIZE,
+                .max(read_size()),
+            _ => read_size(),
         }
     }
 
     /// Hands out every frame the last read completed, each lent, keeping
     /// the start of the next.
     fn hand_out(&mut self, frame: &mut impl FnMut(Parts<'_>) -> io::Result<()>) -> io::Result<()> {
-        let data = self.slot.data();
+        let data = self.slot.data()?;
         if self.pending.is_empty() {
-            let used = whole_frames(data, frame)?;
-            self.pending.extend_from_slice(&data[used..]);
+            let rest = whole_frames(data, frame)?;
+            self.pending.extend_from_slice(rest);
         } else {
             self.pending.extend_from_slice(data);
-            let used = whole_frames(&self.pending, frame)?;
-            self.pending.drain(..used);
+            take_whole_frames(&mut self.pending, frame)?;
         }
-        if self.pending.is_empty() && self.pending.capacity() > READ_SIZE {
+        if self.pending.is_empty() && self.pending.capacity() > read_size() {
             // A large frame's memory, given back.
             self.pending = Vec::new();
         }
@@ -721,40 +748,59 @@ impl PortReader {
 }
 
 /// Hands `frame` the parts of every whole frame at the start of `bytes`, in
-/// order, and returns how many bytes they took.
-fn whole_frames(
-    bytes: &[u8],
+/// order, and returns the bytes after them.
+fn whole_frames<'b>(
+    bytes: &'b [u8],
     frame: &mut impl FnMut(Parts<'_>) -> io::Result<()>,
-) -> io::Result<usize> {
-    let mut at = 0;
-    while let Some((header, lengths)) = frame_bounds(&bytes[at..])? {
-        let end = at + header + lengths.whole();
-        if end > bytes.len() {
+) -> io::Result<&'b [u8]> {
+    let mut rest = bytes;
+    while let Some((header, lengths)) = frame_bounds(rest)? {
+        let Some((framed, after)) = header
+            .checked_add(lengths.whole())
+            .and_then(|whole| rest.split_at_checked(whole))
+        else {
             break;
-        }
-        let body = at + header;
-        let raw_start = body + lengths.body;
+        };
+        let (body, raw) = framed
+            .get(header..)
+            .and_then(|contents| contents.split_at_checked(lengths.body))
+            .ok_or_else(|| invalid("a frame shorter than its header says"))?;
         frame(Parts {
-            body: &bytes[body..raw_start],
-            raw: lengths.raw.map(|_| &bytes[raw_start..end]),
+            body,
+            raw: lengths.raw.map(|_| raw),
         })?;
-        at = end;
+        rest = after;
     }
-    Ok(at)
+    Ok(rest)
+}
+
+/// Hands `frame` the parts of every whole frame at the start of `pending`,
+/// in order, and drops them from it; returns whether there were any.
+fn take_whole_frames(
+    pending: &mut Vec<u8>,
+    frame: &mut impl FnMut(Parts<'_>) -> io::Result<()>,
+) -> io::Result<bool> {
+    let kept = whole_frames(pending, frame)?.len();
+    // `kept` is the length of a tail of `pending`, so never more.
+    let used = pending
+        .len()
+        .checked_sub(kept)
+        .ok_or_else(|| io::Error::other("the bytes after whole frames outran their buffer"))?;
+    pending.drain(..used);
+    Ok(used > 0)
 }
 
 /// The length of the header of the frame `bytes` starts with, and the
 /// lengths it gives, once the header is whole; `None` before.
 fn frame_bounds(bytes: &[u8]) -> io::Result<Option<(usize, Lengths)>> {
-    let window = &bytes[..bytes.len().min(MAX_HEADER_BYTES)];
-    match window
-        .windows(HEADER_END.len())
-        .position(|candidate| candidate == HEADER_END)
-    {
-        Some(at) => {
-            let header = at + HEADER_END.len();
-            parse_header(&bytes[..header]).map(|length| Some((header, length)))
-        }
+    let window = bytes.get(..MAX_HEADER_BYTES).unwrap_or(bytes);
+    let header = (HEADER_END.len()..=window.len()).find_map(|end| {
+        window
+            .get(..end)
+            .filter(|header| header.ends_with(HEADER_END))
+    });
+    match header {
+        Some(header) => parse_header(header).map(|length| Some((header.len(), length))),
         None if bytes.len() >= MAX_HEADER_BYTES => Err(invalid("a frame's header is too long")),
         None => Ok(None),
     }
@@ -844,16 +890,18 @@ impl EventReader {
             };
             match done {
                 Ok(0) => return Taken::Ended(self.end()),
-                Ok(_) => self.pending.extend_from_slice(self.slot.data()),
+                Ok(_) => match self.slot.data() {
+                    Ok(data) => self.pending.extend_from_slice(data),
+                    Err(error) => return Taken::Ended(Err(error)),
+                },
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
                     return Taken::Ended(self.end());
                 }
                 Err(error) => return Taken::Ended(Err(error)),
             }
-            match whole_frames(&self.pending, &mut frame) {
-                Ok(0) => {}
-                Ok(used) => {
-                    self.pending.drain(..used);
+            match take_whole_frames(&mut self.pending, &mut frame) {
+                Ok(false) => {}
+                Ok(true) => {
                     if self.pending.is_empty() && self.pending.capacity() > self.read_size {
                         // A large frame's memory, given back.
                         self.pending = Vec::new();
@@ -869,7 +917,8 @@ impl EventReader {
     /// its length is known and more than `read_size`.
     fn wanted(&self) -> usize {
         match frame_bounds(&self.pending) {
-            Ok(Some((header, lengths))) => (header + lengths.whole())
+            Ok(Some((header, lengths))) => header
+                .saturating_add(lengths.whole())
                 .saturating_sub(self.pending.len())
                 .max(self.read_size),
             _ => self.read_size,
@@ -894,7 +943,12 @@ impl Drop for EventReader {
     fn drop(&mut self) {
         // A read loses nothing by being cancelled; waiting for it to end
         // lets the slot's memory be freed.
-        self.slot.cancel_read(&self.file);
+        if let Err(error) = self.slot.cancel_read(&self.file) {
+            // A reader only reads, so this is a defect; the slot, dropped
+            // with its write in flight, leaks its memory rather than free
+            // it under the kernel.
+            tracing::error!(target: verbatim_model::DEFECT_TARGET, %error, "a reader's slot had a write in flight");
+        }
     }
 }
 
