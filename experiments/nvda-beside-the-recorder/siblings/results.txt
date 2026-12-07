@@ -1,3 +1,31 @@
+# caret_and_review_in_notepad
+
+## step 1: press downarrow, until caret 17
+
+- e-1 (keys [downarrow]): first speech 13.8 ms; sent on to speech 9.9 ms; said ['delta epsilon']
+- e-2 (keys [downarrow]): first speech 18.2 ms; sent on to speech 12.8 ms; said ['delta epsilon']
+- e-alone-1 (keys [downarrow]): first speech 19.0 ms; sent on to speech 11.5 ms; said ['delta epsilon']
+- e-alone-2 (keys [downarrow]): first speech 12.7 ms; sent on to speech 9.0 ms; said ['delta epsilon']
+- f-1 (keys [downarrow]): first speech 70.0 ms; sent on to speech 64.8 ms; said ['delta epsilon']
+- f-2 (keys [downarrow]): first speech 66.4 ms; sent on to speech 61.1 ms; said ['delta epsilon']
+- f-alone-1 (keys [downarrow]): first speech 53.1 ms; sent on to speech 46.7 ms; said ['delta epsilon']
+- f-alone-2 (keys [downarrow]): first speech 16.6 ms; sent on to speech 12.5 ms; said ['delta epsilon']
+
+speech equal: True; alone mean 25.4 ms, spread 40.4 ms; beside the recorder mean 42.1 ms; difference 16.7 ms; within the spread: True
+
+## step 2: press numpad8, until handled
+
+- e-1 (keys [numpad8]): first speech 5.7 ms; said ['delta epsilon']
+- e-2 (keys [numpad8]): first speech 8.1 ms; said ['delta epsilon']
+- e-alone-1 (keys [numpad8]): first speech 5.9 ms; said ['delta epsilon']
+- e-alone-2 (keys [numpad8]): first speech 4.6 ms; said ['delta epsilon']
+- f-1 (keys [numpad8]): first speech 7.6 ms; said ['delta epsilon']
+- f-2 (keys [numpad8]): first speech 5.7 ms; said ['delta epsilon']
+- f-alone-1 (keys [numpad8]): first speech 6.2 ms; said ['delta epsilon']
+- f-alone-2 (keys [numpad8]): first speech 6.2 ms; said ['delta epsilon']
+
+speech equal: True; alone mean 5.7 ms, spread 1.7 ms; beside the recorder mean 6.8 ms; difference 1.0 ms; within the spread: True
+
 # explorer_focus
 
 ## step 1: press downarrow, until focus alpha

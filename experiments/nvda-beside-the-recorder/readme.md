@@ -11,6 +11,7 @@ Results:
 
 - The snapshot recorder fails both. File Explorer's speech changes with the recorder beside NVDA, and its steps' means are up to 963 ms later. Notepad's caret key is slower than the spread allows. The console's two steps pass both.
 - The light recorder passes the 0.22 s rule, and so the experiment, in every step either rule can judge, while failing the spread rule in five of File Explorer's six steps: File Explorer's speech is equal, its steps' means are 28 to 88 ms later and its slowest run 128 ms past the alone mean; Notepad's two steps and the console's Enter pass both. The console's typing step is judged by neither, because NVDA's own runs alone differ in its speech.
+- The recorder that reads an element's children without `IsOffscreen` passes the 0.22 s rule in every step: Notepad's Open dialog, File Explorer's focus steps, the console, and Notepad's caret and review keys ("The Open dialog, with children read without `IsOffscreen`").
 
 ## Setup
 
@@ -84,6 +85,13 @@ A later run of `dialog_in_notepad` beside the light recorder, before this change
 
 The title bar's read, with the dialog's other children, took 49 to 91 ms ([`open-dialog/titlebar.txt`](open-dialog/titlebar.txt)). Step 1 passes the 0.22 s rule over the eight runs, by the mean difference; the first invocation alone was 13 ms over it. NVDA's time from the dialog's foreground event to its speech stays longer beside the recorder, 359 to 442 ms against 181 to 288 ms alone, which these runs do not explain.
 
-File Explorer's focus steps and the console, once each, with `python -I ../compare.py runs` into [`siblings/results.txt`](siblings/results.txt): every step's speech was equal, and each step was 2 to 100 ms later in the mean beside the recorder, within the 0.22 s rule; File Explorer's Enter and Backspace were the slowest, at 84.5 and 99.7 ms. `caret_and_review_in_notepad` was not run again: the measurement's 20 runs were spent, one of them on a File Explorer window that opened hidden while File Explorer's thread waited on the desktop window manager.
+File Explorer's focus steps and the console, once each, and `caret_and_review_in_notepad` on 2026-12-08 at commit 4b7a6c2e9, which writes a child's read as unread, in two invocations (e and f) of two runs of each kind. `compare.py` read the three scenarios' runs, without `dialog_in_notepad`'s, into [`siblings/results.txt`](siblings/results.txt). In File Explorer and the console every step's speech was equal, and each step was 2 to 100 ms later in the mean beside the recorder, within the 0.22 s rule; File Explorer's Enter and Backspace were the slowest, at 84.5 and 99.7 ms. Notepad's two steps, in milliseconds:
+
+| Step | Speech equal | Alone | Spread | Beside the recorder | Slowest beside | Spread rule | 0.22 s rule |
+|---|---|---|---|---|---|---|---|
+| Notepad, down arrow | yes | 25.4 | 40.4 | 42.1 | 70.0 | pass | pass |
+| Notepad, review current line | yes | 5.7 | 1.7 | 6.8 | 8.1 | pass | pass |
+
+No caret watch timed out: the longest time from NVDA sending the key on to its request to speak was 64.8 ms, in run f-1. As in the light recorder's runs, the caret step's times fall in two groups, 13 to 19 ms and 53 to 70 ms, in the alone runs as beside the recorder, so its spread is wide. Every step of the three scenarios passes the 0.22 s rule with this recorder, which completes the experiment.
 
 The worlds of `explorer_focus` and `terminal_output` recorded in these runs name recorder commit ae7fe56c2 in their headers. That commit was rebased onto main as 769b93223 before it landed, and the two differ in no crate but `verbatim-reader-windows`'s outpost, so the recorder is the same. That recorder judged a child's read against the last line written as well, a rule since removed, so a child's read it skipped has no line in these worlds; they are recorded again at the next desktop booking.

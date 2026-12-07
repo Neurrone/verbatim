@@ -1,0 +1,573 @@
+[
+    Entry {
+        at: 307281187113,
+        did: Helper(
+            8272,
+        ),
+    },
+    Entry {
+        at: 307281188410,
+        did: Ready(
+            "alpha-58022,732d1ce2",
+        ),
+    },
+    Entry {
+        at: 307281189268,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 307281203564,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 307281212727,
+        did: Event(
+            "foreground",
+            Some(
+                "Program Manager",
+            ),
+        ),
+    },
+    Entry {
+        at: 307281213459,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307281214014,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307281214435,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307281214878,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307281215372,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307281224106,
+        did: Say(
+            1,
+            "Desktop list",
+        ),
+    },
+    Entry {
+        at: 307281670722,
+        did: Utter(
+            "Desktop  list  ",
+            1,
+            Ends(
+                1,
+            ),
+        ),
+    },
+    Entry {
+        at: 307281675211,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307281690619,
+        did: Say(
+            2,
+            "Recycle Bin not selected 1 of 11",
+        ),
+    },
+    Entry {
+        at: 307281696860,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Recycle Bin",
+            ),
+        ),
+    },
+    Entry {
+        at: 307282619178,
+        did: Answer(
+            1,
+            true,
+        ),
+    },
+    Entry {
+        at: 307289467172,
+        did: Reached(
+            1,
+        ),
+    },
+    Entry {
+        at: 307289628935,
+        did: Said(
+            1,
+        ),
+    },
+    Entry {
+        at: 307289630922,
+        did: Utter(
+            "Recycle Bin  not selected  1 of 11  ",
+            2,
+            Ends(
+                2,
+            ),
+        ),
+    },
+    Entry {
+        at: 307310372456,
+        did: Reached(
+            2,
+        ),
+    },
+    Entry {
+        at: 307310529434,
+        did: Said(
+            2,
+        ),
+    },
+    Entry {
+        at: 307410717425,
+        did: Answer(
+            2,
+            false,
+        ),
+    },
+    Entry {
+        at: 307411297194,
+        did: Helper(
+            9960,
+        ),
+    },
+    Entry {
+        at: 307411299640,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411321705,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411322400,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411322817,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411323180,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411323517,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411323847,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411324165,
+        did: Event(
+            "focusExited",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411331890,
+        did: Silenced,
+    },
+    Entry {
+        at: 307411335540,
+        did: Cancel,
+    },
+    Entry {
+        at: 307411337376,
+        did: Event(
+            "foreground",
+            Some(
+                "verbatim-e2e-caret_and_review_in_notepad-mxdl2neq.txt - Notepad",
+            ),
+        ),
+    },
+    Entry {
+        at: 307411338074,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307411346076,
+        did: Say(
+            3,
+            "verbatim-e2e-caret_and_review_in_notepad-mxdl2neq.txt - Notepad",
+        ),
+    },
+    Entry {
+        at: 307411352070,
+        did: Utter(
+            "verbatim-e 2e-caret and review in notepad-mxdl 2neq dot txt - Notepad  ",
+            3,
+            Ends(
+                3,
+            ),
+        ),
+    },
+    Entry {
+        at: 307411354142,
+        did: Event(
+            "gainFocus",
+            Some(
+                "verbatim-e2e-caret_and_review_in_notepad-mxdl2neq.txt - Notepad",
+            ),
+        ),
+    },
+    Entry {
+        at: 307412012504,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 307412435837,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 307412618712,
+        did: Event(
+            "loseFocus",
+            None,
+        ),
+    },
+    Entry {
+        at: 307412834206,
+        did: Event(
+            "becomeNavigatorObject",
+            None,
+        ),
+    },
+    Entry {
+        at: 307412835794,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307412836610,
+        did: Event(
+            "focusEntered",
+            None,
+        ),
+    },
+    Entry {
+        at: 307412964352,
+        did: Say(
+            4,
+            "Text editor document alpha beta gamma\r",
+        ),
+    },
+    Entry {
+        at: 307412974964,
+        did: Event(
+            "gainFocus",
+            Some(
+                "Text editor",
+            ),
+        ),
+    },
+    Entry {
+        at: 307412975694,
+        did: Answer(
+            3,
+            true,
+        ),
+    },
+    Entry {
+        at: 307456200007,
+        did: Reached(
+            3,
+        ),
+    },
+    Entry {
+        at: 307456358328,
+        did: Said(
+            3,
+        ),
+    },
+    Entry {
+        at: 307456360364,
+        did: Utter(
+            "Text editor  document  alpha beta gamma  ",
+            4,
+            Ends(
+                4,
+            ),
+        ),
+    },
+    Entry {
+        at: 307476656961,
+        did: Reached(
+            4,
+        ),
+    },
+    Entry {
+        at: 307476814283,
+        did: Said(
+            4,
+        ),
+    },
+    Entry {
+        at: 307577121870,
+        did: Answer(
+            4,
+            false,
+        ),
+    },
+    Entry {
+        at: 307577159942,
+        did: Key(
+            40,
+            0,
+            17,
+            "",
+            None,
+            None,
+        ),
+    },
+    Entry {
+        at: 307577178273,
+        did: Key(
+            40,
+            0,
+            145,
+            "",
+            None,
+            None,
+        ),
+    },
+    Entry {
+        at: 307577197183,
+        did: Silenced,
+    },
+    Entry {
+        at: 307577201404,
+        did: Cancel,
+    },
+    Entry {
+        at: 307577212588,
+        did: Resent(
+            40,
+            17,
+        ),
+    },
+    Entry {
+        at: 307577245542,
+        did: Resent(
+            40,
+            145,
+        ),
+    },
+    Entry {
+        at: 307577823776,
+        did: Say(
+            5,
+            "delta epsilon\r",
+        ),
+    },
+    Entry {
+        at: 307577829063,
+        did: Utter(
+            "delta epsilon  ",
+            5,
+            Ends(
+                5,
+            ),
+        ),
+    },
+    Entry {
+        at: 307577862722,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 307577921415,
+        did: Answer(
+            5,
+            true,
+        ),
+    },
+    Entry {
+        at: 307577953722,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 307577972052,
+        did: Event(
+            "caret",
+            None,
+        ),
+    },
+    Entry {
+        at: 307586235603,
+        did: Reached(
+            5,
+        ),
+    },
+    Entry {
+        at: 307586381876,
+        did: Said(
+            5,
+        ),
+    },
+    Entry {
+        at: 307686585926,
+        did: Answer(
+            6,
+            false,
+        ),
+    },
+    Entry {
+        at: 307686624537,
+        did: Silenced,
+    },
+    Entry {
+        at: 307686626727,
+        did: Cancel,
+    },
+    Entry {
+        at: 307686603486,
+        did: Key(
+            38,
+            0,
+            16,
+            "",
+            None,
+            None,
+        ),
+    },
+    Entry {
+        at: 307686628703,
+        did: Key(
+            38,
+            0,
+            144,
+            "",
+            None,
+            None,
+        ),
+    },
+    Entry {
+        at: 307686660397,
+        did: Say(
+            6,
+            "delta epsilon\r",
+        ),
+    },
+    Entry {
+        at: 307686664542,
+        did: Utter(
+            "delta epsilon  ",
+            6,
+            Ends(
+                6,
+            ),
+        ),
+    },
+    Entry {
+        at: 307686673414,
+        did: Answer(
+            7,
+            true,
+        ),
+    },
+    Entry {
+        at: 307695065759,
+        did: Reached(
+            6,
+        ),
+    },
+    Entry {
+        at: 307695081183,
+        did: Said(
+            6,
+        ),
+    },
+    Entry {
+        at: 307795297173,
+        did: Answer(
+            8,
+            false,
+        ),
+    },
+    Entry {
+        at: 307795458153,
+        did: Answer(
+            9,
+            false,
+        ),
+    },
+    Entry {
+        at: 307895776580,
+        did: Answer(
+            10,
+            false,
+        ),
+    },
+]

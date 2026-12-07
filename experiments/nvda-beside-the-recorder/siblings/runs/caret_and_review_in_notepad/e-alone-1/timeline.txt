@@ -1,0 +1,20 @@
++0ms nvda Say(1, "Desktop list")
++47ms nvda Say(2, "Recycle Bin not selected 1 of 11")
++828ms nvda Said(1)
++2916ms nvda Said(2)
++12939ms bring a window forward: titled "verbatim-e2e-caret_and_review_in_notepad-mxdkrvcy"
++13046ms nvda Cancel
++13047ms nvda Say(3, "verbatim-e2e-caret_and_review_in_notepad-mxdkrvcy.txt - Notepad")
++13206ms nvda Say(4, "Text editor document alpha beta gamma\r")
++17746ms nvda Said(3)
++19783ms nvda Said(4)
++29804ms keys [downarrow]
++29810ms nvda Cancel
++29823ms nvda Say(5, "delta epsilon\r")
++30678ms nvda Said(5)
++40701ms keys [numpad8]
++40703ms nvda Cancel
++40707ms nvda Say(6, "delta epsilon\r")
++41561ms nvda Said(6)
++61678ms nvda Cancel
++61890ms nvda Sound("exit")

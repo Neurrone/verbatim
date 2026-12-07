@@ -1,0 +1,2 @@
+{"step":{"t":32455368,"n":1,"part":"body","action":"press","target":"downarrow","until":"caret 17"}}
+{"step":{"t":43400815,"n":2,"part":"body","action":"press","target":"numpad8","until":"handled"}}
