@@ -1,21 +1,34 @@
 //! What a change reaches, for `cargo xtask check`: the workspace packages
-//! a branch's changed files belong to or are read by, and every workspace
-//! package that depends on those, by any kind of edge.
+//! a branch's changed files belong to, and every workspace package that
+//! depends on those, by an edge cargo knows or by running their programs.
 //!
-//! A changed file belongs to the package whose folder holds it, the
-//! deepest when packages nest. A package's source reads a file outside its
-//! own folder when one of its string literals is a relative path that
-//! leaves the folder (`"../../sounds"`, a world under another crate's
-//! `src`, a `#[path]` module of `build-support`) and names something that
-//! exists, resolved from the source file's folder or from the package's;
-//! a changed file at or under that path reaches the reading package too. A
-//! path built in pieces (`join("..")`) is not seen, which `cargo xtask ci`,
-//! the full run, covers. A change to the workspace's own build settings
-//! ([`WHOLE_RUN`]) reaches everything, so `check` runs the whole of `ci`.
+//! Only a change to a package's own Rust source or manifest is followed
+//! through the graph. Any other changed file (a document, a scenario, a
+//! recorded world, a fixture, a sound, anything outside every package's
+//! folder such as `build-support`) may be read by any package's tests at
+//! run time, through a path no tool can follow, so it runs the whole of
+//! `ci`, as a change to the workspace's build settings ([`WHOLE_RUN`])
+//! does. Rule (Claude, 2026-12-07): a run that cannot miss what `ci` checks
+//! is worth a whole run on such changes; a scan of the sources for the
+//! paths they read missed tests that build their paths from the workspace
+//! root.
+//!
+//! A changed Rust file also reaches each package that compiles it as a
+//! module of its own, by `#[path = "..."]` or `include!("...")`, which
+//! rustc requires to be written as a literal, so the scan of those cannot
+//! miss one.
+//!
+//! A package whose code starts another package's program, which no cargo
+//! edge records, declares it in its manifest, `[package.metadata.verbatim]
+//! runs = ["mockapp"]`, with the program's binary target name; a reached
+//! package reaches every package that runs one of its programs.
+//! [`undeclared_runs`] holds the declarations to the code: a string
+//! literal `<program>.exe` naming another package's program must be
+//! declared, and every declaration must name one.
 //!
 //! The graph is `cargo metadata`'s with all features, read by
-//! [`crate::tiers::Graph`]; development edges count, since a package's
-//! tests build against its development dependencies.
+//! [`crate::tiers::Graph`]; development and build edges count, since a
+//! package's tests build against its development dependencies.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -49,11 +62,13 @@ pub struct Workspace {
     /// Each member's folder from the workspace root, `/` between its
     /// parts, by name.
     pub dirs: BTreeMap<String, String>,
-    /// The members with a library target, the only ones with doctests.
-    pub libraries: BTreeSet<String>,
     /// Each member's members that depend on it directly, by any kind of
     /// edge, by name.
     pub dependents: BTreeMap<String, BTreeSet<String>>,
+    /// Each member's programs, its binary targets' names, by member.
+    pub programs: BTreeMap<String, BTreeSet<String>>,
+    /// The programs each member declares that its code runs, by member.
+    pub runs: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Workspace {
@@ -61,8 +76,8 @@ impl Workspace {
     ///
     /// # Errors
     ///
-    /// When the JSON is not `cargo metadata`'s, or a member's manifest is
-    /// outside the workspace root.
+    /// When the JSON is not `cargo metadata`'s, a member's manifest is
+    /// outside the workspace root, or its `runs` is not a list of names.
     pub fn from_metadata(metadata: &Value) -> Result<Self, String> {
         let root = metadata["workspace_root"]
             .as_str()
@@ -89,13 +104,30 @@ impl Workspace {
                 .map(|dir| dir.trim_start_matches('/').to_owned())
                 .ok_or_else(|| format!("{name}'s manifest {manifest} is not under {root}"))?;
             workspace.dirs.insert(name.to_owned(), dir);
-            let targets = package["targets"].as_array().map_or(&[][..], Vec::as_slice);
-            if targets.iter().any(|target| {
-                target["kind"]
+            let programs: BTreeSet<String> = package["targets"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .filter(|target| {
+                    target["kind"]
+                        .as_array()
+                        .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
+                })
+                .filter_map(|target| target["name"].as_str().map(str::to_owned))
+                .collect();
+            workspace.programs.insert(name.to_owned(), programs);
+            let runs = &package["metadata"]["verbatim"]["runs"];
+            if !runs.is_null() {
+                let runs = runs
                     .as_array()
-                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "lib"))
-            }) {
-                workspace.libraries.insert(name.to_owned());
+                    .and_then(|runs| runs.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+                    .ok_or_else(|| {
+                        format!("{name}'s package.metadata.verbatim.runs is not a list of names")
+                    })?;
+                workspace.runs.insert(
+                    name.to_owned(),
+                    runs.into_iter().map(str::to_owned).collect(),
+                );
             }
         }
         let member_name = |id: &str| {
@@ -130,15 +162,27 @@ impl Workspace {
             .map(|(name, _)| name.as_str())
     }
 
-    /// `seeds` and every member that depends on one of them, directly or
-    /// through other members.
+    /// `seeds`, every member that depends on one of them, and every member
+    /// that runs a program of one of them, closed over both.
     pub fn reached(&self, seeds: &BTreeSet<String>) -> BTreeSet<String> {
         let mut reached = seeds.clone();
-        let mut pending: Vec<&str> = seeds.iter().map(String::as_str).collect();
+        let mut pending: Vec<String> = seeds.iter().cloned().collect();
         while let Some(package) = pending.pop() {
-            for dependent in self.dependents.get(package).into_iter().flatten() {
-                if reached.insert(dependent.clone()) {
-                    pending.push(dependent);
+            let programs = self.programs.get(&package);
+            let runners = self
+                .runs
+                .iter()
+                .filter(|(_, runs)| programs.is_some_and(|programs| !programs.is_disjoint(runs)));
+            let next: Vec<&String> = self
+                .dependents
+                .get(&package)
+                .into_iter()
+                .flatten()
+                .chain(runners.map(|(runner, _)| runner))
+                .collect();
+            for package in next {
+                if reached.insert(package.clone()) {
+                    pending.push(package.clone());
                 }
             }
         }
@@ -161,12 +205,21 @@ fn slashes(path: &str) -> String {
     path.replace('\\', "/")
 }
 
+/// Why a change runs the whole of `ci`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Whole {
+    /// A build setting, one of [`WHOLE_RUN`], changed.
+    Setting(String),
+    /// A file that is not a package's own Rust source or manifest changed,
+    /// which any package's tests may read.
+    NotSource(String),
+}
+
 /// What `check` runs for a set of changed files.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Plan {
-    /// Everything, because of these changed files, each one of
-    /// [`WHOLE_RUN`].
-    Whole { because: Vec<String> },
+    /// Everything, because of these changed files.
+    Whole { because: Vec<Whole> },
     /// The reached packages alone.
     Reached(Reach),
 }
@@ -176,32 +229,37 @@ pub enum Plan {
 pub struct Reach {
     /// Each package holding a changed file, with those files.
     pub changed: BTreeMap<String, Vec<String>>,
-    /// Each package whose source reads a changed file outside its own
-    /// folder, with those files.
-    pub readers: BTreeMap<String, Vec<String>>,
-    /// The changed files no package holds or reads.
-    pub unread: Vec<String>,
-    /// The packages in `changed` and `readers`, and every member that
-    /// depends on one of them.
+    /// Each package compiling a changed file of another package's folder
+    /// as a module of its own, with those files.
+    pub includers: BTreeMap<String, Vec<String>>,
+    /// The packages in `changed` and `includers`, and every member that
+    /// depends on one of them or runs one of their programs.
     pub reached: BTreeSet<String>,
 }
 
-/// A package's source reading a path outside its own folder: the path from
+/// A package compiling a Rust file outside its own folder: the file from
 /// the workspace root, and the package.
-pub type Read = (String, String);
+pub type Include = (String, String);
 
 /// The plan for `changed`, paths from the workspace root with `/` between
-/// their parts, given the packages' outside reads `reads`.
-pub fn plan(workspace: &Workspace, reads: &[Read], changed: &[String]) -> Plan {
-    let because: Vec<String> = changed
+/// their parts, given the packages' modules outside their own folders
+/// `includes`.
+pub fn plan(workspace: &Workspace, includes: &[Include], changed: &[String]) -> Plan {
+    let because: Vec<Whole> = changed
         .iter()
-        .filter(|file| {
-            WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
+        .filter_map(|file| {
+            let setting = WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
                 Some(dir) => is_at_or_under(file, dir),
                 None => file.as_str() == *entry,
-            })
+            });
+            if setting {
+                Some(Whole::Setting(file.clone()))
+            } else if is_package_source(workspace, file) {
+                None
+            } else {
+                Some(Whole::NotSource(file.clone()))
+            }
         })
-        .cloned()
         .collect();
     if !because.is_empty() {
         return Plan::Whole { because };
@@ -216,46 +274,47 @@ pub fn plan(workspace: &Workspace, reads: &[Read], changed: &[String]) -> Plan {
                 .or_default()
                 .push(file.clone());
         }
-        let mut read = false;
-        for (path, reader) in reads {
-            if is_at_or_under(file, path) && holder != Some(reader.as_str()) {
-                read = true;
-                let files = reach.readers.entry(reader.clone()).or_default();
-                if !files.contains(file) {
-                    files.push(file.clone());
-                }
+        for (path, includer) in includes {
+            if path == file && holder != Some(includer.as_str()) {
+                reach
+                    .includers
+                    .entry(includer.clone())
+                    .or_default()
+                    .push(file.clone());
             }
-        }
-        if holder.is_none() && !read {
-            reach.unread.push(file.clone());
         }
     }
     let seeds: BTreeSet<String> = reach
         .changed
         .keys()
-        .chain(reach.readers.keys())
+        .chain(reach.includers.keys())
         .cloned()
         .collect();
     reach.reached = workspace.reached(&seeds);
     Plan::Reached(reach)
 }
 
-/// What a relative path in source is resolved from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Base {
-    /// The source file's folder: a `#[path]` module, or an `include!`,
-    /// `include_str!` or `include_bytes!`.
-    File,
-    /// The package's folder, which cargo runs tests and build scripts in
-    /// and which `CARGO_MANIFEST_DIR` names.
-    Package,
+/// Whether `file` is a member's manifest or a Rust file in a member's
+/// folder.
+fn is_package_source(workspace: &Workspace, file: &str) -> bool {
+    let Some(package) = workspace.package_of(file) else {
+        return false;
+    };
+    let dir = &workspace.dirs[package];
+    let manifest = if dir.is_empty() {
+        "Cargo.toml".to_owned()
+    } else {
+        format!("{dir}/Cargo.toml")
+    };
+    file == manifest
+        || Path::new(file)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"))
 }
 
-/// The relative paths in `source`'s string literals, each with what it is
-/// resolved from: each literal, between unescaped double quotes, that
-/// contains `../`, with a leading `/` (as in
-/// `concat!(env!("CARGO_MANIFEST_DIR"), "/../x")`) dropped.
-pub fn relative_literals(source: &str) -> Vec<(&str, Base)> {
+/// Each string literal in `source`, between unescaped double quotes, with
+/// whether it is the path of a `#[path = ...]` attribute or an `include!`.
+pub fn literals(source: &str) -> Vec<(&str, bool)> {
     let mut literals = Vec::new();
     let mut rest = source;
     while let Some(start) = rest.find('"') {
@@ -277,27 +336,17 @@ pub fn relative_literals(source: &str) -> Vec<(&str, Base)> {
             rest = after;
             continue;
         };
-        let literal = &after[..end];
-        if literal.contains("../") {
-            let before: String = source[..source.len() - rest.len() + start]
-                .chars()
-                .rev()
-                .take(32)
-                .filter(|character| !character.is_whitespace())
-                .collect::<Vec<char>>()
-                .into_iter()
-                .rev()
-                .collect();
-            let base = if ["#[path=", "include!(", "include_str!(", "include_bytes!("]
-                .iter()
-                .any(|opening| before.ends_with(opening))
-            {
-                Base::File
-            } else {
-                Base::Package
-            };
-            literals.push((literal.trim_start_matches('/'), base));
-        }
+        let before: String = source[..source.len() - rest.len() + start]
+            .chars()
+            .rev()
+            .take(16)
+            .filter(|character| !character.is_whitespace())
+            .collect::<Vec<char>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let module = before.ends_with("#[path=") || before.ends_with("include!(");
+        literals.push((&after[..end], module));
         rest = &after[end + 1..];
     }
     literals
@@ -319,52 +368,125 @@ pub fn resolve(base: &str, relative: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// The outside reads of one package, `package` in the folder `dir`, from
-/// its source files `sources`, each its path from the workspace root and
-/// its text: each relative literal resolved from its [`Base`], kept where
-/// `exists` says the result exists, is not the root and lies outside
-/// `dir`.
-pub fn reads_of(
-    package: &str,
-    dir: &str,
-    sources: &[(String, String)],
-    exists: &dyn Fn(&str) -> bool,
-) -> Vec<Read> {
-    let mut reads = BTreeSet::new();
+/// The modules of `package`, in the folder `dir`, that lie outside `dir`:
+/// each `#[path]` or `include!` literal of its source files `sources`,
+/// each its path from the workspace root and its text, resolved from the
+/// file's folder.
+pub fn includes_of(package: &str, dir: &str, sources: &[(String, String)]) -> Vec<Include> {
+    let mut includes = BTreeSet::new();
     for (path, text) in sources {
         let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
-        for (literal, base) in relative_literals(text) {
-            let base = match base {
-                Base::File => folder,
-                Base::Package => dir,
-            };
-            if let Some(target) = resolve(base, literal)
-                && !target.is_empty()
+        for (literal, module) in literals(text) {
+            if module
+                && let Some(target) = resolve(folder, literal)
                 && !is_at_or_under(&target, dir)
-                && exists(&target)
             {
-                reads.insert((target, package.to_owned()));
+                includes.insert((target, package.to_owned()));
             }
         }
     }
-    reads.into_iter().collect()
+    includes.into_iter().collect()
 }
 
-/// The outside reads of every member of `workspace` under `root`, from the
-/// `.rs` files in its folder, a nested member's left to it.
+/// The programs another member owns that `sources`, `package`'s files,
+/// name as `<program>.exe` in a string literal.
+pub fn named_programs(
+    workspace: &Workspace,
+    package: &str,
+    sources: &[(String, String)],
+) -> BTreeSet<String> {
+    let others: BTreeSet<&String> = workspace
+        .programs
+        .iter()
+        .filter(|(owner, _)| owner.as_str() != package)
+        .flat_map(|(_, programs)| programs)
+        .collect();
+    sources
+        .iter()
+        .flat_map(|(_, text)| literals(text))
+        .filter_map(|(literal, _)| literal.strip_suffix(".exe"))
+        .filter(|name| others.contains(&(*name).to_owned()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Each member's `runs` declaration that the code contradicts: a program
+/// of another member that it names as `<program>.exe` but does not
+/// declare, and a declared name that is no other member's program, from
+/// each member's sources `sources_of`.
+pub fn undeclared_runs(
+    workspace: &Workspace,
+    sources_of: &BTreeMap<String, Vec<(String, String)>>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let empty = BTreeSet::new();
+    for (package, sources) in sources_of {
+        let declared = workspace.runs.get(package).unwrap_or(&empty);
+        for program in named_programs(workspace, package, sources) {
+            if !declared.contains(&program) {
+                problems.push(format!(
+                    "{package} names {program}.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs"
+                ));
+            }
+        }
+        for program in declared {
+            let owned_elsewhere = workspace
+                .programs
+                .iter()
+                .any(|(owner, programs)| owner != package && programs.contains(program));
+            if !owned_elsewhere {
+                problems.push(format!(
+                    "{package} declares that it runs {program}, which is no other package's program"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Each member's `.rs` files under `root`, nested members' left to them.
 ///
 /// # Errors
 ///
 /// When a folder or a source file cannot be read.
-pub fn reads(root: &Path, workspace: &Workspace) -> Result<Vec<Read>, String> {
-    let mut all = Vec::new();
+pub fn sources(
+    root: &Path,
+    workspace: &Workspace,
+) -> Result<BTreeMap<String, Vec<(String, String)>>, String> {
+    let mut all = BTreeMap::new();
     for (package, dir) in &workspace.dirs {
         let mut sources = Vec::new();
         collect_sources(root, dir, workspace, package, &mut sources)?;
-        let exists = |path: &str| root.join(path).exists();
-        all.extend(reads_of(package, dir, &sources, &exists));
+        all.insert(package.clone(), sources);
     }
     Ok(all)
+}
+
+/// Every member's modules outside its own folder, from `sources`.
+pub fn includes(
+    workspace: &Workspace,
+    sources: &BTreeMap<String, Vec<(String, String)>>,
+) -> Vec<Include> {
+    sources
+        .iter()
+        .flat_map(|(package, files)| includes_of(package, &workspace.dirs[package], files))
+        .collect()
+}
+
+/// The check `ci` and `check` run among the repository checks: every
+/// member's `runs` matches the programs its code names.
+///
+/// # Errors
+///
+/// Each contradiction, or why the workspace could not be read.
+pub fn check_runs(root: &Path, metadata: &Value) -> Result<(), String> {
+    let workspace = Workspace::from_metadata(metadata)?;
+    let problems = undeclared_runs(&workspace, &sources(root, &workspace)?);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
 /// Adds to `sources` the `.rs` files under the folder `dir` of `root` that
@@ -410,30 +532,43 @@ fn collect_sources(
 mod tests {
     use super::*;
 
-    /// A small workspace's metadata: `model`, `core` on it, `app` on
-    /// `core`, `tool` with a development edge to `model`, `leaf` alone, and
-    /// a third-party `serde` that `model` uses.
+    /// A small workspace's metadata: `model`; `core` on it; `app` on
+    /// `core`, with a program; `tool` with a development edge to `model`;
+    /// `gen` with a build edge to `leaf`; `mock`, a program alone; `matrix`,
+    /// which runs `mock` and depends on nothing; and a third-party `serde`
+    /// that `model` uses.
     fn fixture() -> Value {
         let id = |name: &str| format!("path+file:///w/crates/{name}#0.1.0");
-        let member = |name: &str, kinds: &[&str]| {
-            serde_json::json!({
+        let member = |name: &str, targets: &[(&str, &str)], runs: Option<&[&str]>| {
+            let mut package = serde_json::json!({
                 "id": id(name),
                 "name": name,
                 "manifest_path": format!("C:\\w\\crates\\{name}\\Cargo.toml"),
-                "targets": kinds.iter().map(|kind| serde_json::json!({"kind": [kind]})).collect::<Vec<_>>(),
-            })
+                "targets": targets.iter().map(|(kind, target)| serde_json::json!({"kind": [kind], "name": target})).collect::<Vec<_>>(),
+                "metadata": null,
+            });
+            if let Some(runs) = runs {
+                package["metadata"] = serde_json::json!({"verbatim": {"runs": runs}});
+            }
+            package
         };
         let dep = |name: &str, kind: Option<&str>| serde_json::json!({"pkg": id(name), "dep_kinds": [{"kind": kind, "target": null}]});
-        let members = ["model", "core", "app", "tool", "leaf"].map(id);
+        let members = [
+            "model", "core", "app", "tool", "leaf", "gen", "mock", "matrix",
+        ]
+        .map(id);
         serde_json::json!({
             "workspace_root": "C:\\w",
             "workspace_members": members,
             "packages": [
-                member("model", &["lib"]),
-                member("core", &["lib", "test"]),
-                member("app", &["bin"]),
-                member("tool", &["bin"]),
-                member("leaf", &["lib"]),
+                member("model", &[("lib", "model")], None),
+                member("core", &[("lib", "core"), ("test", "t")], None),
+                member("app", &[("bin", "app")], None),
+                member("tool", &[("bin", "tool")], None),
+                member("leaf", &[("lib", "leaf")], None),
+                member("gen", &[("lib", "gen")], None),
+                member("mock", &[("bin", "mockapp")], None),
+                member("matrix", &[("lib", "matrix")], Some(&["mockapp"])),
                 {"id": "registry#serde@1", "name": "serde", "manifest_path": "C:\\cargo\\serde\\Cargo.toml", "targets": []},
             ],
             "resolve": {"nodes": [
@@ -442,6 +577,9 @@ mod tests {
                 {"id": id("app"), "deps": [dep("core", None)]},
                 {"id": id("tool"), "deps": [dep("model", Some("dev"))]},
                 {"id": id("leaf"), "deps": []},
+                {"id": id("gen"), "deps": [dep("leaf", Some("build"))]},
+                {"id": id("mock"), "deps": []},
+                {"id": id("matrix"), "deps": []},
                 {"id": "registry#serde@1", "deps": []},
             ]},
         })
@@ -457,6 +595,13 @@ mod tests {
 
     fn files(paths: &[&str]) -> Vec<String> {
         paths.iter().map(|path| (*path).to_owned()).collect()
+    }
+
+    fn reach(workspace: &Workspace, includes: &[Include], changed: &[&str]) -> Reach {
+        match plan(workspace, includes, &files(changed)) {
+            Plan::Reached(reach) => reach,
+            whole @ Plan::Whole { .. } => panic!("{changed:?} ran everything: {whole:?}"),
+        }
     }
 
     /// A file belongs to the member whose folder holds it, not to one whose
@@ -486,9 +631,9 @@ mod tests {
         assert_eq!(workspace.package_of("crates"), None);
     }
 
-    /// A member's dependents are reached through every member between,
-    /// and through development edges; nothing it depends on is, nor a
-    /// third-party package.
+    /// A member's dependents are reached through every member between, and
+    /// through development and build edges; nothing it depends on is, nor
+    /// a third-party package.
     #[test]
     fn the_reached_set_is_the_seeds_and_their_dependents_by_any_edge() {
         let workspace = workspace();
@@ -497,9 +642,19 @@ mod tests {
             set(&["model", "core", "app", "tool"])
         );
         assert_eq!(workspace.reached(&set(&["core"])), set(&["core", "app"]));
-        assert_eq!(workspace.reached(&set(&["leaf"])), set(&["leaf"]));
+        assert_eq!(workspace.reached(&set(&["leaf"])), set(&["leaf", "gen"]));
         assert_eq!(workspace.reached(&set(&[])), set(&[]));
-        assert_eq!(workspace.libraries, set(&["model", "core", "leaf"]));
+    }
+
+    /// A change to a program reaches the members that declare they run it,
+    /// though no cargo edge joins them (the reviewer's api-matrix case).
+    #[test]
+    fn a_program_reaches_the_members_that_run_it() {
+        let workspace = workspace();
+        assert_eq!(
+            reach(&workspace, &[], &["crates/mock/src/main.rs"]).reached,
+            set(&["mock", "matrix"])
+        );
     }
 
     /// Only the members' manifests are read, and from the workspace root.
@@ -508,12 +663,15 @@ mod tests {
         let workspace = workspace();
         assert_eq!(workspace.dirs["core"], "crates/core");
         assert!(!workspace.dirs.contains_key("serde"));
+        assert_eq!(workspace.programs["mock"], set(&["mockapp"]));
     }
 
-    /// A change to a build setting runs everything; any other change runs
-    /// the packages holding or reading it and their dependents.
+    /// A change to a build setting, or to any file but a member's Rust
+    /// source and manifest, runs everything: a document a test reads, a
+    /// scenario file, a world, a `build-support` module (the reviewer's
+    /// cases).
     #[test]
-    fn a_build_setting_runs_everything_and_a_crate_its_dependents() {
+    fn a_build_setting_or_a_file_no_graph_follows_runs_everything() {
         let workspace = workspace();
         for setting in [
             "Cargo.lock",
@@ -529,104 +687,106 @@ mod tests {
                     &files(&[setting, "crates/leaf/src/lib.rs"])
                 ),
                 Plan::Whole {
-                    because: files(&[setting])
+                    because: vec![Whole::Setting(setting.to_owned())]
                 },
                 "{setting}"
             );
         }
-        let reads = vec![
-            ("sounds".to_owned(), "leaf".to_owned()),
-            ("crates/core/worlds".to_owned(), "tool".to_owned()),
-            ("crates/core/worlds/a.jsonl".to_owned(), "core".to_owned()),
-        ];
-        let Plan::Reached(reach) = plan(
+        for data in [
+            "docs/parity/focus.md",
+            "crates/core/src/features/focus/scenarios/a.scenario",
+            "crates/core/tests/worlds/a.jsonl",
+            "build-support/source_commit.rs",
+            "crates/core/README.md",
+        ] {
+            assert_eq!(
+                plan(&workspace, &[], &files(&[data, "crates/leaf/src/lib.rs"])),
+                Plan::Whole {
+                    because: vec![Whole::NotSource(data.to_owned())]
+                },
+                "{data}"
+            );
+        }
+    }
+
+    /// A member's Rust file and manifest reach it and its dependents, and a
+    /// Rust file another member compiles as a module reaches that member.
+    #[test]
+    fn a_source_reaches_its_member_and_the_members_that_compile_it() {
+        let workspace = workspace();
+        let includes = vec![("crates/core/tests/support.rs".to_owned(), "leaf".to_owned())];
+        let reach = reach(
             &workspace,
-            &reads,
-            &files(&[
-                "crates/core/Cargo.toml",
-                "crates/core/worlds/a.jsonl",
-                "sounds/start.wav",
-                "docs/roadmap.md",
-                "crates/xtask-like/src/lib.rs",
-            ]),
-        ) else {
-            panic!("no build setting changed");
-        };
+            &includes,
+            &["crates/core/Cargo.toml", "crates/core/tests/support.rs"],
+        );
         assert_eq!(
             reach.changed,
             BTreeMap::from([(
                 "core".to_owned(),
-                files(&["crates/core/Cargo.toml", "crates/core/worlds/a.jsonl"])
+                files(&["crates/core/Cargo.toml", "crates/core/tests/support.rs"])
             )])
         );
         assert_eq!(
-            reach.readers,
-            BTreeMap::from([
-                ("leaf".to_owned(), files(&["sounds/start.wav"])),
-                ("tool".to_owned(), files(&["crates/core/worlds/a.jsonl"])),
-            ])
+            reach.includers,
+            BTreeMap::from([("leaf".to_owned(), files(&["crates/core/tests/support.rs"]))])
         );
-        assert_eq!(
-            reach.unread,
-            files(&["docs/roadmap.md", "crates/xtask-like/src/lib.rs"])
-        );
-        assert_eq!(reach.reached, set(&["core", "app", "tool", "leaf"]));
+        assert_eq!(reach.reached, set(&["core", "app", "leaf", "gen"]));
     }
 
-    /// Literals with `../` are found, escapes and other literals skipped,
-    /// and resolved within the root only.
+    /// Only `#[path]` and `include!` literals are modules, resolved from the
+    /// file's folder and kept when outside the member's folder.
     #[test]
-    fn relative_literals_are_found_and_resolved() {
-        let source = r#"let a = "../../sounds"; let b = "plain"; let c = "say \"../x\" then"; let d = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/roadmap.md"); #[path = "../t/s.rs"] mod s; const W: &[u8] = include_bytes!( "../w.wav" );"#;
+    fn a_members_modules_outside_its_folder_are_its_path_and_include_literals() {
+        let source = r#"#[path = "../../core/tests/support.rs"] mod s; include!( "../gen.rs" ); const S: &str = "../../sounds"; #[path = "inner.rs"] mod i; const E: &str = "say \"quoted\"";"#;
         assert_eq!(
-            relative_literals(source),
+            literals(source),
             [
-                ("../../sounds", Base::Package),
-                (r#"say \"../x\" then"#, Base::Package),
-                ("../../docs/roadmap.md", Base::Package),
-                ("../t/s.rs", Base::File),
-                ("../w.wav", Base::File),
+                ("../../core/tests/support.rs", true),
+                ("../gen.rs", true),
+                ("../../sounds", false),
+                ("inner.rs", true),
+                (r#"say \"quoted\""#, false),
             ]
         );
+        let sources = vec![("crates/app/src/main.rs".to_owned(), source.to_owned())];
         assert_eq!(
-            resolve("crates/app", "../../sounds"),
-            Some("sounds".to_owned())
-        );
-        assert_eq!(
-            resolve("crates/app/src", "../../core/./worlds"),
-            Some("crates/core/worlds".to_owned())
+            includes_of("app", "crates/app", &sources),
+            vec![("crates/core/tests/support.rs".to_owned(), "app".to_owned())]
         );
         assert_eq!(resolve("crates/app", "../../.."), None);
     }
 
-    /// A read is kept only when it leaves the package's folder, is not the
-    /// root, and exists, resolved from its own base: a `#[path]` module's
-    /// from the file's folder, a runtime path's from the package's.
+    /// A program named as `<program>.exe` must be declared, and a declared
+    /// program must be another member's.
     #[test]
-    fn a_packages_outside_reads_exist_and_leave_its_folder() {
-        let sources = vec![
+    fn a_member_declares_every_program_it_names_and_only_those() {
+        let workspace = workspace();
+        let source = |text: &str| vec![("f.rs".to_owned(), text.to_owned())];
+        let sources = BTreeMap::from([
+            ("matrix".to_owned(), source(r#"folder.join("mockapp.exe")"#)),
             (
-                "crates/app/src/main.rs".to_owned(),
-                r#"#[path = "../../core/tests/support.rs"] mod s; const S: &str = "../../sounds"; const O: &str = "../app/README.md"; const R: &str = "../.."; const M: &str = "../../missing"; const F: &str = "../../crates/core/x";"#
-                    .to_owned(),
+                "core".to_owned(),
+                source(r#"let a = "mockapp.exe"; let b = "mockapp";"#),
             ),
-        ];
-        let existing = [
-            "crates/core/tests/support.rs",
-            "sounds",
-            "crates/app/README.md",
-            "crates",
-            "crates/core/x",
-            "core/x",
-            "",
-        ];
-        let exists = |path: &str| existing.contains(&path);
+            ("app".to_owned(), source(r#"let own = "app.exe";"#)),
+        ]);
         assert_eq!(
-            reads_of("app", "crates/app", &sources, &exists),
-            vec![
-                ("crates/core/tests/support.rs".to_owned(), "app".to_owned()),
-                ("crates/core/x".to_owned(), "app".to_owned()),
-                ("sounds".to_owned(), "app".to_owned()),
+            undeclared_runs(&workspace, &sources),
+            [
+                "core names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs"
+            ]
+        );
+        let mut workspace = workspace;
+        workspace
+            .runs
+            .insert("app".to_owned(), set(&["app", "nothing"]));
+        assert_eq!(
+            undeclared_runs(&workspace, &sources),
+            [
+                "app declares that it runs app, which is no other package's program",
+                "app declares that it runs nothing, which is no other package's program",
+                "core names mockapp.exe, another package's program, but does not declare it in [package.metadata.verbatim] runs",
             ]
         );
     }

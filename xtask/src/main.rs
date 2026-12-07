@@ -149,6 +149,13 @@ mod ownership;
 mod parity;
 mod plan;
 mod port_list;
+// Every host checks the `runs` declarations; only `check`, on Windows,
+// plans a run from them.
+#[cfg_attr(
+    not(windows),
+    expect(dead_code, reason = "the plan is `check`'s, which is Windows-only")
+)]
+mod reach;
 mod replay;
 mod sealing;
 mod shapes;
@@ -184,8 +191,6 @@ mod nvda;
 mod park;
 #[cfg(windows)]
 mod perf;
-#[cfg(windows)]
-mod reach;
 #[cfg(windows)]
 mod record;
 #[cfg(windows)]
@@ -564,6 +569,9 @@ fn ci_after_metadata(root: &std::path::Path, metadata: Result<&Value, &String>) 
 /// the findings.
 type Finding = (&'static str, Result<(), String>);
 
+/// A repository check's finding, with how long the check took.
+type Timed = (Finding, Duration);
+
 /// The repository checks, which read the sources and documents and build
 /// nothing, each on a thread of its own, for `command_name` (`ci` or
 /// `check`) on the workspace at `root` with its `cargo metadata`: the
@@ -577,12 +585,19 @@ fn repository_checks(
     root: &std::path::Path,
     metadata: Result<&Value, &String>,
 ) -> Vec<&'static str> {
-    type Check<'a> = Box<dyn FnOnce() -> Vec<Finding> + Send + 'a>;
+    type Check<'a> = Box<dyn FnOnce() -> Vec<Timed> + Send + 'a>;
     let one = |name: &'static str, check: fn(&std::path::Path) -> Result<(), String>| -> Check {
-        Box::new(move || vec![(name, check(root))])
+        Box::new(move || vec![timed(name, || check(root))])
     };
     let checks: Vec<Check> = vec![
         Box::new(move || tiers_and_determinism(root, metadata)),
+        Box::new(move || {
+            vec![timed("the programs each package runs", || {
+                metadata
+                    .map_err(Clone::clone)
+                    .and_then(|metadata| reach::check_runs(root, metadata))
+            })]
+        }),
         one("waits in test code", waits::check),
         one("UIA cached reads through shapes", shapes::check),
         one("pure owners' names", ownership::check),
@@ -609,17 +624,8 @@ fn repository_checks(
         }),
     ];
     let started = Instant::now();
-    let ended: Vec<(Vec<Finding>, Duration)> = std::thread::scope(|scope| {
-        let running: Vec<_> = checks
-            .into_iter()
-            .map(|check| {
-                scope.spawn(move || {
-                    let started = Instant::now();
-                    let findings = check();
-                    (findings, started.elapsed())
-                })
-            })
-            .collect();
+    let ended: Vec<Vec<Timed>> = std::thread::scope(|scope| {
+        let running: Vec<_> = checks.into_iter().map(|check| scope.spawn(check)).collect();
         running
             .into_iter()
             .map(|thread| match thread.join() {
@@ -629,13 +635,11 @@ fn repository_checks(
             .collect()
     });
     let mut failed = Vec::new();
-    for (findings, took) in ended {
-        for (name, result) in findings {
-            println!("xtask {command_name}: {name} ({:.1} s)", took.as_secs_f64());
-            if let Err(error) = result {
-                eprintln!("xtask {command_name}: step failed: {name}\n{error}");
-                failed.push(name);
-            }
+    for ((name, result), took) in ended.into_iter().flatten() {
+        println!("xtask {command_name}: {name} ({:.1} s)", took.as_secs_f64());
+        if let Err(error) = result {
+            eprintln!("xtask {command_name}: step failed: {name}\n{error}");
+            failed.push(name);
         }
     }
     println!(
@@ -647,11 +651,10 @@ fn repository_checks(
 
 /// The crate tiers over `metadata`, then the determinism rule over the
 /// crates they cover, which only the graph the tier check read names.
-fn tiers_and_determinism(
-    root: &std::path::Path,
-    metadata: Result<&Value, &String>,
-) -> Vec<Finding> {
+fn tiers_and_determinism(root: &std::path::Path, metadata: Result<&Value, &String>) -> Vec<Timed> {
+    let started = Instant::now();
     let tiers = metadata.map_err(Clone::clone).and_then(tiers::check);
+    let took = started.elapsed();
     match tiers {
         Ok((covered, offences)) => {
             let tiers = if offences.is_empty() {
@@ -663,15 +666,21 @@ fn tiers_and_determinism(
                 ))
             };
             vec![
-                ("crate tiers", tiers),
-                (
-                    "determinism of the crates on a reducer's path",
-                    ownership::determinism(root, &covered),
-                ),
+                (("crate tiers", tiers), took),
+                timed("determinism of the crates on a reducer's path", || {
+                    ownership::determinism(root, &covered)
+                }),
             ]
         }
-        Err(error) => vec![("crate tiers", Err(error))],
+        Err(error) => vec![(("crate tiers", Err(error)), took)],
     }
+}
+
+/// `check`'s finding under `name`, with how long it took.
+fn timed(name: &'static str, check: impl FnOnce() -> Result<(), String>) -> Timed {
+    let started = Instant::now();
+    let result = check();
+    ((name, result), started.elapsed())
 }
 
 /// Runs each of `steps` in turn as `command_name`'s, through `run`, which
