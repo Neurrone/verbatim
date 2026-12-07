@@ -83,7 +83,7 @@ fn in_front(replay: &Replay, at: u64) -> NodeWindow {
     let front = front.expect("it was recorded").expect("a window");
     let facts = server.window(at, front).expect("it was recorded");
     let process = server.process(at, facts.pid).expect("it was recorded");
-    let program = verbatim_reader_rules_rewrite::world::program(process);
+    let program = verbatim_reader_rules_rewrite::world::program(&process);
     let handle = WindowHandle(front.0);
     NodeWindow {
         handle,

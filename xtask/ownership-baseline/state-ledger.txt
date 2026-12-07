@@ -141,15 +141,14 @@ State::Finishing.node: KeptNode -- owner the node say-all read
 State::Finishing.spoken: BTreeMap<UtteranceId, Ticket> -- handle the tickets of say-all's utterances not yet spoken
 
 ## crates/verbatim-core-rewrite/src/machinery/applications.rs
-Applications.by_process: BTreeMap<Pid, Application> -- owner each application the listener told of, by its process
+Applications.by_key: BTreeMap<ProcessKey, Application> -- owner each application the listener told of, by its program's key
 Applications._not_send: NotSend -- handle
-Application.process: ProcessKey -- owner which run of its process it is
 Application.backends: BTreeMap<WindowHandle, Verdict> -- cache-of-application-data each window's API verdict, from its probe
 Verdict.by: Backend -- cache-of-application-data
 Verdict.at: Time -- cache-of-application-data
 Job.0: Told -- owner
 Told::Started.0: ProcessKey -- owner
-Told::Exited.0: Pid -- owner
+Told::Exited.0: ProcessKey -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/commands.rs
 Command.name: CommandName -- configuration
@@ -257,15 +256,12 @@ Defect::DecidedLate.1: Option<WaitPoint> -- owner
 Driver.cx: Cx -- owner
 Driver.jobs: Vec<Running> -- owner
 Shared.core: Core -- owner
-Shared.programs: BTreeMap<Pid, Told> -- ordered-snapshot the listener's apps
 Shared.notices: Receiver<Notice> -- handle
 Shared.check: check::Next -- owner
 Shared.wake_at: Option<Time> -- own-outbound-record
 Shared.effects: Vec<Effect> -- owner
 Shared.disturbs: bool -- configuration
 Shared.calls: u32 -- owner
-Told.key: ProcessKey -- ordered-snapshot the listener's record of the process, as it told it
-Told.name: AppName -- ordered-snapshot the listener's record of the program's name, parsed once as it told it
 
 ## crates/verbatim-core-rewrite/src/machinery/driver/check.rs
 Next::Due._timer: Due -- handle
@@ -275,7 +271,7 @@ Next::Start.0: Job -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/event.rs
 Event.kind: EventKind -- owner an event as told: what happened
-Event.program: Program -- owner an event as told: the program whose object it names
+Event.program: ProcessKey -- owner an event as told: the program whose object it names
 Event.window: TellWindow -- owner an event as told: the window it is judged by
 Event.at: Time -- owner an event as told: when its reader received it
 Event.cached: PropertyValues -- owner an event as told: the values cached with it
@@ -360,7 +356,7 @@ Kind::Event.0: RequestNumber -- owner
 Kind::Event.1: Option<MergeKey> -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/links.rs
-Peer::Outpost.0: Pid -- owner
+Peer::Outpost.0: ProcessRun -- owner
 Owner::Front.0: Deliver<()> -- request-table
 Owner::Call.0: Deliver<Job> -- request-table
 Owner::Watch.0: Each -- request-table
@@ -371,11 +367,11 @@ Owner::Desktop.0: PeerGeneration -- owner
 Owner::Filters.0: PeerGeneration -- owner
 Out.owner: Owner -- request-table
 Out._names: Names -- handle
-Out.program: Option<Program> -- request-table
+Out.program: Option<ProcessKey> -- request-table
 Out.window: Option<NodeWindow> -- request-table
 Out.sent: Time -- request-table
 Out.due: Option<Due> -- request-table
-About.program: Program -- request-table
+About.program: ProcessKey -- request-table
 About.window: NodeWindow -- request-table
 Life::Heard.0: Due -- handle
 Life::Probed.0: RequestNumber -- owner
@@ -393,7 +389,7 @@ Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
 Kind::Speech.stack: Option<Stack> -- own-outbound-record the profile stack the speech process was last told
 Kind::Listener.filters: Option<Filters> -- own-outbound-record
-Kind::Outpost.0: Pid -- owner
+Kind::Outpost.0: ProcessRun -- owner
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Starting.due: Option<Due> -- handle
 State::Up.0: Generation -- owner
@@ -413,7 +409,7 @@ Peers._not_send: NotSend -- handle
 Job.0: Became -- owner
 Became::Ended.0: Peer -- owner
 Became::Ended.1: PeerGeneration -- owner the generation of the reader that ended
-Became::Gone.0: Pid -- owner
+Became::Gone.0: ProcessRun -- owner
 Became::WaitedOut.0: Peer -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/queue.rs
@@ -465,8 +461,6 @@ Read.changed: bool -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/settings.rs
 ProfileName.0: String -- owner the value of a profile's name
-AppName::Told.0: Executable -- owner the value of a told program's name
-Executable.0: String -- owner the value of an executable's name, lower-cased
 Stack.0: Vec<ProfileName> -- owner the value of the profile stack as derived at one moment, newest first
 Hold::Held.names: Vec<AppName> -- owner the program names of the last focus line outside Verbatim's own program, in force while the focus is in it
 Hold::Held.say_all: bool -- owner whether say-all read as the focus entered Verbatim's own program
@@ -1161,13 +1155,14 @@ Desktop.registered: bool -- owner
 Workers.check: Slot -- handle
 Workers.reading: Slot -- handle
 Workers.probes: BTreeMap<WindowHandle, Probe> -- cache-of-application-data
-ListenedApp.created: Option<u64> -- cache-of-application-data
+ListenedApp.key: ProcessKey -- cache-of-application-data the run of the process the record is of, read once as it is made
 ListenedApp.workers: Option<Workers> -- owner
 Listener.reader: Reader<E> -- owner
 Listener.registering: Slot -- handle
 Listener.waiting: BTreeMap<RequestNumber, (Slot, Run<E>)> -- request-table
 Listener.desktop: Option<Desktop> -- owner
 Listener.apps: BTreeMap<Pid, ListenedApp> -- owner
+Listener.watched: BTreeSet<ProcessRun> -- owner the runs Core had it watch whose exits it has not told
 Listener.pending: Pending<HeldEvent> -- owner
 
 ## crates/verbatim-listener-logic/src/kept.rs
@@ -1333,9 +1328,9 @@ PeerGeneration.0: RequestNumber -- owner
 Object.id: Id -- owner
 Object.window: Option<NodeWindow> -- cache-of-application-data
 Object.of: PeerGeneration -- owner
-Object.program: Option<Program> -- owner
+Object.program: Option<ProcessKey> -- owner
 Sent.id: Id -- owner
-Sent.window: Option<NodeWindow> -- cache-of-application-data
+Sent.window: Option<Box<NodeWindow>> -- cache-of-application-data
 Form::Sent.0: Sent -- owner
 Form::Held.0: Arc<Object> -- handle
 Reference.0: Form -- owner
@@ -1348,6 +1343,7 @@ RequestNumber.0: NonZeroU64 -- owner
 ToPeer::Ask.0: Ask -- owner
 ToPeer::Cancel.0: Cancel -- owner
 ToPeer::Ack.0: HeldView -- owner
+ToPeer::Watch.0: NonEmpty<ProcessRun> -- owner
 Ask.number: RequestNumber -- owner
 Ask.due: Bound -- owner
 Ask.held: HeldView -- owner
@@ -1355,21 +1351,36 @@ Ask.ask: Asked -- owner
 Bound::At.0: Time -- owner
 Asked::Batch.0: Batch -- owner
 Asked::Serve.0: Role -- owner
-Role::Outpost.0: Pid -- owner
-Program.0: Pid -- owner
+Role::Outpost.0: ProcessRun -- owner
 Cancel.cancelled: Vec<(RequestNumber, CancelReason)> -- owner
 Cancel.held: HeldView -- owner
 HeldView.handled: Handled -- owner
 HeldView.ids: BTreeSet<Id> -- owner
 Handled::Through.0: Position -- owner
-ProcessKey.pid: Pid -- owner
-ProcessKey.created: Option<u64> -- owner
-Running::Opened.created: u64 -- cache-of-application-data
-Running::Opened.identity: String -- cache-of-application-data
 
 ## crates/verbatim-model/src/peer/position.rs
 Position.0: NonZeroU64 -- owner
 Counted.0: Handled -- owner
+
+## crates/verbatim-model/src/peer/program.rs
+ProcessRun.pid: Pid -- owner
+ProcessRun.created: u64 -- owner
+ProcessKey::Run.0: ProcessRun -- owner
+ProcessKey::Unopenable.0: Pid -- owner
+Executable.0: String -- owner the value of an executable's name, lower-cased
+AppName::Read.0: Executable -- owner the value of a read program's name
+Program.key: ProcessKey -- owner
+Program.name: AppName -- owner
+ServedBy::Process.0: ProcessKey -- owner
+ProgramOf::Owner.0: Program -- cache-of-application-data
+NodeWindow.handle: WindowHandle -- cache-of-application-data
+NodeWindow.top_level: WindowHandle -- cache-of-application-data
+NodeWindow.root_owner: WindowHandle -- cache-of-application-data
+NodeWindow.process: ServedBy -- cache-of-application-data
+NodeWindow.program: ProgramOf -- cache-of-application-data
+NodeWindow.thread: u32 -- cache-of-application-data
+NodeWindow.desktop: bool -- cache-of-application-data
+NonEmpty.0: Vec<T> -- owner
 
 ## crates/verbatim-model/src/peer/step.rs
 Read.subject: batch::Subject -- owner what a read is about
@@ -1623,7 +1634,7 @@ Crew.effects: Vec<Effect<E>> -- owner
 ## crates/verbatim-reader-rules-rewrite/src/event.rs
 About.kind: EventKind -- owner
 About.process: Pid -- owner
-About.running: Option<Running> -- cache-of-application-data
+About.program: Option<Program> -- cache-of-application-data
 About.thread: Option<NonZeroU32> -- owner
 About.at: Time -- owner
 About.hung: Option<Box<AcceptanceFacts>> -- cache-of-application-data
@@ -1678,7 +1689,7 @@ Effect::Job.2: Names<E> -- handle
 Effect::End.0: WorkerId -- handle
 Effect::End.1: Outcome<E> -- owner
 Effect::Abandon.0: WorkerId -- handle
-Effect::Await.0: ProcessKey -- owner
+Effect::Await.0: ProcessRun -- owner
 Effect::Log.0: &'static str -- owner
 Reader.ids: Ids<E> -- owner
 Reader.stalled: bool -- owner

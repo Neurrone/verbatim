@@ -1198,7 +1198,6 @@ pub enum Missing {
 
 /// One step's outcome.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-#[expect(clippy::large_enum_variant, reason = "nearly every step is done")]
 pub enum StepOutcome {
     /// Its answer.
     Done(Done),

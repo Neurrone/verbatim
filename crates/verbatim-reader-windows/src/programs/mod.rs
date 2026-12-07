@@ -50,7 +50,7 @@ impl Programs for Remote {
         while let Some(next) = next(platform, &mut segment) {
             match next {
                 Next::Calls(place) => segment.run_calls(platform, place),
-                Next::Program(ran) => answer(platform, &mut segment, ran),
+                Next::Program(ran) => answer(platform, &mut segment, *ran),
             }
         }
     }
@@ -95,7 +95,7 @@ pub enum Next<M: Programs> {
     /// Runs its steps by calls up to and through this place in its batch.
     Calls(usize),
     /// Takes what a program read.
-    Program(Ran<M>),
+    Program(Box<Ran<M>>),
 }
 
 /// What a program read of steps from `first` through `last`, places in the
@@ -234,12 +234,12 @@ fn plan_and_run<M: Programs>(
     if matches!(step.op, Op::Select(_)) && !segment.may_act(platform) {
         return Some(Next::Calls(first));
     }
-    Some(Next::Program(plan.run(
+    Some(Next::Program(Box::new(plan.run(
         platform,
         cache,
         last,
         (of, &element),
-    )))
+    ))))
 }
 
 /// The subject of a step a program may run, if it is one.

@@ -267,17 +267,9 @@ impl Rig {
                         self.asked.push((to, ask.number));
                         format!("ask {peer} {what}")
                     }
-                    ToPeer::Cancel(cancel) => {
-                        let reasons = cancel.cancelled.iter().map(|(_, reason)| reason);
-                        let reasons: Vec<_> = reasons.map(|it| format!("{it:?}")).collect();
-                        format!("cancel {peer} {}", reasons.join(" "))
-                    }
+                    ToPeer::Cancel(cancel) => format!("cancel {peer} {}", reasons(&cancel)),
                     ToPeer::Ack(_) => format!("ack {peer}"),
-                    ToPeer::Watch(runs) => {
-                        let runs = runs.items().iter();
-                        let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
-                        format!("watch {peer} {}", runs.collect::<Vec<_>>().join(", "))
-                    }
+                    ToPeer::Watch(runs) => format!("watch {peer} {}", watched(runs.items())),
                 }
             }
             Effect::ClosePipe(peer) => format!("close {}", self.name(peer)),
@@ -874,6 +866,20 @@ fn changed() -> Outcome {
 }
 
 /// What `asked` opens or changes of the watch on the desktop.
+/// Why each request a cancel names was cancelled.
+fn reasons(cancel: &verbatim_model::peer::Cancel) -> String {
+    let reasons = cancel.cancelled.iter().map(|(_, reason)| reason);
+    let reasons: Vec<_> = reasons.map(|it| format!("{it:?}")).collect();
+    reasons.join(" ")
+}
+
+/// The runs a listener is to watch, as a test names them.
+fn watched(runs: &[ProcessRun]) -> String {
+    let runs = runs.iter();
+    let runs = runs.map(|run| format!("{} created {}", run.pid.0, run.created));
+    runs.collect::<Vec<_>>().join(", ")
+}
+
 fn of_desktop(asked: &Asked) -> Option<&Followed> {
     let Asked::Batch(batch) = asked else {
         return None;

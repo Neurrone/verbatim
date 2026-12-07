@@ -113,7 +113,7 @@ impl Object {
 struct Sent {
     id: Id,
     /// None in a question, whose reader knows it.
-    window: Option<NodeWindow>,
+    window: Option<Box<NodeWindow>>,
 }
 
 #[derive(Clone)]
@@ -137,7 +137,7 @@ impl From<Reference> for Sent {
     fn from(reference: Reference) -> Self {
         Self {
             id: reference.id(),
-            window: reference.window(),
+            window: reference.window().map(Box::new),
         }
     }
 }
@@ -156,7 +156,7 @@ impl Reference {
     #[must_use]
     pub fn window(&self) -> Option<NodeWindow> {
         match &self.0 {
-            Form::Sent(sent) => sent.window.clone(),
+            Form::Sent(sent) => sent.window.as_deref().cloned(),
             Form::Held(object) => object.window.clone(),
         }
     }
@@ -223,9 +223,12 @@ impl<K> IdRef<K> {
     /// A reference as a reader sends it, with its object's nearest window.
     /// Only a reader makes one (`xtask/src/sealing.rs`).
     #[must_use]
-    pub const fn sent(id: Id, window: Option<NodeWindow>) -> Self {
+    pub fn sent(id: Id, window: Option<NodeWindow>) -> Self {
         Self {
-            reference: Reference(Form::Sent(Sent { id, window })),
+            reference: Reference(Form::Sent(Sent {
+                id,
+                window: window.map(Box::new),
+            })),
             kind: PhantomData,
         }
     }

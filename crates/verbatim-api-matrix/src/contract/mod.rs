@@ -66,7 +66,7 @@ impl Programs for Contract {
         while let Some(next) = programs::next(platform, &mut segment) {
             match next {
                 Next::Calls(place) => segment.run_calls(platform, place),
-                Next::Program(ran) => compare(platform, &mut segment, ran, &mut seen),
+                Next::Program(ran) => compare(platform, &mut segment, *ran, &mut seen),
             }
         }
     }

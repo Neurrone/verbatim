@@ -560,7 +560,7 @@ impl Platform for WorldPlatform {
     fn program(&mut self, process: Pid) -> Option<Program> {
         let Pid(pid) = process;
         let process = self.read(|server, now| server.process(now, pid)).ok()?;
-        (process.event == ProcessEvent::Start).then(|| program(process))
+        (process.event == ProcessEvent::Start).then(|| program(&process))
     }
 
     fn ancestor(&mut self, window: WindowHandle, which: Ancestor) -> Option<WindowHandle> {
@@ -701,7 +701,7 @@ impl Platform for WorldPlatform {
     clippy::panic,
     reason = "a broken process record means the recording is broken, which must fail the replay loudly"
 )]
-pub fn program(process: verbatim_world::format::Process) -> Program {
+pub fn program(process: &verbatim_world::format::Process) -> Program {
     let pid = Pid(process.pid);
     match (process.refused, process.created) {
         (None, Some(created)) => Program {
@@ -752,17 +752,17 @@ mod tests {
             }),
             name: AppName::of("app"),
         };
-        assert_eq!(program(process(None, Some(9))), opened);
+        assert_eq!(program(&process(None, Some(9))), opened);
         let refused = Program {
             key: ProcessKey::Unopenable(Pid(7)),
             name: AppName::NotRead,
         };
-        assert_eq!(program(process(Some(-5), None)), refused);
+        assert_eq!(program(&process(Some(-5), None)), refused);
     }
 
     #[test]
     #[should_panic(expected = "pid: 7")]
     fn a_process_neither_refused_nor_given_its_creation_time_is_a_broken_record() {
-        let _ = program(process(None, None));
+        let _ = program(&process(None, None));
     }
 }
