@@ -30,6 +30,8 @@ the subagent's context with what it does not need. Read parity entries and
 NVDA or design sections with
 `python -I tools/entry.py <file> "<name>"`.
 
+The brief also says: make independent read-only calls (greps, reads, listings) together in one turn, never one after another, because every turn re-reads the whole context, and a session's read-only turns one after another re-read 462 M tokens (Dickson, 2026-12-07).
+
 ## Steps 1 to 4
 
 `CLAUDE.md`, "How work is done", for this task, each answered in a line or
