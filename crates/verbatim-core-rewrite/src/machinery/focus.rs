@@ -935,7 +935,7 @@ fn api_at_first_turn(cx: &mut Cx, event: &Event, window: WindowHandle) -> Option
         return Some(backend);
     }
     let process = event.program().process();
-    if let Some(backend) = cx.decide(standing_on, (process, window)) {
+    if let Some(backend) = cx.decide(standing_on, &(process, window)) {
         return Some(backend);
     }
     let probe = event.checked().and_then(|checked| checked.probe);

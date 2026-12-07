@@ -191,7 +191,7 @@ mod sim {
     fn a_decision_is_made_at_the_first_turn_and_never_carried() {
         let nothing: fn(&Cx) = |_cx| ();
         let decide: fn(&Cx) = |cx| {
-            let _ = cx.decide(told_and, 0);
+            let _ = cx.decide(told_and, &0);
         };
         assert_eq!(defects(decide, true, nothing, 1), []);
         let late = defects(nothing, true, decide, 1);

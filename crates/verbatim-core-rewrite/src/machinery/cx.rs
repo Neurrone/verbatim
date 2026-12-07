@@ -219,13 +219,8 @@ impl Cx {
     /// does not log it (design.md, "Core's queue and its async rules", rule
     /// 4). A decision after a wait is a defect.
     #[track_caller]
-    #[cfg_attr(
-        not(feature = "sim"),
-        expect(clippy::needless_pass_by_value, reason = "the simulator keeps it")
-    )]
-    pub fn decide<A, T, F>(&self, read: F, of: A) -> T
+    pub fn decide<A, T, F>(&self, read: F, of: &A) -> T
     where
-        A: fmt::Debug + Send + 'static,
         T: Readable,
         F: Fn(&Core, &A) -> T + Copy + 'static,
     {
@@ -235,7 +230,7 @@ impl Cx {
         self.with(false, |shared| {
             #[cfg(feature = "sim")]
             shared.check_decided(at);
-            read(&shared.core, &of)
+            read(&shared.core, of)
         })
     }
 

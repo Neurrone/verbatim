@@ -401,7 +401,11 @@ impl Shared {
         &mut self,
         at: &'static std::panic::Location<'static>,
     ) {
-        let point = self.core.queue.front().and_then(|front| front.point());
+        let point = self
+            .core
+            .queue
+            .front()
+            .and_then(super::super::queue::Front::point);
         if point.is_some() {
             self.log(Decision::Defect(Defect::DecidedLate(at, point)));
         }
