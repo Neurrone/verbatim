@@ -277,24 +277,30 @@ const FIRST_EVENT: [&str; 5] = [
     "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
     "Started(1)",
     "Started(2)",
-    "sent 10 process 8120",
+    "sent 10 process 8120 created 1",
     "Gave(1, Check)",
 ];
 
-/// Each effect: a message by its request's number and what it is, a
-/// process by its id, and any other effect as its `Debug` text.
+/// Each effect: a message by its request's number and what it is, an
+/// event by its kind and when it was heard, a process by its id and
+/// creation, and any other effect as its `Debug` text.
 fn shape(did: &[Did]) -> Vec<String> {
     let did = did.iter().map(|did| match did {
         Did::Sent(answer) => {
             let part = match &answer.part {
                 Part::Item {
-                    item: Item::Event(_),
+                    item: Item::Event(tell),
                     ..
-                } => "event".to_owned(),
+                } => format!("event {:?} at {}", tell.kind, tell.at.0),
                 Part::Item {
-                    item: Item::Process { pid, .. },
+                    item: Item::Process { pid, running },
                     ..
-                } => format!("process {}", pid.0),
+                } => match running {
+                    Running::Opened { created, .. } => {
+                        format!("process {} created {created}", pid.0)
+                    }
+                    Running::Unopenable => format!("process {} unopenable", pid.0),
+                },
                 Part::Item {
                     item: Item::ProcessExited { pid },
                     ..
@@ -406,8 +412,8 @@ fn the_desktops_follow_is_updated_in_place() {
         shape(&served.bench.did()),
         [
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120",
-            "sent 10 event"
+            "sent 10 process 8120 created 1",
+            "sent 10 event SystemCaret at 0"
         ]
     );
     served.cancel(10, CancelReason::Withdrawn);
@@ -615,7 +621,7 @@ fn a_windows_owner_is_told_before_the_first_answer_that_names_it() {
         "Awaits(ProcessKey { pid: Pid(9000), created: Some(1) })",
         "Started(1)",
         "Started(2)",
-        "sent 10 process 9000",
+        "sent 10 process 9000 created 1",
         "Gave(1, Check)",
     ]);
     served.send(2, vec![change(KINDS)]);
@@ -741,7 +747,7 @@ fn a_probe_of_one_window_decides_no_others() {
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "Started(1)",
             "Started(2)",
-            "sent 10 process 8120",
+            "sent 10 process 8120 created 1",
             "Gave(1, Check)",
             "Gave(1, Check)"
         ]
@@ -758,27 +764,28 @@ fn an_event_of_a_process_that_has_ended_is_not_told_as_the_next_ones() {
     let mut served = Served::following(&[]);
     served.uia(EventKind::UiaFocus);
     served.process.1 = Some(running(2));
+    served.now = 100;
     served.uia(EventKind::UiaFocus);
     served.work();
     // The first process is told, then its exit and the next one's start; the
-    // one event told comes after them, as the next process's.
+    // one event told comes after them, the next process's, heard at 100.
     assert_eq!(
         shape(&served.bench.did()),
         [
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "Started(1)",
             "Started(2)",
-            "sent 10 process 8120",
+            "sent 10 process 8120 created 1",
             "Gave(1, Check)",
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(2) })",
             "Started(3)",
             "Started(4)",
             "sent 10 exited 8120",
-            "sent 10 process 8120",
+            "sent 10 process 8120 created 2",
             "Ended(2)",
             "Gave(3, Check)",
             "Gave(1, Release(0, 1))",
-            "sent 10 event",
+            "sent 10 event UiaFocus at 100",
             "Ended(1)"
         ]
     );
@@ -801,7 +808,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "Started(1)",
             "Started(2)",
-            "sent 10 process 8120",
+            "sent 10 process 8120 created 1",
             "Gave(1, Check)",
             "Gave(1, Check)",
             "Gave(1, Check)"
@@ -1020,7 +1027,7 @@ fn a_foreground_that_never_comes_is_told_after_its_wait() {
         rest,
         [
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120"
+            "sent 10 process 8120 created 1"
         ]
     );
     served.now = FOREGROUND_HOLD_US;
@@ -1058,7 +1065,7 @@ fn a_held_event_is_told_with_what_is_in_front_as_it_is_released() {
         // Notepad's process is told as the first event names it.
         let process = [
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120",
+            "sent 10 process 8120 created 1",
         ];
         assert_eq!(judged(&mut served, &process), []);
         if by_event {
@@ -1085,7 +1092,7 @@ fn no_other_input_ends_a_hold_by_time() {
         rest,
         [
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120",
+            "sent 10 process 8120 created 1",
             "sent 2 final"
         ]
     );
@@ -1126,7 +1133,7 @@ fn a_repeated_focus_sees_the_element_of_the_one_before() {
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
             "Started(1)",
             "Started(2)",
-            "sent 10 process 8120",
+            "sent 10 process 8120 created 1",
             "Gave(1, Check)",
             "Gave(1, Check)"
         ]
@@ -1246,10 +1253,10 @@ fn an_element_belongs_to_the_process_its_event_came_from() {
         "Awaits(ProcessKey { pid: Pid(7000), created: Some(1) })",
         "Started(1)",
         "Started(2)",
-        "sent 10 process 7000",
+        "sent 10 process 7000 created 1",
         "Gave(1, Check)",
         "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-        "sent 10 process 8120",
+        "sent 10 process 8120 created 1",
     ]));
     served.send(2, vec![read(&token)]);
     assert_eq!(served.bench.did(), [Did::Gave(READING, Given::Steps(2))]);
@@ -1345,7 +1352,7 @@ fn a_popups_end_is_told_once_its_window_has_gone() {
         rest,
         [
             "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-            "sent 10 process 8120"
+            "sent 10 process 8120 created 1"
         ]
     );
     served.msaa(EventKind::Alert, gone, NOTEPAD);
@@ -1365,7 +1372,7 @@ fn a_windows_own_show_is_told_of_the_one_in_front() {
     };
     let told = served.tell(&[
         "Awaits(ProcessKey { pid: Pid(8120), created: Some(1) })",
-        "sent 10 process 8120",
+        "sent 10 process 8120 created 1",
     ]);
     assert_eq!(text(&told.object), text(&Told::Msaa(ids)));
     served.object(EventKind::Show, (TERMINAL, -2), NOTEPAD);
