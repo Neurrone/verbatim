@@ -164,8 +164,9 @@ runtime id, else by its node, which the outpost meets by NVDA's equality.
 
 A UI Automation focus becomes the focus job, `focus::Job`, which runs NVDA's
 order: it judges whether the element is native (`isNativeUIAElement`) once,
-at its first turn, as NVDA judges it once as the event arrives: its window's
-class, else the verdict standing, read with `Cx::decide`, else the tell's
+at its first turn, where NVDA judges it as the event arrives
+([parity](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backends.md#when-a-focuss-window-is-judged),
+pending): its window's class, else the verdict standing, read with `Cx::decide`, else the tell's
 probe, which is written, and a focus with no window is not; an MSAA focus's
 job judges its window the same way, probing it when nothing judges it; it
 judges the event against the last focus accepted, writing nothing; reads the element with `Cx::read_event`, its walk
@@ -600,9 +601,8 @@ same argument. Each closure is a function of its own, so a job that reads a fact
 in two places names the function in both, as in `cx.read(Core::now)`.
 
 `Cx::decide` reads as `Cx::read_for` does, for a decision a job makes at its
-first turn, such as the focus job's judgement of its window's API: it is the
-job's own input from then on and is not kept, and one made after a wait is the
-defect `Defect::DecidedLate`.
+first turn, such as the focus job's judgement of its window's API, which
+rule 4 of the design's "Core's queue and its async rules" governs.
 
 `Driver::disturbing` has each "run what's pending" also run a job that
 changes the records a paused job may have read

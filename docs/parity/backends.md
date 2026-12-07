@@ -12,6 +12,16 @@ What users hear: on a busy machine, an ancestor whose probe times out is read fr
 
 **Approved** (Dickson, 2026-10-20, 2026-10-30 and 2026-11-27).
 
+### When a focus's window is judged
+
+NVDA judges whether a focus's window is UI Automation's once, as the event arrives and before it is queued: a UI Automation focus by `isNativeUIAElement` on its UI Automation thread (`UIAHandler/__init__.py` 887), an MSAA focus by `isUIAWindow` in `processFocusWinEvent` (`IAccessibleHandler/__init__.py` 577, before `queueEvent` at 782), each against the verdict standing then ([The UIA provider probe](#the-uia-provider-probe)).
+
+Verbatim: the focus job judges it once, at its first turn in Core's queue, against the verdict standing then (`api_at_first_turn`, `machinery/focus.rs`), so a verdict that stood as the focus was told can end while the job waits behind earlier ones. The listener's probe stands for the same half second, so a UI Automation focus told inside it carries no probe, and with no verdict standing at the job's turn it is judged not native and dropped. An MSAA focus with none asks for a probe of its own.
+
+What users hear: moving quickly through a list in a UI Automation window, a focus told just before its window's verdict ends, whose job starts just after, is not announced. NVDA says it, as "beta 2 of 4"; Verbatim says nothing. The fix that matches NVDA judges the window as the tell arrives, as the queue judges its class (`dropped_on_arrival`), and waits for Dickson's ruling.
+
+**Pending**: built with no recorded decision.
+
 ### UIA timeouts
 
 NVDA leaves UI Automation's transaction timeout at its default of 20 seconds, and its flusher thread speaks a focus's full ancestry when an application resumes from any hang ([Main loop and watchdog](../nvda/main-loop-and-watchdog.md), "What a live capture shows").

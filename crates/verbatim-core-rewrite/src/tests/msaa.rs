@@ -464,9 +464,8 @@ fn a_verdict_stands_from_its_probes_start() {
 }
 
 /// A verdict that ends while a UI Automation focus's read waits judged the
-/// focus native at the job's first turn, as NVDA judges it once as the
-/// event arrives: the job's decision stands across the wait, and the focus
-/// is committed.
+/// focus native at the job's first turn: the job's decision stands across
+/// the wait, and the focus is committed.
 #[test]
 fn a_verdict_that_ends_while_a_focus_is_read_judged_it_for_the_whole_job() {
     let (mut rig, follow) = rig();
@@ -807,12 +806,10 @@ fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
 }
 
-/// An MSAA focus judged MSAA as it arrives, by the verdict standing then,
-/// is taken though that verdict ends while its walk is read: NVDA judges
-/// the window once, as the event arrives (`IAccessibleHandler/__init__.py`
-/// 576 to 582).
+/// An MSAA focus judged MSAA at its job's first turn, by the verdict
+/// standing then, is taken though that verdict ends while its walk is read.
 #[test]
-fn an_msaa_focus_is_judged_as_it_arrives_though_its_verdict_ends_during_its_walk() {
+fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_during_its_walk() {
     let (mut rig, follow) = rig();
     told_of(&mut rig, follow).nothing();
     assert_eq!(
@@ -839,11 +836,11 @@ fn an_msaa_focus_is_judged_as_it_arrives_though_its_verdict_ends_during_its_walk
     );
 }
 
-/// A UI Automation focus judged native as it arrives asks the program for
-/// its focus when its completion fails, though the verdict that judged it
-/// ended while the completion waited.
+/// A UI Automation focus judged native at its job's first turn asks the
+/// program for its focus when its completion fails, though the verdict that
+/// judged it ended while the completion waited.
 #[test]
-fn a_ui_automation_focus_whose_completion_fails_is_judged_as_it_arrived() {
+fn a_ui_automation_focus_whose_completion_fails_keeps_its_first_turns_judgement() {
     let (mut rig, follow) = rig();
     told_of(&mut rig, follow).nothing();
     assert_eq!(

@@ -924,9 +924,9 @@ pub(in crate::machinery) fn dropped_on_arrival(tell: &Tell) -> bool {
 }
 
 /// The API of a focus's window, judged once, at the focus job's first turn,
-/// as NVDA judges it once, as the event arrives, and never again in its
-/// handling (`isNativeUIAElement` at `UIAHandler/__init__.py` 887;
-/// `IAccessibleHandler/__init__.py` 576 to 582): the window's class, else
+/// and never again in its handling, where NVDA judges it as the event
+/// arrives (`docs/parity/backends.md`, "When a focus's window is judged",
+/// pending): the window's class, else
 /// the verdict standing, else the tell's probe of the window, which is
 /// written as the verdict; `None` when none decides. The verdict read is the
 /// job's decision, its own input from then on ([`Cx::decide`]).
