@@ -79,7 +79,9 @@ is not fetched until a step needs it (`Reached::Window`, kept as
   object (`values::Source::Window`, a `values::WindowSet`), as NVDA's
   `isUIAWindow` probes the handle alone. Those facts are its window,
   process, class, visibility and provider probe; the probe still sends the
-  window a message. An empty set needs no object either.
+  window a message. The object's address, part of every node's identity, is
+  the ids the window names it at, so it needs no object. An empty set needs
+  none either.
 - **Other steps** fetch the object through `Finder::client`, the one fetch,
   which first checks that the window is still the one named, as Windows
   gives a destroyed window's handle to a new one. A failed fetch is the

@@ -14,7 +14,7 @@ use verbatim_model::peer::batch::{
 };
 use verbatim_model::peer::fixtures::request;
 use verbatim_model::peer::{Bound, IdRef, Node as NodeKind, Running, Time};
-use verbatim_model::property::{PropertyId, RuntimeId};
+use verbatim_model::property::{PropertyId, PropertyValue, RuntimeId};
 use verbatim_model::request::{HeldIds, MsaaIds, ProviderAnswer};
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_world::{Range, Server, SimTime, World};
@@ -181,6 +181,37 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
     let outcomes = reader.ask(vec![up_to(tree)]);
     assert_eq!(walk_end(&outcomes), &WalkEnd::Met(0));
     assert_eq!(reader.faults.fetches.get(), 2);
+}
+
+/// Core's provider ask, with the identity every node read carries, fetches
+/// no object: the window's object is addressed by the ids it is named at,
+/// the address its fetched object answers.
+#[test]
+fn a_windows_provider_and_identity_are_read_with_no_object() {
+    let mut reader = Reader::new();
+    let set = vec![
+        PropertyId::UiaProvider,
+        PropertyId::RuntimeId,
+        PropertyId::MsaaAddress,
+    ];
+    let address = |outcomes: &[StepOutcome]| {
+        let [StepOutcome::Done(Done::Read(read))] = outcomes else {
+            panic!("{outcomes:?}");
+        };
+        let answer = read.values.answer(PropertyId::MsaaAddress);
+        answer.expect("the address is answered").value.clone()
+    };
+    let unfetched = address(&reader.ask(vec![read(tree(), set)]));
+    assert_eq!(reader.faults.fetches.get(), 0);
+    let set = vec![PropertyId::Name, PropertyId::MsaaAddress];
+    let fetched = address(&reader.ask(vec![read(tree(), set)]));
+    assert_eq!(reader.faults.fetches.get(), 1);
+    let held = HeldIds {
+        event: Some(CLIENT),
+        held_child: 0,
+    };
+    assert_eq!(unfetched, Some(PropertyValue::MsaaAddress(held)));
+    assert_eq!(fetched, unfetched);
 }
 
 /// A window whose handle Windows gave to another window is not the kept

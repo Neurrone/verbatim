@@ -6,6 +6,7 @@ use verbatim_model::property::{
     MsaaRead, Number, PropertyAnswer, PropertyId, PropertyValue, PropertyValues, RuntimeId,
     UiaConversion, WindowRead,
 };
+use verbatim_model::request::HeldIds;
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 
 use crate::platform::{Access, Call, CallError, Field, Platform, Value};
@@ -134,7 +135,10 @@ pub fn read<P: Platform>(
             .read(id),
         }),
         Source::Window(set) => answers(set.0.iter().copied(), |fact| {
-            fact.map_or(Ok(None), |fact| read_window(platform, window, fact))
+            fact.map_or(Ok(None), |fact| match fact {
+                WindowAnswer::Fact(fact) => read_window(platform, window, fact),
+                WindowAnswer::Address => Ok(Some(client_address(window))),
+            })
         }),
     }
 }
@@ -159,10 +163,34 @@ fn answers<T>(
 }
 
 /// A set read through MSAA of a window's own object whose every property
-/// is a fact of the window or has no MSAA read, so that it needs no object.
-/// An empty set needs none.
+/// is a fact of the window, the object's address, or has no MSAA read, so
+/// that it needs no object. An empty set needs none.
 #[derive(Debug)]
-pub struct WindowSet(Vec<(PropertyId, Option<WindowRead>)>);
+pub struct WindowSet(Vec<(PropertyId, Option<WindowAnswer>)>);
+
+/// How a window's own object answers a property with no object.
+#[derive(Clone, Copy, Debug)]
+enum WindowAnswer {
+    /// A fact of the window.
+    Fact(WindowRead),
+    /// The address the object is named at ([`client_address`]).
+    Address,
+}
+
+/// The address of `window`'s client object, which needs no object. MSAA
+/// names an object by the ids it was asked with, as NVDA keeps them
+/// (`NVDAObjects/IAccessible/__init__.py` 79 to 93, `event_windowHandle`,
+/// `event_objectID` and `event_childID`): here (window, `OBJID_CLIENT`,
+/// `CHILDID_SELF`), `CHILDID_SELF` being 0. Asked with `CHILDID_SELF`,
+/// `AccessibleObjectFromEvent` gives the object that generated the event
+/// itself, not its parent (Microsoft's documentation of the function,
+/// `ppacc`), so it is held as itself, child 0.
+fn client_address(window: WindowHandle) -> PropertyValue {
+    PropertyValue::MsaaAddress(HeldIds {
+        event: Some(crate::node::client_ids(window)),
+        held_child: 0,
+    })
+}
 
 impl WindowSet {
     /// `set`'s facts, `None` when a property in it needs the object.
@@ -170,7 +198,8 @@ impl WindowSet {
     pub fn of(set: &[PropertyId]) -> Option<Self> {
         let facts = set.iter().map(|&id| match id.entry().msaa {
             None => Some((id, None)),
-            Some(MsaaRead::OfWindow(fact)) => Some((id, Some(fact))),
+            Some(MsaaRead::OfWindow(fact)) => Some((id, Some(WindowAnswer::Fact(fact)))),
+            Some(MsaaRead::Address) => Some((id, Some(WindowAnswer::Address))),
             Some(_) => None,
         });
         facts.collect::<Option<_>>().map(Self)

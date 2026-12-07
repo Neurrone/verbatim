@@ -15,6 +15,16 @@ use crate::values::{Object, own_window, uia};
 /// `OBJID_CLIENT`.
 const CLIENT: i32 = -4;
 
+/// The ids of `window`'s client object, which a window subject read
+/// through MSAA names.
+pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
+    MsaaIds {
+        window,
+        object: CLIENT,
+        child: 0,
+    }
+}
+
 /// `OBJID_WINDOW`.
 const WINDOW: i32 = 0;
 
@@ -225,11 +235,7 @@ impl<P: Platform> Finder<'_, P> {
     /// handle to a new one.
     pub(crate) fn client(&mut self, window: &WindowNode) -> Call<Node<P>> {
         self.still_at(&window.window, &window.class)?;
-        let ids = MsaaIds {
-            window: window.window.handle,
-            object: CLIENT,
-            child: 0,
-        };
+        let ids = client_ids(window.window.handle);
         Ok(Node {
             object: Object::Msaa(self.platform.object(ids)?),
             window: window.window,

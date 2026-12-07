@@ -34,20 +34,6 @@ const SWITCHING_AGAIN: &str = recording!("focus/scenarios/switching_windows/worl
 const CARET: &str = recording!("editable_text/scenarios/notepad_caret/world-1");
 const CARET_AGAIN: &str = recording!("editable_text/scenarios/notepad_caret/world-2");
 
-/// The one miss of each `notepad_caret` run, at the MSAA focus event of
-/// Notepad's document window: the readers read the provider fact through the
-/// window's MSAA client object; removed when they read it from the window.
-/// NVDA asks the window itself (`UiaHasServerSideProvider`), and the recorder
-/// reads no MSAA object of a window with a provider but the caret's.
-const CARET_MISSES: [&str; 2] = [
-    "notepad_caret, world 1, before step 1: missing from the recording: at 15.909 s, \
-     Read(object { object: ObjectId { hwnd: Hwnd(58851466), object: -4, child: 0 } }): \
-     NeverRecorded\n",
-    "notepad_caret, world 2, before step 1: missing from the recording: at 15.891 s, \
-     Read(object { object: ObjectId { hwnd: Hwnd(41354984), object: -4, child: 0 } }): \
-     NeverRecorded\n",
-];
-
 property_set! {
     /// What a test reads of the focus.
     struct Named, NamedFields { name: props::Name }
@@ -552,8 +538,7 @@ fn a_step_that_says_something_else_fails_with_both_speeches() {
     while replay.release().is_some() {}
     let report = run(NVDA).judge(&replay, None);
     assert_eq!(failed(&report), STEPS);
-    let expected = CARET_MISSES[0].to_owned()
-        + "FAILED notepad_caret, world 1, step 1: press rightarrow
+    let expected = "FAILED notepad_caret, world 1, step 1: press rightarrow
 NVDA, run 1:
   say l
 Verbatim:
@@ -563,7 +548,7 @@ Verbatim:
 trace: target/scenario-replay/notepad_caret/world-1.log
 ";
     let report = report.expect_err("it fails");
-    assert!(report.starts_with(&expected), "{report}");
+    assert!(report.starts_with(expected), "{report}");
     assert_eq!(failed(&silent().judge(&replay, None)), STEPS[..1]);
 }
 
@@ -585,7 +570,7 @@ fn speech_equal_to_nvdas_passes() {
     let steps = steps.map(|(heading, said)| format!("{heading}\nsay {said}\n"));
     let nvda: String = steps.collect();
     let report = run(&nvda).judge(&replay, None);
-    let passed = CARET_MISSES[0].to_owned() + "passed notepad_caret, world 1\n";
+    let passed = "passed notepad_caret, world 1\n".to_owned();
     assert_eq!(report, Ok(passed));
     for other in ["cut 6 6 23", "say 6 6 24"] {
         let nvda = nvda.replace("say 6 6 23", other);
@@ -608,8 +593,7 @@ fn speech_the_recording_cannot_time_fails_its_step() {
     while replay.release().is_some() {}
     let nvda = NVDA.replace("say l", "say unheard");
     let report = run(&nvda).judge(&replay, None).expect_err("it fails");
-    let expected = CARET_MISSES[0].to_owned()
-        + "FAILED notepad_caret, world 1, before step 1: speech: \
+    let expected = "FAILED notepad_caret, world 1, before step 1: speech: \
                     the recording has no request \"early\" left
 FAILED notepad_caret, world 1, step 1: press rightarrow
 NVDA, run 1:
@@ -618,7 +602,7 @@ Verbatim:
   cut unheard
 speech: the recording has no request \"unheard\" left
 ";
-    assert!(report.starts_with(&expected), "{report}");
+    assert!(report.starts_with(expected), "{report}");
 }
 
 #[test]
@@ -633,7 +617,7 @@ fn spaces_in_a_row_are_judged_as_one_and_printed_as_they_are() {
     let steps = steps.map(|(heading, said)| format!("{heading}\nsay {said}\n"));
     let nvda: String = steps.collect();
     let report = run(&nvda).judge(&replay, None);
-    let passed = CARET_MISSES[0].to_owned() + "passed notepad_caret, world 1\n";
+    let passed = "passed notepad_caret, world 1\n".to_owned();
     assert_eq!(report, Ok(passed));
 
     let nvda = nvda.replace("0 0  1", "0 0  2").replace("6 6 23", "66 23");
@@ -1145,11 +1129,22 @@ fn notepad_carets_steps_say_nvdas_speech_with_verbatims_own_commands() {
         ];
         let spoken = spoken.map(|span| Speech::from([span]));
         assert_eq!(Vec::from_iter(said), spoken, "world {number}");
-        let passed = format!(
-            "{}passed notepad_caret, world {number}\n",
-            CARET_MISSES[number - 1]
-        );
+        let passed = format!("passed notepad_caret, world {number}\n");
         assert_eq!(run.judge(&replay, None), Ok(passed));
+    }
+}
+
+/// Core asks the provider probe of Notepad's document window at its MSAA
+/// focus event, and the readers read it from the window alone, as NVDA's
+/// `isUIAWindow` does: the recording holds no MSAA object of a window with
+/// a provider, and the replay misses nothing.
+#[test]
+fn notepad_carets_provider_probe_reads_no_msaa_object() {
+    for world in [CARET, CARET_AGAIN] {
+        let mut replay = replay(world);
+        while replay.release().is_some() {}
+        let misses = replay.misses();
+        assert!(misses.is_empty(), "{misses:?}");
     }
 }
 
