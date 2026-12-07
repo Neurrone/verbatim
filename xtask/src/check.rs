@@ -30,15 +30,22 @@ use crate::{
 /// The commit a change is measured from, unless `--base` names another.
 const BASE: &str = "origin/main";
 
+/// The commit `rest`, a command's arguments, measures a change from:
+/// [`BASE`], or the one `--base <commit>` names; `None` when `rest` is
+/// neither.
+pub(crate) fn base_argument(rest: &[String]) -> Option<&str> {
+    match rest {
+        [] => Some(BASE),
+        [flag, base] if flag == "--base" => Some(base.as_str()),
+        _ => None,
+    }
+}
+
 /// Runs the check: `cargo xtask check [--base <commit>]`.
 pub fn run(rest: &[String]) -> ExitCode {
-    let base = match rest {
-        [] => BASE,
-        [flag, base] if flag == "--base" => base.as_str(),
-        _ => {
-            eprintln!("usage: cargo xtask check [--base <commit>]");
-            return ExitCode::from(2);
-        }
+    let Some(base) = base_argument(rest) else {
+        eprintln!("usage: cargo xtask check [--base <commit>]");
+        return ExitCode::from(2);
     };
     let started = Instant::now();
     let root = crate::workspace_root();
@@ -118,8 +125,17 @@ fn print_reach(reach: &Reach) {
 /// from HEAD's merge base with `base`, a renamed file under both its
 /// names, and every untracked file git does not ignore.
 fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
-    let base = git(root, &["merge-base", "HEAD", base])?;
-    let base = base.trim();
+    changed_since(root, &merge_base(root, base)?)
+}
+
+/// HEAD's merge base with `base`, as the commit's full name.
+pub(crate) fn merge_base(root: &Path, base: &str) -> Result<String, String> {
+    Ok(git(root, &["merge-base", "HEAD", base])?.trim().to_owned())
+}
+
+/// The changed files under `root` since the commit `base`, as
+/// [`changed_files`] lists them.
+pub(crate) fn changed_since(root: &Path, base: &str) -> Result<Vec<String>, String> {
     let mut files = BTreeSet::new();
     for listing in [
         git(root, &["diff", "--name-only", "--no-renames", "-z", base])?,
@@ -147,7 +163,7 @@ fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
 }
 
 /// Runs git with `git_args` in `root`, returning what it printed.
-fn git(root: &Path, git_args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(root: &Path, git_args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
         .args(git_args)
         .current_dir(root)

@@ -98,7 +98,7 @@ pub fn check(root: &Path) -> Result<(), String> {
 
 /// Whether every line of the file at `relative` (from the workspace root)
 /// is test code.
-fn is_test_file(relative: &Path) -> bool {
+pub(crate) fn is_test_file(relative: &Path) -> bool {
     let path = relative.to_string_lossy().replace('\\', "/");
     TEST_CRATES
         .iter()

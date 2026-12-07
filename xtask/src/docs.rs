@@ -57,7 +57,7 @@ use std::process::ExitCode;
 /// The folder whose documents rule 2 does not read: the simplification's
 /// records, which cite code as it stood when they were written and are
 /// deleted as its builds finish.
-const UNCHECKED_PATHS: &str = "docs/simplification-review/";
+pub(crate) const UNCHECKED_PATHS: &str = "docs/simplification-review/";
 
 /// The first components a backticked span must start with to be read as a
 /// repository path by rule 2.
@@ -78,7 +78,7 @@ const REPOSITORY_ROOTS: &[&str] = &[
 
 /// The text that, directly after a backticked path's closing backtick,
 /// marks the path as naming something deliberately absent.
-const PLANNED: &str = " (planned)";
+pub(crate) const PLANNED: &str = " (planned)";
 
 /// The documentation index every document under `docs/` is reached from.
 const DOCS_INDEX: &str = "docs/readme.md";
@@ -505,7 +505,7 @@ fn definition_target(rest: &str) -> Option<&str> {
 
 /// `text` with every line of a fenced code block, fences included, left
 /// empty, so line numbers are kept.
-fn without_fences(text: &str) -> String {
+pub(crate) fn without_fences(text: &str) -> String {
     let mut prose = String::with_capacity(text.len());
     let mut fence: Option<(u8, usize)> = None;
     for line in text.lines() {
@@ -640,7 +640,7 @@ fn resolve(from: &str, relative: &str) -> Option<String> {
 
 /// The repository path a code span names, for rule 2, or `None` when the
 /// span is not one.
-fn repository_path(span: &str) -> Option<&str> {
+pub(crate) fn repository_path(span: &str) -> Option<&str> {
     if !REPOSITORY_ROOTS.iter().any(|root| span.starts_with(root))
         || span.contains(char::is_whitespace)
         || span.contains(['*', '?', '<', '>', '{', '}', '|'])

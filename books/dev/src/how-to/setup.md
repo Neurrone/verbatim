@@ -125,6 +125,23 @@ checks below and these steps, printing each one's time:
 - the doctests as `ci` runs them;
 - the fault steps of the reached crates with a `faults` feature.
 
+A builder also runs `cargo xtask selfcheck` (`xtask/src/selfcheck.rs`)
+before handing a branch back. It reads the same change as `check`, with
+the same `--base`, but only the lines the change adds, and finds the
+patterns the repository's rules name that no Clippy lint catches. It
+prints one line per hit, with the file, the line and the pattern, and
+says whether the hit is exact or a prompt. Exact hits fail it: a
+merge-conflict marker in any tracked file, a catch-all error arm such as
+`Err(_)`, a backticked repository path that does not exist, a dated
+amendment note, and an arrow in prose. Prompts never fail it, since only
+a reader can judge them: a default such as `unwrap_or` outside tests,
+expected speech in a `snapshot.txt` or an end-to-end scenario that no
+`nvda.txt` or experiment holds, a backticked symbol no Rust or Python
+file defines, a figure no test or experiment holds, and a citation of a
+crate the roadmap's "Replaced and removed" list deletes. Each hit is
+fixed, or answered in the builder's report. It builds nothing beyond
+xtask and takes a few seconds.
+
 ### What cargo xtask ci runs
 
 `cargo xtask ci` is the standard check and exactly what GitHub Actions

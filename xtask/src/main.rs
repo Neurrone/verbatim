@@ -54,6 +54,10 @@
 //! branch's change reaches, or the whole of `ci` when a build setting
 //! changed. See `xtask/src/check.rs` and `xtask/src/reach.rs`.
 //!
+//! `selfcheck` is the builder's self-check over the same change: the
+//! patterns the rules name that no Clippy lint catches, and merge-conflict
+//! markers in every tracked file. See `xtask/src/selfcheck.rs`.
+//!
 //! `faults` builds and runs the fault tests (`books/dev/src/reference/testing.md`, and
 //! `books/dev/src/reference/crates/verbatim-faults.md`, "Failure paths"): clippy
 //! of every crate with a `faults` feature with that feature on, one package
@@ -196,6 +200,8 @@ mod record;
 #[cfg(windows)]
 mod scenario;
 #[cfg(windows)]
+mod selfcheck;
+#[cfg(windows)]
 mod trace;
 
 /// The crates `ci` lints and tests on a host other than Windows, each
@@ -259,6 +265,8 @@ fn main() -> ExitCode {
         Some("worlds") => worlds::run(&args[1..]),
         #[cfg(windows)]
         Some("check") => check::run(&args[1..]),
+        #[cfg(windows)]
+        Some("selfcheck") => selfcheck::run(&args[1..]),
         #[cfg(windows)]
         Some("faults") => faults(),
         #[cfg(windows)]
@@ -335,6 +343,10 @@ fn usage() {
     #[cfg(windows)]
     eprintln!(
         "  check  ci's steps over only the packages the branch's change reaches since its merge base with origin/main, or the whole of ci when a build setting changed (cargo xtask check [--base <commit>]; xtask/src/check.rs)"
+    );
+    #[cfg(windows)]
+    eprintln!(
+        "  selfcheck  the builder's self-check over the same change as check: exact hits (merge-conflict markers in any tracked file, catch-all error arms, missing backticked paths, dated amendment notes, arrows in prose) fail it; prompts are printed to fix or answer (cargo xtask selfcheck [--base <commit>]; xtask/src/selfcheck.rs)"
     );
     #[cfg(windows)]
     eprintln!(
