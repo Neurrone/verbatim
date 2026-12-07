@@ -569,13 +569,15 @@ fn expand(tree: &str) -> Vec<String> {
 /// covered crate may (`books/dev/src/reference/testing.md`, "The crates on a reducer's path"): the
 /// two cost measurements, which time with `Instant`;
 /// the replay fixtures' tests, which read their files; the mint's own test;
-/// the conformance corpus's reader and its test; and Core's reducer rig,
-/// whose end fails a test with an effect no assertion read unless the test
-/// already failed, since a second panic would abort every test (Claude,
-/// 2026-12-07). The rule of whole modules excepts them too, but for the
+/// the conformance corpus's reader and its test; and the reducer rigs of
+/// Core, the outpost and the listener, whose end fails a test with an
+/// effect left unasserted unless the test already failed, since a second
+/// panic would abort every test (Claude, 2026-12-07). The rule of whole modules excepts them too, but for the
 /// mint's test, which names no module.
-const EXCEPTIONS: [&str; 9] = [
+const EXCEPTIONS: [&str; 11] = [
     "crates/verbatim-core-rewrite/src/tests.rs",
+    "crates/verbatim-outpost-logic-rewrite/tests/served/mod.rs",
+    "crates/verbatim-listener-logic-rewrite/tests/protocol.rs",
     "crates/verbatim-text/tests/terminal_cost.rs",
     "crates/verbatim-core/tests/terminal_cost.rs",
     "crates/verbatim-core/tests/replay_fixture.rs",
