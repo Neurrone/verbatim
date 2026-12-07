@@ -18,26 +18,27 @@
 //!   Core of it: NVDA's local drops, the window a tell names and its
 //!   facts.
 
-// This crate is deleted in the rewrite's deletion order
-// (`docs/roadmap/skeleton.md`, "Replaced and removed"), so its
-// violations of the panic-free lints are not fixed
-// (`docs/design/lints-and-unsafe.md`, section 1).
-#![allow(
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::exit,
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::panic_in_result_fn,
-    clippy::string_slice,
-    clippy::unreachable,
-    clippy::unwrap_in_result,
-    clippy::unwrap_used
-)]
 #![allow(
     clippy::map_unwrap_or,
     reason = "the rewrite deletes this crate, so a lint newer than its code is not applied to it"
+)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
 )]
 
 pub mod check;
