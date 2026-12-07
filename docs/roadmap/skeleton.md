@@ -294,6 +294,6 @@ Generated from the port list; each is built in the slice and its NVDA recording 
 
 ## Progress
 
-Parity: 0 of 10 NVDA items in scope done.
+Parity: 0 of 11 NVDA items in scope done.
 
 Out of scope: 0 rows of this phase fall under the rulings of 2026-12-03 (discontinued applications' modules, the add-on store, usage statistics).
