@@ -493,7 +493,7 @@ mod tests {
     fn a_windows_facts_are_written_when_they_change() {
         let control = control();
         let hwnd = window(control).expect("a handle");
-        let mut machine = Machine::new(Clock::start());
+        let mut machine = Machine::new(Clock::start().expect("a clock"));
         let mut facts = Facts::default();
         let mut read = || {
             let t = machine.now();

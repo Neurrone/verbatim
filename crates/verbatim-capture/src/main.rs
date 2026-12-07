@@ -92,7 +92,13 @@ enum Message {
 fn main() {
     let cli = Cli::parse();
     if cli.nothing {
-        println!("{}", serde_json::json!({"ready": Clock::start()}));
+        match Clock::start() {
+            Ok(clock) => println!("{}", serde_json::json!({"ready": clock})),
+            Err(fault) => {
+                verbatim_process::report_error!("the recorder could not start: {fault}");
+                end_without_detach(1);
+            }
+        }
         std::io::stdin().lock().lines().for_each(drop);
         return;
     }
@@ -109,7 +115,7 @@ fn record(output: &Path, commit: String, seconds: Option<u64>) -> Result<(), Str
     // SAFETY: made before any window or screen coordinate is asked for.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }
         .map_err(refused)?;
-    let clock = Clock::start();
+    let clock = Clock::start().map_err(|fault| format!("the recorder could not start: {fault}"))?;
     // Dropped last of all here, which the other end waits for.
     let (_running, ended) = mpsc::channel();
     let (messages, waiting) = mpsc::channel();

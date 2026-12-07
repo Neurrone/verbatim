@@ -1,46 +1,136 @@
 //! The recording's clock: the high-resolution counter, which every process
 //! reads alike, so that whatever drives the run gives its times on it.
 
+use std::fmt;
+use std::num::{NonZeroU64, NonZeroU128};
+
 use serde::Serialize;
+use verbatim_process::child::end_without_detach;
+use verbatim_process::report_error;
 use verbatim_world::format::WorldTime;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+
+/// Why the clock gives no time.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClockFault {
+    /// Reading the counter's frequency failed.
+    Frequency(String),
+    /// The counter's frequency is 0.
+    NoFrequency,
+    /// Reading the counter failed.
+    Counter(String),
+    /// The counter read less than at the recording's start.
+    RanBack,
+    /// The time is past what a world's time holds.
+    TooLate,
+}
+
+impl fmt::Display for ClockFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Frequency(error) => write!(f, "the counter's frequency: {error}"),
+            Self::NoFrequency => write!(f, "the counter's frequency is 0"),
+            Self::Counter(error) => write!(f, "the counter: {error}"),
+            Self::RanBack => write!(f, "the counter ran back past the recording's start"),
+            Self::TooLate => write!(f, "the time is past what a world holds"),
+        }
+    }
+}
 
 /// The clock, from the recording's start.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Clock {
     /// The counter at the recording's start.
-    pub origin: i64,
+    origin: i64,
     /// Its counts a second.
-    pub frequency: i64,
+    frequency: NonZeroU64,
 }
 
 impl Clock {
     /// A clock that starts now.
-    #[must_use]
-    pub fn start() -> Self {
+    ///
+    /// # Errors
+    ///
+    /// When the counter or its frequency cannot be read, or the frequency is
+    /// 0, which Windows documents never happens.
+    pub fn start() -> Result<Self, ClockFault> {
         let mut frequency = 0;
-        // SAFETY: a local out-parameter; it never fails on Windows 11.
-        let _ = unsafe { QueryPerformanceFrequency(&raw mut frequency) };
-        Self {
-            origin: counter(),
-            frequency,
+        // SAFETY: a local out-parameter.
+        unsafe { QueryPerformanceFrequency(&raw mut frequency) }
+            .map_err(|error| ClockFault::Frequency(error.to_string()))?;
+        let frequency = u64::try_from(frequency).ok().and_then(NonZeroU64::new);
+        Ok(Self {
+            origin: counter()?,
+            frequency: frequency.ok_or(ClockFault::NoFrequency)?,
+        })
+    }
+
+    /// The counter's counts a second.
+    #[must_use]
+    pub const fn frequency(&self) -> NonZeroU64 {
+        self.frequency
+    }
+
+    /// The time. The counter never runs back and never fails, as Windows
+    /// documents; where it does, the recording cannot be timed, and the
+    /// recorder reports it and ends unrecorded, as it does when an
+    /// application does not answer at the end.
+    #[must_use]
+    pub fn now(&self) -> WorldTime {
+        match counter().and_then(|counter| self.at(counter)) {
+            Ok(t) => t,
+            Err(fault) => {
+                report_error!("not recorded: the clock: {fault}");
+                end_without_detach(1)
+            }
         }
     }
 
-    /// The time.
-    #[must_use]
-    pub fn now(&self) -> WorldTime {
-        let counted = i128::from(counter().saturating_sub(self.origin));
-        let microseconds = (counted.saturating_mul(1_000_000))
-            .checked_div(i128::from(self.frequency))
-            .and_then(|microseconds| u64::try_from(microseconds).ok());
-        WorldTime(microseconds.unwrap_or(0))
+    /// The time when the counter reads `read`.
+    fn at(&self, read: i64) -> Result<WorldTime, ClockFault> {
+        let since = read.checked_sub(self.origin).ok_or(ClockFault::RanBack)?;
+        let counted = u128::try_from(since).map_err(|_| ClockFault::RanBack)?;
+        // A count below 2 to the 64th times a million cannot overflow.
+        let microseconds = counted.saturating_mul(1_000_000) / NonZeroU128::from(self.frequency);
+        u64::try_from(microseconds)
+            .map(WorldTime)
+            .map_err(|_| ClockFault::TooLate)
     }
 }
 
-fn counter() -> i64 {
+fn counter() -> Result<i64, ClockFault> {
     let mut counter = 0;
-    // SAFETY: a local out-parameter; it never fails on Windows 11.
-    let _ = unsafe { QueryPerformanceCounter(&raw mut counter) };
-    counter
+    // SAFETY: a local out-parameter.
+    unsafe { QueryPerformanceCounter(&raw mut counter) }
+        .map_err(|error| ClockFault::Counter(error.to_string()))?;
+    Ok(counter)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use verbatim_world::format::WorldTime;
+
+    use super::{Clock, ClockFault};
+
+    fn clock() -> Clock {
+        Clock {
+            origin: 1_000,
+            frequency: NonZeroU64::new(10_000_000).expect("not 0"),
+        }
+    }
+
+    #[test]
+    fn a_count_since_the_start_is_its_microseconds() {
+        assert_eq!(clock().at(1_000), Ok(WorldTime(0)));
+        assert_eq!(clock().at(1_025), Ok(WorldTime(2)));
+        assert_eq!(clock().at(11_001_000), Ok(WorldTime(1_100_000)));
+    }
+
+    #[test]
+    fn a_counter_before_the_start_is_a_fault() {
+        assert_eq!(clock().at(999), Err(ClockFault::RanBack));
+        assert_eq!(clock().at(i64::MIN), Err(ClockFault::RanBack));
+    }
 }

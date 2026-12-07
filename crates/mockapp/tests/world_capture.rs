@@ -59,7 +59,7 @@ fn descendant(
 /// behind while other tests make windows
 /// (`books/dev/src/how-to/troubleshooting.md`).
 fn the_cache_holds_what_live_reads_answer_and_the_world_replays_it() {
-    let clock = Clock::start();
+    let clock = Clock::start().expect("a clock");
     let title = common::unique_title("mockapp-world-capture");
     let app = common::spawn("frameless.json", "uia", &title);
     let hwnd = window(common::find_window(&title)).expect("mockapp's window");

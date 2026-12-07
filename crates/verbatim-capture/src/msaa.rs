@@ -293,7 +293,7 @@ mod tests {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
             .ok()
             .expect("COM");
-        let mut live = Live::new(Clock::start()).expect("MSAA");
+        let mut live = Live::new(Clock::start().expect("a clock")).expect("MSAA");
         let control = control();
         let client = ObjectId {
             hwnd: window(control).expect("a handle"),

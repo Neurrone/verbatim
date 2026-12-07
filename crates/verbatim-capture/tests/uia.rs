@@ -29,7 +29,7 @@ use verbatim_world::format::Value;
 
 #[test]
 fn the_desktops_element_is_read_by_the_list_and_nvdas_events_can_be_asked_for() {
-    let clock = Clock::start();
+    let clock = Clock::start().expect("a clock");
     let mut uia = Uia::new(clock).expect("UI Automation");
     let root = uia.root().expect("the desktop's element");
     // The list, the relations and the custom properties NVDA registers.

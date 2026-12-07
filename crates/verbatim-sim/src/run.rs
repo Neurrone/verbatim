@@ -193,6 +193,18 @@ pub(crate) const fn after(now: Time, microseconds: u64) -> Time {
     Time(now.0.saturating_add(microseconds))
 }
 
+/// One of `apps`, with its place, `None` when none runs. Drawing below no
+/// applications makes no choice.
+fn any_app<'a>(
+    chooser: &mut Chooser,
+    apps: &'a mut [App],
+    stream: Stream,
+) -> Option<(usize, &'a mut App)> {
+    let count = u32::try_from(apps.len()).unwrap_or(u32::MAX);
+    let place = usize::try_from(chooser.draw(stream, count)).ok()?;
+    Some((place, apps.get_mut(place)?))
+}
+
 pub(crate) struct Sim {
     pub(crate) core: Driver,
     pub(crate) now: Time,
@@ -705,9 +717,10 @@ impl Sim {
 
     /// Ends a process, freezes one, or has an application exit or stall.
     fn end_one(&mut self) {
-        let Some((app, pid, windows)) = self.any_app(Stream::Ends) else {
+        let Some((place, app)) = any_app(&mut self.chooser, &mut self.apps, Stream::Ends) else {
             return;
         };
+        let (pid, windows) = (app.pid, app.windows);
         let peer = match self.chooser.draw(Stream::Ends, 6) {
             0 => Peer::Outpost(pid),
             1 => Peer::Listener,
@@ -715,7 +728,7 @@ impl Sim {
                 self.reached.insert(Fault::Exited);
                 let [first, _] = windows;
                 self.happens(first, Happened::Exited(pid));
-                self.apps.remove(app);
+                self.apps.remove(place);
                 // The supervisor ends its reader.
                 if let Some(reader) = self.core.serving(Peer::Outpost(pid)) {
                     self.end(reader);
@@ -735,10 +748,7 @@ impl Sim {
             _ => {
                 let lasts = self.chooser.pick(Stream::Ends, &STALLS);
                 let window = self.chooser.pick(Stream::Ends, &windows);
-                let stalls = (window, self.now.0..self.now.0.saturating_add(lasts));
-                if let Some(app) = self.apps.get_mut(app) {
-                    app.stalls = stalls;
-                }
+                app.stalls = (window, self.now.0..self.now.0.saturating_add(lasts));
                 return;
             }
         };
@@ -783,15 +793,6 @@ impl Sim {
 
     fn runs_app(&self, pid: Pid) -> bool {
         self.apps.iter().any(|app| app.pid == pid)
-    }
-
-    /// One of those running, with its place, process and windows, `None`
-    /// when none runs. Drawing below no applications makes no choice.
-    fn any_app(&mut self, stream: Stream) -> Option<(usize, Pid, [u64; 2])> {
-        let apps = u32::try_from(self.apps.len()).unwrap_or(u32::MAX);
-        let place = usize::try_from(self.chooser.draw(stream, apps)).ok()?;
-        let app = self.apps.get(place)?;
-        Some((place, app.pid, app.windows))
     }
 
     /// Starts an application, which Windows may give an exited one's id.
@@ -858,9 +859,10 @@ impl Sim {
         if kind == 0 {
             return;
         }
-        let Some((_, pid, windows)) = self.any_app(Stream::Script) else {
+        let Some((_, app)) = any_app(&mut self.chooser, &mut self.apps, Stream::Script) else {
             return;
         };
+        let (pid, windows) = (app.pid, app.windows);
         let chooser = &mut self.chooser;
         // The recorded choices of `fixed()` draw one here.
         let _ = chooser.draw(Stream::Script, 2);

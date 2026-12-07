@@ -147,7 +147,7 @@ mod tests {
             // SAFETY: a message to a window of this thread, with no pointer.
             unsafe { SendMessageW(control, EM_SETSEL, Some(WPARAM(start)), Some(LPARAM(end))) };
         };
-        let mut machine = Machine::new(Clock::start());
+        let mut machine = Machine::new(Clock::start().expect("a clock"));
         let mut controls = Controls::default();
         // As the tests' own clock has it, after which every read ends.
         let t = machine.now().0;

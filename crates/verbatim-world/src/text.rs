@@ -130,22 +130,36 @@ impl Text {
         self.units.get(from..to)
     }
 
-    /// The text in `span`, at most `most` UTF-16 units of it. A span the
-    /// reader made that is not inside the text is one the text changed under.
-    pub(crate) fn text(&self, span: Span, most: Option<u32>) -> Result<String, Why> {
-        let end = most.map_or(span.1, |most| span.1.min(span.0.saturating_add(most)));
-        let units = self.slice(Span(span.0, end)).ok_or(Why::TextChanged)?;
-        String::from_utf16(units).map_err(|_| Why::SplitsCharacter)
+    /// The units in `span`, a span the world issued on this text.
+    #[expect(
+        clippy::panic,
+        reason = "a span the world issued that is not inside its text is a bug of the world's, \
+                  which fails the replay loudly rather than reach the reader as an answer"
+    )]
+    fn issued(&self, span: Span) -> &[u16] {
+        let Some(units) = self.slice(span) else {
+            panic!(
+                "the world issued {span:?}, outside a text of length {}",
+                self.length
+            );
+        };
+        units
     }
 
-    /// Whether `span`, made on `old`, holds the same place here: every
-    /// provider agrees only where no text up to its end changed.
+    /// The text in `span`, at most `most` UTF-16 units of it. The span is one
+    /// the world issued, and [`Text::keeps`] found it inside this text.
+    pub(crate) fn text(&self, span: Span, most: Option<u32>) -> Result<String, Why> {
+        let end = most.map_or(span.1, |most| span.1.min(span.0.saturating_add(most)));
+        String::from_utf16(self.issued(Span(span.0, end))).map_err(|_| Why::SplitsCharacter)
+    }
+
+    /// Whether `span`, issued on `old`, holds the same place here: every
+    /// provider agrees only where no text up to its end changed. A text now
+    /// shorter than the span's end does not.
     pub(crate) fn keeps(&self, span: Span, old: &Self) -> bool {
         let before = Span(0, span.1);
-        match (self.slice(before), old.slice(before)) {
-            (Some(here), Some(then)) => here == then,
-            _ => false,
-        }
+        let then = old.issued(before);
+        self.slice(before).is_some_and(|here| here == then)
     }
 
     /// Where `unit` begins and ends.
@@ -309,5 +323,46 @@ impl Units {
             return Err(Why::UnitNotRecorded);
         }
         Ok((at, moved))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Text;
+    use crate::format::{Span, TextLine};
+
+    fn text(content: &str) -> Text {
+        let line: TextLine = serde_json::from_value(serde_json::json!({
+            "t0": 0, "t1": 1, "element": "box", "model": "uia", "content": content,
+            "runs": [], "selection": {"complete": false, "items": []},
+            "caret": "unrecorded", "visible": {"complete": false, "items": []},
+            "boundaries": {}, "end": "reachable", "embedded": {"complete": true, "items": []}
+        }))
+        .expect("a text line");
+        Text::parse(line).expect("a text")
+    }
+
+    #[test]
+    fn a_span_inside_the_text_reads_it() {
+        assert_eq!(text("hello").text(Span(1, 4), None), Ok("ell".to_owned()));
+        assert_eq!(text("hello").text(Span(1, 4), Some(2)), Ok("el".to_owned()));
+    }
+
+    #[test]
+    #[should_panic(expected = "the world issued Span(4, 2), outside a text of length 5")]
+    fn a_reversed_span_fails_the_replay() {
+        let _ = text("hello").text(Span(4, 2), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "the world issued Span(0, 9), outside a text of length 5")]
+    fn a_span_past_the_text_it_was_issued_on_fails_the_replay() {
+        let _ = text("hello world").keeps(Span(2, 9), &text("hello"));
+    }
+
+    #[test]
+    fn a_text_now_shorter_than_the_span_does_not_keep_it() {
+        assert!(!text("hi").keeps(Span(2, 5), &text("hello")));
+        assert!(text("hello there").keeps(Span(2, 5), &text("hello")));
     }
 }

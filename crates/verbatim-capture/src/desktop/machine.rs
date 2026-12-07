@@ -50,7 +50,7 @@ pub fn header(recorder: String, clock: &Clock) -> Result<Header> {
         revision,
         uia_core: core.ok_or_else(|| Error::from(ERROR_FILE_NOT_FOUND))?,
         recorder,
-        clock_frequency: clock.frequency.cast_unsigned(),
+        clock_frequency: clock.frequency().get(),
         // SAFETY: a local call with no arguments.
         dpi: unsafe { GetDpiForSystem() },
         monitors: monitors()?,
@@ -190,7 +190,8 @@ mod tests {
 
     #[test]
     fn this_machine_has_every_fact_a_header_needs() {
-        let header = header("a test".to_owned(), &Clock::start()).expect("a header");
+        let header =
+            header("a test".to_owned(), &Clock::start().expect("a clock")).expect("a header");
         // Windows 11, which is all that Verbatim runs on.
         assert!(header.windows_build >= 22000, "{header:?}");
         assert!(header.uia_core.starts_with("7.2."), "{header:?}");
