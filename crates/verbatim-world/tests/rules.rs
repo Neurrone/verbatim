@@ -586,7 +586,9 @@ fn what_changed_in_a_held_step_is_stale_until_the_read_at_its_end() {
 
 /// The review's sequence: the recorder samples a process's exit at 692,
 /// after the held step's `end` at 690 and before its read at the end begins
-/// at 700. That line is no read of what the step changed.
+/// at 700. The recorder writes the `end` and the read in one write, so the
+/// exit comes before the `end` in the file. That line is no read of what the
+/// step changed.
 #[test]
 fn a_line_written_between_a_held_steps_end_and_its_read_is_not_that_read() {
     let [hold, end] = held_step();
@@ -599,8 +601,8 @@ fn a_line_written_between_a_held_steps_end_and_its_read_is_not_that_read() {
         element(100, 110, "a"),
         hold,
         event(400, "box"),
-        end,
         exited,
+        end,
         resumed(700),
         after,
     ];
