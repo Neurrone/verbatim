@@ -4,13 +4,14 @@
 use std::any::Any;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::num::NonZeroU64;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use verbatim_core_rewrite::commands::Resolved;
 
 use verbatim_core_rewrite::probe::{self, Happened as Told};
-use verbatim_core_rewrite::{Driver, Input, Peer};
+use verbatim_core_rewrite::{Driver, Input, Peer, SpeechProgress};
 use verbatim_model::peer::batch::{Missing, Results, StepOutcome};
 use verbatim_model::peer::fixtures::Side;
 use verbatim_model::peer::{
@@ -214,6 +215,9 @@ pub(crate) struct Sim {
     pub(crate) chooser: Chooser,
     pub(crate) peers: BTreeMap<PeerGeneration, Running>,
     supervisor: PeerGeneration,
+    /// The speech root, which Core knows by no generation: a key of the
+    /// simulator's own.
+    pub(crate) speech: PeerGeneration,
     pub(crate) later: Vec<(Time, Later)>,
     /// The time Core last asked to be woken.
     pub(crate) wake_at: Option<Time>,
@@ -333,13 +337,14 @@ fn said(panic: &(dyn Any + Send)) -> &str {
 impl Sim {
     #[expect(
         clippy::expect_used,
-        reason = "Core's driver serves the supervisor and speech from its start, so a miss \
+        reason = "Core's driver serves the supervisor from its start, so a miss \
                   is the simulator set up wrongly, which no run can report"
     )]
     pub(crate) fn new(profile: Profile, chooser: Chooser) -> Self {
         let core = Driver::new(Time(0), &ReaderSettings::default()).disturbing();
         let own = |peer| core.serving(peer).expect("it runs as long as Core");
-        let (supervisor, speech) = (own(Peer::Supervisor), own(Peer::Speech));
+        let supervisor = own(Peer::Supervisor);
+        let speech = PeerGeneration(RequestNumber(NonZeroU64::MAX));
         let (found, reports) = channel();
         let mut sim = Self {
             core,
@@ -349,6 +354,7 @@ impl Sim {
             chooser,
             peers: BTreeMap::new(),
             supervisor,
+            speech,
             later: Vec::new(),
             wake_at: None,
             acts: profile.acts,
@@ -541,6 +547,12 @@ impl Sim {
                 }
             }
             Input::PipeEnded(_) => drop(self.peers.remove(&generation)),
+            Input::SpeechProgress(SpeechProgress::Mark { utterance, .. }) => {
+                let marked = (0..).zip(&self.awaited);
+                let mut marked = marked.filter(|(_, each)| *each == utterance);
+                self.reached_marks
+                    .extend(marked.next().map(|(mark, _)| mark));
+            }
             _ => {}
         }
         self.feed(input);
@@ -550,12 +562,6 @@ impl Sim {
     fn item(&mut self, from: PeerGeneration, watch: RequestNumber, item: &Item) {
         match item {
             Item::ProcessExited(run) => self.free.push(run.pid),
-            Item::Mark { utterance, .. } => {
-                let marked = (0..).zip(&self.awaited);
-                let mut marked = marked.filter(|(_, each)| *each == utterance);
-                self.reached_marks
-                    .extend(marked.next().map(|(mark, _)| mark));
-            }
             Item::Event(tell) => {
                 let to = match &tell.object {
                     verbatim_model::peer::Told::Element { token, .. } => {
@@ -636,6 +642,16 @@ impl Sim {
                     }
                 }
                 Does::Broke(Broken { rule, how }) => self.broke(rule, how),
+                Does::Progress(progress) => {
+                    if let SpeechProgress::Ended { utterance } = progress {
+                        let spoken = self.spoken.entry(utterance).or_default();
+                        *spoken = spoken.saturating_add(1);
+                    }
+                    let at = after(self.now, self.chooser.pick(stream, &PIPES));
+                    if let Some(peer) = self.peers.get_mut(&generation) {
+                        put(&mut peer.from, at, Input::SpeechProgress(progress));
+                    }
+                }
             }
         }
     }
@@ -645,13 +661,6 @@ impl Sim {
             Part::Final(_) if !self.ended.insert((generation, answer.number)) => {
                 let how = format!("{:?} was answered twice", answer.number);
                 self.broke(Rule::OneEnding, how);
-            }
-            Part::Item {
-                item: Item::Ended { utterance },
-                ..
-            } => {
-                let spoken = self.spoken.entry(*utterance).or_default();
-                *spoken = spoken.saturating_add(1);
             }
             _ => {}
         }

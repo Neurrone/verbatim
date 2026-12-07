@@ -645,7 +645,7 @@ fn a_watch_on_file_explorers_item_replays() {
             // The item, found by the reader's fourteenth object, and watched
             // from the fourth commit.
             let node = "Some(FocusNode { node: Id { keeper: Worker(WorkerId(0)), number: 13 } \
-                        of PeerGeneration(RequestNumber(50)), of: FocusGeneration(4) })";
+                        of PeerGeneration(RequestNumber(39)), of: FocusGeneration(4) })";
             assert_eq!(format!("{:?}", focus.node()), node);
             let reads = focus.reads();
             let name = reads.first().and_then(|read| read.name());
@@ -930,8 +930,8 @@ fn the_listeners_walk_from_notepads_document_ends_at_its_msaa_window() {
 #[test]
 fn the_setups_windows_forms_box_is_its_msaa_client_with_editable_text() {
     for (world, box_window, request) in [
-        (SWITCHING, 54_068_670, 86),
-        (SWITCHING_AGAIN, 51_774_894, 85),
+        (SWITCHING, 54_068_670, 69),
+        (SWITCHING_AGAIN, 51_774_894, 68),
     ] {
         let mut replay = replay(world);
         while let Some(due) = replay.release()

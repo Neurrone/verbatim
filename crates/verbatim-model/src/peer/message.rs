@@ -13,7 +13,7 @@ use super::ids::{Id, NamesIds, Object, PeerGeneration, names_no_ids};
 use super::position::Position;
 use super::program::{NonEmpty, ProcessKey, ProcessRun};
 use super::tell::Tell;
-use crate::{Pid, UtteranceId};
+use crate::Pid;
 
 /// A time on the run's shared clock, in microseconds.
 #[derive(
@@ -65,8 +65,6 @@ pub enum Asked {
     Batch(Batch),
     /// Run a process in this role, of the supervisor.
     Serve(Role),
-    /// Report what becomes of every utterance, of the speech process.
-    Listen,
 }
 
 /// The role of a process the supervisor runs.
@@ -231,19 +229,6 @@ pub enum Item {
     },
     /// Of a `Serve`: the process takes requests.
     Ready,
-    /// Of `Listen`: speech reached a mark.
-    Mark {
-        /// The utterance.
-        utterance: UtteranceId,
-        /// The mark's number in it.
-        mark: u32,
-    },
-    /// Of `Listen`: an utterance was spoken to its end or dropped, once for
-    /// every utterance.
-    Ended {
-        /// The utterance.
-        utterance: UtteranceId,
-    },
 }
 
 impl Answer {
@@ -275,6 +260,5 @@ names_no_ids!(
     ItemSeq,
     ProcessKey,
     ProcessRun,
-    Refusal,
-    UtteranceId
+    Refusal
 );

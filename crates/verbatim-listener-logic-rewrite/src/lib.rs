@@ -260,7 +260,7 @@ impl<E: Clone> Listener<E> {
                             self.advance(self.registering, run);
                         }
                     },
-                    Asked::Serve(_) | Asked::Listen => {
+                    Asked::Serve(_) => {
                         self.reader
                             .end(number, Ending::Refused(Refusal::Unsupported));
                     }

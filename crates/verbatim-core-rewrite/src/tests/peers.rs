@@ -50,7 +50,7 @@ fn what_waited_for_a_starting_peer_is_sent_in_the_order_it_was_asked() {
     let to = rig.generation(APP);
     let sent = rig.asked.iter().filter(|(peer, _)| *peer == to);
     let sent: Vec<_> = sent.map(|(_, number)| *number).collect();
-    assert_eq!(format!("{sent:?}"), "[RequestNumber(6), RequestNumber(8)]");
+    assert_eq!(format!("{sent:?}"), "[RequestNumber(4), RequestNumber(6)]");
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn a_new_generation_starts_afresh() {
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
     assert_eq!(
         told,
-        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(5))") }]"#
+        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(3))") }]"#
     );
     assert_eq!(
         rig.probe(|mut cx| async move {
@@ -245,7 +245,7 @@ fn a_peers_end_answers_its_requests_and_leaves_the_jobs_naming_its_objects() {
     let told = rig.read(|core| format!("{:?}", core.features.probe.told()));
     assert_eq!(
         told,
-        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(5))") }]"#
+        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(3))") }]"#
     );
     assert_eq!(
         watches_ended(&rig),

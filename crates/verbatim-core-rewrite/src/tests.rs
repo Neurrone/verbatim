@@ -149,7 +149,7 @@ impl Rig {
             fence: KeySeq::NONE_YET,
             front: None,
         };
-        let did = ["ask Speech Listen", "ask Supervisor Serve Listener"];
+        let did = ["ask Supervisor Serve Listener"];
         assert_eq!(rig.step(Input::Time), did);
         rig
     }
@@ -326,7 +326,7 @@ impl Rig {
     }
 
     fn name(&self, generation: PeerGeneration) -> String {
-        let peers = [Peer::Supervisor, Peer::Speech, Peer::Listener, APP, OTHER];
+        let peers = [Peer::Supervisor, Peer::Listener, APP, OTHER];
         let peer = peers
             .into_iter()
             .find(|peer| self.driver.serving(*peer) == Some(generation));
@@ -898,7 +898,6 @@ fn kind(asked: &Asked) -> String {
             kinds.join(" ")
         }
         Asked::Serve(role) => format!("Serve {role:?}"),
-        Asked::Listen => "Listen".to_owned(),
     }
 }
 

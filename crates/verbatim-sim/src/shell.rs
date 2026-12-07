@@ -80,9 +80,7 @@ impl Sim {
                 if segments.any(|segment| matches!(segment.content, SegmentContent::Mark(_))) {
                     self.awaited.push(utterance);
                 }
-                if let Some(speech) = self.core.serving(Peer::Speech) {
-                    self.write(speech, Heard::Say(utterance, fence));
-                }
+                self.write(self.speech, Heard::Say(utterance, fence));
             }
             Effect::SendKeys(keys) => {
                 if let Some(how) = self.keyboard.sent(&keys) {
@@ -436,8 +434,6 @@ impl Sim {
 
     /// The key the hook saw last.
     pub(crate) fn pressed(&mut self, key: KeySeq) {
-        if let Some(speech) = self.core.serving(Peer::Speech) {
-            self.hear(speech, Heard::Pressed(key));
-        }
+        self.hear(self.speech, Heard::Pressed(key));
     }
 }

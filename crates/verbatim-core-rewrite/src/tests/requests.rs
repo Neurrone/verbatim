@@ -26,7 +26,7 @@ use super::{
 use crate::machinery::driver::CHECK;
 use crate::probe::{self, Job, Nothing, Woke};
 use crate::{
-    Clipboard, Core, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, Speech, WatchEnd,
+    Clipboard, Core, Cx, Decision, Defect, Desktop, Effect, GaveUp, Input, Peer, Speech, SpeechProgress, WatchEnd,
     WorkDone,
 };
 
@@ -286,7 +286,7 @@ fn a_caret_watch_asked_behind_a_command_is_never_sent() {
     unheld(&mut rig, says("later")).nothing();
     let did = ["keys held 1", "say Ended(Command)", "say later"];
     assert_eq!(rig.answer(APP, caret_read()), did);
-    let aborted = Decision::Aborted(fixtures::request(12), AbortedBy::Command);
+    let aborted = Decision::Aborted(fixtures::request(10), AbortedBy::Command);
     assert_eq!(rig.decisions, [aborted]);
 }
 
@@ -450,7 +450,7 @@ fn an_event_under_the_desktops_watch_reaches_its_job() {
     let told = rig.read(|core| core.features.probe.told().to_vec());
     assert_eq!(
         format!("{told:?}"),
-        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(5))") }]"#
+        r#"[Happened { kind: Selection, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(3))") }]"#
     );
 }
 
@@ -464,7 +464,7 @@ fn a_watchs_ending_alone_is_logged_as_one() {
     let told = format!("{:?}", rig.driver.core().features.probe.told());
     assert_eq!(
         told,
-        r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(6))") }]"#
+        r#"[Happened { kind: NameChange, to: Some("Id { keeper: Root, number: 7 } of PeerGeneration(RequestNumber(4))") }]"#
     );
     assert_eq!(rig.decisions, []);
     rig.answer(APP, Outcome::Ended(EndReason::FollowEnded))
@@ -1019,7 +1019,6 @@ fn blocking_work_answers_its_job() {
 #[test]
 fn an_utterance_queues_the_jobs_of_its_own_marks() {
     let mut rig = Rig::new();
-    let listen = rig.last(Peer::Speech);
     assert_eq!(
         rig.does(|cx| {
             cx.say_marked(Speech::at_mark(probe::spoken(5)).then("text"))
@@ -1030,9 +1029,9 @@ fn an_utterance_queues_the_jobs_of_its_own_marks() {
     );
     assert_eq!(rig.driver.dump().utterances(), 1);
     for utterance in [UtteranceId(1), UtteranceId(2)] {
-        rig.item(Peer::Speech, listen, Item::Mark { utterance, mark: 0 })
+        rig.step(Input::SpeechProgress(SpeechProgress::Mark { utterance, mark: 0 }))
             .nothing();
-        rig.item(Peer::Speech, listen, Item::Ended { utterance })
+        rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
             .nothing();
     }
     assert_eq!(rig.woke(), [Woke::Spoken(5)]);
@@ -1044,16 +1043,15 @@ fn an_utterance_queues_the_jobs_of_its_own_marks() {
 #[test]
 fn a_dropped_marks_ticket_removes_its_record() {
     let mut rig = Rig::new();
-    let listen = rig.last(Peer::Speech);
     assert_eq!(
         rig.does(|cx| drop(cx.say_marked(Speech::at_mark(probe::spoken(5)).then("text")))),
         ["say text"]
     );
     assert_eq!(rig.driver.dump().utterances(), 0);
     let utterance = UtteranceId(1);
-    rig.item(Peer::Speech, listen, Item::Mark { utterance, mark: 0 })
+    rig.step(Input::SpeechProgress(SpeechProgress::Mark { utterance, mark: 0 }))
         .nothing();
-    rig.item(Peer::Speech, listen, Item::Ended { utterance })
+    rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
         .nothing();
     assert_eq!(rig.woke(), []);
     assert_eq!(rig.driver.dump().utterances(), 0);

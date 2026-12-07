@@ -756,7 +756,7 @@ pub use features::probe;
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::driver::{
-    Decision, Defect, Driver, Dump, Effect, InUse, Input, NotKept, WatchEnd,
+    Decision, Defect, Driver, Dump, Effect, InUse, Input, NotKept, SpeechProgress, WatchEnd,
 };
 pub use machinery::event::{Event, EventElement, EventObject};
 pub use machinery::events::{

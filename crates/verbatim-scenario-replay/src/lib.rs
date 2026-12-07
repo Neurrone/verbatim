@@ -33,7 +33,8 @@ use std::fmt::{Debug, Display};
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{
-    Decision, Driver, Effect, InUse, Input, Peer, ShellWork, Speech, WorkDone, probe,
+    Decision, Driver, Effect, InUse, Input, Peer, ShellWork, Speech, SpeechProgress, WorkDone,
+    probe,
 };
 use verbatim_input::DecisionMachine;
 use verbatim_model::event_kind::EventKind;
@@ -132,8 +133,6 @@ pub struct Replay {
     /// What Verbatim said that the recording cannot time, each with the step
     /// it was said in.
     pub speech_misses: Vec<(Option<u32>, SpeechMiss)>,
-    /// How many marks and ends of utterances Core was told of.
-    heard: u32,
     /// When each key that cancelled speech did, with its number.
     pub cancels: Vec<(SimTime, KeySeq)>,
     /// When Core cut all speech, and at which step.
@@ -154,7 +153,7 @@ pub struct Replay {
     /// How many were sent.
     sent: usize,
     wake_at: Option<Time>,
-    /// The supervisor and the speech process.
+    /// The supervisor.
     own: BTreeMap<PeerGeneration, Side>,
     readers: BTreeMap<PeerGeneration, Reader>,
     /// When the recording's last release was.
@@ -186,15 +185,13 @@ impl Replay {
             }
         }
         let driver = Driver::new(Time(now.0), &ReaderSettings::default());
-        let own = [Peer::Supervisor, Peer::Speech].map(|peer| driver.serving(peer));
-        let own = own.into_iter().flatten();
+        let own = driver.serving(Peer::Supervisor).into_iter();
         let mut replay = Self {
             server: Rc::new(RefCell::new(server)),
             trace: Vec::new(),
             said: Vec::new(),
             speaker,
             speech_misses: Vec::new(),
-            heard: 0,
             cancels: Vec::new(),
             cuts: Vec::new(),
             ran: Vec::new(),
@@ -486,7 +483,7 @@ impl Replay {
                     utterance,
                 });
                 if cut {
-                    self.hear(Item::Ended { utterance });
+                    self.hear(SpeechProgress::Ended { utterance });
                 }
                 return;
             }
@@ -580,25 +577,13 @@ impl Replay {
                 self.stop(format_args!("{utterance:?} was never said"));
             };
             said.cut = true;
-            self.hear(Item::Ended { utterance });
+            self.hear(SpeechProgress::Ended { utterance });
         }
     }
 
     /// Tells Core of a mark or an end of an utterance.
-    fn hear(&mut self, item: Item) {
-        let Some(speech) = self.driver.serving(Peer::Speech) else {
-            self.stop("the speech process ended");
-        };
-        // Core's `Listen` is all it has open.
-        let open = self
-            .own
-            .get(&speech)
-            .and_then(|side| side.open.first().copied());
-        let Some(listen) = open else {
-            self.stop("Core spoke before it listened");
-        };
-        self.heard = self.heard.saturating_add(1);
-        self.answer(speech, fixtures::item(listen, self.heard, item));
+    fn hear(&mut self, progress: SpeechProgress) {
+        self.send(self.now, Coming::Core(Input::SpeechProgress(progress)));
     }
 
     /// Delivers a message of Core's, unless its window is hung.
@@ -640,7 +625,6 @@ impl Replay {
                 self.answer(to, fixtures::item(number, 1, started));
                 self.answer(to, fixtures::item(number, 2, Item::Ready));
             }
-            Asked::Listen => {}
             Asked::Batch(batch) => {
                 let [Op::Ping(_)] = batch.steps() else {
                     self.stop(batch);
@@ -654,7 +638,7 @@ impl Replay {
         }
     }
 
-    /// Has the supervisor or the speech process send Core a message.
+    /// Has the supervisor send Core a message.
     fn answer(&mut self, from: PeerGeneration, mut answer: Answer) {
         let Some(side) = self.own.get_mut(&from) else {
             self.stop(format_args!("{from:?} ended"));

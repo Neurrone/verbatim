@@ -15,7 +15,6 @@ use verbatim_model::peer::{
     PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Role, Tell, Time, Unanswered,
 };
 
-use super::settings::Stack;
 use super::tickets::{Due, Notice, Ticket, after};
 use crate::core::NotSend;
 use crate::features::Job;
@@ -25,8 +24,6 @@ use crate::features::Job;
 pub enum Peer {
     /// The supervisor.
     Supervisor,
-    /// The speech process.
-    Speech,
     /// The focus listener.
     Listener,
     /// The outpost of one run of an application.
@@ -38,7 +35,7 @@ impl Peer {
     /// for as long as Core does.
     pub(super) const fn role(self) -> Option<Role> {
         match self {
-            Self::Supervisor | Self::Speech => None,
+            Self::Supervisor => None,
             Self::Listener => Some(Role::Listener),
             Self::Outpost(run) => Some(Role::Outpost(run)),
         }
@@ -206,8 +203,6 @@ pub(crate) enum Owner {
     Watch(Each),
     /// The driver, of a process it has the supervisor run.
     Serve(PeerGeneration),
-    /// The driver, of the speech process.
-    Listen(PeerGeneration),
     /// The driver, of a peer it probes.
     Ping(PeerGeneration),
     /// The driver, of the listener's watch on the desktop.
@@ -260,7 +255,6 @@ impl fmt::Debug for Out {
             Owner::Call(_) => "Out(call)",
             Owner::Watch(_) => "Out(watch)",
             Owner::Serve(_) => "Out(serve)",
-            Owner::Listen(_) => "Out(listen)",
             Owner::Ping(_) => "Out(ping)",
             Owner::Desktop(_) => "Out(desktop)",
             Owner::Filters(_) => "Out(filters)",
@@ -311,9 +305,6 @@ pub(crate) struct Generation {
 pub(super) enum Kind {
     /// The supervisor.
     Supervisor,
-    /// The speech process, with the profile stack, `None` until it is told
-    /// one.
-    Speech { stack: Option<Stack> },
     /// The listener, with what it is to tell Core of, `None` until its watch
     /// on the desktop is opened.
     Listener { filters: Option<Filters> },
@@ -326,7 +317,6 @@ impl Kind {
     pub(super) const fn of(peer: Peer) -> Self {
         match peer {
             Peer::Supervisor => Self::Supervisor,
-            Peer::Speech => Self::Speech { stack: None },
             Peer::Listener => Self::Listener { filters: None },
             Peer::Outpost(run) => Self::Outpost(run),
         }
@@ -336,7 +326,6 @@ impl Kind {
     pub(super) const fn peer(&self) -> Peer {
         match self {
             Self::Supervisor => Peer::Supervisor,
-            Self::Speech { .. } => Peer::Speech,
             Self::Listener { .. } => Peer::Listener,
             Self::Outpost(run) => Peer::Outpost(*run),
         }

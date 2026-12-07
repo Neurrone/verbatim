@@ -356,12 +356,13 @@ judges every subject against the line it has just written, in
 `Core::commit`: a subject is current while it is the focus or one of its
 ancestors, or is an MSAA menu item, the focus just replaced, under the MSAA
 popup menu now focused. The focus job sends `Effect::Cull` of the rest before
-any list runs, and the speech process drops each it still holds and sends its
-one `Ended`. A culled utterance judged again before its `Ended` is named
+any list runs, and the speech root drops each it still holds and posts its
+one `SpeechProgress::Ended`, an input of the driver's, as it posts each mark
+reached (`docs/design/protocol.md`, change 11). A culled utterance judged again before its `Ended` is named
 again. An utterance's record is either a plain one's marks or a focus
 one's subject, never both; `Dump::subjects` counts the subjects, and a replay
 stops if one is left once no speech is due at its end. A `Span` is one
-part, such as a name, a state or a position, which the speech process puts into
+part, such as a name, a state or a position, which the speech root puts into
 words. A feature that needs another kind adds its constructor to
 `machinery/speech.rs`. Only `Speech::at_mark` and `Marked::then_mark` make a
 mark, each with its job.
@@ -566,10 +567,10 @@ nothing. Only the commit writes the hold.
 `Cx::set_setting::<S>(value, &Pressed)` writes into the stack's newest
 layer, or the base when none is in force, and writes nothing when the stack
 already gives the value, so no profile takes a copy of a lower layer's.
-`Shared::tell_stack` is the one path that tells the speech process the
-stack: it derives the stack and, when it differs from the one the speech
-peer's generation was last told (its link's `Kind::Speech { stack }`, set
-as the generation opens), emits `Effect::Profiles`. It runs at the end of every acting
+`Shared::tell_stack` is the one path that tells the speech root the
+stack: it derives the stack and, when it differs from the one last told
+(the driver's `told_stack`, Core's starting stack until it changes), emits
+`Effect::Profiles`. It runs at the end of every acting
 `Cx::with`, the door for every job's commit, cut, setting and say-all
 change, and before each `Say`, so speech is always spoken under the stack
 in force. No profile is loaded from

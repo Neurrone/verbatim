@@ -20,6 +20,8 @@ use verbatim_model::property::{
 };
 use verbatim_model::{KeySeq, Pid, UtteranceId};
 
+use verbatim_core_rewrite::SpeechProgress;
+
 use crate::Process;
 use crate::check::{Broken, Rule, Wrong};
 
@@ -116,6 +118,8 @@ pub(crate) enum Does {
     Stopped(bool),
     /// Finds a rule broken.
     Broke(Broken),
+    /// Tells Core what its speech reached.
+    Progress(SpeechProgress),
 }
 
 fn follows(batch: &Batch) -> bool {
@@ -158,8 +162,6 @@ pub(crate) struct Fake {
     desktop: Option<RequestNumber>,
     /// Its follows of nodes.
     nodes: BTreeSet<RequestNumber>,
-    /// Core's `Listen`.
-    listen: Option<RequestNumber>,
     /// The processes it runs.
     runs: BTreeSet<RequestNumber>,
     /// The newest key pressed.
@@ -330,9 +332,8 @@ impl Fake {
             }
             Job::Start(..) | Job::Ready(..) => {}
             Job::Speak(utterance, _) => {
-                if let Some(listen) = self.listen {
-                    self.item(listen, Item::Mark { utterance, mark: 0 });
-                }
+                let mark = SpeechProgress::Mark { utterance, mark: 0 };
+                self.does.push(Does::Progress(mark));
                 self.ended(utterance);
             }
         }
@@ -379,14 +380,14 @@ impl Fake {
     }
 
     fn ended(&mut self, utterance: UtteranceId) {
-        let Some(listen) = self.listen else { return };
         let ends = match self.wrong {
             Some(Wrong::LosesUtterances) => 0,
             Some(Wrong::EndsUtterancesTwice) => 2,
             _ => 1,
         };
         for _ in 0..ends {
-            self.item(listen, Item::Ended { utterance });
+            let ended = SpeechProgress::Ended { utterance };
+            self.does.push(Does::Progress(ended));
         }
     }
 
@@ -444,7 +445,6 @@ impl Fake {
                     let start = Job::Start(ask.number, role);
                     self.begin(Place::Starting(ask.number), start);
                 }
-                Asked::Listen => self.listen = Some(ask.number),
             },
             ToPeer::Cancel(cancel) => {
                 for (number, reason) in cancel.cancelled {

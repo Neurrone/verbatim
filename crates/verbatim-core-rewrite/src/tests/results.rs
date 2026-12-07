@@ -15,7 +15,7 @@ use super::front::focus;
 use super::requests::found;
 use super::{APP, OTHER, Rig, activated, at, commit, plan, says, unheld};
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, Ticket, Unkept};
+use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, SpeechProgress, Ticket, Unkept};
 
 /// What a result comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,16 +77,14 @@ fn awaits(rig: &mut Rig, of: Of, place: usize, then: fn() -> Job) -> RequestNumb
 #[track_caller]
 fn marks(rig: &mut Rig, utterance: u64, mark: u32) -> Did {
     let utterance = UtteranceId(utterance);
-    let listen = rig.last(Peer::Speech);
-    rig.item(Peer::Speech, listen, Item::Mark { utterance, mark })
+    rig.step(Input::SpeechProgress(SpeechProgress::Mark { utterance, mark }))
 }
 
 /// The utterance `utterance` ends.
 #[track_caller]
 fn ends(rig: &mut Rig, utterance: u64) {
     let utterance = UtteranceId(utterance);
-    let listen = rig.last(Peer::Speech);
-    rig.item(Peer::Speech, listen, Item::Ended { utterance })
+    rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
         .nothing();
 }
 

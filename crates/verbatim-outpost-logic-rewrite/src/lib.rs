@@ -173,7 +173,7 @@ impl<E: Clone> Outpost<E> {
                         }
                         self.advance(Run::new(number, deadline, batch), now);
                     }
-                    Asked::Serve(_) | Asked::Listen => {
+                    Asked::Serve(_) => {
                         self.reader
                             .end(number, Ending::Refused(Refusal::Unsupported));
                     }

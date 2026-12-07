@@ -96,9 +96,30 @@ pub enum Input {
     Worked(RequestNumber, Option<WorkDone>),
     /// The time of the last [`Effect::WakeAt`] came.
     Time,
+    /// What speech reached, posted by the speech root
+    /// (`docs/design/protocol.md`, change 11).
+    SpeechProgress(SpeechProgress),
     /// A probe to queue.
     #[cfg(any(test, feature = "sim"))]
     Probe(probe::Job),
+}
+
+/// What speech reached, in order with the utterances Core said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeechProgress {
+    /// Speech reached a mark.
+    Mark {
+        /// The utterance.
+        utterance: UtteranceId,
+        /// The mark's number in it.
+        mark: u32,
+    },
+    /// An utterance was spoken to its end or dropped, once for every
+    /// utterance.
+    Ended {
+        /// The utterance.
+        utterance: UtteranceId,
+    },
 }
 
 /// What the driver has Core's shell do, in order.
@@ -110,8 +131,8 @@ pub enum Effect {
     ClosePipe(PeerGeneration),
     /// Speak.
     Say(UtteranceId, KeySeq, Speech),
-    /// Tell the speech process the profile stack, which changed here, in
-    /// order with speech.
+    /// Tell the speech root the profile stack, which changed here, in order
+    /// with speech.
     Profiles(Stack),
     /// Cut all speech, as NVDA's `speech.cancelSpeech` does.
     Cut,
@@ -265,6 +286,9 @@ pub(super) struct Shared {
     check: check::Next,
     wake_at: Option<Time>,
     effects: Vec<Effect>,
+    /// The profile stack the speech root was last told, which it starts
+    /// with Core's own.
+    told_stack: Stack,
     /// Whether what jobs have read is changed as each pumps.
     #[cfg(feature = "sim")]
     disturbs: bool,
@@ -283,8 +307,6 @@ enum Carrier {
     Desktop,
     /// A `Serve` of a process.
     Serve,
-    /// The speech process's `Listen`.
-    Listen,
     /// Any other, which carries no item.
     Other,
 }
@@ -295,30 +317,23 @@ impl Carrier {
             Owner::Watch(_) => Self::Watch,
             Owner::Desktop(_) => Self::Desktop,
             Owner::Serve(_) => Self::Serve,
-            Owner::Listen(_) => Self::Listen,
             Owner::Front(_) | Owner::Call(_) | Owner::Ping(_) | Owner::Filters(_) => Self::Other,
         }
     }
 }
 
 impl Shared {
-    /// Tells the speech process the profile stack, in order with speech, if
-    /// it differs from the one that run of it was last told: the one path
-    /// by which the stack is told, run at the end of every call that acts
-    /// and before each utterance, so that a change by any of its inputs is
-    /// told before any later speech.
+    /// Tells the speech root the profile stack, in order with speech, if it
+    /// differs from the one it was last told: the one path by which the
+    /// stack is told, run at the end of every call that acts and before each
+    /// utterance, so that a change by any of its inputs is told before any
+    /// later speech.
     pub(super) fn tell_stack(&mut self) {
-        let Some(speech) = self.core.links.serving(Peer::Speech) else {
-            return;
-        };
         let stack = self.core.stack();
-        let Some(links::Kind::Speech { stack: told }) = self.core.links.told(speech) else {
-            return;
-        };
-        if told.as_ref() == Some(&stack) {
+        if self.told_stack == stack {
             return;
         }
-        *told = Some(stack.clone());
+        self.told_stack = stack.clone();
         self.effects.push(Effect::Profiles(stack));
     }
 
@@ -416,34 +431,29 @@ impl std::fmt::Debug for Driver {
 }
 
 impl Driver {
-    /// Core as it starts, with the supervisor and the speech process up.
+    /// Core as it starts, with the supervisor up.
     #[must_use]
     pub fn new(now: Time, settings: &ReaderSettings) -> Self {
         let (notice, notices) = channel();
+        let core = Core::new(now, Timers::new(notice), settings);
+        // The speech root starts with the stack Core starts with.
+        let told_stack = core.stack();
         let mut shared = Shared {
-            core: Core::new(now, Timers::new(notice), settings),
+            core,
             notices,
             check: check::Next::None,
             wake_at: None,
             effects: Vec::new(),
+            told_stack,
             #[cfg(feature = "sim")]
             disturbs: false,
             #[cfg(feature = "sim")]
             calls: 0,
         };
-        for peer in [Peer::Supervisor, Peer::Speech] {
-            let generation = PeerGeneration(shared.core.mint());
-            let mut kind = links::Kind::of(peer);
-            if let links::Kind::Speech { stack } = &mut kind {
-                // The speech process starts with the stack Core starts with.
-                *stack = Some(shared.core.stack());
-            }
-            let state = State::Up(shared.generation(generation));
-            shared.core.links.open(generation, Link { kind, state });
-        }
-        if let Some(speech) = shared.core.links.serving(Peer::Speech) {
-            shared.post_own(speech, Asked::Listen, Owner::Listen(speech), None);
-        }
+        let generation = PeerGeneration(shared.core.mint());
+        let kind = links::Kind::of(Peer::Supervisor);
+        let state = State::Up(shared.generation(generation));
+        shared.core.links.open(generation, Link { kind, state });
         shared.run_peer(Peer::Listener);
         Self {
             cx: Cx::new(Rc::new(RefCell::new(shared))),
@@ -563,6 +573,7 @@ impl Shared {
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(number, done) => self.worked(number, done),
             Input::Time => {}
+            Input::SpeechProgress(progress) => self.speech_progress(progress),
             #[cfg(any(test, feature = "sim"))]
             Input::Probe(job) => self.queue(job.into()),
         }
@@ -735,15 +746,6 @@ impl Shared {
                 }
             }
             (Some(Carrier::Serve), Item::Ready) => self.ready(PeerGeneration(number)),
-            (Some(Carrier::Listen), Item::Mark { utterance, mark }) => {
-                while let Some(job) = self.core.utterances.reached(utterance, mark) {
-                    self.result(Awaited::Utterance(utterance), job);
-                }
-            }
-            // The jobs of the marks it reached stay in the line.
-            (Some(Carrier::Listen), Item::Ended { utterance }) => {
-                self.core.utterances.ended(utterance);
-            }
             (Some(Carrier::Desktop), Item::Process(key)) => {
                 let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
@@ -760,6 +762,19 @@ impl Shared {
                 self.event(from, number, carrier, tell);
             }
             (_, _) => self.log(Decision::Malformed(from, Some(Malformed::Kind))),
+        }
+    }
+
+    /// Takes what speech reached.
+    fn speech_progress(&mut self, progress: SpeechProgress) {
+        match progress {
+            SpeechProgress::Mark { utterance, mark } => {
+                while let Some(job) = self.core.utterances.reached(utterance, mark) {
+                    self.result(Awaited::Utterance(utterance), job);
+                }
+            }
+            // The jobs of the marks it reached stay in the line.
+            SpeechProgress::Ended { utterance } => self.core.utterances.ended(utterance),
         }
     }
 
@@ -793,7 +808,7 @@ impl Shared {
                 };
                 (each(*tell), Some(Awaited::Request(number)))
             }
-            Carrier::Desktop | Carrier::Serve | Carrier::Listen | Carrier::Other => {
+            Carrier::Desktop | Carrier::Serve | Carrier::Other => {
                 let Some(event) = Event::parse(*tell) else {
                     // The desktop's follow names no node.
                     self.log(Decision::Malformed(from, Some(Malformed::Kind)));
@@ -982,7 +997,6 @@ impl Shared {
                     self.end_generation(generation, why);
                 }
             }
-            Owner::Listen(speech) => self.log(Decision::ServeEnded(speech)),
             Owner::Ping(probed) => self.judge(probed, ending),
             Owner::Filters(_) if changed(&ending) => {}
             Owner::Desktop(listener) | Owner::Filters(listener) => {
@@ -1282,8 +1296,8 @@ impl Shared {
 
     // What jobs do at once.
 
-    /// Speaks for the running job, after telling the speech process the
-    /// stack it is spoken under.
+    /// Speaks for the running job, after telling the speech root the stack
+    /// it is spoken under.
     pub(super) fn say(&mut self, speech: Speech) -> UtteranceId {
         self.tell_stack();
         let utterance = self.core.utterances.mint();

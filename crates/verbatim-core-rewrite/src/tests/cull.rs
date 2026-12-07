@@ -10,7 +10,7 @@ use std::any::Any;
 use std::cell::RefCell;
 
 use verbatim_model::peer::batch::{Ancestry, Done, NodeRead, Results, StepOutcome, WalkEnd};
-use verbatim_model::peer::{Item, Outcome, RequestNumber};
+use verbatim_model::peer::{Outcome, RequestNumber};
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
 use verbatim_model::request::{HeldIds, MsaaIds};
 use verbatim_model::{Role, UtteranceId, WindowHandle};
@@ -19,7 +19,7 @@ use super::Did;
 use super::Rig;
 use super::focus::{JOINED, control, finds, focuses, gains, identified};
 use crate::probe::{self, EntryScript};
-use crate::{Cx, Ended, Entered, FocusHandle, Gained, On, Peer, Verdict};
+use crate::{Cx, Ended, Entered, FocusHandle, Gained, Input, On, Peer, SpeechProgress, Verdict};
 
 /// What the probe's entry says of each focus and ancestor entered: the
 /// focus's name about the focus, an ancestor's plain.
@@ -57,12 +57,11 @@ fn rig() -> (Rig, RequestNumber) {
     (rig, follow)
 }
 
-/// The speech process ends `utterance`.
+/// The speech root ends `utterance`.
 #[track_caller]
 fn ends(rig: &mut Rig, utterance: u64) -> Did {
-    let listen = rig.last(Peer::Speech);
     let utterance = UtteranceId(utterance);
-    rig.item(Peer::Speech, listen, Item::Ended { utterance })
+    rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
 }
 
 /// How many focus utterances Core keeps a subject of, and how many
