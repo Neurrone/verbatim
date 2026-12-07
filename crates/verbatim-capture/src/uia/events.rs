@@ -15,7 +15,7 @@
 
 use std::sync::Arc;
 
-use verbatim_world::format::{Signal, Value, WorldTime};
+use verbatim_world::format::{Signal, WorldTime};
 use windows::Win32::Foundation::E_ILLEGAL_METHOD_CALL;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationActiveTextPositionChangedEventHandler, IUIAutomationCacheRequest,
@@ -257,8 +257,7 @@ impl Uia {
 mod handler {
     #![allow(clippy::inline_always, clippy::ref_as_ptr)]
 
-    use windows::Win32::System::Com::SAFEARRAY;
-    use windows::Win32::System::Variant::{VARIANT, VT_I4};
+    use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{
         IUIAutomationActiveTextPositionChangedEventHandler,
         IUIAutomationActiveTextPositionChangedEventHandler_Impl, IUIAutomationElement,
@@ -266,13 +265,12 @@ mod handler {
         IUIAutomationFocusChangedEventHandler, IUIAutomationFocusChangedEventHandler_Impl,
         IUIAutomationNotificationEventHandler, IUIAutomationNotificationEventHandler_Impl,
         IUIAutomationPropertyChangedEventHandler, IUIAutomationPropertyChangedEventHandler_Impl,
-        IUIAutomationStructureChangedEventHandler, IUIAutomationStructureChangedEventHandler_Impl,
-        IUIAutomationTextRange, NotificationKind, NotificationProcessing, StructureChangeType,
+        IUIAutomationTextRange, NotificationKind, NotificationProcessing,
         UIA_EVENT_ID, UIA_PROPERTY_ID,
     };
     use windows::core::{AgileReference, BSTR, Ref, Result, implement};
 
-    use super::{Raised, Signal, Sink, Value, names};
+    use super::{Raised, Signal, Sink, names};
     use crate::clock::Clock;
     use crate::variant::value;
 
@@ -281,7 +279,6 @@ mod handler {
         IUIAutomationEventHandler,
         IUIAutomationFocusChangedEventHandler,
         IUIAutomationPropertyChangedEventHandler,
-        IUIAutomationStructureChangedEventHandler,
         IUIAutomationNotificationEventHandler,
         IUIAutomationActiveTextPositionChangedEventHandler
     )]
@@ -353,21 +350,6 @@ mod handler {
         }
     }
 
-    impl IUIAutomationStructureChangedEventHandler_Impl for Handler_Impl {
-        fn HandleStructureChangedEvent(
-            &self,
-            sender: Ref<IUIAutomationElement>,
-            change: StructureChangeType,
-            runtime_id: *const SAFEARRAY,
-        ) -> Result<()> {
-            self.raised(&sender, || Signal::Structure {
-                change: change.0,
-                runtime_id: borrowed(runtime_id),
-            });
-            Ok(())
-        }
-    }
-
     impl IUIAutomationNotificationEventHandler_Impl for Handler_Impl {
         fn HandleNotificationEvent(
             &self,
@@ -384,16 +366,6 @@ mod handler {
                 activity: String::from_utf16_lossy(activity),
             });
             Ok(())
-        }
-    }
-
-    /// The numbers in an array that stays UI Automation's.
-    fn borrowed(array: *const SAFEARRAY) -> Vec<i32> {
-        let variant = crate::variant::holding(VT_I4, array.cast_mut());
-        let variant = std::mem::ManuallyDrop::new(variant);
-        match value(&variant, &mut Vec::new()) {
-            Value::I4s(numbers) => numbers,
-            _ => Vec::new(),
         }
     }
 }
