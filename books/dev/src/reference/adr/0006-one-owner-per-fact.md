@@ -38,7 +38,7 @@ With them (Dickson, 2026-10-30): a repeated focus is read in full and judged in 
 
 ## Limits accepted
 
-- The rules do not cover the applications themselves, which are bounded by due times, abandonment and replacement; version skew and untrusted peers, which are validated at their boundaries; a second instance in the installation phase, which shares no writable fact; the supervisor's wall-clock decisions; and thread-affine backends, recovered only by replacement.
+- The rules do not cover the applications themselves, which are bounded by due times, abandonment and replacement; version skew and untrusted peers, which are validated at their boundaries; a second instance in the installation phase, which shares no writable fact; the wall-clock decisions of the process that launches the children; and thread-affine backends, recovered only by replacement.
 - Some rules are held by review rather than the compiler: whether a message carries Core's state, the single minter, and a reducer naming nothing impure, which the ownership check in `cargo xtask ci` reads as text.
 - Reads for a node Core no longer names cost calls until the next release.
 - A change to the settings is on disk one write after it is made; a commit unwritten by the exit bound is lost and logged.

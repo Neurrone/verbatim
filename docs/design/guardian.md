@@ -8,20 +8,20 @@ Terms used here:
 - **Core page**: one small unnamed shared-memory section per Core process, created by the guardian and inherited by Core (section 4).
 - **Busy stamp**: one 64-bit value a thread writes when it starts a step of work and sets to 0 when it goes back to waiting; only that thread writes it.
 - **Core's thread**: the thread that runs `Core::step`.
-- **Generation**: one Core process with the processes of its life, the supervisor, the speech and audio process and every child the supervisor starts, all in the job object the guardian creates for it, the generation job.
-- **Old children**: the processes of a generation whose Core has ended, while they still run.
+- **Generation**: one Core process with the processes of its life, the listener, the outposts and the hosts Core's shell launches ([the protocol's design](protocol.md), change 1), all in the job object the guardian creates for it, the generation job.
+- **Old children**: the processes of a generation whose Core has ended, while the guardian waits them out (section 7).
 - **Restart breaker**: the guardian's limit on restarts (section 8).
 
 ## The problem
 
-Nothing outside Core can restart it. A panic on Core's thread leaves Core running but mute, with the hook holding caret keys only Core releases; a dump written at a panic would read the trace's ring while Core's thread may be writing it; a hang is never detected; a crash goes to Windows Error Reporting; and a restarted Core's supervisor would start new outposts while the old ones are still inside their applications.
+Nothing outside Core can restart it. A panic on Core's thread leaves Core running but mute, with the hook holding caret keys only Core releases; a dump written at a panic would read the trace's ring while Core's thread may be writing it; a hang is never detected; a crash goes to Windows Error Reporting; and a restarted Core would start new outposts while the old ones are still inside their applications.
 
 ## 1. Processes, images and launch
 
 - **`verbatim.exe`** is built from a new crate, `crates/verbatim-guardian` (planned), classed as Windows-specific in `xtask/src/tiers.rs`. Its dependencies are `windows`, `verbatim-process` and `tracing`: no COM, no UIA, no third-party native code. It has one thread, plus a short-lived thread per minidump. Its first act is `verbatim_process::clock::hand_on`, so the guardian, Core and every child share one clock offset.
 - **`verbatim-core.exe`** is the `verbatim-app` package with its binary renamed. It refuses to run without `--guardian` and tells the user to run `verbatim.exe`, so there is one code path.
 - The guardian passes Core its command line, environment and standard handles, inherited with no pipe, so no pipe can fill and block a thread that logs.
-- `--guardian` carries handles inherited through `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` only: the Core page; manual-reset events Core sets (`running`, once Core's thread has started and the hook is installed; `exiting`; `snapshot_wanted`); and events the guardian sets (`stop_quit`, `stop_replaced`, `snapshot_taken`, `old_outposts_gone`, `old_listener_gone`). Core waits on the stop events with one threadpool wait each, both guarded edges. The two old-children events reach the supervisor, which alone waits on them (section 7). `--extensions-off` is passed on the last restart only.
+- `--guardian` carries handles inherited through `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` only: the Core page; manual-reset events Core sets (`running`, once Core's thread has started and the hook is installed; `exiting`; `snapshot_wanted`); and events the guardian sets (`stop_quit`, `stop_replaced`, `snapshot_taken`). Core waits on the stop events with one threadpool wait each, both guarded edges. `--extensions-off` is passed on the last restart only.
 
 ## 2. Core's one panic path
 
@@ -40,7 +40,7 @@ Every thread of Core runs under the spawner's `RestartCore`, and every edge unde
    - What goes: every stroke and deferred transition of the key line (`Keys`, the driver's own record), in line order, in one `SendInput`. Core's process is the one sender of every key ([the rewrite's design](rewrite/design.md), "What Core may ask", Dickson, 2026-12-04), so nothing in the line waits on another process and the whole line can go.
    - Who sends: on Core's thread, `core_exit::restart` reads the line through the key module's one function. On any other thread it posts `ReleaseHeldKeys` with a one-shot reply to Core's thread, whose loop takes it between steps as a shell command, never as an input to `Core::step`, and waits at most 250 ms; a Core thread that is stuck, or is the one that panicked inside a step, never answers, and the keys are lost. The reply is answered once or dropped with the process.
    - A torn line is never sent. The line is one value, `Whole(line) | Taken`: each of its two mutating transitions takes it out, leaving `Taken`, and puts the new line back on return, so a panic that unwound through one leaves `Taken`, which sends nothing. Reason: a torn line could send a key twice or not at all, and a state value rather than a flag beside the line makes it unrepresentable.
-3. **The process ends** with `TerminateProcess(self, EXIT_RESTART_REQUESTED)`. No other teardown runs, because the state that panicked cannot be trusted, and the settings are already on disk, since the saver writes on every change.
+3. **The process ends** with `TerminateProcess(self, EXIT_RESTART_REQUESTED)`. No other teardown runs, because the state that panicked cannot be trusted, and the settings are already on disk, since the saver writes on every change. Its children's pipes close with its process, and the guardian waits them out before the next Core starts (section 7).
 
 The input that panicked is written alone as a one-line dump beside the minidump.
 
@@ -52,7 +52,7 @@ A panic that recurs whenever the same input arrives therefore takes the whole pa
 
 Core's end writes nothing of its own: the panic hook never touches the trace's ring, which removes a deadlock with, or a torn read of, a ring Core's thread is writing. The guardian takes the trace instead, from outside (Claude, 2026-12-04):
 
-- The guardian creates the section that holds Core's ring, as it creates the Core page, and hands it to Core at launch; Core's thread is its one writer. Each process's ring is in a section its parent created ([the rewrite's design](rewrite/design.md), "The trace"), so the supervisor creates its children's and the guardian the supervisor's and the speech process's.
+- The guardian creates the section that holds Core's ring, as it creates the Core page, and hands it to Core at launch; Core's thread is its one writer. Each process's ring is in a section its parent created ([the rewrite's design](rewrite/design.md), "The trace"), so Core's shell creates its children's ([the protocol's design](protocol.md), change 1).
 - After Core's end, by panic, crash, fast-fail or hang alike, the guardian reads the trace's window from the section it holds and writes it beside the dump (section 9), and the trace's replay reads it from there. This is how the trace's "dump just before a process dies of a panic" is written for Core.
 - Each record in the ring carries its length and a checksum, so the reader stops at a last record cut mid-write. Reason: the ring has one writer, Core's thread, and the snapshot may catch it mid-record; a self-checking record needs no lock or ordering between the writer and the guardian.
 
@@ -68,14 +68,14 @@ On a panic or a hang, Core ends with no sound of its own; the new Core plays the
 
 The guardian owns a **hidden top-level window** of class `VerbatimGuardian`, because a message-only window receives neither `WM_QUERYENDSESSION`, `WM_ENDSESSION` nor `WM_POWERBROADCAST`.
 
-- **The end of the session.** The guardian raises the screen reader flag at its start and clears it at its exit. On `WM_QUERYENDSESSION` it answers yes and marks the session as possibly ending; while marked, a Core exit is neither counted nor restarted, but held. `WM_ENDSESSION` with `wParam` true: it clears the flag and exits, whether or not Core still runs. With `wParam` false (a cancelled sign-out, another application's veto, or Restart Manager's `ENDSESSION_CLOSEAPP`): it clears the mark and, if Core exited meanwhile, starts a new one at once, uncounted, because Windows ended it. It takes over `crates/verbatim-app/src/screen_reader_flag.rs`'s reading of `wParam`.
+- **The end of the session.** The guardian raises the screen reader flag at its start and clears it at its exit. On `WM_QUERYENDSESSION` it answers yes and marks the session as possibly ending; while marked, a Core exit is neither counted nor restarted, but held. `WM_ENDSESSION` with `wParam` true: it clears the flag and exits, whether or not Core still runs. With `wParam` false (a cancelled sign-out, another application's veto, or Restart Manager's `ENDSESSION_CLOSEAPP`): it clears the mark and, if Core exited meanwhile, ends and waits out its generation (section 7) and starts a new one, uncounted, because Windows ended it. It takes over `crates/verbatim-app/src/screen_reader_flag.rs`'s reading of `wParam`.
 - **Single instance, through a private namespace** (Dickson), with no window-message filter. The boundary descriptor holds the user's SID and the guardian's integrity level. Inside it: the **instance mutex**, held by the guardian for its life; the **replace event**, in the guardian's wait with its other handles, so a request costs no wake-up; and two manual-reset events, **`ready`**, set while a Core runs, and **`restarting`**, set between Cores or while shutting down after the breaker. A lower-integrity process cannot open a namespace whose boundary carries a higher label, so it cannot stop a higher-integrity Verbatim, which removes the process-wide `ChangeWindowMessageFilter(WM_QUIT)` in `crates/verbatim-app/src/single_instance.rs` (the security model's C6). A new guardian finding the mutex held compares its token's integrity with the running guardian's and, if its own is lower, logs why and exits. The running guardian's pid comes from its hidden window, found with `FindWindowExW`. NVDA's message box when the old instance cannot be ended, and the 2-second wait after `TerminateProcess`, are kept.
 - **Launch rules** (Dickson). A new guardian opens the namespace and:
   - **mutex free or abandoned**: takes it and starts; an abandoned mutex means the old guardian died, and its kill-on-close job ended everything with it;
   - **mutex held, neither `ready` nor `restarting` set**: the instance is still starting, so the launch exits doing nothing;
-  - **mutex held, `ready` set**: a replacement. It sets the replace event; the old guardian sets `stop_replaced`, and Core stops at once with no exit sound, ends its peers, whose readers shut down cleanly, saves and exits with 0; the old guardian waits until every process of its generation has exited (section 5), clears the flag, releases the mutex and exits;
+  - **mutex held, `ready` set**: a replacement. It sets the replace event; the old guardian sets `stop_replaced`, and Core stops at once with no exit sound, closes its children's pipes, saves and exits with 0; the old guardian waits out its generation (section 7), clears the flag, releases the mutex and exits;
   - **mutex held, `restarting` set**: it sets the replace event, which stops the old guardian starting another Core, waits for the old guardian to exit, and starts afresh with its crash count at zero;
-  - **an unresponsive old guardian**: in each waiting case, if the mutex is not released within about 15 seconds (the exit save, the clean shutdown, 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then, a margin), the new guardian ends the old one, whose kill-on-close job ends everything left, and takes the abandoned mutex.
+  - **an unresponsive old guardian**: in each waiting case, if the mutex is not released within the old guardian's longest wait plus a margin (the exit save, the readers' shutdown limit of section 12 and the 2-second bound of section 7: about 25 seconds while the shutdown limit is 21 seconds, recomputed from the same sum when it becomes 1 second), the new guardian ends the old one, whose kill-on-close job ends everything left, and takes the abandoned mutex.
 
 So every old process is gone before the new Core starts.
 
@@ -84,7 +84,8 @@ So every old process is gone before the new Core starts.
 It holds only what a kernel object cannot carry, each field with one writer:
 
 - **`reducer_busy`** (u64): written by Core's thread, read by the hook and the guardian. It is memory because the hook reads it on every key, and an event set on every step would cost a system call on the event path; relaxed ordering suffices, since readers act only on its value or change.
-- **`io_beat`** (u64 counter): written by Core's shell I/O, read by the guardian for change only; memory because a kernel object signalled per pass would cost a system call per pass.
+- **`io_busy`** (u64): the busy stamp of Core's shell I/O thread, set while it handles a completion; read by the guardian as it reads `reducer_busy`. Reason: no peer is always up to keep a beat, and a busy stamp needs no traffic.
+- **The speech root's busy stamp** (u64): written by the speech root, the root on its own thread in Core's process ([the protocol's design](protocol.md), change 11), read by the guardian as it reads `reducer_busy`.
 - **`startup_progress`** (u64 counter): written by Core's main thread until `running` is set, read by the guardian for change only.
 - **The crash record**: the faulting thread's id, the address of the `EXCEPTION_POINTERS` or 0, and a reason code, written once by the thread that claims it through a process-local `OnceLock`, and read only after `snapshot_wanted` is signalled, whose `SetEvent` and wait order the write before the read.
 
@@ -93,51 +94,54 @@ Nothing else is shared: the phase is the `running` and `exiting` events, command
 ## 5. Jobs, and learning that processes have exited
 
 - The guardian creates each generation job with `KILL_ON_JOB_CLOSE` and starts Core suspended inside it; every process of the generation runs in it. **If the guardian dies**, every one of them dies with it, mid-call (Dickson), because keeping Core alive without its guardian would need a second owner of the single instance and the restart. The next launch takes the abandoned mutex with no old child left.
-- **The supervisor's per-child jobs nest inside it.** The supervisor creates one per child it launches, as a job on its workers ([the rewrite's design](rewrite/design.md), "The supervisor"), and the child's `Running` stage holds it. The jobs keep their memory caps but not `KILL_ON_JOB_CLOSE`; the supervisor's root ends a child that has not exited at its shutdown limit with `TerminateJobObject`, as an effect. So when Core or the supervisor dies, no reader is killed: each finds its pipe to Core closed and shuts down cleanly. The hosts' sandbox jobs keep kill-on-close and die with the supervisor, since a host holds no connection to an application.
+- **Each child's job nests inside it.** Core's shell creates one per child it launches, and holds it in its resource table ([the protocol's design](protocol.md), change 1). The jobs keep their memory caps but not `KILL_ON_JOB_CLOSE`; Core ends a child that has not exited at its shutdown limit with `TerminateJobObject`, its `EndChild` effect. So when Core dies, no reader is killed at once: each finds its pipe to Core closed and starts its clean shutdown, which the guardian waits for (section 7). The hosts' sandbox jobs keep kill-on-close and die with Core, since a host holds no connection to an application.
 - **A memory cap on Core**: a per-process memory limit on the generation job, its value set once Core's footprint is measured, and no lower than any child's own cap, since a nested job is held to its parent's limits too. Exceeding it ends Core, which the guardian restarts as any other exit (the security model's A2).
 
 Every exit is learnt from **process handles**, never from job messages, whose delivery Windows does not guarantee. When a Core has exited, the guardian reads the generation's process list, opens each process with `SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION`, keeps it only if `IsProcessInJob` confirms it (a pid reused between the list and the open names another process), reads its image name to class it as an outpost, the listener or other, and waits on the handles in its own `MsgWaitForMultipleObjectsEx`, at most 56 at a time, reading the list again when a batch has exited. It logs each one's exit code as it exits.
 
-From those exits it sets `old_outposts_gone` once no old outpost of any generation in its grace runs, and `old_listener_gone` likewise, so the new supervisor can wait without knowing any old child; and it ends a generation with `TerminateJobObject` when it is empty or at its 13-second deadline, whichever comes first. It keeps every generation still in its grace, because two crashes inside one grace leave stragglers from both.
+From those exits it judges when the generation is gone, and so when the next Core may start (section 7).
 
 ## 6. Hang detection
 
 The guardian's wait is deadline-driven (Dickson), so it never times a wake it will not act on.
 
-- **What it remembers**: for each watched field (`reducer_busy`, `io_beat`, and while starting `startup_progress`), the value last read and when it was first seen, on `QueryUnbiasedInterruptTime`, which leaves out sleep and hibernation.
-- **When it sleeps until**: each field's deadline is its first-seen time plus its limit; a `reducer_busy` of 0 has none, since an idle Core thread cannot be stuck. The guardian sleeps until the earliest deadline, with its other handles in the same wait. On waking it reads every field; a changed field is first seen now.
-- **Limits**: Core's thread's is Core's step limit, 1 second, the one limit the hook's bypass also applies ([containment](containment.md), section 3), so a step longer than it is a defect, and a legitimate step this build measures over it is reported as a budget overrun (Dickson, 2026-12-04); the shell I/O's is three missed beats, about 9 seconds, matching the liveness probe's cadence; startup's is the longest bounded step of Core's startup this build measures, plus a margin, about 14 seconds until then (Claude, 2026-12-04).
-- **Stuck** only after three observations of one value: at the deadline wake, then at two confirming wakes 1 second apart, so a hang is judged about two seconds after its limit: about 3 seconds for Core's thread (Dickson, 2026-12-04) and 11 for the shell I/O. A resume (`PBT_APMRESUMEAUTOMATIC`) discards confirmations under way and makes every field first seen now. Reason: the guardian judges only what it saw while awake, so a sleep, a paused virtual machine or Modern Standby's throttling gives a thread the confirmations' two seconds and a fresh limit.
-- **Starting** is judged by progress, never by a fixed deadline: before each stage of Core's startup, and before each bounded wait inside one (the GUI's start, the start of its peers), Core increments `startup_progress`, so a slow sign-in whose stages each end is never judged hung. The synthesizer attempts and the device's opening are the speech process's ([containment](containment.md), section 1.5), not stages of Core's startup; the listener's registration and the supervisor's wait for old children come after `running`.
+- **What it remembers**: for each watched field (`reducer_busy`, `io_busy`, the speech root's busy stamp, and while starting `startup_progress`), the value last read and when it was first seen, on `QueryUnbiasedInterruptTime`, which leaves out sleep and hibernation.
+- **When it sleeps until**: each field's deadline is its first-seen time plus its limit; a busy stamp of 0 has none, since an idle thread cannot be stuck. The guardian sleeps until the earliest deadline, with its other handles in the same wait. On waking it reads every field; a changed field is first seen now.
+- **Limits**: Core's thread's is Core's step limit, 1 second, the one limit the hook's bypass also applies ([containment](containment.md), section 3), so a step longer than it is a defect, and a legitimate step this build measures over it is reported as a budget overrun (Dickson, 2026-12-04); the shell I/O thread's and the speech root's are judged as Core's thread's is; startup's is the longest bounded step of Core's startup this build measures, plus a margin, about 14 seconds until then (Claude, 2026-12-04).
+- **Stuck** only after three observations of one value: at the deadline wake, then at two confirming wakes 1 second apart, so a hang is judged about two seconds after its limit: about 3 seconds for Core's thread (Dickson, 2026-12-04), and the same for the shell I/O thread and the speech root. A resume (`PBT_APMRESUMEAUTOMATIC`) discards confirmations under way and makes every field first seen now. Reason: the guardian judges only what it saw while awake, so a sleep, a paused virtual machine or Modern Standby's throttling gives a thread the confirmations' two seconds and a fresh limit.
+- **Starting** is judged by progress, never by a fixed deadline: before each stage of Core's startup, and before each bounded wait inside one (the GUI's start, the start of its peers), Core increments `startup_progress`, so a slow sign-in whose stages each end is never judged hung. The synthesizer attempts and the device's opening are the speech root's, on its own thread ([containment](containment.md), section 1.5), not stages of Core's startup; the listener's start registrations come after `running`.
 - **Exiting**: Core not exited within about 15 seconds of `exiting` is hung.
 - **A debugger** attached to Core (`CheckRemoteDebuggerPresent`) suspends judging.
 
 A hang means: snapshot Core, terminate it, count a crash and restart (section 8), then write the dump from the snapshot (section 9).
 
-Idle cost: the supervisor's `Ping` answers reach Core's shell I/O at least every 3 seconds, so each deadline wake finds the beat changed and sleeps a full limit, about 6 wakes a minute, to be measured.
+Idle cost: every busy stamp is 0 while its thread waits, so an idle Verbatim gives the guardian no deadline and no wake.
 
-## 7. Old children exit before their replacements
+## 7. A dead Core's generation ends before the next Core starts
 
-An application's new outpost starts only after the old outpost serving it has exited, so two Verbatim processes never talk to one application through UIA, a timed-out request still queued in the application included (`books/dev/src/reference/uia-bugs.md`). After a Core dies, the new generation's supervisor starts no outpost and gives no spare an application until every old outpost of every generation in its grace has exited, and starts the new listener only once the old listener has exited (Dickson).
+An application's new outpost starts only after the old outpost serving it has exited, so two Verbatim processes never talk to one application through UIA, a timed-out request still queued in the application included (`books/dev/src/reference/uia-bugs.md`). So after Core's exit the guardian ends Core's whole generation and starts the next Core only once it is gone (Dickson, 2026-12-07):
 
-- **The supervisor holds**: it waits on `old_outposts_gone` and `old_listener_gone` through one wait job each on its workers, whose completion is an input to its root. A `Serve` arriving while its kind's old children run waits in its child's `Held` stage (`Held | Launching | Running`), and Core's requests for that peer wait in the driver's link for it, `Link::Starting`, as for any starting peer ([the rewrite's design](rewrite/design.md), "Core"). Spares launch at once, since a spare touches no application until given one; giving one is held as a launch is.
-- **The old listener**: the supervisor launches the new listener once `old_listener_gone` is set; until then the listener is not ready, so Core's readiness, which waits for the listener's registration, is not given ([the rewrite's design](rewrite/design.md), "Core").
-- The new Core and supervisor know the old children only through the two events, so no table about them is kept anywhere. Within one generation, the supervisor's own rule orders a target's outposts: it launches a new one only after the previous one for that target has been reaped ([the rewrite's design](rewrite/design.md), "The supervisor").
+- **The clean wait.** Core's children's pipes close with Core's process, so each reader runs its ordinary clean shutdown ([containment](containment.md), section 5). The guardian waits until the generation job is empty or the readers' shutdown limit passes (section 12). The readers keep no limit of their own once Core is gone, so the guardian holds this one timer.
+- **The end.** It then calls `TerminateJobObject` on the generation job, waits on every process of it by handle (section 5), and starts the new Core only when all have exited, up to a bound of 2 seconds. Reason for the bound: `TerminateProcess` "stops execution of all threads within the process and requests cancellation of all pending I/O. The terminated process cannot exit until all pending I/O has been completed or canceled" (Microsoft's `TerminateProcess` reference), so a process whose driver never completes an I/O stays unsignalled. At the bound the guardian logs each process still there, by pid and image, as a defect, keeps its handle in the wait to log its exit, and starts the new Core; no thread of it runs again, so it can neither call into an application nor touch a pipe. The same bound holds Core's own exit after the guardian terminates it at a hang.
+- **Every end of a dead Core takes this path**: a crash, a hang (the guardian terminates Core first), a requested restart, an end from Task Manager, the breaker's last end, and a Core exit held while the session may be ending, whose generation is ended and waited out before the cancelled end of session restarts Core (section 3). The guardian's own death and a confirmed end of session are kill-on-close's (section 5).
+- **A clean exit takes the same path after Core's exit.** At a quit, a replacement or `EXIT_NO_GUI`, Core closes its children's pipes and exits; the guardian waits for the job to empty under the same clean wait, then ends the job and waits it out as above. Reason: Core waiting out its children before its own exit would outlast the 15-second exiting limit (section 6) while the shutdown limit is 21 seconds, so a quit with a hung outpost would be judged a hang.
 
-**The cost**: a clean shutdown takes up to 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then (section 12), so when Core dies while any application, even a background one, is hung with a call inside it, every application waits up to the 13-second grace. In the common case old children exit in the measured 4 to 443 ms (median 15), overlapped with the new Core's start. A child not exited 13 seconds after Core's death is ended with its generation job.
+So a new Core never meets an old child, and no hold, event or table about old children is kept by Core. Within one generation, Core's driver orders an address's outposts: the re-run starts only at the old child's exit ([the protocol's design](protocol.md), change 1).
+
+**The cost**: the clean wait, the end and the bound come before the new Core's start, rather than overlapped with it. In the common case old children exit in the measured 4 to 443 ms (median 15). A reader stuck in a hung application's call costs the whole clean wait and up to the 2-second bound: about 23 seconds of silence in the skeleton, accepted only until the product phase brings the 1-second shutdown limit (Dickson, 2026-12-07), and up to 3 seconds from then. A hang adds the guardian's confirmation and Core's own termination before these.
 
 ## 8. Restarting Core, and the restart breaker
 
-- **Exit 0 after `stop_quit`, the menu or the control plane**: the guardian waits out its generation and exits.
+- **Exit 0 after `stop_quit`, the menu or the control plane**: the guardian waits out its generation (section 7) and exits.
 - **Exit 0 after `stop_replaced`**: as in section 3.
 - **`EXIT_NO_GUI`**: Verbatim fails to start; the guardian waits out its generation and exits without a restart ([containment](containment.md), section 1.4).
-- **Any other exit while the session is not ending** (`EXIT_RESTART_REQUESTED`, which Core gives on its own panic and on an end of its supervisor or speech process it did not ask for ([containment](containment.md), section 1.6); a crash; a hang the guardian ended; Task Manager): the guardian counts a crash, consults the breaker and, if allowed, starts the new Core at once.
+- **Any other exit while the session is not ending** (`EXIT_RESTART_REQUESTED`, which Core gives on its own panic, the speech root's included ([containment](containment.md), section 1.1); `EXIT_NO_SPEECH`; a crash; a hang the guardian ended; Task Manager): the guardian counts a crash, consults the breaker and, if allowed, starts the new Core once the old generation is gone (section 7).
 
 **The restart breaker** counts abnormal exits over 120 seconds, NVDA's window:
 
 - after the first, a normal restart;
 - after the second, the last restart, with `--extensions-off`; the saved settings are read as usual, since loading and applying them never panics;
-- on the third, no restart: the guardian logs the history, ends the generation after its grace, clears the flag and exits. No sound and no message box (Dickson); the log says why Verbatim stopped.
+- on the third, no restart: the guardian logs the history, ends and waits out the generation (section 7), clears the flag and exits. No sound and no message box (Dickson); the log says why Verbatim stopped.
 
 The count lives for the guardian's life; starting Verbatim again starts a new count.
 
@@ -153,8 +157,8 @@ The count lives for the guardian's life; starting Verbatim again starts a new co
 
 Measured from Core's death to the first audio frame of the focus utterance (decided: 1 second, no announcement).
 
-- At Core's start, the supervisor with its listener and spares and the speech and audio process start together, and the speech process opens the WASAPI device and starts its synthesizer while Core starts; facts outposts report wait in Core's port, as now.
-- The budget includes the guardian's launch (about 15 ms, to be measured), Core's startup, the speech process's start, and the old foreground outpost's and old listener's exits, in the common case within Core's own start.
+- At Core's start, Core's shell launches the listener, Verbatim's own outpost and the unassigned outposts, and the speech root opens the WASAPI device and starts its synthesizer host while Core starts; facts outposts report wait in Core's port, as now.
+- The budget includes the old generation's end (section 7), the guardian's launch (about 15 ms, to be measured), Core's startup and the speech root's start.
 - Whether the focus waits for the start sound, which plays on its own earcon lane, is checked in the measurement and reported, not changed here.
 - If the measured cold start exceeds 1 second, the figures go to Dickson rather than being worked around.
 
@@ -171,19 +175,19 @@ Decided by Dickson on 2026-11-05. The rule: every limit is longer than everythin
 - **One UIA request**: 10 seconds (`verbatim_uia::TRANSACTION_TIMEOUT`); the connection timeout stays 2 seconds.
 - **A request's due**: Core's own bound on its wait; a reader never times out a request ([the rewrite's design](rewrite/design.md), "Messages"). A due that ends Core's wait ends no call: the call runs on in a `Withdrawn` request, or in a worker abandoned at the foreground stop.
 - **A reader's clean shutdown**: up to 1 second, decided by Dickson on 2026-11-06 and built with the product phase's outpost retirement; 21 seconds until then (`SHUTDOWN_LIMIT`). To fit, a program stops at its next call boundary; the MSAA call in flight is cancelled through COM (`CoCancelCall`, with cancellation enabled on each worker), as is the call of a worker abandoned at the foreground stop, so fewer threads stay inside a hung application; and abandoned workers are still joined, each now waiting on at most one 10-second request. The listener's clean shutdown has the same bound: its reads stop at their next call boundary and its abandoned reading workers are joined.
-- **The guardian's grace for an old generation**: 13 seconds, after which it ends the job.
-- **Replacing a running instance**: about 15 seconds before the old instance is ended.
+- **The guardian's clean wait for a dead Core's generation**: the readers' shutdown limit, after which it ends the job (section 7).
+- **A terminated generation's exit**: 2 seconds, until the build measures the exit time after termination (Claude, 2026-12-07), after which the guardian logs what is left and starts the new Core (section 7).
+- **Replacing a running instance**: the exit save, the shutdown limit and the 2-second bound, plus a margin, about 25 seconds while the shutdown limit is 21 seconds, before the old instance is ended (section 3).
 - **Startup judged hung**: Core's longest measured startup step plus a margin, about 14 seconds without progress until it is measured (section 6). **Exiting judged hung**: about 15 seconds.
 
 ## Lifecycle states added
 
 - The key line as one value, `Whole(line) | Taken`, telling a torn line from a whole one.
 - One `ReleaseHeldKeys` with a one-shot reply and a 250 ms bound, answered once or dropped with the process.
-- The supervisor's `Held` stage for a child, and its two waits on the old-children events, each cleared by its event.
 - The crash handshake: the claimed record and its two events.
-- The guardian: the current Core's phase, read from its events; the crash history; the next start's arguments; the generations in their grace, each with its handles and deadline; "session possibly ending", with a held Core exit; and the namespace's `ready` and `restarting` events.
+- The guardian: the current Core's phase, read from its events; the crash history; the next start's arguments; the dead generation being waited out, with its handles, the clean wait's deadline and the 2-second bound; "session possibly ending", with a held Core exit; and the namespace's `ready` and `restarting` events.
 
-Generated tests against a much simpler reference model, with exact postconditions after every step, cover the restart breaker and the generations in their grace (two crashes within one grace included), and the supervisor's holds (an event set before its wait was registered, a reused pid, a spare given an application during the hold).
+Generated tests against a much simpler reference model, with exact postconditions after every step, cover the restart breaker and the wait for a dead generation (a job that empties within the clean wait, one that does not, and a process still there at the 2-second bound).
 
 ## Costs
 
@@ -199,15 +203,16 @@ Measured before and after: the longest legitimate step of Core's thread (a termi
 
 - When Core dies or hangs, the keys in its line are lost, and a release deferred behind a held key never reaches the application, leaving that key down there until pressed again. A caught panic sends the line first, unless Core's thread does not answer within 250 ms or the line is torn.
 - A deterministic panic shuts Verbatim down: an application whose focus always panics Core's thread ends Verbatim while it is in front, and a gesture that always panics ends it after three presses within 120 seconds.
-- Every panic in Core costs a restart, about a second of silence in the common case, including one on a thread that shares no facts, such as the clipboard or the saver. A restart loses the utterance in progress, Say All's position, an open dialog's unsaved edits and the control-plane clients' connections.
-- After a Core restart, a hung background application with a call abandoned inside it delays all reading up to the 13-second grace, and its old child is then killed mid-call. The guardian's death ends everything mid-call, with the same risk.
+- Every panic in Core costs a restart, about a second of silence in the common case, including one on a thread that shares no facts, such as the clipboard, the saver, the speech root or the audio thread. A restart loses the utterance in progress, Say All's position, an open dialog's unsaved edits and the control-plane clients' connections.
+- After a Core death, a reader stuck in a call into a hung application, even a background one, delays the new Core by the clean wait and the 2-second bound (section 7), and is then terminated mid-call. That risks the Windows Terminal crash that killing a UIA client mid-call was suspected of (`books/dev/src/explanation/architecture.md`), and, in that application, the new outpost's first focus read may come through MSAA or be announced twice (`books/dev/src/reference/uia-bugs.md`, "A new connection fails while another process's remote operation is queued"). The guardian's death ends everything mid-call, with the same risk.
+- A process of a dead Core's generation whose kernel I/O never completes or cancels outlives its termination; the new Core starts 2 seconds after it with that process still there, logged as a defect.
 - A fast-fail cannot be dumped from outside, so its threads and stacks are lost; its trace is kept.
-- An outpost replaced while Core is alive may get its spare before the old outpost has exited; that ordering is the product phase's outpost retirement's.
 - The guardian will need UIAccess when Core does (the installation phase), and on a secure desktop one guardian runs per desktop.
 
 Accepted risks (Dickson): the guardian's dumps of Core contain user text, as trace dumps do; the Core page is shared, unnamed, between Core and its guardian only.
 
 ## Decided
 
-- The guardian launches the supervisor and the speech and audio process, as it launches Core, so restarting everything when either ends lives in one place (Dickson, 2026-12-04).
-- Core judges the supervisor's and the speech process's liveness from their messages, as it judges the readers: any message counts as alive, a silent one is probed by `Ping`, whose answer reports a stalled thread; the guardian judges only Core (Dickson, 2026-12-04).
+- The guardian launches Core alone: Core's shell launches, holds and ends its children, and speech is a root on its own thread in Core's process, so a panic there restarts Core (Dickson, 2026-12-07; [the protocol's design](protocol.md)).
+- At a dead Core's exit the guardian lets the children shut down cleanly, then ends the generation and starts the next Core only once it is gone (Dickson, 2026-12-07; section 7).
+- The guardian judges Core's shell I/O thread by the `io_busy` stamp, and the speech root by its own busy stamp, as it judges Core's thread (Claude, 2026-12-07).

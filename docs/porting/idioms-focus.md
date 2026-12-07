@@ -80,7 +80,7 @@ cx.queue(FocusJob::retake());
 
 - NVDA: a class or app module forces, refuses or conditionally allows a focus event, sometimes reading the current focus or the system; duplicates are judged by a method of the previous focus's class. `IAccessibleHandler/__init__.py:767` to 782; `NVDAObjects/IAccessible/__init__.py:874`; `NVDAObjects/IAccessible/msOffice.py:20`; `NVDAObjects/IAccessible/winword.py:561`; `UIAHandler/__init__.py:911`; `NVDAObjects/UIA/__init__.py:1632`; `appModules/calc.py:26`; `appModules/outlook.py:209`; `appModules/explorer.py:51`; `appModules/searchui.py:32` to 43; `appModules/instantbird.py:15`; `appModules/utorrent.py:21` to 26.
 - NVDA drops a UI Automation focus in this order (`UIAHandler/__init__.py` 873): its window isn't read through UI Automation (`class::by_class`, or else `Checked::probe`); it repeats the last one; its window isn't accepted; `Checked::keyboard_focus` is `Some(Read::Answered(false))`. A read that failed drops nothing (`NVDAObjects/UIA/__init__.py` 1632).
-- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's desktop follow's filters, which Core's driver sends and the listener applies. A rule that needs a live read is a property that `cx.read_event` reads, or for an MSAA focus a `Test` step in its batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
+- Verbatim: a rule that names only the event's cached properties is a `veto-focus` or `drop` in the listener's filters, which Core's driver sets by `SetFilters` and the listener applies. A rule that needs a live read is a property that `cx.read_event` reads, or for an MSAA focus a `Test` step in its batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's veto that needs a live read before the commit has no form yet (extensions design, question 8).
 - Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape CLAUDE.md forbids.
 
 ```rust
@@ -107,7 +107,7 @@ let in_front = facts.foreground == facts.window.handle;
 ### Application switch
 
 - NVDA: on a focus in another process, runs the old module's lose and the new one's gain, and switches the profile. `appModuleHandler.py:392` (`handleAppSwitch`).
-- Verbatim: a stage of Core's focus job before the commit, calling the `application-lost` and `application-gained` hooks; the profile stack is derived from the deciding records and sent to the speech process in order with speech.
+- Verbatim: a stage of Core's focus job before the commit, calling the `application-lost` and `application-gained` hooks; the profile stack is derived from the deciding records and sent to the speech root in order with speech.
 - Trap: hosts told separately of the switch each act on their own view of what is in front.
 
 ```rust
@@ -143,7 +143,7 @@ cx.change(move |core| core.features.live_region.note(heard));   // written whate
 
 - NVDA: remembers what was last spoken (tree level, table, language, pass-through state, last text) and speaks only the change. `speech/speech.py:125`, 131 and 2199; `browseMode.py:63`; `NVDAObjects/IAccessible/sysTreeView32.py:216`; `NVDAObjects/window/excel.py:1246`; `appModules/vipmud.py:45`; `appModules/lync.py:19`.
 - Verbatim: a `LastReported<T>` field of the consumer's Core record, written where NVDA writes it, at composition rather than delivery, and keyed by the committed node or document, never by an object's identity. In an extension, instance memory, written after the read so a cancellation loses nothing.
-- Trap: the value kept on a reader's object, or written at delivery by the speech process, diverges from what Core composed.
+- Trap: the value kept on a reader's object, or written at delivery by the speech root, diverges from what Core composed.
 
 ### Spoken-state cache copied for work in flight
 
@@ -276,7 +276,7 @@ when-focus = { window-class = "CListControl" }   # the scope key's name is the e
 ### Filter chain over the speech sequence
 
 - NVDA: `filter_speechSequence.apply` inside `speech.speak`. `speech/speech.py:1137`.
-- Verbatim: the speech-text stage, a step of the speech process's pipeline in a host of its own, each transform owned by that utterance's record and cancelled by its cut.
+- Verbatim: the speech-text stage, a step of the speech root's pipeline in a host of its own, each transform owned by that utterance's record and cancelled by its cut.
 - Trap: a filter call that outlives a cut delivers text for an utterance that no longer exists.
 
 ```toml
@@ -313,8 +313,8 @@ kind = "speech-text-stage"   # module.toml
 ### Late validity check on queued speech
 
 - NVDA: a speech command checks at speaking time whether the focus it was for is still current. `eventHandler.py:186` and 208 (`FocusLossCancellableSpeechCommand._checkIfValid`).
-- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges only at the commit, in `Core::commit`, against the line it has just written, not in a `GainFocus` entry and not at a foreground change, and the focus job sends the speech process a `Cull` of the expired utterances before any list runs; the speech process holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference recorded as pending in the parity ledger.
-- Trap: the speech process checking the focus itself needs a copy of Core's focus.
+- Verbatim: the focus's announcement is said with `cx.say_about(&focus, speech)`, which keeps its subject in the utterance's record ([the state plan](state.md), "Core: the focus"). Core judges only at the commit, in `Core::commit`, against the line it has just written, not in a `GainFocus` entry and not at a foreground change, and the focus job sends the speech root a `Cull` of the expired utterances before any list runs; the speech root holds only ids and order. NVDA judges a waiting utterance at its turn and Core at each commit, a difference recorded as pending in the parity ledger.
+- Trap: the speech root checking the focus itself needs a copy of Core's focus.
 
 ```rust
 // eventHandler.py 208 to 218 and 388 to 400: judged by the commit, which has both lines in hand.
@@ -326,15 +326,15 @@ let lent = self.focus.commit(generation, commit, reach);
 ### Callback at a speech position
 
 - NVDA: a callback command becomes an index whose callback runs when reached. `speech/manager.py:332` and 699.
-- Verbatim: a mark in the utterance, given the job it becomes: `cx.say_marked(Speech::at_mark(job).then(text))`. The speech process reports the mark, and Core queues the job, as NVDA queues its index callbacks. The record keeps the utterance's ticket until the job of its last mark.
-- Trap: a closure sent to the speech process runs Core's logic outside Core.
+- Verbatim: a mark in the utterance, given the job it becomes: `cx.say_marked(Speech::at_mark(job).then(text))`. The speech root reports the mark, and Core queues the job, as NVDA queues its index callbacks. The record keeps the utterance's ticket until the job of its last mark.
+- Trap: a closure sent to the speech root runs Core's logic outside Core.
 - Example: `crates/verbatim-core-rewrite/src/lib.rs`, "Speech can queue jobs as it is spoken".
 
 ### Composition that reads the output device
 
 - NVDA: reads the current synthesizer while composing (spelling, language, maths). `speech/speech.py:597`; `speech/languageHandling.py:23`.
-- Verbatim: Core emits semantic segments; the speech process renders them against its synthesizer.
-- Trap: Core reading the synthesizer's capabilities holds a copy of the speech process's state.
+- Verbatim: Core emits semantic segments; the speech root renders them against its synthesizer.
+- Trap: Core reading the synthesizer's capabilities holds a copy of the speech root's state.
 
 ```rust
 // cx.say(..) carries segments (text, spelling, language marks), never synthesizer commands
@@ -354,4 +354,4 @@ let lent = self.focus.commit(generation, commit, reach);
 
 - NVDA: the Remote follower taps `pre_speechQueued`; the leader calls `speech._manager.speak` directly, past filters and modes. `_remoteClient/session.py:346`; `_remoteClient/localMachine.py:227`.
 - Verbatim: the tap is on `Say` effects after the fence, in the shell; injected output is an input to Core, leaving through the one emitter with a source mark.
-- Trap: injecting at the speech process skips Core's rules and cancellation.
+- Trap: injecting at the speech root skips Core's rules and cancellation.

@@ -1,6 +1,6 @@
 # Remote
 
-Remote lets one Verbatim control another across a network: the controlling machine's keys go to the controlled one, and the controlled machine's speech, sounds and braille come back. It also carries Verbatim inside a Remote Desktop or Citrix session through the product's own virtual channel. It depends on the skeleton's keyboard hook, Core's queue and the speech process; its braille forwarding waits for the braille phase.
+Remote lets one Verbatim control another across a network: the controlling machine's keys go to the controlled one, and the controlled machine's speech, sounds and braille come back. It also carries Verbatim inside a Remote Desktop or Citrix session through the product's own virtual channel. It depends on the skeleton's keyboard hook, Core's queue and the speech root; its braille forwarding waits for the braille phase.
 
 NVDA's behaviour is described in [Remote access](../nvda/remote-access.md).
 

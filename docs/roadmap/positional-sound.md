@@ -1,6 +1,6 @@
 # Positional sound
 
-Sounds placed in space: NVDA's sound split, which puts Verbatim's audio in one channel and other applications in the other; NVDA's mouse audio coordinates, a tone whose pitch and pan follow the pointer; and Verbatim's own positioned earcons, which say where an object is on the screen or in a list, as NVDA's Unspoken and audio-theme add-ons do. It depends on the mixer in the speech and audio process and on mouse tracking.
+Sounds placed in space: NVDA's sound split, which puts Verbatim's audio in one channel and other applications in the other; NVDA's mouse audio coordinates, a tone whose pitch and pan follow the pointer; and Verbatim's own positioned earcons, which say where an object is on the screen or in a list, as NVDA's Unspoken and audio-theme add-ons do. It depends on the speech root's mixer and on mouse tracking.
 
 NVDA's behaviour is described in [Audio](../nvda/audio.md) and [Sonification](../nvda/sonification.md).
 
@@ -29,19 +29,19 @@ Every row of the port list in this phase (11 rows), one item per behaviour, with
 ### Mouse audio coordinates
 
 - [ ] Command `toggleMouseAudioCoordinates`: Toggles beeps that report mouse coordinates as the mouse moves. NVDA: `nvda/source/globalCommands.py:3166`. Disposition: Core; mouse position as stereo tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinatesOnMouseMove`, `boolean(default=False)`. NVDA: `nvda/source/config/configSpec.py:157`. Disposition: port to the speech and audio process's settings; mouse position as stereo tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_detectBrightness`, `boolean(default=False)`. NVDA: `nvda/source/config/configSpec.py:158`. Disposition: port to the speech and audio process's settings; mouse position as stereo tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_blurFactor`, `integer(default=3)`. NVDA: `nvda/source/config/configSpec.py:159`. Disposition: port to the speech and audio process's settings; mouse position as stereo tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_minVolume`, `float(default=0.1)`. NVDA: `nvda/source/config/configSpec.py:160`. Disposition: port to the speech and audio process's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_maxVolume`, `float(default=1.0)`. NVDA: `nvda/source/config/configSpec.py:161`. Disposition: port to the speech and audio process's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_minPitch`, `integer(default=220)`. NVDA: `nvda/source/config/configSpec.py:162`. Disposition: port to the speech and audio process's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
-- [ ] Setting `mouse.audioCoordinates_maxPitch`, `integer(default=880)`. NVDA: `nvda/source/config/configSpec.py:163`. Disposition: port to the speech and audio process's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
+- [ ] Setting `mouse.audioCoordinatesOnMouseMove`, `boolean(default=False)`. NVDA: `nvda/source/config/configSpec.py:157`. Disposition: port to the speech root's settings; mouse position as stereo tones. Verbatim: not yet.
+- [ ] Setting `mouse.audioCoordinates_detectBrightness`, `boolean(default=False)`. NVDA: `nvda/source/config/configSpec.py:158`. Disposition: port to the speech root's settings; mouse position as stereo tones. Verbatim: not yet.
+- [ ] Setting `mouse.audioCoordinates_blurFactor`, `integer(default=3)`. NVDA: `nvda/source/config/configSpec.py:159`. Disposition: port to the speech root's settings; mouse position as stereo tones. Verbatim: not yet.
+- [ ] Setting `mouse.audioCoordinates_minVolume`, `float(default=0.1)`. NVDA: `nvda/source/config/configSpec.py:160`. Disposition: port to the speech root's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
+- [ ] Setting `mouse.audioCoordinates_maxVolume`, `float(default=1.0)`. NVDA: `nvda/source/config/configSpec.py:161`. Disposition: port to the speech root's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
+- [ ] Setting `mouse.audioCoordinates_minPitch`, `integer(default=220)`. NVDA: `nvda/source/config/configSpec.py:162`. Disposition: port to the speech root's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
+- [ ] Setting `mouse.audioCoordinates_maxPitch`, `integer(default=880)`. NVDA: `nvda/source/config/configSpec.py:163`. Disposition: port to the speech root's settings; mouse position as stereo tones; Verbatim's themes have no mouse tones. Verbatim: not yet.
 
 ### Sound split
 
 - [ ] Command `cycleSoundSplit`: Cycles through sound split modes (NVDA: `kb:NVDA+alt+s`). NVDA: `nvda/source/globalCommands.py:5417`. Disposition: Core; sound split places speech and sounds by channel. Verbatim: not yet.
-- [ ] Setting `audio.soundSplitState`, `integer(default=0)`. NVDA: `nvda/source/config/configSpec.py:69`. Disposition: port to the speech and audio process's settings; sound split places speech and sounds by channel. Verbatim: not yet.
-- [ ] Setting `audio.includedSoundSplitModes`, `int_list(default=list(0, 2, 3))`. NVDA: `nvda/source/config/configSpec.py:70`. Disposition: port to the speech and audio process's settings; sound split places speech and sounds by channel. Verbatim: not yet.
+- [ ] Setting `audio.soundSplitState`, `integer(default=0)`. NVDA: `nvda/source/config/configSpec.py:69`. Disposition: port to the speech root's settings; sound split places speech and sounds by channel. Verbatim: not yet.
+- [ ] Setting `audio.includedSoundSplitModes`, `int_list(default=list(0, 2, 3))`. NVDA: `nvda/source/config/configSpec.py:70`. Disposition: port to the speech root's settings; sound split places speech and sounds by channel. Verbatim: not yet.
 
 ### NVDA mechanisms behind the items
 

@@ -1,6 +1,6 @@
 # Fact ownership in the rewrite
 
-The three tables `REVIEW.md` requires of a design ("Reviewing a design"), for the whole of the rewrite's design: every fact in every process with its one owner, its writers and its readers; every decision made outside Core's running job, with each fact it depends on and whether the deciding process sees it, in order; and every mechanism added to save calls, round trips, wake-ups or time, with its measurement. Each row was found by a grep of [design.md](design.md), [the state plan](../../porting/state.md), [text-interface.md](text-interface.md), [extensions-design.md](extensions-design.md), [containment](../containment.md), [the guardian](../guardian.md) and [key holding](../../../books/dev/src/explanation/design/key-holding.md), as they stand on 2026-12-04, and names the section that states it. A record's planned shape is the state plan's and is not repeated here.
+The three tables `REVIEW.md` requires of a design ("Reviewing a design"), for the whole of the rewrite's design: every fact in every process with its one owner, its writers and its readers; every decision made outside Core's running job, with each fact it depends on and whether the deciding process sees it, in order; and every mechanism added to save calls, round trips, wake-ups or time, with its measurement. Each row was found by a grep of [design.md](design.md), [the state plan](../../porting/state.md), [text-interface.md](text-interface.md), [extensions-design.md](extensions-design.md), [containment](../containment.md), [the guardian](../guardian.md), [key holding](../../../books/dev/src/explanation/design/key-holding.md) and [the protocol's design](../protocol.md), as they stand on 2026-12-07, and names the section that states it. A record's planned shape is the state plan's and is not repeated here.
 
 Terms are the design's ("Terms"). "In turn" means written by the running job through `cx.change`; "the driver" means Core's driver writing its own records out of turn; "a handler" means a monitor's handler.
 
@@ -22,14 +22,14 @@ Every decision is made on facts its decider sees, in order, except where its row
 | The late results about the focus, one per `FocusSlot` | their `Ticket`s in the committed focus's `Live` | `keep_for`, for a handle of the committed focus; the commit, which keeps them for the same object and drops them for another; the detach drops them | none: each ticket's drop ends its request | "Who owns a request" |
 | The foreground applied, the input desktop, the lock state and what it saved, the plain object's facts | `Foreground` | foreground, desktop and lock entries | jobs; `PlainAnswerer`; the driver, with the waiting entries: the last queued focus's lock-screen test | "Core", `Foreground` |
 | Which window is in front | Windows; Core keeps no copy | Windows | Core, which asks at its half-second check (Dickson, 2026-12-04); the listener, with each event | "The front window" |
-| An application's identity, creation time, sleep mode, hung windows and sound mark, backend verdicts, bars' last reported percentages, documents | its `Application` | its `Process` item's entry creates it; in-turn entries (a backend verdict by the job of the tell or walk answer that carries its probe, unless one stands, a stall by a hung-window tell's job); its `ProcessExited` entry ends it; built as `core.applications` with the identity and backend verdicts alone | jobs; each walk, sent the standing verdicts as of its job; the hook view's publication (sleep) | "Core", `Application`; "The listener" |
-| The serving lifecycle of the listener, an application, a host | `Serving` in `Peers` | the first question about the program; the `PeerEnded` entry; the due's job that asks `Serve` again; the `Gone` entry | jobs | "Core", `Peers` |
-| The filters the listener was last told, `None` until its desktop follow is opened | the driver, the listener's link's `Kind::Listener { filters }` | the end of a step, from the features' records and the settings | the driver, which sends any difference | "What each ask means" |
-| The programs a listener told of, which have not exited, each with its name (`AppName`) | the driver, `Shared.programs` | the listener's `Process` and `ProcessExited`, as they arrive | the opening of the next listener's desktop follow; the focus commit, which copies each line entry's program name | "What each ask means" |
-| The program names in force: each focus-line entry's program name, as of the commit | its line entry in `core.focus` | the focus commit, from `Shared.programs` | the derived profile stack | "Core", `Settings` |
+| An application's key (its `ProcessKey`), sleep mode, hung windows and sound mark, backend verdicts, bars' last reported percentages, documents | its `Application`, in `Applications.by_key` | the `Started` job queued at its `Process` creates it; in-turn entries (a backend verdict by the job of the tell or walk answer that carries its probe, unless one stands, a stall by a hung-window tell's job); the `Exited` job queued at its run's `ProcessExited` ends it | jobs, by the key their input carried; each walk, sent the standing verdicts as of its job; the hook view's publication (sleep); the `Watch` jobs | "Core", `Application`; the protocol's design, change 19 |
+| The serving lifecycle of the listener, a program's run, the unassigned outposts, a host | `Serving` in `Peers`, keyed by address (`Listener`, `Outpost(ProcessRun)`) | the first question about the program; the address's half of a peer's end, at its child's exit; the due's job that runs it again; the `Gone` entry | jobs; the driver | "Core", `Peers`; the protocol's design, change 1 |
+| The filters the listener was last told | the driver | the end of a step, from the features' records and the settings | the driver, which sends `SetFilters` at the listener's `Up` and on any difference | the protocol's design, change 4 |
+| Which programs the listener watches | Core: the `Run` records `Applications.by_key` holds | the `Started` job and the job queued at a listener's `Launched`, by `Watch` | the listener | the protocol's design, change 4 |
+| The program names in force: each focus-line entry's program name, as of the commit | its line entry in `core.focus` | the focus commit, from each answer's `Program` | the derived profile stack | "Core", `Settings` |
 | Settings values, the profiles with their triggers, the user's choice, and the hold of the program names while the focus is in Verbatim's own program | `core.settings` (`machinery/settings.rs`) | `Cx::set_setting` for values; the focus commit alone for the hold; the choice and the profiles by the settings dialog and file once they hold profiles | `Core::setting`; the background-setting stamp (driver, at arrival); the listener's filters, sent | "Core", `Settings` |
 | The profile stack | none: derived at each read from the choice, say-all, the hold or the committed line's program names, and the base | | `Core::setting`; `Shared::tell_stack`, at the end of every acting `Cx::with` and before each `Say`, which emits it to speech when it differs from the stack told | "Core", `Settings` |
-| The profile stack the speech process was last told | the driver, the speech peer's link's `Kind::Speech { stack }`, set as the generation opens | `Shared::tell_stack` | `Shared::tell_stack` | "Core", `Settings` |
+| The profile stack the speech root was last told | the driver, `told_stack`, set to Core's starting stack | `Shared::tell_stack` | `Shared::tell_stack` | "Core", `Settings`; the protocol's design, change 11 |
 | The review position: `Unset`, or a range of the focus's text | the committed focus's record, `Reach::Watched.review`; the navigator is the committed focus, held by no record | the commit, which starts it `Unset`; `Cx::review_to`, in turn, for the commit held; the reader's end drops it | review jobs, through `Core::focus().review()` at their turn | the state plan, "Core: feature records" |
 | Each feature's state (say-all with its `KeptNode`, reader position and `spoken`, start marker, menus, typed word, elements list, the shell list's walk and items, extensions' lifecycle) | its record in `Features` | its jobs; say-all's `stop`, from a key's cut job and `Shared::cut`, in turn; the shell list's chosen row told by the GUI as an input | jobs; `say_all_reads` (the settings' stack and hold, a press's stamp, the key line's carry at a modifier's arrival) | the state plan, "Core: feature records"; "Who owns a request" |
 | The last focus accepted: the listener's token for a UI Automation focus, or the identity read of an MSAA one; its writing rules are [the focus idioms](../../porting/idioms-focus.md#last-queued-focus-against-the-focus-executed)' | `LastAccepted` in the committed focus's record, `core.focus` (Claude, 2026-12-05) | the focus job's commit, whole; the planned foreground entry for a window unrelated to the committed focus empties it | both tests for a repeated focus; the focus job's choice of the ancestors it knows; the held view | the state plan, "Core: the focus" |
@@ -45,7 +45,9 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Timers | the timer table | `due_in` (in turn or in a handler) enters; the driver fires and removes; its ticket's drop cancels | the driver; `WakeAt` | "Core's state" |
 | A late result whose job has not run | the waiting entry, with what it came from (`Waiting.of`) | the driver queues it; its ticket's drop removes it | the job | "Core's state" |
 | The jobs of an utterance's marks not yet reached | the driver's `Utterances` | `say_marked` enters; a `Mark` queues those up to it; `Ended` or the ticket's drop removes the rest | the driver | "Items" |
-| Peer links: starting, requests waiting for `Ready`, the generation | `Links` | `Ready`, a `Serve`'s `Final` while starting, the pipe's end of file, the liveness judge | the driver; `cx.ask` for "not there" unsent | "Core", `Links` |
+| Core's children: one per address in `children`, the unassigned outposts in `pool`; each child's generation, state (`Starting`, `Up`, `Ending`) and typestate (`Listener`, `Unassigned`, `Assigned` with its integrity level); a `Starting` child's waiting requests | the driver | `Launched`, `LaunchFailed`, `Opened`, `Unopened`, the first `Ping`'s answer, the pipe's end of file, the liveness judge, `Gone`, `Exited` | the driver; `cx.ask` for "not there" unsent; the hook view; the control plane's status | the protocol's design, changes 1, 2, 5 and 9 |
+| A child's launch resources: pipe ends, job, process handle and its thread-pool wait, trace section | Core's shell thread, keyed by asker and number | the launch thread creates them and hands them over in `Launched`; the shell thread alone inserts and releases | the shell I/O thread; the waits | the protocol's design, changes 1 and 17 |
+| The ignored processes | Core's shell | its start, from `VERBATIM_IGNORE_PIDS` | `Open`; the listener, from its launch line | the protocol's design, change 5 |
 | Withdrawn requests whose calls may still run | the generation's `withdrawn` in `Links` | the driver: a withdrawal enters; a later result about the program, the program's exit or a stop removes | the driver, to send the foreground stop | "The front window" |
 | A peer's "heard from" due | its `Generation` | every message the peer sends moves it | the liveness judge | "Liveness" |
 | The waiting line, the front, the paused stack with what each paused job runs (`Runs`, and for the watch pump the round it widened), the round's last id, and the planned menu slot | `Queue` | the driver: arrivals, the events a newer one replaces, the front's start and end, a pause and its resume | what ends a caret watch; the front view; `Core::focus_waits`, which counts the focus job paused in its pump as a focus waiting | "Core's queue and its async rules" |
@@ -68,29 +70,30 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|---|
 | The hook's held-key mode, hold permit and sleep mode | Core's published view | Core's thread after every input | the hook, one lock-free load (the listed exception) | "Core"; key holding, "The hook" |
 | Keys down, modifiers, sticky and pass-through state, and the line of places it held or deferred and has not seen come back | the hook's decision machine | the hook thread, a place cleared as its sent stroke comes back through the hook | the hook; reported to Core per transition | "Core"; key holding, "Keys behind a held key" |
-| The busy stamp, `io_beat`, `startup_progress` | the Core page, one writer each | Core's thread; Core's shell I/O; Core's main thread at start | the guardian; the hook's bypass, by the one step limit | the guardian, sections 2.1, 4 and 6; containment, section 3 |
+| The busy stamp, `io_busy`, the speech root's busy stamp, `startup_progress` | the Core page, one writer each | Core's thread; Core's shell I/O thread; the speech root; Core's main thread at start | the guardian; the hook's bypass, by the one step limit | the guardian, sections 2.1, 4 and 6; containment, section 3 |
 | The GUI's open dialogs, menus and boxes, and the shell list dialog's window and chosen row | `Gui` | the GUI thread | the GUI thread; the chosen row told to Core | the state plan |
 | The update check | `Updater` | its jobs | Core | the state plan |
 | A blocking work's `not_after` | the work, set by Core | Core | the shell's worker before acting | "Core's queue", `cx.blocking` |
 
-### The speech process and the audio thread
+### The speech root and the audio thread, in Core's process
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| Queued utterances, the one current utterance, the preempted ones | `SpeechRoot` | its root, from Core's `Say`, cut and `Cull` | its root | the state plan, "The speech process" |
-| Each utterance's ending, once | the speech process | its root, sent as `Ended` | the driver, for the jobs of its marks | "Items" |
+| Queued utterances, the one current utterance, the preempted ones | `SpeechRoot` | its root, from Core's `Say`, cut and `Cull`, posted by Core's shell | its root | the state plan, "The speech root" |
+| Each utterance's ending, once | the speech root | its root, posted as `SpeechProgress::Ended` | the driver, for the jobs of its marks | the protocol's design, change 11 |
 | Speech settings wanted per profile, and the values the driver applied, two versions | `SpeechRoot.settings` | its root | its root | the state plan |
-| The synthesizer's start and failures; ducking | `Synth`; `Ducking` | its root | its root | the state plan |
+| The synthesizer's start and failures, each synthesizer host's link (`Starting`, `Up`, `Ending`); ducking | `Synth`; `Ducking` | its root, from the `Launched`, `Exited` and frames Core's shell posts it | its root | the state plan; the protocol's design, change 11 |
 | The audio device and buffers | the audio thread | the audio thread | the audio thread | ADR 0006 |
 
 ### The listener
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| The desktop follow's filters | the listener's `Desktop` | the follow's opening, and each later `Follow` of `Filters`, applied in place in the reader step that reads it | the listener's root | "What each ask means" |
-| Event registration | `Registration` | the registering worker's completions | the root | "The listener" |
+| The filters | the listener's root | each `SetFilters`, applied in the step that answers it | the listener's root | the protocol's design, change 4 |
+| Event registrations | the registration thread; the root for which follows are registering | the root's effects; the thread's replies | the root | the protocol's design, change 10 |
 | The pending-foreground hold | `Pending` (`foreground.rs`) | the root, from what is in front as the callback or the hold's timer reads it | the root | "The listener" |
-| Per application: its process's creation time, worker slots, the probes begun in the last half second | `ListenedApp` | the root; the waiter's completion ends it | the root | "The listener" |
+| Per program: its key and name, worker slots, the probes begun in the last half second, its thread-pool wait on the process | `ListenedApp` | the root, made at its `Process`; the wait's completion ends it | the root | "The listener"; the protocol's design, change 4 |
+| A program's start, exit and its windows' destruction | the listener | its thread-pool waits on the runs Core has it `Watch`, and its hooks | Core, in order on one pipe | the protocol's design, change 8 |
 | An event's hang state at arrival | the event's `Transit` | the callback | the root, for that event only | "The listener" |
 
 ### An outpost
@@ -98,18 +101,17 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
 | The root's life | `Life` | the root | the root | the state plan |
-| Elements: backing, window, route, sent position, text objects, `Lost` | `elements` | the root, from completions, held views, abandoned workers and its destroy hook | the root; workers by arena id | "An outpost"; "What each ask means" |
+| Elements: backing, window, route, sent position, text objects, `Lost` | `elements` | the root, from completions, held views and abandoned workers | the root; workers by arena id | "An outpost"; "What each ask means" |
 | Requests and their lifecycles, follow registrations, watches | `requests` | the root, from `Ask`, `Cancel` and completions | the root | "An outpost" |
 | Worker slots and their generations | `workers` | the root | the root; completions by stamp | "An outpost" |
+| Its state, `Unassigned` or `Assigned`, and its program's run and handle | its root's decoder state | its decoder, at `Assign` | the root | the protocol's design, change 2 |
 
-### The supervisor, the guardian and the hosts
+### The guardian and the hosts
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| Children: role, stage, target | `Children` | the supervisor's root, from `Serve`, `Cancel` and worker completions | the root | "The supervisor" |
-| Spares and their probes and backoff | `spares` | the root | the root | "The supervisor" |
-| A target's exit, for ending its outpost and refusing a relaunch | the supervisor's target handle | Windows, through the waiter | the root | "What each ask means" |
 | The instance mutex, the restart breaker's history, the session-ending mark, the watched fields' last values | the guardian | the guardian | the guardian | the guardian, sections 3, 6 and 8 |
+| A dead Core's generation being waited out: its process handles, the clean wait's deadline and the 2-second bound | the guardian | the guardian | the guardian | the guardian, section 7 |
 | A host's lanes: instance store, call state | `HostRoot` | the host's root | the root; the lane's worker by arena | extensions-design, "The host's root" |
 | What an instance holds | the host's lane, reported whole by `Holding` | the guest | Core's `held`, written by the reports alone | extensions-design, "Held views and generations" |
 
@@ -124,7 +126,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Give up the running job's wait; stop a request in a newer one's way | driver | the check's `InUse`; the requests' windows and programs; the announced focus | yes, but for what is in use, which is as old as its read |
 | A waiting entry ended at a peer's end | driver | the ids it names, the ended generation | yes |
 | The last queued focus skips a focus below the lock screen | driver | the newest lock state told, waiting or applied | yes |
-| A generation ends, or a peer that never became ready | driver | the pipe's end of file after every earlier message; the liveness judge's due and vitals; before `Ready`, the `Serve`'s `Final` or its due (`HANDLING_DEADLINE`, [the model's limits](../../../books/dev/src/reference/crates/verbatim-model.md)) after `Started`, with nothing sent to the peer | not always: an answer still in the peer's pipe is read after the due is judged ("Liveness") |
+| A generation ends, or a child that never became ready | driver | the pipe's end of file after every earlier message; the liveness judge's due and vitals; before the first `Ping`'s answer, the start deadline armed at `Launch` (`HANDLING_DEADLINE`, [the model's limits](../../../books/dev/src/reference/crates/verbatim-model.md)) or `LaunchFailed` | not always: an answer still in the peer's pipe is read after the due is judged ("Liveness") |
 | A request out to a hung window ends | driver | the shell's half-second check of the request's window | yes: its answers are driver inputs |
 | A held key's release sends it | driver | the key line, its press time | yes; the window it reaches is whatever is in front, an accepted limitation (key holding, "Limitations") |
 | A held key its job let go is sent | driver | the key line | yes |
@@ -140,19 +142,24 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Refuse a send to a hung window | Core's shell | the window's live hang state; the request's window | yes: a live read at the moment it acts |
 | Hold a key, or defer one behind a held key | the hook | the published hold permit and its window, checked against the window in front; its own line of places | the permit by the listed exception; its line yes: it sees each key it swallows and each stroke that comes back |
 | Pass keys while Core is stale | the hook | the busy stamp, against Core's one step limit; its own line of places | yes: it defers only behind a key it holds and reads no view of Core's; the guardian alone decides a restart |
-| Drop an utterance by a cut, `Cull` or fence | speech process | the cut and `Cull` from Core; each utterance's fence | yes: they come in order on Core's pipe |
+| Drop an utterance by a cut, `Cull` or fence | speech root | the cut and `Cull` from Core; each utterance's fence | yes: Core's shell posts them in order |
+| A synthesizer host's start, end and fallback | speech root | `Launched`, `Exited`, the host's frames, posted to its inbox | yes, in the order the shell posts them |
 | Filter an event, coalesce it, hold it for the window | listener | Core's filters and `handled`, from Core's pipe; the model's table of what merges; the event's own stamps | yes: by the pipe's order |
 | Answer a `Barrier` | listener; outpost | its workers' jobs; its watches; the events it holds | yes, but for an event still inside a Windows callback |
 | Hold MSAA tells behind a pending foreground, and say what is in front of each | listener | what is in front as the callback or the hold's timer reads it | yes: its own reads |
 | Report every event dropped for a hung window (listener) or heard from one (outpost) | listener; outpost | the window's hang state, read as the event arrives | yes: each for its own event; neither keeps a mark, and Core's `Hung` alone judges the stall |
 | Skip blocking work past its `not_after` | Core's shell worker | the time Core set, carried with the work; the machine's clock | yes: the worker is its one judge, and Core never ends the work by its own clock |
-| An application's exit | listener | its waiter on the process handle; for a process Core knew before the listener started, its id and creation time, from the follow's opening | yes |
+| A watched run is gone, or its id names a later process | listener, at `Watch` and from its thread-pool wait | the run's key; the process now | yes: read at the moment |
+| Which run an event's process is, against the listener's record | listener's main thread | the record; the event's read, made earlier on a callback thread | no, the read can be older: so the record changes only to a later run, an older read's event is dropped, and no exit is told from a read (the protocol's design, change 4) |
+| Drop an ignored process's event | listener | its launch line's list; the event's process and top-level process | yes; the list does not change in a run |
 | A watch's check counts as the key's effect | outpost | the starting point; caret reads; UI Automation caret and text events of the followed node within 60 ms; the bound from the watch's start | yes: the watch is asked after Core has sent the key |
 | Skip an act after a `Cancel`; stop at `not_after` | outpost | Core's `Cancel` and due | yes |
-| Mark elements `Lost`; abandon a worker | outpost | Core's foreground-stop `Cancel`; its own destroy hook on the application | yes |
-| End an outpost as its target exits; refuse a relaunch for a gone target; launch only after the old one is reaped | supervisor | its own process handles | yes |
-| Readiness | Core, in turn | its keyboard hook installed; the first change of the listener's filters answered; its first focus committed | yes: each is written in turn |
-| Restart or stop Core; a hang | guardian | exit codes; the busy stamp, `io_beat`, `startup_progress`; the breaker's history | yes |
+| Mark elements `Lost`; abandon a worker | outpost | Core's foreground-stop `Cancel` | yes |
+| A program can be read, and its key and integrity level | Core's shell, inline at `Open` | the process now; the key Core holds; the ignored list | yes: read at the moment, stepped as the next input |
+| Decode by state; end with `ProgramGone` when its run is gone at `Assign` | outpost | its own state; its program's process now | yes |
+| Why a child ended | each child, as its exit code | its own end | yes |
+| Readiness | Core, at the end of every step | its keyboard hook installed; the listener's first `SetFilters` answered; its first focus committed; Verbatim's own outpost `Up`; two unassigned outposts `Up` | yes: each is a record of Core's |
+| Restart or stop Core; a hang; the clean wait over, and the 2-second bound | guardian | exit codes; the busy stamp, `io_busy`, the speech root's busy stamp, `startup_progress`; the breaker's history; the generation job's processes, waited on by handle | yes |
 | Abandon a lane past the grace | extension host | its lane's call state and clock | yes |
 
 ## 3. Mechanisms added to save calls, round trips, wake-ups or time
@@ -164,7 +171,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | The terminal's reading outside the queue | none: NVDA's monitor thread, whose place outside the queue is ruled (ADR 0003, Dickson, 2026-11-16) | not needed |
 | The console host's 5 ms caret poll | caret key latency | measured: the console host's caret events come on its 530 ms blink (key holding, "The console host's caret poll") |
 | A UI Automation event bringing a watch's check forward | caret key latency | NVDA's own branch (`caretMovementDetectionUsesEvents`); parity, not speed |
-| Spare outposts | about 40 ms to start an outpost | measured (ADR 0001, "Spare outposts") |
+| Unassigned outposts | about 40 ms to start an outpost | measured (ADR 0001, "Spare outposts") |
 | Coalescing by the model's table, the window over `handled` | time and memory under a flood | parity with NVDA's limiter (ruled 2026-11-19) and a bound, not speed |
 | A bare `Ack` only once a reader's whole window is stepped | none: the simplest rule that leaves no reader waiting; an earlier ack waits for a measurement | not needed |
 | Held views riding on messages already sent | release messages | the release rule itself (ADR 0006); no separate speed claim |

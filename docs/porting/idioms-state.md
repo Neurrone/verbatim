@@ -124,8 +124,8 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 ### Speech priority queues and priority chosen by event data
 
 - NVDA: queues per priority with preempt and resume; the priority chosen from a notification's processing or a live region's politeness. `speech/manager.py:115`; `NVDAObjects/UIA/__init__.py:2544`; `NVDAObjects/__init__.py:1244`.
-- Verbatim: the speech process's one `Output` value with `preempted` resume points; the job chooses the `Say`'s priority from a parsed enum.
-- Trap: Core tracking which priority is preempted copies the speech process's state.
+- Verbatim: the speech root's one `Output` value with `preempted` resume points; the job chooses the `Say`'s priority from a parsed enum.
+- Trap: Core tracking which priority is preempted copies the speech root's state.
 
 ## Lifecycles bound to an owner
 
@@ -190,7 +190,7 @@ let count = cx.read(Core::press_count);   // NVDA's getLastScriptRepeatCount: 0 
 ### Enter and exit pairs for profiles
 
 - NVDA: enters and exits profile triggers by hand, with a suspended list; say-all exits its trigger in its final callback. `config/__init__.py:514`, 822 and 883; `speech/sayAll.py:246` and 394 to 415.
-- Verbatim: the stack is derived at each read from the facts that decide it, never stored, and a commit that changes it emits it to the speech process in order with speech; nothing is paired (Claude, 2026-12-03). Its order and its write rule are in [the crate guide](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings).
+- Verbatim: the stack is derived at each read from the facts that decide it, never stored, and a commit that changes it emits it to the speech root in order with speech; nothing is paired (Claude, 2026-12-03). Its order and its write rule are in [the crate guide](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings).
 - Trap: an exit missed on an error leaves a profile active; a switch in Core while old speech plays changes its voice.
 
 ```rust

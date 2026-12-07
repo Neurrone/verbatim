@@ -31,7 +31,7 @@ The homes the rewrite's design and the source organization study name, and the o
 | Live regions: `NVDAObjects/__init__.py` 1238, `NVDAObjects/UIA/__init__.py` 1641 | `features/live_region/` | study |
 | Toasts: `NVDAObjects/UIA/__init__.py`'s `Toast_win10` | `features/toast/` | study |
 | Menus: `IAccessibleHandler/__init__.py` 976 to 1002 | `features/menus/` | study |
-| `speech/manager.py`, `speech/commands.py` | the speech process's one root | scope |
+| `speech/manager.py`, `speech/commands.py` | the speech root, on its own thread in Core's process | scope |
 | `synthDrivers/` | synthesizer extensions, each passing the contract suite | scope |
 | `appModules/<name>.py` | `extensions/builtin/<name>/`, an app module; discontinued applications are out of scope | scope |
 | `globalCommands.py`: commands an add-on could write through the extension API | global built-in modules, grouped by NVDA's own categories | scope |
@@ -40,7 +40,7 @@ The homes the rewrite's design and the source organization study name, and the o
 | `IAccessibleHandler/` and `NVDAObjects/IAccessible/`: win events, MSAA and IAccessible2 reads | the MSAA backend (`crates/verbatim-ia2`) | scope |
 | `NVDAObjects/window/`: window messages, `edit.py`'s `EM_*` reads | the window-message backend (`crates/verbatim-win32`) | scope |
 | Overlay classes chosen by predicates (`findOverlayClasses`) | a pure classification in the Core feature that owns the class; an app module's overlays become node rules | rule |
-| `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech process | scope |
+| `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech root | scope |
 | `gui/` | the GUI shell (`crates/verbatim-gui`) | rule |
 | `textInfos/` and each API's `TextInfo` | the text interface in Core's `machinery/text/`, and each API's text source in its reader ([the design](../design/rewrite/text-interface.md), [Text](text.md)) | scope |
 | `browseMode.py`, `cursorManager.py`, `virtualBuffers/`, `nvdaHelper/vbufBase/` | decided by the browse document's design ([the browse phase](../roadmap/browse.md)) | scope |

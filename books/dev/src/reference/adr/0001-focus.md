@@ -150,7 +150,7 @@ UI Automation's connection and transaction timeouts are process-wide, so each pr
 
 ### Spare outposts (Dickson, 2026-10-16)
 
-Two outposts are kept started and waiting, and one is given to an application when the supervisor would otherwise start an outpost for it; a replacement starts the moment one is given or fails, and an outpost once given never returns. Reason: starting an outpost takes about 40 ms before it can take its first event, at the threshold of being noticed. Verbatim's readiness waits for the two spares, so every scenario's applications take a spare. Every outpost failure takes one path, whatever the cause; nothing is ever given up, and repeated failures are spaced by an exponential backoff up to 30 seconds, started again once an outpost has stayed up or its application comes to the foreground.
+Two outposts are kept started and waiting, and one is given to an application when an outpost would otherwise be started for it; a replacement starts the moment one is given or fails, and an outpost once given never returns. Reason: starting an outpost takes about 40 ms before it can take its first event, at the threshold of being noticed. Verbatim's readiness waits for the two spares, so every scenario's applications take a spare. Every outpost failure takes one path, whatever the cause; nothing is ever given up, and repeated failures are spaced by an exponential backoff up to 30 seconds, started again once an outpost has stayed up or its application comes to the foreground.
 
 ## Limits accepted
 

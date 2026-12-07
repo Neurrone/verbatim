@@ -15,7 +15,7 @@ NVDA's behaviour is described in [Braille](../nvda/braille.md).
 ## Designs needed before building
 
 - The braille design. It must decide:
-  - braille output as a Core effect, `Show(region)`, to the driver's host, a peer the supervisor serves; the display's state (what is shown and its anchors) as a Core record, its anchors held while shown ([the rewrite's design](../design/rewrite/design.md), "The braille phase");
+  - braille output as a Core effect, `Show(region)`, to the driver's host, a child Core's shell launches; the display's state (what is shown and its anchors) as a Core record, its anchors held while shown ([the rewrite's design](../design/rewrite/design.md), "The braille phase");
   - display gestures as items of a standing request Core opens on the driver's host, so the driver tells nothing unasked;
   - the driver's channel as the extension API's contract, not a reader protocol;
   - drivers in their own hosts, with Core opening the devices their manifests name or the port the user picks ([the security model](../design/security-model.md), section 6.11); vendor libraries that open the device themselves, Bluetooth LE and BRLTTY's pipe made to work under those mechanisms where they can;

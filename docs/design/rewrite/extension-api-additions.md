@@ -423,7 +423,7 @@ match = { uia-class-name = "ApplicationFrameWindow" }
 
 Semantics:
 
-- The matcher is compiled into the listener's part of the listener's desktop follow's filters where it names only cached properties, so an unmatched event reaches Core as an ordinary tell with no hook stage, and costs one table lookup: the hot-path budget is kept for every unhandled event.
+- The matcher is compiled into the listener's part of the listener's filters where it names only cached properties, so an unmatched event reaches Core as an ordinary tell with no hook stage, and costs one table lookup: the hot-path budget is kept for every unhandled event.
 - A matcher naming a property the tell does not cache is judged in Core on the read control, costing what Core's own read costs.
 - A kind Verbatim does not otherwise listen for (`window-opened`, `item-status`, `live-region-change`) needs a UI Automation event registration. Options: the listener registers it desktop-wide while any active module registers the kind, filtering by process at once (one handler, events from every application cross into the listener); or it registers per window of the claimed application (fewer events, a registration per window). This is ADR 0003's "modules asking for extra events", and which process registers is Dickson's (CLAUDE.md item 3).
 - A long `on-event` handler is a holding hook unless its registration says `follow = true`, which makes it a following one (section 5).

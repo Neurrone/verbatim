@@ -99,7 +99,7 @@ Focus speech: the subject of each focus utterance not yet ended, the control it 
 - Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: "lines in full, or N lines skipped past 30" is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
-- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers, the user's choice and `enum Hold { FromLine, Held { names: Vec<AppName>, say_all: bool } }`; the stack is derived at each read, never stored. A program's name is `enum AppName { Told(Executable), NotTold }`. The order, the hold and the write rule are the crate guide's ["Settings"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings). Per-profile speech values are the speech process's.
+- Profiles, built as `core.settings` (`machinery/settings.rs`): the base, each profile's values, the triggers, the user's choice and `enum Hold { FromLine, Held { names: Vec<AppName>, say_all: bool } }`; the stack is derived at each read, never stored. A program's name is `enum AppName { Told(Executable), NotTold }`. The order, the hold and the write rule are the crate guide's ["Settings"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#settings). Per-profile speech values are the speech root's.
 - Settings: the file parses into `enum Loaded { File(Config), Missing, Unreadable(ParseError) }`; a key absent from the file is the schema's stated default, chosen by the schema, never by the reader of the value.
 - The press tally: `core.presses`, a `Presses` holding a `Tally`, written only by the machinery (["Commands"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#commands)); a command reads it as `Core::press_count`.
 - Extensions:
@@ -183,9 +183,8 @@ enum Link { Starting { waiting: Vec<Out>, due: Option<Due> }, Up(Generation) }  
 
 ```rust
 struct Foreground { window: WindowHandle, owner: Owner, kind: InFront }
-enum Owner { Process(Pid), Unknown(QueryError) }
-enum InFront { App { integrity: Integrity }, Console { host: Pid }, Ghost { stands_for: WindowHandle }, Plain(PlainFacts) }
-enum Integrity { Level(u32), Unreadable(QueryError) }
+enum Owner { Process(ProcessKey), Unknown(QueryError) }
+enum InFront { App, Console { host: ProcessKey }, Ghost { stands_for: WindowHandle }, Plain(PlainFacts) }
 enum InputDesktop { User, Other { return_check: Ticket } }
 enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 
@@ -197,7 +196,7 @@ enum Control { Local, Remote }
 ```
 
 - The key line, its `Stroke`s and say-all's modifier carry-over, is the driver's own record, the queue's arrival bookkeeping for input, written out of turn as keys arrive and a held stroke's release fires, and when a job passes its key or lets it go (Dickson, 2026-12-04; [the design](../design/rewrite/design.md#core)). Built as `KeyLine` (`machinery/keys.rs`); its mechanism is the crate guide's ["The key line"](../../books/dev/src/reference/crates/verbatim-core-rewrite.md#the-key-line).
-- Core's own integrity level is read once at start, not per foreground.
+- Core's own integrity level is read once at start, not per foreground. A program's level is read once per outpost, by Core's shell as it opens the program, and held in that outpost's child record (["Core's children"](#cores-children)); the hook view's integrity part is derived from the foreground and that child at the end of every step.
 - The mouse: `LastReported<ScreenPoint>`. The hook view: a publication carrying the version of Core's records it was computed from.
 
 ## Core: the queue
@@ -227,7 +226,7 @@ The pending facts are predicates over `waiting`, read as `Core::focus_waits` and
 
 ## The listener
 
-- The desktop follow: `Desktop { number, filters, registered }`, one per listener generation, which Core's driver opens. A later `Follow` of `Filters`, whose own request is one-shot, updates its `filters` in place.
+- The listener is always listening and has one state: it registers its desktop handlers at its start, holds the filters of Core's last `SetFilters`, applied in the step that answers it, and watches the exit of each program Core names in a `Watch` ([the protocol's design](../design/protocol.md), change 4).
 - `registration: Unregistered | Registering { job } | Registered | Failed { error }`.
 - The pending foreground, built as `Pending<T>: Clear | Holding { front: WindowHandle, until: Time, held: Vec<T> }` (`crates/verbatim-listener-logic-rewrite/src/foreground.rs`).
 - `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; tokens, each with `enum TokenFor { Focus, Other }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in; `probes`, the probes begun in the last half second; the console thread map; identity.
@@ -252,9 +251,9 @@ The pending facts are predicates over `waiting`, read as `Core::focus_waits` and
 - An extension host's lane: `Idle | Computing { call } | Suspended { call, wants } | Importing { call }`.
 - A braille driver host: `Idle | Writing { job } | AwaitingAck { until: Due, next: Option<Cells> }`; `next` is a genuine optional value.
 
-## The speech process
+## The speech root
 
-One root, one current utterance by type:
+One root on its own thread in Core's process, with its own audio thread, and one current utterance by type:
 
 ```rust
 struct SpeechRoot { queues: [VecDeque<Utterance>; PRIORITIES], output: Output, synth: Synth, settings: SpeechSettings, ducking: Ducking }
@@ -271,15 +270,18 @@ enum Synth { Starting { trying: DriverId, left: Vec<DriverId> }, Running { drive
 enum Ducking { Off, Ducking, Ducked, Releasing { due: Due } }
 ```
 
-- Its messages to Core are the items of the `Listen` request Core opens on it for its life, `Mark { utterance, mark }` and `Ended { utterance }` (the design's "Items"). Every utterance Core sent gets exactly one `Ended`, spoken or dropped by a cut, a `Cull` or a fence; an ending removes the utterance here, and ended utterances are not kept.
+- It posts Core's driver `SpeechProgress`, `Mark { utterance, mark }` and `Ended { utterance }`; Core's shell posts it `Say`, `Profiles`, `Cut` and `Cull` ([the protocol's design](../design/protocol.md), change 11). Every utterance Core sent gets exactly one `Ended`, spoken or dropped by a cut, a `Cull` or a fence; an ending removes the utterance here, and ended utterances are not kept.
 - Speech settings, two versions named apart: `wanted: BTreeMap<ProfileName, Values>`, what the user set per profile, and the running driver's applied values, each `enum Applied<T> { Accepted(T), Refused { wanted: T, kept: T }, Unsupported }`. The settings ring's position is `enum Ring { At(SettingId) }`, never "none".
 - The last reported language: `LastReported<Lang>`.
 
-## The supervisor
+## Core's children
 
-- The root's life: `enum Life { Running, Idle(IdleStage), ShuttingDown { reply: Sender<ShutdownSummary> } }`.
-- `Child.stage: Held | Launching | Running { process, writer }`, `Held` while its kind's old children still run ([the guardian](../design/guardian.md), section 7); a fault is the reason in the child's ending, not a field.
-- A spare: `Starting { since } | Ready { heard: Due } | BackingOff { until: Due, failures: NonZeroU32 }`, the supervisor probing a silent spare itself.
+Core's shell launches, holds and ends every child; their records are the driver's ([the protocol's design](../design/protocol.md), changes 1 and 2):
+
+- `children: BTreeMap<Address, Child>`, `Address { Listener, Outpost(ProcessRun) }`, and `pool: BTreeMap<PeerGeneration, Child>` for the unassigned outposts, so one address has at most one child by construction.
+- `Child { generation: PeerGeneration, state: ChildState }`, `ChildState { Starting { requests, deadline, launch }, Up { link, child, facts }, Ending { deadline } }`, with `launch: Opening | Pending(ChildFacts) | Launched { child, probe, facts }`.
+- `ChildFacts { Listener, Unassigned(UnassignedOutpost), Assigned(AssignedOutpost) }`, the outpost's states as types, `AssignedOutpost` holding its program's `Integrity { Level(u32), Unreadable }`.
+- A peer's end is queued in two halves, the generation's at its pipe's end and the address's at the child's exit, so no state waits for an old child; why a child ended is its exit code, parsed once into `ChildEnd`.
 
 ## Invariants no type holds
 

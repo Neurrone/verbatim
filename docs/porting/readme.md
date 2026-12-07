@@ -33,7 +33,7 @@ The guide is the rewrite's translation guide, which [the skeleton phase](../road
   - [State, caches, lifecycles and reads](idioms-state.md): 34 patterns.
 - [Asking the readers](readers.md): the batch, per-read types, named misses, record-owned requests, and the held caret key.
 - [Text](text.md): how NVDA's `TextInfo` code is ported over [the text interface](../design/rewrite/text-interface.md).
-- [Speech and phrases](speech.md): composing speech in Core, `msg!`, and what the speech process owns.
+- [Speech and phrases](speech.md): composing speech in Core, `msg!`, and what the speech root owns.
 - [Extensions and built-ins](extensions.md): what is an extension, how a built-in module is laid out and written.
 - [Tests, scenarios and recordings](verification.md): what a ported behaviour carries to prove it, and how to replay a recording.
 - [Don't translate](dont-translate.md): NVDA mechanisms replaced rather than ported.

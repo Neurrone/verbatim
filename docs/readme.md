@@ -135,8 +135,8 @@ captures and troubleshooting.
     the containment scan.
   - [guardian.md](design/guardian.md) — the skeleton phase: the guardian process that
     restarts Core, Core's one panic path, the single instance, hang
-    detection, dumps, the generations and old children, the restart
-    breaker and the timeouts.
+    detection, dumps, the generations and how a dead Core's generation is
+    ended before the next Core starts, the restart breaker and the timeouts.
   - [logging-latency.md](design/logging-latency.md) — the skeleton phase: one logging
     setup for every process, and the trace id and stage times that follow an
     announcement from its cause to its first audio frame.

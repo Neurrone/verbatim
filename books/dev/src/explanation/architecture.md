@@ -13,8 +13,8 @@ defines Verbatim's own terms.
 
 ## Where the code stands
 
-Verbatim is being rewritten on main, keeping its process split and porting
-each area against NVDA ([ADR 0007](../reference/adr/0007-the-rewrite.md);
+Verbatim is being rewritten on main, keeping its readers in processes of
+their own and porting each area against NVDA ([ADR 0007](../reference/adr/0007-the-rewrite.md);
 [the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md)).
 The work is in phases, the skeleton first and then the product, today's
 Verbatim rebuilt on it ([the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap.md)).
@@ -64,7 +64,9 @@ views ([ADR 0006](../reference/adr/0006-one-owner-per-fact.md);
 [Ownership](design/ownership.md)). Core owns every word, every rule and
 every fact across applications; the readers tell Core of each event and
 read only when Core asks ([ADR 0003](../reference/adr/0003-readers-tell-core-asks.md)).
-The rewrite keeps this split (Dickson, 2026-11-28) and gives each process
+The rewrite keeps the readers in processes of their own, launched and held
+by Core with no supervisor process, and runs speech in Core's process
+(Dickson, 2026-12-07; ADR 0007, "The processes"). It gives each process
 one root, a reducer whose calls are its effects
 ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md),
 "Records, per process"):
@@ -79,28 +81,30 @@ one root, a reducer whose calls are its effects
    writes Core's records, and events, keys and commands are judged in the
    order they arrived, as NVDA's one queue judges them (ADR 0007, "Values
    that go stale across a wait"). Core's process also holds the keyboard
-   hook thread, the GUI thread (D4) and the control plane (D8). Today Core
-   is the reducer thread of `verbatim.exe`, with the speech manager, the
-   mixer and the supervisor's relay thread in the same process.
-3. **The supervisor**, which launches every child, contains it, keeps two
-   spare outposts ready (Dickson, 2026-11-28), and holds each program's
-   process handle while it has a record for it, so the program's id cannot
-   name another process meanwhile. Core judges each child's liveness and
-   decides its replacement.
-4. **The speech and audio process**, one root with no shared locks, which
-   owns the speech settings and the one current utterance (Dickson,
-   2026-12-03), and the mixer's audio thread (D17).
-5. **The focus listener**, one for the desktop (D13): it holds every
-   desktop-wide registration and hook, tells Core of each event, and reads
-   a UI Automation focus when Core asks.
-6. **One outpost per application** (D9): it holds the objects behind the
+   hook thread, the GUI thread (D4) and the control plane (D8). Its shell
+   launches, holds and ends every child, keeps two unassigned outposts
+   ready (ADR 0001, "Spare outposts"), and judges each child's liveness
+   and its replacement
+   ([the protocol's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/protocol.md)).
+   The speech root runs on its own thread in Core's process, with no shared
+   locks, and owns the speech settings and the one current utterance
+   (Dickson, 2026-12-03), with its own audio thread for the mixer (D17).
+   Today Core is the reducer thread of `verbatim.exe`, with the speech
+   manager, the mixer and the supervisor's relay thread in the same
+   process, and the supervisor launches the children.
+3. **The focus listener**, one for the desktop (D13): it holds every
+   desktop-wide registration and hook from its start, tells Core of each
+   event, watches the exit of each program Core tells it to, and reads a
+   UI Automation focus when Core asks.
+4. **One outpost per application** (D9): it holds the objects behind the
    node ids Core holds and makes every call into its application, only on
    Core's request; its table of waiting requests, such as a caret key's
    watch, is all it keeps for Core between requests.
-7. **Hosts** (D6, D18): one per extension in use, Verbatim's built-ins
-   being one extension whose host always runs, and one per synthesizer.
-   Today a synthesizer host, `verbatim-synth-host.exe`, runs each built-in
-   engine, and no extension runs yet.
+5. **Hosts** (D6, D18): one per extension in use, Verbatim's built-ins
+   being one extension whose host always runs, and one per synthesizer,
+   each launched by Core's shell. Today a synthesizer host,
+   `verbatim-synth-host.exe`, runs each built-in engine, and no extension
+   runs yet.
 
 Each crate guide gives the threads of its process.
 
@@ -122,7 +126,11 @@ killed through their job past the shutdown limit
 ([containment](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md),
 section 5). The limit is 1 second, decided by Dickson on
 2026-11-06 and built in the product phase; 21 seconds until then
-(`SHUTDOWN_LIMIT`). The clean attempt exists because killing a UIA client
+(`SHUTDOWN_LIMIT`). In the rewrite, when Core dies the guardian lets its
+children shut down cleanly up to the same limit, then ends Core's whole
+generation before it starts the next Core
+([the guardian](https://github.com/Neurrone/verbatim/blob/main/docs/design/guardian.md)).
+The clean attempt exists because killing a UIA client
 in the middle of a call was the leading suspect in a crash of a Windows
 Terminal it was reading, inside `UIAutomationCore.dll`, on 2026-10-08.
 
@@ -331,8 +339,9 @@ decision without a name beside its date is listed for Dickson to credit.
   later, and eSpeak NG is linked into the host only. Why: an engine's crash
   or hang costs one restartable process, never Core, and never the other
   engine Verbatim falls back to. Decided 2026-11-09 (Dickson).
-- **D19, the rewrite.** Verbatim is rewritten on main, keeping the process
-  split and porting each area against NVDA: Core's features are async jobs
+- **D19, the rewrite.** Verbatim is rewritten on main, keeping the readers
+  in processes of their own, launched by Core, with speech in Core's
+  process (Dickson, 2026-12-07), and porting each area against NVDA: Core's features are async jobs
   run one at a time from its queue, state lives in each owner's record with
   invalid states unrepresentable, every question to a reader is the
   generic batch of steps, and Verbatim's speech is checked against its own

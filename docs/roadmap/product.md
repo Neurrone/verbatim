@@ -5,9 +5,9 @@ The product phase rebuilds today's Verbatim on the skeleton, area by area agains
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md): how each NVDA pattern is written in Verbatim, the planned records, and the rules every port follows; read it before porting any item.
-- [The state plan](../porting/state.md): the planned records this phase builds (the committed focus with each line entry's behaviours and their facts, the navigator, the start marker, say-all, menus, the typed word, `Application` with its hung windows, terminals and progress bars, `Foreground`, `Keys`' strokes, the speech process and the settings); a record the plan lacks is shaped there first.
+- [The state plan](../porting/state.md): the planned records this phase builds (the committed focus with each line entry's behaviours and their facts, the navigator, the start marker, say-all, menus, the typed word, `Application` with its hung windows, terminals and progress bars, `Foreground`, `Keys`' strokes, the speech root and the settings); a record the plan lacks is shaped there first.
 - [The rewrite's design](../design/rewrite/design.md), above all "Core's state", "Core's queue and its async rules", "What Core may ask", "Verification, end to end", "What lives in Core and what in extensions" and "Source organization".
-- [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where state lives", "Input handled out of turn", "The speech process", "How the source is organized" and "Verification".
+- [ADR 0007, the rewrite](../../books/dev/src/reference/adr/0007-the-rewrite.md): "Where state lives", "Input handled out of turn", "The speech root", "How the source is organized" and "Verification".
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md): Core stays the one judge of keys and focus.
 - The borderline commands (review, navigation, status bar, say-all, caret report) stay in Core, their placement decided later (Dickson, 2026-12-03).
 - Every existing feature is kept unless Dickson authorizes its removal.
@@ -19,8 +19,8 @@ A design comes first only for complex work beyond NVDA; a straight port follows 
 
 - Terminals: the rebuild on NVDA's loop, starting from [the terminal rebuild study](../design/terminal-rebuild.md) and [the terminal model](../../books/dev/src/explanation/design/terminal-model.md), with its state table, one adversarial review and Dickson's approval. It must decide the `owed` field's shape (Claude's), and how the monitor learns that one Windows Terminal tab has ended, since a terminal's model is dropped when its terminal ends (Dickson, 2026-12-04) and no message says a tab closed.
 - Keys: every caret and editing key beyond the prototype's one, on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core's key line sends the key and Core asks the watch, with the hook's 150 ms release covering every case (Dickson, 2026-12-04; skeleton phase, "The prototype").
-- The speech process as one root: one record per utterance, one form of cancel, the interrupt-and-resume priority, say-all's resumption, and the cull of expired focus speech judged when each utterance's turn comes ("Speech and audio" below).
-- Outpost retirement: the supervisor root's states for retirement on evidence, backoff and the listener's restart.
+- The speech root: one record per utterance, one form of cancel, the interrupt-and-resume priority, say-all's resumption, and the cull of expired focus speech judged when each utterance's turn comes ("Speech and audio" below).
+- Outpost retirement: the states of Core's child records for retirement on evidence, backoff and the listener's restart.
 
 Decided: the integrity guard on held keys stays for standard users, since a standard user's UIAccess program runs at medium integrity and cannot reach elevated windows, as Microsoft documents and as holds for NVDA (Dickson, 2026-12-03).
 
@@ -31,7 +31,7 @@ Decisions waiting for Dickson:
 - Speech: the size of a long utterance's piece, a latency budget; what Verbatim does when the first OneCore activation after logon passes the synthesizer host's ten-second hang bound.
 - The lock and logon screens, a trust boundary: their placement waits for Dickson (Dickson, 2026-12-03).
 - Every new settings-file key, a public contract; `[reader] caret_move_timeout_ms` is approved (Dickson, 2026-11-19). Waiting: the key that turns off the cull of expired focus speech, NVDA's `cancelExpiredFocusSpeech`.
-- Speech: whether judging the cull when an utterance's turn comes adds a kind of message between Core and the speech process, asked with the speech process's design.
+- Speech: whether judging the cull when an utterance's turn comes adds a kind of message between Core and the speech root, asked with the speech root's design.
 
 ## The work
 
@@ -43,11 +43,11 @@ The areas, in the order their prerequisites land (Dickson, 2026-12-06), each wit
 - Text and editing, on the text interface's product half: the Core lane, after the prototype's half. Reuse after check: old Core's pure text functions, `verbatim-text`'s segmentation, and the text calls in `verbatim-ia2` and `verbatim-uia-rops`. Reference only: old Core's editing.
 - Native lists, trees and tables: the Core lane, after window-message text and MSAA objects. Reuse after check: `verbatim-ia2`'s list view. Reference only: old Core's details.
 - Review and navigation, with the review key: the Core lane, after the text interface's product half and the navigator's record ("Focus and announcements" below). Reference only: old Core's review text and navigator.
-- Say-all: the Core lane, after the speech process with say-all's resumption. Reference only: old Core's say-all.
+- Say-all: the Core lane, after the speech root with say-all's resumption. Reference only: old Core's say-all.
 - Keys and typing: the Core lane, after the keys design. Reuse after check: `verbatim-input` and `verbatim-input-windows`.
 - Terminals, with terminal output: the Core lane, after the terminal monitor (the skeleton's records) and the keys design. Reference only: `verbatim-text`'s terminal reading, for the kept features; today's row model is not reused.
-- Speech and audio, the speech process as one root: the Windows lane, after the skeleton wires in today's `verbatim-speech`. Reuse after check: the audio, WASAPI and synthesizer crates, and speech's driver contract, escapes and theme presenter. Reference only: speech's manager.
-- Hung and flooding applications, and outpost retirement: the Windows lane, after the supervisor's root. Reuse after check: the supervisor's process launch. Reference only: its retirement and old Core's supervisor policy.
+- Speech and audio, the speech root: the Windows lane, after the skeleton wires in today's `verbatim-speech`. Reuse after check: the audio, WASAPI and synthesizer crates, and speech's driver contract, escapes and theme presenter. Reference only: speech's manager.
+- Hung and flooding applications, and outpost retirement: the Windows lane, after the launcher in Core's shell. Reuse after check: the old supervisor's process launch. Reference only: the old supervisor's retirement and old Core's supervisor policy.
 - Verbatim's own windows and the settings everyday use needs: the Windows lane, after the live shells. Reuse after check: `verbatim-gui` and `verbatim-config`.
 - Security: the Windows lane, after containment. Reuse after check: `verbatim-process` and `verbatim-control`.
 - Small parity items: the Core lane, after review.
@@ -364,14 +364,14 @@ Generated from the port list. Each item names NVDA's source, its disposition and
 
 #### Speech and audio
 
-- [ ] `firstValueSynthRing`: Set the first value of the current setting in the synth settings ring. `nvda/source/globalCommands.py:511`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
-- [ ] `lastValueSynthRing`: Set the last value of the current setting in the synth settings ring. `nvda/source/globalCommands.py:524`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
-- [ ] `increaseSynthSetting`: Increases the currently active setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+upArrow`, `kb(laptop):NVDA+shift+control+upArrow`. `nvda/source/globalCommands.py:538`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
-- [ ] `increaseLargeSynthSetting`: Increases the currently active setting in the synth settings ring in a larger step. Keys: `kb(desktop):NVDA+control+pageUp`, `kb(laptop):NVDA+shift+control+pageUp`. `nvda/source/globalCommands.py:552`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
-- [ ] `decreaseSynthSetting`: Decreases the currently active setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+downArrow`, `kb(laptop):NVDA+control+shift+downArrow`. `nvda/source/globalCommands.py:566`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
-- [ ] `decreaseLargeSynthSetting`: Decreases the currently active setting in the synth settings ring in a larger step. Keys: `kb(desktop):NVDA+control+pageDown`, `kb(laptop):NVDA+control+shift+pageDown`. `nvda/source/globalCommands.py:580`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
-- [ ] `nextSynthSetting`: Moves to the next available setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+rightArrow`, `kb(laptop):NVDA+shift+control+rightArrow`. `nvda/source/globalCommands.py:594`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
-- [ ] `previousSynthSetting`: Moves to the previous available setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+leftArrow`, `kb(laptop):NVDA+shift+control+leftArrow`. `nvda/source/globalCommands.py:608`. Core: the speech settings ring is the speech process's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `firstValueSynthRing`: Set the first value of the current setting in the synth settings ring. `nvda/source/globalCommands.py:511`. Core: the speech settings ring is the speech root's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `lastValueSynthRing`: Set the last value of the current setting in the synth settings ring. `nvda/source/globalCommands.py:524`. Core: the speech settings ring is the speech root's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `increaseSynthSetting`: Increases the currently active setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+upArrow`, `kb(laptop):NVDA+shift+control+upArrow`. `nvda/source/globalCommands.py:538`. Core: the speech settings ring is the speech root's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `increaseLargeSynthSetting`: Increases the currently active setting in the synth settings ring in a larger step. Keys: `kb(desktop):NVDA+control+pageUp`, `kb(laptop):NVDA+shift+control+pageUp`. `nvda/source/globalCommands.py:552`. Core: the speech settings ring is the speech root's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `decreaseSynthSetting`: Decreases the currently active setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+downArrow`, `kb(laptop):NVDA+control+shift+downArrow`. `nvda/source/globalCommands.py:566`. Core: the speech settings ring is the speech root's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `decreaseLargeSynthSetting`: Decreases the currently active setting in the synth settings ring in a larger step. Keys: `kb(desktop):NVDA+control+pageDown`, `kb(laptop):NVDA+control+shift+pageDown`. `nvda/source/globalCommands.py:580`. Core: the speech settings ring is the speech root's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `nextSynthSetting`: Moves to the next available setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+rightArrow`, `kb(laptop):NVDA+shift+control+rightArrow`. `nvda/source/globalCommands.py:594`. Core: the speech settings ring is the speech root's (design.md, "Core"). Not in Verbatim yet.
+- [ ] `previousSynthSetting`: Moves to the previous available setting in the synth settings ring. Keys: `kb(desktop):NVDA+control+leftArrow`, `kb(laptop):NVDA+shift+control+leftArrow`. `nvda/source/globalCommands.py:608`. Core: the speech settings ring is the speech root's (design.md, "Core"). Not in Verbatim yet.
 - [ ] `toggleDelayedCharacterDescriptions`: Toggles on and off delayed descriptions for characters on cursor movement. `nvda/source/globalCommands.py:1368`. Core: toggle of the settings package's delayed character descriptions. Not in Verbatim yet.
 - [ ] Setting `speech.synth`, `string(default=auto)`. `nvda/source/config/configSpec.py:36`. port: synthesizer choice. Verbatim has it: test-coverage "Synthesizer switching".
 - [ ] Setting `speech.delayedCharacterDescriptions`, `boolean(default=false)`. `nvda/source/config/configSpec.py:49`. port: the settings package (M4.3's, Dickson, 2026-10-08): delayed character descriptions. Not in Verbatim yet.
@@ -594,7 +594,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 - [ ] A held key's evidence has one clock, and a read withdrawn after it started never becomes the next key's baseline.
 - [ ] The watchdog: the keyboard hook lets keys through while Core is stalled past one second, since the 150 ms release runs on Core's thread.
 - [ ] A dead key typed behind a held key composes its character as it does with no screen reader running.
-- [ ] The supervisor reads the foreground window's process integrity level, which the guard on held keys judges (Dickson, 2026-12-07).
+- [ ] Core's shell reads the foreground window's process integrity level, at its outpost's `Open`, which the guard on held keys judges (Dickson, 2026-12-07).
 - [ ] NVDA's Caps Lock lowercase beep (`keyboard.beepForLowercaseWithCapslock` above), not built today.
 - [ ] Typed characters echoed from the application's typed-character event, as NVDA does, rather than from the hook, so a letter typed within about 40 ms of Tab is echoed (Dickson, 2026-10-10).
 - [ ] Tab into a protected field followed at once by a character: NVDA captured first, then matched (Dickson, 2026-11-10).
@@ -604,12 +604,12 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 ### Speech and audio
 
-- [ ] The speech process as one root with no shared locks, holding the speech settings ring and the per-profile speech values; its output one value naming the current utterance; one record per utterance from waiting to handed on to stopping, and one form of cancel.
+- [ ] The speech root, on its own thread in Core's process with its own audio thread and no shared locks, holding the speech settings ring and the per-profile speech values; its output one value naming the current utterance; one record per utterance from waiting to handed on to stopping, and one form of cancel.
 - [ ] Its first build, the audio device's containment: every error contained at the device edge, no busy loop reopening the device after a write fails, and a liveness check noticing speech requested with no frames reaching the device, never falling back to silence.
 - [ ] An audit of the speech and audio pipeline against NVDA: for each step the rule, the order, what happens on a slow or failed engine and what is heard, across priorities and cancellation, the culling of expired focus speech, index marks and say-all's continuation, the synthesizer host and the mixer.
 - [ ] When anything handed on has expired, everything handed on stops and the still-valid utterances are handed on again, as NVDA's speech manager does, so a valid say-all chunk never ends cancelled or twice (Dickson, 2026-10-29).
 - [ ] The culling's menu-item clause judged for every waiting utterance, as NVDA does.
-- [ ] The cull of expired focus speech judged when each utterance's turn comes, as NVDA checks each utterance's validity as it pushes it (`nvda/source/speech/manager.py:496` to 510, 246 and 704) as well as at the focus (`nvda/source/eventHandler.py:400`), so that a later commit that makes the subject current again keeps its waiting speech. It is decided in the speech process's design, in the Windows lane's row from 2026-12-09, since it changes who decides the fact; a new kind of message it may need is Dickson's.
+- [ ] The cull of expired focus speech judged when each utterance's turn comes, as NVDA checks each utterance's validity as it pushes it (`nvda/source/speech/manager.py:496` to 510, 246 and 704) as well as at the focus (`nvda/source/eventHandler.py:400`), so that a later commit that makes the subject current again keeps its waiting speech. It is decided in the speech root's design, in the Windows lane's row from 2026-12-09, since it changes who decides the fact; a new kind of message it may need is Dickson's.
 - [ ] An interrupting priority that resumes: a MostRecent or ImportantMostRecent UI Automation notification during say-all is spoken at once and say-all resumes where it was, as NVDA's NOW priority (`nvda/source/NVDAObjects/UIA/__init__.py:2546`, `nvda/source/speech/priorities.py:22`, `nvda/source/speech/manager.py:257`) (Dickson, 2026-11-03); say-all pauses in the same step that emits the notification.
 - [ ] An MSAA alert (an alert-role object raising its alert event) spoken at NOW priority, interrupting queued speech (`nvda/source/NVDAObjects/IAccessible/__init__.py:2025`; Dickson, 2026-11-19).
 - [ ] Long utterances: with OneCore and eSpeak NG, the time to first audio, the host's memory and that cancelling stops it, measured for a text of 100,000 characters; if that confirms OneCore synthesizing a whole utterance first, long utterances go to the synthesizer in pieces split at sentence or clause boundaries, each synthesized while the one before plays, every piece keeping its marks (Dickson, 2026-11-09).
@@ -636,7 +636,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 
 - [ ] At most one outpost serves an application at any time (Dickson, 2026-10-29): the replacement starts only once the old process has exited, the old one killed 1 second after its shutdown message (Dickson, 2026-11-06); a unit test checks it.
 - [ ] An outpost ends only when its application exits, when it fails or stops answering, or when Verbatim exits, never for being idle (Dickson, 2026-11-10, confirmed 2026-11-16); outposts' memory is bounded without idle retirement.
-- [ ] The supervisor learns an application's exit once.
+- [ ] Core learns an application's exit once, from the listener.
 - [ ] Retirement only on evidence that the fault is Verbatim's (Dickson, 2026-11-05): an outpost that looks stuck checks itself with a fresh worker making one cheap call; only if that sticks does a one-shot check process make the same call; the check answering while the outpost is stuck means retire, the check stuck too means the application is at fault, and the outpost's threads are capped while it waits. Both observations are taken at the same time, so an application that recovers between them never gets a healthy outpost retired.
 - [ ] Backoff that does not reset for a repeated failure of the same reason, and restarts stopping after a number of same-reason failures until the application comes to the foreground (Dickson, 2026-11-05).
 - [ ] Caps on the threads an outpost can abandon while an application is hung.

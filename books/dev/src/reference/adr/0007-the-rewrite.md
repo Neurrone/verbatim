@@ -2,7 +2,7 @@
 
 ## Status
 
-Decided on 2026-12-03 by Dickson. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and crate guides describe them.
+Decided on 2026-12-03 by Dickson, and the process layout on 2026-12-07. Each decision is his unless it is marked "(Claude, 2026-12-03)", and a decision dated earlier keeps its own date. [The rewrite's design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/design.md) holds every decision as it stands, with the mechanisms it decides; once they are built, the design pages and crate guides describe them.
 
 This record keeps why Verbatim is rewritten and how. It covers the problem, the goals, the options weighed for each part with why each was taken or rejected, the decisions with their dates, and the limits accepted. It amends [ADR 0003](0003-readers-tell-core-asks.md) in one place: what Core's inbox handled at once is taken at once and applied in turn, so a desktop switch, a key's speech cut, answers, timers and the other inbox inputs no longer edit Core's records at once, and a window's destruction is no longer passed on to the outpost (see "Input handled out of turn" and "How Core asks the readers"). Every other decision of ADRs 0001 to 0006 stands until a later record replaces it.
 
@@ -49,11 +49,18 @@ Goals served: development speed, and one way per pattern, since agents have one 
 
 ## The processes
 
-The process split stays as it is (Dickson, 2026-11-28): Core, the listener, one outpost per application, the hosts, the speech and audio process, and the supervisor, under the constraints of [ADR 0002](0002-no-screen-reader-per-outpost.md) and [ADR 0003](0003-readers-tell-core-asks.md). The reasons are unchanged:
+The readers stay in processes of their own, under the constraints of [ADR 0002](0002-no-screen-reader-per-outpost.md) and [ADR 0003](0003-readers-tell-core-asks.md):
 
 - A UI Automation call cannot be cancelled, so only a process's exit reclaims a stuck thread.
 - An element cannot leave the process that received its event.
 - The desktop-wide focus registration stalls with hung windows, so only the listener holds it.
+
+Two layouts were weighed for the rest:
+
+- A supervisor process that launches, contains and ends every child, and a speech and audio process of its own, beside Core. Rejected (Dickson, 2026-12-07). Every outpost start crossed from Core to the supervisor and back, and the supervisor kept records of the children that Core also kept, so a child's state had two holders. Every utterance and speech mark crossed a pipe, and the end of the speech process restarted Core anyway, so its separation bought no recovery Core did not already make.
+- Core's process launches, holds and ends its children, and speech runs in it. Taken (Dickson, 2026-12-07). The processes are the guardian, Core, the listener, one outpost per application and the extension hosts. Core's shell creates each child's pipes and job, starts it and learns of its exit, so the one record of a child is Core's. Speech is a root on its own thread in Core's process, with its own audio thread and no shared locks, and synthesizers are extensions in hosts Core launches. The GUI stays in Core's process, and talks to every other root by posted messages of plain serializable types. The listener is the one watcher of programs and windows, and watches only the programs Core tells it to.
+
+The cost: a fault in speech or in an audio driver lands in Core's process, and restarts Core.
 
 `verbatim-core` moves to the GPL logic tier (Dickson, 2026-11-28), so NVDA's core behaviour may be ported into it.
 
@@ -117,9 +124,9 @@ Facts about the focused control:
 
 Invalid states are unrepresentable across every record. About 43 of the roughly 65 records inventoried change shape for it (Claude, 2026-12-03). They include:
 
-- one output value in the speech process;
+- one output value in the speech root;
 - a single front of the queue;
-- lifecycle enums for the outpost and supervisor roots;
+- lifecycle enums for the outpost root and for each of Core's children;
 - the valid-looking values that stood for "missing" at the readers' boundary, each of which gets a named variant.
 
 The cost is more types and nested enums for a reader to learn. Variants multiply fastest in the committed focus, the browse document, `Application` and the speech settings, and each is contained by enums nested inside one feature's module, as each behaviour's facts are. Some invariants that span records stay checked at run time: each is kept by an owner's end, an id checked on arrival, or a simulator invariant, never by a lookup that can silently miss.
@@ -154,15 +161,15 @@ Decided:
 
 The protocol's edges each keep one mechanism (Dickson, 2026-12-04, except where marked):
 
-- A flood is bounded by a window over the held view's `handled`, with one bare `Ack` carrying the view alone; every message obeys it. An exemption for foreground and focus tells was rejected, since it reorders a reader's pipe (Claude, 2026-12-04). A credit count per standing request was rejected: `handled` already acknowledges every reader message on every message Core sends, so the count was a second record of the same messages, and its grant needed a message the protocol could not express.
-- A late answer is logged and dropped. Answering it with a cancel of its own was rejected: every ending but the peer's `Final` and its end already sends a `Cancel`, and pipes neither drop nor reorder, so the reader already stops at that `Cancel`.
-- Liveness and a reader's vitals are one round trip, `Ping` with a due, answered whatever the reader's workers do. The harness's idle report uses another step, `Barrier`, which waits until no work is left. One step for both was rejected: an event check stuck in a frozen application would leave the probe unanswered, and Core would end a listener that works for every other application. A pong relayed through the supervisor beside the reader's own pipe was rejected as a second route for one fact.
-- The listener's desktop subscription is a `Follow` with its filters, one per listener generation. A change of its filters updates the open follow in place (Dickson, 2026-12-04). It is a `Follow` that says it is a change, and a one-shot request; the follow keeps its number. Core's driver opens the follow and works out its filters, and no feature can name it (Claude, 2026-12-05). A follow owned by a feature's record was rejected: any feature could drop or replace it, and leave Verbatim hearing nothing. A new follow replacing the old one was rejected: an event the listener told under the old number before it read the new one reached Core after the old follow had ended and was dropped, so a focus during a filter change went unspoken. A step of its own for the update was rejected as one more step kind when the existing step can say it.
-- A follow is a batch of its own, whose one `Final` is the follow's ending, so its ticket ends with it, and only a record asks one (Claude, 2026-12-05). A second number for the follow, opened by a batch with an answer of its own, was rejected: Core then had to track whether the batch was answered, and to cancel both.
-- A peer's end is its pipe's end of file, after every message before it; the supervisor's `Serve` ending carries only the reason (Claude, 2026-12-04), except for a peer that ends before `Ready`, whose link it ends by the same path (Dickson, 2026-12-04). Ending a generation at the supervisor's report was rejected: its pipe has no order against the peer's, so answers the peer wrote just before exiting were dropped as late.
+- A flood is bounded by a window over the held view's `handled`, with one bare `HeldView` message carrying the view alone; every message obeys it. An exemption for foreground and focus tells was rejected, since it reorders a reader's pipe (Claude, 2026-12-04). A credit count per standing request was rejected: `handled` already acknowledges every reader message on every message Core sends, so the count was a second record of the same messages, and its grant needed a message the protocol could not express.
+- A late answer is logged and dropped. Answering it with a cancel of its own was rejected: every ending but a follow's own answer and the peer's end already sends a `Cancel`, and pipes neither drop nor reorder, so the reader already stops at that `Cancel`.
+- Liveness and a reader's vitals are one round trip, a `Ping` ask with a deadline, answered whatever the reader's workers do. The harness's idle report uses another ask, `Barrier`, which waits until no work is left. One ask for both was rejected: an event check stuck in a frozen application would leave the probe unanswered, and Core would end a listener that works for every other application. A probe by another process beside the reader's own pipe was rejected as a second route for one fact.
+- The listener is always listening, from its start to its end, and has one state (Dickson, 2026-12-07). It registers its desktop handlers at its start; Core sets its filters with a `SetFilters` ask, answered once those registrations are made, and tells it which programs to watch with `Watch`, written in turn from Core's own records of programs (Claude, 2026-12-07). A desktop subscription opened as a `Follow` with its filters, changed in place, was rejected: a follow the listener always runs needs an opening, an ending and a check that each event came under it, none of which says anything about the listener, and a new listener had to be told which programs Core knew through it. A new follow replacing the old one at a filter change was rejected before that, since an event told under the old number was dropped once the old follow had ended.
+- A follow is an ask of its own, whose one answer is its ending, so its ticket ends with it, and only a record asks one (Claude, 2026-12-05). A second number for the follow, opened by a batch with an answer of its own, was rejected: Core then had to track whether the batch was answered, and to cancel both.
+- A peer's end is its pipe's end of file, after every message before it, and the child's exit code is the one report of why it ended (Dickson, 2026-12-07). Its end is applied in two halves: the generation's at the pipe's end, which answers its requests and closes its link, and its address's at the child's exit, which counts the failure and lets the next child of that address start (Claude, 2026-12-07). An end report sent on another pipe was rejected: that pipe has no order against the peer's, so answers the peer wrote just before exiting were dropped as late. A replacement started before the old child's exit was rejected: two children could then talk to one application.
 - Following the committed focus has one form (Dickson, 2026-12-04): committing a focus opens its follow and drops the old one. A new follow naming the one it replaced was rejected for the focus: the reader ended the old follow when the new one arrived, so a focus withdrawn before its commit left the committed focus unfollowed.
 - A window's destruction is not passed on to the outpost (Claude, 2026-12-04): the outpost's own destruction hook on its application marks the window's objects as gone one hop sooner than a request from Core could.
-- An application's exit has one teller, the listener (Claude, 2026-12-04).
+- An application's exit has one teller, the listener (Claude, 2026-12-04), which watches only the programs Core tells it to.
 - Every key has one sender, Core's process, as today (Dickson, 2026-12-04): the hook holds a caret key, Core reads the caret, Core's key line sends the key, and Core asks the outpost's watch; the hook's 150 ms release, a due in the key line from the press, covers every case, a caret key still waiting in Core's queue included. The outpost sending the held key, reading the caret, sending and polling as one request (ruled 2026-12-03) was rejected: two senders of one key stream reorder keys (Down, `a`, Down typed fast put the `a` on the line below), and the mechanism failed three review rounds.
 
 Goals served: one way per pattern, extensions, size (a read adds no message), and real API calls tested (one surface for the matrix to cover).
@@ -195,7 +202,7 @@ Decided:
 
 Goals served: extensions and size, with the hot path kept in Core for performance.
 
-## The speech process
+## The speech root
 
 - Keep the speech manager's shared locks (its cancel state, utterance counter, waiters and theme lock), listed so that their count only falls, and make it one root in a later build. Rejected: each lock is a hand-off between threads, which ADR 0006 allows only where it cannot be removed. The per-priority lane states also let two lanes be speaking at once.
 - One root, with no shared locks. Taken. It holds the speech settings ring and the per-profile speech values, so each speech value has one owner. Its output is one value that names the one current utterance.
