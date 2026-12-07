@@ -107,9 +107,10 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
     /// reads nothing runs, each event is written with what came with it, and
     /// what it names is read when the step ends.
     pub fn round(&mut self, arrived: Vec<Arrival<T::Node>>) -> Vec<Line> {
-        let held = self.held.take();
-        let holding = held.as_ref().map(|held| held.0);
-        let mut round = held.map(|held| held.1).unwrap_or_default();
+        let (holding, mut round) = match self.held.take() {
+            Some((n, round)) => (Some(n), round),
+            None => (None, Round::default()),
+        };
         let mut lines = Vec::new();
         for arrival in arrived {
             match arrival {
