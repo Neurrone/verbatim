@@ -47,11 +47,12 @@ listener make. Its remote operations are in `verbatim-uia-rops`
   `tests/uia_bugs/a_cache_request_fails_while_uias_first_time_setup_runs_on_another_thread.rs`).
   The setup is one state of the process, not done or done with the
   hold's cookie, and a setup that fails gives its hold back, so the next
-  call's try takes only one. `release_mta_usage()` gives that hold back,
-  which the outpost's and the
-  focus listener's process-exit paths do after their shutdown, never a
-  shutdown itself, since it ends the registering thread (below) that
-  every registration in the process shares.
+  call's try takes only one. `release_mta_usage()` gives that hold back.
+  A process calls it only once it is finished with UI Automation, never as
+  part of a shutdown that still uses it, since it ends the registering
+  thread (below) that every registration in the process shares. The
+  readers of `verbatim-reader-windows` never call it: they end without
+  detach code, and the hold ends with the process.
 - `init_mta()` joins the multithreaded apartment, failing on a thread
   already in a single-threaded one; `leave_mta()` leaves it again, once,
   for a thread done with UIA for good. `release_thread_state()` drops the
