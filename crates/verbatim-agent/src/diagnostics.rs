@@ -264,27 +264,56 @@ mod tests {
         assert!(!made, "no file made");
     }
 
-    /// The agent's own process, read as a launched one is: it runs, has
-    /// spent processor time, has its own executable as its first module,
-    /// and its minidump is written, beginning with the minidump signature.
+    /// A launched process, once it runs: it has spent processor time, has
+    /// its own executable as its first module, and its minidump is
+    /// written, beginning with the minidump signature. Never the test's own
+    /// process: `MiniDumpWriteDump` suspends the threads of the process it
+    /// writes, so writing its caller's deadlocked when another test's
+    /// thread was suspended holding the heap's lock, which the writer then
+    /// waited on (Microsoft's documentation of the function asks for a
+    /// separate process).
     #[test]
     fn a_running_process_is_read_and_dumped() {
         let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
+        let _launching = process::LAUNCHING
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let ready = format!("Local\\verbatim-agent-test-read-{}", std::process::id());
+        crate::events::create(&ready).expect("creates the event");
+        let (pid, _) = process::launch(
+            "powershell",
+            &[
+                "-NoProfile".to_owned(),
+                "-Command".to_owned(),
+                format!(
+                    "[void][Threading.EventWaitHandle]::OpenExisting('{ready}').Set(); Wait-Event"
+                ),
+            ],
+            None,
+            &[],
+            None,
+            None,
+            (false, false, false),
+        )
+        .expect("spawns PowerShell");
+        let began = crate::events::wait(&ready, pid, Duration::from_secs(30)).expect("waits");
         let dir = TempFolder::new("agent-dump");
-        let path = dir.join("self.dmp");
-        let read = diagnostics(
-            std::process::id(),
-            path.to_str().expect("a UTF-8 temporary path"),
-        );
-        let exe = std::env::current_exe().expect("this executable's path");
+        let path = dir.join("running.dmp");
+        let read = diagnostics(pid, path.to_str().expect("a UTF-8 temporary path"));
+        process::kill(pid).expect("ends PowerShell");
         let dump = std::fs::read(&path).expect("reads the minidump");
         drop(dir);
+        let exe = std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"))
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        assert_eq!(began, crate::protocol::EventOutcome::Signalled);
         assert_eq!(read.state, ProcessState::Running);
         assert!(read.user_ms.is_some(), "user time read");
         assert!(read.kernel_ms.is_some(), "kernel time read");
         assert_eq!(
-            read.modules.first().map(std::path::PathBuf::from),
-            Some(exe),
+            read.modules
+                .first()
+                .map(|module| module.to_ascii_lowercase()),
+            Some(exe.to_string_lossy().to_ascii_lowercase()),
             "the executable is the first module"
         );
         assert_eq!(read.modules_error, None);

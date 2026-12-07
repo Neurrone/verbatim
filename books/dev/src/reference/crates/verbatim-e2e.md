@@ -550,8 +550,11 @@ fails the run, and only when the run started it (`EndLaunchedProcess`),
 so a launch that handed its window to the owner's own Notepad leaves
 that Notepad running. When a harness tab did not close, or its window
 never opened so its process is not known, Notepad is left running with
-its windows and its harness document, which fails the run, and the next
-run's start closes its harness tabs as tabs. A program with no window of
+its windows and its harness document, which fails the run (`after_closing`
+decides). The agent's jobs still end Notepad when the agent exits, so a
+document is deleted only once its tab has closed, and the pre-launch sweep
+deletes no document: the tab Notepad opens again finds its document, and a
+later run's cleanup closes it as a tab. A program with no window of
 its own, such as NVDA's slave in a recording run, is ended as a windowed
 launch is (`EndLaunch`): its job waited on until it is empty, ended if
 anything in it still runs, and that reported. Nothing is ever ended by its image name or its title.

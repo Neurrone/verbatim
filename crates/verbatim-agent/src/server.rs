@@ -547,7 +547,7 @@ fn process_request(id: u64, request: Request) -> Frame {
             Err(error) => error_frame(id, &error),
         },
         Request::WaitForJobEmpty { pid, timeout_ms } => {
-            match jobs::wait_until_empty(pid, Duration::from_millis(timeout_ms)) {
+            match process::wait_until_job_empty(pid, Duration::from_millis(timeout_ms)) {
                 Ok(exits) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::Exits { exits },

@@ -117,9 +117,13 @@ ended straight after its tabs closed, Notepad had not yet saved its
 session, and the next run restored the deleted harness document behind a
 "Cannot find the file" dialog. When a harness tab failed to close, or
 Notepad's window never opened, Notepad is left running with its windows
-and the harness document, which fails the scenario; the next run's start
-closes its harness tabs as tabs. An agent that exits still ends it with
-the agent's jobs, as `cargo xtask scenario` does when it finishes. Notepad
+and the harness document, which fails the scenario. An agent that exits
+still ends it with the agent's jobs, as `cargo xtask scenario` and
+`cargo xtask e2e` do when they finish, so the harness keeps a document
+until its tab has closed, and its pre-launch sweep never deletes one: the
+tab Notepad opens again finds its document, and a later run's cleanup
+closes it as a tab. A document whose Notepad never opens the tab again
+stays in the run folder (`target\e2e-stage`) until you delete it. Notepad
 is one process for all its windows, so a Notepad window you open while a
 run's Notepad is running joins the run's process and is ended with it.
 

@@ -189,9 +189,14 @@ const VERBATIM_IMAGES: [&str; 4] = [
 ];
 
 /// The extensions of the harness files the pre-launch sweep deletes: the
-/// documents a [`Document`] names, and the fixtures
-/// written at [`Scenario::harness_file`] paths.
-const HARNESS_FILE_EXTENSIONS: [&str; 3] = ["txt", "json", "dmp"];
+/// fixtures written at [`Scenario::harness_file`] paths, and dumps. Not
+/// `txt`, the documents a [`Document`] names: a Notepad ended holding a
+/// harness tab, as the agent's jobs end it when the agent exits, opens the
+/// tab again next time, and a document deleted before then shows a "Cannot
+/// find the file" dialog that blocks closing it (Dickson, 2026-11-03). A
+/// document is deleted only once its tab has closed ([`close_launch`]); one
+/// whose Notepad was ended stays until the run folder is cleared by hand.
+const HARNESS_FILE_EXTENSIONS: [&str; 2] = ["json", "dmp"];
 
 /// Environment variable overriding the path to `verbatim.exe`. Defaults to
 /// `target/debug/verbatim.exe` under the workspace root, which a
@@ -606,8 +611,8 @@ impl Scenario {
         // overwrite: everything the agent launched is ended first. A Notepad
         // an earlier run left has its harness tabs closed as tabs before
         // that: Windows 11 Notepad ended by its handle keeps its tabs, and
-        // opens them again next time, without their documents, which the
-        // sweep deletes.
+        // opens them again next time, with their documents, which are kept
+        // until their tabs close.
         let mut agent = AgentClient::connect(&agent_addr)?;
         close_notepad_tabs(&mut agent, DOCUMENT_MARKER)?;
         let ended = agent.end_launched(CLOSE_TIMEOUT)?;
@@ -3244,7 +3249,8 @@ impl Scenario {
                 // and what still is is named.
                 if !remaining.is_empty() {
                     match self.agent.wait_for_new_windows_gone(Duration::ZERO) {
-                        Ok(left) => problems.extend(left.iter().map(|window| {
+                        // Notepad's, left open on purpose, were named above.
+                        Ok(left) => problems.extend(left.iter().filter(|window| window.class != NOTEPAD_CLASS).map(|window| {
                             format!(
                                 "a window the scenario left was still open after it was closed: {}",
                                 describe_window(window)
@@ -3362,21 +3368,22 @@ fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<String> {
                 Err(error) => problems.push(format!("could not close {title:?}: {error}")),
             },
         }
-        if launched.closing == Closing::NotepadTabs && (!tabs_closed || launched.owners.is_empty())
-        {
-            // Notepad is ended only by `end_notepad`, once its harness
-            // tabs have closed and its process is known (Dickson,
-            // 2026-11-03), never with its launch's job: ended holding a
-            // harness tab, it restores the deleted document next run
-            // behind a "Cannot find the file" dialog.
-            if let Some(left) = leave_notepad(agent, launched.pid, title, tabs_closed) {
-                // Kept, so that the next run's start closes the tab as a
-                // tab, without the dialog.
-                problems.push(left);
-                return problems;
+        match after_closing(launched, tabs_closed) {
+            AfterClosing::LeaveNotepad(why) => {
+                let left = leave_notepad(agent, launched.pid, title, why);
+                let running = left.is_some();
+                problems.extend(left);
+                if running || why == Left::TabOpen {
+                    // The document is kept while Notepad may hold its tab,
+                    // so that the tab Notepad restores opens without a
+                    // "Cannot find the file" dialog, and a later run closes
+                    // it as a tab.
+                    return problems;
+                }
             }
-        } else {
-            problems.extend(end_owners_and_launch(agent, launched, title));
+            AfterClosing::EndOwnersAndLaunch => {
+                problems.extend(end_owners_and_launch(agent, launched, title));
+            }
         }
     } else {
         // Its job, with everything in it: a launcher that started the
@@ -3464,26 +3471,51 @@ fn end_launch(agent: &mut AgentClient, pid: u32, launch: &str, waited: bool) -> 
     }
 }
 
+/// What follows once the windows of a launch with a title have been
+/// closed ([`after_closing`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterClosing {
+    /// Each owner exits, Notepad by its own path ([`end_notepad`]), and
+    /// then the launch ends with its job ([`end_launch`]).
+    EndOwnersAndLaunch,
+    /// Notepad is left running, since it may hold a harness tab
+    /// ([`leave_notepad`]).
+    LeaveNotepad(Left),
+}
+
+/// Why Notepad was left running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Left {
+    /// A harness tab did not close.
+    TabOpen,
+    /// Its window never opened, so its process is not known.
+    OwnerUnknown,
+}
+
+/// What follows once the windows of `launched` have been closed, its
+/// harness tabs closed when `tabs_closed`. Notepad is ended only by
+/// [`end_notepad`], once its harness tabs have closed and its process is
+/// known (Dickson, 2026-11-03), never with its launch's job.
+fn after_closing(launched: &Launched, tabs_closed: bool) -> AfterClosing {
+    match (launched.closing, tabs_closed, launched.owners.is_empty()) {
+        (Closing::NotepadTabs, false, _) => AfterClosing::LeaveNotepad(Left::TabOpen),
+        (Closing::NotepadTabs, true, true) => AfterClosing::LeaveNotepad(Left::OwnerUnknown),
+        _ => AfterClosing::EndOwnersAndLaunch,
+    }
+}
+
 /// Waits for the Notepad launch `pid`, opened for the window titled
 /// `title`, and everything in its job to exit, and leaves them running
-/// when they do not: Notepad is never ended while it may hold a harness
-/// tab, and `end_notepad` ends it only once its harness tabs closed and
-/// its process is known. Returns the failure that names what was left,
-/// when anything was.
-fn leave_notepad(
-    agent: &mut AgentClient,
-    pid: u32,
-    title: &str,
-    tabs_closed: bool,
-) -> Option<String> {
-    let why = if tabs_closed {
-        "its window never opened, so its process is not known"
-    } else {
-        "a harness tab did not close"
+/// when they do not, for `why`. Returns the failure that names what was
+/// left, when anything was.
+fn leave_notepad(agent: &mut AgentClient, pid: u32, title: &str, why: Left) -> Option<String> {
+    let why = match why {
+        Left::TabOpen => "a harness tab did not close",
+        Left::OwnerUnknown => "its window never opened, so its process is not known",
     };
     agent.wait_for_job_empty(pid, CLOSE_TIMEOUT).err().map(|running| {
         format!(
-            "Notepad, launched as process {pid} for the window titled {title:?}, was left running with its harness document, since {why}: the next run's start closes its harness tabs as tabs: {running}"
+            "Notepad, launched as process {pid} for the window titled {title:?}, was left running with its harness document, since {why}; a later run closes its harness tab as a tab: {running}"
         )
     })
 }
@@ -3670,8 +3702,9 @@ fn crash_dumps(agent: &mut AgentClient) -> Option<Vec<String>> {
 /// by its own handle; every window an abandoned scenario left
 /// ([`AgentClient::close_abandoned_windows`]) is reported and closed by its
 /// handle; every window titled with [`DOCUMENT_MARKER`] is closed (a
-/// Notepad harness tab as a tab); and the harness documents, files, and
-/// folders left in `directory` are deleted.
+/// Notepad harness tab as a tab); and the harness files and folders left
+/// in `directory` are deleted, but not Notepad's documents
+/// ([`HARNESS_FILE_EXTENSIONS`]).
 ///
 /// # Errors
 ///
@@ -5977,6 +6010,51 @@ mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
+
+    fn notepad(owners: Vec<u32>) -> Launched {
+        Launched {
+            pid: 100,
+            title: Some("verbatim-e2e-notepad_caret-x".to_owned()),
+            window: None,
+            owners,
+            closing: Closing::NotepadTabs,
+            document: Some(r"C:\stage\verbatim-e2e-notepad_caret-x.txt".to_owned()),
+            also_exit: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn notepad_is_ended_by_its_own_path_only_once_its_tabs_closed_and_its_owner_is_known() {
+        assert_eq!(
+            after_closing(&notepad(vec![200]), true),
+            AfterClosing::EndOwnersAndLaunch
+        );
+        assert_eq!(
+            after_closing(&notepad(vec![200]), false),
+            AfterClosing::LeaveNotepad(Left::TabOpen)
+        );
+        assert_eq!(
+            after_closing(&notepad(Vec::new()), true),
+            AfterClosing::LeaveNotepad(Left::OwnerUnknown)
+        );
+        assert_eq!(
+            after_closing(&notepad(Vec::new()), false),
+            AfterClosing::LeaveNotepad(Left::TabOpen)
+        );
+    }
+
+    #[test]
+    fn a_launch_that_is_not_notepad_is_ended_with_its_job_whatever_its_owners() {
+        let mockapp = Launched {
+            closing: Closing::ByOwner,
+            document: None,
+            ..notepad(Vec::new())
+        };
+        assert_eq!(
+            after_closing(&mockapp, false),
+            AfterClosing::EndOwnersAndLaunch
+        );
+    }
 
     /// A cleanup that fails after a start failed is appended to the
     /// start's error, which keeps its cause and the stderr log it carries

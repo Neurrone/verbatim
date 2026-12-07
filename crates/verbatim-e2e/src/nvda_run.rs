@@ -74,8 +74,10 @@ const SHORTEST: Duration = Duration::from_millis(500);
 const UNMEASURED: Duration = Duration::from_secs(10);
 
 /// A run under way: it owns NVDA and then the recorder, so dropping it asks
-/// NVDA to exit and then ends the recorder within a bound; the run's
-/// cleanup ends NVDA if it does not exit.
+/// NVDA to exit and then ends the recorder within a bound, without waiting
+/// for NVDA, which may still be telling the recorder things as it ends, on
+/// a path that has failed already; the run's cleanup ends NVDA if it does
+/// not exit.
 struct Run {
     nvda: Nvda,
     recorder: Recorder,

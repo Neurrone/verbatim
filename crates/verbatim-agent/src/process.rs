@@ -57,7 +57,9 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{PCWSTR, PWSTR};
 
-use crate::protocol::{KillOutcome, LaunchEnd, LaunchedProcessEnd, ProcessInfo, ProcessState};
+use crate::protocol::{
+    KillOutcome, LaunchEnd, LaunchedProcessEnd, ProcessExit, ProcessInfo, ProcessState,
+};
 
 /// Spawns `command` with `args`, and environment (extended, not replaced,
 /// by `env`).
@@ -754,10 +756,7 @@ pub fn end_launch(pid: u32, wait: Duration, ended_wait: Duration) -> io::Result<
         };
         entry.job.try_clone()?
     };
-    // Windows does not guarantee the job's notifications, so a wait that
-    // runs out reads the job once more, as [`end_launched`] does.
-    let emptied =
-        |timeout| crate::jobs::wait_until_empty(pid, timeout).is_ok() || !job_has_processes(&job);
+    let emptied = |timeout| wait_until_job_empty(pid, timeout).is_ok();
     if emptied(wait) {
         return Ok(LaunchEnd::Exited);
     }
@@ -1067,19 +1066,9 @@ pub fn end_launched(timeout: Duration) -> io::Result<u32> {
     let running: Vec<String> = terminated
         .into_iter()
         .filter_map(|pid| {
-            let error = crate::jobs::wait_until_empty(
-                pid,
-                deadline.saturating_duration_since(Instant::now()),
-            )
-            .err()?;
-            // Windows does not guarantee the job's notifications, so a job
-            // whose last exit was never notified is read once more before
-            // its processes are reported as still running.
-            let launched = LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner);
-            launched
-                .get(&pid)
-                .is_some_and(|entry| job_has_processes(&entry.job))
-                .then(|| error.to_string())
+            wait_until_job_empty(pid, deadline.saturating_duration_since(Instant::now()))
+                .err()
+                .map(|error| error.to_string())
         })
         .collect();
     if running.is_empty() {
@@ -1089,6 +1078,34 @@ pub fn end_launched(timeout: Duration) -> io::Result<u32> {
             "ended every launched process, but not all had exited within {timeout:?}: {}",
             running.join("; ")
         )))
+    }
+}
+
+/// Waits up to `timeout` for every process in the job of the launched child
+/// `pid` to have exited, on the job watcher's notifications
+/// ([`crate::jobs::wait_until_empty`]), and returns every exit in the job.
+/// Windows does not guarantee the job's notifications, so a wait that runs
+/// out reads the job once more before its processes are reported as still
+/// running.
+///
+/// # Errors
+///
+/// Returns an error when the agent did not launch `pid`, or when processes
+/// are still running in its job once the wait runs out, naming them.
+pub fn wait_until_job_empty(pid: u32, timeout: Duration) -> io::Result<Vec<ProcessExit>> {
+    let error = match crate::jobs::wait_until_empty(pid, timeout) {
+        Ok(exits) => return Ok(exits),
+        Err(error) => error,
+    };
+    let emptied = LAUNCHED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&pid)
+        .is_some_and(|entry| !job_has_processes(&entry.job));
+    if emptied {
+        crate::jobs::exits(pid)
+    } else {
+        Err(error)
     }
 }
 
