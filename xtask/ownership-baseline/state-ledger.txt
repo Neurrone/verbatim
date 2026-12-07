@@ -135,10 +135,10 @@ SayAll._not_send: NotSend -- handle
 State::Running.mode: SayAllMode -- owner the mode say-all reads in
 State::Running.node: KeptNode -- owner the node say-all reads, NVDA's reader object, kept past the focus's commits
 State::Running.reader: HeldRange -- owner say-all's reader position
-State::Running.spoken: BTreeMap<u64, Ticket> -- handle the tickets of say-all's utterances not yet spoken
+State::Running.spoken: BTreeMap<UtteranceId, Ticket> -- handle the tickets of say-all's utterances not yet spoken
 State::Finishing.mode: SayAllMode -- owner the mode say-all read in
 State::Finishing.node: KeptNode -- owner the node say-all read
-State::Finishing.spoken: BTreeMap<u64, Ticket> -- handle the tickets of say-all's utterances not yet spoken
+State::Finishing.spoken: BTreeMap<UtteranceId, Ticket> -- handle the tickets of say-all's utterances not yet spoken
 
 ## crates/verbatim-core-rewrite/src/machinery/applications.rs
 Applications.by_process: BTreeMap<Pid, Application> -- owner each application the listener told of, by its process
@@ -148,8 +148,7 @@ Application.backends: BTreeMap<WindowHandle, Verdict> -- cache-of-application-da
 Verdict.by: Backend -- cache-of-application-data
 Verdict.at: Time -- cache-of-application-data
 Job.0: Told -- owner
-Told::Started.0: Pid -- owner
-Told::Started.1: ProcessKey -- owner
+Told::Started.0: ProcessKey -- owner
 Told::Exited.0: Pid -- owner
 
 ## crates/verbatim-core-rewrite/src/machinery/commands.rs
@@ -390,8 +389,9 @@ Generation.withdrawn: Vec<(RequestNumber, About)> -- request-table
 Generation.cancels: Vec<(RequestNumber, CancelReason)> -- owner
 Generation.brought: Vec<Weak<Object>> -- handle
 Generation.crowded: bool -- owner
-Generation.filters: Option<Filters> -- own-outbound-record
-Generation.stack: Option<Stack> -- own-outbound-record the profile stack the speech process was last told
+Generation.kind: Kind -- own-outbound-record
+Kind::Listener.filters: Option<Filters> -- own-outbound-record
+Kind::Speech.stack: Option<Stack> -- own-outbound-record the profile stack the speech process was last told
 State::Starting.waiting: Vec<Unsent> -- request-table
 State::Starting.due: Option<Due> -- handle
 State::Up.0: Generation -- owner
@@ -425,12 +425,15 @@ Waiting.key: Option<HeldKey> -- owner
 Waiting.of: Option<Awaited> -- owner
 Waiting.job: Job -- owner
 Run.waits: Waits -- owner
-Run.began: Option<Time> -- owner
 Run.reads: super::reads::Reads -- owner
-Waits::Answer.0: RequestNumber -- owner
-Waits::CaretWatch.0: RequestNumber -- owner
-Waits::Work.0: RequestNumber -- owner
-Waits::Work.1: Worked -- handle
+Waits::Nothing.chain: Option<Time> -- owner
+Waits::Answer.began: Time -- owner
+Waits::Answer.number: RequestNumber -- owner
+Waits::CaretWatch.began: Time -- owner
+Waits::CaretWatch.number: RequestNumber -- owner
+Waits::Work.number: RequestNumber -- owner
+Waits::Work.began: Time -- owner
+Waits::Work.deliver: Worked -- handle
 Front.fence: KeySeq -- ordered-snapshot Queue.newest_key, as the entry arrived
 Front.key: Option<HeldKey> -- owner
 Front.job: &'static str -- owner
@@ -479,7 +482,7 @@ Subject::Control.0: Identity -- ordered-snapshot the control a focus utterance a
 Sent::Plain.0: Marks -- request-table
 Sent::Focus.0: Subject -- owner
 Utterances.last: u64 -- owner
-Utterances.sent: BTreeMap<u64, Sent> -- request-table
+Utterances.sent: BTreeMap<UtteranceId, Sent> -- request-table
 Utterances._not_send: NotSend -- handle
 
 ## crates/verbatim-core-rewrite/src/machinery/text.rs
@@ -1388,15 +1391,16 @@ Kept.0: Vec<(IdRef<Token>, Read<bool>)> -- owner each kept element with whether 
 Request::Waiting.0: Watch -- owner
 Request::Waiting.1: Box<Run<E>> -- request-table
 Request::Looking.0: Watch -- owner
+Request::Looking.1: usize -- owner
 Request::Held.0: Box<Run<E>> -- request-table
 Request::Following.0: Id -- request-table
+Request::Following.1: Follow -- owner
 Outpost.reader: Reader<E> -- owner
 Outpost.reading: Slot -- handle
 Outpost.registering: Slot -- handle
 Outpost.requests: BTreeMap<RequestNumber, Request<E>> -- request-table
 
 ## crates/verbatim-outpost-logic-rewrite/src/watch.rs
-Watch.step: usize -- ordered-snapshot the batch's place when the wait began, beside the run's own as it goes on
 Watch.began: Time -- owner
 Watch.poll_us: u64 -- ordered-snapshot the batch's wait, which never changes
 Watch.ends: Time -- owner
@@ -1594,9 +1598,14 @@ TextSupport.unsupported: Attributes -- owner
 TextSupport.supported: Attributes -- owner
 TextSupport.colours_at: Option<(u32, u32)> -- owner
 
+## crates/verbatim-reader-rules-rewrite/src/arena.rs
+Lent.element: Transit<E> -- handle
+Lent.window: NodeWindow -- cache-of-application-data
+
 ## crates/verbatim-reader-rules-rewrite/src/crew.rs
 Slot.0: u64 -- handle
 WorkerId.0: u64 -- handle
+Posted.0: WorkerId -- handle
 Stage::Running.0: RequestNumber -- request-table
 Stage::Withdrawn.0: RequestNumber -- request-table
 Post.worker: WorkerId -- handle
@@ -1635,11 +1644,12 @@ CheckedEvent.previous_sibling: Option<Read<bool>> -- cache-of-application-data
 
 ## crates/verbatim-reader-rules-rewrite/src/ids.rs
 Backing::Kept.0: Slot -- handle
+Backing::Kept.1: Option<NodeWindow> -- cache-of-application-data
 Backing::Lent.0: Slot -- handle
-Backing::Lent.1: Transit<E> -- handle
+Backing::Lent.1: Lent<E> -- handle
 Backing::Lent.2: RuntimeId -- cache-of-application-data
+Backing::Lost.0: Option<NodeWindow> -- cache-of-application-data
 Object.backing: Backing<E> -- owner
-Object.window: Option<NodeWindow> -- cache-of-application-data
 Object.sent: Option<Position> -- own-outbound-record
 Object.pins: u32 -- owner
 Ids.objects: BTreeMap<Id, Object<E>> -- owner
@@ -1660,7 +1670,7 @@ Transit.0: E -- handle
 ## crates/verbatim-reader-rules-rewrite/src/reader.rs
 Effect::Send.0: Answer -- owner
 Effect::Start.0: WorkerId -- handle
-Effect::Job.0: WorkerId -- handle
+Effect::Job.0: Posted -- handle
 Effect::Job.1: Job<E> -- owner
 Effect::Job.2: Names<E> -- handle
 Effect::End.0: WorkerId -- handle
@@ -1674,19 +1684,18 @@ Reader.crew: Crew<E> -- owner
 Reader.outbox: Outbox -- owner
 
 ## crates/verbatim-reader-rules-rewrite/src/run.rs
-FollowedElement.element: Transit<E> -- handle
-FollowedElement.window: WindowHandle -- cache-of-application-data the nearest window the follow's read found, carried to its registration so the callback judges by it with no call
 Found.nodes: Vec<Id> -- handle
 Found.points: Vec<(PointOf, Id)> -- handle
 Found.holds: bool -- owner
+FollowedElement.element: Transit<E> -- handle
+FollowedElement.window: WindowHandle -- cache-of-application-data the nearest window the follow's read found, carried to its registration so the callback judges by it with no call
 Opened.elements: Vec<FollowedElement<E>> -- handle
 Opened.group: FollowGroup -- owner
 Run.number: RequestNumber -- owner
 Run.batch: Arc<Batch> -- handle
 Run.ids: Vec<Id> -- owner
 Run.due: Bound -- owner
-Run.outcomes: Vec<StepOutcome> -- owner
-Run.found: Vec<Found> -- owner
+Run.answered: Vec<(StepOutcome, Found)> -- owner
 Run.kept: Vec<Id> -- owner
 Run.opened: Option<Opened<E>> -- owner
 Run.owners: Owners -- owner

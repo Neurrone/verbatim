@@ -1650,7 +1650,9 @@ mod tests {
         let mismatched: Vec<_> = PROPERTIES
             .iter()
             .filter(|entry| {
-                let uia = entry.uia.is_some_and(|uia| uia.conversion.gives() != entry.kind);
+                let uia = entry
+                    .uia
+                    .is_some_and(|uia| uia.conversion.gives() != entry.kind);
                 let msaa = entry.msaa.is_some_and(|msaa| msaa.gives() != entry.kind);
                 uia || msaa
             })
