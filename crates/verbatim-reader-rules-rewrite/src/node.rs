@@ -661,8 +661,8 @@ impl<P: Platform> Finder<'_, P> {
     /// Which of `until` `node` meets, fetching a kept window's object at
     /// its first comparison and keeping what the fetch found for the rest
     /// of the walk. A window's object that has gone is met by nothing, as a
-    /// node released is not; a fetch not made fails the walk, which compared
-    /// nothing.
+    /// node released is not; a fetch that fails otherwise fails the walk,
+    /// whatever it compared before.
     fn met(&mut self, node: &Node<P>, until: &mut [Until<'_, P>]) -> Call<Option<u32>> {
         let runtime_id = self.runtime_id(&node.object);
         let own = match &node.object {

@@ -231,6 +231,31 @@ fn a_kept_window_is_fetched_only_by_a_step_that_needs_its_object() {
     assert_eq!(reader.faults.fetches.get(), 2);
 }
 
+/// A walk that meets an earlier stop before it compares the kept window
+/// fetches no object for the window.
+#[test]
+fn a_walk_that_ends_before_comparing_a_kept_window_fetches_none() {
+    let mut reader = Reader::new();
+    let tree = reader.keep_tree();
+    let outcomes = reader.ask(vec![read(item(0), Vec::new())]);
+    let [StepOutcome::Done(Done::Read(client))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let client = client.node.clone();
+    let before = reader.faults.fetches.get();
+    let walk = Ancestors {
+        subject: item(5),
+        set: Vec::new(),
+        until: vec![Known::Node(client), Known::Node(tree)],
+        depth: 8,
+        include_subject: false,
+        verdicts: Vec::new(),
+    };
+    let outcomes = reader.ask(vec![step(Op::Ancestors(Box::new(walk)))]);
+    assert_eq!(walk_end(&outcomes), &WalkEnd::Met(0));
+    assert_eq!(reader.faults.fetches.get(), before);
+}
+
 /// Core's provider ask, with the identity every node read carries, fetches
 /// no object: the window's object is addressed by the ids it is named at,
 /// the address its fetched object answers.
