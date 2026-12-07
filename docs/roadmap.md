@@ -144,7 +144,7 @@ NVDA's magnifier (Dickson, 2026-12-03): full-screen, docked, lens and fixed view
 
 ## Lanes and schedule
 
-The lanes work as `CLAUDE.md` says ("Agents"), with their claims in [`lanes.md`](../lanes.md). The lanes, their crates, the shared files' owners and the weekly plan below are decided (Dickson, 2026-12-06).
+The lanes work as `CLAUDE.md` says ("Agents"), with their claims in [`lanes.md`](../lanes.md). The lanes, their crates, the shared files' owners and the plan's rows below are decided (Dickson, 2026-12-06).
 
 ### Lanes, by crate
 
@@ -167,40 +167,55 @@ Each shared file has one owner. A change to one lands first as its own small com
 - `crates/verbatim-scenario-replay`: Tooling's; a Core change that breaks it fixes it.
 - The root `Cargo.toml`, `crates/workspace-hack` and `xtask/src/tiers.rs`: edited by the lane adding a crate.
 
-### Weekly plan
+### Plan
 
-Loads are effort-hours, low to high, planned at 25 a week per building lane. The desktop has 6 hours a week, and the Core lane's NVDA recordings take it first.
+Each row's items start when the row before them ends; the dates come from the loads by the method below (Claude, 2026-12-07). Loads are effort-hours, low to high. The desktop's hours are booked per row, and the Core lane's NVDA recordings take it first.
 
-| Week from | Windows lane | Core lane | Tooling lane, with the desktop hours booked |
+| From | Windows lane | Core lane | Tooling lane, with the desktop hours booked |
 |---|---|---|---|
-| 2026-12-07 | Brief tuning, as the only session; then the checks of `verbatim-process`, `verbatim-win32`, `verbatim-uia`, `verbatim-uia-rops` and `verbatim-ia2`; transport; the Windows `Platform` with its text adapter; the reader roots' executors; the listener walk (14 to 17) | Not started | The scenario format, the matrix, the porting tooling and the world format; recording with `verbatim-event-record`. Desktop 5 hours: the disturbance experiment, then the slice's recordings |
-| 2026-12-14 | The checks of `verbatim-input-windows`, `verbatim-audio` and `verbatim-audio-wasapi`; the supervisor's root; the hook and today's `verbatim-speech` wired in; the live focus in Notepad, about 2026-12-17; the focus matrix cells; the capture moved into the readers' roots (15 to 20) | From the live focus: the slice's six NVDA items with focus speech itself, the records, the foreground record and the last queued focus, tickets, out-of-turn input, `features.rs` and `msg!`; classic edit text's caret, selection and line through window messages begun; ten intake ports, measured (6 to 12) | Desktop 6 hours: the slice live; intake and objects recordings |
-| 2026-12-21 | Containment and the guardian; the `verbatim-synth-host` check; the speech process's design, with the cull of expired focus speech judged at each utterance's turn; outpost retirement's design; the injection helper's design starts (15 to 22) | The rest of intake; classic edit text's caret, selection and line finished; the navigator and the had-focus mark shaped in the state plan; base, MSAA, UI Automation and window objects; the terminal monitor; the keys design (12 to 36) | Headless NVDA, documents. Desktop 6 hours |
-| 2026-12-28 | The speech process built, with say-all's resumption; hung applications, retirement and security; the extension design restated; the helper's design finished (12 to 20) | The navigator's record, first; focus announcements and dialogs, with the cull of a focus with no identity; the text interface's product half in `machinery/text.rs` (14 to 37) | Desktop 6 hours |
-| 2027-01-04 | The extension machinery and host; the synthesizer suite's design; the `verbatim-gui` and `verbatim-control` checks; Verbatim's own windows and settings windows; deletions as `verbatim-app` moves (17 to 25) | The rest of text, lists and trees; review; say-all; the keys build; the browse designs (16 to 45) | Desktop 6 hours |
-| 2027-01-11 | Synthesizers, extension security and installing; the helper out of process; built-ins: reports, File Explorer, the input panel and Calculator (12 to 25) | The IAccessible2 backend and the virtual buffer; Core's side of an extension call; terminals (20 to 45) | Desktop 6 hours |
-| 2027-01-18 | The helper in process, measured on the corpus; built-ins: the inbox applications, third-party applications and toolkits (10 to 20) | Quick navigation, the elements list, find, the cursor, tables and browse settings (15 to 35) | Desktop 6 hours |
-| 2027-01-25 | Browse built-ins: Acrobat, wxWidgets and the application modules; the last deletions and their documents (6 to 15) | UI Automation browse, live regions, MSHTML and EdgeHTML; settings features; small parity (14 to 30) | Desktop 6 hours |
+| 2026-12-07 | Done on 2026-12-07: the checks of `verbatim-process`, `verbatim-win32`, `verbatim-uia`, `verbatim-uia-rops` and `verbatim-ia2`; transport; the Windows `Platform` with its text adapter; the reader roots' executors; the listener walk (14 to 17 planned; 9 spent). Brief tuning, paused, carries into the next row | Not started | Done on 2026-12-07: the real-API matrix's file and build check, the focus slice's cells and the remote-program contract suite; parity and the port markers; the world format's version 2 with its converter; the light recorder; the slice's recordings, made with the light recorder. Carried into the next row: the rest of the scenario format; the matrix's run on the ARM64 runner; world capture's remote-program values; the measure of a change; the disturbance experiment's step that opens Notepad's Open dialog |
+| 2026-12-08 to 2026-12-10 | Brief tuning, carried; the checks of `verbatim-input-windows`, `verbatim-audio` and `verbatim-audio-wasapi`; the supervisor's root; the hook and today's `verbatim-speech` wired in; the live focus in Notepad, about 2026-12-09; the focus matrix cells, done on 2026-12-07; the capture moved into the readers' roots (11 to 19) | From the live focus: the slice's six NVDA items with focus speech itself, the records, the foreground record and the last queued focus, tickets, out-of-turn input, `features.rs` and `msg!`; classic edit text's caret, selection and line through window messages begun; ten intake ports, measured (6 to 12) | Carried: the rest of the scenario format, the matrix's run on the ARM64 runner, world capture's remote-program values, the measure of a change (3 to 4). Desktop 6 hours: the disturbance experiment's Open-dialog step; the slice live; intake and objects recordings |
+| 2026-12-11 to 2026-12-14 | Containment and the guardian; the `verbatim-synth-host` check; the speech process's design, with the cull of expired focus speech judged at each utterance's turn; outpost retirement's design; the injection helper's design starts (13 to 20) | The rest of intake; classic edit text's caret, selection and line finished; the navigator and the had-focus mark shaped in the state plan; base, MSAA, UI Automation and window objects; the terminal monitor; the keys design (12 to 36) | Headless NVDA, documents. Desktop 6 hours |
+| 2026-12-15 to 2026-12-18 | The speech process built, with say-all's resumption; hung applications, retirement and security; the extension design restated; the helper's design finished (12 to 20) | The navigator's record, first; focus announcements and dialogs, with the cull of a focus with no identity; the text interface's product half in `machinery/text.rs` (14 to 37) | Desktop 6 hours |
+| 2026-12-19 to 2026-12-23 | The extension machinery and host; the synthesizer suite's design; the `verbatim-gui` and `verbatim-control` checks; Verbatim's own windows and settings windows; deletions as `verbatim-app` moves (15 to 23) | The rest of text, lists and trees; review; say-all; the keys build; the browse designs (16 to 45) | Desktop 6 hours |
+| 2026-12-24 to 2026-12-28 | Synthesizers, extension security and installing; the helper out of process; built-ins: reports, File Explorer, the input panel and Calculator (10 to 23) | The IAccessible2 backend and the virtual buffer; Core's side of an extension call; terminals (20 to 45) | Desktop 6 hours |
+| 2026-12-29 to 2027-01-01 | The helper in process, measured on the corpus; built-ins: the inbox applications, third-party applications and toolkits (10 to 20) | Quick navigation, the elements list, find, the cursor, tables and browse settings (15 to 35) | Desktop 6 hours |
+| 2027-01-02 to 2027-01-05 | Browse built-ins: Acrobat, wxWidgets and the application modules; the last deletions and their documents (6 to 15) | UI Automation browse, live regions, MSHTML and EdgeHTML; settings features; small parity (14 to 30) | Desktop 6 hours |
 
-The Core lane has no slack: a week that overruns moves every later Core week.
+The Core lane has no slack: a row whose Core work overruns moves every later row.
+
+### How loads and dates are estimated
+
+- **Unit.** An effort-hour is 60 agent-minutes. An agent's minutes run from its first message to its last, so its build and test waits are inside them; waits for the desktop or for Dickson are counted apart.
+- **Sizes.** Each item is sized by rules over NVDA's source, and Verbatim's own items by reading them. The rate per size covers the whole cycle of design, review, build and fixes:
+  - S, 5 to 20 agent-minutes;
+  - M, 15;
+  - L, 114;
+  - a process-level item, such as a shell, the guardian, the extension host or the injection helper, 190.
+- **Capacity.** A building lane does 9.6 effort-hours of planned load a day, 67 a week. That is 60 effort-minutes per wall hour, over 16 hours a day, with 60 percent of agent time on planned items; the rest goes to the fixes and rework those items raise.
+- **Dates.** A row lasts as many whole days as its largest high load needs at that capacity. In the first row after the shells, the Core lane starts at the live focus, about a day into the Windows lane's work.
+- **Check.** When a row ends, its cost is measured the same way and the dates after it are derived again.
+- **Evidence.**
+  - L and M were measured on four pieces on 2026-12-05, by their agents' timestamps.
+  - A process-level item's rate, the lane rate (60 to 70 measured), the share (61 percent measured) and the hours a day (18.5 to 24 measured on 2026-12-04 to 2026-12-06) come from the agent transcripts of the session of 2026-12-07, against `git log`.
 
 ### Decisions the schedule waits on
 
-Each is Dickson's, asked in the week given, before the build it blocks.
+Each is Dickson's, asked by the date given, before the build it blocks.
 
-| Week asked | Decision | Kind | Blocks |
+| Asked by | Decision | Kind | Blocks |
 |---|---|---|---|
-| 2026-12-14 | Containment's and the guardian's open points, which the Windows lane lists, since neither design has an "Open" section | Trust boundaries; which process runs which work | Their build, 2026-12-21 |
-| 2026-12-14 | Batch steps for the objects, from the objects' traces | A new kind of request | The objects, 2026-12-21 |
-| 2026-12-21 | Speech: the size of a long utterance's piece, and OneCore's first activation ([the product phase](roadmap/product.md)) | A budget | The speech process's build, 2026-12-28 |
-| 2026-12-21 | Whether judging the cull of expired focus speech at each utterance's turn adds a kind of message between Core and the speech process, asked with the speech process's design | A new kind of request | The speech process's build, 2026-12-28 |
-| 2026-12-28 | The settings-file key that turns off the cull of expired focus speech, NVDA's `cancelExpiredFocusSpeech` | Public contracts | That key's commit only |
-| 2026-12-28 | The terminals' waiting decisions: [the terminal rebuild study](design/terminal-rebuild.md)'s questions Q1 to Q10, and the product phase's terminal lines | What users hear | Terminals, 2027-01-11 |
-| 2026-12-28 | The extension API's review | Public contracts | The extension machinery, 2027-01-04 |
-| 2026-12-28 | The helper's trust boundary, once its design exists, and browse's placement | Trust boundaries; which process runs which work | The helper's build, 2027-01-11 |
-| 2027-01-04 | The wait of a holding call ([design.md](design/rewrite/design.md), "Open") | A new kind of waiting request | Core's side of an extension call, 2027-01-11 |
-| 2027-01-04 | Batch steps for IAccessible2, from the IAccessible2 reads' design | A new kind of request | The IAccessible2 backend, 2027-01-11 |
-| Each feature's week | Every new settings-file key | Public contracts | That feature's commit only |
+| 2026-12-08 | Containment's and the guardian's open points, which the Windows lane lists, since neither design has an "Open" section | Trust boundaries; which process runs which work | Their build, 2026-12-11 |
+| 2026-12-08 | Batch steps for the objects, from the objects' traces | A new kind of request | The objects, 2026-12-11 |
+| 2026-12-11 | Speech: the size of a long utterance's piece, and OneCore's first activation ([the product phase](roadmap/product.md)) | A budget | The speech process's build, 2026-12-15 |
+| 2026-12-11 | Whether judging the cull of expired focus speech at each utterance's turn adds a kind of message between Core and the speech process, asked with the speech process's design | A new kind of request | The speech process's build, 2026-12-15 |
+| 2026-12-15 | The settings-file key that turns off the cull of expired focus speech, NVDA's `cancelExpiredFocusSpeech` | Public contracts | That key's commit only |
+| 2026-12-15 | The terminals' waiting decisions: [the terminal rebuild study](design/terminal-rebuild.md)'s questions Q1 to Q10, and the product phase's terminal lines | What users hear | Terminals, 2026-12-24 |
+| 2026-12-15 | The extension API's review | Public contracts | The extension machinery, 2026-12-19 |
+| 2026-12-15 | The helper's trust boundary, once its design exists, and browse's placement | Trust boundaries; which process runs which work | The helper's build, 2026-12-24 |
+| 2026-12-19 | The wait of a holding call ([design.md](design/rewrite/design.md), "Open") | A new kind of waiting request | Core's side of an extension call, 2026-12-24 |
+| 2026-12-19 | Batch steps for IAccessible2, from the IAccessible2 reads' design | A new kind of request | The IAccessible2 backend, 2026-12-24 |
+| Each feature's row | Every new settings-file key | Public contracts | That feature's commit only |
 
 ## Standing tracks
 
