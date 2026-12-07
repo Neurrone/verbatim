@@ -841,6 +841,7 @@ const SERIAL_TESTS: &str = concat!(
     " | binary_id(verbatim-audio::mixer)",
     " | binary_id(verbatim-agent) | binary_id(verbatim-ia2)",
     " | binary_id(verbatim-listener) | binary_id(verbatim-win32)",
+    " | (binary_id(mockapp::terminal) & test(backspace_says_what_it_deleted))",
 );
 
 /// The filter of the unit tests that run many at once: every test but

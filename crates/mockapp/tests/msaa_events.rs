@@ -735,11 +735,10 @@ fn a_name_change_of_a_client_with_the_window_role_is_spoken() {
     );
     let _ = core.msaa_event(EventKind::MsaaFocus, hwnd, (OBJID_CLIENT.0, 0));
     assert_eq!(
-        core.raise(
+        core.raise_all(
             &mut app,
             &["client-name Options"],
             &[WinEventKind::NameChange],
-            1
         )
         .spoken(),
         [vec![SegmentContent::Label("Options".to_owned())]]

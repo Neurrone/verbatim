@@ -1273,7 +1273,7 @@ mod tests {
         let mut client = TestClient::connect(addr);
         client.hello();
         let frame = client.request(Request::TypeText {
-            text: "echo\n".to_owned(),
+            text: "\n".to_owned(),
         });
         let message = "'\\n' is a control character; send named keys with SendKeys";
         assert_eq!(
