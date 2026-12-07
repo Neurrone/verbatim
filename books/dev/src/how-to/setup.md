@@ -1,6 +1,6 @@
 # Setup and builds
 
-How to get a fresh clone building: the submodules, CMake and wxWidgets, cargo-hakari and the workspace-hack crate, cargo-nextest, what `cargo xtask ci` scans, the documentation check, and the build's disk use.
+How to get a fresh clone building: the submodules, CMake and wxWidgets, cargo-hakari and the workspace-hack crate, cargo-nextest, which of `cargo xtask check` and `cargo xtask ci` to run, what `cargo xtask ci` scans, the documentation check, and the build's disk use.
 
 ## First-time setup
 
@@ -78,6 +78,50 @@ cargo hakari manage-deps
 
 `cargo xtask ci` fails until the crate is up to date.
 
+### Which check to run
+
+Two commands check a change. `cargo xtask check` is the fast local check,
+run before handing a branch back. `cargo xtask ci` is the full run that
+GitHub Actions makes on every push, run before landing work on `main`.
+
+`cargo xtask check` (`xtask/src/check.rs`) runs `ci`'s steps over only
+what the branch's change reaches (`xtask/src/reach.rs`). The change is
+every file that differs from the branch's merge base with `origin/main`,
+committed, staged or not, and every untracked file git does not ignore;
+`--base <commit>` measures it from another commit. It reaches the package
+whose folder holds each changed file, each package whose source names a
+changed file outside its own folder as a relative path in a string
+literal (a world under another crate, the top-level `sounds` folder, a
+`#[path]` module in `build-support`), and every workspace package that
+depends on one of those, by any kind of edge. It prints those packages
+first, then runs the repository checks below and, over the reached
+packages, prints each step's time:
+
+- the workspace-hack checks, when a package's manifest changed;
+- rustfmt on the packages holding a changed file;
+- Clippy over the whole workspace, as `ci` runs it, which checks only
+  what changed, since cargo keeps the rest; and Clippy of the rewrite's
+  Core without the simulator, when Core is reached;
+- the unit tests of the reached packages, as nextest's `package()` filter
+  over the whole workspace, so no package's features change and nothing
+  `ci` built is built again;
+- the doctests of the reached packages that have a library;
+- the fault steps of the reached crates with a `faults` feature.
+
+A change to the root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
+the root `clippy.toml` or `rustfmt.toml`, `.cargo/`, `.config/`, `xtask/`
+or `crates/workspace-hack` runs the whole of `ci` instead. A changed file
+that no package holds or reads, such as a document, is checked only by
+the repository checks. A path a test builds in pieces, such as
+`join("..")`, is not seen, so a change to the file it names does not
+reach that test; `ci` covers it.
+
+On the 12-processor development machine, a one-line change in
+`verbatim-core-rewrite` reaches 3 packages and `check` takes about 25
+seconds, against about 130 for `ci` with nothing to rebuild. A one-line
+change in `verbatim-model` reaches 45 packages, nearly all the tests, and
+takes about 290 seconds, since the build and the tests dominate there.
+
 ### What cargo xtask ci runs
 
 `cargo xtask ci` is the standard check and exactly what GitHub Actions
@@ -128,8 +172,9 @@ list their tests and run each one: mockapp's through its own runner
 desktop for each test, and the rest through `libtest-mimic`, which runs
 their tests one after another on the main thread under `cargo test`. On
 the 12-processor development machine, with nothing to rebuild, the two
-nextest steps take about 60 seconds (about 40 for the concurrent run, 20
-one at a time) and the doctests 9, where the
+nextest steps take about 80 seconds (about 60 for the concurrent run, 21
+one at a time), the doctests 12 and the fault steps 20, and the whole of
+`ci` about 130, where the
 unit tests took 216 seconds one binary after another; the longest single
 tests take 10 to 12 seconds (`remote_ops`'s stalled provider, the
 outpost's corpus conversion, Core's generated cases, the synthesizer
@@ -151,7 +196,9 @@ those libraries are cross-platform.
 
 Before it builds anything, `cargo xtask ci` also scans the sources with
 checks of its own, each failing the run with the file and line of every
-finding:
+finding. These repository checks, the tier check above and the
+documentation check below build nothing and run at once, each on a
+thread of its own, in about 2 seconds:
 
 - Waits in test code (`xtask/src/waits.rs`): a fixed sleep or a retry
   counter anywhere in test code fails it (`books/dev/src/reference/testing.md`, "Waits are
