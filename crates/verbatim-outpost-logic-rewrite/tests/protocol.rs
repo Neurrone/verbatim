@@ -76,7 +76,12 @@ fn a_follow_registers_its_element_with_the_window_its_read_found() {
         .collect();
     assert_eq!(
         registered,
-        [("document".to_owned(), request(20), window, FollowGroup::Base)]
+        [(
+            "document".to_owned(),
+            request(20),
+            window,
+            FollowGroup::Base
+        )]
     );
 }
 
