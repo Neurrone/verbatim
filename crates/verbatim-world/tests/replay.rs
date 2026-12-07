@@ -511,8 +511,8 @@ fn a_world_is_refused_rather_than_repaired() {
     let why = "two says numbered 1".to_owned();
     assert_eq!(World::load(&twice).err(), Some(LoadError::Speech(why)));
 
-    let version = header.replace(r#""format":2"#, r#""format":1"#);
-    assert_eq!(World::load(&version).err(), Some(LoadError::Version(1)));
+    let version = header.replace(r#""format":3"#, r#""format":2"#);
+    assert_eq!(World::load(&version).err(), Some(LoadError::Version(2)));
     assert_eq!(World::load("").err(), Some(LoadError::NoHeader));
 }
 

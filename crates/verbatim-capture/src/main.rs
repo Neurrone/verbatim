@@ -237,7 +237,7 @@ impl Recording {
                 if let Line::Step(step) = &*line
                     && step.reads_nothing()
                 {
-                    capture.hold();
+                    capture.hold(step.n);
                 }
                 let line = match *line {
                     Line::Act(act) => Line::Act(capture.act(act)),

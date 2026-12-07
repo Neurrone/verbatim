@@ -516,36 +516,46 @@ fn the_focus_is_still_where_its_own_event_says_it_is() {
     assert_eq!(focused, json!({"Err": {"miss": "stale"}}));
 }
 
+/// A step 1 that holds a key from 300 to 690.
+fn held_step() -> [Json; 2] {
+    let hold = json!({"step": {"t": 300, "n": 1, "part": "body", "action": "hold",
+        "target": "downarrow 3", "until": "handled"}});
+    let end = json!({"end": {"t": 690, "n": 1, "evidence_t": 400, "handled_t": 500}});
+    [hold, end]
+}
+
+/// The recorder's read at step 1's end began at `t`.
+fn resumed(t: u64) -> Json {
+    json!({"resumed": {"t": t, "n": 1}})
+}
+
 /// The recorder reads nothing while a key is held, and reads `box` again
 /// at the step's end, at 700.
 #[test]
 fn what_changed_in_a_held_step_is_known_only_from_its_end() {
-    let hold = json!({"step": {"t": 300, "n": 1, "part": "body", "action": "hold",
-        "target": "downarrow 3", "until": "handled"}});
-    let end = json!({"end": {"t": 690, "n": 1, "evidence_t": 400, "handled_t": 500}});
+    let [hold, end] = held_step();
     let (before, after) = (element(100, 110, "a"), element(700, 710, "b"));
-    let mut server = open(&[before, hold, event(400, "box"), end, after]);
+    let mut server = open(&[before, hold, event(400, "box"), end, resumed(700), after]);
     assert_eq!(name(&mut server, 350), json!({"Ok": {"text": "a"}}));
     assert_eq!(name(&mut server, 450), json!({"Err": {"miss": "stale"}}));
     assert_eq!(name(&mut server, 700), json!({"Ok": {"text": "b"}}));
 }
 
 /// The step's `end` is written before the recorder's read at its end
-/// begins, so what raised an event in the step stays stale until that read,
-/// the first begun at or after the `end`. That read writes nothing of what it
-/// found unchanged, whose read before the step answers once it began. An
-/// event after the `end` is no news of the step.
+/// begins, so what raised an event in the step, or after its `end` and
+/// before that read, stays stale until the read begins. That read writes
+/// nothing of what it found unchanged, whose read before the step answers
+/// once it began. An event after it is no news of the step.
 #[test]
-fn what_changed_in_a_held_step_is_stale_until_a_read_after_its_end() {
-    let hold = json!({"step": {"t": 300, "n": 1, "part": "body", "action": "hold",
-        "target": "downarrow 3", "until": "handled"}});
-    let end = json!({"end": {"t": 690, "n": 1, "evidence_t": 400, "handled_t": 500}});
+fn what_changed_in_a_held_step_is_stale_until_the_read_at_its_end() {
+    let [hold, end] = held_step();
     let (before, after) = (element(100, 110, "a"), element(700, 710, "b"));
     let lines = [
         before.clone(),
         hold.clone(),
         event(400, "box"),
         end.clone(),
+        resumed(700),
         after,
     ];
     let mut server = open(&lines);
@@ -556,11 +566,62 @@ fn what_changed_in_a_held_step_is_stale_until_a_read_after_its_end() {
         hold.clone(),
         event(400, "box"),
         end.clone(),
-        text(700, 710, "x"),
+        resumed(700),
     ];
     let mut server = open(&unchanged);
     assert_eq!(name(&mut server, 695), json!({"Err": {"miss": "stale"}}));
     assert_eq!(name(&mut server, 705), json!({"Ok": {"text": "a"}}));
-    let mut server = open(&[before, hold, end, event(692, "box")]);
-    assert_eq!(name(&mut server, 695), json!({"Ok": {"text": "a"}}));
+    let late = [
+        before.clone(),
+        hold.clone(),
+        end.clone(),
+        event(692, "box"),
+        resumed(700),
+    ];
+    let mut server = open(&late);
+    assert_eq!(name(&mut server, 695), json!({"Err": {"miss": "stale"}}));
+    let mut server = open(&[before, hold, end, resumed(700), event(705, "box")]);
+    assert_eq!(name(&mut server, 706), json!({"Ok": {"text": "a"}}));
+}
+
+/// The review's sequence: the recorder samples a process's exit at 692,
+/// after the held step's `end` at 690 and before its read at the end begins
+/// at 700. That line is no read of what the step changed.
+#[test]
+fn a_line_written_between_a_held_steps_end_and_its_read_is_not_that_read() {
+    let [hold, end] = held_step();
+    let exited = json!({"process": {"t": 692, "pid": 8156, "created": 1,
+        "image": "C:\\Windows\\System32\\AtBroker.exe", "identity": "atbroker",
+        "event": "exit", "helper": "absent", "product": "Windows", "version": "10",
+        "architecture": "x64"}});
+    let after = element(700, 710, "b");
+    let lines = [
+        element(100, 110, "a"),
+        hold,
+        event(400, "box"),
+        end,
+        exited,
+        resumed(700),
+        after,
+    ];
+    let mut server = open(&lines);
+    assert_eq!(name(&mut server, 695), json!({"Err": {"miss": "stale"}}));
+    assert_eq!(name(&mut server, 710), json!({"Ok": {"text": "b"}}));
+}
+
+/// A step that held a key and has no read at its end held to the
+/// recording's end; a `resumed` line of a step that held no key is refused.
+#[test]
+fn a_held_step_with_no_read_at_its_end_holds_to_the_recordings_end() {
+    let [hold, end] = held_step();
+    let lines = [element(100, 110, "a"), hold, event(400, "box"), end];
+    let mut server = open(&lines);
+    assert_eq!(name(&mut server, 9000), json!({"Err": {"miss": "stale"}}));
+    let mut world = EXPLORER.lines().next().expect("a header").to_owned();
+    for line in [step(300, 1, "handled"), resumed(700)] {
+        world.push('\n');
+        world.push_str(&line.to_string());
+    }
+    let refused = World::load(&world).expect_err("a read at a pressed key's end");
+    assert!(refused.to_string().contains("step 1"), "{refused}");
 }

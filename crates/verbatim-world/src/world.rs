@@ -34,7 +34,7 @@ impl<T> Timeline<T> {
         let when = When {
             at,
             untaken: None,
-            held: None,
+            held: false,
         };
         self.read(when, |_, _, _| false)
     }
@@ -42,8 +42,8 @@ impl<T> Timeline<T> {
     /// Of the reads begun by `when`, the one that ended last. A read that
     /// spans its untaken action does not count yet. The answer is stale when
     /// the thing `raised` an event after that read, given its start and what
-    /// it found, began: by `when` if a later read did not count, or by the end
-    /// of the held step `when` is in or follows.
+    /// it found, began, and by `when`: if a later read did not count, or if
+    /// `when` is held.
     pub(crate) fn read(
         &self,
         when: When,
@@ -58,11 +58,8 @@ impl<T> Timeline<T> {
         let last = counted.max_by_key(|entry| entry.0.1);
         let (times, fact) = last.ok_or(Why::NotYetRecorded)?;
         let lagging = begun.iter().any(|entry| !counts(entry.0));
-        let lagging = lagging && raised(times.0, when.at, fact);
-        let held = when
-            .held
-            .is_some_and(|end| raised(times.0, end.min(when.at), fact));
-        if lagging || held {
+        let lagging = lagging || when.held;
+        if lagging && raised(times.0, when.at, fact) {
             return Err(Why::Stale);
         }
         Ok(fact)
@@ -76,10 +73,10 @@ pub(crate) struct When {
     pub(crate) at: WorldTime,
     /// When the recorded reader did what this one has still to do.
     pub(crate) untaken: Option<WorldTime>,
-    /// The end of the step that `at` is in or follows, when the recorder read
-    /// nothing in it, so that what raised an event in it by then is known
-    /// only from a read begun after it ([`World::held`]).
-    pub(crate) held: Option<WorldTime>,
+    /// Whether `at` is in or follows a step the recorder read nothing in,
+    /// before its read at the step's end, so that what raised an event by
+    /// then is known only from that read ([`World::held`]).
+    pub(crate) held: bool,
 }
 
 impl<T> Default for Timeline<T> {
@@ -162,8 +159,9 @@ pub struct World {
     pub(crate) events: Vec<Event>,
     /// The inputs and markers, by time, which nothing a reader does moves.
     pub(crate) script: Vec<(WorldTime, What)>,
-    /// When each of the recorder's reads began, in order.
-    reads: Vec<WorldTime>,
+    /// When the recorder's read at the end of each step that read nothing
+    /// began, by the step's number.
+    resumed: BTreeMap<u32, WorldTime>,
     /// What the recorded reader did to an application, by time, until the
     /// replay's clock takes it.
     pub(crate) gates: Vec<Gate>,
@@ -185,6 +183,8 @@ pub enum LoadError {
     Line(usize, String),
     /// The utterances and the `say` lines disagree.
     Speech(String),
+    /// A `resumed` line names no step that read nothing.
+    Resumed(String),
 }
 
 impl fmt::Display for LoadError {
@@ -194,6 +194,7 @@ impl fmt::Display for LoadError {
             Self::Version(found) => write!(f, "format version {found}, where {FORMAT} is read"),
             Self::Line(number, why) => write!(f, "line {number}: {why}"),
             Self::Speech(why) => write!(f, "speech: {why}"),
+            Self::Resumed(why) => write!(f, "steps: {why}"),
         }
     }
 }
@@ -242,7 +243,7 @@ impl World {
             clipboard: Timeline::default(),
             events: Vec::new(),
             script: Vec::new(),
-            reads: Vec::new(),
+            resumed: BTreeMap::new(),
             gates: Vec::new(),
             says: Vec::new(),
             speech: Vec::new(),
@@ -263,11 +264,11 @@ impl World {
         }
         world.events.sort_by_key(|event| event.t);
         world.script.sort_by_key(|entry| entry.0);
-        world.reads.sort();
         world.gates.sort_by_key(|gate| gate.at);
         world.speech.sort_by_key(|speech| speech.t);
         world.says.sort_by_key(|say| say.t);
         world.check_speech()?;
+        world.check_resumed()?;
         Ok(world)
     }
 
@@ -280,9 +281,6 @@ impl World {
     }
 
     fn add(&mut self, line: Line) -> Result<(), String> {
-        if let Some(t) = read_start(&line) {
-            self.reads.push(t);
-        }
         match line {
             Line::Header(_) => return Err("a second header".to_owned()),
             Line::Process(line) => self
@@ -371,6 +369,11 @@ impl World {
             }
             Line::Step(line) => self.script.push((line.t, What::Step(line))),
             Line::End(line) => self.script.push((line.t, What::End(line))),
+            Line::Resumed(line) => {
+                if self.resumed.insert(line.n, line.t).is_some() {
+                    return Err(format!("a second read at step {}'s end", line.n));
+                }
+            }
             Line::Reader(line) => self.script.push((line.t, What::Reader(line))),
             // The world serves no read of either.
             Line::Say(line) => self.says.push(line),
@@ -434,31 +437,35 @@ impl World {
         }
     }
 
-    /// The end of the step begun last by `at`, if the recorder read nothing
-    /// in it ([`Step::reads_nothing`]) and has not yet begun its read at the
-    /// step's end: the recorder writes the step's `end` before that read
-    /// begins, and dates all of it from its start, so the first read begun at
-    /// or after the `end` is it. A thing that read found unchanged has no
-    /// line of it, and its read before the step answers from then on. A step
-    /// with no `end` ended with the recording.
-    pub(crate) fn held(&self, at: WorldTime) -> Option<WorldTime> {
+    /// Whether `at` is in a step that the recorder read nothing in
+    /// ([`Step::reads_nothing`]), or follows it, before the recorder's read
+    /// at its end began ([`Resumed`](crate::format::Resumed)): what the step's events changed is
+    /// known only from that read. A thing that read found unchanged has no
+    /// line of it, and its read before the step answers from then on. A
+    /// step with no such read held to the recording's end.
+    pub(crate) fn held(&self, at: WorldTime) -> bool {
         let begun = &self.script[..self.script.partition_point(|entry| entry.0 <= at)];
         let step = begun.iter().rev().find_map(|(_, what)| match what {
             What::Step(step) => Some(step),
             _ => None,
-        })?;
-        if !step.reads_nothing() {
-            return None;
-        }
-        let end = self.script.iter().find_map(|(t, what)| match what {
-            What::End(end) if end.n == step.n => Some(*t),
-            _ => None,
         });
-        let Some(end) = end else {
-            return Some(WorldTime(u64::MAX));
+        let Some(step) = step.filter(|step| step.reads_nothing()) else {
+            return false;
         };
-        let read = self.reads.get(self.reads.partition_point(|t| *t < end));
-        read.is_none_or(|read| at < *read).then_some(end)
+        self.resumed.get(&step.n).is_none_or(|resumed| at < *resumed)
+    }
+
+    /// Each read at a step's end is of a step that read nothing, and begins
+    /// after the step did.
+    fn check_resumed(&self) -> Result<(), LoadError> {
+        for (n, t) in &self.resumed {
+            let step = self.steps().find(|step| step.n == *n);
+            if !step.is_some_and(|step| step.reads_nothing() && step.t <= *t) {
+                let why = format!("a read at the end of step {n}, which held no key before it");
+                return Err(LoadError::Resumed(why));
+            }
+        }
+        Ok(())
     }
 
     /// The scenario's steps, in order.
@@ -468,33 +475,6 @@ impl World {
             _ => None,
         })
     }
-}
-
-/// When the recorder began the read a line is of, if it is one.
-fn read_start(line: &Line) -> Option<WorldTime> {
-    Some(match line {
-        Line::Process(line) => line.t,
-        Line::Window(line) => line.t,
-        Line::Foreground(line) => line.t,
-        Line::Thread(line) => line.t,
-        Line::Desktop(line) => line.t,
-        Line::Element(line) => line.t0,
-        Line::Focus(line) => line.t,
-        Line::Gone(line) => line.t,
-        Line::Msaa(line) => line.t0,
-        Line::Text(line) => line.t0,
-        Line::Message(line) => line.t,
-        Line::Clipboard(line) => line.t,
-        Line::Header(_)
-        | Line::Event(_)
-        | Line::Key(_)
-        | Line::Act(_)
-        | Line::Step(_)
-        | Line::End(_)
-        | Line::Reader(_)
-        | Line::Say(_)
-        | Line::Speech(_) => return None,
-    })
 }
 
 fn parse(index: usize, line: &str) -> Result<Line, LoadError> {

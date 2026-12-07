@@ -202,8 +202,8 @@ pub(crate) struct View<'a> {
     pub(crate) at: WorldTime,
     /// When the recorded reader did what this one has still to do.
     pub(crate) untaken: Option<WorldTime>,
-    /// The end of the held step `at` is in or follows ([`World::held`]).
-    pub(crate) held: Option<WorldTime>,
+    /// Whether `at` is held ([`World::held`]).
+    pub(crate) held: bool,
 }
 
 impl View<'_> {

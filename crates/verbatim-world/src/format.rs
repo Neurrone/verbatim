@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The format version this code reads; no other is accepted.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// A time on the recording's clock, in microseconds since it started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -106,6 +106,8 @@ pub enum Line {
     Step(Step),
     /// A scenario step's end.
     End(StepEnd),
+    /// The recorder's read at the end of a step that read nothing began.
+    Resumed(Resumed),
     /// The reader started, became ready, or exited.
     Reader(Reader),
     /// Speech the reader requested.
@@ -942,6 +944,18 @@ pub struct StepEnd {
     pub evidence_t: WorldTime,
     /// When the reader that ran reported it handled.
     pub handled_t: WorldTime,
+}
+
+/// The read of what a step that read nothing ([`Step::reads_nothing`])
+/// named, which the recorder begins once the step ends and dates from this
+/// start: until then, what the step's events changed is not known.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Resumed {
+    /// When the read began.
+    pub t: WorldTime,
+    /// The step.
+    pub n: u32,
 }
 
 /// The reader that ran.

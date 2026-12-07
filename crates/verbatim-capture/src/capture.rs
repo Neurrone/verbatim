@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_model::class::normalize;
 use verbatim_world::format::{
-    Act, Action, ElementId, Event, EventKind, Hwnd, Line, ObjectId, Property, Signal, Subject,
-    Value, WorldTime,
+    Act, Action, ElementId, Event, EventKind, Hwnd, Line, ObjectId, Property, Resumed, Signal,
+    Subject, Value, WorldTime,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_FOCUS, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
@@ -56,9 +56,9 @@ pub struct Capture<T: Tree, O, W> {
     /// The texts read since the focus last changed, the focused one among
     /// them.
     texts: BTreeMap<ElementId, (T::Text, Sampled<T::Text>)>,
-    /// While a step that reads nothing runs, what its events named, read
-    /// once it ends.
-    held: Option<Round<T::Node>>,
+    /// While a step that reads nothing runs, its number and what its events
+    /// named, read once it ends.
+    held: Option<(u32, Round<T::Node>)>,
     /// What could not be recorded, so that the recording is refused.
     pub faults: Vec<String>,
 }
@@ -107,8 +107,9 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
     /// reads nothing runs, each event is written with what came with it, and
     /// what it names is read when the step ends.
     pub fn round(&mut self, arrived: Vec<Arrival<T::Node>>) -> Vec<Line> {
-        let holding = self.held.is_some();
-        let mut round = self.held.take().unwrap_or_default();
+        let held = self.held.take();
+        let holding = held.as_ref().map(|held| held.0);
+        let mut round = held.map(|held| held.1).unwrap_or_default();
         let mut lines = Vec::new();
         for arrival in arrived {
             match arrival {
@@ -118,7 +119,7 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
                     mut sender,
                 } => {
                     self.elements
-                        .sender(&mut self.tree, t, &mut sender, !holding);
+                        .sender(&mut self.tree, t, &mut sender, holding.is_none());
                     lines.push(round.uia(t, signal, &sender, &self.elements));
                 }
                 Arrival::Win(t, raw) => {
@@ -130,10 +131,9 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
                 Arrival::Clipboard(t) => self.clip.changed(t),
             }
         }
-        if holding {
-            self.held = Some(round);
-        } else {
-            lines.extend(self.read(round));
+        match holding {
+            Some(n) => self.held = Some((n, round)),
+            None => lines.extend(self.read(round)),
         }
         lines
     }
@@ -154,10 +154,10 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
         lines
     }
 
-    /// A step that reads nothing began
+    /// Step `n`, which reads nothing, began
     /// ([`verbatim_world::format::Step::reads_nothing`]).
-    pub fn hold(&mut self) {
-        self.held.get_or_insert_with(Round::default);
+    pub fn hold(&mut self, n: u32) {
+        self.held.get_or_insert_with(|| (n, Round::default()));
     }
 
     /// Whether a step that reads nothing runs.
@@ -167,13 +167,15 @@ impl<T: Tree, O: Objects, W: Windows> Capture<T, O, W> {
     }
 
     /// A step ended: what a step that reads nothing named is read, dated from
-    /// that read's own start, so that the world never answers it earlier, and
-    /// the clipboard may be opened.
+    /// that read's own start, which its `resumed` line gives, so that the
+    /// world never answers it earlier, and the clipboard may be opened.
     pub fn step_ended(&mut self) -> Vec<Line> {
         let mut lines = match self.held.take() {
-            Some(round) => {
-                let now = self.api.now();
-                self.read(round.dated(now))
+            Some((n, round)) => {
+                let t = self.api.now();
+                let mut lines = vec![Line::Resumed(Resumed { t, n })];
+                lines.extend(self.read(round.dated(t)));
+                lines
             }
             None => Vec::new(),
         };

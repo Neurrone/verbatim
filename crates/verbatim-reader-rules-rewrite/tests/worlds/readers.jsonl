@@ -1,4 +1,4 @@
-{"header":{"format":2,"windows_build":26100,"display_version":"24H2","revision":1,"uia_core":"10.0.26100.1","recorder":"by hand","clock_frequency":10000000,"dpi":96,"monitors":[[0,0,1920,1080]],"keyboard_layout":"00000809","sticky_keys":false,"locale":"en-GB","time_format":"HH:mm","date_format":"dd/MM/yyyy","custom_properties":{},"custom_annotations":{}}}
+{"header":{"format":3,"windows_build":26100,"display_version":"24H2","revision":1,"uia_core":"10.0.26100.1","recorder":"by hand","clock_frequency":10000000,"dpi":96,"monitors":[[0,0,1920,1080]],"keyboard_layout":"00000809","sticky_keys":false,"locale":"en-GB","time_format":"HH:mm","date_format":"dd/MM/yyyy","custom_properties":{},"custom_annotations":{}}}
 {"process":{"t":0,"pid":8120,"created":1,"image":"C:\\notepad.exe","identity":"notepad","event":"start","helper":"absent","product":null,"version":null,"architecture":"x64"}}
 {"process":{"t":0,"pid":9000,"created":1,"image":"C:\\terminal.exe","identity":"terminal","event":"start","helper":"absent","product":null,"version":null,"architecture":"x64"}}
 {"desktop":{"t":0,"input_desktop":"Default","locked":false}}

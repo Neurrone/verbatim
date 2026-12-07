@@ -181,7 +181,7 @@ fn a_held_key_is_read_for_once_its_step_ends() {
     };
     assert!(step.reads_nothing());
     lines.push(Line::Step(step));
-    capture.hold();
+    capture.hold(1);
     assert!(capture.holding());
     let reads = capture.tree.reads;
     let held = forward(&mut capture);
@@ -198,7 +198,13 @@ fn a_held_key_is_read_for_once_its_step_ends() {
         evidence_t: WorldTime(1010),
         handled_t: WorldTime(1100),
     }));
-    lines.extend(capture.step_ended());
+    let ended = capture.step_ended();
+    let resumed = Resumed {
+        t: WorldTime(5000),
+        n: 1,
+    };
+    assert!(matches!(&ended[0], Line::Resumed(line) if *line == resumed), "{ended:?}");
+    lines.extend(ended);
     assert!(!capture.holding());
     let mut server = server(&capture, &lines);
     // What the step changed is known from the read at its end, and not
