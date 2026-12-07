@@ -63,7 +63,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_GETTEXT, WM_GETTEXTLENGTH,
 };
 
-use crate::window::{Unanswered, send_message};
+use crate::window::{Unanswered, send_message, widen};
 
 /// The most UTF-16 code units `EM_GETLINE` can return: its buffer's size
 /// travels in the buffer's first word.
@@ -138,7 +138,8 @@ impl EditControl {
         // SAFETY: a local read of the window's style; any handle is
         // tolerated.
         let style = unsafe { GetWindowLongPtrW(window(self.hwnd), GWL_STYLE) };
-        style & ES_PASSWORD as isize != 0
+        // An `i32` style bit always fits a pointer-sized style.
+        isize::try_from(ES_PASSWORD).is_ok_and(|password| style & password != 0)
     }
 
     /// Sends `msg` with plain integer parameters, or pointers to locals
@@ -192,15 +193,14 @@ impl EditControl {
             self.open_process()?;
             let buffer = self.process()?.allocate(8)?;
             self.send_with(EM_EXGETSEL, (0, buffer.address()), &buffer)?;
-            let bytes = buffer.read(0, 8)?;
-            return Ok((le_u32(&bytes[0..4]), le_u32(&bytes[4..8])));
+            return two_u32(&buffer.read(0, 8)?);
         }
         let (mut start, mut end) = (0u32, 0u32);
         // Windows marshals EM_GETSEL's two DWORD pointers across processes.
         self.send(
             EM_GETSEL,
-            (&raw mut start) as usize,
-            (&raw mut end) as isize,
+            (&raw mut start).expose_provenance(),
+            (&raw mut end).expose_provenance().cast_signed(),
         )?;
         Ok((start, end))
     }
@@ -221,7 +221,7 @@ impl EditControl {
             buffer.write(0, &bytes)?;
             self.send_with(EM_EXSETSEL, (0, buffer.address()), &buffer)?;
         } else {
-            self.send(EM_SETSEL, start as usize, param(end))?;
+            self.send(EM_SETSEL, widen(start), param(end))?;
         }
         self.send(EM_SCROLLCARET, 0, 0)?;
         Ok(())
@@ -237,7 +237,7 @@ impl EditControl {
         let line = if self.version >= 1 {
             self.send(EM_EXLINEFROMCHAR, 0, param(offset))?
         } else {
-            self.send(EM_LINEFROMCHAR, offset as usize, 0)?
+            self.send(EM_LINEFROMCHAR, widen(offset), 0)?
         };
         line_of(line, offset)
     }
@@ -249,7 +249,7 @@ impl EditControl {
     ///
     /// When the control does not answer or is gone.
     pub fn line_start(&self, line: u32) -> EditResult<Option<u32>> {
-        Ok(u32::try_from(int_answer(self.send(EM_LINEINDEX, line as usize, 0)?)).ok())
+        Ok(u32::try_from(int_answer(self.send(EM_LINEINDEX, widen(line), 0)?)).ok())
     }
 
     /// How many code units the line containing `offset` has, without its
@@ -259,7 +259,7 @@ impl EditControl {
     ///
     /// When the control does not answer or is gone.
     pub fn line_length(&self, offset: u32) -> EditResult<u32> {
-        Ok(u32::try_from(int_answer(self.send(EM_LINELENGTH, offset as usize, 0)?)).unwrap_or(0))
+        Ok(u32::try_from(int_answer(self.send(EM_LINELENGTH, widen(offset), 0)?)).unwrap_or(0))
     }
 
     /// How many lines the control has (`EM_GETLINECOUNT`).
@@ -305,9 +305,15 @@ impl EditControl {
     /// When the control does not answer or is gone.
     pub fn line_text(&self, line: u32, max: usize) -> EditResult<Vec<u16>> {
         let size = max.clamp(1, MAX_LINE_UNITS);
-        let mut buffer = vec![0u16; size + 1];
-        buffer[0] = u16::try_from(size).unwrap_or(u16::MAX);
-        let copied = self.send(EM_GETLINE, line as usize, buffer.as_mut_ptr() as isize)?;
+        // The buffer's size in its first word, then room for the line.
+        let mut buffer: Vec<u16> = std::iter::once(u16::try_from(size).unwrap_or(u16::MAX))
+            .chain(std::iter::repeat_n(0, size))
+            .collect();
+        let copied = self.send(
+            EM_GETLINE,
+            widen(line),
+            buffer.as_mut_ptr().expose_provenance().cast_signed(),
+        )?;
         let copied = usize::try_from(copied).unwrap_or(0).min(size);
         buffer.truncate(copied);
         Ok(self.masked(buffer))
@@ -328,13 +334,20 @@ impl EditControl {
         if self.version >= 2 {
             return self.rich_text_range(start, end);
         }
-        let length = self.text_length()? as usize;
-        let mut buffer = vec![0u16; length + 1];
-        let copied = self.send(WM_GETTEXT, buffer.len(), buffer.as_mut_ptr() as isize)?;
+        let length = widen(self.text_length()?);
+        let mut buffer = vec![0u16; length.saturating_add(1)];
+        let copied = self.send(
+            WM_GETTEXT,
+            buffer.len(),
+            buffer.as_mut_ptr().expose_provenance().cast_signed(),
+        )?;
         buffer.truncate(usize::try_from(copied).unwrap_or(0).min(length));
-        let start = (start as usize).min(buffer.len());
-        let end = (end as usize).min(buffer.len());
-        Ok(self.masked(buffer[start..end].to_vec()))
+        let range = buffer
+            .into_iter()
+            .take(widen(end))
+            .skip(widen(start))
+            .collect();
+        Ok(self.masked(range))
     }
 
     /// `EM_GETTEXTRANGE`, with its structure and its text in one buffer in
@@ -344,20 +357,21 @@ impl EditControl {
             // SAFETY: IsWindowUnicode tolerates any handle.
             unsafe { IsWindowUnicode(window(self.hwnd)) }.as_bool()
         };
-        let units = (end - start) as usize;
+        let units = widen(end.abs_diff(start));
         // Twice the units and a terminator: room for either character size.
-        let text_bytes = (units + 1) * 2;
+        let text_bytes = mul_size(add_size(units, 1)?, 2)?;
         self.open_process()?;
         let process = self.process()?;
         let pointer_size = process.pointer_size;
         // `TEXTRANGEW`: the range's two ends and the text's pointer.
-        let structure_bytes = 8 + pointer_size;
+        let structure_bytes = add_size(8, pointer_size)?;
         let text_at = text_offset(structure_bytes);
-        let buffer = process.allocate(text_at + text_bytes)?;
+        let buffer = process.allocate(add_size(text_at, text_bytes)?)?;
         let mut range = Vec::with_capacity(structure_bytes);
         range.extend_from_slice(&start.to_le_bytes());
         range.extend_from_slice(&end.to_le_bytes());
-        let address = buffer.address_at(text_at).cast_unsigned() as u64;
+        let address = u64::try_from(buffer.address_at(text_at).cast_unsigned())
+            .map_err(|error| EditError::Failed(format!("an address beyond 64 bits: {error}")))?;
         if pointer_size == 4 {
             range.extend_from_slice(&u32::try_from(address).unwrap_or(0).to_le_bytes());
         } else {
@@ -388,7 +402,7 @@ impl EditControl {
         };
         let found = self.send(
             EM_FINDWORDBREAK,
-            action.0.cast_unsigned() as usize,
+            widen(action.0.cast_unsigned()),
             param(offset),
         )?;
         Ok(u32::try_from(found).unwrap_or(offset))
@@ -410,17 +424,12 @@ impl EditControl {
                 (buffer.address().cast_unsigned(), param(offset)),
                 &buffer,
             )?;
-            let bytes = buffer.read(0, 8)?;
-            (
-                le_u32(&bytes[0..4]).cast_signed(),
-                le_u32(&bytes[4..8]).cast_signed(),
-            )
+            let (x, y) = two_u32(&buffer.read(0, 8)?)?;
+            (x.cast_signed(), y.cast_signed())
         } else {
             // The client coordinates are packed into the result's two low
             // words, each a signed 16-bit value.
-            let packed = self
-                .send(EM_POSFROMCHAR, offset as usize, 0)?
-                .cast_unsigned();
+            let packed = self.send(EM_POSFROMCHAR, widen(offset), 0)?.cast_unsigned();
             let low = u16::try_from(packed & 0xFFFF).unwrap_or(0);
             let high = u16::try_from((packed >> 16) & 0xFFFF).unwrap_or(0);
             (i32::from(low.cast_signed()), i32::from(high.cast_signed()))
@@ -449,7 +458,7 @@ impl EditControl {
 
 /// The `HWND` for a handle value.
 fn window(hwnd: isize) -> HWND {
-    HWND(hwnd as *mut c_void)
+    verbatim_win32::window::hwnd(hwnd)
 }
 
 /// What a window message to `what` that was not answered fails with.
@@ -486,12 +495,9 @@ pub(crate) fn text_offset(structure_bytes: usize) -> usize {
 /// text boxes are, zero-extends it, so the same -1 reads as 4294967295
 /// unless it is cut back to 32 bits. Read whole, that made the line after
 /// the last one start at offset 4294967295, and the last line end there.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the answer is an int in the result's low 32 bits"
-)]
 fn int_answer(result: isize) -> i32 {
-    result as i32
+    let [a, b, c, d, ..] = result.to_le_bytes();
+    i32::from_le_bytes([a, b, c, d])
 }
 
 /// The line `EM_LINEFROMCHAR` or `EM_EXLINEFROMCHAR` answered `answer`
@@ -506,9 +512,28 @@ fn param(value: u32) -> isize {
     isize::try_from(value).unwrap_or(isize::MAX)
 }
 
-/// A little-endian `u32` from four bytes.
-fn le_u32(bytes: &[u8]) -> u32 {
-    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+/// The two little-endian `u32`s at the start of `bytes`, read back from
+/// the target; fails when it read back fewer than eight bytes.
+fn two_u32(bytes: &[u8]) -> EditResult<(u32, u32)> {
+    match bytes.as_chunks::<4>().0 {
+        [first, second, ..] => Ok((u32::from_le_bytes(*first), u32::from_le_bytes(*second))),
+        _ => Err(EditError::Failed(format!(
+            "read back {} bytes, not eight",
+            bytes.len()
+        ))),
+    }
+}
+
+/// `a + b`, a size of memory in the target, failing when it overflows.
+pub(crate) fn add_size(a: usize, b: usize) -> EditResult<usize> {
+    a.checked_add(b)
+        .ok_or_else(|| EditError::Failed("a buffer size overflows".to_owned()))
+}
+
+/// `a * b`, a size of memory in the target, failing when it overflows.
+pub(crate) fn mul_size(a: usize, b: usize) -> EditResult<usize> {
+    a.checked_mul(b)
+        .ok_or_else(|| EditError::Failed("a buffer size overflows".to_owned()))
 }
 
 /// The text `EM_GETTEXTRANGE` wrote into `buffer`, a zeroed buffer of
@@ -526,7 +551,7 @@ fn decode_text_range(buffer: &[u8], copied: usize, unicode_window: bool) -> Vec<
                 .get(copied..)
                 .is_some_and(|rest| rest.iter().any(|&b| b != 0)));
     if wide {
-        let bytes = &buffer[..(copied * 2).min(buffer.len())];
+        let bytes = buffer.get(..copied.saturating_mul(2)).unwrap_or(buffer);
         bytes
             .as_chunks::<2>()
             .0
@@ -534,7 +559,7 @@ fn decode_text_range(buffer: &[u8], copied: usize, unicode_window: bool) -> Vec<
             .map(|pair| u16::from_le_bytes(*pair))
             .collect()
     } else {
-        ansi_to_utf16(&buffer[..copied.min(buffer.len())])
+        ansi_to_utf16(buffer.get(..copied).unwrap_or(buffer))
     }
 }
 
@@ -664,7 +689,7 @@ pub(crate) enum Freed {
 impl RemoteBuffer<'_> {
     /// The buffer's address in the target, as a message parameter.
     pub(crate) fn address(&self) -> isize {
-        self.address as isize
+        self.address.expose_provenance().cast_signed()
     }
 
     /// The address `offset` bytes into the buffer, in the target.
@@ -674,7 +699,7 @@ impl RemoteBuffer<'_> {
 
     /// The buffer's address, for the send that carries it.
     pub(crate) fn sent(&self) -> usize {
-        self.address as usize
+        self.address.expose_provenance()
     }
 
     /// Writes `bytes` at `offset` into the buffer.
@@ -731,12 +756,12 @@ impl Drop for RemoteBuffer<'_> {
         match self.free() {
             Ok(Freed::Released) => {}
             Ok(Freed::WithItsProcess) => tracing::debug!(
-                address = self.address as usize,
+                address = self.address.addr(),
                 "a buffer's process exited before it was freed; its memory went with it"
             ),
             Err(error) => tracing::warn!(
                 %error,
-                address = self.address as usize,
+                address = self.address.addr(),
                 "a buffer in another process could not be freed"
             ),
         }

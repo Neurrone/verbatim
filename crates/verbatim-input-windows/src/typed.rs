@@ -175,7 +175,7 @@ impl Typing {
         };
         // Negative for a dead key, which types nothing yet.
         let length = usize::try_from(length).ok()?;
-        let units = &buffer[..length.min(buffer.len())];
+        let units = buffer.get(..length).unwrap_or(&buffer);
         if control_only {
             // A shortcut types no text: only a control character counts,
             // Control+M's carriage return and Control+I's tab among them.
@@ -323,17 +323,19 @@ impl Modifiers {
 
     /// The key state array `ToUnicodeEx` reads the modifiers from.
     fn key_state(self) -> [u8; 256] {
+        let held: [(&[u16], bool); 3] = [
+            (&[VK_SHIFT.0, VK_LSHIFT.0, VK_RSHIFT.0], self.shift),
+            (&[VK_CONTROL.0, VK_LCONTROL.0, VK_RCONTROL.0], self.control),
+            (&[VK_MENU.0, VK_LMENU.0, VK_RMENU.0], self.alt),
+        ];
         let mut state = [0u8; 256];
-        let mut set = |vks: &[u16], down: bool| {
-            for &vk in vks {
-                state[usize::from(vk)] = if down { 0x80 } else { 0 };
+        // Each slot is named by its own virtual-key code.
+        for (vk, slot) in (0u16..).zip(&mut state) {
+            if held.iter().any(|&(vks, down)| down && vks.contains(&vk)) {
+                *slot = 0x80;
+            } else if vk == VK_CAPITAL.0 && self.caps_lock {
+                *slot = 0x01;
             }
-        };
-        set(&[VK_SHIFT.0, VK_LSHIFT.0, VK_RSHIFT.0], self.shift);
-        set(&[VK_CONTROL.0, VK_LCONTROL.0, VK_RCONTROL.0], self.control);
-        set(&[VK_MENU.0, VK_LMENU.0, VK_RMENU.0], self.alt);
-        if self.caps_lock {
-            state[usize::from(VK_CAPITAL.0)] = 0x01;
         }
         state
     }
@@ -368,7 +370,7 @@ pub(crate) fn keyboard_thread(
 
 /// `window` as the model names windows.
 pub(crate) fn window_handle(window: HWND) -> WindowHandle {
-    WindowHandle(u64::from_ne_bytes((window.0 as isize).to_ne_bytes()))
+    WindowHandle(u64::from_ne_bytes(window.0.addr().to_ne_bytes()))
 }
 
 /// Whether `layout` is an input method's, whose keys compose text the hook
@@ -378,7 +380,7 @@ pub(crate) fn window_handle(window: HWND) -> WindowHandle {
 /// `ImmIsIME` cannot tell: with text services it answers true for every
 /// layout, the US one included (found 2026-10-06).
 fn is_input_method(layout: HKL) -> bool {
-    let handle = layout.0 as usize;
+    let handle = layout.0.addr();
     // The low word of a layout handle is its language id, whose low ten bits
     // are the primary language.
     let language = u16::try_from(handle & 0x3FF).unwrap_or(0);
@@ -391,7 +393,7 @@ fn is_input_method(layout: HKL) -> bool {
 /// hook cannot know: Vietnamese Telex and VNI, or an Indic Phonetic
 /// keyboard, each under its language's ordinary layout.
 fn is_text_service(profile: Option<(u32, u16)>, layout: HKL) -> bool {
-    let language = u16::try_from(layout.0 as usize & 0xFFFF).unwrap_or(0);
+    let language = u16::try_from(layout.0.addr() & 0xFFFF).unwrap_or(0);
     profile
         .is_some_and(|(kind, langid)| kind == TF_PROFILETYPE_INPUTPROCESSOR && langid == language)
 }

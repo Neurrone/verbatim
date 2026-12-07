@@ -137,75 +137,79 @@ pub(crate) fn equal_candidate(
     let mut location = sighting.location;
     let mut scan = candidates.scan.borrow_mut();
     let Scan { floors, live } = &mut *scan;
-    for (line, ids) in candidates.lines.iter().enumerate() {
-        for &id in ids.iter().skip(floors[line]) {
-            let Some(kept) = registry.facts_of(id) else {
-                continue;
-            };
-            let Some((object, kept_child)) = &kept.object else {
-                continue;
-            };
-            let theirs = &kept.facts;
-            // 1. The child id.
-            if *kept_child != child {
-                continue;
-            }
-            // 3. The event window, object id and child id, each where both
-            // are known.
-            if !same_event(theirs.event, mine.event) {
-                continue;
-            }
-            // 4. The window.
-            if kept.key.0 != sighting.key.0 {
-                continue;
-            }
-            // 5. The identity string, where both asked, absence included.
-            if let (Some(one), Some(other)) = (&theirs.identity, &mine.identity)
-                && one != other
-            {
-                continue;
-            }
-            // 6. The raw role, before the location, which NVDA compares
-            // first: each step only rejects, and this one needs no read.
-            if theirs.raw_role != mine.raw_role {
-                continue;
-            }
-            // 7. The location: the sighting's, read once, against the kept
-            // object's, read live once per walk. A kept object reached
-            // through `accParent` has oleacc walk its parents for it.
-            let at = *location.get_or_insert_with(|| sighting.acc.location());
-            let reads = live.entry(id).or_default();
-            let located = *reads
-                .location
-                .get_or_insert_with(|| live_location(object, *kept_child));
-            if located != Located::At(at) {
-                continue;
-            }
-            // 8. The name, the kept object's read live when the kept one
-            // differs.
-            if theirs.name != mine.name {
-                let live_name = reads.name.get_or_insert_with(|| {
-                    object.resolve().ok().and_then(|object| {
-                        name(&Accessible::new(object, *kept_child), kept.key, kept.role)
-                    })
-                });
-                if *live_name != mine.name {
+    // `floors` holds one entry per line, made beside them.
+    let found = 'scan: {
+        for (ids, &floor) in candidates.lines.iter().zip(floors.iter()) {
+            for &id in ids.iter().skip(floor) {
+                let Some(kept) = registry.facts_of(id) else {
+                    continue;
+                };
+                let Some((object, kept_child)) = &kept.object else {
+                    continue;
+                };
+                let theirs = &kept.facts;
+                // 1. The child id.
+                if *kept_child != child {
                     continue;
                 }
-            }
-            // 9. Equal: the node gives its id, and only the entries outward
-            // of it, in every line that has it, are scanned from now on, so
-            // it gives its id at most once.
-            for (line, ids) in candidates.lines.iter().enumerate() {
-                if let Some(at) = ids.iter().position(|&other| other == id) {
-                    floors[line] = floors[line].max(at + 1);
+                // 3. The event window, object id and child id, each where both
+                // are known.
+                if !same_event(theirs.event, mine.event) {
+                    continue;
                 }
+                // 4. The window.
+                if kept.key.0 != sighting.key.0 {
+                    continue;
+                }
+                // 5. The identity string, where both asked, absence included.
+                if let (Some(one), Some(other)) = (&theirs.identity, &mine.identity)
+                    && one != other
+                {
+                    continue;
+                }
+                // 6. The raw role, before the location, which NVDA compares
+                // first: each step only rejects, and this one needs no read.
+                if theirs.raw_role != mine.raw_role {
+                    continue;
+                }
+                // 7. The location: the sighting's, read once, against the kept
+                // object's, read live once per walk. A kept object reached
+                // through `accParent` has oleacc walk its parents for it.
+                let at = *location.get_or_insert_with(|| sighting.acc.location());
+                let reads = live.entry(id).or_default();
+                let located = *reads
+                    .location
+                    .get_or_insert_with(|| live_location(object, *kept_child));
+                if located != Located::At(at) {
+                    continue;
+                }
+                // 8. The name, the kept object's read live when the kept one
+                // differs.
+                if theirs.name != mine.name {
+                    let live_name = reads.name.get_or_insert_with(|| {
+                        object.resolve().ok().and_then(|object| {
+                            name(&Accessible::new(object, *kept_child), kept.key, kept.role)
+                        })
+                    });
+                    if *live_name != mine.name {
+                        continue;
+                    }
+                }
+                break 'scan Some(id);
             }
-            registry.reissue(id, mine.name.clone());
-            return Some(id);
+        }
+        None
+    }?;
+    // 9. Equal: the node gives its id, and only the entries outward of it,
+    // in every line that has it, are scanned from now on, so it gives its
+    // id at most once.
+    for (ids, floor) in candidates.lines.iter().zip(floors.iter_mut()) {
+        if let Some(at) = ids.iter().position(|&other| other == found) {
+            *floor = (*floor).max(at.saturating_add(1));
         }
     }
-    None
+    registry.reissue(found, mine.name.clone());
+    Some(found)
 }
 
 /// Where the kept object `object`, at child id `child`, is now.

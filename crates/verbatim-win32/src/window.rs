@@ -37,9 +37,20 @@ use verbatim_reader_rules::class::WindowClasses;
 use crate::provider::{served_by, serving_process};
 use crate::window_facts::{Owner, SystemReads};
 
-/// The `HWND` for a handle value.
-fn hwnd(handle: isize) -> HWND {
-    HWND(handle as *mut c_void)
+/// The `HWND` for a handle value, the form this crate's callers pass
+/// windows in.
+#[must_use]
+pub fn hwnd(handle: isize) -> HWND {
+    HWND(std::ptr::with_exposed_provenance_mut::<c_void>(
+        handle.cast_unsigned(),
+    ))
+}
+
+/// The handle value of `window`, the form this crate's callers pass
+/// windows in.
+#[must_use]
+pub fn handle_value(window: HWND) -> isize {
+    window.0.expose_provenance().cast_signed()
 }
 
 /// Whether `handle` is a window that exists.
@@ -88,7 +99,7 @@ pub fn is_child(parent: isize, child: isize) -> bool {
 #[must_use]
 pub fn desktop_window() -> isize {
     // SAFETY: GetDesktopWindow has no preconditions.
-    unsafe { GetDesktopWindow() }.0 as isize
+    handle_value(unsafe { GetDesktopWindow() })
 }
 
 /// The window's class name, empty when it has none or names no window.
@@ -101,7 +112,7 @@ pub fn window_class_name(handle: isize) -> String {
     let Ok(len) = usize::try_from(len) else {
         return String::new();
     };
-    String::from_utf16_lossy(&buffer[..len.min(buffer.len())])
+    String::from_utf16_lossy(buffer.get(..len).unwrap_or(&buffer))
 }
 
 /// The window of the drop-down list of combo box `handle`, by
@@ -116,7 +127,7 @@ pub fn combo_box_list(handle: isize) -> Option<isize> {
     // SAFETY: GetComboBoxInfo writes only the local structure, whose size
     // it is given, and fails for a window that is no combo box.
     unsafe { GetComboBoxInfo(hwnd(handle), &raw mut info) }.ok()?;
-    let list = info.hwndList.0 as isize;
+    let list = handle_value(info.hwndList);
     (list != 0).then_some(list)
 }
 
@@ -155,7 +166,8 @@ pub fn is_multiline_edit(handle: isize) -> bool {
     {
         return false;
     }
-    style(handle) & ES_MULTILINE as isize != 0
+    // An `i32` style bit always fits a pointer-sized style.
+    isize::try_from(ES_MULTILINE).is_ok_and(|multiline| style(handle) & multiline != 0)
 }
 
 /// The window's style (`GWL_STYLE`), zero for one that names no window.
@@ -188,7 +200,7 @@ pub fn top_child(handle: isize) -> Option<isize> {
     // SAFETY: GetTopWindow tolerates any handle.
     unsafe { GetTopWindow(Some(hwnd(handle))) }
         .ok()
-        .map(|window| window.0 as isize)
+        .map(handle_value)
         .filter(|&window| window != 0)
 }
 
@@ -199,7 +211,7 @@ pub fn related(handle: isize, command: GET_WINDOW_CMD) -> Option<isize> {
     // SAFETY: GetWindow tolerates any handle, failing at an edge.
     unsafe { GetWindow(hwnd(handle), command) }
         .ok()
-        .map(|window| window.0 as isize)
+        .map(handle_value)
         .filter(|&window| window != 0)
 }
 
@@ -207,7 +219,7 @@ pub fn related(handle: isize, command: GET_WINDOW_CMD) -> Option<isize> {
 fn ancestor(handle: isize, flags: GET_ANCESTOR_FLAGS) -> isize {
     // SAFETY: GetAncestor tolerates any handle, returning null for an
     // invalid one.
-    unsafe { GetAncestor(hwnd(handle), flags) }.0 as isize
+    handle_value(unsafe { GetAncestor(hwnd(handle), flags) })
 }
 
 /// Whether `handle` is Core's hidden main frame: it carries the marker
@@ -279,7 +291,7 @@ pub fn window_belongs_to_hidden_frame(handle: isize) -> bool {
 #[must_use]
 pub fn foreground_window_handle() -> isize {
     // SAFETY: GetForegroundWindow has no preconditions.
-    unsafe { GetForegroundWindow() }.0 as isize
+    handle_value(unsafe { GetForegroundWindow() })
 }
 
 /// `target_pid`'s top-level window for a tree dump: the foreground window
@@ -304,7 +316,7 @@ pub fn main_window_of(target_pid: u32) -> Option<isize> {
 pub fn top_level_of(handle: isize) -> isize {
     // SAFETY: GetAncestor tolerates any handle, returning null for an invalid
     // one.
-    unsafe { GetAncestor(hwnd(handle), GA_ROOT) }.0 as isize
+    handle_value(unsafe { GetAncestor(hwnd(handle), GA_ROOT) })
 }
 
 /// The top of window `handle`'s owner chain (`GetAncestor` with
@@ -314,7 +326,7 @@ pub fn top_level_of(handle: isize) -> isize {
 pub fn root_owner_of(handle: isize) -> isize {
     // SAFETY: GetAncestor tolerates any handle, returning null for an invalid
     // one.
-    unsafe { GetAncestor(hwnd(handle), GA_ROOTOWNER) }.0 as isize
+    handle_value(unsafe { GetAncestor(hwnd(handle), GA_ROOTOWNER) })
 }
 
 /// Whether a window can be read, by Windows' own state: the one answer
@@ -391,7 +403,7 @@ pub fn hang_state(handle: isize) -> Readability {
 pub fn ghost_of(handle: isize) -> Option<isize> {
     // SAFETY: the function takes any window handle and returns null when no
     // ghost window stands in for it.
-    let ghost = unsafe { ghost_window_from_hung_window()?(hwnd(handle)) }.0 as isize;
+    let ghost = handle_value(unsafe { ghost_window_from_hung_window()?(hwnd(handle)) });
     (ghost != 0).then_some(ghost)
 }
 
@@ -456,7 +468,7 @@ pub fn hung_window_from_ghost(handle: isize) -> Option<isize> {
     }))?;
     // SAFETY: the function takes any window handle and returns null when
     // it is not a ghost window.
-    let hung = unsafe { function(hwnd(handle)) }.0 as isize;
+    let hung = handle_value(unsafe { function(hwnd(handle)) });
     (hung != 0).then_some(hung)
 }
 
@@ -476,7 +488,7 @@ pub fn focus_window() -> Option<isize> {
         } else {
             info.hwndFocus
         };
-        (!window.0.is_null()).then_some(window.0 as isize)
+        (!window.0.is_null()).then_some(handle_value(window))
     }
 }
 
@@ -501,7 +513,7 @@ pub fn gui_thread(thread: u32) -> Option<GuiThread> {
     };
     // SAFETY: `info` has cbSize set before the call; the call fails safely.
     unsafe { GetGUIThreadInfo(thread, &raw mut info) }.ok()?;
-    let window = |handle: HWND| (!handle.0.is_null()).then_some(handle.0 as isize);
+    let window = |handle: HWND| (!handle.0.is_null()).then_some(handle_value(handle));
     Some(GuiThread {
         active: window(info.hwndActive),
         focus: window(info.hwndFocus),
@@ -520,7 +532,7 @@ pub fn thread_focus_window(thread: u32) -> Option<isize> {
             ..Default::default()
         };
         GetGUIThreadInfo(thread, &raw mut info).ok()?;
-        (!info.hwndFocus.0.is_null()).then_some(info.hwndFocus.0 as isize)
+        (!info.hwndFocus.0.is_null()).then_some(handle_value(info.hwndFocus))
     }
 }
 
@@ -588,12 +600,15 @@ pub fn top_level_windows(target_pid: u32) -> Vec<isize> {
     }
     unsafe extern "system" fn visit(window: HWND, lparam: LPARAM) -> BOOL {
         // SAFETY: `lparam` is the search passed below, alive for the call.
-        let search = unsafe { &mut *(lparam.0 as *mut Search) };
+        let search = unsafe {
+            &mut *std::ptr::with_exposed_provenance_mut::<Search>(lparam.0.cast_unsigned())
+        };
         // A panic here would abort the process at the callback's boundary;
         // caught, it ends the enumeration instead.
         let visited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if served_by(window.0 as isize, search.target_pid) {
-                search.windows.push(window.0 as isize);
+            let window = handle_value(window);
+            if served_by(window, search.target_pid) {
+                search.windows.push(window);
             }
         }));
         BOOL::from(visited.is_ok())
@@ -605,7 +620,10 @@ pub fn top_level_windows(target_pid: u32) -> Vec<isize> {
     // SAFETY: `visit` reads only the search state, which outlives the
     // synchronous EnumWindows call.
     unsafe {
-        let _ = EnumWindows(Some(visit), LPARAM((&raw mut search) as isize));
+        let _ = EnumWindows(
+            Some(visit),
+            LPARAM((&raw mut search).expose_provenance().cast_signed()),
+        );
     }
     search.windows
 }
@@ -635,7 +653,7 @@ pub fn active_window() -> isize {
     if unsafe { GetGUIThreadInfo(0, &raw mut info) }.is_err() {
         return 0;
     }
-    info.hwndActive.0 as isize
+    handle_value(info.hwndActive)
 }
 
 /// Reads the foreground window's handle. An outpost reads the system's

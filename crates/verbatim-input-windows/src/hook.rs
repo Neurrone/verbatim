@@ -133,7 +133,9 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
     if code == HC_ACTION.cast_signed() {
         // SAFETY: for HC_ACTION, `lparam` is a pointer to a KBDLLHOOKSTRUCT
         // owned by the OS for the duration of this call.
-        let kbd = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let kbd = unsafe {
+            &*std::ptr::with_exposed_provenance::<KBDLLHOOKSTRUCT>(lparam.0.cast_unsigned())
+        };
         // The message id (a small constant) and the virtual-key code (0..=254)
         // always fit; a hypothetical out-of-range value degrades to a
         // pass-through, which is the safe default.

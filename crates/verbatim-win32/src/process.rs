@@ -134,13 +134,14 @@ fn image(handle: HANDLE, units: usize) -> windows::core::Result<String> {
         match read {
             Ok(()) => {
                 let length = usize::try_from(length).unwrap_or(units).min(units);
-                return Ok(String::from_utf16_lossy(&image[..length]));
+                image.truncate(length);
+                return Ok(String::from_utf16_lossy(&image));
             }
             Err(error)
                 if error.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult()
                     && units < LONGEST_PATH =>
             {
-                units = (units * 2).min(LONGEST_PATH);
+                units = units.saturating_mul(2).min(LONGEST_PATH);
             }
             Err(error) => return Err(error),
         }
@@ -236,7 +237,7 @@ pub fn wait_any(wake: &Wake, processes: &[Exiting]) -> std::io::Result<Waited> {
     if processes.len() > MOST_WAITED {
         return Err(std::io::Error::other("more processes than one wait takes"));
     }
-    let mut handles = Vec::with_capacity(processes.len() + 1);
+    let mut handles = Vec::with_capacity(processes.len().saturating_add(1));
     handles.push(HANDLE(wake.0.as_raw_handle()));
     handles.extend(
         processes
@@ -249,11 +250,14 @@ pub fn wait_any(wake: &Wake, processes: &[Exiting]) -> std::io::Result<Waited> {
     if waited == WAIT_FAILED {
         return Err(std::io::Error::last_os_error());
     }
-    let at = waited.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
-    match at {
-        0 => Ok(Waited::Woken),
-        at if at <= processes.len() => Ok(Waited::Exited(at - 1)),
-        _ => Err(std::io::Error::other(format!(
+    // A result below `WAIT_OBJECT_0` wraps to a large index, which is
+    // answered as an unknown result below.
+    let at =
+        usize::try_from(waited.0.wrapping_sub(WAIT_OBJECT_0.0)).map_err(std::io::Error::other)?;
+    match at.checked_sub(1) {
+        None => Ok(Waited::Woken),
+        Some(index) if index < processes.len() => Ok(Waited::Exited(index)),
+        Some(_) => Err(std::io::Error::other(format!(
             "a wait ended with {}",
             waited.0
         ))),

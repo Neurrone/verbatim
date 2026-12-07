@@ -38,33 +38,36 @@ fn is_space(unit: u16) -> bool {
 
 /// The logical attributes of each code unit of `text`, which is not empty.
 fn log_attrs(text: &[u16]) -> windows::core::Result<Vec<u8>> {
+    let failed = || windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL);
     let length = text.len();
     // ScriptItemize needs room for at least two items and writes a
     // terminating item after the last: room for every code unit as an
-    // item, the terminator, and one more, as NVDA allocates.
-    let mut items = vec![SCRIPT_ITEM::default(); length + 2];
+    // item and the terminator, as NVDA tells it.
+    let mut items = vec![SCRIPT_ITEM::default(); length.saturating_add(1)];
     let mut count = 0i32;
     // SAFETY: `items` outlives the call and holds the `length + 1` items
     // the call is told of, of which it writes at most `length + 1`.
-    unsafe { ScriptItemize(text, None, None, &mut items[..=length], &raw mut count)? };
+    unsafe { ScriptItemize(text, None, None, &mut items, &raw mut count)? };
     let count = usize::try_from(count).unwrap_or(0);
     if count == 0 {
-        return Err(windows::core::Error::from_hresult(
-            windows::Win32::Foundation::E_FAIL,
-        ));
+        return Err(failed());
     }
     let mut attrs = vec![SCRIPT_LOGATTR::default(); length];
-    for item in items[..count].iter().rev() {
-        let start = usize::try_from(item.iCharPos).unwrap_or(0).min(length);
-        let run = i32::try_from(length - start).unwrap_or(i32::MAX);
-        // SAFETY: the text from `start` holds `run` code units, and
-        // `attrs` from `start` has room for an attribute for each.
+    for item in items.iter().take(count).rev() {
+        // A run Uniscribe places past the text fails the break.
+        let start = usize::try_from(item.iCharPos).unwrap_or(0);
+        let (Some(run_text), Some(run_attrs)) = (text.get(start..), attrs.get_mut(start..)) else {
+            return Err(failed());
+        };
+        let run = i32::try_from(run_text.len()).unwrap_or(i32::MAX);
+        // SAFETY: `run_text` holds `run` code units, and `run_attrs`, as
+        // long, has room for an attribute for each.
         unsafe {
             ScriptBreak(
-                PCWSTR(text[start..].as_ptr()),
+                PCWSTR(run_text.as_ptr()),
                 run,
                 &raw const item.a,
-                attrs[start..].as_mut_ptr(),
+                run_attrs.as_mut_ptr(),
             )?;
         }
     }
@@ -81,17 +84,39 @@ fn log_attrs(text: &[u16]) -> windows::core::Result<Vec<u8>> {
 /// When Uniscribe fails to itemize or break the text.
 pub fn character(text: &[u16], at: usize) -> windows::core::Result<(usize, usize)> {
     if at >= text.len() {
-        return Ok((at, at + 1));
+        return Ok((at, at.saturating_add(1)));
     }
     let attrs = log_attrs(text)?;
-    let start = (0..=at)
-        .rev()
-        .find(|&i| attrs[i] & CHAR_STOP != 0)
-        .unwrap_or(0);
-    let end = (at + 1..text.len())
-        .find(|&i| attrs[i] & CHAR_STOP != 0)
-        .unwrap_or(text.len());
+    let start = last_stop(&attrs, at, CHAR_STOP);
+    let end = next_stop(&attrs, at, CHAR_STOP);
     Ok((start, end))
+}
+
+/// The units of `units` from `from` up to, not including, `to`, each with
+/// its index.
+fn between(units: &[u16], from: usize, to: usize) -> impl DoubleEndedIterator<Item = (usize, u16)> {
+    units.iter().copied().enumerate().take(to).skip(from)
+}
+
+/// The last unit at or before `at` whose attribute has `stop`, 0 when none
+/// does.
+fn last_stop(attrs: &[u8], at: usize, stop: u8) -> usize {
+    attrs
+        .iter()
+        .take(at.saturating_add(1))
+        .rposition(|&attr| attr & stop != 0)
+        .unwrap_or(0)
+}
+
+/// The first unit after `at` whose attribute has `stop`, the end when none
+/// does.
+fn next_stop(attrs: &[u8], at: usize, stop: u8) -> usize {
+    attrs
+        .iter()
+        .enumerate()
+        .skip(at.saturating_add(1))
+        .find(|&(_, &attr)| attr & stop != 0)
+        .map_or(attrs.len(), |(i, _)| i)
 }
 
 /// The span of the word containing UTF-16 offset `at` of `text`, as NVDA's
@@ -109,33 +134,30 @@ pub fn character(text: &[u16], at: usize) -> windows::core::Result<(usize, usize
 /// When Uniscribe fails to itemize or break the text.
 pub fn word(text: &[u16], at: usize) -> windows::core::Result<(usize, usize)> {
     if at >= text.len() {
-        return Ok((at, at + 1));
+        return Ok((at, at.saturating_add(1)));
     }
     let attrs = log_attrs(text)?;
-    let mut start = (0..=at)
-        .rev()
-        .find(|&i| attrs[i] & WORD_STOP != 0)
-        .unwrap_or(0);
+    let mut start = last_stop(&attrs, at, WORD_STOP);
     // White space at `at` and back from it belongs to the word before:
     // the word starts after the first white space found once other text
     // has been passed.
     let mut skipping = true;
-    for i in (start..=at).rev() {
-        if is_space(text[i]) {
+    for (i, unit) in between(text, start, at.saturating_add(1)).rev() {
+        if is_space(unit) {
             if skipping {
                 continue;
             }
-            start = i + 1;
+            start = i.saturating_add(1);
             break;
         }
         skipping = false;
     }
-    let mut end = (at + 1..text.len())
-        .find(|&i| attrs[i] & WORD_STOP != 0)
-        .unwrap_or(text.len());
+    let mut end = next_stop(&attrs, at, WORD_STOP);
     // The word ends after the first run of white space from `at`.
-    if let Some(space) = (at..end).find(|&i| is_space(text[i])) {
-        end = (space..end).find(|&i| !is_space(text[i])).unwrap_or(end);
+    if let Some((space, _)) = between(text, at, end).find(|&(_, unit)| is_space(unit)) {
+        end = between(text, space, end)
+            .find(|&(_, unit)| !is_space(unit))
+            .map_or(end, |(i, _)| i);
     }
     Ok((start, end))
 }

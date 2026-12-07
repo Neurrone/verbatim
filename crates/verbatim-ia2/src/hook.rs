@@ -32,6 +32,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::com::CHILDID_SELF;
+use verbatim_win32::window::handle_value;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::SystemInformation::GetTickCount;
@@ -364,17 +365,16 @@ impl SyncMarker {
     /// event raised before this call has been delivered to it. A marker
     /// raised after the set was dropped never arrives.
     pub fn raise(self, ticket: u64) {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the ticket's two halves, put together again as it arrives"
-        )]
-        let (high, low) = ((ticket >> 32) as u32, ticket as u32);
+        // The ticket's two halves, put together again as it arrives.
+        let [h0, h1, h2, h3, l0, l1, l2, l3] = ticket.to_be_bytes();
+        let high = u32::from_be_bytes([h0, h1, h2, h3]);
+        let low = u32::from_be_bytes([l0, l1, l2, l3]);
         // SAFETY: raising an event only names the window; Windows checks
         // the handle, and drops an event on one that has been destroyed.
         unsafe {
             NotifyWinEvent(
                 SYNC_MARKER_EVENT,
-                HWND(self.hwnd as _),
+                verbatim_win32::window::hwnd(self.hwnd),
                 high.cast_signed(),
                 low.cast_signed(),
             );
@@ -607,7 +607,7 @@ impl WinEventHook {
             let mut set = HookSet::install(target_pid, kinds, Rc::from(callback))?;
             // A failure drops `set`, which removes every hook it made.
             let (hook, window) = hook_sync_markers()?;
-            hwnd = window.0 as isize;
+            hwnd = handle_value(window);
             set.marker = Some(Markers {
                 hook,
                 window,
@@ -787,18 +787,14 @@ pub fn tell_kind(event: &WinEvent) -> Option<verbatim_model::event_kind::EventKi
 
 // Each raw event id appears once in `SUBSCRIPTIONS`, so it has one kind.
 const _: () = {
-    let mut at = 0;
-    while at < SUBSCRIPTIONS.len() {
-        let mut count = 0;
-        let mut other = 0;
-        while other < SUBSCRIPTIONS.len() {
-            if SUBSCRIPTIONS[other].0 == SUBSCRIPTIONS[at].0 {
-                count += 1;
-            }
-            other += 1;
+    let mut rest = SUBSCRIPTIONS.as_slice();
+    while let [(event, _), after @ ..] = rest {
+        let mut others = after;
+        while let [(other, _), more @ ..] = others {
+            assert!(*event != *other);
+            others = more;
         }
-        assert!(count == 1);
-        at += 1;
+        rest = after;
     }
 };
 
@@ -998,9 +994,9 @@ unsafe extern "system" fn win_event_proc(
             let desktop = unsafe { GetDesktopWindow() };
             (hwnd == desktop).then_some(WinEventKind::DesktopName)
         } else {
-            let ids = (event, hwnd.0 as isize, id_object, id_child);
+            let ids = (event, handle_value(hwnd), id_object, id_child);
             // SAFETY: `GetForegroundWindow` has no preconditions.
-            let in_front = || unsafe { GetForegroundWindow() }.0 as isize;
+            let in_front = || handle_value(unsafe { GetForegroundWindow() });
             if shown_in_front(ids, &set.kinds, in_front) {
                 Some(WinEventKind::Show)
             } else {
@@ -1025,7 +1021,7 @@ unsafe extern "system" fn win_event_proc(
         tracing::debug!(
             ?kind,
             event = format_args!("{event:#06x}"),
-            hwnd = hwnd.0 as isize,
+            hwnd = handle_value(hwnd),
             id_object,
             id_child,
             raised_ms_ago,
@@ -1034,7 +1030,7 @@ unsafe extern "system" fn win_event_proc(
         let delivered = WinEvent {
             kind,
             event,
-            hwnd: hwnd.0 as isize,
+            hwnd: handle_value(hwnd),
             id_object,
             id_child,
             thread,

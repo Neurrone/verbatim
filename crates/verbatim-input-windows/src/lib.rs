@@ -48,6 +48,29 @@
 //! scripts, never speaks it (`docs/nvda/input.md`, "What a key press does
 //! to speech").
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+// A wrapper crate: it wraps a Windows or C interface behind a safe API, so
+// its unsafe code is allowed here and denied in every crate that uses it
+// (`docs/design/lints-and-unsafe.md`, section 5).
+#![allow(unsafe_code)]
+
 mod hook;
 mod typed;
 
@@ -93,7 +116,9 @@ const PASSED_ON_MASK: usize = 0xFFFF_FFFF << 32;
 /// The `dwExtraInfo` of a key passed on with place in line `sequence`.
 #[must_use]
 pub fn passed_on_info(sequence: u32) -> usize {
-    PASSED_ON_TAG | sequence as usize
+    // A `usize` is 64 bits wherever the tag's shift compiles, so the
+    // sequence widens losslessly into its low half.
+    PASSED_ON_TAG | usize::from_ne_bytes(u64::from(sequence).to_ne_bytes())
 }
 
 /// The place in line a key passed on carries, when `extra_info` is

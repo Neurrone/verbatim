@@ -19,6 +19,7 @@ use windows::core::BOOL;
 
 use verbatim_model::Pid;
 
+use crate::window::handle_value;
 use crate::window_facts::{Raised, Serving, SystemReads, WindowReads};
 
 /// The process that serves UIA for the window `hwnd`, read through `reads`
@@ -81,8 +82,10 @@ fn threads_own_window(pid: u32, hwnd: isize) -> bool {
     }
     unsafe extern "system" fn visit(window: HWND, search: LPARAM) -> BOOL {
         // SAFETY: `search` is the search passed below, alive for the call.
-        let search = unsafe { &mut *(search.0 as *mut Search) };
-        search.found = window.0 as isize == search.window;
+        let search = unsafe {
+            &mut *std::ptr::with_exposed_provenance_mut::<Search>(search.0.cast_unsigned())
+        };
+        search.found = handle_value(window) == search.window;
         BOOL::from(!search.found)
     }
     // SAFETY: a thread snapshot has no preconditions; the handle is closed
@@ -109,7 +112,7 @@ fn threads_own_window(pid: u32, hwnd: isize) -> bool {
                 EnumThreadWindows(
                     entry.th32ThreadID,
                     Some(visit),
-                    LPARAM((&raw mut search) as isize),
+                    LPARAM((&raw mut search).expose_provenance().cast_signed()),
                 )
             };
         }
@@ -148,7 +151,7 @@ pub fn parent_across_process_boundary(hwnd: isize) -> Option<isize> {
 /// a window that no longer exists. Local calls only.
 #[must_use]
 pub fn raw_view_parent_window(hwnd: isize) -> Option<isize> {
-    let window = HWND(hwnd as *mut _);
+    let window = crate::window::hwnd(hwnd);
     // SAFETY: GetAncestor tolerates any handle, answering null for an
     // invalid one.
     let parent = unsafe { GetAncestor(window, GA_PARENT) };
@@ -168,7 +171,7 @@ pub fn raw_view_parent_window(hwnd: isize) -> Option<isize> {
     } else {
         parent
     };
-    Some(above.0 as isize)
+    Some(handle_value(above))
 }
 
 /// The parent window of `hwnd` (`GetAncestor` with `GA_PARENT`), 0 for
@@ -177,7 +180,7 @@ pub fn raw_view_parent_window(hwnd: isize) -> Option<isize> {
 pub fn parent_window(hwnd: isize) -> isize {
     // SAFETY: GetAncestor tolerates any handle, answering null for an
     // invalid one.
-    unsafe { GetAncestor(HWND(hwnd as *mut _), GA_PARENT) }.0 as isize
+    handle_value(unsafe { GetAncestor(crate::window::hwnd(hwnd), GA_PARENT) })
 }
 
 /// The nearest window of the outermost element of a walk up the raw view,
@@ -235,7 +238,7 @@ fn outermost_window(nearest: isize, hwnds: impl IntoIterator<Item = isize>) -> (
 /// longer exists. A local call.
 #[must_use]
 pub fn is_top_level_window(hwnd: isize) -> bool {
-    let window = HWND(hwnd as *mut _);
+    let window = crate::window::hwnd(hwnd);
     // SAFETY: GetAncestor tolerates any handle, answering null for an
     // invalid one.
     hwnd != 0 && unsafe { GetAncestor(window, GA_ROOT) } == window

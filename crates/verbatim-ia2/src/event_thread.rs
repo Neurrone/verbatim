@@ -132,6 +132,10 @@ impl EventThread {
     ///
     /// When the thread cannot be spawned.
     #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "documented to panic when the thread cannot be spawned; its callers in other crates take no error"
+    )]
     pub fn spawn(kinds: &'static [WinEventKind], make_handlers: MakeHandlers) -> Self {
         let (id_tx, id_rx) = unbounded::<u32>();
         let (hooked_tx, hooked) = unbounded();
@@ -338,7 +342,9 @@ impl Nudger {
         let Syncs { synced, tickets } = &self.syncs;
         let (ticket, marker) = {
             let mut tickets = tickets.lock().unwrap_or_else(PoisonError::into_inner);
-            tickets.last += 1;
+            // A sequence number, modular by intent; 64 bits never wrap in
+            // practice.
+            tickets.last = tickets.last.wrapping_add(1);
             (tickets.last, tickets.marker)
         };
         let Ok(word) = usize::try_from(ticket) else {
@@ -418,7 +424,9 @@ fn event_thread_main(
                 }
                 #[cfg(feature = "sync-marker")]
                 WM_SYNC => {
-                    syncs.synced.reach(message.wParam.0 as u64);
+                    if let Ok(ticket) = u64::try_from(message.wParam.0) {
+                        syncs.synced.reach(ticket);
+                    }
                     continue;
                 }
                 WM_TIMER => {

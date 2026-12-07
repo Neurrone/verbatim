@@ -574,7 +574,7 @@ impl FocusCandidate {
         };
         let mut hops = 0u32;
         while hops <= max_hops {
-            hops += 1;
+            hops = hops.saturating_add(1);
             if read_state && focused(current.state()) {
                 return true;
             }
@@ -771,7 +771,7 @@ fn onward_from_window(
 ) -> Onward {
     let desktop = window::desktop_window();
     while *hops <= max_hops && hwnd != 0 && hwnd != desktop {
-        *hops += 1;
+        *hops = hops.saturating_add(1);
         match parent_window(hwnd) {
             ParentWindow::AboveBoundary => return Onward::Answered(false),
             ParentWindow::Uia(Some(true)) => return Onward::Answered(true),
@@ -972,7 +972,7 @@ pub fn ancestor_chain_until(
             );
             let id = snapshot.id;
             chain.push(snapshot);
-            hops_used += 1;
+            hops_used = hops_used.saturating_add(1);
             current_acc_id = parent_acc_id;
             if (limits.known)(id) {
                 walked = Walked::MetKnown(id);
@@ -1007,7 +1007,7 @@ pub fn ancestor_chain_until(
             chain.push(snapshot);
             current_hwnd = self_hwnd;
             at_self = true;
-            hops_used += 1;
+            hops_used = hops_used.saturating_add(1);
             if (limits.known)(id) {
                 walked = Walked::MetKnown(id);
             }
@@ -1129,7 +1129,7 @@ pub fn ancestor_chain_until(
         let id = snapshot.id;
         let is_window_object = snapshot.role == Role::Window;
         chain.push(snapshot);
-        hops_used += 1;
+        hops_used = hops_used.saturating_add(1);
         current = parent_acc;
         current_hwnd = parent_hwnd;
         at_window_object = is_window_object;
@@ -1148,7 +1148,7 @@ pub fn ancestor_chain_until(
             let snapshot = read_snapshot_with(&group, group_key, context(true), registry);
             let id = snapshot.id;
             chain.push(snapshot);
-            hops_used += 1;
+            hops_used = hops_used.saturating_add(1);
             current = group;
             current_hwnd = group_hwnd;
             at_window_object = false;
@@ -1357,59 +1357,59 @@ pub fn navigate(
     let is_simple_child = acc.child() != CHILDID_SELF;
     let tree_view = is_simple_child && is_systreeview32(hwnd);
 
-    if direction == NavigateDirection::Parent {
-        // A tree item that is a root has no `TVGN_PARENT`: it falls through
-        // to the ordinary simple-child handling below, which lands on the
-        // tree control itself.
-        if tree_view
-            && let Some(parent_acc_id) = tree_view_relation_acc_id(hwnd, acc.child(), TVGN_PARENT)
-        {
-            let parent_key = (hwnd, id_object, parent_acc_id);
-            // The tree control's own object, at one of its simple children.
+    let (relation, navdir) = match direction {
+        NavigateDirection::NextSibling => (TVGN_NEXT, NAVDIR_NEXT),
+        NavigateDirection::PreviousSibling => (TVGN_PREVIOUS, NAVDIR_PREVIOUS),
+        NavigateDirection::FirstChild => (TVGN_CHILD, NAVDIR_FIRSTCHILD),
+        NavigateDirection::Parent => {
+            // A tree item that is a root has no `TVGN_PARENT`: it falls through
+            // to the ordinary simple-child handling below, which lands on the
+            // tree control itself.
+            if tree_view
+                && let Some(parent_acc_id) =
+                    tree_view_relation_acc_id(hwnd, acc.child(), TVGN_PARENT)
+            {
+                let parent_key = (hwnd, id_object, parent_acc_id);
+                // The tree control's own object, at one of its simple children.
+                return Ok(Some(read_snapshot(
+                    &acc.with_child(parent_acc_id),
+                    parent_key,
+                    at,
+                    registry,
+                )));
+            }
+            if is_simple_child {
+                // The immediate parent of a simple child (addressed only by a
+                // child id, not its own IDispatch) is the object it is a child
+                // of; see this module's `ancestor_chain_until` doc for the same case.
+                let self_hwnd = acc.window().unwrap_or(hwnd);
+                let self_key = (self_hwnd, OBJID_CLIENT.0, CHILDID_SELF);
+                let self_at = at && id_object == OBJID_CLIENT.0 && self_hwnd == hwnd;
+                return Ok(Some(read_snapshot(
+                    &acc.with_child(CHILDID_SELF),
+                    self_key,
+                    self_at,
+                    registry,
+                )));
+            }
+            let parent_acc = match acc.parent() {
+                Ok(Some(parent)) => parent,
+                Err(error) if disconnected(&error) => return Err(AcquireError::Gone),
+                Ok(None) | Err(_) => return Ok(None),
+            };
+            let parent_hwnd = parent_acc.window().unwrap_or(hwnd);
+            let parent_key = (parent_hwnd, OBJID_CLIENT.0, CHILDID_SELF);
             return Ok(Some(read_snapshot(
-                &acc.with_child(parent_acc_id),
+                &parent_acc,
                 parent_key,
-                at,
+                false,
                 registry,
             )));
         }
-        if is_simple_child {
-            // The immediate parent of a simple child (addressed only by a
-            // child id, not its own IDispatch) is the object it is a child
-            // of; see this module's `ancestor_chain_until` doc for the same case.
-            let self_hwnd = acc.window().unwrap_or(hwnd);
-            let self_key = (self_hwnd, OBJID_CLIENT.0, CHILDID_SELF);
-            let self_at = at && id_object == OBJID_CLIENT.0 && self_hwnd == hwnd;
-            return Ok(Some(read_snapshot(
-                &acc.with_child(CHILDID_SELF),
-                self_key,
-                self_at,
-                registry,
-            )));
-        }
-        let parent_acc = match acc.parent() {
-            Ok(Some(parent)) => parent,
-            Err(error) if disconnected(&error) => return Err(AcquireError::Gone),
-            Ok(None) | Err(_) => return Ok(None),
-        };
-        let parent_hwnd = parent_acc.window().unwrap_or(hwnd);
-        let parent_key = (parent_hwnd, OBJID_CLIENT.0, CHILDID_SELF);
-        return Ok(Some(read_snapshot(
-            &parent_acc,
-            parent_key,
-            false,
-            registry,
-        )));
-    }
+    };
 
     if tree_view {
         let acc_id = acc.child();
-        let relation = match direction {
-            NavigateDirection::NextSibling => TVGN_NEXT,
-            NavigateDirection::PreviousSibling => TVGN_PREVIOUS,
-            NavigateDirection::FirstChild => TVGN_CHILD,
-            NavigateDirection::Parent => unreachable!("handled above"),
-        };
         return Ok(
             tree_view_relation_acc_id(hwnd, acc_id, relation).map(|neighbor_acc_id| {
                 let neighbor_key = (hwnd, id_object, neighbor_acc_id);
@@ -1420,12 +1420,6 @@ pub fn navigate(
         );
     }
 
-    let navdir = match direction {
-        NavigateDirection::NextSibling => NAVDIR_NEXT,
-        NavigateDirection::PreviousSibling => NAVDIR_PREVIOUS,
-        NavigateDirection::FirstChild => NAVDIR_FIRSTCHILD,
-        NavigateDirection::Parent => unreachable!("handled above"),
-    };
     // The child id `accNavigate` is called with, which can differ from the
     // node's address: an object acquired at a child's address may be the
     // child's own object, with child 0.
@@ -2016,7 +2010,7 @@ fn walk_recursive(
             break;
         }
         let (child_acc, child_hwnd) = resolve_child(acc, entry, hwnd);
-        state.visited += 1;
+        state.visited = state.visited.saturating_add(1);
         let child_id = child_acc.child();
         let child_key = (child_hwnd, OBJID_CLIENT.0, child_id);
         // A child by id is addressed on this object, as this object is; a
@@ -2027,7 +2021,7 @@ fn walk_recursive(
             child_hwnd,
             (child_key, child_at),
             limits,
-            depth + 1,
+            depth.saturating_add(1),
             state,
         )?;
         children.push(child_node);
@@ -2507,7 +2501,7 @@ pub fn tree_view_child_count(hwnd: isize, child_id: i32) -> Option<u32> {
     let mut count = 0u32;
     let mut current = window::tree_view_next_item(hwnd, TVGN_CHILD, item);
     while current != 0 && count < MAX_TREE_VIEW_SIBLINGS {
-        count += 1;
+        count = count.saturating_add(1);
         current = window::tree_view_next_item(hwnd, TVGN_NEXT, current);
     }
     Some(count)
@@ -2542,7 +2536,7 @@ fn position_of(
                 let mut count = 0u32;
                 let mut current = item;
                 while current != 0 && count < MAX_TREE_VIEW_SIBLINGS {
-                    count += 1;
+                    count = count.saturating_add(1);
                     current = window::tree_view_next_item(hwnd, relation, current);
                 }
                 count
@@ -2550,7 +2544,8 @@ fn position_of(
             // Counting the item itself both ways.
             let index = walk(TVGN_PREVIOUS);
             let after = walk(TVGN_NEXT);
-            (Some(index), Some(index + after - 1))
+            // Each walk counts the item itself, unless there is no item.
+            (Some(index), index.saturating_add(after).checked_sub(1))
         }
         _ => (None, None),
     }

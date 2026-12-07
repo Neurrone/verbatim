@@ -55,8 +55,11 @@ pub fn hold(at: &'static Location<'static>) -> Held {
         let slot = HELD
             .try_with(|held| {
                 let mut slots = held.get();
-                let slot = slots.iter().position(Option::is_none)?;
-                slots[slot] = Some(at);
+                let (slot, entry) = slots
+                    .iter_mut()
+                    .enumerate()
+                    .find(|(_, entry)| entry.is_none())?;
+                *entry = Some(at);
                 held.set(slots);
                 Some(slot)
             })
@@ -81,16 +84,16 @@ pub fn hold(at: &'static Location<'static>) -> Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
+        // A guard taken or dropped while the thread's locals are being
+        // destroyed, whose slot is `SLOTS`, does nothing.
         #[cfg(debug_assertions)]
-        if self.slot < SLOTS {
-            // A guard dropped while the thread's locals are being
-            // destroyed does nothing.
-            let _ = HELD.try_with(|held| {
-                let mut slots = held.get();
-                slots[self.slot] = None;
+        let _ = HELD.try_with(|held| {
+            let mut slots = held.get();
+            if let Some(entry) = slots.get_mut(self.slot) {
+                *entry = None;
                 held.set(slots);
-            });
-        }
+            }
+        });
     }
 }
 
@@ -141,6 +144,10 @@ pub fn check(what: &str) {
 /// a [`LockHeldAcrossCall`], since the default panic hook prints a payload
 /// of any type but a string as `Box<dyn Any>`.
 #[cfg(debug_assertions)]
+#[expect(
+    clippy::panic,
+    reason = "the debug-build lock check fails by panicking, by design, so the caught payload ends the process"
+)]
 fn fail(message: String) -> ! {
     eprintln!("the lock check failed: {message}");
     tracing::error!(target: verbatim_model::DEFECT_TARGET, "the lock check failed: {message}");

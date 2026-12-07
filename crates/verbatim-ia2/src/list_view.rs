@@ -15,7 +15,9 @@
 //! fails at once and the message has no time limit of its own, and counts
 //! as one window message.
 
-use crate::edit::{EditError, RemoteBuffer, TargetProcess, message_error, text_offset};
+use crate::edit::{
+    EditError, RemoteBuffer, TargetProcess, add_size, message_error, mul_size, text_offset,
+};
 use crate::window;
 
 const LVM_FIRST: u32 = 0x1000;
@@ -39,6 +41,9 @@ const LVIR_LABEL: i32 = 2;
 /// The longest text read from a column or its header, in UTF-16 units:
 /// NVDA's `CBEMAXSTRLEN`.
 const MAX_TEXT: usize = 260;
+
+/// The bytes of [`MAX_TEXT`] UTF-16 units.
+const MAX_TEXT_BYTES: usize = 2 * MAX_TEXT;
 
 /// The left-to-right and right-to-left marks some list views put into
 /// their texts, which NVDA removes.
@@ -143,11 +148,12 @@ fn column_order(
     if columns == 1 {
         return Ok(vec![0]);
     }
-    let buffer = process.allocate(columns * 4)?;
+    let size = mul_size(columns, 4)?;
+    let buffer = process.allocate(size)?;
     if send_with(hwnd, LVM_GETCOLUMNORDERARRAY, columns, &buffer)? == 0 {
         return Err(EditError::Failed("no column order".to_owned()));
     }
-    let bytes = buffer.read(0, columns * 4)?;
+    let bytes = buffer.read(0, size)?;
     Ok(bytes
         .as_chunks::<4>()
         .0
@@ -164,18 +170,27 @@ fn column_width(
     item: usize,
     column: usize,
 ) -> Result<Option<i32>, EditError> {
-    let mut rect = [0u8; 16];
-    rect[..4].copy_from_slice(&LVIR_LABEL.to_le_bytes());
-    rect[4..8].copy_from_slice(&i32::try_from(column).unwrap_or(0).to_le_bytes());
+    // `RECT`: the code goes in `left` and the column in `top`.
+    let mut rect = Vec::with_capacity(16);
+    rect.extend_from_slice(&LVIR_LABEL.to_le_bytes());
+    rect.extend_from_slice(&i32::try_from(column).unwrap_or(0).to_le_bytes());
+    rect.resize(16, 0);
     let buffer = process.allocate(rect.len())?;
     buffer.write(0, &rect)?;
     if send_with(hwnd, LVM_GETSUBITEMRECT, item, &buffer)? == 0 {
         return Ok(None);
     }
     let bytes = buffer.read(0, 16)?;
-    let field =
-        |at: usize| i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-    Ok(Some(field(8) - field(0)))
+    let [left, _, right, ..] = bytes.as_chunks::<4>().0 else {
+        return Err(EditError::Failed(format!(
+            "read back {} bytes of a rectangle",
+            bytes.len()
+        )));
+    };
+    // Saturating keeps the one fact read from the width: whether it is zero.
+    Ok(Some(
+        i32::from_le_bytes(*right).saturating_sub(i32::from_le_bytes(*left)),
+    ))
 }
 
 /// The text of `column` of `item` (`LVM_GETITEMTEXTW`), `None` when it
@@ -189,21 +204,22 @@ fn item_text(
     // `LVITEMW`: mask, item, subitem, state, state mask, then the text
     // pointer, aligned for the process, and the text's capacity; the text
     // after it.
-    let mut structure = vec![0u8; 96];
-    let text_at = text_offset(structure.len());
-    let buffer = process.allocate(text_at + MAX_TEXT * 2)?;
+    const SIZE: usize = 96;
+    let text_at = text_offset(SIZE);
+    let buffer = process.allocate(add_size(text_at, MAX_TEXT_BYTES)?)?;
     let pointer_at = if process.pointer_size == 8 { 24 } else { 20 };
-    structure[..4].copy_from_slice(&LVIF_TEXT.to_le_bytes());
-    structure[8..12].copy_from_slice(&i32::try_from(column).unwrap_or(0).to_le_bytes());
-    write_pointer(
+    let mut structure = Vec::with_capacity(SIZE);
+    structure.extend_from_slice(&LVIF_TEXT.to_le_bytes());
+    structure.extend_from_slice(&[0; 4]);
+    structure.extend_from_slice(&i32::try_from(column).unwrap_or(0).to_le_bytes());
+    structure.resize(pointer_at, 0);
+    push_pointer(
         &mut structure,
-        pointer_at,
         buffer.address_at(text_at),
         process.pointer_size,
     );
-    let capacity = i32::try_from(MAX_TEXT).unwrap_or(0);
-    let capacity_at = pointer_at + process.pointer_size;
-    structure[capacity_at..capacity_at + 4].copy_from_slice(&capacity.to_le_bytes());
+    structure.extend_from_slice(&i32::try_from(MAX_TEXT).unwrap_or(0).to_le_bytes());
+    structure.resize(SIZE, 0);
     buffer.write(0, &structure)?;
     let length = send_with(hwnd, LVM_GETITEMTEXTW, item, &buffer)?;
     let length = usize::try_from(length).unwrap_or(0).min(MAX_TEXT);
@@ -218,20 +234,20 @@ fn header_text(
 ) -> Result<Option<String>, EditError> {
     // `LVCOLUMNW`: mask, format, width, then the text pointer, aligned for
     // the process, and the text's capacity; the text after it.
-    let mut structure = vec![0u8; 64];
-    let text_at = text_offset(structure.len());
-    let buffer = process.allocate(text_at + MAX_TEXT * 2)?;
+    const SIZE: usize = 64;
+    let text_at = text_offset(SIZE);
+    let buffer = process.allocate(add_size(text_at, MAX_TEXT_BYTES)?)?;
     let pointer_at = if process.pointer_size == 8 { 16 } else { 12 };
-    structure[..4].copy_from_slice(&LVCF_TEXT.to_le_bytes());
-    write_pointer(
+    let mut structure = Vec::with_capacity(SIZE);
+    structure.extend_from_slice(&LVCF_TEXT.to_le_bytes());
+    structure.resize(pointer_at, 0);
+    push_pointer(
         &mut structure,
-        pointer_at,
         buffer.address_at(text_at),
         process.pointer_size,
     );
-    let capacity = i32::try_from(MAX_TEXT).unwrap_or(0);
-    let capacity_at = pointer_at + process.pointer_size;
-    structure[capacity_at..capacity_at + 4].copy_from_slice(&capacity.to_le_bytes());
+    structure.extend_from_slice(&i32::try_from(MAX_TEXT).unwrap_or(0).to_le_bytes());
+    structure.resize(SIZE, 0);
     buffer.write(0, &structure)?;
     if send_with(hwnd, LVM_GETCOLUMNW, column, &buffer)? == 0 {
         return Ok(None);
@@ -239,10 +255,9 @@ fn header_text(
     read_text(&buffer, text_at, MAX_TEXT)
 }
 
-/// Writes `address` as a pointer of `size` bytes at `at`.
-fn write_pointer(structure: &mut [u8], at: usize, address: isize, size: usize) {
-    let bytes = address.to_le_bytes();
-    structure[at..at + size].copy_from_slice(&bytes[..size]);
+/// Appends `address` as a little-endian pointer of `size` bytes.
+fn push_pointer(structure: &mut Vec<u8>, address: isize, size: usize) {
+    structure.extend(address.to_le_bytes().into_iter().take(size));
 }
 
 /// The text of up to `length` UTF-16 units at `offset` in `buffer`, up to
@@ -252,7 +267,7 @@ fn read_text(
     offset: usize,
     length: usize,
 ) -> Result<Option<String>, EditError> {
-    let bytes = buffer.read(offset, length * 2)?;
+    let bytes = buffer.read(offset, mul_size(length, 2)?)?;
     let units: Vec<u16> = bytes
         .as_chunks::<2>()
         .0

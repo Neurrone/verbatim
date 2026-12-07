@@ -20,8 +20,6 @@
 //! process, so only item handles the control itself produced are sent
 //! back to it.
 
-use std::ffi::c_void;
-
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{
     CCM_GETVERSION, LVM_GETITEMCOUNT, TVIS_STATEIMAGEMASK, TVM_GETITEMSTATE, TVM_GETNEXTITEM,
@@ -42,7 +40,14 @@ pub(crate) use verbatim_win32::window::{
 
 /// The `HWND` for a handle value.
 fn handle(hwnd: isize) -> HWND {
-    HWND(hwnd as *mut c_void)
+    verbatim_win32::window::hwnd(hwnd)
+}
+
+/// `value` as a message parameter or size: a `usize` is 64 bits on every
+/// target Verbatim builds for, so the widening is lossless, and a build
+/// for a narrower target fails here.
+pub(crate) fn widen(value: u32) -> usize {
+    usize::from_ne_bytes(u64::from(value).to_ne_bytes())
 }
 
 /// Why a window message was not answered.
@@ -219,7 +224,7 @@ pub(crate) fn tree_view_next_item(hwnd: isize, relation: u32, item: isize) -> is
     // integers; nothing in this process is read. The control dereferences
     // the handle in its own process, so callers pass only handles it
     // produced.
-    unsafe { send(hwnd, TVM_GETNEXTITEM, relation as usize, item) }
+    unsafe { send(hwnd, TVM_GETNEXTITEM, widen(relation), item) }
 }
 
 /// The index of a tree view item's state image (`TVM_GETITEMSTATE` with
@@ -250,5 +255,5 @@ pub(crate) fn at_point(x: i32, y: i32) -> Option<isize> {
             windows::Win32::Foundation::POINT { x, y },
         )
     };
-    (!found.is_invalid()).then_some(found.0 as isize)
+    (!found.is_invalid()).then_some(verbatim_win32::window::handle_value(found))
 }

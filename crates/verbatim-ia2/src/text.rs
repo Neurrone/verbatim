@@ -33,6 +33,7 @@ use verbatim_reader_rules::text::{
 use windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT;
 
 use crate::edit::{EditControl, EditError};
+use crate::window::widen;
 
 /// What the text arms need of the outpost: an MSAA node's ids, and its
 /// text facts, which the outpost's store keeps.
@@ -282,11 +283,22 @@ impl Line {
     /// How far `offset` lies into the line; an offset before its start
     /// means the text changed since the line was read, and fails the read.
     fn offset_of(&self, offset: u32) -> TextResult<usize> {
-        offset
-            .checked_sub(self.start)
-            .map(|at| at as usize)
+        offset.checked_sub(self.start).map(widen).ok_or_else(|| {
+            TextError::Failed(format!("line {} changed during the read", self.number))
+        })
+    }
+
+    /// The offset `units` code units into the line, failing when it lies
+    /// past the largest offset.
+    fn after(&self, units: usize) -> TextResult<u32> {
+        u32::try_from(units)
+            .ok()
+            .and_then(|units| self.start.checked_add(units))
             .ok_or_else(|| {
-                TextError::Failed(format!("line {} changed during the read", self.number))
+                TextError::Failed(format!(
+                    "line {} reaches past the largest offset",
+                    self.number
+                ))
             })
     }
 }
@@ -296,9 +308,10 @@ impl Line {
 /// not past it already, for controls that give a length without the line
 /// feed (`nvda/source/NVDAObjects/window/edit.py` 627 and 637 to 639).
 fn widened_end(start: i64, length: u32, offset: u32) -> i64 {
-    let end = start + i64::from(length);
+    // Each sum is of 32-bit values, which an `i64` holds.
+    let end = start.saturating_add(i64::from(length));
     if end <= i64::from(offset) {
-        i64::from(offset) + 1
+        i64::from(offset).saturating_add(1)
     } else {
         end
     }
@@ -310,19 +323,22 @@ fn widened_end(start: i64, length: u32, offset: u32) -> i64 {
 fn find_start_of_line(text: &[u16], offset: usize) -> usize {
     const CR: u16 = 0x0D;
     const LF: u16 = 0x0A;
-    if text.is_empty() {
+    // The text up to and including `offset`, or its last unit when
+    // `offset` is past it.
+    let upto = text.get(..offset.saturating_add(1)).unwrap_or(text);
+    let Some((&at, before)) = upto.split_last() else {
         return 0;
-    }
-    let mut offset = offset.min(text.len() - 1);
-    if text[offset] == LF && offset > 0 && text[offset - 1] == CR {
-        offset -= 1;
-    }
-    let before = &text[..offset];
+    };
+    // A line feed after a carriage return belongs to the break before it.
+    let before = match (at, before.split_last()) {
+        (LF, Some((&CR, head))) => head,
+        _ => before,
+    };
     before
         .iter()
         .rposition(|&unit| unit == LF)
         .or_else(|| before.iter().rposition(|&unit| unit == CR))
-        .map_or(0, |at| at + 1)
+        .map_or(0, |at| at.saturating_add(1))
 }
 
 /// The start of the line after the one holding UTF-16 offset `offset` of
@@ -331,23 +347,22 @@ fn find_start_of_line(text: &[u16], offset: usize) -> usize {
 fn find_end_of_line(text: &[u16], offset: usize) -> usize {
     const CR: u16 = 0x0D;
     const LF: u16 = 0x0A;
-    if text.is_empty() {
+    let last = text.len().saturating_sub(1);
+    let offset = offset.min(last);
+    // The text from `offset`, which holds at least its unit unless the
+    // text is empty.
+    let from = text.iter().copied().enumerate().skip(offset);
+    let Some((_, first)) = from.clone().next() else {
         return 0;
-    }
-    let offset = offset.min(text.len() - 1);
+    };
     let find = |unit: u16| {
-        text[offset..]
-            .iter()
-            .position(|&at| at == unit)
-            .map(|at| offset + at)
+        from.clone()
+            .find(|&(_, at)| at == unit)
+            .map(|(index, _)| index)
     };
-    let end = if text[offset] == LF {
-        Some(offset)
-    } else {
-        find(LF)
-    };
-    let end = end.or_else(|| if text[offset] == CR { None } else { find(CR) });
-    end.unwrap_or(text.len() - 1) + 1
+    let end = if first == LF { Some(offset) } else { find(LF) };
+    let end = end.or_else(|| if first == CR { None } else { find(CR) });
+    end.unwrap_or(last).saturating_add(1)
 }
 
 impl EditText {
@@ -382,7 +397,7 @@ impl EditText {
         let number = self.control.line_from_offset(offset)?;
         let start = self.control.line_start(number)?.map_or(-1, i64::from);
         let length = self.control.line_length(offset)?;
-        let first_end = start + i64::from(length);
+        let first_end = start.saturating_add(i64::from(length));
         // 628 to 636: invalid line info is read from the whole text.
         if start <= 0
             && first_end <= 0
@@ -392,7 +407,7 @@ impl EditText {
         {
             let whole = self.length()?;
             let text = self.control.text_range(0, whole)?;
-            let at = offset as usize;
+            let at = widen(offset);
             return Ok(Line {
                 number,
                 start: to_u32(find_start_of_line(&text, at)),
@@ -407,11 +422,12 @@ impl EditText {
         // is asked at once instead.
         let limit = i64::from(self.length()?);
         if end < limit && self.control.line_from_offset(to_u32_offset(end))? == number {
-            end = self
-                .control
-                .line_start(number + 1)?
-                .map_or(limit, i64::from)
-                .min(limit);
+            // A line after the last number a control can give is no line.
+            let next = match number.checked_add(1) {
+                Some(next) => self.control.line_start(next)?,
+                None => None,
+            };
+            end = next.map_or(limit, i64::from).min(limit);
         }
         // NVDA keeps a start of -1 as an offset; offsets here are
         // unsigned, so that read fails. An end before the start, whose
@@ -449,10 +465,11 @@ impl EditText {
         // break is a carriage return and line feed, or with soft breaks
         // shown, two carriage returns and a line feed.
         let mut text = self.control.line_text(line.number, max)?;
-        let gap = (line_end - line.start) as usize;
-        let gap = gap.saturating_sub(text.len()).min(3);
-        let breaks: Vec<u16> = "\r\r\n".encode_utf16().collect();
-        text.extend_from_slice(&breaks[3 - gap..]);
+        // `line_end` is at or after the line's start, each bound of its
+        // `min` being so.
+        let gap = widen(line_end.abs_diff(line.start)).saturating_sub(text.len());
+        // The last `gap` units of the longest break, all of it past three.
+        text.extend(BREAKS.iter().skip(BREAKS.len().saturating_sub(gap)));
         text.truncate(max);
         Ok(text)
     }
@@ -480,7 +497,7 @@ impl EditText {
         let text = self.line_text(line, usize::MAX)?;
         let at = line.offset_of(offset)?;
         let (start, end) = plain_word(&text, at).map_err(|error| uniscribe_failed(&error))?;
-        Ok((line.start + to_u32(start), line.start + to_u32(end)))
+        Ok((line.after(start)?, line.after(end)?))
     }
 
     /// The span of the character containing `offset`, as Uniscribe breaks
@@ -497,7 +514,7 @@ impl EditText {
         } else {
             crate::uniscribe::character(&text, at).map_err(|error| uniscribe_failed(&error))?
         };
-        Ok((line.start + to_u32(start), line.start + to_u32(end)))
+        Ok((line.after(start)?, line.after(end)?))
     }
 
     /// The span of `unit` containing `offset`, `None` for one the control
@@ -527,6 +544,10 @@ fn to_u32(units: usize) -> u32 {
     u32::try_from(units).unwrap_or(u32::MAX)
 }
 
+/// The longest line break a plain edit control's line can end with: two
+/// carriage returns and a line feed, with soft breaks shown.
+const BREAKS: [u16; 3] = [0x0D, 0x0D, 0x0A];
+
 /// Whether a code unit is part of a line break.
 fn is_break(unit: u16) -> bool {
     matches!(unit, 0x0D | 0x0A)
@@ -554,11 +575,11 @@ fn uniscribe_failed(error: &windows::core::Error) -> TextError {
 /// one word. Past the line's text, which is the end of the text, there is
 /// no word: the span is empty.
 fn plain_word(text: &[u16], at: usize) -> windows::core::Result<(usize, usize)> {
-    if at >= text.len() {
+    let Some(&unit) = text.get(at) else {
         return Ok((text.len(), text.len()));
-    }
-    if is_break(text[at]) {
-        return Ok((at, at + 1));
+    };
+    if is_break(unit) {
+        return Ok((at, at.saturating_add(1)));
     }
     let units: Vec<u16> = text
         .iter()
@@ -638,10 +659,14 @@ impl TextSource for EditText {
             TextUnit::Line | TextUnit::Paragraph => {
                 let line = self.line(*at)?;
                 let last = self.control.line_count()?.saturating_sub(1);
-                let target = (i64::from(line.number) + i64::from(count)).clamp(0, i64::from(last));
+                // Each sum is of 32-bit values, which an `i64` holds.
+                let target = i64::from(line.number)
+                    .saturating_add(i64::from(count))
+                    .clamp(0, i64::from(last));
                 let target = u32::try_from(target).unwrap_or(0);
                 let landed = self.line_start_of(target)?;
-                let moved = i32::try_from(i64::from(target) - i64::from(line.number)).unwrap_or(0);
+                let moved = i32::try_from(i64::from(target).saturating_sub(i64::from(line.number)))
+                    .unwrap_or(0);
                 Ok(Some((landed, moved)))
             }
             TextUnit::Word | TextUnit::Character => {
@@ -659,16 +684,16 @@ impl TextSource for EditText {
                             break;
                         }
                         pos = end;
-                        moved += 1;
+                        moved = moved.saturating_add(1);
                     } else {
-                        if pos == 0 {
+                        let Some(before) = pos.checked_sub(1) else {
                             break;
-                        }
-                        let Some((start, _)) = self.span(pos - 1, unit)? else {
+                        };
+                        let Some((start, _)) = self.span(before, unit)? else {
                             break;
                         };
                         pos = start;
-                        moved -= 1;
+                        moved = moved.saturating_sub(1);
                     }
                 }
                 Ok(Some((pos, moved)))
@@ -683,7 +708,7 @@ impl TextSource for EditText {
     }
 
     fn offset_in(&mut self, unit: &Unit<u32>, at: &u32) -> TextResult<usize> {
-        Ok((at.saturating_sub(unit.start) as usize).min(unit.text.len()))
+        Ok(widen(at.saturating_sub(unit.start)).min(unit.text.len()))
     }
 
     fn advance(&mut self, from: &u32, prefix: &[u16]) -> TextResult<u32> {

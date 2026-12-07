@@ -10,6 +10,22 @@
 //! cargo run -p verbatim-input-windows --example hook_echo
 //! ```
 
+// An example is a developer's tool, never shipped, held to the test
+// code's rules (`docs/design/lints-and-unsafe.md`, section 1).
+#![allow(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
+
 #[cfg(windows)]
 fn main() {
     use std::time::{Duration, Instant};

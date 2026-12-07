@@ -34,6 +34,7 @@ use verbatim_model::{CallKind, Rect};
 
 use crate::com::{CHILDID_SELF, child_variant};
 use verbatim_win32::calls::count;
+use verbatim_win32::window::handle_value;
 
 /// The most children [`Accessible::children`] asks for in one call, far
 /// more than any real container presents at once.
@@ -79,7 +80,7 @@ impl Accessible {
         // stale or invalid address makes it fail rather than misbehave.
         unsafe {
             AccessibleObjectFromEvent(
-                HWND(hwnd as *mut c_void),
+                verbatim_win32::window::hwnd(hwnd),
                 id_object.cast_unsigned(),
                 id_child.cast_unsigned(),
                 &raw mut object,
@@ -105,7 +106,7 @@ impl Accessible {
         // invalid handle makes the call fail.
         unsafe {
             AccessibleObjectFromWindow(
-                HWND(hwnd as *mut c_void),
+                verbatim_win32::window::hwnd(hwnd),
                 OBJID_CLIENT.0.cast_unsigned(),
                 &IAccessible::IID,
                 (&raw mut object).cast::<*mut c_void>(),
@@ -144,7 +145,7 @@ impl Accessible {
         self.object
             .cast::<IUnknown>()
             .ok()
-            .map(|unknown| unknown.as_raw() as usize)
+            .map(|unknown| unknown.as_raw().addr())
     }
 
     /// `accName`, or `None` when the read fails.
@@ -293,8 +294,9 @@ impl Accessible {
         // `VARIANT`s, which the call fills no further than its length, and
         // `obtained` a local it writes the count to.
         unsafe { AccessibleChildren(&self.object, 0, &mut buffer, &raw mut obtained) }?;
-        let obtained = usize::try_from(obtained).unwrap_or(0).min(buffer.len());
-        Ok(buffer[..obtained].iter().map(related).collect())
+        let obtained = usize::try_from(obtained).unwrap_or(0);
+        buffer.truncate(obtained);
+        Ok(buffer.iter().map(related).collect())
     }
 
     /// `accNavigate` in the MSAA direction `navdir`, from this child id.
@@ -333,7 +335,7 @@ impl Accessible {
         // SAFETY: a live interface and a local out-parameter, read only on
         // success.
         unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }.ok()?;
-        (!hwnd.0.is_null()).then_some(hwnd.0 as isize)
+        (!hwnd.0.is_null()).then_some(handle_value(hwnd))
     }
 
     /// The object's MSAA identity string for this child id
@@ -410,7 +412,7 @@ impl Accessible {
         // SAFETY: as in `from_event`.
         unsafe {
             AccessibleObjectFromEvent(
-                HWND(hwnd as *mut c_void),
+                verbatim_win32::window::hwnd(hwnd),
                 id_object.cast_unsigned(),
                 id_child.cast_unsigned(),
                 &raw mut object,
@@ -505,7 +507,7 @@ impl Accessible {
         count(CallKind::Msaa)?;
         // SAFETY: as in `window`.
         unsafe { WindowFromAccessibleObject(&self.object, Some(&raw mut hwnd)) }?;
-        Ok((!hwnd.0.is_null()).then_some(hwnd.0 as isize))
+        Ok((!hwnd.0.is_null()).then_some(handle_value(hwnd)))
     }
 
     /// Gives this child id the keyboard focus (`accSelect` with
@@ -561,7 +563,11 @@ pub(crate) fn decompose(identity: &[u8]) -> Option<(isize, i32, i32)> {
         )
     }
     .ok()?;
-    Some((hwnd.0 as isize, object.cast_signed(), child.cast_signed()))
+    Some((
+        handle_value(hwnd),
+        object.cast_signed(),
+        child.cast_signed(),
+    ))
 }
 
 /// What an MSAA method that names another object answered (`accNavigate`,

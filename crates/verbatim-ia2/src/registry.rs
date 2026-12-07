@@ -290,7 +290,11 @@ impl NodeIdRegistry {
         let Some(&id) = inner.by_key.get(&key) else {
             return Found::Nothing;
         };
-        let node = &inner.nodes[&id];
+        // As for an object above, a key whose node is not kept finds
+        // nothing.
+        let Some(node) = inner.nodes.get(&id) else {
+            return Found::Nothing;
+        };
         let role = match &node.issued {
             Issued::Window => None,
             Issued::Object { role, .. } => Some(*role),

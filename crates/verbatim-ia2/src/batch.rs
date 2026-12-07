@@ -7,6 +7,11 @@
 //! backend a reached object is read through, and a node MSAA does not list
 //! the children of, it resolves ([`Resolve`]).
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "deleted with the old outpost, never wrapped under `Platform` (docs/roadmap/skeleton.md, \"Replaced and removed\")"
+)]
+
 use verbatim_model::batch::{Op, Relation, Walk};
 use verbatim_model::matcher::Matcher;
 use verbatim_model::property::{PropertyAnswer, PropertyId, PropertyValue, PropertyValues};
