@@ -141,29 +141,27 @@ impl Timelines<ElementId, Option<Element>> {
     /// going, stays unread, a miss.
     fn answer_unread(&mut self) {
         for timeline in self.0.values_mut() {
-            let mut order: Vec<usize> = (0..timeline.0.len()).collect();
-            order.sort_by_key(|place| (timeline.0[*place].0.1, *place));
-            for pair in order.windows(2) {
-                let [prior, place] = [pair[0], pair[1]];
-                let Some(prior) = timeline.0[prior].1.as_ref() else {
-                    continue;
+            // By when each read ended; a stable sort keeps the timeline's
+            // order among reads that ended together.
+            let mut by_end: Vec<_> = timeline.0.iter_mut().collect();
+            by_end.sort_by_key(|entry| entry.0.1);
+            let mut rest = by_end.as_mut_slice();
+            while let Some((prior, after)) = rest.split_first_mut() {
+                let Some(place) = after.first_mut() else {
+                    break;
                 };
-                let found: Vec<_> = timeline.0[place]
-                    .1
-                    .as_ref()
-                    .map_or_else(Vec::new, |element| {
-                        let unread = element.unread.iter();
-                        let found = unread.filter_map(|name| {
-                            Some((name.clone(), prior.props.get(name)?.clone()))
-                        });
-                        found.collect()
-                    });
-                if let Some(element) = timeline.0[place].1.as_mut() {
+                if let (Some(prior), Some(element)) = (prior.1.as_ref(), place.1.as_mut()) {
+                    let found: Vec<_> = element
+                        .unread
+                        .iter()
+                        .filter_map(|name| Some((name.clone(), prior.props.get(name)?.clone())))
+                        .collect();
                     element
                         .unread
                         .retain(|name| !found.iter().any(|(read, _)| read == name));
                     element.props.extend(found);
                 }
+                rest = after;
             }
         }
     }
