@@ -437,24 +437,21 @@ impl World {
         }
     }
 
-    /// Whether `at` is in a step that the recorder read nothing in
-    /// ([`Step::reads_nothing`]), or follows it, before the recorder's read
-    /// at its end began ([`Resumed`](crate::format::Resumed)): what the step's events changed is
-    /// known only from that read. A thing that read found unchanged has no
-    /// line of it, and its read before the step answers from then on. A
-    /// step with no such read held to the recording's end.
+    /// Whether `at` is after the start of a step that the recorder read
+    /// nothing in ([`Step::reads_nothing`]) and before the recorder's read at
+    /// its end began ([`Resumed`](crate::format::Resumed)), in that step or
+    /// in the next, which the driver can begin before that read does: what
+    /// the step's events changed is known only from that read. A thing that
+    /// read found unchanged has no line of it, and its read before the step
+    /// answers from then on. A step with no such read held to the
+    /// recording's end.
     pub(crate) fn held(&self, at: WorldTime) -> bool {
         let begun = &self.script[..self.script.partition_point(|entry| entry.0 <= at)];
-        let step = begun.iter().rev().find_map(|(_, what)| match what {
-            What::Step(step) => Some(step),
+        let mut held = begun.iter().filter_map(|(_, what)| match what {
+            What::Step(step) if step.reads_nothing() => Some(self.resumed.get(&step.n)),
             _ => None,
         });
-        let Some(step) = step.filter(|step| step.reads_nothing()) else {
-            return false;
-        };
-        self.resumed
-            .get(&step.n)
-            .is_none_or(|resumed| at < *resumed)
+        held.any(|resumed| resumed.is_none_or(|resumed| at < *resumed))
     }
 
     /// Each read at a step's end is of a step that read nothing, and begins

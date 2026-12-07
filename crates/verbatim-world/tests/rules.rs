@@ -609,6 +609,26 @@ fn a_line_written_between_a_held_steps_end_and_its_read_is_not_that_read() {
     assert_eq!(name(&mut server, 710), json!({"Ok": {"text": "b"}}));
 }
 
+/// The driver begins the next step 24 µs after a held step's `end`, and the
+/// recorder's read at that end can begin after it: what the held step
+/// changed stays stale until that read, in the next step too.
+#[test]
+fn a_held_step_holds_until_its_read_once_the_next_step_has_begun() {
+    let [hold, end] = held_step();
+    let lines = [
+        element(100, 110, "a"),
+        hold,
+        event(400, "box"),
+        end,
+        step(714, 2, "handled"),
+        resumed(790),
+        element(790, 800, "b"),
+    ];
+    let mut server = open(&lines);
+    assert_eq!(name(&mut server, 740), json!({"Err": {"miss": "stale"}}));
+    assert_eq!(name(&mut server, 800), json!({"Ok": {"text": "b"}}));
+}
+
 /// A step that held a key and has no read at its end held to the
 /// recording's end; a `resumed` line of a step that held no key is refused.
 #[test]
