@@ -1136,13 +1136,18 @@ fn notepad_carets_steps_say_nvdas_speech_with_verbatims_own_commands() {
 
 /// Core asks the provider probe of Notepad's document window at its MSAA
 /// focus event, and the readers read it from the window alone, as NVDA's
-/// `isUIAWindow` does: the recording holds no MSAA object of a window with
-/// a provider, and the replay misses nothing.
+/// `isUIAWindow` does: Core takes a probe's answer, the recording holds no
+/// MSAA object of a window with a provider, and the replay misses nothing.
 #[test]
 fn notepad_carets_provider_probe_reads_no_msaa_object() {
     for world in [CARET, CARET_AGAIN] {
         let mut replay = replay(world);
         while replay.release().is_some() {}
+        let probed = replay
+            .trace
+            .iter()
+            .any(|line| line.contains("Core takes") && line.contains("Probe(Probe {"));
+        assert!(probed, "Core took no probe's answer");
         let misses = replay.misses();
         assert!(misses.is_empty(), "{misses:?}");
     }
