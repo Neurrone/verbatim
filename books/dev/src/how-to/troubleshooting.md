@@ -152,6 +152,21 @@ crashed process until its dump is written, so the dump is complete when
 the suite sees the exit. A machine set up before outpost dumps became
 full ones needs the script run again.
 
+**Stacks of a hung process.** Write a dump and read the stacks from it:
+`cdb -pv -p <pid> -c ".dump /ma <file>; qd"`, then `cdb -z <file>` with
+the symbol server. Never run commands or load symbols while attached to a
+live process: a `-pv` attach suspends every thread of the process until
+it detaches, and one left loading symbols froze the desktop's shell for
+two minutes (2026-12-07). `dwm.exe` runs under its own account, so
+dumping it needs an elevated debugger.
+
+**A parked session that blocks.** After `cargo xtask park` on this
+virtual machine, whose console uses QEMU's QXL display-only driver, the
+session was reported blocked by the Local Session Manager for the whole
+time it was parked; File Explorer hung creating its title bar, waiting
+on `dwm.exe`, and a restarted Explorer hung at once (2026-12-07). Signing
+the session out from the Remote Desktop prompt cleared it.
+
 **Counting outpost crashes.** After each scenario the suite writes a line
 to stderr, for passing and failing scenarios alike, naming each outpost
 crash it saw, with its pid, its exit code (the exception code, such as
