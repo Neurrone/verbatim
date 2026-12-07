@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use verbatim_capture::clock::Clock;
+use verbatim_capture::elements::{Found, Tree};
 use verbatim_capture::names;
 use verbatim_capture::uia::{Sink, Uia, listen};
 use verbatim_world::format::Value;
@@ -37,6 +38,24 @@ fn the_desktops_element_is_read_by_the_list_and_nvdas_events_can_be_asked_for() 
         .values()
         .chain(uia.custom_annotations.values());
     assert!(given.clone().all(|id| *id > 0), "{given:?}");
+    // With its children, which are the session's top-level windows: it is
+    // read whole, they without what is not asked of a child.
+    let read = uia
+        .read(&root.node, true)
+        .expect("the desktop with its children");
+    let keys = |found: &Found<_>| -> BTreeSet<String> { found.props.keys().cloned().collect() };
+    assert_eq!(keys(&read), keys(&root));
+    let children = read.children.expect("its children");
+    assert!(!children.is_empty(), "the session has top-level windows");
+    let mut narrow = keys(&root);
+    narrow.retain(|name| !names::NOT_OF_SIBLINGS.contains(&name.as_str()));
+    assert_eq!(
+        narrow.len() + names::NOT_OF_SIBLINGS.len(),
+        root.props.len()
+    );
+    for child in &children {
+        assert_eq!(keys(child), narrow, "{:?}", child.id);
+    }
     let sink: Sink = std::sync::Arc::new(|_| ());
     listen(&mut uia, clock, sink).expect("NVDA's events");
     uia.stop().expect("the events taken back");

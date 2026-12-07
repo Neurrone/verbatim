@@ -15,9 +15,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, CUIAutomationRegistrar, IUIAutomation6, IUIAutomationCacheRequest,
-    IUIAutomationElement, IUIAutomationRegistrar, IUIAutomationTreeWalker, TreeScope,
-    TreeScope_Children, TreeScope_Element, UIA_E_ELEMENTNOTAVAILABLE, UIA_PROPERTY_ID,
-    UIAutomationPropertyInfo, UIAutomationType_Int, UIAutomationType_String,
+    IUIAutomationElement, IUIAutomationRegistrar, IUIAutomationTreeWalker, TreeScope_Children,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_PROPERTY_ID, UIAutomationPropertyInfo, UIAutomationType_Int,
+    UIAutomationType_String,
 };
 use windows::core::{Error, GUID, Result, w};
 
@@ -50,7 +50,8 @@ pub struct Uia {
     /// Asks for an element with the properties read ([`names::READ`] and
     /// [`names::RELATIONS`]).
     one: IUIAutomationCacheRequest,
-    /// Asks for its children too, in the raw view.
+    /// Asks for an element's children alone, in the raw view, with what is
+    /// asked of a child (`siblings`).
     children: IUIAutomationCacheRequest,
     /// Asks for what comes with each event ([`names::EVENT_CACHE`]).
     base: IUIAutomationCacheRequest,
@@ -58,6 +59,8 @@ pub struct Uia {
     properties: Vec<(UIA_PROPERTY_ID, String)>,
     /// Those `one` asks for.
     read: Vec<(UIA_PROPERTY_ID, String)>,
+    /// Those `children` asks for: `read` but [`names::NOT_OF_SIBLINGS`].
+    siblings: Vec<(UIA_PROPERTY_ID, String)>,
     /// Those `base` asks for.
     cached: Vec<(UIA_PROPERTY_ID, String)>,
     /// The events asked for of the focus, once the events are.
@@ -107,17 +110,19 @@ impl Uia {
             .collect();
         let read: Vec<_> = among(&read).into_iter().chain(own).collect();
         let cached = among(&names::EVENT_CACHE);
+        let siblings = read.iter().cloned();
+        let siblings =
+            siblings.filter(|(_, name)| !names::NOT_OF_SIBLINGS.contains(&name.as_str()));
+        let siblings: Vec<_> = siblings.collect();
         let one = request(&client, &read)?;
         let base = request(&client, &cached)?;
-        // SAFETY: as above.
-        let children = unsafe { one.Clone() }?;
+        let children = request(&client, &siblings)?;
         // SAFETY: as above.
         let raw = unsafe { client.RawViewCondition() }?;
         // SAFETY: as above, with a live condition.
         unsafe { children.SetTreeFilter(&raw) }?;
-        let both = TreeScope(TreeScope_Element.0 | TreeScope_Children.0);
         // SAFETY: as above.
-        unsafe { children.SetTreeScope(both) }?;
+        unsafe { children.SetTreeScope(TreeScope_Children) }?;
         let annotations = ANNOTATIONS.iter().map(|guid| {
             let registered = CoreAutomationRegistrar::RegisterAnnotationType(*guid)?;
             Ok((name(guid), registered.LocalId))
@@ -130,6 +135,7 @@ impl Uia {
             base,
             properties,
             read,
+            siblings,
             cached,
             listening: None,
             clock,
@@ -157,7 +163,7 @@ impl Uia {
         let began = self.clock.now();
         // SAFETY: a call on the live client with a live request.
         let root = unsafe { self.client.GetRootElementBuildCache(&self.one) };
-        self.found(began, root, false)
+        self.found(began, root)
     }
 
     /// An event, with its sender as it arrived.
@@ -171,7 +177,7 @@ impl Uia {
     ) -> std::result::Result<Arrival<IUIAutomationElement>, String> {
         let sender = raised.sender.resolve();
         let sender = sender.map_err(|error| format!("an event's sender was lost: {error}"))?;
-        let found = self.found_with(&self.cached, raised.t, Ok(sender), false);
+        let found = self.found_with(&self.cached, raised.t, Ok(sender));
         Ok(Arrival::Uia {
             t: raised.t,
             signal: raised.signal,
@@ -179,14 +185,14 @@ impl Uia {
         })
     }
 
-    /// What a read found, with the properties read in its cache.
+    /// What a read found, with the properties read in its cache, without
+    /// its children.
     fn found(
         &self,
         began: WorldTime,
         read: Result<IUIAutomationElement>,
-        children: bool,
     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
-        self.found_with(&self.read, began, read, children)
+        self.found_with(&self.read, began, read)
     }
 
     /// The same, with these properties in its cache.
@@ -195,7 +201,6 @@ impl Uia {
         properties: &[(UIA_PROPERTY_ID, String)],
         began: WorldTime,
         read: Result<IUIAutomationElement>,
-        children: bool,
     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
         let ended = self.clock.now();
         let element = read.map_err(|error| {
@@ -231,18 +236,15 @@ impl Uia {
             runtime_id,
             props: props.collect(),
             named: names,
-            children: if children {
-                self.cached_children(began, &element)
-            } else {
-                None
-            },
+            children: None,
             node: element,
             began,
             ended,
         })
     }
 
-    /// The children read with an element, none when they cannot be had.
+    /// The children read with an element by `children`, none when they
+    /// cannot be had.
     fn cached_children(
         &self,
         began: WorldTime,
@@ -260,7 +262,7 @@ impl Uia {
         let children = (0..length).map(|index| {
             // SAFETY: as above, with an index inside it.
             let child = unsafe { array.GetElement(index) };
-            self.found(began, child, false).ok()
+            self.found_with(&self.siblings, began, child).ok()
         });
         children.collect()
     }
@@ -275,11 +277,24 @@ impl Tree for Uia {
         node: &IUIAutomationElement,
         children: bool,
     ) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
-        let request = if children { &self.children } else { &self.one };
         let began = self.clock.now();
         // SAFETY: a call on a live element with a live request.
-        let read = unsafe { node.BuildUpdatedCache(request) };
-        self.found(began, read, children)
+        let read = unsafe { node.BuildUpdatedCache(&self.one) };
+        let mut found = self.found(began, read)?;
+        if children {
+            found.children = self.children(node);
+        }
+        Ok(found)
+    }
+
+    fn children(
+        &mut self,
+        node: &IUIAutomationElement,
+    ) -> Option<Vec<Found<IUIAutomationElement>>> {
+        let began = self.clock.now();
+        // SAFETY: a call on a live element with a live request.
+        let read = unsafe { node.BuildUpdatedCache(&self.children) }.ok()?;
+        self.cached_children(began, &read)
     }
 
     fn parent(
@@ -289,14 +304,16 @@ impl Tree for Uia {
         let began = self.clock.now();
         // SAFETY: as above.
         let parent = unsafe { self.walker.GetParentElementBuildCache(node, &self.one) };
-        self.found(began, parent, false)
+        self.found(began, parent)
     }
 
     fn focused(&mut self) -> std::result::Result<Found<IUIAutomationElement>, Failure> {
         let began = self.clock.now();
         // SAFETY: a call on the live client with a live request.
-        let focused = unsafe { self.client.GetFocusedElementBuildCache(&self.children) };
-        self.found(began, focused, true)
+        let focused = unsafe { self.client.GetFocusedElementBuildCache(&self.one) };
+        let mut found = self.found(began, focused)?;
+        found.children = self.children(&found.node.clone());
+        Ok(found)
     }
 
     fn of_window(
@@ -307,7 +324,7 @@ impl Tree for Uia {
         let began = self.clock.now();
         // SAFETY: as above; any handle is tolerated, failing.
         let element = unsafe { self.client.ElementFromHandleBuildCache(hwnd, &self.one) };
-        self.found(began, element, false)
+        self.found(began, element)
     }
 
     fn text(&mut self, node: &IUIAutomationElement) -> Option<UiaText> {

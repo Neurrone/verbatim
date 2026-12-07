@@ -7,6 +7,7 @@ use verbatim_world::format::{ElementId, Hwnd, Line, Property, Value, WorldTime};
 use verbatim_world::{Access, Condition, Refusal, Server, SimTime, Walk, Why, World};
 
 use super::{Cause, Elements, Failure, Found, Tree};
+use crate::names;
 use crate::testing::{Time, world};
 use crate::text::tests as text;
 
@@ -81,6 +82,7 @@ impl Fake {
         let mut props = BTreeMap::from([
             ("Name".to_owned(), both(Value::Text(name.to_owned()))),
             ("IsControlElement".to_owned(), both(Value::Bool(true))),
+            ("IsOffscreen".to_owned(), both(Value::Bool(false))),
             (
                 "IsTextPatternAvailable".to_owned(),
                 both(Value::Bool(self.texts.contains_key(id))),
@@ -105,8 +107,6 @@ impl Fake {
         }
         let dialog = Value::Bool(self.dialogs.contains(&id));
         props.insert("IsDialog".to_owned(), both(dialog));
-        let inside: Vec<_> = self.tree.iter().filter(|one| one.1 == id).collect();
-        let inside: Vec<_> = inside.into_iter().map(|one| one.0).collect();
         Found {
             node: id,
             id: self.by_runtime_id(id),
@@ -118,11 +118,28 @@ impl Fake {
                 .collect(),
             began: self.time.now(),
             ended: self.time.now(),
-            children: children.then(|| {
-                let found = inside.into_iter().map(|child| self.found(child, false));
-                found.collect()
-            }),
+            children: children.then(|| self.inside(id)),
         }
+    }
+
+    /// The children of `id`, as a children list reads them.
+    fn inside(&mut self, id: &str) -> Vec<Found<&'static str>> {
+        let inside = self.tree.iter().filter(|one| one.1 == id).map(|one| one.0);
+        let inside: Vec<_> = inside.collect();
+        inside
+            .into_iter()
+            .map(|child| self.sibling(child))
+            .collect()
+    }
+
+    /// An element as a children list reads it, without
+    /// [`names::NOT_OF_SIBLINGS`].
+    fn sibling(&mut self, id: &str) -> Found<&'static str> {
+        let mut found = self.found(id, false);
+        found
+            .props
+            .retain(|name, _| !names::NOT_OF_SIBLINGS.contains(&name.as_str()));
+        found
     }
 }
 
@@ -147,6 +164,11 @@ impl Tree for Fake {
             return Err(Failure::Gone(self.time.now()));
         }
         Ok(self.found(node, children))
+    }
+
+    fn children(&mut self, node: &&'static str) -> Option<Vec<Found<&'static str>>> {
+        assert!(*node != "desktop", "every application is asked");
+        Some(self.inside(node))
     }
 
     fn parent(&mut self, node: &&'static str) -> Result<Found<&'static str>, Failure> {
@@ -383,9 +405,9 @@ fn an_ancestor_that_changed_is_read_without_its_children() {
     let before = fake.reads;
     lines.extend(elements.read(&mut fake, &cause(300, &["b"])).lines);
     // b with its child as the sender and as the focus, the list alone and
-    // again with its three, the folder alone and once more for its new
-    // name, which could be another element's, and the desktop.
-    assert_eq!(fake.reads - before, 2 + 2 + 1 + 4 + 2 + 1);
+    // its three, the folder alone and once more for its new name, which
+    // could be another element's, and the desktop.
+    assert_eq!(fake.reads - before, 2 + 2 + 1 + 3 + 2 + 1);
     let mut server = Server::new(world(elements.defaults(), &lines));
     let folder = named("folder");
     let mut first = |t| server.walk(SimTime(t), folder.clone(), Walk::FirstChild, Condition::All);
@@ -497,4 +519,64 @@ fn a_read_takes_as_long_as_its_calls_did() {
     let mut server = Server::new(world(elements.defaults(), &lines));
     let ends = server.element_read_ends(SimTime(50), named("b"));
     assert!(ends.as_ref().is_ok_and(|ends| ends.0 < 60), "{ends:?}");
+}
+
+/// The focus, read whole, comes again in its parent's children, which are
+/// read without `IsOffscreen`: the narrower read leaves the fuller one in
+/// force unless it says something the fuller one does not.
+#[test]
+fn a_childs_read_replaces_a_whole_read_only_when_it_changed() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let mut lines = elements.read(&mut fake, &cause(50, &[])).lines;
+    fake.time.0.set(200);
+    lines.extend(elements.read(&mut fake, &unmoved(200, &["list"])).lines);
+    fake.tree[6].2 = "renamed";
+    fake.time.0.set(300);
+    lines.extend(elements.read(&mut fake, &unmoved(300, &["list"])).lines);
+    let mut server = Server::new(world(elements.defaults(), &lines));
+    let mut read =
+        |t, name: &str| server.property(SimTime(t), named("b"), name.to_owned(), Access::Plain);
+    assert_eq!(read(250, "IsOffscreen"), Ok(Value::Bool(false)));
+    assert_eq!(read(250, "Name"), Ok(Value::Text("b.txt".to_owned())));
+    assert_eq!(read(300, "Name"), Ok(Value::Text("renamed".to_owned())));
+    let offscreen = read(300, "IsOffscreen");
+    assert_eq!(offscreen, Err(Refusal::Miss(Why::PropertyNotRecorded)));
+}
+
+/// A value that became the header's default is left out of a line, which
+/// still says it.
+#[test]
+fn a_childs_read_of_a_value_that_became_a_default_replaces_a_whole_read() {
+    let mut fake = desktop();
+    fake.texts.insert("b", text::fake("a line"));
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let mut lines = elements.read(&mut fake, &cause(50, &[])).lines;
+    fake.texts.remove("b");
+    fake.time.0.set(200);
+    lines.extend(elements.read(&mut fake, &unmoved(200, &["list"])).lines);
+    let mut server = Server::new(world(elements.defaults(), &lines));
+    let mut text = |t| server.pattern(SimTime(t), named("b"), "Text".to_owned());
+    assert_eq!(text(150), Ok(true));
+    assert_eq!(text(250), Ok(false));
+}
+
+/// The focused window's element is read at the turn after a later sender
+/// was read whole; the world answers the read that ended last, so the
+/// sender's read as a child there is not written.
+#[test]
+fn a_childs_read_dated_before_a_whole_read_made_earlier_is_not_written() {
+    let mut fake = desktop();
+    let mut elements = Elements::new(&fake.found("desktop", false));
+    let both = Cause {
+        turned: Some(WorldTime(50)),
+        ..cause(80, &["c"])
+    };
+    let mut lines = elements.read(&mut fake, &both).lines;
+    fake.window = "a";
+    lines.extend(elements.focused(&mut fake, WorldTime(50), Hwnd(9)).lines);
+    let mut server = Server::new(world(elements.defaults(), &lines));
+    let name = "IsOffscreen".to_owned();
+    let offscreen = server.property(SimTime(100), named("c"), name, Access::Plain);
+    assert_eq!(offscreen, Ok(Value::Bool(false)));
 }

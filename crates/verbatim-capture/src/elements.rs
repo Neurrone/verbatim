@@ -6,7 +6,9 @@
 //! same way, only when the focus or the foreground moved; a dialog's
 //! children in the focus's chain, as NVDA's dialog text walks them; and
 //! what the sender's and the focus's relations name. Every one with the
-//! properties read ([`names::READ`] and [`names::RELATIONS`]).
+//! properties read ([`names::READ`] and [`names::RELATIONS`]), but an element
+//! read only in a children list, which is read without
+//! [`names::NOT_OF_SIBLINGS`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -123,12 +125,18 @@ pub trait Tree {
     /// An element's text.
     type Text: Provider<Node = Self::Node>;
 
-    /// The element again, with its children for `children`.
+    /// The element again, with every property read, and with its children
+    /// for `children`, read as [`Tree::children`] reads them: two calls.
     ///
     /// # Errors
     ///
     /// When there is no answer.
     fn read(&mut self, node: &Self::Node, children: bool) -> Result<Found<Self::Node>, Failure>;
+
+    /// The element's children in the raw view, each with every property
+    /// read but [`names::NOT_OF_SIBLINGS`], none when they cannot be had.
+    /// One call.
+    fn children(&mut self, node: &Self::Node) -> Option<Vec<Found<Self::Node>>>;
 
     /// The element's parent in the raw view.
     ///
@@ -137,7 +145,7 @@ pub trait Tree {
     /// When there is none to read.
     fn parent(&mut self, node: &Self::Node) -> Result<Found<Self::Node>, Failure>;
 
-    /// The focused element, with its children.
+    /// The focused element, with its children, as [`Tree::read`] reads them.
     ///
     /// # Errors
     ///
@@ -720,19 +728,25 @@ impl<'a, T: Tree> Round<'a, T> {
         if !nearest || had || parent.id == self.elements.root {
             return parent;
         }
-        self.again(&parent.id, &parent.node, t).unwrap_or(parent)
+        self.with_children(parent, t)
     }
 
-    /// An element read again, with its children.
-    fn again(&mut self, id: &ElementId, node: &T::Node, t: WorldTime) -> Option<Found<T::Node>> {
-        let mut again = self.tree.read(node, true).ok()?;
-        self.name(t, &mut again, &id.0);
-        Some(again)
+    /// `found`, which was just read whole, with its children.
+    fn with_children(&mut self, mut found: Found<T::Node>, t: WorldTime) -> Found<T::Node> {
+        found.children = self.tree.children(&found.node);
+        for (place, child) in found.children.iter_mut().flatten().enumerate() {
+            let otherwise = format!("{} child {place}", found.id.0);
+            self.elements.name(self.tree, t, child, &otherwise);
+        }
+        found
     }
 
     /// Writes `found` and the children read with it.
     fn write(&mut self, found: Found<T::Node>, parent: &Link<ElementId>, t: WorldTime) {
         let children = found.children.as_deref().unwrap_or_default();
+        // Every property the read asked for, before the header's defaults
+        // are taken out.
+        let asked: Vec<String> = found.props.keys().cloned().collect();
         let element = Element {
             t0: t,
             began: Some(found.began),
@@ -752,10 +766,21 @@ impl<'a, T: Tree> Round<'a, T> {
         // A line answers alone, so one read without its children leaves
         // them unrecorded from then on: they are read again only where the
         // policy reads children, never because an earlier read had them
-        // (Claude, 2026-12-07).
-        let now = self.elements.last.at(&element.id, t);
-        let now = now.and_then(Option::as_ref);
-        if now.is_none_or(|last| says_more(&element, last)) {
+        // (Claude, 2026-12-07). A read that did not ask for a property says
+        // nothing of it, so a child's read, which does not ask for
+        // `names::NOT_OF_SIBLINGS`, never replaces a whole read it does not
+        // contradict: neither the one in force at `t` nor, since the world
+        // answers the read that ended last, one made earlier and dated after
+        // `t` (Claude, 2026-12-07).
+        let more = |last: Option<&Option<Element>>| {
+            let last = last.and_then(Option::as_ref);
+            last.is_none_or(|last| says_more(&element, last, &asked))
+        };
+        let narrow = names::NOT_OF_SIBLINGS
+            .iter()
+            .any(|name| !asked.iter().any(|one| one == name));
+        let last = &self.elements.last;
+        if more(last.at(&element.id, t)) && (!narrow || more(last.last(&element.id))) {
             let written = Some(element.clone());
             self.elements.last.say(found.id.clone(), t, written);
             self.elements.lines.push(Line::Element(Box::new(element)));
@@ -770,11 +795,14 @@ impl<'a, T: Tree> Round<'a, T> {
     }
 }
 
-/// Whether a read says what the last one written does not. A line answers
-/// alone, so one that only leaves out the parent or the children would take
-/// them from the world.
-fn says_more(new: &Element, last: &Element) -> bool {
-    new.props != last.props
+/// Whether a read that `asked` for these properties says what the last one
+/// written does not. A line answers alone, so one that only leaves out the
+/// parent or the children would take them from the world; a property it did
+/// not ask for it says nothing of.
+fn says_more(new: &Element, last: &Element, asked: &[String]) -> bool {
+    asked
+        .iter()
+        .any(|name| new.props.get(name) != last.props.get(name))
         || new.of != last.of
         || (new.raw_parent != Link::Unrecorded && new.raw_parent != last.raw_parent)
         || (new.raw_children.complete && new.raw_children != last.raw_children)

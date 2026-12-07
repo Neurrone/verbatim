@@ -246,6 +246,12 @@ pub const READ: [&str; 44] = [
     "RangeValueValue",
 ];
 
+/// The properties of [`READ`] not asked of an element that comes only in a
+/// children list. The first `IsOffscreen` of the Open dialog's title bar
+/// held Notepad's thread 1.6 to 2.0 s, and NVDA, beside the recorder,
+/// with it; NVDA never asked for it there (Claude, 2026-12-07).
+pub const NOT_OF_SIBLINGS: [&str; 1] = ["IsOffscreen"];
+
 /// Every property whose value is an element or a list of elements: what an
 /// element's relations name, whose targets are read with the sender and
 /// the focus (Dickson, 2026-12-03). Read with [`READ`], so that a target is
