@@ -302,6 +302,34 @@ pub enum UiaConversion {
 }
 
 impl UiaConversion {
+    /// The kind of value it gives, which its entry's kind must be.
+    #[must_use]
+    pub const fn gives(self) -> ValueKind {
+        match self {
+            Self::Text
+            | Self::FirstText
+            | Self::Shortcut
+            | Self::NearestWindowClass
+            | Self::ParentAutomationId => ValueKind::Text,
+            Self::ControlTypeToRole => ValueKind::Role,
+            Self::States => ValueKind::States,
+            Self::Count => ValueKind::Count,
+            Self::Flag
+            | Self::ValueFromSelection
+            | Self::Suggestions
+            | Self::NearestWindowShown
+            | Self::ControlAndContent => ValueKind::Flag,
+            Self::Rect => ValueKind::Rect,
+            Self::Window | Self::WinFormsComboBoxList => ValueKind::Window,
+            Self::Process => ValueKind::Process,
+            Self::RuntimeId => ValueKind::RuntimeId,
+            Self::Number => ValueKind::Number,
+            Self::Cell => ValueKind::Cell,
+            Self::TableCounts => ValueKind::TableCounts,
+            Self::TextSummary => ValueKind::TextSummary,
+        }
+    }
+
     /// Whether the read can find no value while its element is there:
     /// false for a read of the nearest window's facts from Windows, absent
     /// only when that window is gone (`docs/design/rewrite/scenarios.md`,
@@ -364,6 +392,28 @@ pub enum WindowRead {
 }
 
 impl MsaaRead {
+    /// The kind of value it gives, which its entry's kind must be.
+    #[must_use]
+    pub const fn gives(self) -> ValueKind {
+        match self {
+            Self::Name
+            | Self::Value
+            | Self::Description
+            | Self::KeyboardShortcut
+            | Self::OfWindow(WindowRead::Class) => ValueKind::Text,
+            Self::Role => ValueKind::Role,
+            Self::State => ValueKind::States,
+            Self::Location => ValueKind::Rect,
+            Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
+            Self::OfWindow(WindowRead::Process) => ValueKind::Process,
+            Self::OfWindow(WindowRead::Shown) | Self::FocusedWithin => ValueKind::Flag,
+            Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
+            Self::TextSummary => ValueKind::TextSummary,
+            Self::TreeViewChildCount => ValueKind::Count,
+            Self::Address => ValueKind::MsaaAddress,
+        }
+    }
+
     /// Whether the read can find no value while its object is there: false
     /// for a read of the object's window from Windows or of the ids it was
     /// reached at, so that each is absent only when its object or window is
@@ -1592,6 +1642,22 @@ macro_rules! property_set {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each entry's kind is the kind each of its reads gives, so that no
+    /// answer for it is malformed by the table itself.
+    #[test]
+    fn every_entry_is_of_the_kind_its_reads_give() {
+        let mismatched: Vec<_> = PROPERTIES
+            .iter()
+            .filter(|entry| {
+                let uia = entry.uia.is_some_and(|uia| uia.conversion.gives() != entry.kind);
+                let msaa = entry.msaa.is_some_and(|msaa| msaa.gives() != entry.kind);
+                uia || msaa
+            })
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(mismatched, [""; 0]);
+    }
 
     crate::property_set! {
         /// A set for the tests.
