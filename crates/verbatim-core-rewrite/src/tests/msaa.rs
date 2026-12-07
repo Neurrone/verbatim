@@ -461,13 +461,11 @@ fn a_verdict_stands_from_its_probes_start() {
     );
 }
 
-/// A verdict that ends while a UI Automation focus's read waits is judged
-/// again at the job's turn after the wait, from Core's record, not carried
-/// across it (`docs/design/rewrite/design.md`, "Core's queue and its async
-/// rules", rule 4): with none standing then, the tell's own probe judges the
-/// focus native, and it is committed.
+/// A verdict that ends while a UI Automation focus's read waits judged the
+/// focus native at the job's first turn: the job's decision stands across
+/// the wait, and the focus is committed.
 #[test]
-fn a_verdict_that_ends_while_a_focus_is_read_is_judged_again_after_the_read() {
+fn a_verdict_that_ends_while_a_focus_is_read_judged_it_for_the_whole_job() {
     let (mut rig, follow) = rig();
     told_of(&mut rig, follow);
     // A verdict of UI Automation on the window, standing from 0.
@@ -495,10 +493,9 @@ fn a_verdict_that_ends_while_a_focus_is_read_is_judged_again_after_the_read() {
 }
 
 /// The same for a verdict that ends while the job asks the program for its
-/// focus, after its read: the job judges the focus again before it takes
-/// it, and with no verdict standing, the tell's own probe judges it native.
+/// focus, after its read.
 #[test]
-fn a_verdict_that_ends_while_the_programs_focus_is_asked_is_judged_again_after_it() {
+fn a_verdict_that_ends_while_the_programs_focus_is_asked_judged_it_for_the_whole_job() {
     let (mut rig, follow) = rig();
     told_of(&mut rig, follow);
     assert_eq!(
@@ -808,4 +805,62 @@ fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
     );
     assert_eq!(hears(&mut rig, 1, 1, &[2], WalkEnd::Top), ["ask 40 Read"]);
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "cut"]);
+}
+
+/// An MSAA focus judged MSAA at its job's first turn, by the verdict
+/// standing then, is taken though that verdict ends while its walk is read.
+#[test]
+fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_during_its_walk() {
+    let (mut rig, follow) = rig();
+    told_of(&mut rig, follow);
+    assert_eq!(
+        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        ["ask 40 Read"]
+    );
+    assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read Ancestors"]);
+    let taken = vec![
+        Done::Read(object(20, client(0), true)),
+        ancestry(Vec::new(), WalkEnd::Top),
+    ];
+    assert_eq!(answers(&mut rig, taken), COMMITTED);
+    rig.pass(Duration::from_millis(490)).nothing();
+    a_verdict_stands(&mut rig, follow);
+    rig.pass(Duration::from_millis(20)).nothing();
+    let taken = vec![
+        Done::Read(object(21, client(5), true)),
+        ancestry(Vec::new(), WalkEnd::Top),
+    ];
+    // The commit ends the first focus's follow.
+    assert_eq!(
+        answers(&mut rig, taken),
+        ["ask 40 Follow", "cut", "cancel 40 Withdrawn"]
+    );
+}
+
+/// A UI Automation focus judged native at its job's first turn asks the
+/// program for its focus when its completion fails, though the verdict that
+/// judged it ended while the completion waited.
+#[test]
+fn a_ui_automation_focus_whose_completion_fails_keeps_its_first_turns_judgement() {
+    let (mut rig, follow) = rig();
+    told_of(&mut rig, follow);
+    assert_eq!(
+        msaa_focus(&mut rig, follow, client(0), UNDECIDED),
+        ["ask 40 Read"]
+    );
+    provider(&mut rig, true, 0).nothing();
+    rig.pass(Duration::from_millis(480)).nothing();
+    let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
+    assert_eq!(
+        uia_tell(&mut rig, follow, 7, undecided, None),
+        ["ask Listener Read Ancestors"]
+    );
+    assert_eq!(
+        hears(&mut rig, 7, WINDOW, &[], WalkEnd::Msaa(WindowHandle(5))),
+        ["ask 40 Read Ancestors"]
+    );
+    rig.pass(Duration::from_millis(30)).nothing();
+    let malformed = Outcome::Result(Results { steps: Vec::new() });
+    assert_eq!(rig.answer(APP, malformed), ["ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 7, WINDOW), COMMITTED);
 }

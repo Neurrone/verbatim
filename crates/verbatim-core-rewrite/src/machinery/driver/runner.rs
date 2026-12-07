@@ -394,6 +394,23 @@ impl Shared {
         }
     }
 
+    /// Logs a decision the front job made at `at` after a wait, which is no
+    /// first turn's ([`Cx::decide`]).
+    #[cfg(feature = "sim")]
+    pub(in crate::machinery) fn check_decided(
+        &mut self,
+        at: &'static std::panic::Location<'static>,
+    ) {
+        let point = self
+            .core
+            .queue
+            .front()
+            .and_then(super::super::queue::Front::point);
+        if point.is_some() {
+            self.log(Decision::Defect(Defect::DecidedLate(at, point)));
+        }
+    }
+
     /// Logs what the front job, which acts, carried across its last wait.
     pub(in crate::machinery) fn log_carried(&mut self) {
         let Some(front) = self.core.queue.front_mut() else {

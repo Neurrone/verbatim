@@ -252,6 +252,8 @@ Defect::Misread.0: RequestNumber -- owner
 Defect::Fault.0: Fault -- owner
 Defect::Carried.0: &'static std::panic::Location<'static> -- owner
 Defect::Carried.1: Option<WaitPoint> -- owner
+Defect::DecidedLate.0: &'static std::panic::Location<'static> -- owner
+Defect::DecidedLate.1: Option<WaitPoint> -- owner
 Driver.cx: Cx -- owner
 Driver.jobs: Vec<Running> -- owner
 Shared.core: Core -- owner

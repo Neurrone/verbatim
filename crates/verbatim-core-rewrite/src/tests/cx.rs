@@ -150,6 +150,15 @@ mod sim {
     /// runs what is pending, reads with `after` and then acts. What is pending
     /// tells an event if it `changes` anything.
     fn carried(before: fn(&Cx), changes: bool, after: fn(&Cx), which: usize) -> usize {
+        let found = defects(before, changes, after, which).into_iter();
+        found
+            .filter(|defect| matches!(defect, Defect::Carried(_, Some(_))))
+            .count()
+    }
+
+    /// The defects found of a job that reads with `before`, runs what is
+    /// pending, reads with `after` and then acts, as [`carried`] runs it.
+    fn defects(before: fn(&Cx), changes: bool, after: fn(&Cx), which: usize) -> Vec<Defect> {
         let mut rig = Rig::new();
         let follow = rig.listening();
         rig.up(APP);
@@ -168,13 +177,28 @@ mod sim {
         let answer = fixtures::ended(rig.last(APP), activated());
         let answer = Input::Answer(rig.generation(APP), answer);
         let effects = rig.driver.step(answer, rig.now).into_iter();
-        let carried = effects.filter(|effect| {
-            matches!(
-                effect,
-                Effect::Log(Decision::Defect(Defect::Carried(_, Some(_))))
-            )
+        let found = effects.filter_map(|effect| match effect {
+            Effect::Log(Decision::Defect(defect)) => Some(defect),
+            _ => None,
         });
-        carried.count()
+        found.collect()
+    }
+
+    /// A decision is the job's own input: one made at its first turn is
+    /// never carried, though its fact changes across a wait, and one made
+    /// after a wait is a defect.
+    #[test]
+    fn a_decision_is_made_at_the_first_turn_and_never_carried() {
+        let nothing: fn(&Cx) = |_cx| ();
+        let decide: fn(&Cx) = |cx| {
+            let _ = cx.decide(told_and, &0);
+        };
+        assert_eq!(defects(decide, true, nothing, 1), []);
+        let late = defects(nothing, true, decide, 1);
+        assert!(
+            matches!(late.as_slice(), [Defect::DecidedLate(_, Some(_))]),
+            "{late:?}"
+        );
     }
 
     #[test]

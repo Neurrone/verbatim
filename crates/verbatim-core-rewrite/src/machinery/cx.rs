@@ -213,6 +213,27 @@ impl Cx {
         })
     }
 
+    /// Decides from the fact of Core's records that `of` names, at the job's
+    /// first turn, before any wait: what it gives is the job's own input from
+    /// then on, as its entry's data is, so the simulator's world-change check
+    /// does not log it (design.md, "Core's queue and its async rules", rule
+    /// 4). A decision after a wait is a defect.
+    #[track_caller]
+    pub fn decide<A, T, F>(&self, read: F, of: &A) -> T
+    where
+        T: Readable,
+        F: Fn(&Core, &A) -> T + Copy + 'static,
+    {
+        const { captures_nothing::<F>() }
+        #[cfg(feature = "sim")]
+        let at = Location::caller();
+        self.with(false, |shared| {
+            #[cfg(feature = "sim")]
+            shared.check_decided(at);
+            read(&shared.core, of)
+        })
+    }
+
     /// Changes Core's records.
     pub fn change(&mut self, change: impl FnOnce(&mut Core) + Send + 'static) {
         self.with(true, |shared| change(&mut shared.core));
