@@ -3,11 +3,10 @@
 mod served;
 
 use served::{Served, focus, follow, shape};
-use verbatim_model::WindowHandle;
 use verbatim_model::event_kind::EventKind;
 use verbatim_model::peer::batch::{
-    Barrier, Done, Filters, Follow, Followed, Missing, Op, Ping, Read, StepOutcome, StepRefusal,
-    Vitals,
+    Barrier, Done, Filters, Follow, Followed, Missing, Op, Ping, Read, Related, Relation,
+    StepOutcome, StepRefusal, Subject, Vitals, WindowOf,
 };
 use verbatim_model::peer::fixtures::{ended, request, result, text};
 use verbatim_model::peer::{
@@ -16,6 +15,7 @@ use verbatim_model::peer::{
 use verbatim_model::property::RuntimeId;
 use verbatim_model::request::{FollowGroup, MsaaIds};
 use verbatim_model::tell::TellWindow;
+use verbatim_model::{Backend, WindowHandle};
 use verbatim_outpost_logic_rewrite::Input;
 use verbatim_reader_rules_rewrite::bench::{Did, Given, step};
 use verbatim_reader_rules_rewrite::event::acceptance;
@@ -83,6 +83,38 @@ fn a_follow_registers_its_element_with_the_window_its_read_found() {
             FollowGroup::Base
         )]
     );
+}
+
+/// A followed element with no window of its own, the pane's "Save" button,
+/// is registered with its nearest window, the pane's, so that its events
+/// are judged by that window with no call to find it.
+#[test]
+fn a_follow_of_an_element_with_no_window_registers_its_nearest() {
+    let mut served = Served::new(0);
+    let pane = WindowHandle(34);
+    let first_child = Op::Related(Box::new(Related {
+        subject: Subject::Window {
+            which: WindowOf::Handle(pane),
+            backend: Backend::Uia,
+            visible: false,
+        },
+        relation: Relation::FirstChild,
+        set: Vec::new(),
+    }));
+    let done = served.ask(1, vec![step(first_child)]);
+    let [Done::Related(reached)] = done.as_slice() else {
+        panic!("{done:?}");
+    };
+    let [save] = reached.as_slice() else {
+        panic!("{reached:?}");
+    };
+    served.follow(20, &save.node);
+    let registered: Vec<_> = served
+        .bench
+        .registered()
+        .map(|(element, _, window, _)| (element.0.clone(), window))
+        .collect();
+    assert_eq!(registered, [("save".to_owned(), pane)]);
 }
 
 #[test]
