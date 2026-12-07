@@ -630,7 +630,6 @@ impl<P: Platform> Segment<'_, P> {
                 .finder(platform)
                 .msaa(*ids, *redirect)
                 .map(Reached::Node),
-            Subject::Route(route) => self.finder(platform).route(route).map(Reached::Node),
             Subject::Window {
                 which,
                 backend,

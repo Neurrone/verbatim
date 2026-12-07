@@ -4,11 +4,11 @@
 use verbatim_model::request::ProviderAnswer;
 
 use std::collections::BTreeMap;
-use verbatim_model::peer::batch::{Known, Redirect, Relation, Route, Verdict, WalkEnd, WindowOf};
+use verbatim_model::peer::batch::{Known, Redirect, Relation, Verdict, WalkEnd, WindowOf};
 
 use verbatim_model::peer::{NodeWindow, Program, ProgramOf, ServedBy};
 use verbatim_model::property::RuntimeId;
-use verbatim_model::request::{HeldIds, MsaaIds, Probe, RouteStep};
+use verbatim_model::request::{HeldIds, MsaaIds, Probe};
 use verbatim_model::{Backend, Pid, WindowHandle};
 
 use crate::arena::{Arena, Held, Names, Node, Still, WindowNode};
@@ -381,36 +381,6 @@ impl<P: Platform> Finder<'_, P> {
                 }
             })
         }))
-    }
-
-    /// This process's own copy of an element the listener reached: from the
-    /// nearest window at or above it, down by runtime ids.
-    pub(crate) fn route(&mut self, route: &Route) -> Call<Node<P>> {
-        let cache = [uia::NATIVE_WINDOW];
-        let steps = &route.steps;
-        let (above, window) = steps
-            .iter()
-            .enumerate()
-            .find_map(|(place, step)| Some((place, step.window?)))
-            .unwrap_or((steps.len(), route.window));
-        let mut at = self.platform.window_element(window, &cache)?;
-        for step in steps.iter().take(above).rev() {
-            at = self.child(&at, step)?;
-        }
-        self.node_in(Object::Uia(at), route.window)
-    }
-
-    fn child(&mut self, parent: &P::Element, step: &RouteStep) -> Call<P::Element> {
-        let cache = [uia::NATIVE_WINDOW];
-        let raw = &Condition::Raw;
-        let mut next = self.platform.walk(parent, Walk::FirstChild, raw, &cache)?;
-        while let Some(child) = next {
-            if self.platform.runtime_id(&child)? == step.runtime_id {
-                return Ok(child);
-            }
-            next = self.platform.walk(&child, Walk::Next, raw, &cache)?;
-        }
-        Err(CallError::Gone)
     }
 
     /// An element's runtime id, `None` for one with none.

@@ -22,7 +22,7 @@ pub use crate::batch::{
 use crate::event_kind::EventKind;
 use crate::matcher::Matcher;
 use crate::property::{PropertyId, PropertyValues, RuntimeId};
-use crate::request::{FollowGroup, MsaaIds, Probe, RouteStep};
+use crate::request::{FollowGroup, MsaaIds, Probe};
 use crate::{
     ActionName, Backend, EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES, Pid,
     SelectionDifference, TerminalColourRun, TextDetails, TextMovement, TextUnit, WindowHandle,
@@ -48,9 +48,6 @@ pub enum Subject {
         /// Which redirect applies.
         redirect: Redirect,
     },
-    /// An element the listener read, found by its path in the program. Core
-    /// makes none yet.
-    Route(Box<Route>),
     /// A window's own object.
     Window {
         /// Which window.
@@ -166,20 +163,6 @@ pub enum Known {
     Window(WindowHandle),
     /// A node.
     Node(IdRef<Node>),
-}
-
-/// How the listener reached an element: it and its ancestors below its
-/// nearest window, nearest first.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct Route {
-    /// The element's nearest window.
-    pub window: WindowHandle,
-    /// The element, then its ancestors.
-    pub steps: Vec<RouteStep>,
-    /// What the listener read of each.
-    pub read: Vec<PropertyValues>,
-    /// Where the chain goes on above them.
-    pub end: WalkEnd,
 }
 
 /// Where a walk up the tree ended.
@@ -1240,5 +1223,4 @@ names_no_ids!(
     WalkEnd,
     WindowOf,
     EffectTest,
-    RouteStep,
 );
