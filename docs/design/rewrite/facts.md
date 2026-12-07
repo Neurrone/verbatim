@@ -101,7 +101,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
 | The root's life | `Life` | the root | the root | the state plan |
-| Elements: backing, window, route, sent position, text objects, `Lost` | `elements` | the root, from completions, held views and abandoned workers | the root; workers by arena id | "An outpost"; "What each ask means" |
+| Elements: backing, window, sent position, text objects, `Lost` | `elements` | the root, from completions, held views and abandoned workers | the root; workers by arena id | "An outpost"; "What each ask means" |
 | Requests and their lifecycles, follow registrations, watches | `requests` | the root, from `Ask`, `Cancel` and completions | the root | "An outpost" |
 | Worker slots and their generations | `workers` | the root | the root; completions by stamp | "An outpost" |
 | Its state, `Unassigned` or `Assigned`, and its program's run and handle | its root's decoder state | its decoder, at `Assign` | the root | the protocol's design, change 2 |

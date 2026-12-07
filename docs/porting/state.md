@@ -140,10 +140,10 @@ struct Application {
     docs: BTreeMap<DocId, Document>,
     instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
 }
-enum Serving { Served, WaitingOut { _until: Ticket } }   // the listener's, an outpost's and a host's one serving lifecycle, moved in turn; in `Peers`, since an Application is dropped while its outpost may still be ending
-// the driver's own record, in machinery/, keyed by the peer's address and moved out of turn by Ready, a Serve's Final before Ready, and the peer's end
-enum Link { Starting { waiting: Vec<Out>, due: Option<Due> }, Up(Generation) }   // waiting: the Out halves of requests asked before Ready; a Serve's Final while Starting answers each ReaderEnded and queues PeerEnded, or for a program that has gone, answers each NotThere and queues Gone
+enum Serving { Served, WaitingOut { _until: Ticket } }   // the listener's, each program's outpost's, the unassigned outposts' and a host's one serving lifecycle, moved in turn; in `Peers`, since an Application is dropped while its outpost may still be ending
 ```
+
+A child's own lifecycle is the driver's record, in ["Core's children"](#cores-children).
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`.
 - A window's backend verdict: `enum Backend { Probed { by: Api, at: Instant }, ProbeFailed { at: Instant, error: ProbeError } }`; a window not probed has no entry. The verdict rides on the tell or the walk's answer its probe was made for and is written by that job, in turn, unless one stands; it stands half a second from its probe's start, and every walk is sent those standing. The listener's `probes` record only which probes it has begun. Built as `Verdict { by, at }` alone: no reader yet tells a failed probe from one that found no provider, and both are MSAA.

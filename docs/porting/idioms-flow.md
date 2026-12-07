@@ -260,7 +260,7 @@ struct Overlay { rects: BTreeMap<Context, Rect> }   // changed only by the overl
 ### Job for a dedicated COM thread with a live re-check
 
 - NVDA: queues a registration to the multithreaded apartment's thread, which re-checks that the element is still the focus. `UIAHandler/__init__.py:697` and 701 to 711.
-- Verbatim: a job to the outpost's registering worker; the re-check is replaced by Core's order: the follow is opened only by the commit's transition, so never for a focus already replaced.
+- Verbatim: a `Register` effect of the outpost's root, carried out by its registration thread; the re-check is replaced by Core's order: the follow is opened only by the commit's transition, so never for a focus already replaced.
 - Trap: the worker's "still the focus" check needs Core's focus copied to it.
 - Example: ["Registration or monitor bound to the focus"](idioms-state.md#registration-or-monitor-bound-to-the-focus).
 
