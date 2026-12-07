@@ -4,6 +4,7 @@
 
 use verbatim_model::TextUnit;
 use verbatim_model::peer::batch::PointOf;
+use verbatim_reader_rules_rewrite::platform::RangeUnit;
 
 /// Where a step's point is, for its program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -103,6 +104,15 @@ impl Ends {
     }
 }
 
+/// How a `ReadText` reads its units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Reading {
+    /// As one span, its end moved by this unit.
+    Span(TextUnit),
+    /// One by one, by this unit of UI Automation's.
+    Units(RangeUnit),
+}
+
 /// One step as its program reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shape {
@@ -117,12 +127,10 @@ pub enum Shape {
         at: Spot,
         /// The movement before the read.
         movement: Option<Movement>,
-        /// The unit read.
-        unit: TextUnit,
+        /// How its units are read.
+        reading: Reading,
         /// How many.
         count: u16,
-        /// Whether as one span.
-        whole: bool,
         /// Whether the characters before the first unit are counted.
         char_offset: bool,
     },
@@ -162,13 +170,13 @@ impl Shape {
     }
 
     /// How many units it reads one by one, for its worst case.
-    pub const fn units(&self) -> u32 {
+    pub fn units(&self) -> u32 {
         match self {
             Self::ReadText {
                 count,
-                whole: false,
+                reading: Reading::Units(_),
                 ..
-            } => *count as u32,
+            } => u32::from(*count),
             _ => 0,
         }
     }

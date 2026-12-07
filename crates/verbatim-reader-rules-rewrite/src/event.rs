@@ -212,11 +212,8 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<i32> {
 /// of the sender's nearest window is read from `nearest`, a follow's window
 /// ([`crate::run::FollowedElement`]), or else from the sender's own window, and has no value
 /// when the sender has none. `None` for an event whose runtime id cannot be
-/// read, or whose process Windows does not name.
-///
-/// # Panics
-///
-/// When the sender's cache is gone, which a cache never is.
+/// read, whose process Windows does not name, or whose cache Windows says is
+/// gone.
 pub fn uia_heard<P: Platform>(
     platform: &mut P,
     kind: EventKind,
@@ -231,8 +228,7 @@ pub fn uia_heard<P: Platform>(
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().map(Pid),
         _ => None,
     };
-    let cached =
-        values::read_element(platform, &sender, nearest, &cached).expect("a cache is never gone");
+    let cached = values::read_element(platform, &sender, nearest, &cached).ok()?;
     let payload = change.map(|change| property_changed(platform, (&sender, nearest), change));
     let object = Object::Uia {
         element: Transit::of(sender),

@@ -108,7 +108,9 @@ impl<P: Platform> Arena<P> {
     /// Keeps an object, under an id that it alone ever has.
     pub(crate) fn keep(&mut self, held: Held<P>) -> Id {
         let id = Id::mint(Keeper::Worker(self.worker.0), self.next);
-        self.next += 1;
+        // An id's number is a sequence, modular by intent; a u64 does not
+        // wrap in practice.
+        self.next = self.next.wrapping_add(1);
         self.held.insert(id, held);
         id
     }

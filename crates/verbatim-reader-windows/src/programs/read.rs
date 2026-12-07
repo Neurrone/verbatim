@@ -86,20 +86,18 @@ fn read_text<M: Programs>(
     outcome: &Outcome,
     text: &TextRegisters,
 ) -> Result<TextRead<IUIAutomationTextRange>, Error> {
-    let mut registers = text.units.iter();
-    let first = registers
-        .next()
-        .ok_or(Error::MissingResult(text.end.id()))?;
-    let mut units = vec![unit(platform, outcome, first)?];
+    let mut first = unit(platform, outcome, &text.first)?;
     if let Some((went, asked)) = text.span {
         // `Text::span`: the span is the text's last when its end could
         // not move as far as asked.
-        units[0].last = outcome.get(went)? < asked;
+        first.last = outcome.get(went)? < asked;
     }
     // As `Text::units` reads ahead: stop once enough is read, and mark the
     // last unit read when it has no next.
-    let mut read = units[0].text.len();
-    for ((registers, found), ended) in registers.zip(&text.found).zip(&text.ended) {
+    let mut read = first.text.len();
+    let mut units = vec![first];
+    let rest = text.rest.iter().zip(&text.found).zip(&text.ended);
+    for ((registers, found), ended) in rest {
         if !reads_ahead(read) {
             break;
         }
@@ -113,7 +111,7 @@ fn read_text<M: Programs>(
             return Err(Error::MissingResult(found.id()));
         }
         let next = unit(platform, outcome, registers)?;
-        read += next.text.len();
+        read = read.saturating_add(next.text.len());
         units.push(next);
     }
     Ok(TextRead {

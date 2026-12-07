@@ -74,7 +74,13 @@ pub fn spawn<M: Programs + Send + 'static>(
         .spawn(move || run(id, (programs, hearing), leased, &jobs, &done))
 }
 
-/// The worker's thread.
+/// The worker's thread. One that cannot join UI Automation panics, which
+/// the reader's panic hook turns into the process's end
+/// (`crate::shell::install_panic_hook`).
+#[expect(
+    clippy::panic,
+    reason = "a worker's thread has no path to tell the root it could not start but its panic, which ends the reader"
+)]
 fn run<M: Programs>(
     id: WorkerId,
     (programs, hearing): (M, Hearing),

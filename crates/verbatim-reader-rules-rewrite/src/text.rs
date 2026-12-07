@@ -277,7 +277,7 @@ impl<P: Platform> Text<'_, P> {
                 break;
             }
             let found = self.unit_at(&next, unit)?;
-            read += found.text.len();
+            read = read.saturating_add(found.text.len());
             units.push(found);
         }
         Ok(units)
@@ -334,7 +334,7 @@ impl<P: Platform> Text<'_, P> {
         for count in counts {
             let count = i32::try_from(count).map_err(|_| CallError::Failed)?;
             let range = self.platform.extend(from, count)?;
-            if self.platform.text(&range, units.len() + 1)? == units {
+            if self.platform.text(&range, units.len().saturating_add(1))? == units {
                 return self.at(&range, End::Finish);
             }
         }

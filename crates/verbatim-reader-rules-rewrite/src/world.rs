@@ -105,7 +105,8 @@ thread_local! {
 pub fn stepping<T>(step: impl FnOnce() -> T) -> T {
     let before = RELEASED.get();
     let stepped = step();
-    let released = RELEASED.get() - before;
+    // The count is modular by intent: only its change is read.
+    let released = RELEASED.get().wrapping_sub(before);
     assert_eq!(released, 0, "elements were released on their root's thread");
     stepped
 }
@@ -123,7 +124,8 @@ impl Clone for Reference {
 
 impl Drop for Reference {
     fn drop(&mut self) {
-        RELEASED.set(RELEASED.get() + 1);
+        // The count is modular by intent: only its change is read.
+        RELEASED.set(RELEASED.get().wrapping_add(1));
     }
 }
 
@@ -180,6 +182,11 @@ fn refused(refusal: &Refusal) -> CallError {
     }
 }
 
+#[expect(
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    reason = "a value of a type the recorder does not record means the recording lacks a read, which must fail the replay loudly"
+)]
 fn value(value: Recorded) -> Call<Value> {
     Ok(match value {
         Recorded::Empty | Recorded::NotSupported => Value::Absent,
@@ -204,6 +211,10 @@ const fn access(access: Access) -> Reading {
     }
 }
 
+#[expect(
+    clippy::panic,
+    reason = "a condition no recorded world can answer means a reader asked what no recording holds, which must fail the replay loudly"
+)]
 fn view(condition: &Condition) -> View {
     match condition {
         Condition::Raw => View::All,
@@ -331,7 +342,8 @@ impl Platform for WorldPlatform {
     }
 
     fn window_element(&mut self, window: WindowHandle, cache: &[i32]) -> Call<Element> {
-        self.connections.set(self.connections.get() + 1);
+        self.connections
+            .set(self.connections.get().saturating_add(1));
         let id = self.read(|server, now| server.element_from_window(now, Hwnd(window.0)))?;
         self.hold(id, cache)
     }
@@ -674,6 +686,10 @@ impl Platform for WorldPlatform {
 /// If the record is broken: neither refused nor given its creation time,
 /// which the recorder writes only of a process it was refused.
 #[must_use]
+#[expect(
+    clippy::panic,
+    reason = "a broken process record means the recording is broken, which must fail the replay loudly"
+)]
 pub fn running(process: verbatim_world::format::Process) -> Running {
     match (process.refused, process.created) {
         (None, Some(created)) => Running::Opened {

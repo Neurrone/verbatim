@@ -592,7 +592,8 @@ impl<P: Platform> Finder<'_, P> {
         loop {
             let last = above.last().unwrap_or(from);
             let (window, top) = (last.window.handle, last.window.top_level);
-            if above.len() >= depth as usize {
+            // A depth past what a list can hold is never reached.
+            if above.len() >= usize::try_from(depth).unwrap_or(usize::MAX) {
                 return Ok((above, WalkEnd::PlainFrom(window)));
             }
             let last = last.clone();

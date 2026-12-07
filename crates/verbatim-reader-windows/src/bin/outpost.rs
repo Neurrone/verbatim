@@ -9,6 +9,25 @@
 //! overlapped pipe ends it inherited. An outpost of an application hooks
 //! its windows' destruction; a spare hooks nothing.
 
+// Unit tests may panic, index, cast and compute freely
+// (`docs/design/lints-and-unsafe.md`, section 1).
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used
+    )
+)]
+
 use std::process::ExitCode;
 
 use verbatim_model::DEFECT_TARGET;
@@ -74,6 +93,10 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
+    #[expect(
+        unsafe_code,
+        reason = "taking ownership of inherited handles cannot be checked"
+    )]
     // SAFETY: the values of the overlapped pipe ends this process
     // inherited and uses nowhere else; `inherited_pipe_handles` checks that
     // they are distinct open pipes, so a malformed command line fails here.

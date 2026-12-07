@@ -1,6 +1,14 @@
 //! A test's side of a reader over the world server: its workers, run one
 //! job at a time when the test says, and the messages of its Core.
 
+// The one module-level exemption: this module is a test's side of a reader,
+// and a failed expectation fails the test by panicking.
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a test's side of a reader: a failed expectation fails its test by panicking"
+)]
+
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;

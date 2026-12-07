@@ -95,7 +95,9 @@ fn compare<P: Platform>(
 
 /// The characters just before and at an offset of a line.
 fn beside(line: &str, offset: u32) -> (Option<&str>, Option<&str>) {
-    let offset = verbatim_text::floor_boundary(line, offset as usize);
+    // An offset past what a string can hold is past the line's end.
+    let offset = usize::try_from(offset).unwrap_or(usize::MAX);
+    let offset = verbatim_text::floor_boundary(line, offset);
     let (before, after) = line.split_at(offset);
     let last = verbatim_text::graphemes(before).pop();
     let next = verbatim_text::graphemes(after).into_iter().next();

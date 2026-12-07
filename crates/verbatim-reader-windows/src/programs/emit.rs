@@ -15,7 +15,7 @@ use verbatim_reader_rules_rewrite::platform::{End, RangeUnit};
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
 
-use super::shape::{Ends, Movement, Of, Shape, Spot};
+use super::shape::{Ends, Movement, Of, Reading, Shape, Spot};
 
 type Range = Reg<kind::TextRange>;
 type Flag = Reg<kind::Bool>;
@@ -107,9 +107,10 @@ pub struct UnitRegisters {
 pub struct TextRegisters {
     /// How far the point moved before the read.
     pub moved: Number,
-    /// The units: the first always read, each later one when `found`
-    /// says so.
-    pub units: Vec<UnitRegisters>,
+    /// The first unit, always read.
+    pub first: UnitRegisters,
+    /// The units after the first, each read when `found` says so.
+    pub rest: Vec<UnitRegisters>,
     /// For each unit after the first, whether it was found.
     pub found: Vec<Flag>,
     /// For each unit but the last, whether no unit came after it.
@@ -187,6 +188,34 @@ fn unit(b: &mut Builder, unit: RangeUnit) -> Number {
     )
 }
 
+/// `Builder::if_`, giving back what `body` built.
+fn if_then<T>(b: &mut Builder, condition: Flag, body: impl FnOnce(&mut Builder) -> T) -> T {
+    let mut built = None;
+    b.if_(condition, |b| built = Some(body(b)));
+    once(built)
+}
+
+/// `Builder::if_else`, giving back what `otherwise` built.
+fn if_else_then<T>(
+    b: &mut Builder,
+    condition: Flag,
+    then: impl FnOnce(&mut Builder),
+    otherwise: impl FnOnce(&mut Builder) -> T,
+) -> T {
+    let mut built = None;
+    b.if_else(condition, then, |b| built = Some(otherwise(b)));
+    once(built)
+}
+
+/// What a branch's body built, which the builder builds before it returns.
+#[expect(
+    clippy::expect_used,
+    reason = "`Builder::if_` and `Builder::if_else` build each branch's body once before they return, so its value is always there"
+)]
+fn once<T>(built: Option<T>) -> T {
+    built.expect("the branch's body is built at once")
+}
+
 /// The program for `shapes`, one text's steps, its element at `element`
 /// and the ranges it imports at `ranges`.
 pub fn program(
@@ -250,15 +279,15 @@ fn emit_step(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &S
     };
     let ran = b.new_bool(false);
     let ran = b.add_to_results(ran);
-    let mut read = None;
-    b.if_(needed, |b| {
-        read = Some(emit(b, cx, ranges, done, shape));
+    let read = if_then(b, needed, |b| {
+        let read = emit(b, cx, ranges, done, shape);
         let yes = b.bool(true);
         b.set(ran, yes);
+        read
     });
     Step {
         ran: Some(ran),
-        read: read.expect("the branch's body is built at once"),
+        read,
     }
 }
 
@@ -269,9 +298,8 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
         Shape::ReadText {
             at,
             movement,
-            unit,
+            reading,
             count,
-            whole,
             char_offset,
         } => {
             let at = point(b, at);
@@ -279,7 +307,7 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
                 b,
                 cx,
                 at,
-                (movement, unit, count, whole),
+                (movement, reading, count),
                 char_offset,
             ))
         }
@@ -320,20 +348,27 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
 }
 
 /// The range a spot names.
+#[expect(
+    clippy::unreachable,
+    reason = "a plan names only a range it imported, and only a point an earlier step of the program reads (`Plan::spot`)"
+)]
 fn at_spot(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], spot: Spot) -> Range {
     match spot {
         Spot::Start => edge(b, cx, End::Start),
         Spot::End => edge(b, cx, End::Finish),
-        Spot::Imported(index) => ranges[index],
-        Spot::Step(step, of) => match (&done[step].read, of) {
-            (Gathered::Caret(caret), Of::Caret | Of::SelectionStart) => caret.caret,
-            (Gathered::Caret(caret), Of::SelectionEnd) => caret.selection_end,
-            (Gathered::ReadText(text), Of::ChunkStart) => text.units[0].start,
-            (Gathered::ReadText(text), Of::ChunkEnd) => text.end,
-            (Gathered::Visible(visible), Of::VisibleStart) => visible.start,
-            (Gathered::Visible(visible), Of::VisibleEnd) => visible.end,
-            (Gathered::Move(moved), Of::Moved) => moved.to,
-            (read, of) => unreachable!("a plan names {of:?} of a step that reads {read:?}"),
+        Spot::Imported(index) => match ranges.get(index) {
+            Some(range) => *range,
+            None => unreachable!("a plan names imported range {index}, which it did not import"),
+        },
+        Spot::Step(step, of) => match (done.get(step).map(|done| &done.read), of) {
+            (Some(Gathered::Caret(caret)), Of::Caret | Of::SelectionStart) => caret.caret,
+            (Some(Gathered::Caret(caret)), Of::SelectionEnd) => caret.selection_end,
+            (Some(Gathered::ReadText(text)), Of::ChunkStart) => text.first.start,
+            (Some(Gathered::ReadText(text)), Of::ChunkEnd) => text.end,
+            (Some(Gathered::Visible(visible)), Of::VisibleStart) => visible.start,
+            (Some(Gathered::Visible(visible)), Of::VisibleEnd) => visible.end,
+            (Some(Gathered::Move(moved)), Of::Moved) => moved.to,
+            (read, of) => unreachable!("a plan names {of:?} of step {step}, which reads {read:?}"),
         },
     }
 }
@@ -485,8 +520,7 @@ fn caret(b: &mut Builder, cx: Cx, char_offset: bool) -> CaretRegisters {
     let size = b.array_size(ranges);
     let none = b.uint(0);
     let some = b.not_equal(size, none);
-    let mut read = None;
-    b.if_(some, |b| {
+    if_then(b, some, |b| {
         let yes = b.bool(true);
         b.set(has, yes);
         let range = b.array_get_at(ranges, none).assume::<kind::TextRange>();
@@ -507,7 +541,7 @@ fn caret(b: &mut Builder, cx: Cx, char_offset: bool) -> CaretRegisters {
             b.set(end, finish);
             b.set(selection_end, finish);
         });
-        read = Some(CaretRegisters {
+        CaretRegisters {
             has,
             range: b.add_to_results(range),
             caret: b.add_to_results(caret),
@@ -516,9 +550,8 @@ fn caret(b: &mut Builder, cx: Cx, char_offset: bool) -> CaretRegisters {
             from_top: b.add_to_results(from_top),
             before,
             selection_end,
-        });
-    });
-    read.expect("the branch's body is built at once")
+        }
+    })
 }
 
 /// The `ReadText` gatherer: the point moved, then its units or its span.
@@ -526,7 +559,7 @@ fn read_text(
     b: &mut Builder,
     cx: Cx,
     point: Range,
-    (movement, by, count, whole): (Option<Movement>, TextUnit, u16, bool),
+    (movement, reading, count): (Option<Movement>, Reading, u16),
     char_offset: bool,
 ) -> TextRegisters {
     let (point, went) = match movement {
@@ -537,20 +570,20 @@ fn read_text(
     let mut found = Vec::new();
     let mut ended = Vec::new();
     let mut span_end = None;
-    let units = if whole {
-        let (span, to) = span(b, cx, point, by, count);
-        span_end = Some((to, i32::from(count)));
-        vec![span]
-    } else {
-        let by = verbatim_reader_rules_rewrite::execute::text_range_unit(by)
-            .expect("a plan reads units UI Automation has");
-        units(b, cx, point, (by, count), (&mut found, &mut ended))
+    let (first, rest) = match reading {
+        Reading::Span(by) => {
+            let (span, to) = span(b, cx, point, by, count);
+            span_end = Some((to, i32::from(count)));
+            (span, Vec::new())
+        }
+        Reading::Units(by) => units(b, cx, point, (by, count), (&mut found, &mut ended)),
     };
-    let end = at(b, cx, units[0].range, End::Finish);
-    let before = char_offset.then(|| before(b, cx, units[0].start));
+    let end = at(b, cx, first.range, End::Finish);
+    let before = char_offset.then(|| before(b, cx, first.start));
     TextRegisters {
         moved: went,
-        units,
+        first,
+        rest,
         found,
         ended,
         span: span_end,
@@ -561,31 +594,33 @@ fn read_text(
 
 /// `Text::units`, every one of `count` read, so that the reader cuts them
 /// where reading ahead would have stopped: the first always, and each
-/// later one while the one before had a next.
+/// later one while the one before had a next. The first, and those after
+/// it.
 fn units(
     b: &mut Builder,
     cx: Cx,
     point: Range,
     (by, count): (RangeUnit, u16),
     (found, ended): (&mut Vec<Flag>, &mut Vec<Flag>),
-) -> Vec<UnitRegisters> {
-    let mut units = vec![unit_at(b, cx, point, by)];
+) -> (UnitRegisters, Vec<UnitRegisters>) {
+    let first = unit_at(b, cx, point, by);
+    let mut rest: Vec<UnitRegisters> = Vec::new();
     let going = b.new_bool(true);
     for _ in 1..count {
-        let last_start = units.last().expect("the first unit is read").start;
+        let last_start = rest.last().map_or(first.start, |last| last.start);
         let next_found = b.new_bool(false);
         let next_found = b.add_to_results(next_found);
         let no_next = b.new_bool(false);
         let no_next = b.add_to_results(no_next);
-        let mut next = None;
-        b.if_(going, |b| {
+        let next = if_then(b, going, |b| {
             let movement = Movement {
                 unit: unit_of_range(by),
                 count: 1,
             };
             let (to, went) = moved(b, cx, last_start, movement);
             let stopped = b.equal(went, cx.zero);
-            b.if_else(
+            if_else_then(
+                b,
                 stopped,
                 |b| {
                     let yes = b.bool(true);
@@ -594,17 +629,18 @@ fn units(
                     b.set(going, no);
                 },
                 |b| {
-                    next = Some(unit_at(b, cx, to, by));
+                    let next = unit_at(b, cx, to, by);
                     let yes = b.bool(true);
                     b.set(next_found, yes);
+                    next
                 },
-            );
+            )
         });
         found.push(next_found);
         ended.push(no_next);
-        units.push(next.expect("the branch's body is built at once"));
+        rest.push(next);
     }
-    units
+    (first, rest)
 }
 
 /// The model's unit a range unit is.

@@ -78,7 +78,9 @@ const fn request<E>(job: &Job<E>) -> Option<RequestNumber> {
 impl<E> Crew<E> {
     fn start(&mut self) -> WorkerId {
         let worker = WorkerId(self.next);
-        self.next += 1;
+        // A worker's number is a sequence, modular by intent; a u64 does
+        // not wrap in practice.
+        self.next = self.next.wrapping_add(1);
         self.effects.push(Effect::Start(worker));
         worker
     }
@@ -216,7 +218,7 @@ impl<E> Crew<E> {
     fn may_abandon(&self, slot: Slot) -> bool {
         self.most_abandoned.is_none_or(|most| {
             let of_slot = self.abandoned.values().filter(|of| **of == slot);
-            of_slot.count() < most && self.abandoned() + 1 < MOST_ABANDONED
+            of_slot.count() < most && self.abandoned().saturating_add(1) < MOST_ABANDONED
         })
     }
 

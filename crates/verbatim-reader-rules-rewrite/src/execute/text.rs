@@ -425,7 +425,10 @@ impl<P: Platform> Segment<'_, P> {
         let (id, offset) = match point {
             Point::Start => return Ok(text_of(platform, node)?.edge(End::Start)?),
             Point::End => return Ok(text_of(platform, node)?.edge(End::Finish)?),
-            Point::Held { anchor, offset } => (anchor.id(), *offset as usize),
+            // An offset past what a string can hold is outside the text.
+            Point::Held { anchor, offset } => {
+                (anchor.id(), usize::try_from(*offset).unwrap_or(usize::MAX))
+            }
             Point::Of(step, of) => {
                 let mut points = self.earlier(*step)?.points.iter();
                 let id = points.find_map(|(point, id)| (point == of).then_some(*id));

@@ -108,7 +108,9 @@ impl<E: Clone> Ids<E> {
     /// Keeps an event's element with the root, for `slot` to release.
     pub fn keep(&mut self, slot: Slot, lent: Lent<E>, runtime_id: RuntimeId) -> IdRef<Token> {
         let id = Id::mint(Keeper::Root, self.kept);
-        self.kept += 1;
+        // An id's number is a sequence, modular by intent; a u64 does not
+        // wrap in practice.
+        self.kept = self.kept.wrapping_add(1);
         let window = Some(lent.window);
         let backing = Backing::Lent(slot, lent.element, runtime_id);
         self.objects.insert(id, Object::new(backing, window));
@@ -172,7 +174,7 @@ impl<E: Clone> Ids<E> {
     /// Keeps an object while a message waits to bring it.
     pub(crate) fn pin(&mut self, id: Id) {
         if let Some(object) = self.objects.get_mut(&id) {
-            object.pins += 1;
+            object.pins = object.pins.saturating_add(1);
         }
     }
 

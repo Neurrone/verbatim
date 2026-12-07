@@ -5,10 +5,11 @@
 
 use verbatim_model::TextUnit;
 use verbatim_model::peer::batch::OpKind;
+use verbatim_reader_rules_rewrite::platform::RangeUnit;
 use verbatim_uia_rops::{Builder, kind};
 
 use super::emit;
-use super::shape::{Ends, Movement, Of, Shape, Spot};
+use super::shape::{Ends, Movement, Of, Reading, Shape, Spot};
 use super::table::{self, LIMIT, TABLE};
 
 /// The length of the program of `shapes`, its element and one imported
@@ -84,13 +85,16 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
         OpKind::ReadText => {
             for at in SPOTS {
                 for movement in movements() {
-                    for (unit, whole) in [(TextUnit::Line, false), (TextUnit::Document, true)] {
+                    let readings = [
+                        Reading::Units(RangeUnit::Line),
+                        Reading::Span(TextUnit::Document),
+                    ];
+                    for reading in readings {
                         all.push(Shape::ReadText {
                             at,
                             movement,
-                            unit,
+                            reading,
                             count,
-                            whole,
                             char_offset: true,
                         });
                     }
@@ -161,9 +165,8 @@ fn a_program_of_the_most_units_a_row_allows_fits_the_limit() {
     let shape = Shape::ReadText {
         at: Spot::Start,
         movement: None,
-        unit: TextUnit::Line,
+        reading: Reading::Units(RangeUnit::Line),
         count,
-        whole: false,
         char_offset: true,
     };
     assert!(length(&[shape]) <= LIMIT);

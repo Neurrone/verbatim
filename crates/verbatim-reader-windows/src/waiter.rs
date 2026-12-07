@@ -86,21 +86,21 @@ impl Waiters {
         };
         let with_room = self
             .waiters
-            .iter()
-            .position(|waiter| waiter.held < MOST_WAITED);
-        let at = if let Some(at) = with_room {
-            at
+            .iter_mut()
+            .enumerate()
+            .find(|(_, waiter)| waiter.held < MOST_WAITED);
+        let (at, waiter) = if let Some(found) = with_room {
+            found
         } else {
             let at = self.waiters.len();
-            self.waiters.push(start(at, Arc::clone(&self.exited))?);
-            at
+            let started = start(at, Arc::clone(&self.exited))?;
+            (at, self.waiters.push_mut(started))
         };
-        let waiter = &mut self.waiters[at];
         if waiter.handed.send((key, exiting)).is_err() {
             tracing::error!(target: DEFECT_TARGET, waiter = at, "a waiter thread has ended");
             return Ok(());
         }
-        waiter.held += 1;
+        waiter.held = waiter.held.saturating_add(1);
         waiter.wake.set();
         Ok(())
     }

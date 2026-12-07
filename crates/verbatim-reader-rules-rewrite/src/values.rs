@@ -649,9 +649,9 @@ impl<P: Platform> Msaa<'_, P> {
         let mut next = self
             .platform
             .message(self.window, GET_NEXT_ITEM, CHILD, item)?;
-        let mut count = 0;
+        let mut count: u32 = 0;
         while next != 0 {
-            count += 1;
+            count = count.saturating_add(1);
             next = self
                 .platform
                 .message(self.window, GET_NEXT_ITEM, NEXT, next)?;
@@ -673,9 +673,18 @@ impl<P: Platform> Msaa<'_, P> {
     }
 }
 
+/// A screen coordinate in whole pixels: `side` rounded, saturating at
+/// `i32`'s bounds, and 0 for a value that is not a number.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "the crate's one float-to-integer conversion, saturating as Rust's `as` from a float does"
+)]
+fn pixels(side: f64) -> i32 {
+    side.round() as i32
+}
+
 fn rect(sides: &[f64]) -> Option<Rect> {
-    #[expect(clippy::cast_possible_truncation, reason = "a screen coordinate")]
-    let pixels = |side: f64| side.round() as i32;
     let [left, top, width, height] = sides else {
         return None;
     };

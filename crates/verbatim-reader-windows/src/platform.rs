@@ -592,7 +592,7 @@ impl<M: Programs> Platform for WinPlatform<M> {
             return Err(CallError::Failed);
         };
         match verbatim_ia2::send_integers(isize::from(window), sent, w, l) {
-            Ok(answer) => Ok(answer as i64),
+            Ok(answer) => i64::try_from(answer).map_err(|_| CallError::Failed),
             Err(Unanswered::Gone) => Err(CallError::Gone),
             Err(Unanswered::Failed) => Err(CallError::Failed),
             Err(Unanswered::Abandoned) => Err(CallError::Refused),

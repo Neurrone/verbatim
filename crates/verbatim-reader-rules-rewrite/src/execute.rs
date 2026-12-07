@@ -196,7 +196,7 @@ impl<P: Platform> Segment<'_, P> {
     /// Answers by ordinary calls its steps up to and through the one at
     /// `through`, a place in its batch; none when the next is past it.
     pub fn run_calls(&mut self, platform: &mut P, through: usize) {
-        let to_go = (through + 1).saturating_sub(self.run.place());
+        let to_go = through.saturating_add(1).saturating_sub(self.run.place());
         let count = self.steps().count().min(to_go);
         self.calls(platform, count);
     }
@@ -534,7 +534,10 @@ impl<P: Platform> Segment<'_, P> {
                 return nodes.map(|id| self.kept(*id)).collect();
             }
             Subject::Item { of, index } => {
-                let id = self.earlier(*of)?.nodes.get(*index as usize);
+                let nodes = &self.earlier(*of)?.nodes;
+                let id = usize::try_from(*index)
+                    .ok()
+                    .and_then(|index| nodes.get(index));
                 let id = *id.ok_or(Unanswered::NotThere(Missing::Object))?;
                 return Ok(vec![self.kept(id)?]);
             }
@@ -705,11 +708,13 @@ impl<P: Platform> Segment<'_, P> {
         found: &mut Found,
     ) -> Answered<()> {
         let walk = down.walk;
-        if down.visited >= walk.nodes || down.nodes.len() >= walk.limit as usize {
+        // A limit past what a list can hold is never reached.
+        let limit = usize::try_from(walk.limit).unwrap_or(usize::MAX);
+        if down.visited >= walk.nodes || down.nodes.len() >= limit {
             down.complete = false;
             return Ok(());
         }
-        down.visited += 1;
+        down.visited = down.visited.saturating_add(1);
         let mut wanted = down.set.to_vec();
         for matcher in walk.matcher.iter().chain(&walk.prune) {
             wanted.extend(matcher.properties());
@@ -729,7 +734,7 @@ impl<P: Platform> Segment<'_, P> {
             return Ok(());
         }
         let mut under = At {
-            depth: at.depth + 1,
+            depth: at.depth.saturating_add(1),
             ..at
         };
         let matched = match &walk.matcher {

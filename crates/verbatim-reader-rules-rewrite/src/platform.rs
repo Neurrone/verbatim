@@ -100,7 +100,7 @@ pub enum End {
 }
 
 /// A unit of UI Automation's text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RangeUnit {
     /// A character.
     Character,

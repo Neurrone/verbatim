@@ -36,7 +36,7 @@ use verbatim_reader_rules_rewrite::values::Object;
 use verbatim_uia_rops::{Error, Import, ProgramCache};
 
 use self::emit::Registers;
-use self::shape::{Ends, Movement, Of, Shape, Spot};
+use self::shape::{Ends, Movement, Of, Reading, Shape, Spot};
 use crate::platform::{Programs, WinPlatform};
 
 /// An outpost's platform: runs of text steps as programs.
@@ -140,6 +140,10 @@ pub fn next<M: Programs<Cache = RemoteCache>>(
 
 /// Answers the steps `ran` read, and runs the rest of its steps by calls,
 /// logging each that a program failed to read.
+#[expect(
+    clippy::unreachable,
+    reason = "each read is of the segment's next step, the one its program planned, so the segment takes it"
+)]
 pub fn answer<M: Programs>(
     platform: &mut WinPlatform<M>,
     segment: &mut Segment<'_, WinPlatform<M>>,
@@ -192,7 +196,7 @@ fn plan_and_run<M: Programs>(
     let first = segment.place();
     let count = segment.steps().count();
     let batch: Arc<Batch> = segment.batch();
-    let steps = batch.steps().get(first..first + count)?;
+    let steps = batch.steps().get(first..first.checked_add(count)?)?;
     let (step, _) = steps.split_first()?;
     let Some(subject) = fusable(step) else {
         return Some(Next::Calls(first));
@@ -209,7 +213,9 @@ fn plan_and_run<M: Programs>(
         return Some(Next::Calls(first));
     }
     let mut plan = Plan::new(first);
-    for step in steps {
+    // The place of the last step the program takes.
+    let mut last = None;
+    for (place, step) in (first..).zip(steps) {
         match fusable(step) {
             Some(other) if plan.shapes.is_empty() || same(subject, other) => {}
             _ => break,
@@ -217,20 +223,26 @@ fn plan_and_run<M: Programs>(
         if !plan.takes(platform, segment, &of, step) {
             break;
         }
+        last = Some(place);
         // A program ends after an act.
         if matches!(step.op, Op::Select(_)) {
             break;
         }
     }
-    if plan.shapes.is_empty() {
+    let Some(last) = last else {
         return Some(Next::Calls(first));
-    }
+    };
     // As the calls do: an act once its request's due has passed fails it
     // and every step after it.
     if matches!(step.op, Op::Select(_)) && !segment.may_act(platform) {
         return Some(Next::Calls(first));
     }
-    Some(Next::Program(plan.run(platform, cache, (of, &element))))
+    Some(Next::Program(plan.run(
+        platform,
+        cache,
+        last,
+        (of, &element),
+    )))
 }
 
 /// The subject of a step a program may run, if it is one.
@@ -349,9 +361,12 @@ impl Plan {
             Op::ReadText(read) => Shape::ReadText {
                 at: spot(self, &read.at)?,
                 movement: read.movement.map(movement),
-                unit: read.unit,
+                reading: if read.whole {
+                    Reading::Span(read.unit)
+                } else {
+                    Reading::Units(text_range_unit(read.unit)?)
+                },
                 count: read.count,
-                whole: read.whole,
                 char_offset: read.char_offset,
             },
             Op::ReadRange(read) => Shape::ReadRange(
@@ -410,27 +425,31 @@ impl Plan {
         match point {
             Point::Start => return Some(Spot::Start),
             Point::End => return Some(Spot::End),
-            Point::Of(place, point_of) if usize::from(place.0) >= self.first => {
-                let index = usize::from(place.0) - self.first;
-                let point_of = Of::from(*point_of);
-                let shape = self.shapes.get(index)?;
-                return point_of
-                    .read_by(shape)
-                    .then_some(Spot::Step(index, point_of));
+            Point::Of(place, point_of) => {
+                // A point of a step before the program's first is imported.
+                if let Some(index) = usize::from(place.0).checked_sub(self.first) {
+                    let point_of = Of::from(*point_of);
+                    let shape = self.shapes.get(index)?;
+                    return point_of
+                        .read_by(shape)
+                        .then_some(Spot::Step(index, point_of));
+                }
             }
-            Point::Held { .. } | Point::Of(..) => {}
+            Point::Held { .. } => {}
         }
         let range = segment.import_point(platform, of, point).ok()?;
+        let index = self.ranges.len();
         self.ranges.push(range);
-        Some(Spot::Imported(self.ranges.len() - 1))
+        Some(Spot::Imported(index))
     }
 
-    /// Runs the program on `element`'s text, and reads what each step
-    /// read.
+    /// Runs the program on `element`'s text, `last` the place of the last
+    /// step it took, and reads what each step read.
     fn run<M: Programs>(
         self,
         platform: &mut WinPlatform<M>,
         cache: &mut RemoteCache,
+        last: usize,
         (of, element): (Imported<WinPlatform<M>>, &IUIAutomationElement),
     ) -> Ran<M> {
         let Self {
@@ -439,7 +458,6 @@ impl Plan {
             ranges,
             cost,
         } = self;
-        let last = first + shapes.len() - 1;
         let imports = || {
             let ranges = ranges.iter().cloned().map(Import::TextRange);
             std::iter::once(Import::Element(element.clone()))
