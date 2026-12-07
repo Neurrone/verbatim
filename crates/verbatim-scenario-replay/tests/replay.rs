@@ -163,13 +163,14 @@ fn missed(replay: &Replay) -> Vec<Miss> {
 }
 
 /// Whether a miss in a step that holds a key is of the held-step limit
-/// (`docs/design/rewrite/design.md`, "World capture"): world format 2 judges
-/// what raised an event in such a step stale until the step ends, and
-/// switching windows' recordings were made by a recorder that read
-/// Windows' facts of a window throughout the step, after events its later
-/// reads answered. [`HELD_STEP_MISSES`] pins them as one replay meets them.
-/// They are kept until the scenario is recorded again (decision 2 of the
-/// light recorder's design, Dickson's).
+/// (`docs/design/rewrite/design.md`, "World capture"): a world judges what
+/// raised an event in such a step stale until the recorder's read at the
+/// step's end, and switching windows' recordings were made by a recorder
+/// that read Windows' facts of a window throughout the step, after events
+/// its later reads answered. [`HELD_STEP_MISSES`] pins them as one replay
+/// meets them. They are pinned rather than fixed in Verbatim, since nothing
+/// Verbatim does causes them: recording the scenario again with today's
+/// recorder, which reads nothing in a held step, removes them.
 fn held_step_limit(miss: &Miss) -> bool {
     use verbatim_world::Read;
     miss.why == Why::Stale
@@ -651,10 +652,11 @@ fn cuts(replay: &Replay) -> Vec<Option<u32>> {
 /// NVDA says the presentable part of what is entered and gained (`nvda.txt`):
 /// the walk meets nothing below the desktop as File Explorer comes forward, so
 /// Core cuts and enters its window; Notepad in front is cut and entered
-/// again. The step that holds Down Arrow commits no focus over the converted
-/// worlds, which judge what changed in it stale until it ends, so it is not
-/// judged until the scenario is recorded again (decision 2 of the light
-/// recorder's design, Dickson's).
+/// again. The step that holds Down Arrow commits no focus over these
+/// worlds, whose recorder read throughout the step and so left what changed
+/// in it stale until it ends ([`HELD_STEP_MISSES`]); it is not judged until
+/// the scenario is recorded again by today's recorder, which reads nothing
+/// in a held step.
 #[test]
 fn switching_windows_commits_each_focus_and_enters_what_it_did_not_meet() {
     for world in [SWITCHING, SWITCHING_AGAIN] {
