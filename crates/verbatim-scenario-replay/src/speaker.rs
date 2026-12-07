@@ -543,6 +543,40 @@ mod tests {
         }
     }
 
+    /// A recording's requests, read from its `say` and `speech` lines.
+    fn recorded(world: &str) -> Recording {
+        let world = verbatim_world::World::load(world).expect("the recording loads");
+        Recording::new(world.says(), world.speech())
+    }
+
+    /// Real recordings' requests have the shapes above: NVDA asked for
+    /// Notepad's title as it is written, which its symbol processing gave
+    /// its synthesizer with "dot txt" for ".txt", so the title lasts as long
+    /// as that utterance took; and it spelt "beta" in five utterances, one a
+    /// character and the last empty, all of one request, which lasts as
+    /// long as they took in all.
+    #[test]
+    fn a_recorded_request_lasts_as_long_as_nvdas_utterances_of_it_took() {
+        let mut caret = recorded(include_str!(
+            "../../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/world-1.jsonl"
+        ));
+        let title = "verbatim-e2e-notepad_caret-mxcd76uf.txt - Notepad";
+        let heard = Lasts::Recorded(Length::Heard(20_199_199 - 15_876_373));
+        assert_eq!(caret.take(title), heard);
+        let mut review = recorded(include_str!(
+            "../../verbatim-core-rewrite/src/features/review/scenarios/review_word/world-1.jsonl"
+        ));
+        let utterances = [
+            49_195_623 - 48_923_645,
+            49_451_548 - 49_211_488,
+            49_719_404 - 49_464_534,
+            49_991_700 - 49_735_675,
+            50_008_179 - 50_007_534,
+        ];
+        let heard = Lasts::Recorded(Length::Heard(utterances.iter().sum()));
+        assert_eq!(review.take("b e t a"), heard);
+    }
+
     /// An utterance more urgent speech interrupted is given again, and its
     /// request lasts as long as the givings that were heard took.
     #[test]
