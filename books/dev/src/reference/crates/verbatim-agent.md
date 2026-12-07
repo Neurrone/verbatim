@@ -42,7 +42,13 @@ Public API:
     ended only when it is in the job of a program the agent launched,
     the one handle opened to it both checked against the jobs and ended;
     any other process, such as the owner's own Notepad, is answered
-    `NotLaunched` and left running), `ChildProcesses` (the
+    `NotLaunched` and left running), `CloseEmptyUntitledTabs` (private
+    `notepad` module: each tab of one Notepad window, still the process
+    and class it was found with, that UI Automation names
+    "Untitled. Unmodified." and whose document has no text, closed
+    through its own "Close Tab" button and waited for on focus events
+    until it has gone; it stops at the first such tab with text),
+    `ChildProcesses` (the
     processes whose parent is a given pid, such as Verbatim's synthesizer
     host), `JobExits` (the processes that exited in a launched child's job,
     in order, with exit codes and whether the exit was abnormal: how a test

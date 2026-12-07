@@ -21,7 +21,7 @@ use crate::focus::{
     FocusHandler, focus_wake, focused_text, found, text_handlers, through_uia, until_found,
 };
 
-fn automation() -> io::Result<IUIAutomation> {
+pub(crate) fn automation() -> io::Result<IUIAutomation> {
     // SAFETY: initializes COM on this thread; a thread already in another
     // apartment keeps it.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -135,7 +135,7 @@ pub fn focus_named(name: &str, timeout: Duration) -> io::Result<String> {
 /// What was read, `None` of an element that went while it was read: the
 /// focus has moved on, and its next event brings the next read. File Explorer
 /// gives the focus for a moment to a placeholder while it loads a folder.
-fn unless_gone<T>(read: windows::core::Result<T>) -> io::Result<Option<T>> {
+pub(crate) fn unless_gone<T>(read: windows::core::Result<T>) -> io::Result<Option<T>> {
     match read {
         Ok(read) => Ok(Some(read)),
         Err(error) if error.code() == HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed()) => Ok(None),

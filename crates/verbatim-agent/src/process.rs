@@ -1446,11 +1446,15 @@ mod tests {
         let _launching = crate::process::LAUNCHING
             .read()
             .unwrap_or_else(PoisonError::into_inner);
+        // A PowerShell that starts another and then waits forever itself,
+        // so it outlives its child whenever that ends; `cmd /C` would exit
+        // with its child, and the check below would race that exit.
         let (pid, _) = launch(
-            "cmd",
+            "powershell",
             &[
-                "/C".to_owned(),
-                "powershell -NoProfile -Command Wait-Event".to_owned(),
+                "-NoProfile".to_owned(),
+                "-Command".to_owned(),
+                "Start-Process -NoNewWindow powershell -ArgumentList '-NoProfile','-Command','Wait-Event'; Wait-Event".to_owned(),
             ],
             None,
             &[],
@@ -1458,15 +1462,15 @@ mod tests {
             None,
             (false, false, false),
         )
-        .expect("spawns cmd");
-        // cmd, its console host, and PowerShell.
+        .expect("spawns powershell");
+        // The PowerShell launched, its console host, and its child.
         wait_for_job(pid, |job| job.running.len() == 3);
         let grandchild = child_processes(pid)
             .expect("lists children")
             .into_iter()
             .find(|child| child.image.eq_ignore_ascii_case("powershell.exe"))
             .map(|child| child.pid)
-            .expect("cmd started powershell");
+            .expect("the launch started powershell");
         assert_eq!(
             end_launched_process(grandchild, WAIT).expect("ends"),
             LaunchedProcessEnd::Ended

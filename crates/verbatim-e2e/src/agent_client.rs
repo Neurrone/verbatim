@@ -1095,6 +1095,35 @@ impl AgentClient {
         }
     }
 
+    /// Closes, through each tab's own close button, every tab of the Notepad
+    /// window `window`, while it is still the window found, that has no
+    /// file, no unsaved change and no text, waiting up to `timeout` for
+    /// each to go, and returns how many it closed
+    /// ([`Request::CloseEmptyUntitledTabs`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails, or a tab did not go.
+    pub fn close_empty_untitled_tabs(
+        &mut self,
+        window: &WindowInfo,
+        timeout: Duration,
+    ) -> io::Result<u32> {
+        let request = Request::CloseEmptyUntitledTabs {
+            window: window.window,
+            pid: window.pid,
+            class: window.class.clone(),
+            timeout_ms: millis(timeout),
+        };
+        match self.request_waiting(request, timeout)? {
+            Frame::Reply {
+                payload: ReplyPayload::TabsClosed { closed },
+                ..
+            } => Ok(closed),
+            other => Err(unexpected("CloseEmptyUntitledTabs", &other)),
+        }
+    }
+
     /// The agent's machine's foreground window and visible top-level windows.
     ///
     /// # Errors

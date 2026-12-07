@@ -399,6 +399,20 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Frame {
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
         | Request::LocalClock { .. }) => state_request(id, request),
+        Request::CloseEmptyUntitledTabs {
+            window,
+            pid,
+            class,
+            timeout_ms,
+        } => {
+            let closed = crate::notepad::close_empty_untitled_tabs(
+                window,
+                pid,
+                &class,
+                Duration::from_millis(timeout_ms),
+            );
+            evidence_reply(id, closed.map(|closed| ReplyPayload::TabsClosed { closed }))
+        }
         Request::ListFiles { path } => list_reply(id, files::list(&path)),
         Request::ListFolders { path } => list_reply(id, files::list_folders(&path)),
         Request::SendKeys { keys } => send_keys(id, &keys),

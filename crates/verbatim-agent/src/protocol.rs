@@ -100,10 +100,11 @@ use serde::{Deserialize, Serialize};
 /// added [`WindowInfo::root_owner`], so a dialog a scenario opened is known
 /// as its application's; version 40 added [`Request::EndLaunchedProcess`],
 /// so a window left open at cleanup has its process ended only when the
-/// run started it. A test run
+/// run started it; version 41 added [`Request::CloseEmptyUntitledTabs`],
+/// so cleanup closes an empty Notepad tab as a tab. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 40;
+pub const AGENT_PROTOCOL_VERSION: u32 = 41;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`]), in milliseconds.
@@ -471,6 +472,21 @@ pub enum Request {
         /// The name waited for.
         name: String,
         /// How long to wait, in milliseconds.
+        timeout_ms: u64,
+    },
+    /// Closes, through each tab's own close button, every tab of the Notepad
+    /// window `window` that has no file, no unsaved change and no text, as
+    /// UI Automation reads them, while the window is still owned by `pid`
+    /// and of class `class`, waiting up to `timeout_ms` for each to go.
+    /// Answered by [`ReplyPayload::TabsClosed`].
+    CloseEmptyUntitledTabs {
+        /// The window's handle ([`WindowInfo::window`]).
+        window: u64,
+        /// The process that owned it when it was found.
+        pid: u32,
+        /// Its class name when it was found.
+        class: String,
+        /// How long to wait for each tab to go, in milliseconds.
         timeout_ms: u64,
     },
     /// Lists the processes that have exited in the job of the process `pid`
@@ -958,6 +974,11 @@ pub enum ReplyPayload {
     FocusNamed {
         /// The last name read.
         name: String,
+    },
+    /// Answer to [`Request::CloseEmptyUntitledTabs`].
+    TabsClosed {
+        /// How many tabs were closed.
+        closed: u32,
     },
     /// Answer to [`Request::ProcessDiagnostics`].
     ProcessDiagnostics(ProcessDiagnostics),

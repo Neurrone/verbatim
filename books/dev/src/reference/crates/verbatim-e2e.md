@@ -544,9 +544,12 @@ cloaked frame from before the scenario, which the agent never closes by
 handle; and Windows 11 Notepad's harness tabs, closed as tabs, never its
 window, since Notepad keeps the tabs of a closed window for its next
 session. Notepad is never ended while it may hold a harness tab, nor
-with its launch's job: once its harness tabs have closed, its remaining
-windows are closed by handle and it is ended only after that, which
-fails the run, and only when the run started it (`EndLaunchedProcess`),
+with its launch's job: once its harness tabs have closed, its empty
+Untitled tabs are closed as tabs (`CloseEmptyUntitledTabs`), since a
+window closed by its handle saves even an empty tab, its remaining
+windows are closed by handle, and it is ended only after that, which
+fails the run and keeps the harness document (`HarnessDocument::after_notepad`
+decides), and only when the run started it (`EndLaunchedProcess`),
 so a launch that handed its window to the owner's own Notepad leaves
 that Notepad running. When a harness tab did not close, or its window
 never opened so its process is not known, Notepad is left running with

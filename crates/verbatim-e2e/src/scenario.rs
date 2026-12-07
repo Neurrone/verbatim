@@ -3382,7 +3382,13 @@ fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<String> {
                 }
             }
             AfterClosing::EndOwnersAndLaunch => {
-                problems.extend(end_owners_and_launch(agent, launched, title));
+                let (ending, document) = end_owners_and_launch(agent, launched, title);
+                problems.extend(ending);
+                if document == HarnessDocument::Keep {
+                    // As above: a Notepad that was ended, or left running,
+                    // may hold the harness tab in its session.
+                    return problems;
+                }
             }
         }
     } else {
@@ -3410,9 +3416,15 @@ fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<String> {
 /// Once the windows of `launched`, titled `title`, have closed: waits for
 /// each process that owned one to exit, or ends Notepad by its own path
 /// ([`end_notepad`]), and then ends the launch with its job
-/// ([`end_launch`]). Returns each failure.
-fn end_owners_and_launch(agent: &mut AgentClient, launched: &Launched, title: &str) -> Vec<String> {
+/// ([`end_launch`]). Returns each failure, and whether the harness
+/// document is deleted or kept for Notepad's session.
+fn end_owners_and_launch(
+    agent: &mut AgentClient,
+    launched: &Launched,
+    title: &str,
+) -> (Vec<String>, HarnessDocument) {
     let mut problems = Vec::new();
+    let mut document = HarnessDocument::Delete;
     let owners: &[u32] = if launched.closing.owners_exit() {
         &launched.owners
     } else {
@@ -3420,7 +3432,11 @@ fn end_owners_and_launch(agent: &mut AgentClient, launched: &Launched, title: &s
     };
     for &owner in owners.iter().chain(&launched.also_exit) {
         if launched.closing == Closing::NotepadTabs {
-            problems.extend(end_notepad(agent, owner, title));
+            let (ending, kept) = end_notepad(agent, owner, title);
+            problems.extend(ending);
+            if kept == HarnessDocument::Keep {
+                document = HarnessDocument::Keep;
+            }
             continue;
         }
         match agent.wait_for_exit(owner, CLOSE_TIMEOUT) {
@@ -3436,7 +3452,31 @@ fn end_owners_and_launch(agent: &mut AgentClient, launched: &Launched, title: &s
     let waited = owners.contains(&launched.pid) || launched.also_exit.contains(&launched.pid);
     let launch = format!("launched to open the window titled {title:?}");
     problems.extend(end_launch(agent, launched.pid, &launch, waited));
-    problems
+    (problems, document)
+}
+
+/// Whether a launch's harness document is deleted at its cleanup, or kept
+/// while a Notepad session may hold its tab, so that the tab Notepad
+/// restores opens without a "Cannot find the file" dialog and a later run
+/// closes it as a tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HarnessDocument {
+    Delete,
+    Keep,
+}
+
+impl HarnessDocument {
+    /// After Notepad's own path came to `end` ([`end_notepad`]): deleted
+    /// only when Notepad exited by itself, since one that was ended, or
+    /// left running, or not known to have exited because the request
+    /// failed, may have saved the harness tab in its session.
+    fn after_notepad(end: &io::Result<LaunchedProcessEnd>) -> Self {
+        if matches!(end, Ok(LaunchedProcessEnd::Exited)) {
+            Self::Delete
+        } else {
+            Self::Keep
+        }
+    }
 }
 
 /// Waits for process `pid`, `launch` (as "launched to open the window
@@ -3524,19 +3564,22 @@ fn leave_notepad(agent: &mut AgentClient, pid: u32, title: &str, why: Left) -> O
 /// window titled `title` have closed (Dickson, 2026-11-03). Notepad
 /// exits by itself when no tab is left; a tab that is not the
 /// harness's, such as one it restored from its previous session, keeps
-/// it running, which its remaining Notepad windows show. Those windows
-/// are closed by handle, so Notepad saves its session with the harness
-/// tabs already gone, and it is waited for. Only if it still runs is it
-/// ended, which is reported: ended before saving its session, Notepad
-/// restores the deleted harness document's tab in the next run behind a
-/// "Cannot find the file" dialog. Unsaved text in a window it closes is
-/// kept by Notepad's session; ending it loses it. The agent closes by
-/// handle only windows that were not open when the scenario started, and
-/// ends the process only when the run started it
-/// ([`AgentClient::end_launched_process`]): a launch can hand its window
-/// to the owner's own Notepad, which is left running. Returns each step's
-/// failure.
-fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> Vec<String> {
+/// it running, which its remaining Notepad windows show. Each of their
+/// empty Untitled tabs, with no file and no text, is closed as a tab
+/// first, since a window closed by its handle saves even an empty tab in
+/// Notepad's session (Claude, 2026-12-08). The windows are then closed by
+/// handle, so Notepad saves its session with the harness tabs already
+/// gone, and it is waited for. Only if it still runs is it ended, which
+/// is reported, and the harness document is then kept: ended before
+/// saving its session, Notepad restores the harness tab in the next run.
+/// Unsaved text in a window it closes is kept by Notepad's session;
+/// ending it loses it. The agent closes by handle only windows that were
+/// not open when the scenario started, and ends the process only when the
+/// run started it ([`AgentClient::end_launched_process`]): a launch can
+/// hand its window to the owner's own Notepad, which is left running.
+/// Returns each step's failure, and whether the harness document is
+/// deleted or kept ([`HarnessDocument::after_notepad`]).
+fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> (Vec<String>, HarnessDocument) {
     let mut problems = Vec::new();
     let windows: Vec<WindowInfo> = match agent.foreground_info() {
         Ok(info) => info
@@ -3548,10 +3591,16 @@ fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> Vec<String> 
             problems.push(format!(
                 "could not find the windows of Notepad process {owner}: {error}"
             ));
-            return problems;
+            return (problems, HarnessDocument::Keep);
         }
     };
     for window in &windows {
+        if let Err(error) = agent.close_empty_untitled_tabs(window, CLOSE_TIMEOUT) {
+            problems.push(format!(
+                "could not close the empty Untitled tabs of {}, so its window is closed with them: {error}",
+                describe_window(window)
+            ));
+        }
         match agent.close_window(window, CLOSE_TIMEOUT) {
             Ok(None) => {}
             Ok(Some(left)) => problems.push(format!(
@@ -3565,17 +3614,18 @@ fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> Vec<String> 
         }
     }
     match agent.wait_for_exit(owner, CLOSE_TIMEOUT) {
-        Ok(ProcessState::Exited { .. }) => return problems,
+        Ok(ProcessState::Exited { .. }) => return (problems, HarnessDocument::Delete),
         Ok(ProcessState::Running) => {}
         Err(error) => {
             problems.push(format!(
                 "could not wait for process {owner} to exit: {error}"
             ));
-            return problems;
+            return (problems, HarnessDocument::Keep);
         }
     }
-    let ending = match agent.end_launched_process(owner, CLOSE_TIMEOUT) {
-        Ok(LaunchedProcessEnd::Exited) => return problems,
+    let end = agent.end_launched_process(owner, CLOSE_TIMEOUT);
+    let ending = match &end {
+        Ok(LaunchedProcessEnd::Exited) => return (problems, HarnessDocument::Delete),
         Ok(LaunchedProcessEnd::Ended) => format!(
             "Notepad, process {owner}, which owned the window titled {title:?}, was ended: it was still running {CLOSE_TIMEOUT:?} after its harness tabs and its {} remaining Notepad window(s) were closed, so its session may hold a harness tab: {}",
             windows.len(),
@@ -3593,7 +3643,7 @@ fn end_notepad(agent: &mut AgentClient, owner: u32, title: &str) -> Vec<String> 
         Err(error) => format!("could not end Notepad, process {owner}: {error}"),
     };
     problems.push(ending);
-    problems
+    (problems, HarnessDocument::after_notepad(&end))
 }
 
 /// The foreground window and the visible windows, as
@@ -6021,6 +6071,28 @@ mod tests {
             document: Some(r"C:\stage\verbatim-e2e-notepad_caret-x.txt".to_owned()),
             also_exit: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_harness_document_is_deleted_only_after_notepad_exited_by_itself() {
+        let after = |end| HarnessDocument::after_notepad(&end);
+        assert_eq!(
+            after(Ok(LaunchedProcessEnd::Exited)),
+            HarnessDocument::Delete
+        );
+        assert_eq!(after(Ok(LaunchedProcessEnd::Ended)), HarnessDocument::Keep);
+        assert_eq!(
+            after(Ok(LaunchedProcessEnd::StillRunning)),
+            HarnessDocument::Keep
+        );
+        assert_eq!(
+            after(Ok(LaunchedProcessEnd::NotLaunched)),
+            HarnessDocument::Keep
+        );
+        assert_eq!(
+            after(Err(io::Error::other("refused"))),
+            HarnessDocument::Keep
+        );
     }
 
     #[test]

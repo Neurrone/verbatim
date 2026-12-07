@@ -107,15 +107,19 @@ never by closing Notepad's window, and closes every harness tab (named
 `verbatim-e2e-`) it finds, including ones an earlier run left. A restored
 tab whose file was deleted shows "Cannot find the file", which blocks
 closing tabs until dismissed. A restored tab of your own keeps Notepad
-running after the harness tabs close, which its remaining windows show;
-the harness then closes those windows by handle (Dickson, 2026-11-03), so
-Notepad saves its session, your tabs and their unsaved text included,
-with the harness tabs already gone, and waits for it to exit. Only if it
-still runs, and the run started it, is it ended, which loses unsaved text
-and fails the scenario, since its session may then hold a harness tab:
-ended straight after its tabs closed, Notepad had not yet saved its
-session, and the next run restored the deleted harness document behind a
-"Cannot find the file" dialog. When a harness tab failed to close, or
+running after the harness tabs close, which its remaining windows show.
+A window closed by its handle saves even an empty tab, so the harness
+first closes each empty Untitled tab, with no file and no text as UI
+Automation reads it, through the tab's own close button (Claude,
+2026-12-08); it then closes the remaining windows by handle (Dickson,
+2026-11-03), so Notepad saves its session, your tabs and their unsaved
+text included, with the harness tabs already gone, and waits for it to
+exit. Only if it still runs, and the run started it, is it ended, which
+loses unsaved text and fails the scenario, and the harness document is
+kept, since its session may then hold a harness tab: ended straight after
+its tabs closed, Notepad had not yet saved its session, and the next run
+restored the deleted harness document behind a "Cannot find the file"
+dialog. When a harness tab failed to close, or
 Notepad's window never opened, Notepad is left running with its windows
 and the harness document, which fails the scenario. An agent that exits
 still ends it with the agent's jobs, as `cargo xtask scenario` and

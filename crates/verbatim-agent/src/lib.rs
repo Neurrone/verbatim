@@ -57,6 +57,7 @@ mod files;
 mod focus;
 mod jobs;
 mod keys;
+mod notepad;
 mod pace;
 mod process;
 pub mod protocol;
